@@ -1,0 +1,506 @@
+{
+  "vectors": [
+    {
+      "id": "event-id-encode-zero",
+      "kind": "event-id.encode",
+      "input": {
+        "milliseconds": { "$bigint": "0" },
+        "random": { "$bigint": "0" }
+      },
+      "expected": { "output": "event_00000000000000000000000000" }
+    },
+    {
+      "id": "event-id-encode-typical",
+      "kind": "event-id.encode",
+      "input": {
+        "milliseconds": { "$bigint": "1765436713127" },
+        "random": { "$bigint": "123456789012345678901" }
+      },
+      "expected": { "output": "event_01KC63MT57003B2KMZG4QKCV1N" }
+    },
+    {
+      "id": "event-id-encode-maximum",
+      "kind": "event-id.encode",
+      "input": {
+        "milliseconds": { "$bigint": "281474976710655" },
+        "random": { "$bigint": "1208925819614629174706175" }
+      },
+      "expected": { "output": "event_7ZZZZZZZZZZZZZZZZZZZZZZZZZ" }
+    },
+    {
+      "id": "event-id-decode-typical",
+      "kind": "event-id.decode",
+      "input": "event_01KC4ZQ3S7000006P1J37MVP1N",
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "1765399039783" },
+          "random": { "$bigint": "7531177091913781" }
+        }
+      }
+    },
+    {
+      "id": "event-id-decode-lowercase",
+      "kind": "event-id.decode",
+      "input": "event_01kc4zq3s7000006p1j37mvp1n",
+      "expected": { "output": "none" }
+    },
+    {
+      "id": "event-id-decode-overflow",
+      "kind": "event-id.decode",
+      "input": "event_8ZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "expected": { "output": "none" }
+    },
+    {
+      "id": "event-id-decode-excluded-letter",
+      "kind": "event-id.decode",
+      "input": "event_01KC4ZQ3S7000006P1J37MVP1U",
+      "expected": { "output": "none" }
+    },
+    {
+      "id": "event-id-decode-short",
+      "kind": "event-id.decode",
+      "input": "event_01KC4ZQ3S7000006P1J37MVP1",
+      "expected": { "output": "none" }
+    },
+    {
+      "id": "event-id-decode-prefix",
+      "kind": "event-id.decode",
+      "input": "evt_01KC4ZQ3S7000006P1J37MVP1N",
+      "expected": { "output": "none" }
+    },
+    {
+      "id": "event-id-next-first",
+      "kind": "event-id.next",
+      "input": { "now": "1765436713127", "previous": "none", "random": "77" },
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "77" }
+        }
+      }
+    },
+    {
+      "id": "event-id-next-same-millisecond",
+      "kind": "event-id.next",
+      "input": {
+        "now": "1765436713127",
+        "previous": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "77" }
+        },
+        "random": "5"
+      },
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "78" }
+        }
+      }
+    },
+    {
+      "id": "event-id-next-clock-back",
+      "kind": "event-id.next",
+      "input": {
+        "now": "1765436713000",
+        "previous": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "77" }
+        },
+        "random": "5"
+      },
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "78" }
+        }
+      }
+    },
+    {
+      "id": "event-id-next-random-overflow",
+      "kind": "event-id.next",
+      "input": {
+        "now": "1765436713127",
+        "previous": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "1208925819614629174706175" }
+        },
+        "random": "5"
+      },
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "1765436713128" },
+          "random": { "$bigint": "0" }
+        }
+      }
+    },
+    {
+      "id": "event-id-next-later",
+      "kind": "event-id.next",
+      "input": {
+        "now": "1765436713128",
+        "previous": {
+          "milliseconds": { "$bigint": "1765436713127" },
+          "random": { "$bigint": "77" }
+        },
+        "random": "5"
+      },
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "1765436713128" },
+          "random": { "$bigint": "5" }
+        }
+      }
+    },
+    {
+      "id": "event-id-next-time-cap",
+      "kind": "event-id.next",
+      "input": { "now": "281474976710656", "previous": "none", "random": "1" },
+      "expected": {
+        "output": {
+          "milliseconds": { "$bigint": "281474976710655" },
+          "random": { "$bigint": "1" }
+        }
+      }
+    },
+    {
+      "id": "filter-digest-empty",
+      "kind": "cursor.filter-digest",
+      "input": {},
+      "expected": {
+        "output": "b7b900c872fc02c72817fe14f35a9e8a01e26140b3ca24951cfe11e6a41129e0"
+      }
+    },
+    {
+      "id": "filter-digest-kinds-deduplicated-sorted",
+      "kind": "cursor.filter-digest",
+      "input": {
+        "kinds": ["session.renamed", "board.task.created", "session.renamed"]
+      },
+      "expected": {
+        "output": "8996556a659fd1d0858d5c0ec160b3f16fd0306dff2919989674ceac8225fb57"
+      }
+    },
+    {
+      "id": "filter-digest-subject",
+      "kind": "cursor.filter-digest",
+      "input": {
+        "kinds": ["a"],
+        "subject": { "id": "session_diff", "type": "session" }
+      },
+      "expected": {
+        "output": "7a0c479c3a06f21473d3170cd55909044a7412dfa453a40d6da1f76335faf8c6"
+      }
+    },
+    {
+      "id": "filter-digest-subject-key-order",
+      "kind": "cursor.filter-digest",
+      "input": {
+        "kinds": ["a"],
+        "subject": { "type": "session", "id": "session_diff" }
+      },
+      "expected": {
+        "output": "9d2bba850ba9ebe1dc156efe2a96a27cca8b6a727743a59005dad1aa5f0b6e01"
+      }
+    },
+    {
+      "id": "cursor-mint",
+      "kind": "cursor.mint",
+      "input": {
+        "claims": {
+          "epoch": "epoch_diff",
+          "expiresAt": "2026-12-11T12:00:00.000Z",
+          "filterDigest": "abababababababababababababababababababababababababababababababab",
+          "node": "node_diff",
+          "seq": "42"
+        },
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      },
+      "expected": {
+        "output": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ"
+      }
+    },
+    {
+      "id": "cursor-mint-claim-order",
+      "kind": "cursor.mint",
+      "input": {
+        "claims": {
+          "seq": "42",
+          "node": "node_diff",
+          "filterDigest": "abababababababababababababababababababababababababababababababab",
+          "expiresAt": "2026-12-11T12:00:00.000Z",
+          "epoch": "epoch_diff"
+        },
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      },
+      "expected": {
+        "output": "ev1.eyJzZXEiOiI0MiIsIm5vZGUiOiJub2RlX2RpZmYiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiZXhwaXJlc0F0IjoiMjAyNi0xMi0xMVQxMjowMDowMC4wMDBaIiwiZXBvY2giOiJlcG9jaF9kaWZmIn1062Xe0TArqDXAcGbI70SuRWJ3d3KvjXCI-__JMbVXYA"
+      }
+    },
+    {
+      "id": "cursor-mint-other-key",
+      "kind": "cursor.mint",
+      "input": {
+        "claims": {
+          "epoch": "epoch_diff",
+          "expiresAt": "2026-12-11T12:00:00.000Z",
+          "filterDigest": "abababababababababababababababababababababababababababababababab",
+          "node": "node_diff",
+          "seq": "42"
+        },
+        "key": {
+          "$bytes": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+      },
+      "expected": {
+        "output": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3QPtroA9hB52CJClip4NLtYEFEMsxVUFJsHx1olx9gFg"
+      }
+    },
+    {
+      "id": "cursor-verify-valid",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T11:59:59.999Z",
+        "token": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ"
+      },
+      "expected": {
+        "output": {
+          "claims": {
+            "epoch": "epoch_diff",
+            "expiresAt": "2026-12-11T12:00:00.000Z",
+            "filterDigest": "abababababababababababababababababababababababababababababababab",
+            "node": "node_diff",
+            "seq": "42"
+          },
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "cursor-verify-expired",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T12:00:00.000Z",
+        "token": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ"
+      },
+      "expected": { "output": { "ok": false, "reason": "cursor_expired" } }
+    },
+    {
+      "id": "cursor-verify-other-filter",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T11:00:00.000Z",
+        "token": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ"
+      },
+      "expected": { "output": { "ok": false, "reason": "invalid_cursor" } }
+    },
+    {
+      "id": "cursor-verify-other-key",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "now": "2026-12-11T11:00:00.000Z",
+        "token": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ"
+      },
+      "expected": { "output": { "ok": false, "reason": "invalid_cursor" } }
+    },
+    {
+      "id": "cursor-verify-tampered-mac",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T11:00:00.000Z",
+        "token": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfAQ"
+      },
+      "expected": { "output": { "ok": false, "reason": "invalid_cursor" } }
+    },
+    {
+      "id": "cursor-verify-padded",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T11:00:00.000Z",
+        "token": "ev1.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ="
+      },
+      "expected": { "output": { "ok": false, "reason": "invalid_cursor" } }
+    },
+    {
+      "id": "cursor-verify-prefix",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T11:00:00.000Z",
+        "token": "ev2.eyJlcG9jaCI6ImVwb2NoX2RpZmYiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTExVDEyOjAwOjAwLjAwMFoiLCJmaWx0ZXJEaWdlc3QiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibm9kZSI6Im5vZGVfZGlmZiIsInNlcSI6IjQyIn3DFCNtydpYWBWlgXRb6_VEx3yXIVlRvD7fOm3GRZtfkQ"
+      },
+      "expected": { "output": { "ok": false, "reason": "invalid_cursor" } }
+    },
+    {
+      "id": "cursor-verify-short",
+      "kind": "cursor.verify",
+      "input": {
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "key": {
+          "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "now": "2026-12-11T11:00:00.000Z",
+        "token": "ev1.AAAA"
+      },
+      "expected": { "output": { "ok": false, "reason": "invalid_cursor" } }
+    },
+    {
+      "id": "json-key-order-and-numbers",
+      "kind": "json.stringify",
+      "input": "{\"b\":1,\"a\":[1,2.50,-0,1e21,1e-7,0.1,100,1E400],\"\":null}",
+      "expected": {
+        "output": "{\"b\":1,\"a\":[1,2.5,0,1e+21,1e-7,0.1,100,null],\"\":null}"
+      }
+    },
+    {
+      "id": "json-unicode",
+      "kind": "json.stringify",
+      "input": "[\"\\u00e9\", \"\\ud83d\\ude00\", \"\\u2028\\u2029\", \"é\", \"\\/\"]",
+      "expected": { "output": "[\"é\",\"😀\",\"  \",\"é\",\"/\"]" }
+    },
+    {
+      "id": "json-lone-surrogates",
+      "kind": "json.stringify",
+      "input": "[\"\\ud800\", \"\\udfff\", \"a\\ud800b\"]",
+      "expected": { "output": "[\"\\ud800\",\"\\udfff\",\"a\\ud800b\"]" }
+    },
+    {
+      "id": "json-control-characters",
+      "kind": "json.stringify",
+      "input": "\"\\u0000\\u0008\\t\\n\\f\\r\\u001f\\u007f\\\"\"",
+      "expected": { "output": "\"\\u0000\\b\\t\\n\\f\\r\\u001f\\\"\"" }
+    },
+    {
+      "id": "json-large-integers",
+      "kind": "json.stringify",
+      "input": "[9007199254740991, 9007199254740993, -9007199254740993, 18446744073709551615]",
+      "expected": {
+        "output": "[9007199254740991,9007199254740992,-9007199254740992,18446744073709552000]"
+      }
+    },
+    {
+      "id": "json-integer-keys",
+      "kind": "json.stringify",
+      "input": "{\"b\":1,\"10\":2,\"2\":3,\"a\":4,\"-1\":5}",
+      "expected": { "output": "{\"2\":3,\"10\":2,\"b\":1,\"a\":4,\"-1\":5}" }
+    },
+    {
+      "id": "json-duplicate-keys",
+      "kind": "json.stringify",
+      "input": "{\"a\":1,\"b\":2,\"a\":3}",
+      "expected": { "output": "{\"a\":3,\"b\":2}" }
+    },
+    {
+      "id": "orchestration-graph",
+      "kind": "orchestration.graph",
+      "input": {
+        "dispatchTaskKey": "build",
+        "rootTaskKey": "plan",
+        "tasks": [
+          {
+            "clientKey": "plan",
+            "dependsOn": [],
+            "objective": "Plan the change"
+          },
+          {
+            "clientKey": "build",
+            "dependsOn": ["plan"],
+            "objective": "Build it, then say \"done\" ✓"
+          }
+        ]
+      },
+      "expected": {
+        "output": "{\"dispatchTaskKey\":\"build\",\"rootTaskKey\":\"plan\",\"tasks\":[{\"clientKey\":\"plan\",\"dependsOn\":[],\"objective\":\"Plan the change\"},{\"clientKey\":\"build\",\"dependsOn\":[\"plan\"],\"objective\":\"Build it, then say \\\"done\\\" ✓\"}]}"
+      }
+    },
+    {
+      "id": "orchestration-graph-reordered",
+      "kind": "orchestration.graph",
+      "input": {
+        "tasks": [
+          {
+            "objective": "Plan the change",
+            "dependsOn": [],
+            "clientKey": "plan",
+            "extra": true
+          },
+          {
+            "objective": "Build it, then say \"done\" ✓",
+            "dependsOn": ["plan"],
+            "clientKey": "build",
+            "extra": true
+          }
+        ],
+        "rootTaskKey": "plan",
+        "dispatchTaskKey": "build",
+        "note": "dropped"
+      },
+      "expected": {
+        "output": "{\"dispatchTaskKey\":\"build\",\"rootTaskKey\":\"plan\",\"tasks\":[{\"clientKey\":\"plan\",\"dependsOn\":[],\"objective\":\"Plan the change\"},{\"clientKey\":\"build\",\"dependsOn\":[\"plan\"],\"objective\":\"Build it, then say \\\"done\\\" ✓\"}]}"
+      }
+    },
+    {
+      "id": "orchestration-run-create",
+      "kind": "orchestration.run-create",
+      "input": {
+        "workspaceId": "workspace_diff",
+        "terminalId": "terminal_diff",
+        "graph": {
+          "tasks": [
+            {
+              "objective": "Plan the change",
+              "dependsOn": [],
+              "clientKey": "plan",
+              "extra": true
+            },
+            {
+              "objective": "Build it, then say \"done\" ✓",
+              "dependsOn": ["plan"],
+              "clientKey": "build",
+              "extra": true
+            }
+          ],
+          "rootTaskKey": "plan",
+          "dispatchTaskKey": "build",
+          "note": "dropped"
+        },
+        "expectedRevision": "3",
+        "commandId": "command_diff",
+        "extra": "dropped"
+      },
+      "expected": {
+        "output": "{\"commandId\":\"command_diff\",\"expectedRevision\":\"3\",\"graph\":{\"dispatchTaskKey\":\"build\",\"rootTaskKey\":\"plan\",\"tasks\":[{\"clientKey\":\"plan\",\"dependsOn\":[],\"objective\":\"Plan the change\"},{\"clientKey\":\"build\",\"dependsOn\":[\"plan\"],\"objective\":\"Build it, then say \\\"done\\\" ✓\"}]},\"terminalId\":\"terminal_diff\",\"workspaceId\":\"workspace_diff\"}"
+      }
+    }
+  ]
+}

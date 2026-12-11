@@ -1,0 +1,2571 @@
+{
+  "cases": [
+    {
+      "id": "envelope-unknown-method",
+      "surface": "http",
+      "method": "diff.unknown",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "frame_invalid",
+            "message": "The Node API request does not match the protocol schema.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 400
+      }
+    },
+    {
+      "id": "envelope-wrong-credential",
+      "surface": "http",
+      "method": "session.list",
+      "parameters": {},
+      "credential": "wrong",
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "authentication_failed",
+            "message": "Node API bearer authentication failed.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 401
+      }
+    },
+    {
+      "id": "envelope-unsupported-version",
+      "surface": "http",
+      "method": "session.list",
+      "parameters": {},
+      "protocolVersion": "maia.protocol/v0",
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "protocol_incompatible",
+            "message": "This client speaks protocol maia.protocol/v0 but this Node serves maia.protocol/v1alpha1. Update Maia on whichever side is older, the client or the Node, then retry.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v0",
+        "status": 426
+      }
+    },
+    {
+      "id": "node-status",
+      "surface": "http",
+      "method": "node.status",
+      "parameters": {},
+      "ignore": [
+        "payload.result.admissionCaps",
+        "payload.result.executorHost",
+        "payload.result.host",
+        "payload.result.hostName",
+        "payload.result.pid",
+        "payload.result.processResources",
+        "payload.result.storage.events.oldestAgeMs",
+        "payload.result.version",
+        "payload.result.build"
+      ],
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "admissionCaps": "<ignored>",
+            "executorHost": "<ignored>",
+            "headlessApprovals": "on",
+            "host": "<ignored>",
+            "hostAuthority": "disabled",
+            "hostName": "<ignored>",
+            "instanceId": "instance_<1>",
+            "lifecycle": "ready",
+            "method": "node.status",
+            "pid": "<ignored>",
+            "processResources": "<ignored>",
+            "profile": "default",
+            "startedAt": "<time>",
+            "storage": {
+              "events": { "excessBytes": 0, "oldestAgeMs": "<ignored>" },
+              "integrity": "ok",
+              "journalMode": "wal",
+              "schemaTag": "maia.node-storage/v155",
+              "schemaVersion": 155
+            },
+            "version": "<ignored>"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "sdk-session-list-empty",
+      "surface": "sdk",
+      "operations": ["session.list"],
+      "call": "listSessions",
+      "parameters": {},
+      "expected": {
+        "ok": true,
+        "result": { "attention": [], "items": [], "method": "session.list" }
+      }
+    },
+    {
+      "id": "presentation-catalog",
+      "surface": "http",
+      "method": "presentation.catalog.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "actions": [],
+            "authority": "operator-local",
+            "catalogDigest": "<sha256:2>",
+            "catalogVersion": "maia.presentation.portfolio/v3",
+            "components": [
+              "WorkspaceDirectory",
+              "WorkspaceReference",
+              "ProjectList",
+              "ProjectReference",
+              "SessionList",
+              "SessionReference"
+            ],
+            "method": "presentation.catalog.show",
+            "releaseQualified": false
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "remote-nodes",
+      "surface": "http",
+      "method": "node.remote.list",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "method": "node.remote.list", "nodes": [] }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "events-read-start",
+      "surface": "http",
+      "method": "events.read",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "events": [
+              {
+                "id": "event_<3>",
+                "kind": "node.started",
+                "node": "node_<4>",
+                "payload": { "previousShutdown": "clean" },
+                "schemaVersion": "maia.event.v2",
+                "seq": "1",
+                "source": "node",
+                "subject": { "id": "node", "seq": "1", "type": "node" },
+                "ts": "<time>",
+                "v": 1
+              }
+            ],
+            "head": "1",
+            "method": "events.read",
+            "next": "<cursor:5>",
+            "oldest": "1",
+            "status": "ok"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "mcp-servers",
+      "surface": "http",
+      "method": "mcp.servers.list",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "mcp.servers.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "reach",
+      "surface": "http",
+      "method": "node.reach.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "method": "node.reach.show",
+            "revision": "0",
+            "state": "off"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "pairing",
+      "surface": "http",
+      "method": "node.pairing.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "method": "node.pairing.show", "pairings": [] }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "principal",
+      "surface": "http",
+      "method": "node.principal.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "method": "node.principal.show", "principals": [] }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "execution-catalog",
+      "surface": "http",
+      "method": "execution.catalog.get",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "defaultPolicyId": "placement_policy_local_default",
+            "method": "execution.catalog.get",
+            "policies": [
+              {
+                "builtIn": true,
+                "id": "placement_policy_local_default",
+                "name": "Local default",
+                "profileIds": ["execution_profile_local_host"],
+                "revision": "1",
+                "schemaVersion": "maia.execution/v1alpha1"
+              }
+            ],
+            "profiles": [
+              {
+                "builtIn": true,
+                "id": "execution_profile_local_host",
+                "name": "Local host",
+                "providerId": "provider_local_host",
+                "revision": "1",
+                "schemaVersion": "maia.execution/v1alpha1"
+              }
+            ],
+            "providers": [
+              {
+                "binding": "unavailable",
+                "builtIn": true,
+                "deploymentMode": "agentless",
+                "id": "provider_local_host",
+                "kind": "local-host",
+                "reason": "local_provider_unbound",
+                "releaseQualified": false,
+                "revision": "1",
+                "schemaVersion": "maia.execution/v1alpha1",
+                "trust": "trusted_host",
+                "unsupportedCapabilities": ["isolation", "ports", "snapshots"]
+              }
+            ]
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "context",
+      "surface": "http",
+      "method": "context.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "actorId": "actor_local_user",
+            "allowedActions": ["context.show"],
+            "attachmentUsed": false,
+            "contextRevision": "1",
+            "method": "context.show",
+            "principal": { "id": "client_local", "kind": "client" },
+            "schemaVersion": "maia.invocation-context/v1"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "provider-pools",
+      "surface": "http",
+      "method": "provider.pool.list",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "method": "provider.pool.list",
+            "pools": [],
+            "releaseQualified": false,
+            "schemaVersion": "maia.provider/v1"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "github-connection",
+      "surface": "http",
+      "method": "connection.github.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "connections": [], "method": "connection.github.show" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "update-policy",
+      "surface": "http",
+      "method": "node.update.policy.get",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "method": "node.update.policy.get",
+            "revision": "0",
+            "value": "automatic"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "triggers-empty",
+      "surface": "http",
+      "method": "trigger.list",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "trigger.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "spawn-caps",
+      "surface": "http",
+      "method": "session.spawn-caps.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "caps": {
+              "caps": { "concurrency": 4, "depth": 3, "fanOut": 8 },
+              "revision": "0",
+              "source": "default"
+            },
+            "method": "session.spawn-caps.show"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "hold-list-empty",
+      "surface": "http",
+      "method": "hold.list",
+      "parameters": { "limit": 20 },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "hold.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "port-leases-empty",
+      "surface": "http",
+      "method": "port.lease.list",
+      "parameters": { "limit": 20 },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [],
+            "method": "port.lease.list",
+            "range": { "end": 41999, "start": 41000 }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "containers-empty",
+      "surface": "http",
+      "method": "container.list",
+      "parameters": { "limit": 20 },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "container.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "voice-context-missing",
+      "surface": "http",
+      "method": "voice.orchestrator.context.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "resource_not_found",
+            "message": "No active Workspace context exists.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 404
+      }
+    },
+    {
+      "id": "workspace-context-unselected",
+      "surface": "http",
+      "method": "workspace.context.show",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "resource_not_found",
+            "message": "No active Workspace context exists.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 404
+      }
+    },
+    {
+      "id": "browser-snapshot-missing",
+      "surface": "http",
+      "method": "browser.snapshot",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "resource_not_found",
+            "message": "Name the Session whose browser to drive with sessionId.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 404
+      }
+    },
+    {
+      "id": "inbox-check-unimplemented",
+      "surface": "http",
+      "method": "session.inbox.check",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "command_not_implemented",
+            "message": "Attached Session mailboxes are not source-enabled by this node.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 404
+      }
+    },
+    {
+      "id": "project-register",
+      "surface": "cli",
+      "operations": ["project.register"],
+      "argv": [
+        "project",
+        "register",
+        "${root}/repository",
+        "--name",
+        "diff",
+        "--command-id",
+        "command_diff_register",
+        "--json"
+      ],
+      "save": {
+        "projectId": "stdout.result.result.projectId",
+        "workspaceId": "stdout.result.result.workspaceId"
+      },
+      "expected": {
+        "exit": 0,
+        "stdout": {
+          "ok": true,
+          "result": {
+            "command": "project.register",
+            "result": {
+              "checkoutId": "checkout_<6>",
+              "delivery": "new",
+              "projectId": "project_<7>",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_diff_register",
+                "createdAt": "<time>",
+                "eventCursor": "2",
+                "method": "project.register",
+                "receiptId": "receipt_<8>",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": { "id": "project_<7>", "type": "project" },
+                "updatedAt": "<time>"
+              },
+              "repositoryId": "repository_<9>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "project-register-replay",
+      "surface": "cli",
+      "operations": ["project.register"],
+      "argv": [
+        "project",
+        "register",
+        "${root}/repository",
+        "--name",
+        "diff",
+        "--command-id",
+        "command_diff_register",
+        "--json"
+      ],
+      "expected": {
+        "exit": 0,
+        "stdout": {
+          "ok": true,
+          "result": {
+            "command": "project.register",
+            "result": {
+              "checkoutId": "checkout_<6>",
+              "delivery": "duplicate",
+              "projectId": "project_<7>",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_diff_register",
+                "createdAt": "<time>",
+                "eventCursor": "2",
+                "method": "project.register",
+                "receiptId": "receipt_<8>",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": { "id": "project_<7>", "type": "project" },
+                "updatedAt": "<time>"
+              },
+              "repositoryId": "repository_<9>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "project-list",
+      "surface": "http",
+      "method": "project.list",
+      "parameters": { "afterCursor": "0", "limit": 20 },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [
+              {
+                "createdAt": "<time>",
+                "id": "project_<7>",
+                "name": "diff",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "<time>"
+              }
+            ],
+            "method": "project.list"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "routines-empty",
+      "surface": "http",
+      "method": "routine.list",
+      "parameters": { "limit": 20, "projectId": "${projectId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "routine.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "sdk-project-show",
+      "surface": "sdk",
+      "operations": ["project.show"],
+      "call": "showProject",
+      "parameters": { "projectId": "${projectId}" },
+      "expected": {
+        "ok": true,
+        "result": {
+          "method": "project.show",
+          "project": {
+            "createdAt": "<time>",
+            "id": "project_<7>",
+            "name": "diff",
+            "revision": "1",
+            "schemaVersion": 1,
+            "updatedAt": "<time>"
+          },
+          "repositories": [
+            {
+              "createdAt": "<time>",
+              "id": "repository_<9>",
+              "locationId": "location_<11>",
+              "name": "diff",
+              "projectId": "project_<7>",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "<time>",
+              "vcs": "git"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "workspace-list",
+      "surface": "http",
+      "method": "workspace.list",
+      "parameters": {
+        "afterCursor": "0",
+        "limit": 20,
+        "projectId": "${projectId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [
+              {
+                "createdAt": "<time>",
+                "id": "workspace_<10>",
+                "kind": "local-main",
+                "name": "main",
+                "projectId": "project_<7>",
+                "revision": "1",
+                "schemaVersion": 1,
+                "state": "ready",
+                "updatedAt": "<time>"
+              }
+            ],
+            "method": "workspace.list"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "workspace-show",
+      "surface": "http",
+      "method": "workspace.show",
+      "parameters": { "workspaceId": "${workspaceId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "checkouts": [
+              {
+                "baseRevision": "0adfaa34e60fbb96dd476fd97640dca4f0c84234",
+                "branch": "main",
+                "createdAt": "<time>",
+                "dirty": false,
+                "headRevision": "0adfaa34e60fbb96dd476fd97640dca4f0c84234",
+                "id": "checkout_<6>",
+                "locationId": "location_<11>",
+                "mode": "canonical",
+                "ownership": { "cleanup": "never", "kind": "canonical" },
+                "repositoryId": "repository_<9>",
+                "revision": "1",
+                "role": "primary",
+                "schemaVersion": 1,
+                "state": "ready",
+                "updatedAt": "<time>",
+                "workspaceId": "workspace_<10>"
+              }
+            ],
+            "method": "workspace.show",
+            "workspace": {
+              "createdAt": "<time>",
+              "id": "workspace_<10>",
+              "kind": "local-main",
+              "name": "main",
+              "projectId": "project_<7>",
+              "revision": "1",
+              "schemaVersion": 1,
+              "state": "ready",
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "project-guard-show",
+      "surface": "http",
+      "method": "project.guard.show",
+      "parameters": { "projectId": "${projectId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "guard": {
+              "approvalGrants": { "coordinator": "none" },
+              "browserNetwork": "public",
+              "limits": {
+                "maxDepth": 4,
+                "maxLeasesPerSession": 8,
+                "maxLiveChildren": 8,
+                "maxMessagesPerMinute": 60
+              },
+              "projectId": "project_<7>",
+              "revision": "0",
+              "schemaVersion": "maia.session-guard/v1",
+              "source": "default"
+            },
+            "method": "project.guard.show"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "project-instructions-show",
+      "surface": "http",
+      "method": "project.instructions.show",
+      "parameters": { "projectId": "${projectId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "instructions": null,
+            "method": "project.instructions.show",
+            "projectId": "project_<7>"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "project-pages-empty",
+      "surface": "http",
+      "method": "project.page.list",
+      "parameters": { "projectId": "${projectId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "method": "project.page.list",
+            "pages": [
+              {
+                "createdAt": "<time>",
+                "id": "project_<7>",
+                "order": 0,
+                "projectId": "project_<7>",
+                "purpose": "The Project at a glance: what it is for and what happens now.",
+                "revision": "1",
+                "schemaVersion": "maia.page/v1",
+                "slug": "home",
+                "state": "active",
+                "structureRevision": "1",
+                "title": "Home",
+                "updatedAt": "<time>",
+                "updatedBy": {
+                  "name": "Maia",
+                  "principal": { "id": "node", "kind": "node" }
+                }
+              }
+            ],
+            "projectId": "project_<7>"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "project-context-empty",
+      "surface": "http",
+      "method": "project.context.list",
+      "parameters": {
+        "afterCursor": "0",
+        "limit": 20,
+        "projectId": "${projectId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "project.context.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "goals-empty",
+      "surface": "http",
+      "method": "goal.list",
+      "parameters": { "projectId": "${projectId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [],
+            "method": "goal.list",
+            "projectId": "project_<7>"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "board-tasks-empty",
+      "surface": "http",
+      "method": "board.task.list",
+      "parameters": { "workspaceId": "${workspaceId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": { "items": [], "method": "board.task.list" }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-create",
+      "surface": "cli",
+      "operations": ["session.create"],
+      "argv": [
+        "session",
+        "create",
+        "--workspace",
+        "${workspaceId}",
+        "--title",
+        "diff",
+        "--command-id",
+        "command_diff_session",
+        "--json"
+      ],
+      "save": { "sessionId": "stdout.result.result.sessionId" },
+      "expected": {
+        "exit": 0,
+        "stdout": {
+          "ok": true,
+          "result": {
+            "command": "session.create",
+            "result": {
+              "delivery": "new",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_diff_session",
+                "createdAt": "<time>",
+                "eventCursor": "3",
+                "method": "session.create",
+                "receiptId": "receipt_<12>",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": { "id": "session_<13>", "type": "session" },
+                "updatedAt": "<time>"
+              },
+              "revision": "1",
+              "sessionId": "session_<13>",
+              "state": "idle",
+              "title": "diff",
+              "workspaceId": "workspace_<10>",
+              "workspaceRevision": "1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "sdk-session-show",
+      "surface": "sdk",
+      "operations": ["session.show"],
+      "call": "showSession",
+      "parameters": { "sessionId": "${sessionId}" },
+      "expected": {
+        "ok": true,
+        "result": {
+          "method": "session.show",
+          "session": {
+            "activity": "idle",
+            "createdAt": "<time>",
+            "heldTaskCount": 0,
+            "heldTasks": [],
+            "id": "session_<13>",
+            "projectId": "project_<7>",
+            "revision": "1",
+            "schemaVersion": 4,
+            "state": "idle",
+            "status": "idle",
+            "title": "diff",
+            "unread": false,
+            "updatedAt": "<time>",
+            "wakeOnChildSettle": true,
+            "workspaceId": "workspace_<10>",
+            "workspaceRevision": "1"
+          }
+        }
+      }
+    },
+    {
+      "id": "session-rename",
+      "surface": "http",
+      "method": "session.rename",
+      "parameters": {
+        "commandId": "command_diff_rename",
+        "expectedRevision": "1",
+        "sessionId": "${sessionId}",
+        "title": "renamed"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "delivery": "new",
+            "method": "session.rename",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_diff_rename",
+              "createdAt": "<time>",
+              "eventCursor": "6",
+              "method": "session.rename",
+              "receiptId": "receipt_<14>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "session_<13>", "type": "session" },
+              "updatedAt": "<time>"
+            },
+            "session": {
+              "createdAt": "<time>",
+              "id": "session_<13>",
+              "projectId": "project_<7>",
+              "revision": "2",
+              "schemaVersion": 4,
+              "state": "idle",
+              "title": "renamed",
+              "updatedAt": "<time>",
+              "wakeOnChildSettle": true,
+              "workspaceId": "workspace_<10>",
+              "workspaceRevision": "1"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-rename-stale",
+      "surface": "http",
+      "method": "session.rename",
+      "parameters": {
+        "commandId": "command_diff_rename_stale",
+        "expectedRevision": "1",
+        "sessionId": "${sessionId}",
+        "title": "stale"
+      },
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "storage_conflict",
+            "message": "The session revision changed before the rename: it is now 2; retry at that revision with the same command id.",
+            "retryable": true
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 409
+      }
+    },
+    {
+      "id": "session-pin",
+      "surface": "http",
+      "method": "session.pin",
+      "parameters": {
+        "commandId": "command_diff_pin",
+        "expectedRevision": "2",
+        "pinned": true,
+        "sessionId": "${sessionId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "delivery": "new",
+            "method": "session.pin",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "3",
+              "commandId": "command_diff_pin",
+              "createdAt": "<time>",
+              "eventCursor": "7",
+              "method": "session.pin",
+              "receiptId": "receipt_<15>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "session_<13>", "type": "session" },
+              "updatedAt": "<time>"
+            },
+            "session": {
+              "createdAt": "<time>",
+              "id": "session_<13>",
+              "pinnedAt": "<time>",
+              "projectId": "project_<7>",
+              "revision": "3",
+              "schemaVersion": 4,
+              "state": "idle",
+              "title": "renamed",
+              "updatedAt": "<time>",
+              "wakeOnChildSettle": true,
+              "workspaceId": "workspace_<10>",
+              "workspaceRevision": "1"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-read",
+      "surface": "http",
+      "method": "session.read.mark",
+      "parameters": {
+        "commandId": "command_diff_read",
+        "sessionId": "${sessionId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "delivery": "new",
+            "method": "session.read.mark",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_diff_read",
+              "createdAt": "<time>",
+              "eventCursor": "8",
+              "method": "session.read.mark",
+              "receiptId": "receipt_<16>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "session_<13>", "type": "session" },
+              "updatedAt": "<time>"
+            },
+            "triage": { "sessionId": "session_<13>", "unread": false }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-snooze",
+      "surface": "http",
+      "method": "session.snooze.set",
+      "parameters": {
+        "commandId": "command_diff_snooze",
+        "sessionId": "${sessionId}",
+        "until": "2099-01-01T00:00:00Z"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "delivery": "new",
+            "method": "session.snooze.set",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_diff_snooze",
+              "createdAt": "<time>",
+              "eventCursor": "9",
+              "method": "session.snooze.set",
+              "receiptId": "receipt_<17>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "session_<13>", "type": "session" },
+              "updatedAt": "<time>"
+            },
+            "triage": {
+              "sessionId": "session_<13>",
+              "snoozedUntil": "2099-01-01T00:00:00.000Z",
+              "unread": false
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-unsnooze",
+      "surface": "http",
+      "method": "session.snooze.clear",
+      "parameters": {
+        "commandId": "command_diff_unsnooze",
+        "sessionId": "${sessionId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "delivery": "new",
+            "method": "session.snooze.clear",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "3",
+              "commandId": "command_diff_unsnooze",
+              "createdAt": "<time>",
+              "eventCursor": "10",
+              "method": "session.snooze.clear",
+              "receiptId": "receipt_<18>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "session_<13>", "type": "session" },
+              "updatedAt": "<time>"
+            },
+            "triage": { "sessionId": "session_<13>", "unread": false }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-settings-refused",
+      "surface": "http",
+      "method": "session.settings.set",
+      "parameters": {
+        "commandId": "command_diff_settings",
+        "effort": "high",
+        "expectedRevision": "3",
+        "sessionId": "${sessionId}"
+      },
+      "expected": {
+        "payload": {
+          "error": {
+            "code": "command_not_implemented",
+            "message": "Session session_<13> has no vendor executor, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 404
+      }
+    },
+    {
+      "id": "session-tools-unconfigured",
+      "surface": "http",
+      "method": "session.tools.show",
+      "parameters": { "sessionId": "${sessionId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "loaded": [
+              "board",
+              "browser",
+              "children",
+              "fork",
+              "goals",
+              "inbox",
+              "mailbox",
+              "pages",
+              "pulls",
+              "queue",
+              "routines",
+              "runtime",
+              "secrets",
+              "triggers"
+            ],
+            "method": "session.tools.show",
+            "offered": [],
+            "source": "node-defaults",
+            "tools": [
+              "board_message_post",
+              "board_message_reply",
+              "board_path_read",
+              "board_task_claim",
+              "board_task_complete",
+              "board_task_create",
+              "board_task_fail",
+              "board_task_list",
+              "board_task_release",
+              "board_task_renew",
+              "board_task_show",
+              "board_thread_show",
+              "browser_act",
+              "browser_close",
+              "browser_navigate",
+              "browser_open",
+              "browser_screenshot",
+              "browser_snapshot",
+              "context_show",
+              "goal_list",
+              "inbox_post",
+              "node_status",
+              "port_lease_acquire",
+              "port_lease_list",
+              "port_lease_release",
+              "port_lease_renew",
+              "pr_checks_log_read",
+              "pr_checks_rerun_preview",
+              "pr_link",
+              "pr_merge_preview",
+              "pr_status",
+              "pr_unlink",
+              "project_knowledge_search",
+              "project_page_history",
+              "project_page_list",
+              "project_page_patch",
+              "project_page_restore",
+              "project_page_show",
+              "routine_list",
+              "routine_runs",
+              "routine_show",
+              "secret_http",
+              "secret_reference",
+              "secret_request",
+              "session_background_list",
+              "session_background_mark",
+              "session_fork_preview",
+              "session_git_ship_preview",
+              "session_inbox_ack",
+              "session_inbox_check",
+              "session_list",
+              "session_message_send",
+              "session_search",
+              "session_switch_preview",
+              "session_tools_show",
+              "trigger_cancel",
+              "trigger_create",
+              "trigger_list",
+              "trigger_show",
+              "turn_show",
+              "approval_list",
+              "approval_respond",
+              "approval_show",
+              "goal_clear",
+              "goal_mark",
+              "goal_set",
+              "goal_show",
+              "goal_transition",
+              "goal_update",
+              "project_guard_show",
+              "project_page_archive",
+              "project_page_create",
+              "project_page_move",
+              "session_background_cancel_confirm",
+              "session_background_cancel_preview",
+              "session_create",
+              "session_show",
+              "session_start",
+              "session_stop",
+              "turn_cancel",
+              "turn_queue_edit",
+              "turn_queue_list",
+              "turn_queue_promote",
+              "turn_send"
+            ],
+            "unavailable": []
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-search",
+      "surface": "http",
+      "method": "session.search",
+      "parameters": { "projectId": "${projectId}", "query": "renamed" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [
+              {
+                "at": "<time>",
+                "field": "title",
+                "projectId": "project_<7>",
+                "sessionId": "session_<13>",
+                "snippet": {
+                  "ranges": [{ "end": 7, "start": 0 }],
+                  "text": "renamed"
+                },
+                "title": "renamed"
+              }
+            ],
+            "method": "session.search"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "session-list",
+      "surface": "http",
+      "method": "session.list",
+      "parameters": { "projectId": "${projectId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "attention": [],
+            "items": [
+              {
+                "activity": "idle",
+                "createdAt": "<time>",
+                "heldTaskCount": 0,
+                "heldTasks": [],
+                "id": "session_<13>",
+                "pinnedAt": "<time>",
+                "projectId": "project_<7>",
+                "revision": "3",
+                "schemaVersion": 4,
+                "state": "idle",
+                "status": "idle",
+                "title": "renamed",
+                "unread": false,
+                "updatedAt": "<time>",
+                "wakeOnChildSettle": true,
+                "workspaceId": "workspace_<10>",
+                "workspaceRevision": "1"
+              }
+            ],
+            "method": "session.list"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "goal-set",
+      "surface": "http",
+      "method": "goal.set",
+      "parameters": {
+        "commandId": "command_diff_goal",
+        "dod": [{ "run": "true", "text": "tests pass" }],
+        "sessionId": "${sessionId}",
+        "text": "Ship it"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_goal",
+            "delivery": "new",
+            "goal": {
+              "budget": null,
+              "digest": "<sha256:19>",
+              "dod": [
+                { "done": null, "line": 1, "run": "true", "text": "tests pass" }
+              ],
+              "revision": "1",
+              "sessionId": "session_<13>",
+              "setAt": "<time>",
+              "state": "active",
+              "text": "Ship it",
+              "version": 1
+            },
+            "method": "goal.set",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_diff_goal",
+              "createdAt": "<time>",
+              "eventCursor": "11",
+              "method": "goal.set",
+              "receiptId": "receipt_<20>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "session_<13>", "type": "session-goal" },
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "goal-show",
+      "surface": "http",
+      "method": "goal.show",
+      "parameters": { "sessionId": "${sessionId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "goal": {
+              "budget": null,
+              "digest": "<sha256:19>",
+              "dod": [
+                { "done": null, "line": 1, "run": "true", "text": "tests pass" }
+              ],
+              "revision": "1",
+              "sessionId": "session_<13>",
+              "setAt": "<time>",
+              "state": "active",
+              "text": "Ship it",
+              "version": 1
+            },
+            "method": "goal.show",
+            "revision": "1",
+            "sessionId": "session_<13>"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "goal-clear",
+      "surface": "cli",
+      "operations": ["goal.clear"],
+      "argv": ["goal", "clear", "${sessionId}", "--json"],
+      "expected": {
+        "exit": 0,
+        "stdout": {
+          "ok": true,
+          "result": {
+            "command": "goal.clear",
+            "result": {
+              "commandId": "command_<21>",
+              "delivery": "new",
+              "expectedRevision": "1",
+              "method": "goal.clear",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "2",
+                "commandId": "command_<21>",
+                "createdAt": "<time>",
+                "eventCursor": "12",
+                "method": "goal.clear",
+                "receiptId": "receipt_<22>",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": { "id": "session_<13>", "type": "session-goal" },
+                "updatedAt": "<time>"
+              },
+              "revision": "2",
+              "sessionId": "session_<13>"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "board-post",
+      "surface": "http",
+      "method": "board.message.post",
+      "parameters": {
+        "commandId": "command_diff_post",
+        "path": "notes/a",
+        "text": "hello",
+        "workspaceId": "${workspaceId}"
+      },
+      "save": { "threadId": "payload.result.message.threadId" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_post",
+            "delivery": "new",
+            "message": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "thread_<23>",
+              "labels": [],
+              "links": [],
+              "schemaVersion": "maia.board/v1",
+              "text": "hello",
+              "threadId": "thread_<23>"
+            },
+            "method": "board.message.post",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_diff_post",
+              "createdAt": "<time>",
+              "eventCursor": "13",
+              "method": "board.message.post",
+              "receiptId": "receipt_<24>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "thread_<23>", "type": "board_thread" },
+              "updatedAt": "<time>"
+            },
+            "thread": {
+              "boardId": "board_<25>",
+              "createdAt": "<time>",
+              "id": "thread_<23>",
+              "path": "notes/a",
+              "schemaVersion": "maia.board/v1"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "board-reply",
+      "surface": "http",
+      "method": "board.message.reply",
+      "parameters": {
+        "commandId": "command_diff_reply",
+        "text": "again",
+        "threadId": "${threadId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_reply",
+            "delivery": "new",
+            "message": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "message_<26>",
+              "labels": [],
+              "links": [],
+              "schemaVersion": "maia.board/v1",
+              "text": "again",
+              "threadId": "thread_<23>"
+            },
+            "method": "board.message.reply",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_diff_reply",
+              "createdAt": "<time>",
+              "eventCursor": "14",
+              "method": "board.message.reply",
+              "receiptId": "receipt_<27>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "thread_<23>", "type": "board_thread" },
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "board-thread",
+      "surface": "http",
+      "method": "board.thread.show",
+      "parameters": { "threadId": "${threadId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "actor": { "id": "actor_local_user", "kind": "person" },
+            "messages": [
+              {
+                "author": { "id": "actor_local_user", "kind": "person" },
+                "createdAt": "<time>",
+                "id": "thread_<23>",
+                "labels": [],
+                "links": [],
+                "schemaVersion": "maia.board/v1",
+                "text": "hello",
+                "threadId": "thread_<23>"
+              },
+              {
+                "author": { "id": "actor_local_user", "kind": "person" },
+                "createdAt": "<time>",
+                "id": "message_<26>",
+                "labels": [],
+                "links": [],
+                "schemaVersion": "maia.board/v1",
+                "text": "again",
+                "threadId": "thread_<23>"
+              }
+            ],
+            "method": "board.thread.show",
+            "thread": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "excerpt": "hello",
+              "id": "thread_<23>",
+              "lastActivityAt": "<time>",
+              "path": "notes/a",
+              "replyCount": 1,
+              "schemaVersion": "maia.board/v1",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "board-read",
+      "surface": "cli",
+      "operations": ["board.path.read"],
+      "argv": [
+        "board",
+        "read",
+        "notes/a",
+        "--workspace",
+        "${workspaceId}",
+        "--json"
+      ],
+      "expected": {
+        "exit": 0,
+        "stdout": {
+          "ok": true,
+          "result": {
+            "command": "board.path.read",
+            "result": {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "items": [
+                {
+                  "author": { "id": "actor_local_user", "kind": "person" },
+                  "createdAt": "<time>",
+                  "excerpt": "hello",
+                  "id": "thread_<23>",
+                  "lastActivityAt": "<time>",
+                  "path": "notes/a",
+                  "replyCount": 1,
+                  "schemaVersion": "maia.board/v1",
+                  "workspaceId": "workspace_<10>"
+                }
+              ],
+              "method": "board.path.read"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "task-create",
+      "surface": "http",
+      "method": "board.task.create",
+      "parameters": {
+        "commandId": "command_diff_task",
+        "path": "work/a",
+        "text": "do it",
+        "workspaceId": "${workspaceId}"
+      },
+      "save": { "taskId": "payload.result.task.id" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_task",
+            "delivery": "new",
+            "method": "board.task.create",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_diff_task",
+              "createdAt": "<time>",
+              "eventCursor": "15",
+              "method": "board.task.create",
+              "receiptId": "receipt_<28>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "task_<29>", "type": "board_task" },
+              "updatedAt": "<time>"
+            },
+            "task": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "ownedBy": "board",
+              "path": "work/a",
+              "priority": "normal",
+              "revision": "1",
+              "schemaVersion": "maia.board/v1",
+              "state": "ready",
+              "text": "do it",
+              "title": "do it",
+              "updatedAt": "<time>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "task-claim",
+      "surface": "http",
+      "method": "board.task.claim",
+      "parameters": {
+        "commandId": "command_diff_claim",
+        "expectedRevision": "1",
+        "taskId": "${taskId}"
+      },
+      "save": { "claimToken": "payload.result.claimToken" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "claimToken": "<token>",
+            "commandId": "command_diff_claim",
+            "delivery": "new",
+            "method": "board.task.claim",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_diff_claim",
+              "createdAt": "<time>",
+              "eventCursor": "16",
+              "method": "board.task.claim",
+              "receiptId": "receipt_<30>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "task_<29>", "type": "board_task" },
+              "updatedAt": "<time>"
+            },
+            "task": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "claim": {
+                "binding": "lease",
+                "claimant": { "id": "actor_local_user", "kind": "person" },
+                "claimedAt": "<time>",
+                "leaseExpiresAt": "<time>"
+              },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "ownedBy": "board",
+              "path": "work/a",
+              "priority": "normal",
+              "revision": "2",
+              "schemaVersion": "maia.board/v1",
+              "state": "claimed",
+              "text": "do it",
+              "title": "do it",
+              "updatedAt": "<time>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "task-release",
+      "surface": "http",
+      "method": "board.task.release",
+      "parameters": {
+        "claimToken": "${claimToken}",
+        "commandId": "command_diff_release",
+        "expectedRevision": "2",
+        "taskId": "${taskId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_release",
+            "delivery": "new",
+            "method": "board.task.release",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "3",
+              "commandId": "command_diff_release",
+              "createdAt": "<time>",
+              "eventCursor": "17",
+              "method": "board.task.release",
+              "receiptId": "receipt_<31>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "task_<29>", "type": "board_task" },
+              "updatedAt": "<time>"
+            },
+            "task": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "ownedBy": "board",
+              "path": "work/a",
+              "priority": "normal",
+              "revision": "3",
+              "schemaVersion": "maia.board/v1",
+              "state": "ready",
+              "text": "do it",
+              "title": "do it",
+              "updatedAt": "<time>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "task-update",
+      "surface": "http",
+      "method": "board.task.update",
+      "parameters": {
+        "commandId": "command_diff_update",
+        "expectedRevision": "3",
+        "taskId": "${taskId}",
+        "text": "do it well"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_update",
+            "delivery": "new",
+            "method": "board.task.update",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "4",
+              "commandId": "command_diff_update",
+              "createdAt": "<time>",
+              "eventCursor": "18",
+              "method": "board.task.update",
+              "receiptId": "receipt_<32>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "task_<29>", "type": "board_task" },
+              "updatedAt": "<time>"
+            },
+            "task": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "ownedBy": "board",
+              "path": "work/a",
+              "priority": "normal",
+              "revision": "4",
+              "schemaVersion": "maia.board/v1",
+              "state": "ready",
+              "text": "do it well",
+              "title": "do it well",
+              "updatedAt": "<time>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "task-cancel",
+      "surface": "http",
+      "method": "board.task.cancel",
+      "parameters": {
+        "commandId": "command_diff_cancel",
+        "expectedRevision": "4",
+        "taskId": "${taskId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_cancel",
+            "delivery": "new",
+            "method": "board.task.cancel",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "5",
+              "commandId": "command_diff_cancel",
+              "createdAt": "<time>",
+              "eventCursor": "19",
+              "method": "board.task.cancel",
+              "receiptId": "receipt_<33>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "task_<29>", "type": "board_task" },
+              "updatedAt": "<time>"
+            },
+            "task": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "ownedBy": "board",
+              "path": "work/a",
+              "priority": "normal",
+              "revision": "5",
+              "schemaVersion": "maia.board/v1",
+              "state": "cancelled",
+              "text": "do it well",
+              "title": "do it well",
+              "updatedAt": "<time>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "task-reopen",
+      "surface": "http",
+      "method": "board.task.reopen",
+      "parameters": {
+        "commandId": "command_diff_reopen",
+        "expectedRevision": "5",
+        "taskId": "${taskId}"
+      },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_reopen",
+            "delivery": "new",
+            "method": "board.task.reopen",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "6",
+              "commandId": "command_diff_reopen",
+              "createdAt": "<time>",
+              "eventCursor": "20",
+              "method": "board.task.reopen",
+              "receiptId": "receipt_<34>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "task_<29>", "type": "board_task" },
+              "updatedAt": "<time>"
+            },
+            "task": {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "ownedBy": "board",
+              "path": "work/a",
+              "priority": "normal",
+              "revision": "6",
+              "schemaVersion": "maia.board/v1",
+              "state": "ready",
+              "text": "do it well",
+              "title": "do it well",
+              "updatedAt": "<time>",
+              "workspaceId": "workspace_<10>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "sdk-task-show",
+      "surface": "sdk",
+      "operations": ["board.task.show"],
+      "call": "showBoardTask",
+      "parameters": { "taskId": "${taskId}" },
+      "expected": {
+        "ok": true,
+        "result": {
+          "activity": [
+            {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "at": "<time>",
+              "kind": "created",
+              "origin": "maia",
+              "revision": "1"
+            },
+            {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "at": "<time>",
+              "kind": "claimed",
+              "origin": "maia",
+              "revision": "2"
+            },
+            {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "at": "<time>",
+              "kind": "released",
+              "origin": "maia",
+              "revision": "3"
+            },
+            {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "at": "<time>",
+              "fields": ["text"],
+              "kind": "updated",
+              "origin": "maia",
+              "revision": "4"
+            },
+            {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "at": "<time>",
+              "kind": "cancelled",
+              "origin": "maia",
+              "revision": "5"
+            },
+            {
+              "actor": { "id": "actor_local_user", "kind": "person" },
+              "at": "<time>",
+              "kind": "reopened",
+              "origin": "maia",
+              "revision": "6"
+            }
+          ],
+          "messages": [
+            {
+              "author": { "id": "actor_local_user", "kind": "person" },
+              "createdAt": "<time>",
+              "id": "task_<29>",
+              "labels": [],
+              "links": [],
+              "schemaVersion": "maia.board/v1",
+              "text": "do it well",
+              "threadId": "task_<29>"
+            }
+          ],
+          "method": "board.task.show",
+          "replyCount": 0,
+          "task": {
+            "author": { "id": "actor_local_user", "kind": "person" },
+            "createdAt": "<time>",
+            "id": "task_<29>",
+            "labels": [],
+            "ownedBy": "board",
+            "path": "work/a",
+            "priority": "normal",
+            "revision": "6",
+            "schemaVersion": "maia.board/v1",
+            "state": "ready",
+            "text": "do it well",
+            "title": "do it well",
+            "updatedAt": "<time>",
+            "workspaceId": "workspace_<10>"
+          }
+        }
+      }
+    },
+    {
+      "id": "lease-acquire",
+      "surface": "http",
+      "method": "port.lease.acquire",
+      "parameters": { "commandId": "command_diff_lease", "purpose": "diff" },
+      "ignore": ["payload.result.lease.ports"],
+      "save": { "leaseId": "payload.result.lease.leaseId" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_lease",
+            "delivery": "new",
+            "lease": {
+              "expiresAt": "<time>",
+              "grantedAt": "<time>",
+              "leaseId": "port_lease_<35>",
+              "owner": { "kind": "principal", "principalId": "client_local" },
+              "ports": "<ignored>",
+              "purpose": "diff",
+              "revision": "1",
+              "schemaVersion": "maia.port-lease/v1",
+              "state": "active",
+              "updatedAt": "<time>"
+            },
+            "method": "port.lease.acquire",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_diff_lease",
+              "createdAt": "<time>",
+              "eventCursor": "21",
+              "method": "port.lease.acquire",
+              "receiptId": "receipt_<36>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "port_lease_<35>", "type": "port_lease" },
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "lease-renew",
+      "surface": "http",
+      "method": "port.lease.renew",
+      "parameters": {
+        "commandId": "command_diff_renew",
+        "expectedRevision": "1",
+        "leaseId": "${leaseId}"
+      },
+      "ignore": ["payload.result.lease.ports"],
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_renew",
+            "delivery": "new",
+            "expectedRevision": "1",
+            "lease": {
+              "expiresAt": "<time>",
+              "grantedAt": "<time>",
+              "leaseId": "port_lease_<35>",
+              "owner": { "kind": "principal", "principalId": "client_local" },
+              "ports": "<ignored>",
+              "purpose": "diff",
+              "revision": "2",
+              "schemaVersion": "maia.port-lease/v1",
+              "state": "active",
+              "updatedAt": "<time>"
+            },
+            "method": "port.lease.renew",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_diff_renew",
+              "createdAt": "<time>",
+              "eventCursor": "22",
+              "method": "port.lease.renew",
+              "receiptId": "receipt_<37>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "port_lease_<35>", "type": "port_lease" },
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "lease-release",
+      "surface": "http",
+      "method": "port.lease.release",
+      "parameters": {
+        "commandId": "command_diff_lease_release",
+        "leaseId": "${leaseId}"
+      },
+      "ignore": ["payload.result.lease.ports"],
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "commandId": "command_diff_lease_release",
+            "delivery": "new",
+            "lease": {
+              "endReason": "owner_released",
+              "expiresAt": "<time>",
+              "grantedAt": "<time>",
+              "leaseId": "port_lease_<35>",
+              "owner": { "kind": "principal", "principalId": "client_local" },
+              "ports": "<ignored>",
+              "purpose": "diff",
+              "revision": "3",
+              "schemaVersion": "maia.port-lease/v1",
+              "state": "released",
+              "updatedAt": "<time>"
+            },
+            "method": "port.lease.release",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "3",
+              "commandId": "command_diff_lease_release",
+              "createdAt": "<time>",
+              "eventCursor": "23",
+              "method": "port.lease.release",
+              "receiptId": "receipt_<38>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "port_lease_<35>", "type": "port_lease" },
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "context-record",
+      "surface": "http",
+      "method": "project.context.record",
+      "parameters": {
+        "attribution": "user",
+        "body": "a note",
+        "commandId": "command_diff_note",
+        "projectId": "${projectId}"
+      },
+      "save": { "noteId": "payload.result.note.id" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "delivery": "new",
+            "method": "project.context.record",
+            "note": {
+              "attribution": "user",
+              "body": "a note",
+              "createdAt": "<time>",
+              "id": "note_<39>",
+              "projectId": "project_<7>",
+              "schemaVersion": 1,
+              "sequence": "1"
+            },
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_diff_note",
+              "createdAt": "<time>",
+              "eventCursor": "24",
+              "method": "project.context.record",
+              "receiptId": "receipt_<40>",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": { "id": "project_<7>", "type": "project" },
+              "updatedAt": "<time>"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "context-show",
+      "surface": "http",
+      "method": "project.context.show",
+      "parameters": { "noteId": "${noteId}" },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "method": "project.context.show",
+            "note": {
+              "attribution": "user",
+              "body": "a note",
+              "createdAt": "<time>",
+              "id": "note_<39>",
+              "projectId": "project_<7>",
+              "schemaVersion": 1,
+              "sequence": "1"
+            }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "hold-place",
+      "surface": "cli",
+      "operations": ["hold.place.preview", "hold.place.confirm"],
+      "argv": [
+        "hold",
+        "place",
+        "--project",
+        "${projectId}",
+        "--reason",
+        "diff",
+        "--command-id",
+        "command_diff_hold",
+        "--yes",
+        "--json"
+      ],
+      "expected": {
+        "exit": 0,
+        "stdout": {
+          "ok": true,
+          "result": {
+            "command": "hold.place.confirm",
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_diff_hold",
+              "delivery": "new",
+              "hold": {
+                "createdAt": "<time>",
+                "id": "hold_<41>",
+                "reason": "diff",
+                "revision": "1",
+                "running": "keep",
+                "schemaVersion": "maia.hold/v1",
+                "state": "active",
+                "targets": [{ "id": "project_<7>", "kind": "project" }],
+                "updatedAt": "<time>"
+              },
+              "inputDigest": "<sha256:42>",
+              "method": "hold.place.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_diff_hold",
+                "createdAt": "<time>",
+                "eventCursor": "25",
+                "method": "hold.place.confirm",
+                "receiptId": "receipt_<43>",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": { "id": "hold_<41>", "type": "hold" },
+                "updatedAt": "<time>"
+              },
+              "stoppedSessionIds": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "hold-list",
+      "surface": "http",
+      "method": "hold.list",
+      "parameters": { "limit": 20 },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [
+              {
+                "createdAt": "<time>",
+                "id": "hold_<41>",
+                "reason": "diff",
+                "revision": "1",
+                "running": "keep",
+                "schemaVersion": "maia.hold/v1",
+                "state": "active",
+                "targets": [{ "id": "project_<7>", "kind": "project" }],
+                "updatedAt": "<time>"
+              }
+            ],
+            "method": "hold.list"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "port-leases",
+      "surface": "http",
+      "method": "port.lease.list",
+      "parameters": { "limit": 20 },
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "items": [],
+            "method": "port.lease.list",
+            "range": { "end": 41999, "start": 41000 }
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    },
+    {
+      "id": "events-read-after",
+      "surface": "http",
+      "method": "events.read",
+      "parameters": {},
+      "expected": {
+        "payload": {
+          "ok": true,
+          "result": {
+            "events": [
+              {
+                "id": "event_<3>",
+                "kind": "node.started",
+                "node": "node_<4>",
+                "payload": { "previousShutdown": "clean" },
+                "schemaVersion": "maia.event.v2",
+                "seq": "1",
+                "source": "node",
+                "subject": { "id": "node", "seq": "1", "type": "node" },
+                "ts": "<time>",
+                "v": 1
+              },
+              {
+                "command": "command_diff_session",
+                "id": "event_<44>",
+                "kind": "session.activity.changed",
+                "node": "node_<4>",
+                "payload": { "from": null, "to": "idle" },
+                "schemaVersion": "maia.event.v2",
+                "seq": "4",
+                "source": "session",
+                "subject": {
+                  "id": "session_<13>",
+                  "seq": "1",
+                  "type": "session-activity"
+                },
+                "ts": "<time>",
+                "v": 1
+              },
+              {
+                "command": "command_diff_session",
+                "id": "event_<45>",
+                "kind": "session.status.changed",
+                "node": "node_<4>",
+                "payload": { "from": null, "to": "idle" },
+                "schemaVersion": "maia.event.v2",
+                "seq": "5",
+                "source": "session",
+                "subject": {
+                  "id": "session_<13>",
+                  "seq": "1",
+                  "type": "session-status"
+                },
+                "ts": "<time>",
+                "v": 1
+              },
+              {
+                "command": "command_diff_goal",
+                "id": "event_<46>",
+                "kind": "goal.changed",
+                "node": "node_<4>",
+                "payload": {
+                  "change": "set",
+                  "digest": "<sha256:19>",
+                  "previousRevision": null,
+                  "revision": "1",
+                  "sessionId": "session_<13>"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "11",
+                "source": "goal",
+                "subject": {
+                  "id": "session_<13>",
+                  "seq": "1",
+                  "type": "session-goal"
+                },
+                "ts": "<time>",
+                "v": 1
+              },
+              {
+                "command": "command_<21>",
+                "id": "event_<47>",
+                "kind": "goal.changed",
+                "node": "node_<4>",
+                "payload": {
+                  "change": "cleared",
+                  "digest": null,
+                  "previousRevision": "1",
+                  "revision": "2",
+                  "sessionId": "session_<13>"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "12",
+                "source": "goal",
+                "subject": {
+                  "id": "session_<13>",
+                  "seq": "2",
+                  "type": "session-goal"
+                },
+                "ts": "<time>",
+                "v": 1
+              }
+            ],
+            "head": "25",
+            "method": "events.read",
+            "next": "<cursor:48>",
+            "oldest": "1",
+            "status": "ok"
+          }
+        },
+        "protocolVersion": "maia.protocol/v1alpha1",
+        "status": 200
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
 import { hasBaselinedPackage } from "./native-gate.mjs";
+import { NATIVE_UNAVAILABLE } from "./test-diff.mjs";
 
 /**
  * Architecture guardrails (docs/contributing/architecture.mdx#guardrails):
@@ -148,6 +149,18 @@ export const checks = [
     runs: "pnpm native:gate <package>; no CI job until a package has a baseline",
     skip: "no baselined package yet",
     source: "scripts/quality/native-gate.mjs",
+  }),
+  solo({
+    command: ["scripts/quality/test-diff.mjs", "--target", "native"],
+    id: "test-diff",
+    local: false,
+    owner: tooling,
+    removal:
+      "when the native go/no-go drops the native build, with its target; until then it stays",
+    rule: "a native build answers the public surfaces and codec vectors byte for byte like the Node build",
+    runs: "pnpm test:diff --target node by hand; no CI job until a native build exists",
+    skip: NATIVE_UNAVAILABLE,
+    source: "scripts/quality/test-diff.mjs",
   }),
   solo({
     id: "headless-surface",

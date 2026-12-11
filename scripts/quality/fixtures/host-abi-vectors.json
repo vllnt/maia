@@ -1,0 +1,1395 @@
+{
+  "vectors": [
+    {
+      "id": "encode-0x0001-launch",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "arguments_": ["status", "", "é"],
+            "environment": { "LANG": "C.UTF-8", "MAIA_TEST": "yes" },
+            "executable": "/usr/bin/git",
+            "limits": {
+              "maximumCpuTimeMilliseconds": 60000,
+              "maximumMemoryBytes": 536870912,
+              "maximumProcessCount": 8,
+              "maximumWallTimeMilliseconds": 120000
+            },
+            "selectedTier": "vouched_runtime",
+            "standardInput": "pipe",
+            "streamLimits": {
+              "maximumDataChunkBytes": 16384,
+              "maximumPendingInputBytes": 65536,
+              "maximumPendingOutputBytes": 262144
+            },
+            "targetTriple": "darwin-arm64",
+            "workingDirectory": "/private/tmp/repository"
+          },
+          "type": 1
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030001000000965a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00010002000000000000ea60000000002000000000000008000000000001d4c0000100000000000c2f7573722f62696e2f676974000000172f707269766174652f746d702f7265706f7369746f72790003000000067374617475730000000000000002c3a9000200044c414e4700000007432e5554462d3800094d4149415f5445535400000003796573000040000001000000040000"
+      }
+    },
+    {
+      "id": "encode-0x0001-launch-terminal",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "arguments_": ["status", "", "é"],
+            "environment": { "LANG": "C.UTF-8", "MAIA_TEST": "yes" },
+            "executable": "/usr/bin/git",
+            "limits": {
+              "maximumCpuTimeMilliseconds": 60000,
+              "maximumMemoryBytes": 536870912,
+              "maximumProcessCount": 8,
+              "maximumWallTimeMilliseconds": 120000
+            },
+            "selectedTier": "local_user_interactive_terminal",
+            "standardInput": "pipe",
+            "streamLimits": {
+              "maximumDataChunkBytes": 32768,
+              "maximumPendingInputBytes": 65536,
+              "maximumPendingOutputBytes": 262144
+            },
+            "targetTriple": "darwin-arm64",
+            "workingDirectory": "/private/tmp/repository",
+            "interactiveTerminal": {
+              "columns": 80,
+              "generation": 1,
+              "nativeOperationSequence": 1,
+              "terminalId": "terminal_protocol",
+              "rows": 24
+            }
+          },
+          "type": 1
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030001000000b35a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00010004000000000000ea60000000002000000000000008000000000001d4c0000100000000000c2f7573722f62696e2f676974000000172f707269766174652f746d702f7265706f7369746f72790003000000067374617475730000000000000002c3a9000200044c414e4700000007432e5554462d3800094d4149415f544553540000000379657300008000000100000004000000117465726d696e616c5f70726f746f636f6c00010000000100500018"
+      }
+    },
+    {
+      "id": "encode-0x0002-start",
+      "kind": "host.encode",
+      "input": {
+        "message": { "type": 2 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030002000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      }
+    },
+    {
+      "id": "encode-0x0003-stdin-data",
+      "kind": "host.encode",
+      "input": {
+        "message": { "body": { "$bytes": "696e707574" }, "type": 3 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030003000000055a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a696e707574"
+      }
+    },
+    {
+      "id": "encode-0x0004-stdin-close",
+      "kind": "host.encode",
+      "input": {
+        "message": { "type": 4 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030004000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      }
+    },
+    {
+      "id": "encode-0x0005-terminate",
+      "kind": "host.encode",
+      "input": {
+        "message": { "body": "wall_time_limit", "type": 5 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030005000000025a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0009"
+      }
+    },
+    {
+      "id": "encode-0x0006-terminal-close",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "generation": 1,
+            "nativeOperationSequence": 2,
+            "terminalId": "terminal_protocol"
+          },
+          "type": 6
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300030006000000195a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c000100000002"
+      }
+    },
+    {
+      "id": "encode-0x0007-terminal-resize",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "columns": 80,
+            "generation": 1,
+            "nativeOperationSequence": 2,
+            "terminalId": "terminal_protocol",
+            "rows": 24
+          },
+          "type": 7
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000300070000001d5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c00010000000200500018"
+      }
+    },
+    {
+      "id": "encode-0x0008-terminal-signal",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "generation": 1,
+            "nativeOperationSequence": 2,
+            "terminalId": "terminal_protocol",
+            "signal": "interrupt"
+          },
+          "type": 8
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000300080000001b5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c0001000000020002"
+      }
+    },
+    {
+      "id": "encode-0x0009-terminal-write",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "generation": 1,
+            "nativeOperationSequence": 2,
+            "terminalId": "terminal_protocol",
+            "byteLength": 1,
+            "bytes": { "$bytes": "61" },
+            "inputId": "input_diff",
+            "inputSequence": 1,
+            "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+          },
+          "type": 9
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000300090000004e5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c000100000002000a696e7075745f646966660000000100000001ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb61"
+      }
+    },
+    {
+      "id": "encode-0x000A-lease",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "milliseconds": 30000,
+            "token": {
+              "$bytes": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "type": 10
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d414941504830330003000a000000245a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000075307777777777777777777777777777777777777777777777777777777777777777"
+      }
+    },
+    {
+      "id": "encode-0x000B-attach",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "token": {
+              "$bytes": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "type": 11
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d414941504830330003000b000000205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a7777777777777777777777777777777777777777777777777777777777777777"
+      }
+    },
+    {
+      "id": "encode-0x000C-attach-replay",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "token": {
+              "$bytes": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "type": 12
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d414941504830330003000c000000205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a7777777777777777777777777777777777777777777777777777777777777777"
+      }
+    },
+    {
+      "id": "encode-0x8001-prepared",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "capabilityBitmap": { "$bigint": "8380408" },
+            "receipt": {
+              "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "selectedTier": "vouched_runtime",
+            "targetTriple": "darwin-arm64"
+          },
+          "type": 32769
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000380010000002c5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0001000200000000007fdff81111111111111111111111111111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "id": "encode-0x8002-started",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": { "monotonicTimeNanoseconds": { "$bigint": "123456789" } },
+          "type": 32770
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000380020000000a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000075bcd150000"
+      }
+    },
+    {
+      "id": "encode-0x8002-started-terminal",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "monotonicTimeNanoseconds": { "$bigint": "123456789" },
+            "terminal": {
+              "generation": 1,
+              "nativeOperationSequence": 1,
+              "terminalId": "terminal_protocol"
+            }
+          },
+          "type": 32770
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038002000000235a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000075bcd15000100117465726d696e616c5f70726f746f636f6c000100000001"
+      }
+    },
+    {
+      "id": "encode-0x8003-stdout-data",
+      "kind": "host.encode",
+      "input": {
+        "message": { "body": { "$bytes": "6f7574" }, "type": 32771 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038003000000035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a6f7574"
+      }
+    },
+    {
+      "id": "encode-0x8004-stderr-data",
+      "kind": "host.encode",
+      "input": {
+        "message": { "body": { "$bytes": "657272" }, "type": 32772 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038004000000035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a657272"
+      }
+    },
+    {
+      "id": "encode-0x8005-snapshot",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "capabilityBitmap": { "$bigint": "8380408" },
+            "host": {
+              "cpuTimeMilliseconds": {
+                "state": "available",
+                "value": { "$bigint": "12" }
+              },
+              "fileDescriptorCount": {
+                "state": "available",
+                "value": { "$bigint": "4" }
+              },
+              "ioReadBytes": {
+                "state": "available",
+                "value": { "$bigint": "20" }
+              },
+              "ioWriteBytes": {
+                "state": "available",
+                "value": { "$bigint": "30" }
+              },
+              "memoryBytes": {
+                "reason": "not_exposed",
+                "state": "unavailable"
+              },
+              "observedPeakRssBytes": {
+                "state": "available",
+                "value": { "$bigint": "120" }
+              },
+              "processCount": {
+                "reason": "process_churn",
+                "state": "unavailable"
+              },
+              "rssBytes": {
+                "state": "available",
+                "value": { "$bigint": "100" }
+              },
+              "wallTimeMilliseconds": {
+                "state": "available",
+                "value": { "$bigint": "50" }
+              }
+            },
+            "target": {
+              "cpuTimeMilliseconds": {
+                "state": "available",
+                "value": { "$bigint": "12" }
+              },
+              "fileDescriptorCount": {
+                "state": "available",
+                "value": { "$bigint": "4" }
+              },
+              "ioReadBytes": {
+                "state": "available",
+                "value": { "$bigint": "20" }
+              },
+              "ioWriteBytes": {
+                "state": "available",
+                "value": { "$bigint": "30" }
+              },
+              "memoryBytes": {
+                "reason": "not_exposed",
+                "state": "unavailable"
+              },
+              "observedPeakRssBytes": {
+                "state": "available",
+                "value": { "$bigint": "120" }
+              },
+              "processCount": {
+                "reason": "process_churn",
+                "state": "unavailable"
+              },
+              "rssBytes": {
+                "state": "available",
+                "value": { "$bigint": "100" }
+              },
+              "wallTimeMilliseconds": {
+                "state": "available",
+                "value": { "$bigint": "50" }
+              }
+            }
+          },
+          "type": 32773
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038005000000a85a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000007fdff800000000000001ed000000000000000c000000000000000100000000000000640000000000000078000000000000000400000000000000040000000000000014000000000000001e000000000000003200000000000001ed000000000000000c000000000000000100000000000000640000000000000078000000000000000400000000000000040000000000000014000000000000001e0000000000000032"
+      }
+    },
+    {
+      "id": "encode-0x8006-exit-signal",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": { "code": null, "signal": "sigterm" },
+          "type": 32774
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038006000000085a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0000000600000000"
+      }
+    },
+    {
+      "id": "encode-0x8006-exit-code",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": { "code": 4294967295, "signal": "none" },
+          "type": 32774
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038006000000085a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00010000ffffffff"
+      }
+    },
+    {
+      "id": "encode-0x8007-failed",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "code": "resource_exhausted",
+            "diagnostic": "output saturated",
+            "phase": "run"
+          },
+          "type": 32775
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038007000000165a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0005000600106f757470757420736174757261746564"
+      }
+    },
+    {
+      "id": "encode-0x8008-cleanup",
+      "kind": "host.encode",
+      "input": {
+        "message": { "body": "cooperative_group_complete", "type": 32776 },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038008000000025a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0002"
+      }
+    },
+    {
+      "id": "encode-0x8009-terminal-acknowledged-write",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "generation": 1,
+            "nativeOperationSequence": 2,
+            "terminalId": "terminal_protocol",
+            "acceptedBytes": 1,
+            "byteLength": 1,
+            "inputId": "input_diff",
+            "inputSequence": 1,
+            "operation": "write",
+            "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+          },
+          "type": 32777
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d4149415048303300038009000000535a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c0001000000020001000a696e7075745f646966660000000100000001ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000001"
+      }
+    },
+    {
+      "id": "encode-0x8009-terminal-acknowledged-resize",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "columns": 80,
+            "generation": 1,
+            "nativeOperationSequence": 2,
+            "terminalId": "terminal_protocol",
+            "operation": "resize",
+            "rows": 24
+          },
+          "type": 32777
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000380090000001f5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c000100000002000200500018"
+      }
+    },
+    {
+      "id": "encode-0x8009-terminal-acknowledged-close",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "cleanup": "linux_cgroup_empty",
+            "generation": 1,
+            "nativeOperationSequence": 3,
+            "terminalId": "terminal_protocol",
+            "operation": "close"
+          },
+          "type": 32777
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000380090000001d5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c00010000000300040003"
+      }
+    },
+    {
+      "id": "encode-0x800A-attached",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "stderrBytes": { "$bigint": "3" },
+            "stdoutBytes": { "$bigint": "1024" }
+          },
+          "type": 32778
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d414941504830330003800a000000105a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000000004000000000000000003"
+      }
+    },
+    {
+      "id": "encode-0x800B-attached-replay",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "firstFrameIndex": { "$bigint": "7" },
+            "stable": true,
+            "stderrBytes": { "$bigint": "3" },
+            "stdoutBytes": { "$bigint": "1024" }
+          },
+          "type": 32779
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d414941504830330003800b000000195a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000000004000000000000000003000000000000000701"
+      }
+    },
+    {
+      "id": "decode-0x0001-launch",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030001000000965a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00010002000000000000ea60000000002000000000000008000000000001d4c0000100000000000c2f7573722f62696e2f676974000000172f707269766174652f746d702f7265706f7369746f72790003000000067374617475730000000000000002c3a9000200044c414e4700000007432e5554462d3800094d4149415f5445535400000003796573000040000001000000040000"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "arguments_": ["status", "", "é"],
+              "environment": { "LANG": "C.UTF-8", "MAIA_TEST": "yes" },
+              "executable": "/usr/bin/git",
+              "limits": {
+                "maximumCpuTimeMilliseconds": 60000,
+                "maximumMemoryBytes": 536870912,
+                "maximumProcessCount": 8,
+                "maximumWallTimeMilliseconds": 120000
+              },
+              "selectedTier": "vouched_runtime",
+              "standardInput": "pipe",
+              "targetTriple": "darwin-arm64",
+              "streamLimits": {
+                "maximumDataChunkBytes": 16384,
+                "maximumPendingInputBytes": 65536,
+                "maximumPendingOutputBytes": 262144
+              },
+              "workingDirectory": "/private/tmp/repository"
+            },
+            "type": 1
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0001-launch-terminal",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030001000000b35a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00010004000000000000ea60000000002000000000000008000000000001d4c0000100000000000c2f7573722f62696e2f676974000000172f707269766174652f746d702f7265706f7369746f72790003000000067374617475730000000000000002c3a9000200044c414e4700000007432e5554462d3800094d4149415f544553540000000379657300008000000100000004000000117465726d696e616c5f70726f746f636f6c00010000000100500018"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "arguments_": ["status", "", "é"],
+              "environment": { "LANG": "C.UTF-8", "MAIA_TEST": "yes" },
+              "executable": "/usr/bin/git",
+              "interactiveTerminal": {
+                "columns": 80,
+                "generation": 1,
+                "nativeOperationSequence": 1,
+                "rows": 24,
+                "terminalId": "terminal_protocol"
+              },
+              "limits": {
+                "maximumCpuTimeMilliseconds": 60000,
+                "maximumMemoryBytes": 536870912,
+                "maximumProcessCount": 8,
+                "maximumWallTimeMilliseconds": 120000
+              },
+              "selectedTier": "local_user_interactive_terminal",
+              "standardInput": "pipe",
+              "targetTriple": "darwin-arm64",
+              "streamLimits": {
+                "maximumDataChunkBytes": 32768,
+                "maximumPendingInputBytes": 65536,
+                "maximumPendingOutputBytes": 262144
+              },
+              "workingDirectory": "/private/tmp/repository"
+            },
+            "type": 1
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0002-start",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030002000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "output": {
+          "message": { "type": 2 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0003-stdin-data",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030003000000055a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a696e707574"
+      },
+      "expected": {
+        "output": {
+          "message": { "body": { "$bytes": "696e707574" }, "type": 3 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0004-stdin-close",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030004000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "output": {
+          "message": { "type": 4 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0005-terminate",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030005000000025a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0009"
+      },
+      "expected": {
+        "output": {
+          "message": { "body": "wall_time_limit", "type": 5 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0006-terminal-close",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030006000000195a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c000100000002"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 2,
+              "terminalId": "terminal_protocol"
+            },
+            "type": 6
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0007-terminal-resize",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000300070000001d5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c00010000000200500018"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 2,
+              "terminalId": "terminal_protocol",
+              "columns": 80,
+              "rows": 24
+            },
+            "type": 7
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0008-terminal-signal",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000300080000001b5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c0001000000020002"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 2,
+              "terminalId": "terminal_protocol",
+              "signal": "interrupt"
+            },
+            "type": 8
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x0009-terminal-write",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000300090000004e5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c000100000002000a696e7075745f646966660000000100000001ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb61"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 2,
+              "terminalId": "terminal_protocol",
+              "byteLength": 1,
+              "bytes": { "$bytes": "61" },
+              "inputId": "input_diff",
+              "inputSequence": 1,
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+            },
+            "type": 9
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x000A-lease",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d414941504830330003000a000000245a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000075307777777777777777777777777777777777777777777777777777777777777777"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "milliseconds": 30000,
+              "token": {
+                "$bytes": "7777777777777777777777777777777777777777777777777777777777777777"
+              }
+            },
+            "type": 10
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x000B-attach",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d414941504830330003000b000000205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a7777777777777777777777777777777777777777777777777777777777777777"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "token": {
+                "$bytes": "7777777777777777777777777777777777777777777777777777777777777777"
+              }
+            },
+            "type": 11
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x000C-attach-replay",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d414941504830330003000c000000205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a7777777777777777777777777777777777777777777777777777777777777777"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "token": {
+                "$bytes": "7777777777777777777777777777777777777777777777777777777777777777"
+              }
+            },
+            "type": 12
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8001-prepared",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000380010000002c5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0001000200000000007fdff81111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "capabilityBitmap": { "$bigint": "8380408" },
+              "receipt": {
+                "$bytes": "1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "selectedTier": "vouched_runtime",
+              "targetTriple": "darwin-arm64"
+            },
+            "type": 32769
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8002-started",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000380020000000a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000075bcd150000"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": { "monotonicTimeNanoseconds": { "$bigint": "123456789" } },
+            "type": 32770
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8002-started-terminal",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038002000000235a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000075bcd15000100117465726d696e616c5f70726f746f636f6c000100000001"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "monotonicTimeNanoseconds": { "$bigint": "123456789" },
+              "terminal": {
+                "generation": 1,
+                "nativeOperationSequence": 1,
+                "terminalId": "terminal_protocol"
+              }
+            },
+            "type": 32770
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8003-stdout-data",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038003000000035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a6f7574"
+      },
+      "expected": {
+        "output": {
+          "message": { "body": { "$bytes": "6f7574" }, "type": 32771 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8004-stderr-data",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038004000000035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a657272"
+      },
+      "expected": {
+        "output": {
+          "message": { "body": { "$bytes": "657272" }, "type": 32772 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8005-snapshot",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038005000000a85a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000007fdff800000000000001ed000000000000000c000000000000000100000000000000640000000000000078000000000000000400000000000000040000000000000014000000000000001e000000000000003200000000000001ed000000000000000c000000000000000100000000000000640000000000000078000000000000000400000000000000040000000000000014000000000000001e0000000000000032"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "capabilityBitmap": { "$bigint": "8380408" },
+              "host": {
+                "cpuTimeMilliseconds": {
+                  "state": "available",
+                  "value": { "$bigint": "12" }
+                },
+                "fileDescriptorCount": {
+                  "state": "available",
+                  "value": { "$bigint": "4" }
+                },
+                "ioReadBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "20" }
+                },
+                "ioWriteBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "30" }
+                },
+                "memoryBytes": {
+                  "reason": "not_exposed",
+                  "state": "unavailable"
+                },
+                "observedPeakRssBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "120" }
+                },
+                "processCount": {
+                  "reason": "process_churn",
+                  "state": "unavailable"
+                },
+                "rssBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "100" }
+                },
+                "wallTimeMilliseconds": {
+                  "state": "available",
+                  "value": { "$bigint": "50" }
+                }
+              },
+              "target": {
+                "cpuTimeMilliseconds": {
+                  "state": "available",
+                  "value": { "$bigint": "12" }
+                },
+                "fileDescriptorCount": {
+                  "state": "available",
+                  "value": { "$bigint": "4" }
+                },
+                "ioReadBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "20" }
+                },
+                "ioWriteBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "30" }
+                },
+                "memoryBytes": {
+                  "reason": "not_exposed",
+                  "state": "unavailable"
+                },
+                "observedPeakRssBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "120" }
+                },
+                "processCount": {
+                  "reason": "process_churn",
+                  "state": "unavailable"
+                },
+                "rssBytes": {
+                  "state": "available",
+                  "value": { "$bigint": "100" }
+                },
+                "wallTimeMilliseconds": {
+                  "state": "available",
+                  "value": { "$bigint": "50" }
+                }
+              }
+            },
+            "type": 32773
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8006-exit-signal",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038006000000085a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0000000600000000"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": { "code": null, "signal": "sigterm" },
+            "type": 32774
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8006-exit-code",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038006000000085a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00010000ffffffff"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": { "code": 4294967295, "signal": "none" },
+            "type": 32774
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8007-failed",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038007000000165a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0005000600106f757470757420736174757261746564"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "code": "resource_exhausted",
+              "diagnostic": "output saturated",
+              "phase": "run"
+            },
+            "type": 32775
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8008-cleanup",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038008000000025a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a0002"
+      },
+      "expected": {
+        "output": {
+          "message": { "body": "cooperative_group_complete", "type": 32776 },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8009-terminal-acknowledged-write",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300038009000000535a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c0001000000020001000a696e7075745f646966660000000100000001ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb00000001"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 2,
+              "terminalId": "terminal_protocol",
+              "acceptedBytes": 1,
+              "byteLength": 1,
+              "inputId": "input_diff",
+              "inputSequence": 1,
+              "operation": "write",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+            },
+            "type": 32777
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8009-terminal-acknowledged-resize",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000380090000001f5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c000100000002000200500018"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 2,
+              "terminalId": "terminal_protocol",
+              "operation": "resize",
+              "columns": 80,
+              "rows": 24
+            },
+            "type": 32777
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8009-terminal-acknowledged-close",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000380090000001d5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c00010000000300040003"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 3,
+              "terminalId": "terminal_protocol",
+              "cleanup": "linux_cgroup_empty",
+              "operation": "close"
+            },
+            "type": 32777
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x800A-attached",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d414941504830330003800a000000105a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000000004000000000000000003"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "stderrBytes": { "$bigint": "3" },
+              "stdoutBytes": { "$bigint": "1024" }
+            },
+            "type": 32778
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x800B-attached-replay",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d414941504830330003800b000000195a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00000000000004000000000000000003000000000000000701"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "firstFrameIndex": { "$bigint": "7" },
+              "stable": true,
+              "stderrBytes": { "$bigint": "3" },
+              "stdoutBytes": { "$bigint": "1024" }
+            },
+            "type": 32779
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-bad-magic",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "004149415048303300030002000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "error": {
+          "name": "ProcessHostProtocolError",
+          "reason": "frame_invalid"
+        }
+      }
+    },
+    {
+      "id": "decode-bad-version",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033ff030002000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "error": {
+          "name": "ProcessHostProtocolError",
+          "reason": "frame_invalid"
+        }
+      }
+    },
+    {
+      "id": "decode-unknown-type",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300037777000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "error": {
+          "name": "ProcessHostProtocolError",
+          "reason": "frame_invalid"
+        }
+      }
+    },
+    {
+      "id": "decode-truncated-header",
+      "kind": "host.decode",
+      "input": { "$bytes": "4d4149415048303300030002000000005a5a5a5a" },
+      "expected": {
+        "error": {
+          "name": "ProcessHostProtocolError",
+          "reason": "frame_invalid"
+        }
+      }
+    },
+    {
+      "id": "decode-trailing-byte",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d4149415048303300030002000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00"
+      },
+      "expected": {
+        "error": {
+          "name": "ProcessHostProtocolError",
+          "reason": "frame_invalid"
+        }
+      }
+    }
+  ]
+}

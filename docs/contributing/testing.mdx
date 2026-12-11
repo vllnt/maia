@@ -174,6 +174,54 @@ hold the list, and each fails naming the leaf or the rule:
 log: the commit, and for each leaf what uses it and the tests that run it. Its
 pass at the recorded commit is the CLI qualification of the B7 slice.
 
+## Differential suite
+
+Status: Source candidate. `pnpm test:diff --target node|native` checks that a
+build behaves like the Node build, from the outside: it runs the build's
+executables and never imports them, so a native build of the same code
+(the re-architecture's native experiment) passes or fails on the same
+cases. [`scripts/quality/test-diff.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/test-diff.mjs)
+runs two parts and compares each canonical output (keys sorted) with its
+golden:
+
+- **Codec vectors.** The build's codec probe
+  (`services/node/scripts/test-diff-probe.mjs` for the Node build) reads
+  vectors on stdin and prints what its own encoders make of them.
+  `scripts/quality/fixtures/journal-vectors.json` holds the bytes the
+  journal depends on: event IDs (encode, decode, the next ID after a clock
+  step), event cursors (mint and every verify outcome), filter digests,
+  `JSON.stringify` of hard inputs (unicode, lone surrogates, large numbers,
+  key order) and the canonical orchestration JSON.
+  `scripts/quality/fixtures/host-abi-vectors.json` encodes and decodes every
+  message of the process-host ABI `MAIAPH03`, the 12 Node-to-helper opcodes
+  `0x0001` to `0x000C` and the 11 helper-to-Node opcodes `0x8001` to
+  `0x800B`, plus malformed frames. A test reads the opcodes from the Node
+  source and fails when one has no vector.
+- **Operation cases.** The suite starts the build's Node on loopback with
+  every folder in a throwaway directory, and runs the cases of
+  `scripts/quality/fixtures/operation-cases.json` in order over the Node API
+  (HTTP), the CLI and the SDK. A recording proxy in front of the Node proves
+  that each case sent the operation it names; one passes only when its
+  answer matches its golden and no schema refused it, and the run fails
+  under 50 operations. The envelope errors (unknown method, wrong
+  credential, unsupported protocol version) have cases of their own.
+
+Outputs hold what differs between runs: generated IDs, timestamps, digests
+and cursors made from them. Before comparing, the suite replaces each ID,
+digest and cursor with a placeholder numbered by first appearance (so a
+Session ID stays the same Session across cases), each time within a day of
+the run with `<time>`, and the run's folder with `<root>`; a case names any
+host-specific field it ignores. The fixture repository's commit has a fixed
+date, so its SHA is part of the golden. The built Node has no fixed clock,
+and a native build should not need one, so the suite normalizes instead.
+
+`pnpm test:diff --target node --write` records the goldens from the Node
+build; review the diff like code. The Node build needs a build first
+(`pnpm turbo run build --filter=@maiaos/node --filter=@maiaos/cli`); a run
+takes about 15 s on a loaded 12-core host. `--target native` fails with
+"native target not built yet; see P0-5/P0-6" until a native build exists,
+and `pnpm check:architecture` lists the suite as not run until then.
+
 ## Fixtures, snapshots and flakes
 
 Third-party fixtures are recorded from the real API, redacted, committed with

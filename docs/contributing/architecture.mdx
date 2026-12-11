@@ -260,10 +260,11 @@ CI job: a person runs it on a mirror clone before a visibility change. So
 
 The [native gate](./development.mdx#native-gate) is a source candidate:
 `check:architecture` lists it as not run until a package has a baseline, and
-no CI job runs it yet.
+no CI job runs it yet. So is the
+[differential suite](./testing.mdx#differential-suite): `check:architecture`
+lists it as not run until a native build exists.
 
-Planned guardrails: a Node-versus-native differential suite, a resource-kind
-check for the six nouns, a lint that keeps provider names out of core, a
+Planned guardrails: a resource-kind check for the six nouns, a lint that keeps provider names out of core, a
 store import ratchet, and a line budget for each `AGENTS.md`.
 
 ## Removal checklist
