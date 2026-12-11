@@ -59,7 +59,10 @@ ships on Node.
   bytes. Unit tests stay on Node.
 
 Status: **Planned**. Today every TypeScript process runs on Node, and the
-process host is native code in `services/node/native`.
+process host is native code in `services/node/native`. Throwaway `host` and
+`model-proxy` prototypes on Effect measure the gap: neither passes the
+[native gate](./development.mdx#native-gate) yet, because Effect and its
+Node platform layers need a Node island under scriptc 0.5.2.
 
 ## Effect everywhere, no exception
 

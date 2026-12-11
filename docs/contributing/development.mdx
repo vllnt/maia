@@ -389,9 +389,9 @@ package with `--write`.
 #### Accepted blockers
 
 `acceptedBlockers` in the same file maps the id of a dependency's blocker to
-the reason a reviewer accepted it: `{"SC6014-…": "Effect 4.2.1, Utils.js:58:
-…"}`. The id is scriptc's group id, or, for a finding without one, the code,
-the file from its package folder on and the line
+the reason a reviewer accepted it. The id is scriptc's group id, or, for a
+finding without one, the code, the file from its package folder on and the
+line
 (`SC6014 effect/dist/Utils.js:58`). A run lists every accepted blocker it
 reaches and fails on any dependency blocker the list lacks, so a new one
 fails until a pull request adds it with a reason. The rules:
@@ -400,9 +400,11 @@ fails until a pull request adds it with a reason. The rules:
   own files, a statement count that failed to compile and a Node island
   never pass, whatever the list says. Islands have no baseline.
 - `--write` never adds an entry, and keeps the list as it is; a person adds
-  one by hand in a reviewed pull request. The list holds the divergences of
-  Effect's own code that the prototypes reach, recorded on Effect 4.2.1 and
-  scriptc 0.5.2.
+  one by hand in a reviewed pull request. The list holds the 10 divergences
+  of Effect's own code that the host and model-proxy prototypes reach,
+  recorded on Effect 4.2.1 and scriptc 0.5.2. A group id depends on the
+  program as well as the site: `SchemaAST.js:1757` has one id in each
+  prototype, so each has its entry.
 - An Effect or scriptc upgrade re-measures: a moved or new site fails
   under its new id until the upgrade's pull request records it, and an
   entry no run reaches any more is deleted by hand.
@@ -420,6 +422,33 @@ global native code does not provide, and mutates prototypes with
 the first reason it meets. `@maiaos/protocol`, measured on Effect 4.1.7,
 also has 133 blocker sites: 56 statements that cannot compile and 75
 divergences in its own files, and 2 divergences in Effect.
+
+The [host](https://github.com/vllnt/maia/blob/main/services/host-prototype/README.md) and
+[model proxy](https://github.com/vllnt/maia/blob/main/services/model-proxy-prototype/README.md) prototypes
+measure the smallest Effect programs of those two processes, with
+`--entry src/bin/main.ts` (Effect 4.2.1, scriptc 0.5.2, Linux x64, 11 Dec
+2026). Both fail, on Node islands alone once the accepted blockers pass:
+
+- host: Node islands in `effect` (46 reasons: 1 runtime, the `FormData`
+  global; 12 object model, such as `Object.setPrototypeOf`; 33 constructs
+  scriptc does not lower yet) and `@effect/platform-node-shared` (12
+  reasons, all not lowered yet, the first an `execFile` callback in
+  `NodeChildProcessSpawner`); 0 blockers in its own files and 7 accepted in
+  Effect; 121 dynamic statements and 0 fences in its own files, against
+  7,662 dynamic statements and 56 fence groups in the whole program; 35
+  statements that do not compile, all in the island packages. About 100 s
+  and 1.1 GiB a run. A native build stops on the two islands: no binary.
+- model proxy: Node islands in `effect` (50 reasons: 1 runtime, 13 object
+  model, 36 not lowered yet) and `@effect/platform-node-shared` (7 reasons,
+  the first a `readdir` with options in `NodeFileSystem`); 0 blockers in its
+  own files and 9 accepted in Effect; 32 dynamic statements and 0 fences in
+  its own files, against 9,432 and 52 fence groups in the whole program; 31
+  statements that do not compile. About 120 s and 1.3 GiB a run. No binary.
+
+The P0 exit check "`pnpm native:gate` exits 0 for the host and proxy
+prototypes" is not met. It needs scriptc to compile Effect and
+`@effect/platform-node-shared` without a Node island; the code of the
+prototypes adds no blocker of its own.
 
 scriptc stays out of the repository's install: the compiler packages take
 about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
