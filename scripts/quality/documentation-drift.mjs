@@ -163,12 +163,12 @@ const architecturePage = "docs/contributing/architecture.mdx";
 const workspaceContainers = ["apps", "packages", "services"];
 
 /**
- * The names of the workspace packages npm publishes (not `private`). A
- * manifest that does not parse counts for nothing here; the documentation
- * policy reports it.
- * @param {string} root @returns {ReadonlyArray<string>}
+ * Each workspace package manifest and its parsed content, undefined when it
+ * does not parse.
+ * @param {string} root
+ * @returns {ReadonlyArray<readonly [string, { name?: unknown; private?: unknown } | undefined]>}
  */
-const publishedPackages = (root) =>
+const packageManifests = (root) =>
   workspaceContainers
     .flatMap((container) =>
       existsSync(resolve(root, container))
@@ -177,15 +177,12 @@ const publishedPackages = (root) =>
           )
         : [],
     )
-    .flatMap((path) => {
+    .filter((path) => existsSync(resolve(root, path)))
+    .map((path) => {
       try {
-        /** @type {{ name?: unknown; private?: unknown }} */
-        const parsed = JSON.parse(readFileSync(resolve(root, path), "utf8"));
-        return parsed.private === true || typeof parsed.name !== "string"
-          ? []
-          : [parsed.name];
+        return [path, JSON.parse(readFileSync(resolve(root, path), "utf8"))];
       } catch {
-        return [];
+        return [path, undefined];
       }
     });
 
@@ -241,7 +238,9 @@ const labelledList = (page, marker) => {
       const [label = "", rest = ""] = bullet
         .replaceAll(/\s+/gu, " ")
         .split(/:(.*)/su);
-      const ids = /^(?:`[^`]+`(?:,\s*|\s+and\s+|\s*$))+/u.exec(rest.trim());
+      const ids = /^`[^`]+`(?:(?:,\s*and\s+|,\s*|\s+and\s+)`[^`]+`)*/u.exec(
+        rest.trim(),
+      );
       return [label.trim(), codeSpans(ids?.[0])];
     });
 };
@@ -253,6 +252,15 @@ const labelledList = (page, marker) => {
  */
 const packageFindings = (root, [, count = "", list = ""]) => {
   const named = codeSpans(list);
+  const manifests = packageManifests(root);
+  const broken = manifests.flatMap(([path, manifest]) =>
+    manifest === undefined
+      ? [
+          `${path}: cannot be parsed to check the published packages; fix its JSON`,
+        ]
+      : [],
+  );
+  if (broken.length > 0) return broken;
   return [
     ...(statedNumber(count) === named.length
       ? []
@@ -260,7 +268,11 @@ const packageFindings = (root, [, count = "", list = ""]) => {
           `${architecturePage}: says "${count}" published packages but names ${String(named.length)}; update the page`,
         ]),
     ...compareLists({
-      actual: publishedPackages(root),
+      actual: manifests.flatMap(([, manifest]) =>
+        manifest?.private !== true && typeof manifest?.name === "string"
+          ? [manifest.name]
+          : [],
+      ),
       named,
       owner: "the public workspace packages",
       subject: "published packages",
@@ -276,22 +288,27 @@ const packageFindings = (root, [, count = "", list = ""]) => {
  * @param {PageChecks} checks
  * @returns {ReadonlyArray<string>}
  */
-const stageFindings = (stages, checks) =>
-  [
-    ...new Set([
-      ...stages.map(([label]) => label),
-      ...checks.map(({ ci }) => ci),
-    ]),
-  ].flatMap((label) =>
-    compareLists({
-      actual: checks.filter(({ ci }) => ci === label).map(({ id }) => id),
-      named: stages
-        .filter(([name]) => name === label)
-        .flatMap(([, ids]) => ids),
-      owner: "scripts/quality/architecture-manifest.mjs",
-      subject: `"${label}" checks`,
-    }),
-  );
+const stageFindings = (stages, checks) => {
+  const jobs = new Set(checks.map(({ ci }) => ci));
+  return [
+    ...stages
+      .filter(([label]) => !jobs.has(label))
+      .map(
+        ([label]) =>
+          `${architecturePage}: lists a CI job "${label}" that no check's ci field in scripts/quality/architecture-manifest.mjs names; fix the page`,
+      ),
+    ...[...jobs].flatMap((label) =>
+      compareLists({
+        actual: checks.filter(({ ci }) => ci === label).map(({ id }) => id),
+        named: stages
+          .filter(([name]) => name === label)
+          .flatMap(([, ids]) => ids),
+        owner: "scripts/quality/architecture-manifest.mjs",
+        subject: `"${label}" checks`,
+      }),
+    ),
+  ];
+};
 
 /**
  * Findings for the target architecture page's lists that drift from the

@@ -137,7 +137,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 100
+          fetch-depth: 0
           persist-credentials: false
           set-safe-directory: false
       - name: Say whether the scope is known
@@ -177,7 +177,8 @@ jobs:
       # The known test failures list and the AGENTS.md line budgets only
       # shrink against this base: the pull request's base (its merge
       # commit's first parent), the merge group's, or the commit before the
-      # push.
+      # push. The full history keeps a raise's accepting trailers to the
+      # change's own commits.
       - name: Run the static checks
         env:
           KNOWN_FAILURES_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}

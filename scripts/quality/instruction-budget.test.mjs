@@ -103,7 +103,7 @@ void test("a budget above the base's fails unless a trailer accepts the raise", 
     const raised = { ...table, "AGENTS.md": 12 };
     const base = table;
     assert.deepEqual(checkInstructionBudgets({ base, root, table: raised }), [
-      'AGENTS.md: its budget rose from 10 to 12; budgets only go down, so shorten it, or accept the raise with an "Instruction-Budget-Accepted: AGENTS.md: <reason>" trailer',
+      'AGENTS.md: its budget rose from 10 to 12; budgets only go down, so shorten it, or accept the raise with an "Instruction-Budget-Accepted: AGENTS.md: <reason>" trailer in a commit and in the last paragraph of the pull request description',
     ]);
     assert.deepEqual(
       checkInstructionBudgets({
@@ -126,29 +126,106 @@ const commitAll = (root, message) => {
   });
 };
 
-void test("the repository input reads the base's budgets and the accepting trailers since it", () => {
+/**
+ * A committed fixture with the budgets on branch `base`, then `change`
+ * applied and committed with `message`.
+ * @param {(root: string) => void} change @param {string} message
+ * @param {(root: string) => void} run
+ */
+const withChange = (change, message, run) => {
   withFiles(
     { ...files, [budgetsPath]: `${JSON.stringify(table)}\n` },
     (root) => {
       commitAll(root, "chore: add budgets");
       runIsolatedGit({ arguments: ["branch", "base"], cwd: root });
-      write(root, {
-        "AGENTS.md": lines(12),
-        [budgetsPath]: `${JSON.stringify({ ...table, "AGENTS.md": 12 })}\n`,
+      change(root);
+      commitAll(root, message);
+      run(root);
+    },
+  );
+};
+
+const grow = (/** @type {string} */ root) => {
+  write(root, {
+    "AGENTS.md": lines(12),
+    [budgetsPath]: `${JSON.stringify({ ...table, "AGENTS.md": 12 })}\n`,
+  });
+};
+const comparison = { base: "base", required: true };
+
+void test("the repository input reads the base's budgets and an accepting trailer since it", () => {
+  withChange(grow, "docs: grow AGENTS.md", (root) => {
+    assert.equal(
+      checkInstructionBudgets(repositoryBudgets(root, comparison)).length,
+      1,
+    );
+    commitAll(
+      root,
+      "docs: accept it\n\nInstruction-Budget-Accepted: AGENTS.md: one rule needs it",
+    );
+    assert.deepEqual(
+      checkInstructionBudgets(repositoryBudgets(root, comparison)),
+      [],
+    );
+  });
+});
+
+void test("a trailer without a colon and a reason accepts nothing", () => {
+  ["", ":", ":   "].forEach((reason) => {
+    withChange(
+      grow,
+      `docs: grow\n\nInstruction-Budget-Accepted: AGENTS.md${reason}`,
+      (root) => {
+        assert.equal(
+          checkInstructionBudgets(repositoryBudgets(root, comparison)).length,
+          1,
+          `"AGENTS.md${reason}"`,
+        );
+      },
+    );
+  });
+});
+
+void test("an accepted raise fails closed in a shallow clone, whose history could leak old trailers", () => {
+  withChange(
+    grow,
+    "docs: grow\n\nInstruction-Budget-Accepted: AGENTS.md: one rule needs it",
+    (root) => {
+      const shallow = join(root, "shallow");
+      runIsolatedGit({
+        arguments: ["clone", "--quiet", "--depth=2", `file://${root}`, shallow],
+        cwd: root,
       });
-      commitAll(root, "docs: grow AGENTS.md");
-      const comparison = { base: "base", required: true };
-      assert.equal(
-        checkInstructionBudgets(repositoryBudgets(root, comparison)).length,
-        1,
+      assert.match(
+        checkInstructionBudgets(
+          repositoryBudgets(shallow, { base: "HEAD~1", required: true }),
+        ).join("\n"),
+        /shallow checkout; fetch the full history/u,
       );
-      commitAll(
-        root,
-        "docs: accept it\n\nInstruction-Budget-Accepted: AGENTS.md: one rule needs it",
-      );
+    },
+  );
+});
+
+void test("a renamed AGENTS.md is compared with its base path's budget", () => {
+  withChange(
+    (root) => {
+      mkdirSync(join(root, "apps/cli2"));
+      runIsolatedGit({
+        arguments: ["mv", "apps/cli/AGENTS.md", "apps/cli2/AGENTS.md"],
+        cwd: root,
+      });
+      write(root, {
+        "apps/cli2/AGENTS.md": lines(5),
+        [budgetsPath]: `${JSON.stringify({ "AGENTS.md": 10, "apps/cli2/AGENTS.md": 5 })}\n`,
+      });
+    },
+    "docs: move and grow",
+    (root) => {
       assert.deepEqual(
-        checkInstructionBudgets(repositoryBudgets(root, comparison)),
-        [],
+        checkInstructionBudgets(
+          repositoryBudgets(root, { base: "base", required: true }),
+        ).map((finding) => finding.split(";")[0]),
+        ["apps/cli2/AGENTS.md: its budget rose from 4 to 5"],
       );
     },
   );

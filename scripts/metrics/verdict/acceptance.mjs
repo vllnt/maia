@@ -66,14 +66,12 @@ export const readAcceptances = (root, base, description = "") => {
 };
 
 /**
- * The acceptances in the commits after `since`, up to HEAD: the commits of
- * one change. A shallow checkout can hide the shared ancestry of an old
+ * Throws in a shallow checkout. It can hide the shared ancestry of an old
  * branch, which would pull older commits (and their trailers) into the
- * range, so this fails instead of reading one.
- * @param {string} root @param {string} since @param {string} [description]
- * @returns {ReadonlyMap<string, string>}
+ * commits after `since`, so a reader of one change's trailers fails instead.
+ * @param {string} root @param {string} since
  */
-export const readOwnAcceptances = (root, since, description = "") => {
+export const assertFullHistory = (root, since) => {
   const shallow = runRepositoryGit({
     arguments: ["rev-parse", "--is-shallow-repository"],
     cwd: root,
@@ -83,5 +81,15 @@ export const readOwnAcceptances = (root, since, description = "") => {
       `Cannot tell which commits belong to this change in a shallow checkout; fetch the full history to count trailers after ${since}.`,
     );
   }
+};
+
+/**
+ * The acceptances in the commits after `since`, up to HEAD: the commits of
+ * one change, read in a full checkout.
+ * @param {string} root @param {string} since @param {string} [description]
+ * @returns {ReadonlyMap<string, string>}
+ */
+export const readOwnAcceptances = (root, since, description = "") => {
+  assertFullHistory(root, since);
   return readAcceptances(root, since, description);
 };

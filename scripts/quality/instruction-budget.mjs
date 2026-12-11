@@ -4,6 +4,7 @@ import process from "node:process";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 import { trailerValues } from "../lib/commit-message.mjs";
+import { assertFullHistory } from "../metrics/verdict/acceptance.mjs";
 
 import { runGit } from "./change-scope.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
@@ -13,8 +14,10 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * (docs/contributing/development.mdx#instruction-budgets): every tracked
  * `AGENTS.md`. A budget is the file's exact length, so a file that grows
  * fails, and a file that shrinks fails until someone lowers its budget to
- * match. A budget above the base's fails too, unless a commit since the base
- * carries an `Instruction-Budget-Accepted: <path>: <reason>` trailer.
+ * match. A budget above the base's (under a renamed file's base path too)
+ * fails, unless a commit since the base carries an
+ * `Instruction-Budget-Accepted: <path>: <reason>` trailer, which the pull
+ * request description repeats (description-trailers.mjs checks it).
  */
 export const budgetsPath = "scripts/quality/instruction-budget.json";
 const acceptedTrailer = "Instruction-Budget-Accepted";
@@ -23,9 +26,9 @@ const acceptedTrailer = "Instruction-Budget-Accepted";
 
 /**
  * The inputs of the check: the budgets, and the base's budgets with the
- * paths whose raise a trailer accepts, when the base has the file.
- * `unreadBase` names a base that CI requires and the clone lacks.
- * @typedef {Readonly<{ accepted?: ReadonlyArray<string>; base?: Budgets; root: string; table: Budgets; unreadBase?: string }>} BudgetInput
+ * paths whose raise a trailer accepts, when the base has the file, and the
+ * errors that kept the comparison from running.
+ * @typedef {Readonly<{ accepted?: ReadonlyArray<string>; base?: Budgets; errors?: ReadonlyArray<string>; root: string; table: Budgets }>} BudgetInput
  */
 
 /** @param {string} root @returns {ReadonlyArray<string>} */
@@ -70,14 +73,10 @@ const fileFindings = ({ root, table }, path) => {
  * @returns {ReadonlyArray<string>}
  */
 export const checkInstructionBudgets = (input) => {
-  const { accepted = [], base = {}, root, table, unreadBase } = input;
+  const { accepted = [], base = {}, errors = [], root, table } = input;
   const files = instructionFiles(root);
   return [
-    ...(unreadBase === undefined
-      ? []
-      : [
-          `${budgetsPath}: the base ${unreadBase} is not in this clone; fetch it`,
-        ]),
+    ...errors,
     ...files.flatMap((path) => fileFindings(input, path)),
     ...Object.entries(table).flatMap(([path, budget]) => {
       const before = base[path];
@@ -87,24 +86,57 @@ export const checkInstructionBudgets = (input) => {
         ];
       return before !== undefined && budget > before && !accepted.includes(path)
         ? [
-            `${path}: its budget rose from ${String(before)} to ${String(budget)}; budgets only go down, so shorten it, or accept the raise with an "${acceptedTrailer}: ${path}: <reason>" trailer`,
+            `${path}: its budget rose from ${String(before)} to ${String(budget)}; budgets only go down, so shorten it, or accept the raise with an "${acceptedTrailer}: ${path}: <reason>" trailer in a commit and in the last paragraph of the pull request description`,
           ]
         : [];
     }),
   ];
 };
 
-/** The paths whose raise a commit since `since` accepts. @param {string} root @param {string} since */
-const acceptedRaises = (root, since) =>
-  trailerValues(
+/**
+ * The paths whose raise a commit since `since` accepts with a path, a colon
+ * and a reason; it throws in a shallow checkout.
+ * @param {string} root @param {string} since
+ */
+const acceptedRaises = (root, since) => {
+  assertFullHistory(root, since);
+  return trailerValues(
     runGit(root, ["log", "-z", "--format=%B", `${since}..HEAD`]).stdout,
     acceptedTrailer,
-  ).map((value) => value.split(":")[0]?.trim() ?? "");
+  ).flatMap((value) => /^([^:\s]+)\s*:\s*\S/u.exec(value)?.slice(1, 2) ?? []);
+};
+
+/**
+ * The base's budgets, each under the new path of an `AGENTS.md` renamed since.
+ * @param {string} root @param {string} base @param {Budgets} budgets
+ * @returns {Budgets}
+ */
+const renamedBase = (root, base, budgets) => {
+  const fields = runGit(root, [
+    "diff",
+    "-z",
+    "--name-status",
+    "--find-renames",
+    "--diff-filter=R",
+    base,
+    "--",
+    ":(glob)**/AGENTS.md",
+  ]).stdout.split("\0");
+  /** @type {ReadonlyArray<readonly [string, number]>} */
+  const renamed = fields.flatMap((field, index) => {
+    const before = budgets[fields[index + 1] ?? ""];
+    return field.startsWith("R") && before !== undefined
+      ? [[fields[index + 2] ?? "", before]]
+      : [];
+  });
+  return Object.fromEntries([...Object.entries(budgets), ...renamed]);
+};
 
 /**
  * The repository's input: its budgets, compared with the base CI names in
  * KNOWN_FAILURES_BASE (a local run uses the default base). A base that has
- * no budgets file accepts every budget.
+ * no budgets file accepts every budget, and this reads the trailers when a
+ * budget rose.
  * @param {string} [root]
  * @param {Readonly<{ base: string; required: boolean }>} [comparison]
  * @returns {BudgetInput}
@@ -117,14 +149,23 @@ export const repositoryBudgets = (
   const table = JSON.parse(readFileSync(join(root, budgetsPath), "utf8"));
   const mergeBase = runGit(root, ["merge-base", base, "HEAD"]);
   const shown = runGit(root, ["show", `${base}:${budgetsPath}`]);
-  if (mergeBase.status !== 0)
-    return { root, table, ...(required ? { unreadBase: base } : {}) };
-  return shown.status === 0
-    ? {
-        accepted: acceptedRaises(root, mergeBase.stdout.trim()),
-        base: JSON.parse(shown.stdout),
-        root,
-        table,
-      }
-    : { root, table };
+  if (mergeBase.status !== 0) {
+    const missing = `${budgetsPath}: the base ${base} is not in this clone; fetch it`;
+    return { errors: required ? [missing] : [], root, table };
+  }
+  if (shown.status !== 0) return { root, table };
+  /** @type {Budgets} */
+  const baseBudgets = JSON.parse(shown.stdout);
+  const before = renamedBase(root, base, baseBudgets);
+  const rose = Object.entries(table).some(
+    ([path, budget]) => budget > (before[path] ?? budget),
+  );
+  try {
+    const since = mergeBase.stdout.trim();
+    const accepted = rose ? acceptedRaises(root, since) : [];
+    return { accepted, base: before, root, table };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { base: before, errors: [`${budgetsPath}: ${reason}`], root, table };
+  }
 };

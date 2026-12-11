@@ -321,10 +321,13 @@ void test("a check listed under the wrong CI job fails", () => {
 void test("a check named twice fails, under one CI job or two", () => {
   assert.deepEqual(
     pageDrift({
-      stages: [...stagesListed, "- growth job: `lint-policy`"],
+      stages: [
+        ...stagesListed.slice(0, 2),
+        "- no CI job: `public-check`, `lint-policy`",
+      ],
     }),
     [
-      `${architecturePath}: names lint-policy among the "growth job" checks, but it is not in ${fix}; fix the page`,
+      `${architecturePath}: names lint-policy among the "no CI job" checks, but it is not in ${fix}; fix the page`,
     ],
   );
   assert.deepEqual(
@@ -389,12 +392,30 @@ void test("ids with digits and unscoped package names are read, and a bogus id f
   );
 });
 
-void test("a malformed package manifest is skipped, not thrown", () => {
+void test("a package manifest that does not parse fails by name, not as page drift", () => {
+  assert.deepEqual(pageDrift({ overrides: [["apps/cli/package.json", "{"]] }), [
+    "apps/cli/package.json: cannot be parsed to check the published packages; fix its JSON",
+  ]);
+});
+
+void test("ids before a period, an Oxford comma or parenthetical prose count", () => {
   assert.deepEqual(
     pageDrift({
-      overrides: [["packages/broken/package.json", "{"]],
+      stages: [
+        "- static checks job: `lint-policy`, and `documentation-policy`.",
+        "- no CI job: `public-check` (runs on `main`)",
+      ],
     }),
     [],
+  );
+});
+
+void test("a CI job no check names fails, even with no ids", () => {
+  assert.deepEqual(
+    pageDrift({ stages: [...stagesListed, "- phantom job: none yet"] }),
+    [
+      `${architecturePath}: lists a CI job "phantom job" that no check's ci field in ${fix} names; fix the page`,
+    ],
   );
 });
 
