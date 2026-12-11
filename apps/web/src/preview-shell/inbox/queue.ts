@@ -76,9 +76,9 @@ const itemOf = (
   };
 };
 
-/** What a Node item asks of the person, in the Inbox's kinds and words. */
-const nodeAskOf = (
-  entry: NodeInboxEntry,
+/** What a Node item asks of the person, in the Inbox's kinds and words; a Page's Inbox block reads it too. */
+export const nodeAskOf = (
+  entry: Pick<NodeInboxEntry, "kind" | "secretName" | "title">,
 ): { readonly kind: InboxKind; readonly summary: string } => {
   switch (entry.kind) {
     case "approval":
@@ -115,6 +115,15 @@ const placesOf = (data: Pick<PreviewData, "looseSessions" | "projects">) =>
     ...(data.looseSessions ?? []).map((row) => [row.id, { row }] as const),
   ]);
 
+/** Who a Node item comes from: its Session's title, else the bot's name, else a plain stand-in. */
+export const nodeActorOf = (
+  entry: Pick<NodeInboxEntry, "botName" | "sessionId">,
+  sessionTitle?: string,
+): string =>
+  sessionTitle ??
+  entry.botName ??
+  (entry.sessionId === undefined ? "A bot" : "A Session");
+
 /** One Node item as an Inbox item: its Session's title stands as the actor; a bot's proposal names the bot when the Node knows its name. */
 const nodeItemOf = (
   entry: NodeInboxEntry,
@@ -124,10 +133,7 @@ const nodeItemOf = (
   const at =
     entry.sessionId === undefined ? undefined : place.get(entry.sessionId);
   return {
-    actorId:
-      at?.row.title ??
-      entry.botName ??
-      (entry.sessionId === undefined ? "A bot" : "A Session"),
+    actorId: nodeActorOf(entry, at?.row.title),
     at: entry.at,
     id: `inbox:${entry.id}`,
     ...nodeAskOf(entry),

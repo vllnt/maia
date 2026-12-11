@@ -356,6 +356,41 @@ test.describe(
       expectQuiet(watched);
     });
 
+    test("names each Inbox item in words and folds past five behind Show all", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openHome(page);
+      const block = panelOf(page).locator('[data-block="blk_inbox"]');
+      const rows = block.getByRole("listitem");
+      await expect(rows.first()).toBeVisible();
+      await expect(block).not.toContainText(
+        /finished_session|failed_turn|goal_drift|must_read|secret_request/u,
+      );
+      await expect(block).not.toContainText(/and \d+ more/u);
+      await expect(
+        rows.filter({ hasText: / finished/u }).first(),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(5);
+      const showAll = block.getByRole("button", { name: /^Show all \d+$/u });
+      const total = Number(
+        /\d+/u.exec((await showAll.textContent()) ?? "")?.[0] ?? "0",
+      );
+      expect(total).toBeGreaterThan(5);
+      await showAll.click();
+      await expect(rows).toHaveCount(total);
+      await expectNoHorizontalOverflow(page);
+      expect(
+        await block.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      await block.getByRole("button", { name: "Show fewer" }).click();
+      await expect(rows).toHaveCount(5);
+      await expect(showAll).toBeVisible();
+      expectQuiet(watched);
+    });
+
     test("lets a person add, rename, reorder and archive pages with Undo", async ({
       page,
     }) => {

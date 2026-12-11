@@ -9,6 +9,8 @@ import {
   type ProjectPageSummary,
 } from "@maiaos/protocol";
 
+import { nodeActorOf, nodeAskOf } from "../inbox";
+
 export type PageHistoryEntry = ProjectPageHistoryResult["entries"][number];
 
 /**
@@ -130,12 +132,28 @@ const goalRows = ({ items }: ResultOf<"goal.list">): readonly LiveRow[] =>
     state: goal.state,
   }));
 
-const inboxRows = ({ items }: ResultOf<"inbox.list">): readonly LiveRow[] =>
-  items.map(({ itemId, kind, state, title }) => ({
-    ...(title === undefined ? {} : { detail: kind }),
-    key: itemId,
-    label: title ?? kind,
-    state,
+/** An Inbox item's state in a person's words. */
+const INBOX_STATE = {
+  open: "Open",
+  settled: "Done",
+  snoozed: "Snoozed",
+} as const satisfies Record<
+  ResultOf<"inbox.list">["items"][number]["state"],
+  string
+>;
+
+/** The title of a Session the page lists, by its id; absent where the page lists none. */
+export type SessionTitleOf = (sessionId: string) => string | undefined;
+
+/** Each item as the Inbox names it: who it comes from, then what it asks, never its raw kind. */
+const inboxRows = (
+  { items }: ResultOf<"inbox.list">,
+  titleOf?: SessionTitleOf,
+): readonly LiveRow[] =>
+  items.map((item) => ({
+    key: item.itemId,
+    label: `${nodeActorOf(item, item.sessionId === undefined ? undefined : titleOf?.(item.sessionId))} ${nodeAskOf(item).summary}`,
+    state: INBOX_STATE[item.state],
   }));
 
 const pullRows = ({ statuses }: ResultOf<"pr.status">): readonly LiveRow[] =>
@@ -145,8 +163,14 @@ const pullRows = ({ statuses }: ResultOf<"pr.status">): readonly LiveRow[] =>
     state: observation?.state ?? "not observed",
   }));
 
+const routineRows = ({ items }: ResultOf<"routine.list">): readonly LiveRow[] =>
+  items.map(({ id, name, state }) => ({ key: id, label: name, state }));
+
 /** The rows a bound read returned, in its order, each in the same three columns. */
-export const liveRowsOf = (result: LiveResult): readonly LiveRow[] => {
+export const liveRowsOf = (
+  result: LiveResult,
+  titleOf?: SessionTitleOf,
+): readonly LiveRow[] => {
   switch (result.method) {
     case "board.task.list":
       return result.items.map(({ id, state, title }) => ({
@@ -157,15 +181,11 @@ export const liveRowsOf = (result: LiveResult): readonly LiveRow[] => {
     case "goal.list":
       return goalRows(result);
     case "inbox.list":
-      return inboxRows(result);
+      return inboxRows(result, titleOf);
     case "pr.status":
       return pullRows(result);
     case "routine.list":
-      return result.items.map(({ id, name, state }) => ({
-        key: id,
-        label: name,
-        state,
-      }));
+      return routineRows(result);
     case "session.list":
       return result.items.map(({ id, state, title }) => ({
         key: id,
