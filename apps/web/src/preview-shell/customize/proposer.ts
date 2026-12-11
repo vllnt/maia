@@ -60,9 +60,15 @@ const STATUS_WORDS: readonly (readonly [RegExp, StatusKey])[] = [
   [/\b(?:done|finished)\b/u, "done"],
 ];
 
-const SECTION_WORD = `(${RAIL_SECTIONS.join("|")})`;
+/** The words a person may use for a rail row besides its id: the rail shows `goals` as Tasks. */
+const SECTION_ALIASES: Readonly<Record<string, RailSection>> = {
+  tasks: "goals",
+};
+
+const SECTION_WORD = `(${[...RAIL_SECTIONS, ...Object.keys(SECTION_ALIASES)].join("|")})`;
 
 const sectionOf = (word: string | undefined): RailSection | undefined =>
+  (word === undefined ? undefined : SECTION_ALIASES[word]) ??
   RAIL_SECTIONS.find((section) => section === word);
 
 const hueIn = (text: string): Hue | undefined =>

@@ -705,6 +705,14 @@ export const FLOWS: readonly Flow[] = [
     title: "Create, assign, claim, release, cancel and reopen a goal",
     userFlow: "F7",
   }),
+  shell({
+    id: "task-board",
+    operations: ["board.task.create", "board.task.show", "board.task.update"],
+    routeKinds: ["goals", "goal"],
+    title:
+      "Tasks by key: cycle List, Board and Triage, create, set priority, accept and edit with its activity",
+    userFlow: "F7",
+  }),
   // F8 Agents
   shell({
     id: "agents",

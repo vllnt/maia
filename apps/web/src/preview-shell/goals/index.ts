@@ -8,7 +8,12 @@ export {
   goalCountsOf,
 } from "./board";
 export type { GoalBoardState, GoalChange, GoalSession } from "./changes";
-export { changeBoard, MAX_GOAL_TITLE_LENGTH, newGoalOf } from "./changes";
+export {
+  changeBoard,
+  goalTextOf,
+  MAX_GOAL_TITLE_LENGTH,
+  newGoalOf,
+} from "./changes";
 export type { GoalDetailProps } from "./detail";
 export { GoalDetail, GoalDetailPanel, GoalPage } from "./detail";
 export { AgentFace, OwnerFace } from "./items";
@@ -23,12 +28,13 @@ export type {
   GoalFilter,
   GoalLabel,
   GoalLayout,
+  GoalPriority,
   GoalState,
 } from "./model";
 export { WORKSPACE_SCOPE } from "./model";
 export { ProjectGoalsLine } from "./project-goals";
 export { goalSessionsOf } from "./sessions";
-export type { GoalProject, GoalSource } from "./store";
+export type { GoalOutcome, GoalProject, GoalSource } from "./store";
 export {
   EMPTY_GOALS,
   GoalBoardProvider,

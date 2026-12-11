@@ -121,6 +121,10 @@ const fakeSsh = (
       return Spawner.makeHandle({
         all: Stream.empty,
         exitCode: Effect.succeed(Spawner.ExitCode(answer.exitCode)),
+        exitStatus: Effect.succeed<Spawner.ExitStatus>({
+          _tag: "Exited",
+          code: Spawner.ExitCode(answer.exitCode),
+        }),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),

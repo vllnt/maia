@@ -115,6 +115,10 @@ const finished = (exitCode: number, stdout: string, stderr: string) =>
   Spawner.makeHandle({
     all: Stream.empty,
     exitCode: Effect.succeed(Spawner.ExitCode(exitCode)),
+    exitStatus: Effect.succeed<Spawner.ExitStatus>({
+      _tag: "Exited",
+      code: Spawner.ExitCode(exitCode),
+    }),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -132,6 +136,10 @@ const stderrFirst = (stdout: string, stderr: string) =>
     Spawner.makeHandle({
       all: Stream.empty,
       exitCode: Effect.succeed(Spawner.ExitCode(0)),
+      exitStatus: Effect.succeed<Spawner.ExitStatus>({
+        _tag: "Exited",
+        code: Spawner.ExitCode(0),
+      }),
       getInputFd: () => Sink.drain,
       getOutputFd: () => Stream.empty,
       isRunning: Effect.succeed(false),

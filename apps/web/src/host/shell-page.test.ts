@@ -501,6 +501,11 @@ describe("the page of a window a shell hosts", () => {
     // A person sets a secret on its Node's own machine (D-356).
     expect(store.current()?.nodes?.current.key).toBe("remote:node-b");
     expect(store.current()?.secretEntry).toBeUndefined();
+    // No shell bridge carries a task update yet, on any Node's page.
+    expect([local.taskUpdates, store.current()?.taskUpdates]).toStrictEqual([
+      false,
+      false,
+    ]);
     await store.current()?.runtime.dispose();
     await local.runtime.dispose();
     const older = await pageOf(

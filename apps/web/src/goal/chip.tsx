@@ -96,6 +96,7 @@ export const GoalChip = ({ draft, sessionId }: GoalChipProps) => {
   const shown = state.value;
   const { goal } = shown;
   const fresh = takeDraft(command.state.status === "running", goal?.text);
+  if (fresh !== undefined) setProblem(undefined);
   if (fresh !== undefined) setEditing({ opened: shown, text: fresh });
   const open = (text: string) => {
     command.reset();

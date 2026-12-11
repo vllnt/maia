@@ -91,6 +91,10 @@ const sshAnswering = (exitCode: number, stderr: string, stdout = "") =>
             Spawner.makeHandle({
               all: Stream.empty,
               exitCode: Effect.succeed(Spawner.ExitCode(exitCode)),
+              exitStatus: Effect.succeed<Spawner.ExitStatus>({
+                _tag: "Exited",
+                code: Spawner.ExitCode(exitCode),
+              }),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               isRunning: Effect.succeed(false),

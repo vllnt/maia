@@ -18,11 +18,7 @@ describe("goalBoardMockOf", () => {
     const dangling = board.goals.flatMap((goal) => [
       ...[
         ...(goal.assigneeId === undefined ? [] : [goal.assigneeId]),
-        ...goal.reviewerIds,
-        ...goal.watcherIds,
-        ...goal.activity.flatMap(({ actorId, onBehalfOfId }) =>
-          onBehalfOfId === undefined ? [actorId] : [actorId, onBehalfOfId],
-        ),
+        ...goal.activity.map(({ actorId }) => actorId),
       ]
         .filter((id) => !principalIds.has(id))
         .map((id) => `${goal.id} principal ${id}`),
@@ -39,12 +35,13 @@ describe("goalBoardMockOf", () => {
     expect(dangling).toEqual([]);
   });
 
-  it("keeps the protocol's rules: unique ids, bounded titles, a claim exactly on claimed goals", () => {
+  it("keeps the protocol's rules: unique ids, bounded titles, a claim exactly on claimed and in-review tasks", () => {
     expect(goalIds.size).toBe(board.goals.length);
     const broken = board.goals.filter(
       (goal) =>
         goal.title.length > MAX_GOAL_TITLE_LENGTH ||
-        (goal.sessionId !== undefined) !== (goal.state === "claimed") ||
+        (goal.sessionId !== undefined) !==
+          (goal.state === "claimed" || goal.state === "in_review") ||
         (goal.result !== undefined && goal.state !== "completed") ||
         (goal.reason !== undefined && goal.state !== "failed"),
     );

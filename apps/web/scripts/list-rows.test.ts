@@ -31,6 +31,7 @@ const read = (path: string) => readFileSync(join(WEB, path), "utf8");
 const SHARED = [
   "src/preview-shell/agents/table.tsx",
   "src/preview-shell/dock/project/agents.tsx",
+  "src/preview-shell/goals/items.tsx",
   "src/preview-shell/inbox/running.tsx",
   "src/preview-shell/inbox/view.tsx",
   "src/preview-shell/sessions-panel/session-row-item.tsx",
@@ -45,7 +46,6 @@ const PENDING = [
   "src/preview-shell/agents/section.tsx",
   "src/preview-shell/conversation/commands/menu.tsx",
   "src/preview-shell/dock/project/routines.tsx",
-  "src/preview-shell/goals/items.tsx",
   "src/preview-shell/goals/workspace-goals.tsx",
   "src/preview-shell/launcher/launcher.tsx",
   "src/preview-shell/mentions/menu.tsx",
@@ -76,7 +76,6 @@ const TOKEN_PENDING = new Set([
   "src/preview-shell/agents/section.tsx",
   "src/preview-shell/dock/project/routines.tsx",
   "src/preview-shell/dock/project/section.tsx",
-  "src/preview-shell/goals/items.tsx",
   "src/preview-shell/goals/workspace-goals.tsx",
 ]);
 
@@ -126,7 +125,7 @@ describe("one list row for every list", () => {
   it("only shrinks the baselines", () => {
     const grown =
       "A new list renders the shared row from its first commit: move it to ListRowBody rather than into a baseline";
-    expect(PENDING.length, grown).toBe(16);
-    expect(TOKEN_PENDING.size, grown).toBe(5);
+    expect(PENDING.length, grown).toBe(15);
+    expect(TOKEN_PENDING.size, grown).toBe(4);
   });
 });
