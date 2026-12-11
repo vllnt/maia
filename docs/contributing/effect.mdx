@@ -266,9 +266,10 @@ native compilation adds to the rules above:
   layout. A value with extra fields, a spread of an unknown shape, or a
   `Map` of one type passed where another is expected does not compile.
 - **Reach the platform through Effect services.** A Node global that native
-  code lacks makes the program need a Node island. Effect itself loads
-  `FormData` today (Effect 4.1.7, scriptc 0.5.2), so no program that
-  imports `effect` passes the gate yet.
+  code lacks makes the program need a Node island. Effect itself needs one
+  today (Effect 4.2.1, scriptc 0.5.2): it builds `FormData` objects and
+  calls `Object.setPrototypeOf`, so no program that imports `effect` passes
+  the gate yet.
 - **Fix the key order of hashed values.** scriptc warns (SC6014) when objects
   of one type create their keys in different orders. Their JSON, and any hash
   of it, can then differ between Node and native, so code whose bytes are

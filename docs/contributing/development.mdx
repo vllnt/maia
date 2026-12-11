@@ -387,11 +387,13 @@ gate: a dedicated job comes with the first baseline. A run analyzes every
 dependency the entry reaches: `@maiaos/protocol` takes about 5 minutes and
 1.7 GiB of memory on Linux x64.
 
-No package has a baseline yet. Effect loads the `FormData` global, which
-native code does not provide, so every program that imports `effect` needs a
-Node island, and every runtime package does. Under scriptc 0.5.2,
-`@maiaos/protocol` also has 133 blocker sites: 56 statements that cannot
-compile and 75 divergences in its own files, and 2 divergences in Effect.
+No package has a baseline yet. Effect 4.2.1 builds `FormData` objects, a
+global native code does not provide, and mutates prototypes with
+`Object.setPrototypeOf`, so under scriptc 0.5.2 every program that imports
+`effect` needs a Node island, and every runtime package does. scriptc names
+the first reason it meets. `@maiaos/protocol`, measured on Effect 4.1.7,
+also has 133 blocker sites: 56 statements that cannot compile and 75
+divergences in its own files, and 2 divergences in Effect.
 
 scriptc stays out of the repository's install: the compiler packages take
 about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
