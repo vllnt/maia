@@ -58,6 +58,56 @@ test("lists each constraint the exporter cannot write on the node it constrains"
   });
 });
 
+const labeled = (label: string) =>
+  Schema.String.check(
+    Schema.makeFilter((value: string) => value !== label, { expected: label }),
+  );
+const labelsOf = (...labels: readonly string[]) => ({
+  [OPAQUE_KEY]: labels,
+});
+
+test("places labels on the member they constrain when unions flatten", () => {
+  const variant = (kind: string) =>
+    Schema.Struct({ kind: Schema.Literal(kind), value: labeled(kind) });
+  const schema = Schema.Struct({
+    expanded: Schema.Union([Schema.Number, labeled("expanded")]),
+    nested: Schema.Union([
+      Schema.Union([variant("a"), variant("b")]),
+      variant("c"),
+    ]),
+    nullable: Schema.Union([Schema.NullOr(Schema.String), labeled("nullable")]),
+  });
+  const value = (kind: string) => ({ properties: { value: labelsOf(kind) } });
+  expect(catalogSchemaOf(schema)).toMatchObject({
+    schema: {
+      properties: {
+        expanded: {
+          anyOf: [{ type: "number" }, { type: "string" }, labelsOf("expanded")],
+        },
+        nested: { anyOf: [value("a"), value("b"), value("c")] },
+        nullable: {
+          anyOf: [{ type: "string" }, { type: "null" }, labelsOf("nullable")],
+        },
+      },
+    },
+  });
+  expect(JSON.stringify(catalogSchemaOf(schema))).not.toContain('"/');
+});
+
+test("places a label on the keys of a record as well as its values", () => {
+  const schema = Schema.Record(labeled("key"), labeled("value"));
+  expect(catalogSchemaOf(Schema.Struct({ headers: schema }))).toMatchObject({
+    schema: {
+      properties: {
+        headers: {
+          additionalProperties: labelsOf("value"),
+          propertyNames: labelsOf("key"),
+        },
+      },
+    },
+  });
+});
+
 test("keeps a null branch, so a nullable field differs from a required one", () => {
   const nullable = catalogSchemaOf(
     Schema.Struct({ budget: Schema.NullOr(Schema.Number) }),

@@ -510,6 +510,33 @@ void test("refuses a lock without a manifest", () => {
   );
 });
 
+void test("refuses a manifest that lists no shard", () => {
+  const empty = JSON.stringify({
+    schemaVersion: CATALOG_LOCK_SCHEMA_VERSION,
+    shards: {},
+  });
+  assert.throws(
+    () => checkLock({ files: [], manifest: empty }, []),
+    /manifest\.json lists no shard; run --write/u,
+  );
+});
+
+/** @param {ReadonlyArray<string>} labels @param {string} type */
+const member = (labels, type) =>
+  labels.length === 0 ? { type } : { type, "x-maia-opaque": labels };
+
+void test("breaks when a label moves to another union member", () => {
+  const found = compareSchemas(
+    { anyOf: [member(["a unique ID"], "string"), member([], "number")] },
+    { anyOf: [member([], "string"), member(["a unique ID"], "number")] },
+    "x",
+  );
+  assert.deepEqual(found.breaking, [
+    'x: drops the union member {"type":"string","x-maia-opaque":["a unique ID"]}',
+    'x: drops the union member {"type":"number"}',
+  ]);
+});
+
 void test("refuses a stored schema no operation reaches and a since that names no version", () => {
   assert.throws(
     () =>
@@ -589,6 +616,48 @@ const schemaCases = [
     { default: "a", type: "string" },
     { default: "b", type: "string" },
     "x: default changes",
+  ],
+  [
+    "a null branch listed twice",
+    { anyOf: [{ type: "string" }, { type: "null" }] },
+    { anyOf: [{ type: "string" }, { type: "null" }, { type: "null" }] },
+    'x: changes how often it lists the union member {"type":"null"}',
+  ],
+  [
+    "a repeated null branch listed once",
+    { anyOf: [{ type: "string" }, { type: "null" }, { type: "null" }] },
+    { anyOf: [{ type: "string" }, { type: "null" }] },
+    'x: changes how often it lists the union member {"type":"null"}',
+  ],
+  [
+    "a widened exclusion",
+    { not: { enum: ["a"] }, type: "string" },
+    { not: { enum: ["a", "b"] }, type: "string" },
+    "x: not changes",
+  ],
+  [
+    "a widened condition",
+    { if: { enum: ["a"] }, type: "string" },
+    { if: { enum: ["a", "b"] }, type: "string" },
+    "x: if changes",
+  ],
+  [
+    "an opaque label that is not a list",
+    { type: "string" },
+    { type: "string", "x-maia-opaque": "a unique ID" },
+    "x: x-maia-opaque is not a sorted list of labels",
+  ],
+  [
+    "an empty opaque list",
+    { type: "string" },
+    { type: "string", "x-maia-opaque": [] },
+    "x: x-maia-opaque is not a sorted list of labels",
+  ],
+  [
+    "a locked opaque label that is not a list",
+    { type: "string", "x-maia-opaque": "a unique ID" },
+    { type: "string" },
+    "x: x-maia-opaque is not a sorted list of labels",
   ],
 ];
 

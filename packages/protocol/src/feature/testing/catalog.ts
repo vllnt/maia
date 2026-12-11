@@ -40,10 +40,20 @@ export type CatalogOperation = {
   readonly surfaces: readonly string[];
 };
 
-/** A constraint the exporter cannot write, at its JSON Schema path. */
-type Opaque = { readonly label: string; readonly path: readonly string[] };
-
 type JsonNode = Record<string, unknown>;
+
+/**
+ * Where a schema node's labels go: the exported node, the path below it
+ * that the export lacks (empty when it has the node), and, for a union
+ * member the export flattened into its parent, that member's branches.
+ */
+type Target = {
+  readonly branches?: readonly unknown[];
+  readonly node: JsonNode;
+  readonly rest: readonly string[];
+};
+
+type Child = readonly [SchemaAST.AST, Target];
 
 /** Operations that answer with another operation's result, as the SDK decodes it. */
 const RESULT_ALIASES: ReadonlyMap<string, string> = new Map([
@@ -64,75 +74,22 @@ const exports = (annotations: unknown): boolean =>
   annotations !== null &&
   "toJsonSchema" in annotations;
 
-const opaqueChecks = (
+const checkLabels = (
   checks: readonly SchemaAST.Check<unknown>[] | undefined,
-  path: readonly string[],
-): readonly Opaque[] =>
+): readonly string[] =>
   (checks ?? []).flatMap((check) => {
     if (exports(check.annotations)) return [];
-    if (check._tag === "FilterGroup") return opaqueChecks(check.checks, path);
-    return [{ label: labelOf(check.annotations, "filter"), path }];
+    if (check._tag === "FilterGroup") return checkLabels(check.checks);
+    return [labelOf(check.annotations, "filter")];
   });
 
-type Step = readonly [SchemaAST.AST, readonly string[]];
-
-/** The items of an array or tuple, as draft-07 numbers them. */
-const itemsOf = (ast: SchemaAST.Arrays): readonly Step[] => [
-  ...ast.elements.map((item, index): Step => [item, ["items", String(index)]]),
-  ...ast.rest.map((item): Step => [
-    item,
-    [ast.elements.length === 0 ? "items" : "additionalItems"],
-  ]),
+/** The labels of the constraints on a node the exporter cannot write. */
+const ownLabels = (ast: SchemaAST.AST): readonly string[] => [
+  ...checkLabels(ast.checks),
+  ...(SchemaAST.isDeclaration(ast) && !exports(ast.annotations)
+    ? [labelOf(ast.annotations, "declaration")]
+    : []),
 ];
-
-/** The schema nodes directly under a node, each with its JSON Schema path. */
-const ownChildrenOf = (ast: SchemaAST.AST): readonly Step[] => {
-  if (SchemaAST.isObjects(ast))
-    return [
-      ...ast.propertySignatures.map(({ name, type }): Step => [
-        type,
-        ["properties", String(name)],
-      ]),
-      ...ast.indexSignatures.map(({ type }): Step => [
-        type,
-        ["additionalProperties"],
-      ]),
-    ];
-  if (SchemaAST.isArrays(ast)) return itemsOf(ast);
-  if (SchemaAST.isUnion(ast))
-    return ast.types.map((member, index): Step => [
-      member,
-      ["anyOf", String(index)],
-    ]);
-  if (SchemaAST.isDeclaration(ast))
-    return ast.typeParameters.map((parameter): Step => [parameter, []]);
-  return SchemaAST.isSuspend(ast) ? [[ast.thunk(), []]] : [];
-};
-
-/** The nodes directly under a node, its encoded side included. */
-const childrenOf = (ast: SchemaAST.AST): readonly Step[] => [
-  ...ownChildrenOf(ast),
-  ...(ast.encoding ?? []).map(({ to }): Step => [to, []]),
-];
-
-/** Every constraint under a node that the exporter cannot write. */
-export const opaqueConstraints = (
-  ast: SchemaAST.AST,
-  path: readonly string[] = [],
-  seen: ReadonlySet<SchemaAST.AST> = new Set(),
-): readonly Opaque[] => {
-  if (seen.has(ast)) return [];
-  const visited = new Set([...seen, ast]);
-  return [
-    ...opaqueChecks(ast.checks, path),
-    ...(SchemaAST.isDeclaration(ast) && !exports(ast.annotations)
-      ? [{ label: labelOf(ast.annotations, "declaration"), path }]
-      : []),
-    ...childrenOf(ast).flatMap(([node, step]) =>
-      opaqueConstraints(node, [...path, ...step], visited),
-    ),
-  ];
-};
 
 const isNode = (value: unknown): value is JsonNode =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -147,51 +104,182 @@ const childOf = (node: JsonNode, container: string, key: string): unknown => {
     : undefined;
 };
 
-/**
- * The deepest node a path reaches, and the steps it could not take. The
- * walk skips a union the export collapsed (an optional field's `undefined`
- * member).
- * Where the export numbers or nests union members unlike the schema, the
- * member the rest of the path fully reaches wins.
- */
-const reach = (
-  node: JsonNode,
-  path: readonly string[],
-): readonly [JsonNode, readonly string[]] => {
-  const [head, key = "", ...rest] = path;
-  if (head === undefined) return [node, path];
-  const members = Array.isArray(node.anyOf) ? node.anyOf.filter(isNode) : [];
-  if (head === "anyOf" && members.length === 0) return reach(node, rest);
-  const keyed =
-    head === "anyOf" ||
-    head === "properties" ||
-    (head === "items" && Array.isArray(node.items));
-  const child = keyed ? childOf(node, head, key) : node[head];
-  const deepest = isNode(child)
-    ? reach(child, keyed ? rest : path.slice(1))
-    : ([node, path] as const);
-  if (deepest[1].length === 0 || members.length === 0) return deepest;
-  const within = head === "anyOf" ? rest : path;
-  return (
-    members
-      .map((member) => reach(member, within))
-      .find(([, left]) => left.length === 0) ?? deepest
+/** The target of a child: its exported node, or the parent's node and path. */
+const below = (target: Target, steps: readonly string[], child?: unknown) =>
+  target.rest.length === 0 && isNode(child)
+    ? { node: child, rest: [] }
+    : { node: target.node, rest: [...target.rest, ...steps] };
+
+const isList = (value: unknown): value is readonly unknown[] =>
+  Array.isArray(value);
+
+/** JSON text with sorted keys and without labels, to compare exports. */
+const plainText = (value: unknown): string =>
+  JSON.stringify(value, (key, nested: unknown) =>
+    isNode(nested)
+      ? Object.fromEntries(
+          Object.keys(nested)
+            .filter((name) => name !== OPAQUE_KEY)
+            .toSorted()
+            .map((name) => [name, nested[name]]),
+        )
+      : nested,
   );
+
+const draftOf = (schema: Schema.Top): unknown =>
+  JsonSchema.toDocumentDraft07(
+    Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" }),
+  ).schema;
+
+/**
+ * The branches a union member adds to its parent's `anyOf`: every branch
+ * of a member that exports as a bare `anyOf` (a nested union, a number with
+ * its non-finite strings), else the member itself.
+ */
+const branchesOf = (member: SchemaAST.AST): readonly unknown[] | undefined => {
+  try {
+    const written = draftOf(Schema.make<Schema.Top>(member));
+    const anyOf: unknown =
+      isNode(written) && Object.keys(written).length === 1
+        ? written.anyOf
+        : undefined;
+    return isList(anyOf) ? anyOf : [written];
+  } catch {
+    return undefined;
+  }
+};
+
+/** The `anyOf` slots of each member, when every member matches its own. */
+const spansOf = (
+  members: readonly SchemaAST.AST[],
+  slots: readonly unknown[],
+): readonly (readonly unknown[])[] | undefined => {
+  const branches = members.map(branchesOf);
+  const starts = branches.map((_, index) =>
+    branches.slice(0, index).reduce((sum, own) => sum + (own?.length ?? 0), 0),
+  );
+  const spans = branches.map((own, index) =>
+    slots.slice(starts[index], (starts[index] ?? 0) + (own?.length ?? 0)),
+  );
+  const matches = branches.every(
+    (own, index) =>
+      own !== undefined && plainText(spans[index]) === plainText(own),
+  );
+  const total = branches.reduce((sum, own) => sum + (own?.length ?? 0), 0);
+  return matches && total === slots.length ? spans : undefined;
+};
+
+/**
+ * Each union member with its target: the `anyOf` slot it exported, or for
+ * a flattened member its branches. A union the export does not match
+ * member by member keeps each member's index in the path, so a label
+ * cannot move between members unseen.
+ */
+const membersOf = (ast: SchemaAST.Union, target: Target): readonly Child[] => {
+  const slots =
+    target.branches ??
+    (target.rest.length === 0 && Array.isArray(target.node.anyOf)
+      ? target.node.anyOf
+      : undefined);
+  const spans = slots === undefined ? undefined : spansOf(ast.types, slots);
+  return ast.types.map((member, index): Child => {
+    const span = spans?.[index];
+    const steps = ["anyOf", String(index)];
+    if (span === undefined) return [member, below(target, steps)];
+    const [only] = span;
+    if (span.length === 1 && isNode(only))
+      return [member, { node: only, rest: [] }];
+    return [
+      member,
+      { branches: span, node: target.node, rest: [...target.rest, ...steps] },
+    ];
+  });
+};
+
+/** The items of an array or tuple, as draft-07 writes them. */
+const itemsOf = (ast: SchemaAST.Arrays, target: Target): readonly Child[] => {
+  const { additionalItems, items } = target.node;
+  return [
+    ...ast.elements.map((item, index): Child => [
+      item,
+      below(
+        target,
+        ["items", String(index)],
+        Array.isArray(items) ? items[index] : undefined,
+      ),
+    ]),
+    ...ast.rest.map((item): Child =>
+      ast.elements.length === 0
+        ? [item, below(target, ["items"], items)]
+        : [item, below(target, ["additionalItems"], additionalItems)],
+    ),
+  ];
+};
+
+/** The fields, keys and values of an object, as draft-07 writes them. */
+const fieldsOf = (ast: SchemaAST.Objects, target: Target): readonly Child[] => [
+  ...ast.propertySignatures.map(({ name, type }): Child => [
+    type,
+    below(
+      target,
+      ["properties", String(name)],
+      childOf(target.node, "properties", String(name)),
+    ),
+  ]),
+  ...ast.indexSignatures.flatMap(({ parameter, type }): readonly Child[] => [
+    [parameter, below(target, ["propertyNames"], target.node.propertyNames)],
+    [
+      type,
+      below(target, ["additionalProperties"], target.node.additionalProperties),
+    ],
+  ]),
+];
+
+/** The schema nodes directly under a node, each with its target. */
+const childrenOf = (ast: SchemaAST.AST, target: Target): readonly Child[] => {
+  const encoded = (ast.encoding ?? []).map(({ to }): Child => [to, target]);
+  if (SchemaAST.isObjects(ast)) return [...fieldsOf(ast, target), ...encoded];
+  if (SchemaAST.isArrays(ast)) return [...itemsOf(ast, target), ...encoded];
+  if (SchemaAST.isUnion(ast)) return [...membersOf(ast, target), ...encoded];
+  if (SchemaAST.isDeclaration(ast))
+    return [
+      ...ast.typeParameters.map((parameter): Child => [parameter, target]),
+      ...encoded,
+    ];
+  if (SchemaAST.isSuspend(ast)) return [[ast.thunk(), target], ...encoded];
+  return encoded;
+};
+
+const attach = ({ node, rest }: Target, label: string): void => {
+  const pointer = rest.map((token) => `/${encodeURIComponent(token)}`).join("");
+  const placed = node[OPAQUE_KEY];
+  node[OPAQUE_KEY] = [
+    ...(Array.isArray(placed) ? placed : []),
+    rest.length === 0 ? label : `${pointer}: ${label}`,
+  ].toSorted();
+};
+
+/** Puts each label under a node on the exported node it constrains. */
+const placeLabels = (
+  ast: SchemaAST.AST,
+  target: Target,
+  seen: ReadonlySet<SchemaAST.AST>,
+): void => {
+  if (seen.has(ast)) return;
+  const visited = new Set([...seen, ast]);
+  ownLabels(ast).forEach((label) => {
+    attach(target, label);
+  });
+  childrenOf(ast, target).forEach(([child, place]) => {
+    placeLabels(child, place, visited);
+  });
 };
 
 /** A copy of an exported schema with each opaque label on its node. */
-const withOpaque = (written: JsonNode, opaque: readonly Opaque[]): JsonNode => {
+export const withOpaque = (written: JsonNode, ast: SchemaAST.AST): JsonNode => {
   const copy: unknown = JSON.parse(JSON.stringify(written));
   if (!isNode(copy)) return written;
-  opaque.forEach(({ label, path }) => {
-    const [node, left] = reach(copy, path);
-    const pointer = left.map((token) => `/${encodeURIComponent(token)}`);
-    const placed = node[OPAQUE_KEY];
-    node[OPAQUE_KEY] = [
-      ...(Array.isArray(placed) ? placed : []),
-      left.length === 0 ? label : `${pointer.join("")}: ${label}`,
-    ].toSorted();
-  });
+  placeLabels(ast, { node: copy, rest: [] }, new Set());
   return copy;
 };
 
@@ -212,7 +300,7 @@ export const catalogSchemaOf = (schema: Schema.Top): CatalogSchema => {
       JSON.stringify(written).includes('"$ref"')
     )
       return { failure: "it holds a $ref, which the lock cannot compare" };
-    return { schema: withOpaque(written, opaqueConstraints(schema.ast)) };
+    return { schema: withOpaque(written, schema.ast) };
   } catch (error) {
     return { failure: error instanceof Error ? error.message : String(error) };
   }

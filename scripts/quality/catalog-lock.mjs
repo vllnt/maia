@@ -58,6 +58,18 @@ const annotationKeys = new Set([
   "examples",
   "title",
 ]);
+/**
+ * Keywords whose schema admits more when it admits more, so a nested
+ * comparison may call a change additive. A change under any other keyword
+ * (`not`, `if`) breaks.
+ */
+const schemaKeys = new Set([
+  "additionalItems",
+  "additionalProperties",
+  "contains",
+  "items",
+  "propertyNames",
+]);
 /** The keys a pure literal node may carry besides annotations. */
 const literalKeys = new Set(["const", "enum", "type"]);
 const fix =
@@ -205,13 +217,57 @@ const pairMembers = (left, right) => {
   return { added: unpaired, dropped, pairs };
 };
 
+/** @param {ReadonlyArray<string>} items @returns {ReadonlyMap<string, number>} */
+const countsOf = (items) =>
+  items.reduce(
+    (counts, item) => counts.set(item, (counts.get(item) ?? 0) + 1),
+    /** @type {Map<string, number>} */ (new Map()),
+  );
+
+/** @param {ReadonlyArray<unknown>} items @param {ReadonlyArray<unknown>} others */
+const leftOver = (items, others) => {
+  const counts = new Map(countsOf(others.map(textOf)));
+  return items.filter((item) => {
+    const count = counts.get(textOf(item)) ?? 0;
+    counts.set(textOf(item), count - 1);
+    return count <= 0;
+  });
+};
+
+/**
+ * Union members compared as a multiset: what each side has beyond the
+ * other, one occurrence per match. A member both sides list, but not as
+ * often, counts apart, since its count alone changed.
+ * @param {ReadonlyArray<unknown>} before @param {ReadonlyArray<unknown>} after
+ */
+const unmatched = (before, after) => {
+  const old = new Set(before.map(textOf));
+  const next = new Set(after.map(textOf));
+  const extraBefore = leftOver(before, after);
+  const extraAfter = leftOver(after, before);
+  return {
+    recounted: [
+      ...new Set(
+        [...extraBefore, ...extraAfter]
+          .map(textOf)
+          .filter((text) => old.has(text) && next.has(text)),
+      ),
+    ],
+    unique: {
+      after: extraAfter.filter((member) => !old.has(textOf(member))),
+      before: extraBefore.filter((member) => !next.has(textOf(member))),
+    },
+  };
+};
+
 /** @param {ReadonlyArray<unknown>} before @param {ReadonlyArray<unknown>} after @param {string} path @returns {Findings} */
 const compareUnion = (before, after, path) => {
-  const { added, dropped, pairs } = pairMembers(
-    before.filter((member) => !after.some((other) => same(member, other))),
-    after.filter((member) => !before.some((other) => same(member, other))),
-  );
+  const { recounted, unique } = unmatched(before, after);
+  const { added, dropped, pairs } = pairMembers(unique.before, unique.after);
   return [
+    ...recounted.map((text) =>
+      breaks(`${path}: changes how often it lists the union member ${text}`),
+    ),
     ...pairs.map(([old, next, signature]) =>
       compareSchemas(old, next, `${path}|${signature}`),
     ),
@@ -307,7 +363,9 @@ const compareKeys = (before, after, path) =>
     .map((key) => {
       if (key === opaqueKey)
         return compareOpaque(before[key], after[key], path);
-      return isObject(before[key]) && isObject(after[key])
+      return schemaKeys.has(key) &&
+        isObject(before[key]) &&
+        isObject(after[key])
         ? compareSchemas(before[key], after[key], `${path}.${key}`)
         : breaks(`${path}: ${key} changes`);
     })
@@ -341,12 +399,15 @@ export const compareSchemas = (before, after, path) => {
   return compareKeys(before, after, path);
 };
 
-/** @param {ReadonlyArray<string>} items @returns {ReadonlyMap<string, number>} */
-const countsOf = (items) =>
-  items.reduce(
-    (counts, item) => counts.set(item, (counts.get(item) ?? 0) + 1),
-    /** @type {Map<string, number>} */ (new Map()),
-  );
+/**
+ * Absent, or a non-empty list of strings: what `--write` writes.
+ * @param {unknown} value
+ */
+const isLabelList = (value) =>
+  value === undefined ||
+  (Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => typeof item === "string"));
 
 /**
  * The labels of the constraints JSON Schema cannot express on one node that
@@ -364,7 +425,8 @@ const compareOpaque = (before, after, path) => {
   return {
     additive: [],
     breaking: [
-      ...(items.every((item) => typeof item === "string") &&
+      ...(isLabelList(before) &&
+      isLabelList(after) &&
       same(items, items.map(String).toSorted())
         ? []
         : [`${path}: ${opaqueKey} is not a sorted list of labels`]),
@@ -786,6 +848,8 @@ const manifestShards = (text) => {
     throw new Error(
       `${manifestName} is not a ${CATALOG_LOCK_SCHEMA_VERSION} manifest; run --write`,
     );
+  if (Object.keys(manifest.shards).length === 0)
+    throw new Error(`${manifestName} lists no shard; run --write`);
   return manifest.shards;
 };
 
