@@ -195,37 +195,57 @@ golden:
   `scripts/quality/fixtures/host-abi-vectors.json` encodes and decodes every
   message of the process-host ABI `MAIAPH03`, the 12 Node-to-helper opcodes
   `0x0001` to `0x000C` and the 11 helper-to-Node opcodes `0x8001` to
-  `0x800B`, plus malformed frames. A test reads the opcodes from the Node
-  source and fails when one has no vector.
+  `0x800B`, plus malformed frames. An opcode counts only when an encode
+  vector's frame decodes back to the same message type, both without an
+  error; a test reads the opcodes from the Node source and fails when one
+  has no such round trip.
 - **Operation cases.** The suite starts the build's Node on loopback with
   every folder in a throwaway directory and host headroom off
   (`headroom_enabled = false`, so a busy host refuses no Session), and runs
   the cases of
   `scripts/quality/fixtures/operation-cases.json` in order over the Node API
-  (HTTP), the CLI and the SDK. A recording proxy in front of the Node proves
-  that each case sent the operation it names; one passes only when its
-  answer matches its golden and no schema refused it, and the run fails
-  under 50 operations. The envelope errors (unknown method, wrong
-  credential, unsupported protocol version) have cases of their own.
+  (HTTP), the CLI and the SDK. A recording proxy in front of the Node,
+  which passes the Node's own Content-Type through, lists each exchange of
+  a case (operation, status, error code) in its output, so the golden pins
+  what the case sent and what came back. The HTTP output holds the whole
+  envelope and its Content-Type, the CLI output holds stderr whenever the
+  CLI writes any. An operation counts toward the minimum of 50 only in a
+  passing case, answered with a success or a domain error; an envelope,
+  credential, protocol-version or missing-handler refusal never counts.
+  The envelope errors (unknown method, wrong credential, unsupported
+  protocol version) have cases of their own.
 
-Outputs hold what differs between runs: generated IDs, timestamps, digests
-and cursors made from them. Before comparing, the suite replaces each ID,
-digest and cursor with a placeholder numbered by first appearance (so a
-Session ID stays the same Session across cases), each time within a day of
-the run with `<time>`, and the run's folder with `<root>`; a case names any
-host-specific field it ignores. The fixture repository's commit has a fixed
-date, so its SHA is part of the golden. The built Node has no fixed clock,
-and a native build should not need one, so the suite normalizes instead.
+Every value must match its golden, but for what differs between runs. A
+generated ID (a prefix and 32 hex digits, or an event ID) becomes its
+prefix and a number by first appearance, so a Session ID stays the same
+Session across cases, and the run's folder becomes `<root>`. Any other value
+that differs between runs is named by its path in the case's `vary`:
+
+- `time` becomes the case it falls in and its precision, as
+  `<time:ms@session-create>`; a time outside every case, or of another
+  precision, stays and fails.
+- `time-after <path>` (or `$name`, a value an earlier case saved) becomes
+  its exact distance from that time, so a lease's expiry is checked to the
+  millisecond.
+- `digest`, `token` and `cursor` become numbered placeholders that keep
+  their format (`sha256:<digest:1>` differs from `<hex64:1>`).
+
+A digest of fixed input, such as the presentation catalog's or a goal's,
+stays exact. A case names any host-specific field it ignores. The fixture
+repository's commit has a fixed date, so its SHA is part of the golden, and
+`events.read` resumes from the cursor the live Node handed out. The built
+Node has no fixed clock, and a native build should not need one, so the
+suite records when each case ran instead.
 
 `pnpm test:diff --target node --write` records the goldens from the Node
 build; review the diff like code. The Node build needs a build first
 (`pnpm turbo run build --filter=@maiaos/node --filter=@maiaos/cli`); a run
-takes about 15 s on a loaded 12-core host. `--target native` fails with
+takes 15 to 19 s on a loaded 12-core host. `--target native` fails with
 "native target not built yet; see P0-5/P0-6" until a native build exists,
 and `pnpm check:architecture` lists the suite as not run until then. CI
 runs `--target node` in the primitives part of the web E2E job, after the
-Node and CLI build it already makes, when the Node, the CLI or the web app
-changes.
+Node and CLI build it already makes, when the Node, the CLI, the web app or
+the suite's runner, goldens or probe change.
 
 ## Fixtures, snapshots and flakes
 

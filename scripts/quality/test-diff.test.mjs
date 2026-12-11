@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
@@ -10,15 +11,22 @@ import { runCommand } from "../lib/process.mjs";
 import {
   canonicalJson,
   checkVectors,
+  cliOutput,
+  coveredOperations,
   firstDifference,
   HOST_ABI_OPCODES,
+  httpOutput,
   ignorePaths,
   MINIMUM_OPERATIONS,
   missingOpcodes,
   NATIVE_UNAVAILABLE,
   normalize,
+  probeResults,
+  startNode,
+  startRecorder,
   substitute,
   targetFor,
+  varyPaths,
 } from "./test-diff.mjs";
 
 /**
@@ -37,13 +45,34 @@ const fixture = (path) => {
 };
 
 /** @typedef {import("./test-diff.mjs").Vector} Vector */
+/** @param {unknown} value @param {string} key @returns {unknown} */
+const at = (value, key) =>
+  key
+    .split(".")
+    .reduce(
+      (/** @type {unknown} */ node, part) =>
+        typeof node === "object" && node !== null
+          ? /** @type {Record<string, unknown>} */ (node)[part]
+          : undefined,
+      value,
+    );
 /** @typedef {import("./test-diff.mjs").OperationCase} OperationCase */
 
 const hex = (/** @type {string} */ character) => character.repeat(32);
-const context = () => ({
+const context = () => ({ ids: new Map(), root: "/run/root" });
+const digest = `${hex("c")}${hex("c")}`;
+/** @param {unknown} raw @param {ReadonlyMap<string, string>} [values] */
+const varyContext = (raw, values = new Map()) => ({
   ids: new Map(),
-  now: Date.parse("2026-12-11T12:00:00.000Z"),
-  root: "/run/root",
+  raw,
+  values,
+  windows: [
+    {
+      end: Date.parse("2026-12-11T12:00:01.000Z"),
+      id: "session-create",
+      start: Date.parse("2026-12-11T12:00:00.000Z"),
+    },
+  ],
 });
 
 void test("canonical JSON sorts keys at every depth and keeps array order", () => {
@@ -65,34 +94,101 @@ void test("normalize numbers generated IDs by first appearance in sorted key ord
   });
 });
 
-void test("normalize replaces cursors, digests, tokens, the run folder and times near the run", () => {
-  assert.deepEqual(
-    normalize(
-      {
-        cursor: "ev1.eyJzZXEiOiIxIn0abc",
-        digest: `sha256:${hex("c")}${hex("c")}`,
-        far: "2099-01-01T00:00:00.000Z",
-        near: "2026-12-11T13:00:00.000Z",
-        path: "/run/root/repository",
-        proof: `${"a1".repeat(21)}b`,
-      },
-      context(),
-    ),
-    {
-      cursor: "<cursor:1>",
-      digest: "<sha256:2>",
-      far: "2099-01-01T00:00:00.000Z",
-      near: "<time>",
-      path: "<root>/repository",
-      proof: "<token>",
-    },
+void test("normalize changes generated IDs and the run folder, never a digest, time, token or cursor", () => {
+  const exact = {
+    catalogDigest: `sha256:${digest}`,
+    cursor: "ev1.eyJzZXEiOiIxIn0abc",
+    proof: `${"a1".repeat(21)}b`,
+    time: "2026-12-11T12:00:00.500Z",
+  };
+  assert.deepEqual(normalize(exact, context()), exact);
+  assert.equal(
+    normalize("/run/root/repository", context()),
+    "<root>/repository",
   );
 });
 
-void test("an ID of 43 characters stays an ID, not a token", () => {
+void test("an ID keeps its prefix, digits included, at any length", () => {
   assert.equal(
     normalize(`port_lease_${hex("d")}`, context()),
     "port_lease_<1>",
+  );
+  assert.equal(
+    normalize(`v2_session_${hex("a")}`, context()),
+    "v2_session_<1>",
+  );
+});
+
+void test("a varying digest keeps its format, and a value of another format stays", () => {
+  const raw = {
+    bare: digest,
+    other: "sha256:short",
+    prefixed: `sha256:${digest.replace("c", "d")}`,
+  };
+  const vary = { bare: "digest", other: "digest", prefixed: "digest" };
+  assert.deepEqual(varyPaths(raw, vary, varyContext(raw)), {
+    bare: "<hex64:1>",
+    other: "sha256:short",
+    prefixed: "sha256:<digest:2>",
+  });
+});
+
+void test("a varying time names the case it falls in and keeps its precision", () => {
+  const raw = {
+    early: "2026-12-11T11:59:59.999Z",
+    milliseconds: "2026-12-11T12:00:00.500Z",
+    nanoseconds: "2026-12-11T12:00:00.500000000Z",
+    seconds: "2026-12-11T12:00:01Z",
+    tomorrow: "2026-12-12T12:00:00.500Z",
+  };
+  const vary = Object.fromEntries(Object.keys(raw).map((key) => [key, "time"]));
+  assert.deepEqual(varyPaths(raw, vary, varyContext(raw)), {
+    early: "2026-12-11T11:59:59.999Z",
+    milliseconds: "<time:ms@session-create>",
+    nanoseconds: "<time:ns@session-create>",
+    seconds: "<time:s@session-create>",
+    tomorrow: "2026-12-12T12:00:00.500Z",
+  });
+});
+
+void test("an expiry is its exact distance from the time it counts from", () => {
+  const raw = {
+    lease: {
+      expiresAt: "2026-12-11T12:15:00.500Z",
+      grantedAt: "2026-12-11T12:00:00.500Z",
+    },
+  };
+  const values = new Map([["renewedAt", "2026-12-11T12:00:00.400Z"]]);
+  assert.deepEqual(
+    varyPaths(
+      raw,
+      { ["lease.expiresAt"]: "time-after lease.grantedAt" },
+      varyContext(raw),
+    ),
+    {
+      lease: { ...raw.lease, expiresAt: "<time:ms@lease.grantedAt+900000ms>" },
+    },
+  );
+  assert.deepEqual(
+    varyPaths(
+      raw,
+      { ["lease.expiresAt"]: "time-after $renewedAt" },
+      varyContext(raw, values),
+    ),
+    { lease: { ...raw.lease, expiresAt: "<time:ms@$renewedAt+900100ms>" } },
+  );
+});
+
+void test("tokens and cursors get numbered placeholders, and an unknown kind fails", () => {
+  const token = `${"a1".repeat(21)}b`;
+  const raw = { cursor: "ev1.abc", other: token, token };
+  assert.deepEqual(
+    varyPaths(raw, { cursor: "cursor", token: "token" }, varyContext(raw)),
+    { cursor: "<cursor:1>", other: token, token: "<token:2>" },
+  );
+  assert.throws(
+    () => varyPaths(raw, { token: "secret" }, varyContext(raw)),
+    /unknown vary kind secret at token/u,
   );
 });
 
@@ -166,40 +262,193 @@ void test("the suite's opcode list is exactly the process-host ABI the Node sour
   assert.deepEqual(declared, HOST_ABI_OPCODES);
 });
 
-void test("every opcode has an encode and a decode vector with a golden", () => {
+/** @param {ReadonlyArray<Vector>} vectors */
+const goldenResults = (vectors) =>
+  vectors.map(({ expected, id }) => ({
+    id,
+    .../** @type {Record<string, unknown>} */ (expected),
+  }));
+
+void test("every opcode has a round trip through the codec, read from the messages", () => {
   /** @type {{ vectors: Array<Vector> }} */
   const { vectors } = fixture("host-abi-vectors.json");
-  assert.deepEqual(missingOpcodes(vectors, []), []);
   /** @type {{ vectors: Array<Vector> }} */
   const journal = fixture("journal-vectors.json");
   [...vectors, ...journal.vectors].forEach((vector) => {
     assert.notEqual(vector.expected, undefined, `${vector.id} has a golden`);
   });
+  const results = goldenResults(vectors);
+  assert.deepEqual(missingOpcodes(vectors, results, []), []);
   assert.deepEqual(
-    missingOpcodes(vectors, ["encode-0x8001-prepared: differs"]),
+    missingOpcodes(vectors, results, ["encode-0x8001-prepared: differs"]),
     [0x80_01],
   );
 });
 
-void test("the operation cases have unique ids, goldens and enough operations past the schema", () => {
-  /** @type {{ cases: Array<OperationCase> }} */
-  const { cases } = fixture("operation-cases.json");
+void test("vectors named for an opcode prove nothing when they decode to errors", () => {
+  const fabricated = HOST_ABI_OPCODES.flatMap((code) => {
+    const name = `0x${code.toString(16).padStart(4, "0")}`;
+    return [
+      {
+        id: `encode-${name}-fake`,
+        input: { message: { type: 2 } },
+        kind: "host.encode",
+      },
+      {
+        id: `decode-${name}-fake`,
+        input: { $bytes: "00" },
+        kind: "host.decode",
+      },
+    ];
+  });
+  const errors = fabricated.map(({ id }) => ({ error: { name: "Bogus" }, id }));
+  assert.deepEqual(missingOpcodes(fabricated, errors, []), HOST_ABI_OPCODES);
+});
+
+/** @returns {{ cases: Array<OperationCase> }} */
+const operationCases = () => fixture("operation-cases.json");
+
+void test("each operation case has a golden that holds what it sent and got back", () => {
+  const { cases } = operationCases();
   const ids = cases.map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length);
   const operations = new Set(
-    cases
-      .filter(({ expected }) => {
-        assert.notEqual(expected, undefined);
-        return !canonicalJson(expected).includes('"code":"frame_invalid"');
-      })
-      .flatMap(({ method, operations: sent = [] }) =>
-        method === undefined ? sent : [method],
-      ),
+    cases.flatMap(({ expected, id }) => {
+      const wire = /** @type {{ wire?: unknown }} */ (expected).wire;
+      assert.ok(Array.isArray(wire) && wire.length > 0, `${id} has a wire`);
+      return coveredOperations(wire);
+    }),
   );
   assert.ok(
     operations.size >= MINIMUM_OPERATIONS,
     `${String(operations.size)} operations`,
   );
+  cases.forEach(({ id, vary = {} }) => {
+    Object.values(vary).forEach((kind) => {
+      assert.match(kind, /^(?:cursor|digest|time|time-after \S+|token)$/u, id);
+    });
+  });
+});
+
+void test("the live Node reads back the cursor it handed out", () => {
+  const { cases } = operationCases();
+  const start = cases.find(({ id }) => id === "events-read-start");
+  assert.equal(start?.save?.eventsCursor, "payload.result.next");
+  const resume = cases.find(
+    ({ parameters }) => at(parameters, "since") === "${eventsCursor}",
+  );
+  assert.equal(resume?.method, "events.read");
+  assert.equal(at(resume?.expected, "payload.ok"), true);
+});
+
+void test("an operation refused before its handler ran never counts as covered", () => {
+  assert.deepEqual(
+    coveredOperations([
+      { code: "authentication_failed", operation: "session.list", status: 401 },
+      { code: "protocol_incompatible", operation: "session.list", status: 426 },
+      { code: "command_not_implemented", operation: "a.b", status: 404 },
+      { code: "frame_invalid", operation: "c.d", status: 400 },
+      { code: "proxy_failed", operation: "e.f", status: 502 },
+      { code: "resource_not_found", operation: "goal.show", status: 404 },
+      { operation: "session.list", status: 200 },
+      { request: "GET /health", status: 200 },
+    ]),
+    ["goal.show", "session.list"],
+  );
+});
+
+void test("the HTTP output keeps the whole envelope and its Content-Type; the CLI output keeps text on stderr", () => {
+  const text = JSON.stringify({
+    correlationId: "request_a",
+    kind: "response",
+    messageId: "response_b",
+    payload: { ok: true },
+  });
+  assert.deepEqual(
+    httpOutput({ contentType: "text/plain", status: 200, text }),
+    { ...JSON.parse(text), contentType: "text/plain", status: 200 },
+  );
+  assert.deepEqual(
+    cliOutput({ exit: 1, stderr: "warning: slow\n", stdout: "{}" }),
+    { exit: 1, stderr: "warning: slow\n", stdout: {} },
+  );
+});
+
+/** @param {import("node:http").RequestListener} listener */
+const listen = async (listener) => {
+  const server = createServer(listener);
+  await /** @type {Promise<void>} */ (
+    new Promise((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        resolve();
+      });
+    })
+  );
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return { origin: `http://127.0.0.1:${String(port)}`, server };
+};
+
+void test("the recorder forwards the Node's Content-Type and records each answer", async () => {
+  const upstream = await listen((_request, response) => {
+    response.writeHead(404, { ["content-type"]: "text/x-node" });
+    response.end(
+      '{"payload":{"error":{"code":"resource_not_found"},"ok":false}}',
+    );
+  });
+  const recorder = await startRecorder(upstream.origin);
+  try {
+    const answer = await globalThis.fetch(`${recorder.origin}/v1/operation`, {
+      body: '{"payload":{"method":"goal.show"}}',
+      method: "POST",
+    });
+    assert.equal(answer.headers.get("content-type"), "text/x-node");
+    await answer.text();
+    assert.deepEqual(recorder.take(), [
+      { code: "resource_not_found", operation: "goal.show", status: 404 },
+    ]);
+  } finally {
+    upstream.server.close();
+    await recorder.close();
+  }
+});
+
+void test("a Node that dies by a signal stops at once, and one that cannot start rejects", async () => {
+  const dying = startNode(
+    {
+      node: [
+        process.execPath,
+        "-e",
+        'process.stdout.write("{}\\n"); setTimeout(() => process.kill(process.pid, "SIGKILL"), 50);',
+        "--",
+      ],
+    },
+    { ["PATH"]: process.env.PATH ?? "" },
+  );
+  await dying.ready;
+  await new Promise((resolve) => {
+    globalThis.setTimeout(resolve, 300);
+  });
+  await dying.stop();
+  const missing = startNode({ node: ["/nonexistent/maia-node"] }, {});
+  await assert.rejects(missing.ready, { code: "ENOENT" });
+  await missing.stop();
+});
+
+void test("the probe never sees the caller's environment", async () => {
+  const results = await probeResults(
+    {
+      cli: [],
+      node: [],
+      probe: [
+        process.execPath,
+        "-e",
+        'process.stdout.write(JSON.stringify({ results: [{ id: "env", output: Object.keys(process.env).sort() }] }))',
+      ],
+    },
+    [],
+  );
+  assert.deepEqual(results, [{ id: "env", output: ["LANG", "PATH"] }]);
 });
 
 void test("the native target fails with its reason, not a pass", () => {

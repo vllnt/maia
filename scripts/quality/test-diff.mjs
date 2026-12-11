@@ -36,10 +36,14 @@ import {
  * goldens in `scripts/quality/fixtures`. The goldens come from the Node build
  * (`--write`); a native build passes when it produces the same output.
  *
- * The suite imports neither build: it runs their executables. A response is
- * compared after `normalize` replaces what differs between runs (times near
- * the run, generated IDs, their digests and cursors, the run's folder) with
- * placeholders numbered by first appearance.
+ * The suite imports neither build: it runs their executables. Every value
+ * must match its golden, but for three kinds. A case names, by path, each value
+ * that differs between runs (`vary`): a time becomes the case it falls in, or
+ * its exact distance from another time, with its precision; a digest, token
+ * or cursor becomes a numbered placeholder of its own format. Everywhere,
+ * `normalize` replaces the run's folder and each generated ID, a prefix and
+ * 32 hex digits or an event ID, by its prefix and a number by first
+ * appearance, so a reference to the wrong record still differs.
  */
 
 export const MINIMUM_OPERATIONS = 50;
@@ -55,7 +59,6 @@ const FIXTURES = {
   operations: "scripts/quality/fixtures/operation-cases.json",
 };
 const HANG_GUARD_MS = 60_000;
-const DAY_MS = 86_400_000;
 /** The fixture commit's date, 2026-01-01T00:00:00Z, so its SHA never changes. */
 const FIXTURE_EPOCH = "1767225600";
 
@@ -66,14 +69,26 @@ const FIXTURE_EPOCH = "1767225600";
  * @typedef {{
  *   argv?: ReadonlyArray<string>; call?: string; credential?: string;
  *   expected?: unknown; id: string; ignore?: ReadonlyArray<string>;
- *   method?: string; operations?: ReadonlyArray<string>; parameters?: unknown;
+ *   method?: string; parameters?: unknown;
  *   protocolVersion?: string; save?: Readonly<Record<string, string>>;
  *   stdin?: string; surface: "cli" | "http" | "sdk";
+ *   vary?: Readonly<Record<string, string>>;
  * }} OperationCase
- * `operations` names what a CLI or SDK case must send; an HTTP case sends
- * `method`. `save` keeps values of the raw output, by path, for `${name}`
- * in later cases; `ignore` replaces host-specific paths before comparing.
- * @typedef {{ ids: Map<string, number>; now: number; root: string }} NormalizeContext
+ * An HTTP case sends `method`; a CLI or SDK case sends what its command
+ * needs, and its output's `wire` lists every exchange the recorder saw.
+ * `save` keeps values of the raw output, by path, for `${name}` in later
+ * cases; `ignore` replaces host-specific paths; `vary` maps a path to the
+ * kind of value that differs between runs there: `time`, `time-after
+ * <path>` (or `$name`, a value an earlier case saved), `digest`, `token` or
+ * `cursor`.
+ * @typedef {{ code?: string; operation?: string; request?: string; status: number }} Exchange
+ * One request the recorder forwarded: the registry operation, or the HTTP
+ * method and path of another request, and the answer's status and error code.
+ * @typedef {{ end: number; id: string; start: number }} Window
+ * When a case ran, in epoch milliseconds; `node-start` runs from the Node's
+ * spawn to the first case.
+ * @typedef {{ ids: Map<string, number>; root: string }} NormalizeContext
+ * @typedef {{ ids: Map<string, number>; raw: unknown; values: ReadonlyMap<string, string>; windows: ReadonlyArray<Window> }} VaryContext
  * @typedef {{ endpoint: { operationPath: string; origin: string }; protocolVersion: string }} ReadyRecord
  * @typedef {(parameters: unknown, options: { messageId: string }) => Promise<unknown>} SdkCall
  * @typedef {{
@@ -84,7 +99,9 @@ const FIXTURE_EPOCH = "1767225600";
  * @typedef {{
  *   covered: Set<string>; failures: Array<string>;
  *   normalizeContext: NormalizeContext; values: Map<string, string>;
+ *   windows: Array<Window>;
  * }} CaseState
+ * @typedef {{ take: () => Array<Exchange> }} Recorder
  */
 
 /**
@@ -126,10 +143,15 @@ export const canonicalJson = (value) =>
 
 const HEX_ID = /\b([a-z][a-z0-9_]*?)_[0-9a-f]{32}\b/gu;
 const EVENT_ID = /\bevent_[0-7][0-9A-HJKMNP-TV-Z]{25}\b/gu;
-const DIGEST = /\b(?:sha256:)?[0-9a-f]{64}\b/gu;
-const TIME = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\b/gu;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,9}))?Z$/u;
+const PRECISIONS = new Map([
+  [0, "s"],
+  [3, "ms"],
+  [6, "us"],
+  [9, "ns"],
+]);
 
-/** @param {NormalizeContext} context @param {string} key @returns {string} */
+/** @param {{ ids: Map<string, number> }} context @param {string} key @returns {string} */
 const numberOf = (context, key) => {
   const known = context.ids.get(key) ?? context.ids.size + 1;
   context.ids.set(key, known);
@@ -137,26 +159,76 @@ const numberOf = (context, key) => {
 };
 
 /** @param {string} text @param {NormalizeContext} context */
-const normalizeText = (text, context) => {
-  if (/^ev1\.[A-Za-z0-9_-]+$/u.test(text))
-    return `<cursor:${numberOf(context, text)}>`;
-  if (
-    /^[A-Za-z0-9_-]{43}$/u.test(text) &&
-    !/^[a-z_]+_[0-9a-f]{32}$/u.test(text)
-  )
-    return "<token>";
-  return text
+const normalizeText = (text, context) =>
+  text
     .replaceAll(context.root, "<root>")
-    .replaceAll(TIME, (time) =>
-      Math.abs(Date.parse(time) - context.now) < DAY_MS ? "<time>" : time,
-    )
     .replaceAll(
       HEX_ID,
       (id, /** @type {string} */ prefix) =>
         `${prefix}_<${numberOf(context, id)}>`,
     )
-    .replaceAll(EVENT_ID, (id) => `event_<${numberOf(context, id)}>`)
-    .replaceAll(DIGEST, (digest) => `<sha256:${numberOf(context, digest)}>`);
+    .replaceAll(EVENT_ID, (id) => `event_<${numberOf(context, id)}>`);
+
+/**
+ * A UTC ISO 8601 time's epoch milliseconds and precision class (`ms` for
+ * three fraction digits), or undefined for any other value.
+ * @param {unknown} value
+ */
+const timeOf = (value) => {
+  if (typeof value !== "string") return;
+  const match = ISO_TIME.exec(value);
+  if (match === null) return;
+  const digits = match[1]?.length ?? 0;
+  const at = Date.parse(value);
+  return Number.isNaN(at)
+    ? undefined
+    : { at, precision: PRECISIONS.get(digits) ?? `${String(digits)}f` };
+};
+
+/**
+ * Each kind of value that differs between runs, and its placeholder; a value
+ * of another format stays unchanged, so the comparison fails.
+ * @type {Readonly<Record<string, (value: unknown, context: VaryContext, from: string) => unknown>>}
+ */
+const varyKinds = {
+  cursor: (value, context) =>
+    typeof value === "string" && /^ev1\.[A-Za-z0-9_-]+$/u.test(value)
+      ? `<cursor:${numberOf(context, value)}>`
+      : value,
+  digest: (value, context) => {
+    if (typeof value !== "string") return value;
+    const match = /^(sha256:)?[0-9a-f]{64}$/u.exec(value);
+    if (match === null) return value;
+    const number = numberOf(context, value);
+    return match[1] === undefined
+      ? `<hex64:${number}>`
+      : `sha256:<digest:${number}>`;
+  },
+  time: (value, context) => {
+    const time = timeOf(value);
+    const window = context.windows.find(
+      ({ end, start }) =>
+        time !== undefined && start <= time.at && time.at <= end,
+    );
+    return time === undefined || window === undefined
+      ? value
+      : `<time:${time.precision}@${window.id}>`;
+  },
+  ["time-after"]: (value, context, from) => {
+    const time = timeOf(value);
+    const origin = timeOf(
+      from.startsWith("$")
+        ? context.values.get(from.slice(1))
+        : at(context.raw, from),
+    );
+    return time === undefined || origin === undefined
+      ? value
+      : `<time:${time.precision}@${from}+${String(time.at - origin.at)}ms>`;
+  },
+  token: (value, context) =>
+    typeof value === "string" && /^[A-Za-z0-9_-]{43}$/u.test(value)
+      ? `<token:${numberOf(context, value)}>`
+      : value,
 };
 
 /**
@@ -179,15 +251,16 @@ export const normalize = (value, context) => {
 };
 
 /**
- * `value` with each dotted path replaced by `<ignored>`; `*` matches every
- * array item or key.
- * @param {unknown} value @param {ReadonlyArray<string>} paths @returns {unknown}
+ * `value` with `change` applied at a dotted path; `*` matches every array
+ * item or key, and a path that is absent changes nothing.
+ * @param {unknown} value @param {string} path
+ * @param {(entry: unknown) => unknown} change @returns {unknown}
  */
-export const ignorePaths = (value, paths) => {
+const replaceAt = (value, path, change) => {
   /** @param {unknown} node @param {ReadonlyArray<string>} parts @returns {unknown} */
   const replace = (node, parts) => {
     const [head, ...rest] = parts;
-    if (head === undefined) return "<ignored>";
+    if (head === undefined) return change(node);
     /** @param {unknown} entry @param {string} key */
     const visit = (entry, key) =>
       head === "*" || head === key ? replace(entry, rest) : entry;
@@ -200,8 +273,30 @@ export const ignorePaths = (value, paths) => {
       Object.entries(node).map(([key, entry]) => [key, visit(entry, key)]),
     );
   };
-  return paths.reduce((node, path) => replace(node, path.split(".")), value);
+  return replace(value, path.split("."));
 };
+
+/**
+ * `value` with each dotted path replaced by `<ignored>`.
+ * @param {unknown} value @param {ReadonlyArray<string>} paths @returns {unknown}
+ */
+export const ignorePaths = (value, paths) =>
+  paths.reduce((node, path) => replaceAt(node, path, () => "<ignored>"), value);
+
+/**
+ * `value` with the value at each path of `vary` replaced by the placeholder
+ * of its kind; `time-after <path>` names the time it counts from.
+ * @param {unknown} value @param {Readonly<Record<string, string>>} vary
+ * @param {VaryContext} context @returns {unknown}
+ */
+export const varyPaths = (value, vary, context) =>
+  Object.entries(vary).reduce((node, [path, declared]) => {
+    const [kind = "", from = ""] = declared.split(" ");
+    const placeholder = varyKinds[kind];
+    if (placeholder === undefined)
+      throw new Error(`unknown vary kind ${declared} at ${path}`);
+    return replaceAt(node, path, (entry) => placeholder(entry, context, from));
+  }, value);
 
 /**
  * The first path where two values differ canonically, with both sides.
@@ -332,25 +427,39 @@ export const checkVectors = (vectors, results, write) => {
 };
 
 /**
- * The opcodes that lack a passing encode and decode vector; a vector names
- * its opcode in its id, as `0x8001`.
- * @param {ReadonlyArray<Vector>} vectors @param {ReadonlyArray<string>} failures
+ * The opcodes without a passing round trip: an encode vector whose frame a
+ * decode vector reads back as the same message type, both without an error.
+ * The type comes from the message encoded and the probe's decoded output,
+ * never from a vector's id.
+ * @param {ReadonlyArray<Vector>} vectors
+ * @param {ReadonlyArray<{ id: string }>} results
+ * @param {ReadonlyArray<string>} failures
  */
-export const missingOpcodes = (vectors, failures) => {
+export const missingOpcodes = (vectors, results, failures) => {
   const failed = new Set(failures.map((failure) => failure.split(":")[0]));
-  /** @param {string} kind */
-  const covered = (kind) =>
-    new Set(
-      vectors
-        .filter((vector) => vector.kind === kind && !failed.has(vector.id))
-        .map((vector) => /0x([0-9A-F]{4})/u.exec(vector.id)?.[1] ?? "")
-        .map((hex) => Number.parseInt(hex, 16)),
-    );
-  const encoded = covered("host.encode");
-  const decoded = covered("host.decode");
-  return HOST_ABI_OPCODES.filter(
-    (code) => !encoded.has(code) || !decoded.has(code),
+  const outputs = new Map(
+    results.flatMap((result) =>
+      "output" in result && !failed.has(result.id)
+        ? [[result.id, result.output]]
+        : [],
+    ),
   );
+  /** @param {string} kind */
+  const passing = (kind) =>
+    vectors.filter((vector) => vector.kind === kind && outputs.has(vector.id));
+  const encoded = new Map(
+    passing("host.encode").map((vector) => [
+      outputs.get(vector.id),
+      at(vector.input, "message.type"),
+    ]),
+  );
+  const roundTrips = new Set(
+    passing("host.decode").flatMap((vector) => {
+      const type = at(outputs.get(vector.id), "message.type");
+      return encoded.get(at(vector.input, "$bytes")) === type ? [type] : [];
+    }),
+  );
+  return HOST_ABI_OPCODES.filter((code) => !roundTrips.has(code));
 };
 
 /**
@@ -378,12 +487,14 @@ const writeFixture = async (path, value) => {
 };
 
 /**
- * The target probe's result for each vector; a probe that fails stops the run.
+ * The target probe's result for each vector; a probe that fails stops the
+ * run. The probe sees PATH and LANG, never the caller's environment.
  * @param {Target} target @param {ReadonlyArray<Vector>} vectors
  * @returns {Promise<Array<{ id: string }>>}
  */
-const probeResults = async (target, vectors) => {
+export const probeResults = async (target, vectors) => {
   const probe = await run(target.probe, {
+    environment: { ["LANG"]: "C.UTF-8", ["PATH"]: process.env.PATH ?? "" },
     input: JSON.stringify({
       vectors: vectors.map(({ id, input, kind }) => ({ id, input, kind })),
     }),
@@ -407,7 +518,7 @@ const runVectors = async (target, write) => {
   const vectors = [...journal.vectors, ...abi.vectors];
   const results = await probeResults(target, vectors);
   const failures = checkVectors(vectors, results, write);
-  const missing = missingOpcodes(abi.vectors, failures);
+  const missing = missingOpcodes(abi.vectors, results, failures);
   if (write) {
     await writeFixture(FIXTURES.journal, journal);
     await writeFixture(FIXTURES.abi, abi);
@@ -500,21 +611,26 @@ const readyRecord = (child) =>
       const record = JSON.parse(output.stdout.slice(0, newline));
       resolve(/** @type {ReadyRecord} */ (record));
     });
-    child.once("exit", (code) => {
+    child.once("error", (error) => {
+      clearTimeout(deadline);
+      reject(error);
+    });
+    child.once("exit", (code, signal) => {
       clearTimeout(deadline);
       reject(
         new Error(
-          `the Node exited ${String(code)} before it was ready:\n${output.stderr}`,
+          `the Node exited ${String(code ?? signal)} before it was ready:\n${output.stderr}`,
         ),
       );
     });
   });
 
 /**
- * Starts the target's Node; `stop` ends it with SIGTERM, then SIGKILL.
- * @param {Target} target @param {NodeJS.ProcessEnv} environment
+ * Starts the target's Node; `stop` ends it with SIGTERM, then SIGKILL, and
+ * resolves at once for a Node that already exited or died by a signal.
+ * @param {Pick<Target, "node">} target @param {NodeJS.ProcessEnv} environment
  */
-const startNode = (target, environment) => {
+export const startNode = (target, environment) => {
   const [executable = "", ...arguments_] = target.node;
   const child = spawn(executable, [...arguments_, "--json"], {
     env: environment,
@@ -524,7 +640,7 @@ const startNode = (target, environment) => {
   /** @returns {Promise<void>} */
   const stop = () =>
     new Promise((resolve) => {
-      if (child.exitCode !== null) {
+      if (child.exitCode !== null || child.signalCode !== null) {
         resolve();
         return;
       }
@@ -539,8 +655,10 @@ const startNode = (target, environment) => {
 };
 
 /**
- * Forwards one request to `origin` and writes the answer back.
+ * Forwards one request to `origin`, writes the answer back with its own
+ * Content-Type, and resolves the exchange to record.
  * @param {{ body: string; origin: string; request: import("node:http").IncomingMessage; response: import("node:http").ServerResponse }} exchange
+ * @returns {Promise<Exchange>}
  */
 const forward = async ({ body, origin, request, response }) => {
   const { authorization, ["content-type"]: contentType } = request.headers;
@@ -552,30 +670,65 @@ const forward = async ({ body, origin, request, response }) => {
     },
     method: request.method,
   });
-  response.writeHead(answer.status, { ["content-type"]: "application/json" });
-  response.end(await answer.text());
+  const text = await answer.text();
+  const answerType = answer.headers.get("content-type");
+  response.writeHead(
+    answer.status,
+    answerType === null ? {} : { ["content-type"]: answerType },
+  );
+  response.end(text);
+  const code = at(parsed(text), "payload.error.code");
+  return {
+    status: answer.status,
+    ...(typeof code === "string" ? { code } : {}),
+  };
 };
 
 /**
- * A loopback proxy in front of the Node that records the method of each
- * operation it forwards, so a case proves which operations it reached.
+ * What one request asked for: its registry operation, or its HTTP method and path.
+ * @param {import("node:http").IncomingMessage} request @param {string} body
+ */
+const requestOf = (request, body) => {
+  const operation = at(parsed(body), "payload.method");
+  return typeof operation === "string"
+    ? { operation }
+    : { request: `${request.method ?? ""} ${request.url ?? ""}` };
+};
+
+/**
+ * A request handler that forwards to `origin` and appends each exchange to
+ * `exchanges` when its request arrives, then fills in the answer.
+ * @param {Array<Exchange>} exchanges @param {string} origin
+ * @returns {import("node:http").RequestListener}
+ */
+const recordInto = (exchanges, origin) => (request, response) => {
+  /** @type {Array<Buffer>} */
+  const chunks = [];
+  request.on("data", (/** @type {Buffer} */ chunk) => chunks.push(chunk));
+  request.once("end", () => {
+    const body = Buffer.concat(chunks).toString("utf8");
+    const exchange = { ...requestOf(request, body), status: 0 };
+    exchanges.push(exchange);
+    forward({ body, origin, request, response }).then(
+      (answer) => Object.assign(exchange, answer),
+      () => {
+        Object.assign(exchange, { code: "proxy_failed", status: 502 });
+        response.writeHead(502).end();
+      },
+    );
+  });
+};
+
+/**
+ * A loopback proxy in front of the Node that records each exchange it
+ * forwards, in the order the requests arrived, with the answer's status and
+ * error code; a request it cannot forward answers and records 502.
  * @param {string} origin
  */
-const startRecorder = async (origin) => {
-  const sent = { methods: /** @type {Array<string>} */ ([]) };
-  const server = createServer((request, response) => {
-    /** @type {Array<Buffer>} */
-    const chunks = [];
-    request.on("data", (/** @type {Buffer} */ chunk) => chunks.push(chunk));
-    request.once("end", () => {
-      const body = Buffer.concat(chunks).toString("utf8");
-      const method = at(parsed(body), "payload.method");
-      if (typeof method === "string") sent.methods.push(method);
-      forward({ body, origin, request, response }).catch(() => {
-        response.writeHead(502).end();
-      });
-    });
-  });
+export const startRecorder = async (origin) => {
+  /** @type {Array<Exchange>} */
+  const exchanges = [];
+  const server = createServer(recordInto(exchanges, origin));
   await /** @type {Promise<void>} */ (
     new Promise((resolve) => {
       server.listen(0, "127.0.0.1", () => {
@@ -589,7 +742,7 @@ const startRecorder = async (origin) => {
   return {
     close: () => new Promise((resolve) => server.close(resolve)),
     origin: `http://127.0.0.1:${String(port)}`,
-    take: () => sent.methods.splice(0),
+    take: () => exchanges.splice(0),
   };
 };
 
@@ -614,21 +767,42 @@ const sdkError = (error) => ({
   ok: false,
 });
 
-/** @type {Readonly<Record<OperationCase["surface"], (testCase: OperationCase, surfaces: Surfaces) => Promise<unknown>>>} */
+/**
+ * A CLI run's output: its exit code, stdout, and stderr whenever it wrote
+ * any, as JSON or text.
+ * @param {{ exit: number | null; stderr: string; stdout: string }} result
+ * @returns {Record<string, unknown>}
+ */
+export const cliOutput = ({ exit, stderr, stdout }) => ({
+  exit,
+  stdout: parsed(stdout),
+  ...(stderr === "" ? {} : { stderr: parsed(stderr) ?? stderr }),
+});
+
+/**
+ * An HTTP answer's output: its status, Content-Type and whole envelope.
+ * @param {{ contentType: string | null; status: number; text: string }} answer
+ * @returns {Record<string, unknown>}
+ */
+export const httpOutput = ({ contentType, status, text }) => {
+  const body = parsed(text);
+  return {
+    ...(isRecord(body) ? body : { body }),
+    contentType: contentType ?? "none",
+    status,
+  };
+};
+
+/** @type {Readonly<Record<OperationCase["surface"], (testCase: OperationCase, surfaces: Surfaces) => Promise<Record<string, unknown>>>>} */
 const surfaces = {
-  cli: async ({ argv = [], stdin }, { environment, root, target }) => {
-    const result = await run([...target.cli, ...argv], {
-      cwd: root,
-      environment,
-      input: stdin,
-    });
-    const stderr = parsed(result.stderr);
-    return {
-      exit: result.exit,
-      stdout: parsed(result.stdout),
-      ...(isRecord(stderr) ? { stderr } : {}),
-    };
-  },
+  cli: async ({ argv = [], stdin }, { environment, root, target }) =>
+    cliOutput(
+      await run([...target.cli, ...argv], {
+        cwd: root,
+        environment,
+        input: stdin,
+      }),
+    ),
   http: async (
     { credential, id, method, parameters = {}, protocolVersion },
     context,
@@ -646,12 +820,11 @@ const surfaces = {
       },
       method: "POST",
     });
-    const body = parsed(await answer.text());
-    return {
-      payload: at(body, "payload"),
-      protocolVersion: at(body, "protocolVersion"),
+    return httpOutput({
+      contentType: answer.headers.get("content-type"),
       status: answer.status,
-    };
+      text: await answer.text(),
+    });
   },
   sdk: async ({ call = "", id, parameters = {} }, { client }) => {
     const method = client[call];
@@ -724,22 +897,79 @@ const save = (raw, paths, values) => {
 };
 
 /**
- * Why a case failed, or undefined when it passed.
- * @param {{ actual: unknown; expected: unknown; operations: ReadonlyArray<string>; sent: ReadonlyArray<string> }} outcome
+ * Error codes that prove nothing about the operation: the envelope, the
+ * credential, the protocol version or a missing handler refused it first.
  */
-const failureOf = ({ actual, expected, operations, sent }) => {
-  const unsent = operations.filter((operation) => !sent.includes(operation));
-  if (unsent.length > 0) return `never sent ${unsent.join(", ")}`;
-  return expected === undefined
-    ? "no golden; record it with --write"
-    : firstDifference(expected, actual);
+export const UNCOVERED_ERRORS = new Set([
+  "authentication_failed",
+  "command_not_implemented",
+  "frame_invalid",
+  "protocol_incompatible",
+]);
+
+/**
+ * The registry operations a passing case exercised: each exchange answered
+ * with a success or a domain error, which its golden pins.
+ * @param {unknown} wire @returns {Array<string>}
+ */
+export const coveredOperations = (wire) =>
+  (Array.isArray(wire) ? wire : []).flatMap(
+    (/** @type {unknown} */ exchange) => {
+      const operation = at(exchange, "operation");
+      const code = at(exchange, "code");
+      const answered = at(exchange, "status") !== 502;
+      return typeof operation === "string" &&
+        answered &&
+        !(typeof code === "string" && UNCOVERED_ERRORS.has(code))
+        ? [operation]
+        : [];
+    },
+  );
+
+/**
+ * A case's raw output with the exchanges it caused, timed in `state.windows`.
+ * Exchanges left from an earlier case fail it; the case takes its own
+ * even when the surface throws.
+ * @param {OperationCase} resolved
+ * @param {{ recorder: Recorder; state: CaseState; surfaces: Surfaces }} input
+ */
+const observe = async (resolved, { recorder, state, surfaces: context }) => {
+  const stray = recorder.take();
+  if (stray.length > 0)
+    throw new Error(
+      `${String(stray.length)} exchange(s) of an earlier case arrived`,
+    );
+  const start = Date.now();
+  try {
+    const output = await surfaces[resolved.surface](resolved, context);
+    return { ...output, wire: recorder.take() };
+  } finally {
+    state.windows.push({ end: Date.now(), id: resolved.id, start });
+    recorder.take();
+  }
 };
 
 /**
- * Runs one case, records its golden on `write`, and adds its operations to
- * the coverage when its output matches and no schema refused it.
+ * A case's raw output as its golden holds it: ignored and varying paths
+ * replaced, then generated IDs and the run's folder.
+ * @param {unknown} raw @param {OperationCase} resolved @param {CaseState} state
+ */
+const comparable = (raw, resolved, state) =>
+  normalize(
+    varyPaths(ignorePaths(raw, resolved.ignore ?? []), resolved.vary ?? {}, {
+      ids: state.normalizeContext.ids,
+      raw,
+      values: state.values,
+      windows: state.windows,
+    }),
+    state.normalizeContext,
+  );
+
+/**
+ * Runs one case, records its golden on `write`, and adds the operations it
+ * exercised to the coverage when its output matches.
  * @param {OperationCase} testCase
- * @param {{ recorder: { take: () => Array<string> }; state: CaseState; surfaces: Surfaces; write: boolean }} input
+ * @param {{ recorder: Recorder; state: CaseState; surfaces: Surfaces; write: boolean }} input
  */
 const runCase = async (
   testCase,
@@ -748,44 +978,37 @@ const runCase = async (
   const resolved = /** @type {OperationCase} */ (
     substitute(testCase, state.values)
   );
-  const raw = await surfaces[resolved.surface](resolved, context);
-  const sent = recorder.take();
+  const raw = await observe(resolved, { recorder, state, surfaces: context });
+  const actual = comparable(raw, resolved, state);
   save(raw, resolved.save ?? {}, state.values);
-  const actual = normalize(
-    ignorePaths(raw, resolved.ignore ?? []),
-    state.normalizeContext,
-  );
   if (write) testCase.expected = actual;
-  const operations =
-    resolved.method === undefined
-      ? (resolved.operations ?? [])
-      : [resolved.method];
-  const failure = failureOf({
-    actual,
-    expected: testCase.expected,
-    operations,
-    sent,
-  });
-  if (failure !== undefined) state.failures.push(`${testCase.id}: ${failure}`);
-  else if (!canonicalJson(raw).includes('"code":"frame_invalid"'))
-    operations.forEach((operation) => state.covered.add(operation));
+  const failure =
+    testCase.expected === undefined
+      ? "no golden; record it with --write"
+      : firstDifference(testCase.expected, actual);
+  if (failure === undefined)
+    coveredOperations(raw.wire).forEach((operation) =>
+      state.covered.add(operation),
+    );
+  else state.failures.push(`${testCase.id}: ${failure}`);
 };
 
 /**
  * Runs `cases` in order; a case that throws fails alone.
  * @param {ReadonlyArray<OperationCase>} cases
- * @param {{ recorder: { take: () => Array<string> }; root: string; surfaces: Surfaces; write: boolean }} input
+ * @param {{ recorder: Recorder; root: string; surfaces: Surfaces; windows: Array<Window>; write: boolean }} input
  */
 const runCases = async (
   cases,
-  { recorder, root, surfaces: context, write },
+  { recorder, root, surfaces: context, windows, write },
 ) => {
   /** @type {CaseState} */
   const state = {
     covered: new Set(),
     failures: [],
-    normalizeContext: { ids: new Map(), now: Date.now(), root },
+    normalizeContext: { ids: new Map(), root },
     values: new Map([["root", root]]),
+    windows,
   };
   await cases.reduce(
     (previous, testCase) =>
@@ -804,31 +1027,21 @@ const runCases = async (
 };
 
 /**
- * Runs the cases through a recorder in front of the ready Node.
- * @param {{ environment: NodeJS.ProcessEnv; fixture: { cases: Array<OperationCase> }; ready: ReadyRecord; root: string; target: Target; write: boolean }} input
+ * Runs the cases through a recorder in front of the ready Node. The
+ * `node-start` window runs from the Node's spawn (`started`) to the first
+ * case, so it holds what the Node does after its ready line too.
+ * @param {{ environment: NodeJS.ProcessEnv; fixture: { cases: Array<OperationCase> }; ready: ReadyRecord; root: string; started: number; target: Target; write: boolean }} input
  */
-const runRecorded = async ({
-  environment,
-  fixture,
-  ready,
-  root,
-  target,
-  write,
-}) => {
+const runRecorded = async (input) => {
+  const { fixture, ready, started, write } = input;
   const recorder = await startRecorder(ready.endpoint.origin);
   try {
-    const context = await connect({
-      environment,
-      ready,
-      recorder: recorder.origin,
-      root,
-      target,
-    });
+    const context = await connect({ ...input, recorder: recorder.origin });
     const state = await runCases(fixture.cases, {
+      ...input,
       recorder,
-      root,
       surfaces: context,
-      write,
+      windows: [{ end: Date.now(), id: "node-start", start: started }],
     });
     if (write) await writeFixture(FIXTURES.operations, fixture);
     return { ...state, cases: fixture.cases.length };
@@ -845,6 +1058,7 @@ const runOperations = async (target, write) => {
   /** @type {{ cases: Array<OperationCase> }} */
   const fixture = readFixture(FIXTURES.operations);
   const { environment, folder, root } = prepareRoot();
+  const started = Date.now();
   const node = startNode(target, environment);
   try {
     const ready = await node.ready;
@@ -853,6 +1067,7 @@ const runOperations = async (target, write) => {
       fixture,
       ready,
       root,
+      started,
       target,
       write,
     });

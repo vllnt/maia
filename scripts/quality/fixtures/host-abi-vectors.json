@@ -597,6 +597,28 @@
       }
     },
     {
+      "id": "encode-0x8009-terminal-acknowledged-signal",
+      "kind": "host.encode",
+      "input": {
+        "message": {
+          "body": {
+            "generation": 1,
+            "nativeOperationSequence": 4,
+            "terminalId": "terminal_protocol",
+            "operation": "signal",
+            "signal": "interrupt"
+          },
+          "type": 32777
+        },
+        "nonce": {
+          "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "expected": {
+        "output": "4d41494150483033000380090000001d5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c00010000000400030002"
+      }
+    },
+    {
       "id": "encode-0x800A-attached",
       "kind": "host.encode",
       "input": {
@@ -1275,6 +1297,30 @@
               "terminalId": "terminal_protocol",
               "cleanup": "linux_cgroup_empty",
               "operation": "close"
+            },
+            "type": 32777
+          },
+          "nonce": {
+            "$bytes": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-0x8009-terminal-acknowledged-signal",
+      "kind": "host.decode",
+      "input": {
+        "$bytes": "4d41494150483033000380090000001d5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00117465726d696e616c5f70726f746f636f6c00010000000400030002"
+      },
+      "expected": {
+        "output": {
+          "message": {
+            "body": {
+              "generation": 1,
+              "nativeOperationSequence": 4,
+              "terminalId": "terminal_protocol",
+              "operation": "signal",
+              "signal": "interrupt"
             },
             "type": 32777
           },

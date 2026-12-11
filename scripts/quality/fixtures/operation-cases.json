@@ -6,6 +6,9 @@
       "method": "diff.unknown",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "kind": "response",
+        "messageId": "response_<1>",
         "payload": {
           "error": {
             "code": "frame_invalid",
@@ -15,7 +18,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 400
+        "status": 400,
+        "wire": [
+          {
+            "code": "frame_invalid",
+            "operation": "diff.unknown",
+            "status": 400
+          }
+        ]
       }
     },
     {
@@ -25,6 +35,9 @@
       "parameters": {},
       "credential": "wrong",
       "expected": {
+        "contentType": "application/json",
+        "kind": "response",
+        "messageId": "response_<2>",
         "payload": {
           "error": {
             "code": "authentication_failed",
@@ -34,7 +47,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 401
+        "status": 401,
+        "wire": [
+          {
+            "code": "authentication_failed",
+            "operation": "session.list",
+            "status": 401
+          }
+        ]
       }
     },
     {
@@ -44,6 +64,10 @@
       "parameters": {},
       "protocolVersion": "maia.protocol/v0",
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_envelope_unsupported_version",
+        "kind": "response",
+        "messageId": "response_<3>",
         "payload": {
           "error": {
             "code": "protocol_incompatible",
@@ -53,7 +77,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v0",
-        "status": 426
+        "status": 426,
+        "wire": [
+          {
+            "code": "protocol_incompatible",
+            "operation": "session.list",
+            "status": 426
+          }
+        ]
       }
     },
     {
@@ -72,7 +103,12 @@
         "payload.result.version",
         "payload.result.build"
       ],
+      "vary": { "payload.result.startedAt": "time" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_node_status",
+        "kind": "response",
+        "messageId": "response_<4>",
         "payload": {
           "ok": true,
           "result": {
@@ -82,13 +118,13 @@
             "host": "<ignored>",
             "hostAuthority": "disabled",
             "hostName": "<ignored>",
-            "instanceId": "instance_<1>",
+            "instanceId": "instance_<5>",
             "lifecycle": "ready",
             "method": "node.status",
             "pid": "<ignored>",
             "processResources": "<ignored>",
             "profile": "default",
-            "startedAt": "<time>",
+            "startedAt": "<time:ms@node-start>",
             "storage": {
               "events": { "excessBytes": 0, "oldestAgeMs": "<ignored>" },
               "integrity": "ok",
@@ -100,18 +136,19 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "node.status", "status": 200 }]
       }
     },
     {
       "id": "sdk-session-list-empty",
       "surface": "sdk",
-      "operations": ["session.list"],
       "call": "listSessions",
       "parameters": {},
       "expected": {
         "ok": true,
-        "result": { "attention": [], "items": [], "method": "session.list" }
+        "result": { "attention": [], "items": [], "method": "session.list" },
+        "wire": [{ "operation": "session.list", "status": 200 }]
       }
     },
     {
@@ -120,12 +157,16 @@
       "method": "presentation.catalog.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_presentation_catalog",
+        "kind": "response",
+        "messageId": "response_<6>",
         "payload": {
           "ok": true,
           "result": {
             "actions": [],
             "authority": "operator-local",
-            "catalogDigest": "<sha256:2>",
+            "catalogDigest": "sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824",
             "catalogVersion": "maia.presentation.portfolio/v3",
             "components": [
               "WorkspaceDirectory",
@@ -140,7 +181,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "presentation.catalog.show", "status": 200 }]
       }
     },
     {
@@ -149,12 +191,17 @@
       "method": "node.remote.list",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_remote_nodes",
+        "kind": "response",
+        "messageId": "response_<7>",
         "payload": {
           "ok": true,
           "result": { "method": "node.remote.list", "nodes": [] }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "node.remote.list", "status": 200 }]
       }
     },
     {
@@ -162,33 +209,43 @@
       "surface": "http",
       "method": "events.read",
       "parameters": {},
+      "save": { "eventsCursor": "payload.result.next" },
+      "vary": {
+        "payload.result.events.0.ts": "time",
+        "payload.result.next": "cursor"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_events_read_start",
+        "kind": "response",
+        "messageId": "response_<9>",
         "payload": {
           "ok": true,
           "result": {
             "events": [
               {
-                "id": "event_<3>",
+                "id": "event_<10>",
                 "kind": "node.started",
-                "node": "node_<4>",
+                "node": "node_<11>",
                 "payload": { "previousShutdown": "clean" },
                 "schemaVersion": "maia.event.v2",
                 "seq": "1",
                 "source": "node",
                 "subject": { "id": "node", "seq": "1", "type": "node" },
-                "ts": "<time>",
+                "ts": "<time:ms@node-start>",
                 "v": 1
               }
             ],
             "head": "1",
             "method": "events.read",
-            "next": "<cursor:5>",
+            "next": "<cursor:8>",
             "oldest": "1",
             "status": "ok"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "events.read", "status": 200 }]
       }
     },
     {
@@ -197,12 +254,17 @@
       "method": "mcp.servers.list",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_mcp_servers",
+        "kind": "response",
+        "messageId": "response_<12>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "mcp.servers.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "mcp.servers.list", "status": 200 }]
       }
     },
     {
@@ -211,6 +273,10 @@
       "method": "node.reach.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_reach",
+        "kind": "response",
+        "messageId": "response_<13>",
         "payload": {
           "ok": true,
           "result": {
@@ -220,7 +286,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "node.reach.show", "status": 200 }]
       }
     },
     {
@@ -229,12 +296,17 @@
       "method": "node.pairing.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_pairing",
+        "kind": "response",
+        "messageId": "response_<14>",
         "payload": {
           "ok": true,
           "result": { "method": "node.pairing.show", "pairings": [] }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "node.pairing.show", "status": 200 }]
       }
     },
     {
@@ -243,12 +315,17 @@
       "method": "node.principal.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_principal",
+        "kind": "response",
+        "messageId": "response_<15>",
         "payload": {
           "ok": true,
           "result": { "method": "node.principal.show", "principals": [] }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "node.principal.show", "status": 200 }]
       }
     },
     {
@@ -257,6 +334,10 @@
       "method": "execution.catalog.get",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_execution_catalog",
+        "kind": "response",
+        "messageId": "response_<16>",
         "payload": {
           "ok": true,
           "result": {
@@ -300,7 +381,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "execution.catalog.get", "status": 200 }]
       }
     },
     {
@@ -309,6 +391,10 @@
       "method": "context.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_context",
+        "kind": "response",
+        "messageId": "response_<17>",
         "payload": {
           "ok": true,
           "result": {
@@ -322,7 +408,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "context.show", "status": 200 }]
       }
     },
     {
@@ -331,6 +418,10 @@
       "method": "provider.pool.list",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_provider_pools",
+        "kind": "response",
+        "messageId": "response_<18>",
         "payload": {
           "ok": true,
           "result": {
@@ -341,7 +432,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "provider.pool.list", "status": 200 }]
       }
     },
     {
@@ -350,12 +442,17 @@
       "method": "connection.github.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_github_connection",
+        "kind": "response",
+        "messageId": "response_<19>",
         "payload": {
           "ok": true,
           "result": { "connections": [], "method": "connection.github.show" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "connection.github.show", "status": 200 }]
       }
     },
     {
@@ -364,6 +461,10 @@
       "method": "node.update.policy.get",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_update_policy",
+        "kind": "response",
+        "messageId": "response_<20>",
         "payload": {
           "ok": true,
           "result": {
@@ -373,7 +474,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "node.update.policy.get", "status": 200 }]
       }
     },
     {
@@ -382,12 +484,17 @@
       "method": "trigger.list",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_triggers_empty",
+        "kind": "response",
+        "messageId": "response_<21>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "trigger.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "trigger.list", "status": 200 }]
       }
     },
     {
@@ -396,6 +503,10 @@
       "method": "session.spawn-caps.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_spawn_caps",
+        "kind": "response",
+        "messageId": "response_<22>",
         "payload": {
           "ok": true,
           "result": {
@@ -408,7 +519,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.spawn-caps.show", "status": 200 }]
       }
     },
     {
@@ -417,12 +529,17 @@
       "method": "hold.list",
       "parameters": { "limit": 20 },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_hold_list_empty",
+        "kind": "response",
+        "messageId": "response_<23>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "hold.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "hold.list", "status": 200 }]
       }
     },
     {
@@ -431,6 +548,10 @@
       "method": "port.lease.list",
       "parameters": { "limit": 20 },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_port_leases_empty",
+        "kind": "response",
+        "messageId": "response_<24>",
         "payload": {
           "ok": true,
           "result": {
@@ -440,7 +561,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "port.lease.list", "status": 200 }]
       }
     },
     {
@@ -449,12 +571,17 @@
       "method": "container.list",
       "parameters": { "limit": 20 },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_containers_empty",
+        "kind": "response",
+        "messageId": "response_<25>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "container.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "container.list", "status": 200 }]
       }
     },
     {
@@ -463,6 +590,10 @@
       "method": "voice.orchestrator.context.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_voice_context_missing",
+        "kind": "response",
+        "messageId": "response_<26>",
         "payload": {
           "error": {
             "code": "resource_not_found",
@@ -472,7 +603,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 404
+        "status": 404,
+        "wire": [
+          {
+            "code": "resource_not_found",
+            "operation": "voice.orchestrator.context.show",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -481,6 +619,10 @@
       "method": "workspace.context.show",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_workspace_context_unselected",
+        "kind": "response",
+        "messageId": "response_<27>",
         "payload": {
           "error": {
             "code": "resource_not_found",
@@ -490,7 +632,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 404
+        "status": 404,
+        "wire": [
+          {
+            "code": "resource_not_found",
+            "operation": "workspace.context.show",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -499,6 +648,10 @@
       "method": "browser.snapshot",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_browser_snapshot_missing",
+        "kind": "response",
+        "messageId": "response_<28>",
         "payload": {
           "error": {
             "code": "resource_not_found",
@@ -508,7 +661,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 404
+        "status": 404,
+        "wire": [
+          {
+            "code": "resource_not_found",
+            "operation": "browser.snapshot",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -517,6 +677,10 @@
       "method": "session.inbox.check",
       "parameters": {},
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_inbox_check_unimplemented",
+        "kind": "response",
+        "messageId": "response_<29>",
         "payload": {
           "error": {
             "code": "command_not_implemented",
@@ -526,13 +690,19 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 404
+        "status": 404,
+        "wire": [
+          {
+            "code": "command_not_implemented",
+            "operation": "session.inbox.check",
+            "status": 404
+          }
+        ]
       }
     },
     {
       "id": "project-register",
       "surface": "cli",
-      "operations": ["project.register"],
       "argv": [
         "project",
         "register",
@@ -547,6 +717,10 @@
         "projectId": "stdout.result.result.projectId",
         "workspaceId": "stdout.result.result.workspaceId"
       },
+      "vary": {
+        "stdout.result.result.receipt.createdAt": "time",
+        "stdout.result.result.receipt.updatedAt": "time"
+      },
       "expected": {
         "exit": 0,
         "stdout": {
@@ -554,33 +728,36 @@
           "result": {
             "command": "project.register",
             "result": {
-              "checkoutId": "checkout_<6>",
+              "checkoutId": "checkout_<30>",
               "delivery": "new",
-              "projectId": "project_<7>",
+              "projectId": "project_<31>",
               "receipt": {
                 "actorId": "actor_local_user",
                 "aggregateRevision": "1",
                 "commandId": "command_diff_register",
-                "createdAt": "<time>",
+                "createdAt": "<time:ms@project-register>",
                 "eventCursor": "2",
                 "method": "project.register",
-                "receiptId": "receipt_<8>",
+                "receiptId": "receipt_<32>",
                 "schemaVersion": 1,
                 "state": "succeeded",
-                "target": { "id": "project_<7>", "type": "project" },
-                "updatedAt": "<time>"
+                "target": { "id": "project_<31>", "type": "project" },
+                "updatedAt": "<time:ms@project-register>"
               },
-              "repositoryId": "repository_<9>",
-              "workspaceId": "workspace_<10>"
+              "repositoryId": "repository_<33>",
+              "workspaceId": "workspace_<34>"
             }
           }
-        }
+        },
+        "wire": [
+          { "operation": "node.status", "status": 200 },
+          { "operation": "project.register", "status": 200 }
+        ]
       }
     },
     {
       "id": "project-register-replay",
       "surface": "cli",
-      "operations": ["project.register"],
       "argv": [
         "project",
         "register",
@@ -591,6 +768,10 @@
         "command_diff_register",
         "--json"
       ],
+      "vary": {
+        "stdout.result.result.receipt.createdAt": "time",
+        "stdout.result.result.receipt.updatedAt": "time"
+      },
       "expected": {
         "exit": 0,
         "stdout": {
@@ -598,27 +779,31 @@
           "result": {
             "command": "project.register",
             "result": {
-              "checkoutId": "checkout_<6>",
+              "checkoutId": "checkout_<30>",
               "delivery": "duplicate",
-              "projectId": "project_<7>",
+              "projectId": "project_<31>",
               "receipt": {
                 "actorId": "actor_local_user",
                 "aggregateRevision": "1",
                 "commandId": "command_diff_register",
-                "createdAt": "<time>",
+                "createdAt": "<time:ms@project-register>",
                 "eventCursor": "2",
                 "method": "project.register",
-                "receiptId": "receipt_<8>",
+                "receiptId": "receipt_<32>",
                 "schemaVersion": 1,
                 "state": "succeeded",
-                "target": { "id": "project_<7>", "type": "project" },
-                "updatedAt": "<time>"
+                "target": { "id": "project_<31>", "type": "project" },
+                "updatedAt": "<time:ms@project-register>"
               },
-              "repositoryId": "repository_<9>",
-              "workspaceId": "workspace_<10>"
+              "repositoryId": "repository_<33>",
+              "workspaceId": "workspace_<34>"
             }
           }
-        }
+        },
+        "wire": [
+          { "operation": "node.status", "status": 200 },
+          { "operation": "project.register", "status": 200 }
+        ]
       }
     },
     {
@@ -626,25 +811,34 @@
       "surface": "http",
       "method": "project.list",
       "parameters": { "afterCursor": "0", "limit": 20 },
+      "vary": {
+        "payload.result.items.0.createdAt": "time",
+        "payload.result.items.0.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_project_list",
+        "kind": "response",
+        "messageId": "response_<35>",
         "payload": {
           "ok": true,
           "result": {
             "items": [
               {
-                "createdAt": "<time>",
-                "id": "project_<7>",
+                "createdAt": "<time:ms@project-register>",
+                "id": "project_<31>",
                 "name": "diff",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "<time>"
+                "updatedAt": "<time:ms@project-register>"
               }
             ],
             "method": "project.list"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.list", "status": 200 }]
       }
     },
     {
@@ -653,46 +847,57 @@
       "method": "routine.list",
       "parameters": { "limit": 20, "projectId": "${projectId}" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_routines_empty",
+        "kind": "response",
+        "messageId": "response_<36>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "routine.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "routine.list", "status": 200 }]
       }
     },
     {
       "id": "sdk-project-show",
       "surface": "sdk",
-      "operations": ["project.show"],
       "call": "showProject",
       "parameters": { "projectId": "${projectId}" },
+      "vary": {
+        "result.project.createdAt": "time",
+        "result.project.updatedAt": "time",
+        "result.repositories.0.createdAt": "time",
+        "result.repositories.0.updatedAt": "time"
+      },
       "expected": {
         "ok": true,
         "result": {
           "method": "project.show",
           "project": {
-            "createdAt": "<time>",
-            "id": "project_<7>",
+            "createdAt": "<time:ms@project-register>",
+            "id": "project_<31>",
             "name": "diff",
             "revision": "1",
             "schemaVersion": 1,
-            "updatedAt": "<time>"
+            "updatedAt": "<time:ms@project-register>"
           },
           "repositories": [
             {
-              "createdAt": "<time>",
-              "id": "repository_<9>",
-              "locationId": "location_<11>",
+              "createdAt": "<time:ms@project-register>",
+              "id": "repository_<33>",
+              "locationId": "location_<37>",
               "name": "diff",
-              "projectId": "project_<7>",
+              "projectId": "project_<31>",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "<time>",
+              "updatedAt": "<time:ms@project-register>",
               "vcs": "git"
             }
           ]
-        }
+        },
+        "wire": [{ "operation": "project.show", "status": 200 }]
       }
     },
     {
@@ -704,28 +909,37 @@
         "limit": 20,
         "projectId": "${projectId}"
       },
+      "vary": {
+        "payload.result.items.0.createdAt": "time",
+        "payload.result.items.0.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_workspace_list",
+        "kind": "response",
+        "messageId": "response_<38>",
         "payload": {
           "ok": true,
           "result": {
             "items": [
               {
-                "createdAt": "<time>",
-                "id": "workspace_<10>",
+                "createdAt": "<time:ms@project-register>",
+                "id": "workspace_<34>",
                 "kind": "local-main",
                 "name": "main",
-                "projectId": "project_<7>",
+                "projectId": "project_<31>",
                 "revision": "1",
                 "schemaVersion": 1,
                 "state": "ready",
-                "updatedAt": "<time>"
+                "updatedAt": "<time:ms@project-register>"
               }
             ],
             "method": "workspace.list"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "workspace.list", "status": 200 }]
       }
     },
     {
@@ -733,7 +947,17 @@
       "surface": "http",
       "method": "workspace.show",
       "parameters": { "workspaceId": "${workspaceId}" },
+      "vary": {
+        "payload.result.checkouts.0.createdAt": "time",
+        "payload.result.checkouts.0.updatedAt": "time",
+        "payload.result.workspace.createdAt": "time",
+        "payload.result.workspace.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_workspace_show",
+        "kind": "response",
+        "messageId": "response_<39>",
         "payload": {
           "ok": true,
           "result": {
@@ -741,38 +965,39 @@
               {
                 "baseRevision": "0adfaa34e60fbb96dd476fd97640dca4f0c84234",
                 "branch": "main",
-                "createdAt": "<time>",
+                "createdAt": "<time:ms@project-register>",
                 "dirty": false,
                 "headRevision": "0adfaa34e60fbb96dd476fd97640dca4f0c84234",
-                "id": "checkout_<6>",
-                "locationId": "location_<11>",
+                "id": "checkout_<30>",
+                "locationId": "location_<37>",
                 "mode": "canonical",
                 "ownership": { "cleanup": "never", "kind": "canonical" },
-                "repositoryId": "repository_<9>",
+                "repositoryId": "repository_<33>",
                 "revision": "1",
                 "role": "primary",
                 "schemaVersion": 1,
                 "state": "ready",
-                "updatedAt": "<time>",
-                "workspaceId": "workspace_<10>"
+                "updatedAt": "<time:ms@project-register>",
+                "workspaceId": "workspace_<34>"
               }
             ],
             "method": "workspace.show",
             "workspace": {
-              "createdAt": "<time>",
-              "id": "workspace_<10>",
+              "createdAt": "<time:ms@project-register>",
+              "id": "workspace_<34>",
               "kind": "local-main",
               "name": "main",
-              "projectId": "project_<7>",
+              "projectId": "project_<31>",
               "revision": "1",
               "schemaVersion": 1,
               "state": "ready",
-              "updatedAt": "<time>"
+              "updatedAt": "<time:ms@project-register>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "workspace.show", "status": 200 }]
       }
     },
     {
@@ -781,6 +1006,10 @@
       "method": "project.guard.show",
       "parameters": { "projectId": "${projectId}" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_project_guard_show",
+        "kind": "response",
+        "messageId": "response_<40>",
         "payload": {
           "ok": true,
           "result": {
@@ -793,7 +1022,7 @@
                 "maxLiveChildren": 8,
                 "maxMessagesPerMinute": 60
               },
-              "projectId": "project_<7>",
+              "projectId": "project_<31>",
               "revision": "0",
               "schemaVersion": "maia.session-guard/v1",
               "source": "default"
@@ -802,7 +1031,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.guard.show", "status": 200 }]
       }
     },
     {
@@ -811,16 +1041,21 @@
       "method": "project.instructions.show",
       "parameters": { "projectId": "${projectId}" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_project_instructions_show",
+        "kind": "response",
+        "messageId": "response_<41>",
         "payload": {
           "ok": true,
           "result": {
             "instructions": null,
             "method": "project.instructions.show",
-            "projectId": "project_<7>"
+            "projectId": "project_<31>"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.instructions.show", "status": 200 }]
       }
     },
     {
@@ -828,17 +1063,25 @@
       "surface": "http",
       "method": "project.page.list",
       "parameters": { "projectId": "${projectId}" },
+      "vary": {
+        "payload.result.pages.0.createdAt": "time",
+        "payload.result.pages.0.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_project_pages_empty",
+        "kind": "response",
+        "messageId": "response_<42>",
         "payload": {
           "ok": true,
           "result": {
             "method": "project.page.list",
             "pages": [
               {
-                "createdAt": "<time>",
-                "id": "project_<7>",
+                "createdAt": "<time:ms@project-register>",
+                "id": "project_<31>",
                 "order": 0,
-                "projectId": "project_<7>",
+                "projectId": "project_<31>",
                 "purpose": "The Project at a glance: what it is for and what happens now.",
                 "revision": "1",
                 "schemaVersion": "maia.page/v1",
@@ -846,18 +1089,19 @@
                 "state": "active",
                 "structureRevision": "1",
                 "title": "Home",
-                "updatedAt": "<time>",
+                "updatedAt": "<time:ms@project-register>",
                 "updatedBy": {
                   "name": "Maia",
                   "principal": { "id": "node", "kind": "node" }
                 }
               }
             ],
-            "projectId": "project_<7>"
+            "projectId": "project_<31>"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.page.list", "status": 200 }]
       }
     },
     {
@@ -870,12 +1114,17 @@
         "projectId": "${projectId}"
       },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_project_context_empty",
+        "kind": "response",
+        "messageId": "response_<43>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "project.context.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.context.list", "status": 200 }]
       }
     },
     {
@@ -884,16 +1133,21 @@
       "method": "goal.list",
       "parameters": { "projectId": "${projectId}" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_goals_empty",
+        "kind": "response",
+        "messageId": "response_<44>",
         "payload": {
           "ok": true,
           "result": {
             "items": [],
             "method": "goal.list",
-            "projectId": "project_<7>"
+            "projectId": "project_<31>"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "goal.list", "status": 200 }]
       }
     },
     {
@@ -902,18 +1156,22 @@
       "method": "board.task.list",
       "parameters": { "workspaceId": "${workspaceId}" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_board_tasks_empty",
+        "kind": "response",
+        "messageId": "response_<45>",
         "payload": {
           "ok": true,
           "result": { "items": [], "method": "board.task.list" }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.list", "status": 200 }]
       }
     },
     {
       "id": "session-create",
       "surface": "cli",
-      "operations": ["session.create"],
       "argv": [
         "session",
         "create",
@@ -926,6 +1184,10 @@
         "--json"
       ],
       "save": { "sessionId": "stdout.result.result.sessionId" },
+      "vary": {
+        "stdout.result.result.receipt.createdAt": "time",
+        "stdout.result.result.receipt.updatedAt": "time"
+      },
       "expected": {
         "exit": 0,
         "stdout": {
@@ -938,55 +1200,65 @@
                 "actorId": "actor_local_user",
                 "aggregateRevision": "1",
                 "commandId": "command_diff_session",
-                "createdAt": "<time>",
+                "createdAt": "<time:ms@session-create>",
                 "eventCursor": "3",
                 "method": "session.create",
-                "receiptId": "receipt_<12>",
+                "receiptId": "receipt_<46>",
                 "schemaVersion": 1,
                 "state": "succeeded",
-                "target": { "id": "session_<13>", "type": "session" },
-                "updatedAt": "<time>"
+                "target": { "id": "session_<47>", "type": "session" },
+                "updatedAt": "<time:ms@session-create>"
               },
               "revision": "1",
-              "sessionId": "session_<13>",
+              "sessionId": "session_<47>",
               "state": "idle",
               "title": "diff",
-              "workspaceId": "workspace_<10>",
+              "workspaceId": "workspace_<34>",
               "workspaceRevision": "1"
             }
           }
-        }
+        },
+        "wire": [
+          { "operation": "node.status", "status": 200 },
+          { "operation": "node.remote.list", "status": 200 },
+          { "operation": "node.status", "status": 200 },
+          { "operation": "session.create", "status": 200 }
+        ]
       }
     },
     {
       "id": "sdk-session-show",
       "surface": "sdk",
-      "operations": ["session.show"],
       "call": "showSession",
       "parameters": { "sessionId": "${sessionId}" },
+      "vary": {
+        "result.session.createdAt": "time",
+        "result.session.updatedAt": "time"
+      },
       "expected": {
         "ok": true,
         "result": {
           "method": "session.show",
           "session": {
             "activity": "idle",
-            "createdAt": "<time>",
+            "createdAt": "<time:ms@session-create>",
             "heldTaskCount": 0,
             "heldTasks": [],
-            "id": "session_<13>",
-            "projectId": "project_<7>",
+            "id": "session_<47>",
+            "projectId": "project_<31>",
             "revision": "1",
             "schemaVersion": 4,
             "state": "idle",
             "status": "idle",
             "title": "diff",
             "unread": false,
-            "updatedAt": "<time>",
+            "updatedAt": "<time:ms@session-create>",
             "wakeOnChildSettle": true,
-            "workspaceId": "workspace_<10>",
+            "workspaceId": "workspace_<34>",
             "workspaceRevision": "1"
           }
-        }
+        },
+        "wire": [{ "operation": "session.show", "status": 200 }]
       }
     },
     {
@@ -999,7 +1271,17 @@
         "sessionId": "${sessionId}",
         "title": "renamed"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.session.createdAt": "time",
+        "payload.result.session.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_rename",
+        "kind": "response",
+        "messageId": "response_<48>",
         "payload": {
           "ok": true,
           "result": {
@@ -1009,32 +1291,33 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "command_diff_rename",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@session-rename>",
               "eventCursor": "6",
               "method": "session.rename",
-              "receiptId": "receipt_<14>",
+              "receiptId": "receipt_<49>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "session_<13>", "type": "session" },
-              "updatedAt": "<time>"
+              "target": { "id": "session_<47>", "type": "session" },
+              "updatedAt": "<time:ms@session-rename>"
             },
             "session": {
-              "createdAt": "<time>",
-              "id": "session_<13>",
-              "projectId": "project_<7>",
+              "createdAt": "<time:ms@session-create>",
+              "id": "session_<47>",
+              "projectId": "project_<31>",
               "revision": "2",
               "schemaVersion": 4,
               "state": "idle",
               "title": "renamed",
-              "updatedAt": "<time>",
+              "updatedAt": "<time:ms@session-rename>",
               "wakeOnChildSettle": true,
-              "workspaceId": "workspace_<10>",
+              "workspaceId": "workspace_<34>",
               "workspaceRevision": "1"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.rename", "status": 200 }]
       }
     },
     {
@@ -1048,6 +1331,10 @@
         "title": "stale"
       },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_rename_stale",
+        "kind": "response",
+        "messageId": "response_<50>",
         "payload": {
           "error": {
             "code": "storage_conflict",
@@ -1057,7 +1344,14 @@
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 409
+        "status": 409,
+        "wire": [
+          {
+            "code": "storage_conflict",
+            "operation": "session.rename",
+            "status": 409
+          }
+        ]
       }
     },
     {
@@ -1070,7 +1364,18 @@
         "pinned": true,
         "sessionId": "${sessionId}"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.session.createdAt": "time",
+        "payload.result.session.pinnedAt": "time",
+        "payload.result.session.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_pin",
+        "kind": "response",
+        "messageId": "response_<51>",
         "payload": {
           "ok": true,
           "result": {
@@ -1080,33 +1385,34 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "3",
               "commandId": "command_diff_pin",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@session-pin>",
               "eventCursor": "7",
               "method": "session.pin",
-              "receiptId": "receipt_<15>",
+              "receiptId": "receipt_<52>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "session_<13>", "type": "session" },
-              "updatedAt": "<time>"
+              "target": { "id": "session_<47>", "type": "session" },
+              "updatedAt": "<time:ms@session-pin>"
             },
             "session": {
-              "createdAt": "<time>",
-              "id": "session_<13>",
-              "pinnedAt": "<time>",
-              "projectId": "project_<7>",
+              "createdAt": "<time:ms@session-create>",
+              "id": "session_<47>",
+              "pinnedAt": "<time:ms@session-pin>",
+              "projectId": "project_<31>",
               "revision": "3",
               "schemaVersion": 4,
               "state": "idle",
               "title": "renamed",
-              "updatedAt": "<time>",
+              "updatedAt": "<time:ms@session-pin>",
               "wakeOnChildSettle": true,
-              "workspaceId": "workspace_<10>",
+              "workspaceId": "workspace_<34>",
               "workspaceRevision": "1"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.pin", "status": 200 }]
       }
     },
     {
@@ -1117,7 +1423,15 @@
         "commandId": "command_diff_read",
         "sessionId": "${sessionId}"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_read",
+        "kind": "response",
+        "messageId": "response_<53>",
         "payload": {
           "ok": true,
           "result": {
@@ -1127,20 +1441,21 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "command_diff_read",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@session-read>",
               "eventCursor": "8",
               "method": "session.read.mark",
-              "receiptId": "receipt_<16>",
+              "receiptId": "receipt_<54>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "session_<13>", "type": "session" },
-              "updatedAt": "<time>"
+              "target": { "id": "session_<47>", "type": "session" },
+              "updatedAt": "<time:ms@session-read>"
             },
-            "triage": { "sessionId": "session_<13>", "unread": false }
+            "triage": { "sessionId": "session_<47>", "unread": false }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.read.mark", "status": 200 }]
       }
     },
     {
@@ -1152,7 +1467,15 @@
         "sessionId": "${sessionId}",
         "until": "2099-01-01T00:00:00Z"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_snooze",
+        "kind": "response",
+        "messageId": "response_<55>",
         "payload": {
           "ok": true,
           "result": {
@@ -1162,24 +1485,25 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "command_diff_snooze",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@session-snooze>",
               "eventCursor": "9",
               "method": "session.snooze.set",
-              "receiptId": "receipt_<17>",
+              "receiptId": "receipt_<56>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "session_<13>", "type": "session" },
-              "updatedAt": "<time>"
+              "target": { "id": "session_<47>", "type": "session" },
+              "updatedAt": "<time:ms@session-snooze>"
             },
             "triage": {
-              "sessionId": "session_<13>",
+              "sessionId": "session_<47>",
               "snoozedUntil": "2099-01-01T00:00:00.000Z",
               "unread": false
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.snooze.set", "status": 200 }]
       }
     },
     {
@@ -1190,7 +1514,15 @@
         "commandId": "command_diff_unsnooze",
         "sessionId": "${sessionId}"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_unsnooze",
+        "kind": "response",
+        "messageId": "response_<57>",
         "payload": {
           "ok": true,
           "result": {
@@ -1200,20 +1532,21 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "3",
               "commandId": "command_diff_unsnooze",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@session-unsnooze>",
               "eventCursor": "10",
               "method": "session.snooze.clear",
-              "receiptId": "receipt_<18>",
+              "receiptId": "receipt_<58>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "session_<13>", "type": "session" },
-              "updatedAt": "<time>"
+              "target": { "id": "session_<47>", "type": "session" },
+              "updatedAt": "<time:ms@session-unsnooze>"
             },
-            "triage": { "sessionId": "session_<13>", "unread": false }
+            "triage": { "sessionId": "session_<47>", "unread": false }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.snooze.clear", "status": 200 }]
       }
     },
     {
@@ -1227,16 +1560,27 @@
         "sessionId": "${sessionId}"
       },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_settings_refused",
+        "kind": "response",
+        "messageId": "response_<59>",
         "payload": {
           "error": {
             "code": "command_not_implemented",
-            "message": "Session session_<13> has no vendor executor, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.",
+            "message": "Session session_<47> has no vendor executor, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.",
             "retryable": false
           },
           "ok": false
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 404
+        "status": 404,
+        "wire": [
+          {
+            "code": "command_not_implemented",
+            "operation": "session.settings.set",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -1245,6 +1589,10 @@
       "method": "session.tools.show",
       "parameters": { "sessionId": "${sessionId}" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_tools_unconfigured",
+        "kind": "response",
+        "messageId": "response_<60>",
         "payload": {
           "ok": true,
           "result": {
@@ -1357,7 +1705,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.tools.show", "status": 200 }]
       }
     },
     {
@@ -1365,16 +1714,21 @@
       "surface": "http",
       "method": "session.search",
       "parameters": { "projectId": "${projectId}", "query": "renamed" },
+      "vary": { "payload.result.items.0.at": "time" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_search",
+        "kind": "response",
+        "messageId": "response_<61>",
         "payload": {
           "ok": true,
           "result": {
             "items": [
               {
-                "at": "<time>",
+                "at": "<time:ms@session-pin>",
                 "field": "title",
-                "projectId": "project_<7>",
-                "sessionId": "session_<13>",
+                "projectId": "project_<31>",
+                "sessionId": "session_<47>",
                 "snippet": {
                   "ranges": [{ "end": 7, "start": 0 }],
                   "text": "renamed"
@@ -1386,7 +1740,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.search", "status": 200 }]
       }
     },
     {
@@ -1394,7 +1749,16 @@
       "surface": "http",
       "method": "session.list",
       "parameters": { "projectId": "${projectId}" },
+      "vary": {
+        "payload.result.items.0.createdAt": "time",
+        "payload.result.items.0.pinnedAt": "time",
+        "payload.result.items.0.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_session_list",
+        "kind": "response",
+        "messageId": "response_<62>",
         "payload": {
           "ok": true,
           "result": {
@@ -1402,21 +1766,21 @@
             "items": [
               {
                 "activity": "idle",
-                "createdAt": "<time>",
+                "createdAt": "<time:ms@session-create>",
                 "heldTaskCount": 0,
                 "heldTasks": [],
-                "id": "session_<13>",
-                "pinnedAt": "<time>",
-                "projectId": "project_<7>",
+                "id": "session_<47>",
+                "pinnedAt": "<time:ms@session-pin>",
+                "projectId": "project_<31>",
                 "revision": "3",
                 "schemaVersion": 4,
                 "state": "idle",
                 "status": "idle",
                 "title": "renamed",
                 "unread": false,
-                "updatedAt": "<time>",
+                "updatedAt": "<time:ms@session-pin>",
                 "wakeOnChildSettle": true,
-                "workspaceId": "workspace_<10>",
+                "workspaceId": "workspace_<34>",
                 "workspaceRevision": "1"
               }
             ],
@@ -1424,7 +1788,8 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "session.list", "status": 200 }]
       }
     },
     {
@@ -1437,7 +1802,16 @@
         "sessionId": "${sessionId}",
         "text": "Ship it"
       },
+      "vary": {
+        "payload.result.goal.setAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_goal_set",
+        "kind": "response",
+        "messageId": "response_<63>",
         "payload": {
           "ok": true,
           "result": {
@@ -1445,13 +1819,13 @@
             "delivery": "new",
             "goal": {
               "budget": null,
-              "digest": "<sha256:19>",
+              "digest": "sha256:2c8d1fbaf0f6d4624aec53356e2fdec79a3dfe8ffb13d8ab9c2f82438fbe421f",
               "dod": [
                 { "done": null, "line": 1, "run": "true", "text": "tests pass" }
               ],
               "revision": "1",
-              "sessionId": "session_<13>",
-              "setAt": "<time>",
+              "sessionId": "session_<47>",
+              "setAt": "<time:ms@goal-set>",
               "state": "active",
               "text": "Ship it",
               "version": 1
@@ -1461,19 +1835,20 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "command_diff_goal",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@goal-set>",
               "eventCursor": "11",
               "method": "goal.set",
-              "receiptId": "receipt_<20>",
+              "receiptId": "receipt_<64>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "session_<13>", "type": "session-goal" },
-              "updatedAt": "<time>"
+              "target": { "id": "session_<47>", "type": "session-goal" },
+              "updatedAt": "<time:ms@goal-set>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "goal.set", "status": 200 }]
       }
     },
     {
@@ -1481,37 +1856,46 @@
       "surface": "http",
       "method": "goal.show",
       "parameters": { "sessionId": "${sessionId}" },
+      "vary": { "payload.result.goal.setAt": "time" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_goal_show",
+        "kind": "response",
+        "messageId": "response_<65>",
         "payload": {
           "ok": true,
           "result": {
             "goal": {
               "budget": null,
-              "digest": "<sha256:19>",
+              "digest": "sha256:2c8d1fbaf0f6d4624aec53356e2fdec79a3dfe8ffb13d8ab9c2f82438fbe421f",
               "dod": [
                 { "done": null, "line": 1, "run": "true", "text": "tests pass" }
               ],
               "revision": "1",
-              "sessionId": "session_<13>",
-              "setAt": "<time>",
+              "sessionId": "session_<47>",
+              "setAt": "<time:ms@goal-set>",
               "state": "active",
               "text": "Ship it",
               "version": 1
             },
             "method": "goal.show",
             "revision": "1",
-            "sessionId": "session_<13>"
+            "sessionId": "session_<47>"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "goal.show", "status": 200 }]
       }
     },
     {
       "id": "goal-clear",
       "surface": "cli",
-      "operations": ["goal.clear"],
       "argv": ["goal", "clear", "${sessionId}", "--json"],
+      "vary": {
+        "stdout.result.result.receipt.createdAt": "time",
+        "stdout.result.result.receipt.updatedAt": "time"
+      },
       "expected": {
         "exit": 0,
         "stdout": {
@@ -1519,28 +1903,36 @@
           "result": {
             "command": "goal.clear",
             "result": {
-              "commandId": "command_<21>",
+              "commandId": "command_<66>",
               "delivery": "new",
               "expectedRevision": "1",
               "method": "goal.clear",
               "receipt": {
                 "actorId": "actor_local_user",
                 "aggregateRevision": "2",
-                "commandId": "command_<21>",
-                "createdAt": "<time>",
+                "commandId": "command_<66>",
+                "createdAt": "<time:ms@goal-clear>",
                 "eventCursor": "12",
                 "method": "goal.clear",
-                "receiptId": "receipt_<22>",
+                "receiptId": "receipt_<67>",
                 "schemaVersion": 1,
                 "state": "succeeded",
-                "target": { "id": "session_<13>", "type": "session-goal" },
-                "updatedAt": "<time>"
+                "target": { "id": "session_<47>", "type": "session-goal" },
+                "updatedAt": "<time:ms@goal-clear>"
               },
               "revision": "2",
-              "sessionId": "session_<13>"
+              "sessionId": "session_<47>"
             }
           }
-        }
+        },
+        "wire": [
+          { "operation": "node.status", "status": 200 },
+          { "operation": "node.remote.list", "status": 200 },
+          { "operation": "node.status", "status": 200 },
+          { "operation": "goal.show", "status": 200 },
+          { "operation": "node.status", "status": 200 },
+          { "operation": "goal.clear", "status": 200 }
+        ]
       }
     },
     {
@@ -1554,7 +1946,17 @@
         "workspaceId": "${workspaceId}"
       },
       "save": { "threadId": "payload.result.message.threadId" },
+      "vary": {
+        "payload.result.message.createdAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.thread.createdAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_board_post",
+        "kind": "response",
+        "messageId": "response_<68>",
         "payload": {
           "ok": true,
           "result": {
@@ -1562,39 +1964,40 @@
             "delivery": "new",
             "message": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "thread_<23>",
+              "createdAt": "<time:ms@board-post>",
+              "id": "thread_<69>",
               "labels": [],
               "links": [],
               "schemaVersion": "maia.board/v1",
               "text": "hello",
-              "threadId": "thread_<23>"
+              "threadId": "thread_<69>"
             },
             "method": "board.message.post",
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "command_diff_post",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@board-post>",
               "eventCursor": "13",
               "method": "board.message.post",
-              "receiptId": "receipt_<24>",
+              "receiptId": "receipt_<70>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "thread_<23>", "type": "board_thread" },
-              "updatedAt": "<time>"
+              "target": { "id": "thread_<69>", "type": "board_thread" },
+              "updatedAt": "<time:ms@board-post>"
             },
             "thread": {
-              "boardId": "board_<25>",
-              "createdAt": "<time>",
-              "id": "thread_<23>",
+              "boardId": "board_<71>",
+              "createdAt": "<time:ms@board-post>",
+              "id": "thread_<69>",
               "path": "notes/a",
               "schemaVersion": "maia.board/v1"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.message.post", "status": 200 }]
       }
     },
     {
@@ -1606,7 +2009,16 @@
         "text": "again",
         "threadId": "${threadId}"
       },
+      "vary": {
+        "payload.result.message.createdAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_board_reply",
+        "kind": "response",
+        "messageId": "response_<72>",
         "payload": {
           "ok": true,
           "result": {
@@ -1614,32 +2026,33 @@
             "delivery": "new",
             "message": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "message_<26>",
+              "createdAt": "<time:ms@board-reply>",
+              "id": "message_<73>",
               "labels": [],
               "links": [],
               "schemaVersion": "maia.board/v1",
               "text": "again",
-              "threadId": "thread_<23>"
+              "threadId": "thread_<69>"
             },
             "method": "board.message.reply",
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "command_diff_reply",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@board-reply>",
               "eventCursor": "14",
               "method": "board.message.reply",
-              "receiptId": "receipt_<27>",
+              "receiptId": "receipt_<74>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "thread_<23>", "type": "board_thread" },
-              "updatedAt": "<time>"
+              "target": { "id": "thread_<69>", "type": "board_thread" },
+              "updatedAt": "<time:ms@board-reply>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.message.reply", "status": 200 }]
       }
     },
     {
@@ -1647,7 +2060,17 @@
       "surface": "http",
       "method": "board.thread.show",
       "parameters": { "threadId": "${threadId}" },
+      "vary": {
+        "payload.result.messages.0.createdAt": "time",
+        "payload.result.messages.1.createdAt": "time",
+        "payload.result.thread.createdAt": "time",
+        "payload.result.thread.lastActivityAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_board_thread",
+        "kind": "response",
+        "messageId": "response_<75>",
         "payload": {
           "ok": true,
           "result": {
@@ -1655,47 +2078,47 @@
             "messages": [
               {
                 "author": { "id": "actor_local_user", "kind": "person" },
-                "createdAt": "<time>",
-                "id": "thread_<23>",
+                "createdAt": "<time:ms@board-post>",
+                "id": "thread_<69>",
                 "labels": [],
                 "links": [],
                 "schemaVersion": "maia.board/v1",
                 "text": "hello",
-                "threadId": "thread_<23>"
+                "threadId": "thread_<69>"
               },
               {
                 "author": { "id": "actor_local_user", "kind": "person" },
-                "createdAt": "<time>",
-                "id": "message_<26>",
+                "createdAt": "<time:ms@board-reply>",
+                "id": "message_<73>",
                 "labels": [],
                 "links": [],
                 "schemaVersion": "maia.board/v1",
                 "text": "again",
-                "threadId": "thread_<23>"
+                "threadId": "thread_<69>"
               }
             ],
             "method": "board.thread.show",
             "thread": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@board-post>",
               "excerpt": "hello",
-              "id": "thread_<23>",
-              "lastActivityAt": "<time>",
+              "id": "thread_<69>",
+              "lastActivityAt": "<time:ms@board-reply>",
               "path": "notes/a",
               "replyCount": 1,
               "schemaVersion": "maia.board/v1",
-              "workspaceId": "workspace_<10>"
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.thread.show", "status": 200 }]
       }
     },
     {
       "id": "board-read",
       "surface": "cli",
-      "operations": ["board.path.read"],
       "argv": [
         "board",
         "read",
@@ -1704,6 +2127,10 @@
         "${workspaceId}",
         "--json"
       ],
+      "vary": {
+        "stdout.result.result.items.0.createdAt": "time",
+        "stdout.result.result.items.0.lastActivityAt": "time"
+      },
       "expected": {
         "exit": 0,
         "stdout": {
@@ -1715,20 +2142,24 @@
               "items": [
                 {
                   "author": { "id": "actor_local_user", "kind": "person" },
-                  "createdAt": "<time>",
+                  "createdAt": "<time:ms@board-post>",
                   "excerpt": "hello",
-                  "id": "thread_<23>",
-                  "lastActivityAt": "<time>",
+                  "id": "thread_<69>",
+                  "lastActivityAt": "<time:ms@board-reply>",
                   "path": "notes/a",
                   "replyCount": 1,
                   "schemaVersion": "maia.board/v1",
-                  "workspaceId": "workspace_<10>"
+                  "workspaceId": "workspace_<34>"
                 }
               ],
               "method": "board.path.read"
             }
           }
-        }
+        },
+        "wire": [
+          { "operation": "node.status", "status": 200 },
+          { "operation": "board.path.read", "status": 200 }
+        ]
       }
     },
     {
@@ -1742,7 +2173,17 @@
         "workspaceId": "${workspaceId}"
       },
       "save": { "taskId": "payload.result.task.id" },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.task.createdAt": "time",
+        "payload.result.task.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_task_create",
+        "kind": "response",
+        "messageId": "response_<76>",
         "payload": {
           "ok": true,
           "result": {
@@ -1753,19 +2194,19 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "command_diff_task",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@task-create>",
               "eventCursor": "15",
               "method": "board.task.create",
-              "receiptId": "receipt_<28>",
+              "receiptId": "receipt_<77>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "task_<29>", "type": "board_task" },
-              "updatedAt": "<time>"
+              "target": { "id": "task_<78>", "type": "board_task" },
+              "updatedAt": "<time:ms@task-create>"
             },
             "task": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "ownedBy": "board",
               "path": "work/a",
@@ -1775,13 +2216,14 @@
               "state": "ready",
               "text": "do it",
               "title": "do it",
-              "updatedAt": "<time>",
-              "workspaceId": "workspace_<10>"
+              "updatedAt": "<time:ms@task-create>",
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.create", "status": 200 }]
       }
     },
     {
@@ -1794,11 +2236,24 @@
         "taskId": "${taskId}"
       },
       "save": { "claimToken": "payload.result.claimToken" },
+      "vary": {
+        "payload.result.claimToken": "token",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.task.claim.claimedAt": "time",
+        "payload.result.task.claim.leaseExpiresAt": "time-after payload.result.task.claim.claimedAt",
+        "payload.result.task.createdAt": "time",
+        "payload.result.task.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_task_claim",
+        "kind": "response",
+        "messageId": "response_<80>",
         "payload": {
           "ok": true,
           "result": {
-            "claimToken": "<token>",
+            "claimToken": "<token:79>",
             "commandId": "command_diff_claim",
             "delivery": "new",
             "method": "board.task.claim",
@@ -1806,25 +2261,25 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "command_diff_claim",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@task-claim>",
               "eventCursor": "16",
               "method": "board.task.claim",
-              "receiptId": "receipt_<30>",
+              "receiptId": "receipt_<81>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "task_<29>", "type": "board_task" },
-              "updatedAt": "<time>"
+              "target": { "id": "task_<78>", "type": "board_task" },
+              "updatedAt": "<time:ms@task-claim>"
             },
             "task": {
               "author": { "id": "actor_local_user", "kind": "person" },
               "claim": {
                 "binding": "lease",
                 "claimant": { "id": "actor_local_user", "kind": "person" },
-                "claimedAt": "<time>",
-                "leaseExpiresAt": "<time>"
+                "claimedAt": "<time:ms@task-claim>",
+                "leaseExpiresAt": "<time:ms@payload.result.task.claim.claimedAt+300000ms>"
               },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "ownedBy": "board",
               "path": "work/a",
@@ -1834,13 +2289,14 @@
               "state": "claimed",
               "text": "do it",
               "title": "do it",
-              "updatedAt": "<time>",
-              "workspaceId": "workspace_<10>"
+              "updatedAt": "<time:ms@task-claim>",
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.claim", "status": 200 }]
       }
     },
     {
@@ -1853,7 +2309,17 @@
         "expectedRevision": "2",
         "taskId": "${taskId}"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.task.createdAt": "time",
+        "payload.result.task.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_task_release",
+        "kind": "response",
+        "messageId": "response_<82>",
         "payload": {
           "ok": true,
           "result": {
@@ -1864,19 +2330,19 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "3",
               "commandId": "command_diff_release",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@task-release>",
               "eventCursor": "17",
               "method": "board.task.release",
-              "receiptId": "receipt_<31>",
+              "receiptId": "receipt_<83>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "task_<29>", "type": "board_task" },
-              "updatedAt": "<time>"
+              "target": { "id": "task_<78>", "type": "board_task" },
+              "updatedAt": "<time:ms@task-release>"
             },
             "task": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "ownedBy": "board",
               "path": "work/a",
@@ -1886,13 +2352,14 @@
               "state": "ready",
               "text": "do it",
               "title": "do it",
-              "updatedAt": "<time>",
-              "workspaceId": "workspace_<10>"
+              "updatedAt": "<time:ms@task-release>",
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.release", "status": 200 }]
       }
     },
     {
@@ -1905,7 +2372,17 @@
         "taskId": "${taskId}",
         "text": "do it well"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.task.createdAt": "time",
+        "payload.result.task.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_task_update",
+        "kind": "response",
+        "messageId": "response_<84>",
         "payload": {
           "ok": true,
           "result": {
@@ -1916,19 +2393,19 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "4",
               "commandId": "command_diff_update",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@task-update>",
               "eventCursor": "18",
               "method": "board.task.update",
-              "receiptId": "receipt_<32>",
+              "receiptId": "receipt_<85>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "task_<29>", "type": "board_task" },
-              "updatedAt": "<time>"
+              "target": { "id": "task_<78>", "type": "board_task" },
+              "updatedAt": "<time:ms@task-update>"
             },
             "task": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "ownedBy": "board",
               "path": "work/a",
@@ -1938,13 +2415,14 @@
               "state": "ready",
               "text": "do it well",
               "title": "do it well",
-              "updatedAt": "<time>",
-              "workspaceId": "workspace_<10>"
+              "updatedAt": "<time:ms@task-update>",
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.update", "status": 200 }]
       }
     },
     {
@@ -1956,7 +2434,17 @@
         "expectedRevision": "4",
         "taskId": "${taskId}"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.task.createdAt": "time",
+        "payload.result.task.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_task_cancel",
+        "kind": "response",
+        "messageId": "response_<86>",
         "payload": {
           "ok": true,
           "result": {
@@ -1967,19 +2455,19 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "5",
               "commandId": "command_diff_cancel",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@task-cancel>",
               "eventCursor": "19",
               "method": "board.task.cancel",
-              "receiptId": "receipt_<33>",
+              "receiptId": "receipt_<87>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "task_<29>", "type": "board_task" },
-              "updatedAt": "<time>"
+              "target": { "id": "task_<78>", "type": "board_task" },
+              "updatedAt": "<time:ms@task-cancel>"
             },
             "task": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "ownedBy": "board",
               "path": "work/a",
@@ -1989,13 +2477,14 @@
               "state": "cancelled",
               "text": "do it well",
               "title": "do it well",
-              "updatedAt": "<time>",
-              "workspaceId": "workspace_<10>"
+              "updatedAt": "<time:ms@task-cancel>",
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.cancel", "status": 200 }]
       }
     },
     {
@@ -2007,7 +2496,17 @@
         "expectedRevision": "5",
         "taskId": "${taskId}"
       },
+      "vary": {
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time",
+        "payload.result.task.createdAt": "time",
+        "payload.result.task.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_task_reopen",
+        "kind": "response",
+        "messageId": "response_<88>",
         "payload": {
           "ok": true,
           "result": {
@@ -2018,19 +2517,19 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "6",
               "commandId": "command_diff_reopen",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@task-reopen>",
               "eventCursor": "20",
               "method": "board.task.reopen",
-              "receiptId": "receipt_<34>",
+              "receiptId": "receipt_<89>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "task_<29>", "type": "board_task" },
-              "updatedAt": "<time>"
+              "target": { "id": "task_<78>", "type": "board_task" },
+              "updatedAt": "<time:ms@task-reopen>"
             },
             "task": {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "ownedBy": "board",
               "path": "work/a",
@@ -2040,49 +2539,60 @@
               "state": "ready",
               "text": "do it well",
               "title": "do it well",
-              "updatedAt": "<time>",
-              "workspaceId": "workspace_<10>"
+              "updatedAt": "<time:ms@task-reopen>",
+              "workspaceId": "workspace_<34>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "board.task.reopen", "status": 200 }]
       }
     },
     {
       "id": "sdk-task-show",
       "surface": "sdk",
-      "operations": ["board.task.show"],
       "call": "showBoardTask",
       "parameters": { "taskId": "${taskId}" },
+      "vary": {
+        "result.activity.0.at": "time",
+        "result.activity.1.at": "time",
+        "result.activity.2.at": "time",
+        "result.activity.3.at": "time",
+        "result.activity.4.at": "time",
+        "result.activity.5.at": "time",
+        "result.messages.0.createdAt": "time",
+        "result.task.createdAt": "time",
+        "result.task.updatedAt": "time"
+      },
       "expected": {
         "ok": true,
         "result": {
           "activity": [
             {
               "actor": { "id": "actor_local_user", "kind": "person" },
-              "at": "<time>",
+              "at": "<time:ms@task-create>",
               "kind": "created",
               "origin": "maia",
               "revision": "1"
             },
             {
               "actor": { "id": "actor_local_user", "kind": "person" },
-              "at": "<time>",
+              "at": "<time:ms@task-claim>",
               "kind": "claimed",
               "origin": "maia",
               "revision": "2"
             },
             {
               "actor": { "id": "actor_local_user", "kind": "person" },
-              "at": "<time>",
+              "at": "<time:ms@task-release>",
               "kind": "released",
               "origin": "maia",
               "revision": "3"
             },
             {
               "actor": { "id": "actor_local_user", "kind": "person" },
-              "at": "<time>",
+              "at": "<time:ms@task-update>",
               "fields": ["text"],
               "kind": "updated",
               "origin": "maia",
@@ -2090,14 +2600,14 @@
             },
             {
               "actor": { "id": "actor_local_user", "kind": "person" },
-              "at": "<time>",
+              "at": "<time:ms@task-cancel>",
               "kind": "cancelled",
               "origin": "maia",
               "revision": "5"
             },
             {
               "actor": { "id": "actor_local_user", "kind": "person" },
-              "at": "<time>",
+              "at": "<time:ms@task-reopen>",
               "kind": "reopened",
               "origin": "maia",
               "revision": "6"
@@ -2106,21 +2616,21 @@
           "messages": [
             {
               "author": { "id": "actor_local_user", "kind": "person" },
-              "createdAt": "<time>",
-              "id": "task_<29>",
+              "createdAt": "<time:ms@task-create>",
+              "id": "task_<78>",
               "labels": [],
               "links": [],
               "schemaVersion": "maia.board/v1",
               "text": "do it well",
-              "threadId": "task_<29>"
+              "threadId": "task_<78>"
             }
           ],
           "method": "board.task.show",
           "replyCount": 0,
           "task": {
             "author": { "id": "actor_local_user", "kind": "person" },
-            "createdAt": "<time>",
-            "id": "task_<29>",
+            "createdAt": "<time:ms@task-create>",
+            "id": "task_<78>",
             "labels": [],
             "ownedBy": "board",
             "path": "work/a",
@@ -2130,10 +2640,11 @@
             "state": "ready",
             "text": "do it well",
             "title": "do it well",
-            "updatedAt": "<time>",
-            "workspaceId": "workspace_<10>"
+            "updatedAt": "<time:ms@task-reopen>",
+            "workspaceId": "workspace_<34>"
           }
-        }
+        },
+        "wire": [{ "operation": "board.task.show", "status": 200 }]
       }
     },
     {
@@ -2143,42 +2654,54 @@
       "parameters": { "commandId": "command_diff_lease", "purpose": "diff" },
       "ignore": ["payload.result.lease.ports"],
       "save": { "leaseId": "payload.result.lease.leaseId" },
+      "vary": {
+        "payload.result.lease.expiresAt": "time-after payload.result.lease.grantedAt",
+        "payload.result.lease.grantedAt": "time",
+        "payload.result.lease.updatedAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_lease_acquire",
+        "kind": "response",
+        "messageId": "response_<90>",
         "payload": {
           "ok": true,
           "result": {
             "commandId": "command_diff_lease",
             "delivery": "new",
             "lease": {
-              "expiresAt": "<time>",
-              "grantedAt": "<time>",
-              "leaseId": "port_lease_<35>",
+              "expiresAt": "<time:ms@payload.result.lease.grantedAt+900000ms>",
+              "grantedAt": "<time:ms@lease-acquire>",
+              "leaseId": "port_lease_<91>",
               "owner": { "kind": "principal", "principalId": "client_local" },
               "ports": "<ignored>",
               "purpose": "diff",
               "revision": "1",
               "schemaVersion": "maia.port-lease/v1",
               "state": "active",
-              "updatedAt": "<time>"
+              "updatedAt": "<time:ms@lease-acquire>"
             },
             "method": "port.lease.acquire",
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "command_diff_lease",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@lease-acquire>",
               "eventCursor": "21",
               "method": "port.lease.acquire",
-              "receiptId": "receipt_<36>",
+              "receiptId": "receipt_<92>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "port_lease_<35>", "type": "port_lease" },
-              "updatedAt": "<time>"
+              "target": { "id": "port_lease_<91>", "type": "port_lease" },
+              "updatedAt": "<time:ms@lease-acquire>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "port.lease.acquire", "status": 200 }]
       }
     },
     {
@@ -2191,7 +2714,19 @@
         "leaseId": "${leaseId}"
       },
       "ignore": ["payload.result.lease.ports"],
+      "save": { "renewedAt": "payload.result.lease.updatedAt" },
+      "vary": {
+        "payload.result.lease.expiresAt": "time-after payload.result.lease.updatedAt",
+        "payload.result.lease.grantedAt": "time",
+        "payload.result.lease.updatedAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_lease_renew",
+        "kind": "response",
+        "messageId": "response_<93>",
         "payload": {
           "ok": true,
           "result": {
@@ -2199,35 +2734,36 @@
             "delivery": "new",
             "expectedRevision": "1",
             "lease": {
-              "expiresAt": "<time>",
-              "grantedAt": "<time>",
-              "leaseId": "port_lease_<35>",
+              "expiresAt": "<time:ms@payload.result.lease.updatedAt+900000ms>",
+              "grantedAt": "<time:ms@lease-acquire>",
+              "leaseId": "port_lease_<91>",
               "owner": { "kind": "principal", "principalId": "client_local" },
               "ports": "<ignored>",
               "purpose": "diff",
               "revision": "2",
               "schemaVersion": "maia.port-lease/v1",
               "state": "active",
-              "updatedAt": "<time>"
+              "updatedAt": "<time:ms@lease-renew>"
             },
             "method": "port.lease.renew",
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "command_diff_renew",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@lease-renew>",
               "eventCursor": "22",
               "method": "port.lease.renew",
-              "receiptId": "receipt_<37>",
+              "receiptId": "receipt_<94>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "port_lease_<35>", "type": "port_lease" },
-              "updatedAt": "<time>"
+              "target": { "id": "port_lease_<91>", "type": "port_lease" },
+              "updatedAt": "<time:ms@lease-renew>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "port.lease.renew", "status": 200 }]
       }
     },
     {
@@ -2239,7 +2775,18 @@
         "leaseId": "${leaseId}"
       },
       "ignore": ["payload.result.lease.ports"],
+      "vary": {
+        "payload.result.lease.expiresAt": "time-after $renewedAt",
+        "payload.result.lease.grantedAt": "time",
+        "payload.result.lease.updatedAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_lease_release",
+        "kind": "response",
+        "messageId": "response_<95>",
         "payload": {
           "ok": true,
           "result": {
@@ -2247,35 +2794,36 @@
             "delivery": "new",
             "lease": {
               "endReason": "owner_released",
-              "expiresAt": "<time>",
-              "grantedAt": "<time>",
-              "leaseId": "port_lease_<35>",
+              "expiresAt": "<time:ms@$renewedAt+900000ms>",
+              "grantedAt": "<time:ms@lease-acquire>",
+              "leaseId": "port_lease_<91>",
               "owner": { "kind": "principal", "principalId": "client_local" },
               "ports": "<ignored>",
               "purpose": "diff",
               "revision": "3",
               "schemaVersion": "maia.port-lease/v1",
               "state": "released",
-              "updatedAt": "<time>"
+              "updatedAt": "<time:ms@lease-release>"
             },
             "method": "port.lease.release",
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "3",
               "commandId": "command_diff_lease_release",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@lease-release>",
               "eventCursor": "23",
               "method": "port.lease.release",
-              "receiptId": "receipt_<38>",
+              "receiptId": "receipt_<96>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "port_lease_<35>", "type": "port_lease" },
-              "updatedAt": "<time>"
+              "target": { "id": "port_lease_<91>", "type": "port_lease" },
+              "updatedAt": "<time:ms@lease-release>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "port.lease.release", "status": 200 }]
       }
     },
     {
@@ -2289,7 +2837,16 @@
         "projectId": "${projectId}"
       },
       "save": { "noteId": "payload.result.note.id" },
+      "vary": {
+        "payload.result.note.createdAt": "time",
+        "payload.result.receipt.createdAt": "time",
+        "payload.result.receipt.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_context_record",
+        "kind": "response",
+        "messageId": "response_<97>",
         "payload": {
           "ok": true,
           "result": {
@@ -2298,9 +2855,9 @@
             "note": {
               "attribution": "user",
               "body": "a note",
-              "createdAt": "<time>",
-              "id": "note_<39>",
-              "projectId": "project_<7>",
+              "createdAt": "<time:ms@context-record>",
+              "id": "note_<98>",
+              "projectId": "project_<31>",
               "schemaVersion": 1,
               "sequence": "1"
             },
@@ -2308,19 +2865,20 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "command_diff_note",
-              "createdAt": "<time>",
+              "createdAt": "<time:ms@context-record>",
               "eventCursor": "24",
               "method": "project.context.record",
-              "receiptId": "receipt_<40>",
+              "receiptId": "receipt_<99>",
               "schemaVersion": 1,
               "state": "succeeded",
-              "target": { "id": "project_<7>", "type": "project" },
-              "updatedAt": "<time>"
+              "target": { "id": "project_<31>", "type": "project" },
+              "updatedAt": "<time:ms@context-record>"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.context.record", "status": 200 }]
       }
     },
     {
@@ -2328,7 +2886,12 @@
       "surface": "http",
       "method": "project.context.show",
       "parameters": { "noteId": "${noteId}" },
+      "vary": { "payload.result.note.createdAt": "time" },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_context_show",
+        "kind": "response",
+        "messageId": "response_<100>",
         "payload": {
           "ok": true,
           "result": {
@@ -2336,22 +2899,22 @@
             "note": {
               "attribution": "user",
               "body": "a note",
-              "createdAt": "<time>",
-              "id": "note_<39>",
-              "projectId": "project_<7>",
+              "createdAt": "<time:ms@context-record>",
+              "id": "note_<98>",
+              "projectId": "project_<31>",
               "schemaVersion": 1,
               "sequence": "1"
             }
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "project.context.show", "status": 200 }]
       }
     },
     {
       "id": "hold-place",
       "surface": "cli",
-      "operations": ["hold.place.preview", "hold.place.confirm"],
       "argv": [
         "hold",
         "place",
@@ -2364,6 +2927,13 @@
         "--yes",
         "--json"
       ],
+      "vary": {
+        "stdout.result.result.hold.createdAt": "time",
+        "stdout.result.result.hold.updatedAt": "time",
+        "stdout.result.result.inputDigest": "digest",
+        "stdout.result.result.receipt.createdAt": "time",
+        "stdout.result.result.receipt.updatedAt": "time"
+      },
       "expected": {
         "exit": 0,
         "stdout": {
@@ -2375,35 +2945,41 @@
               "commandId": "command_diff_hold",
               "delivery": "new",
               "hold": {
-                "createdAt": "<time>",
-                "id": "hold_<41>",
+                "createdAt": "<time:ms@hold-place>",
+                "id": "hold_<102>",
                 "reason": "diff",
                 "revision": "1",
                 "running": "keep",
                 "schemaVersion": "maia.hold/v1",
                 "state": "active",
-                "targets": [{ "id": "project_<7>", "kind": "project" }],
-                "updatedAt": "<time>"
+                "targets": [{ "id": "project_<31>", "kind": "project" }],
+                "updatedAt": "<time:ms@hold-place>"
               },
-              "inputDigest": "<sha256:42>",
+              "inputDigest": "sha256:<digest:101>",
               "method": "hold.place.confirm",
               "receipt": {
                 "actorId": "actor_local_user",
                 "aggregateRevision": "1",
                 "commandId": "command_diff_hold",
-                "createdAt": "<time>",
+                "createdAt": "<time:ms@hold-place>",
                 "eventCursor": "25",
                 "method": "hold.place.confirm",
-                "receiptId": "receipt_<43>",
+                "receiptId": "receipt_<103>",
                 "schemaVersion": 1,
                 "state": "succeeded",
-                "target": { "id": "hold_<41>", "type": "hold" },
-                "updatedAt": "<time>"
+                "target": { "id": "hold_<102>", "type": "hold" },
+                "updatedAt": "<time:ms@hold-place>"
               },
               "stoppedSessionIds": []
             }
           }
-        }
+        },
+        "wire": [
+          { "operation": "node.status", "status": 200 },
+          { "operation": "hold.place.preview", "status": 200 },
+          { "operation": "node.status", "status": 200 },
+          { "operation": "hold.place.confirm", "status": 200 }
+        ]
       }
     },
     {
@@ -2411,28 +2987,37 @@
       "surface": "http",
       "method": "hold.list",
       "parameters": { "limit": 20 },
+      "vary": {
+        "payload.result.items.0.createdAt": "time",
+        "payload.result.items.0.updatedAt": "time"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_hold_list",
+        "kind": "response",
+        "messageId": "response_<104>",
         "payload": {
           "ok": true,
           "result": {
             "items": [
               {
-                "createdAt": "<time>",
-                "id": "hold_<41>",
+                "createdAt": "<time:ms@hold-place>",
+                "id": "hold_<102>",
                 "reason": "diff",
                 "revision": "1",
                 "running": "keep",
                 "schemaVersion": "maia.hold/v1",
                 "state": "active",
-                "targets": [{ "id": "project_<7>", "kind": "project" }],
-                "updatedAt": "<time>"
+                "targets": [{ "id": "project_<31>", "kind": "project" }],
+                "updatedAt": "<time:ms@hold-place>"
               }
             ],
             "method": "hold.list"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "hold.list", "status": 200 }]
       }
     },
     {
@@ -2441,6 +3026,10 @@
       "method": "port.lease.list",
       "parameters": { "limit": 20 },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_port_leases",
+        "kind": "response",
+        "messageId": "response_<105>",
         "payload": {
           "ok": true,
           "result": {
@@ -2450,121 +3039,123 @@
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "port.lease.list", "status": 200 }]
       }
     },
     {
       "id": "events-read-after",
       "surface": "http",
       "method": "events.read",
-      "parameters": {},
+      "parameters": { "since": "${eventsCursor}" },
+      "vary": {
+        "payload.result.events.0.ts": "time",
+        "payload.result.events.1.ts": "time",
+        "payload.result.events.2.ts": "time",
+        "payload.result.events.3.ts": "time",
+        "payload.result.events.4.ts": "time",
+        "payload.result.next": "cursor"
+      },
       "expected": {
+        "contentType": "application/json",
+        "correlationId": "request_events_read_after",
+        "kind": "response",
+        "messageId": "response_<107>",
         "payload": {
           "ok": true,
           "result": {
             "events": [
               {
-                "id": "event_<3>",
-                "kind": "node.started",
-                "node": "node_<4>",
-                "payload": { "previousShutdown": "clean" },
-                "schemaVersion": "maia.event.v2",
-                "seq": "1",
-                "source": "node",
-                "subject": { "id": "node", "seq": "1", "type": "node" },
-                "ts": "<time>",
-                "v": 1
-              },
-              {
                 "command": "command_diff_session",
-                "id": "event_<44>",
+                "id": "event_<108>",
                 "kind": "session.activity.changed",
-                "node": "node_<4>",
+                "node": "node_<11>",
                 "payload": { "from": null, "to": "idle" },
                 "schemaVersion": "maia.event.v2",
                 "seq": "4",
                 "source": "session",
                 "subject": {
-                  "id": "session_<13>",
+                  "id": "session_<47>",
                   "seq": "1",
                   "type": "session-activity"
                 },
-                "ts": "<time>",
+                "ts": "<time:ms@session-create>",
                 "v": 1
               },
               {
                 "command": "command_diff_session",
-                "id": "event_<45>",
+                "id": "event_<109>",
                 "kind": "session.status.changed",
-                "node": "node_<4>",
+                "node": "node_<11>",
                 "payload": { "from": null, "to": "idle" },
                 "schemaVersion": "maia.event.v2",
                 "seq": "5",
                 "source": "session",
                 "subject": {
-                  "id": "session_<13>",
+                  "id": "session_<47>",
                   "seq": "1",
                   "type": "session-status"
                 },
-                "ts": "<time>",
+                "ts": "<time:ms@session-create>",
                 "v": 1
               },
               {
                 "command": "command_diff_goal",
-                "id": "event_<46>",
+                "id": "event_<110>",
                 "kind": "goal.changed",
-                "node": "node_<4>",
+                "node": "node_<11>",
                 "payload": {
                   "change": "set",
-                  "digest": "<sha256:19>",
+                  "digest": "sha256:2c8d1fbaf0f6d4624aec53356e2fdec79a3dfe8ffb13d8ab9c2f82438fbe421f",
                   "previousRevision": null,
                   "revision": "1",
-                  "sessionId": "session_<13>"
+                  "sessionId": "session_<47>"
                 },
                 "schemaVersion": "maia.event.v2",
                 "seq": "11",
                 "source": "goal",
                 "subject": {
-                  "id": "session_<13>",
+                  "id": "session_<47>",
                   "seq": "1",
                   "type": "session-goal"
                 },
-                "ts": "<time>",
+                "ts": "<time:ms@goal-set>",
                 "v": 1
               },
               {
-                "command": "command_<21>",
-                "id": "event_<47>",
+                "command": "command_<66>",
+                "id": "event_<111>",
                 "kind": "goal.changed",
-                "node": "node_<4>",
+                "node": "node_<11>",
                 "payload": {
                   "change": "cleared",
                   "digest": null,
                   "previousRevision": "1",
                   "revision": "2",
-                  "sessionId": "session_<13>"
+                  "sessionId": "session_<47>"
                 },
                 "schemaVersion": "maia.event.v2",
                 "seq": "12",
                 "source": "goal",
                 "subject": {
-                  "id": "session_<13>",
+                  "id": "session_<47>",
                   "seq": "2",
                   "type": "session-goal"
                 },
-                "ts": "<time>",
+                "ts": "<time:ms@goal-clear>",
                 "v": 1
               }
             ],
             "head": "25",
             "method": "events.read",
-            "next": "<cursor:48>",
+            "next": "<cursor:106>",
             "oldest": "1",
             "status": "ok"
           }
         },
         "protocolVersion": "maia.protocol/v1alpha1",
-        "status": 200
+        "status": 200,
+        "wire": [{ "operation": "events.read", "status": 200 }]
       }
     }
   ]

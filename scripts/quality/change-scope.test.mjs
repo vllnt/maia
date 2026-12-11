@@ -443,7 +443,7 @@ void test("rejects incomplete, unknown, unsafe or mixed scope options", () => {
     ["--github-output", "plan"],
     ["--github-output", "Node", "plan"],
     ["--github-output", "node", "turbo", "run", "test"],
-    ["--path", "a/**", "--include", "@maiaos/node", "plan"],
+    ["--path", "a/**", "--exclude", "@maiaos/node", "plan"],
     ["--path", "a/**", "turbo", "run", "test"],
     ["--include", "@maiaos/node", "base"],
     ["--base", "main", "base"],
@@ -756,6 +756,44 @@ void test("a path plan reports its decision to the workflow", (context) => {
     assert.equal(plan("packages/b/native/**"), 0);
     assert.equal(readFileSync(output, "utf8"), "native=true\nnative=false\n");
     assert.match(messages.join("\n"), /native: skips \(none of 1 changed/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** A plan that includes package c and the paths `glob` matches. @param {string} glob */
+const journeyPlan = (glob) => [
+  "--include",
+  "c",
+  "--path",
+  glob,
+  "--github-output",
+  "journey",
+  "plan",
+];
+
+void test("a plan with packages and paths runs when either one selects the change", (context) => {
+  const root = createWorkspace();
+  const output = join(root, ".github-output");
+  const messages = collectInfo(context);
+  try {
+    const green = git(root, ["rev-parse", "HEAD"]).trim();
+    put(root, "packages/a/cases.json", "{}\n");
+    commitAll(root, "suite");
+    const plan = (/** @type {string} */ glob) =>
+      runChangeScope({
+        arguments_: journeyPlan(glob),
+        environment: {
+          [baseVariable]: green,
+          [eventVariable]: "push",
+          ["GITHUB_OUTPUT"]: output,
+        },
+        root,
+      });
+    assert.equal(plan("packages/a/**"), 0);
+    assert.equal(plan("packages/b/**"), 0);
+    assert.equal(readFileSync(output, "utf8"), "journey=true\njourney=false\n");
+    assert.match(messages.join("\n"), /journey: runs \(.*; 1 of 1 changed/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

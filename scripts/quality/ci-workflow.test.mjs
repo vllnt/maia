@@ -1538,7 +1538,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
-    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
+    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan`,
     `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1679,6 +1679,27 @@ void test("the primitives part runs the differential suite on the Node and CLI i
     names.indexOf("Build and install the browser") <
       names.indexOf("Run the differential suite against the Node build"),
   );
+});
+
+void test("a change to the differential suite alone starts the job that runs it", () => {
+  // The suite's runner, goldens and probe select the tooling scope alone, so
+  // the journey plan names them as paths too.
+  const line =
+    scopeStepLines().find((candidate) =>
+      candidate.endsWith("--github-output journey plan"),
+    ) ?? "";
+  const globs = [...line.matchAll(/--path '?([^' ]+)'?/gu)].map(
+    ([, glob = ""]) => glob,
+  );
+  [
+    "scripts/quality/test-diff.mjs",
+    "scripts/quality/fixtures/host-abi-vectors.json",
+    "scripts/quality/fixtures/journal-vectors.json",
+    "scripts/quality/fixtures/operation-cases.json",
+    "services/node/scripts/test-diff-probe.mjs",
+  ].forEach((path) => {
+    assert.equal(planForPaths({ paths: [path] }, globs).run, true, path);
+  });
 });
 
 void test("test shards together run exactly the pnpm test gate", () => {
