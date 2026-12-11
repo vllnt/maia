@@ -440,6 +440,13 @@ test.describe(
         "placeholder",
         "Send feedback to decline this request",
       );
+      const prompt = field.locator("xpath=preceding-sibling::div[1]");
+      await expect(prompt).toHaveText("Send feedback to decline this request");
+      expect(
+        await prompt.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
       await field.fill("é".repeat(513));
       await expect(
         page.getByText(/over the 1024 bytes a decline can carry/u),

@@ -338,6 +338,74 @@ test.describe(
       ).toEqual([]);
     });
 
+    test("keeps the link form after the Summary rows in a short window, never over them", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await page.setViewportSize({
+        height: 420,
+        width: page.viewportSize()?.width ?? 1440,
+      });
+      const { sessionId, state } = await faked(page, "Short window form");
+      state.links.push(linkOf(sessionId, 12));
+      const pane = await openPane(page, sessionId);
+      const card = pane.getByRole("article", { name: /^Pull request #/u });
+      const form = pane.getByRole("form", {
+        name: "Link an existing pull request",
+      });
+      const rows = [
+        card.getByText("No conflicts with the base branch"),
+        card.getByText("Checks failing"),
+        card.getByText("Review required"),
+        card.getByText("Watch CI and fix"),
+        card.getByText(/^Off: the Session hears nothing/u),
+      ];
+      /** The form starts below every row, and each row, once in view, shows on top where it sits. */
+      const expectUncovered = async () => {
+        const formBox = await form.boundingBox();
+        const boxes = await Promise.all(rows.map((row) => row.boundingBox()));
+        expect(
+          boxes.every(
+            (box) =>
+              box !== null && (formBox?.y ?? 0) >= box.y + box.height - 1,
+          ),
+          "the link form lies over a Summary row",
+        ).toBe(true);
+        await rows.reduce(async (previous, row) => {
+          await previous;
+          await row.scrollIntoViewIfNeeded();
+          await expect(row).toBeInViewport();
+          expect(
+            await row.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                box.left + 4,
+                box.top + box.height / 2,
+              );
+              return hit !== null && element.contains(hit);
+            }),
+          ).toBe(true);
+        }, Promise.resolve());
+      };
+      await expect(rows[0] ?? card).toBeVisible();
+      await expectUncovered();
+      const field = form.getByRole("textbox", {
+        name: "Link existing pull request",
+      });
+      await field.scrollIntoViewIfNeeded();
+      await expect(field).toBeInViewport();
+      await field.fill(`${REPOSITORY}#13`);
+      await form.getByRole("button", { name: "Link" }).click();
+      await expect(field).toHaveValue("");
+      await card.evaluate((element) => {
+        element.scrollIntoView({ block: "start" });
+      });
+      await expectUncovered();
+      await expectLayoutHolds(page);
+      expect(watched.failed).toEqual([]);
+      expect(watched.errors).toEqual([]);
+    });
+
     test("navigates Summary, Timeline, and Code tabs by keyboard, opens overflow menu, and renders light and dark themes", async ({
       page,
     }) => {

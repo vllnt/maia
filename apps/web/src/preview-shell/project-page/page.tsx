@@ -18,9 +18,11 @@ import {
 } from "@vllnt/ui";
 import { Ellipsis, History as HistoryIcon } from "lucide-react";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import { MessageBody } from "../conversation/message";
 import {
   FOCUS_RING,
+  FoldToggle,
   HOVER,
   META_TEXT,
   MUTED,
@@ -28,6 +30,8 @@ import {
   ROW_TEXT,
   SESSION_LIST_INLINE,
 } from "../dock";
+import { useFrameData } from "../frame";
+import { listedSessionOf } from "../session-card";
 import { StatusChip } from "../settings";
 
 import { Author } from "./author";
@@ -35,9 +39,11 @@ import { Chart, Sparkline } from "./chart";
 import { HistoryDrawer } from "./history";
 import {
   agoOf,
+  type LiveRow,
   liveRowsOf,
   type PageView,
   refusalText,
+  type SessionTitleOf,
   TONE_OF,
 } from "./model";
 
@@ -174,23 +180,31 @@ const LinksBody = ({ body }: BlockOf<"links">) => (
   </ul>
 );
 
-/** The rows a live block shows; the rest it counts, so a long read stays a glance. */
+/** The rows a live block shows until the person opens it; the rest wait behind "Show all". */
 const SHOWN_ROWS = 5;
 
-const More = ({ rows }: { readonly rows: number }) =>
-  rows > SHOWN_ROWS ? (
-    <p className={MUTED}>and {String(rows - SHOWN_ROWS)} more</p>
-  ) : null;
+/** The listed Sessions' titles, so a live row names a Session as every list does. */
+const useSessionTitle = (): SessionTitleOf => {
+  const data = useFrameData();
+  return (sessionId) =>
+    data === undefined ? undefined : listedSessionOf(data, sessionId)?.title;
+};
+
+/** A live row's muted line: its state, then its detail. */
+const subtitleOf = ({ detail, state }: LiveRow) =>
+  detail === undefined ? state : `${state} · ${detail}`;
 
 /**
  * A live block as the Node read it for this reader: its first rows, as a
- * table for the `table` view and a compact list for the others, or why it
- * shows none.
+ * table for the `table` view and the shell's list rows for the others, with
+ * "Show all" past the fold, or why it shows none.
  */
 const LiveBody = ({
   body,
   live,
 }: BlockOf<"live"> & { readonly live?: ProjectPageLive }) => {
+  const titleOf = useSessionTitle();
+  const [open, setOpen] = useState(false);
   if (live === undefined)
     return <p className={MUTED}>Live from {body.operation}.</p>;
   if ("refused" in live)
@@ -199,9 +213,19 @@ const LiveBody = ({
         Not shown: {refusalText(live.refused)}
       </p>
     );
-  const read = liveRowsOf(live.result);
+  const read = liveRowsOf(live.result, titleOf);
   if (read.length === 0) return <p className={MUTED}>Nothing here yet.</p>;
-  const rows = read.slice(0, SHOWN_ROWS);
+  const rows = open ? read : read.slice(0, SHOWN_ROWS);
+  const fold =
+    read.length > SHOWN_ROWS ? (
+      <FoldToggle
+        onToggle={() => {
+          setOpen(!open);
+        }}
+        open={open}
+        total={read.length}
+      />
+    ) : null;
   if (body.view === "table")
     return (
       <div className="overflow-x-auto">
@@ -216,23 +240,27 @@ const LiveBody = ({
             ))}
           </tbody>
         </table>
-        <More rows={read.length} />
+        {fold}
       </div>
     );
   return (
-    <div className="space-y-1">
-      <ul className="space-y-1">
+    <div>
+      <ul>
         {rows.map((row) => (
-          <li className="flex flex-wrap items-baseline gap-x-2" key={row.key}>
-            <span className="min-w-0 break-words">{row.label}</span>
-            <span className={MUTED}>
-              {row.state}
-              {row.detail === undefined ? "" : ` · ${row.detail}`}
-            </span>
+          <li
+            className={listRowClass({ pressable: false, twoLines: true })}
+            key={row.key}
+          >
+            <ListRowBody
+              subtitle={subtitleOf(row)}
+              subtitleText={subtitleOf(row)}
+              title={row.label}
+              titleText={row.label}
+            />
           </li>
         ))}
       </ul>
-      <More rows={read.length} />
+      {fold}
     </div>
   );
 };
