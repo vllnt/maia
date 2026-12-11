@@ -237,6 +237,10 @@ test.describe(
       // The row links by path; the address resolves against the page's.
       const address = new URL(href ?? "", page.url());
       const sessionId = address.pathname.split("/").at(-1) ?? "";
+      // An id that names no Session would let the check below pass by matching nothing.
+      expect(sessionId, "the row's link ends with its Session id").toMatch(
+        /^session_[\da-f]{32}$/u,
+      );
       // The Load Project's Sessions are records with no executor, so the chat reads no command list for one.
       const listed: string[] = [];
       page.on("request", (request) => {
