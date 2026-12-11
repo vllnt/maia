@@ -262,15 +262,10 @@ const SKIP_DIRECTORY_NAMES = new Set([
   "target",
   "test-results",
 ]);
-/**
- * The native projects `expo prebuild` generates for the iOS shell, never
- * tracked, and the catalog lock, which `catalog-lock.mjs --write` writes
- * from the registry this check reads.
- */
+/** The native projects `expo prebuild` generates for the iOS shell; never tracked. */
 const SKIP_DIRECTORY_RELATIVE = new Set([
   "apps/client/android",
   "apps/client/ios",
-  "packages/protocol/catalog",
 ]);
 const AREA_README_RELATIVE = new Set([
   "apps/README.md",

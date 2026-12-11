@@ -2,10 +2,10 @@
   "domain": "board",
   "operations": [
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.create",
-      "input": "sha256:7a9fa2c511cc7c26988aa5f13e884226041f01669af64296fb18f5b148a6bcdc",
-      "output": "sha256:52c3e9b0dab39492f1efcf0eaaf461aa8be4f8feb224985af263a13df6ad8b68",
+      "input": "sha256:8971edd1231b60f45ffebbb88e0bb95cde63c3aacb4def650253c902b9b1a5a2",
+      "output": "sha256:3345254c44ca248f813626b7bde56fda39e77eda4a7711b869cc679e6beac039",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -19,10 +19,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.plan",
-      "input": "sha256:9fb464988fd9c489ad4ed4a7d2c7d3ea5a0691e52801d25c8cb2157d54546c90",
-      "output": "sha256:08551c22a71ab90df8aa9f80fb5c543a0deff5eaee28e1d7a02d99e99a55ac15",
+      "input": "sha256:fd7c21a42f866f4dc44977f7ebd9aecf0d7d058186bc36456b667346716af80a",
+      "output": "sha256:4f30b8982720a89ba84184596781076d78ff2a1916b6681791384193dfb1a40f",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -34,10 +34,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.claim",
-      "input": "sha256:fe90ab8545e70ff4edff96ee31468c28a0ec294828ffeadd8b3e0fb0d836acd3",
-      "output": "sha256:e21d7c180f075d6b84c3081be17f56def7038d5ec776cea5ce8effbb8ff6dc70",
+      "input": "sha256:97d0415f0426f4dc60c68451b26ebe9c276ed5ee269725c96693cbc02cf83031",
+      "output": "sha256:0bbac726abd80f811ccc173641e6ac217c7d72ef59058ef2882dbdaf0c309021",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -50,10 +50,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.renew",
-      "input": "sha256:d522066da0f6f560058e9bcbe0a287b70a6ff6725cb52b15ed5f94334e9b271b",
-      "output": "sha256:68cd5d9b3238d0a37ecd3017e0cd01957502e01c59af47baed3efb6a8023e823",
+      "input": "sha256:80ef8827bc9f522e1c128c454f7490008809d4e6b2a5a8bad00b7435b0b6f2d4",
+      "output": "sha256:197c5f08a76dc823ad335ff84e27aea400f764c88f77bbd13c06651488f24599",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -66,10 +66,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.release",
-      "input": "sha256:37955edcbe60f3232d697c35b1c89a0562415562cd909ac2ff4b487f39eb1e0e",
-      "output": "sha256:8524875e8653760ca937c1341fc0176c2a198dcfc9ecbab5263e1036dd4eee98",
+      "input": "sha256:f7f2773355554cb04a705d3cd2ae44687fd8cd8e9530df60ec608fad1f88c91a",
+      "output": "sha256:d4ced53fe75c94b1d1f4ea24b8a2cde3500943f90d2b28d80319a790205fdda7",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -82,10 +82,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.complete",
-      "input": "sha256:2b38068f517d21183f1eed15dfbf9bf52ccb49bf1d6bd5cb4c0fd72f38ca9ea1",
-      "output": "sha256:1b46670edea64a927135e7601ada4149a74f3c5d0edc296fa4d7f93c2f98db0a",
+      "input": "sha256:bd9d86cd7521e4121b861aac80528091da947dabda2589fe265a57efe00dc9d7",
+      "output": "sha256:803744d8355ace4af63f596346a2e93408e521c1d0e5b1efd58ecb1ed89c3aee",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -98,10 +98,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.fail",
-      "input": "sha256:256d08d9ed901221c56862cf88531ed67e4e0971199e127353e424a7eec804fb",
-      "output": "sha256:df52e6eeba8fb75d914375b291d39047e17c97a8673df3cd31c3805196039752",
+      "input": "sha256:897ae8f5fe3ca4e6f79bb1673a942fffbe11bc43555412ded3a2955e5c068a8e",
+      "output": "sha256:922939b1c6296f96219badeef1bed207dcb48bccca530b1d1c9743a789df66d2",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -114,10 +114,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.cancel",
-      "input": "sha256:03e0e6938f9e67ff4d19a17d67ab22acf79d993bb1ce04d35be51a0323fbfd2c",
-      "output": "sha256:3472b8f4d488d771c93f873369e8150db9d019058d8c10bf477b160206a5e0e5",
+      "input": "sha256:630a156bd5c705341e5709e2d7282466996dae15a2bd9fbcb139e8e692002e78",
+      "output": "sha256:49ed7568607218a0bcf1c8f37f9c77dd4e6de7d4b84dbb7f8744f6a6e07bf9fa",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -130,10 +130,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.reopen",
-      "input": "sha256:03e0e6938f9e67ff4d19a17d67ab22acf79d993bb1ce04d35be51a0323fbfd2c",
-      "output": "sha256:20a7973d2f5843e8e7e09eb906d12d8ae1e1982e5ee10380b52860becf7a0d26",
+      "input": "sha256:630a156bd5c705341e5709e2d7282466996dae15a2bd9fbcb139e8e692002e78",
+      "output": "sha256:f5a9b82194208761c8064c4c6d99cb039543f0fb222bb71905f07b1a1fc89b54",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -146,10 +146,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.assign",
-      "input": "sha256:3bb100f3e45b95b8a70af126395dfb0a8628495422443e56e1e0397db14153d0",
-      "output": "sha256:e2fcd4c44ae7cd91f21f49cd3054622938c2f8bfeeb715d3ca3b7aaa3bc8836f",
+      "input": "sha256:9978c190e2df36a8f17e9ccf29e121c8cfbb7da4b10ed350d680b2995b19d615",
+      "output": "sha256:6d6a9f85c45824089b6a71dd25c1a3e1c68ac5fdb01b79caf3f1244dda68fb64",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -162,10 +162,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.promote",
-      "input": "sha256:a2f1559c564038b3c33d5c8b81116197de0a3c18affdd90e65ec7dc318c0d90a",
-      "output": "sha256:10bd0900684813de4181854b5d345bb9b2d16e7daa3807d9126aa44617fb7356",
+      "input": "sha256:803f7c1b14731a65578827a40b9ac1f19625753e80546a20e2de702222d238c9",
+      "output": "sha256:b993c5f64dab89e0dc0687bc0f6df447d055e9c07bc1dc78aa4ea05a1c793c0f",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -177,10 +177,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.needs.replace",
-      "input": "sha256:691a43746f388da0740191e3623cf08ee91aa036496ee49cf12d3ea221f104d3",
-      "output": "sha256:600ee1a456f0bd89b2145b475df0f729dd1c5cc00af7a9cd4ef463cd33ff7f54",
+      "input": "sha256:da4e32eed98fbc216474898cbd9829ce7e8c7d7b178e5e701e94ae03101b95c3",
+      "output": "sha256:c63d931f0eca8a04338588585a7034760d37e58e758c7b9238bdd9e40b42e038",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -192,10 +192,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.update",
-      "input": "sha256:a2805e2e168d35e6466c07226ae565c54942d0fa52ae457b507f27fe6f92c8ad",
-      "output": "sha256:ac0b7553ffc17760d2b649924ccc171898813acf7c36d16c9fdfff2cd12fde80",
+      "input": "sha256:0d3f55b19e9c849053534a484bca8348b3df3e42d37533115402c75521c8f8ca",
+      "output": "sha256:5d53af37320e4dd1afcb9f5bc64a9f0cb4ae779d727e921e61a94854db72a1a6",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -208,10 +208,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.delegate.preview",
-      "input": "sha256:138b72e1a8ce219a3ad8f11fcc5cdbde6b7519c73187b654c6b5a9450623ce3f",
-      "output": "sha256:588053ccd18be523ead2ea7e4d86dfe3441afdcff6b3764c0d484e7eef8f5ac9",
+      "input": "sha256:bae1f56114ea58a9eea5fd0631a048721d392c187c512258b7e8ae8be031a988",
+      "output": "sha256:d3c40d096b7b21573832a863574811394115cd2f96994e3885abe8bd027b0882",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -223,10 +223,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.delegate.confirm",
-      "input": "sha256:dcd101fba2c1703a48d86da121b6b4b1500f7b5aca780a24c3df4941f63d36ea",
-      "output": "sha256:30268a34f516c8305f24a9bde973b68db0a926fd1253ba979186e9dd6446f87c",
+      "input": "sha256:55885bb1f14a0b12220831f2a2f9378b1065047f9ad043d59b5fa3e62bf4ae9d",
+      "output": "sha256:38d67bd7260fc8c15051a420f1800dcb58e8158cd402ba54e48db3821bd687c2",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -238,10 +238,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.list",
-      "input": "sha256:b4fd5210078798a55a312b5a47d4af20096e986772b3d75f6de32ac127ed8257",
-      "output": "sha256:06d691b807a4f61d5d44c3e433342810ea498b3be3a2417ec655430971ae5968",
+      "input": "sha256:39e5ed99a9241d9941cf54ab1c3e3040de22814a217af7ee8c9a474ab7ba388f",
+      "output": "sha256:b4c5aee1672d945fe6202906bb080083f63c34857eae6a0cf7c19493e3694b49",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -256,10 +256,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.task.show",
-      "input": "sha256:8504eb6f9a4a4a3ccfe42b53f7c25321af81aa790612d0ec6c0ba6219461b1fc",
-      "output": "sha256:1606da41a89c90e770d1a0e2b2698094bb0102543a8c6cb72cd3f4bdaa90038b",
+      "input": "sha256:8f19eef730b9b06edea379065abcbd8a4adc4f8c4a35170b757af96115a14ba7",
+      "output": "sha256:180b372f5c696ba4c1ef162e7e5d363641f1cdcc6b06f767841a031172643d17",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -274,10 +274,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.message.post",
-      "input": "sha256:784d932ff2a89aab3b3056d61e3102fde88afb9ea0d7bb25710500bc1e9f9bce",
-      "output": "sha256:1a298a302f8f7ab2357d668c61977c1e497e350e04595b5831133e8623b03e57",
+      "input": "sha256:4d57de2c75d9d6059b5bc316f9a257729ebb3b24e7bc537ffc42432efc89813f",
+      "output": "sha256:e6d7e6cbac502c3525a2fce229656deb7d701b827f2dbdfb46b624127bb96e6f",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -290,10 +290,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.message.reply",
-      "input": "sha256:9b5b39a7b4f5938a91ce79efab603e4a4a19579cde2d09aabd27b870a6f5b12b",
-      "output": "sha256:a9c44bafc262900a2ff06ad356ce0c42c1d78160b2e9463a32bca42fe8789781",
+      "input": "sha256:83ee71f6c2bb84d604466d3cea293b3716c2615442449f7c0d4008574052d570",
+      "output": "sha256:892e0df1be6453eb8356898c27ac14cce5ea13ca04631504df0f8cab907493a3",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -306,10 +306,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.path.read",
-      "input": "sha256:0cf53948530b59a3c867b0cbd1b5f6243a23587d4b9d04d3035b626eb30abf1a",
-      "output": "sha256:0a432622a9af7aa1b52b1bc733bb0541e6a630c3715ef3c3394894cabb125a77",
+      "input": "sha256:5bc05bc3c97262a72ccab1e3d35b6130d3d24bc51ae1f6e015a21aca9c462ff9",
+      "output": "sha256:89f751628b6adc3899246b49da1684dc11adc438a345eb314ed7e50bd938d743",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -323,10 +323,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "board.thread.show",
-      "input": "sha256:2ce65f6363ea07c47b2d9e1e2e484d526fa280264c2cda5f8260646c20abaa2b",
-      "output": "sha256:db48426a9f9e811a4b482d4613c5b4cf5dcf6033b87b6898a57406d7ecf6d3a7",
+      "input": "sha256:576369b7dda514c5f4ad7275ac4559b990a2a8ac62ae41b0e4c24d41ecfafc67",
+      "output": "sha256:65745ab4a7138c6e8eb02598123d7dbe44285b580bab009e037e5f539c563c1e",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -340,3344 +340,161 @@
       ]
     }
   ],
+  "schemaVersion": "maia.catalog-lock/v1",
   "schemas": {
-    "sha256:03e0e6938f9e67ff4d19a17d67ab22acf79d993bb1ce04d35be51a0323fbfd2c": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:06d691b807a4f61d5d44c3e433342810ea498b3be3a2417ec655430971ae5968": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/schemas/sha256:ac8da6b3b2cb719bdb2af57b19f4cae6f04eb3cd64282073c05e65758ee39b5a"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "board.task.list"
-          ],
-          "type": "string"
-        },
-        "nextCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "items",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".items[].claim.claimedAt: a valid UTC calendar timestamp",
-        ".items[].claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".items[].claim: a lease end exactly on a lease claim",
-        ".items[].createdAt: a valid UTC calendar timestamp",
-        ".items[].needs: task ids named at most once",
-        ".items[].revision: a signed 64-bit non-negative revision",
-        ".items[].updatedAt: a valid UTC calendar timestamp",
-        ".items[]: a claim exactly on a claimed or in-review board task and at most one assignee",
-        ": a cursor only after items"
-      ]
-    },
-    "sha256:08551c22a71ab90df8aa9f80fb5c543a0deff5eaee28e1d7a02d99e99a55ac15": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.plan"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "tasks": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                "type": "string"
-              },
-              "key": {
-                "maxLength": 64,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
-                "type": "string"
-              },
-              "path": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-                "type": "string"
-              },
-              "revision": {
-                "enum": [
-                  "1"
-                ],
-                "type": "string"
-              },
-              "state": {
-                "enum": [
-                  "ready",
-                  "waiting"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "key",
-              "path",
-              "revision",
-              "state"
-            ],
-            "type": "object"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "method",
-        "receipt",
-        "tasks"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": a plan's tasks, each once, bound to its board receipt"
-      ]
-    },
-    "sha256:0a432622a9af7aa1b52b1bc733bb0541e6a630c3715ef3c3394894cabb125a77": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-        },
-        "items": {
-          "items": {
-            "$ref": "#/schemas/sha256:c6c673338225fef96d9f3aeb83b2dbf85a2216d4b8ef8ca38af9d6af5c5f4075"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "board.path.read"
-          ],
-          "type": "string"
-        },
-        "nextCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "actor",
-        "items",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".items[].createdAt: a valid UTC calendar timestamp",
-        ".items[].lastActivityAt: a valid UTC calendar timestamp",
-        ": threads of one Workspace and a cursor only after items"
-      ]
-    },
-    "sha256:0cf53948530b59a3c867b0cbd1b5f6243a23587d4b9d04d3035b626eb30abf1a": {
-      "additionalProperties": false,
-      "properties": {
-        "afterCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "limit": {
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "path": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-          "type": "string"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "workspaceId"
-      ],
-      "type": "object"
-    },
-    "sha256:10bd0900684813de4181854b5d345bb9b2d16e7daa3807d9126aa44617fb7356": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.promote"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.promote result bound to its receipt"
-      ]
-    },
-    "sha256:138b72e1a8ce219a3ad8f11fcc5cdbde6b7519c73187b654c6b5a9450623ce3f": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 118,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "connectionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "executor": {
-          "maxLength": 63,
-          "pattern": "^[a-z][a-z0-9-]{0,62}$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "model": {
-          "maxLength": 256,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:1606da41a89c90e770d1a0e2b2698094bb0102543a8c6cb72cd3f4bdaa90038b": {
-      "additionalProperties": false,
-      "properties": {
-        "activity": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "anyOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "id": {
-                        "maxLength": 128,
-                        "minLength": 1,
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                        "type": "string"
-                      },
-                      "kind": {
-                        "enum": [
-                          "person",
-                          "bot"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "$ref": "#/schemas/sha256:3a7691530ec72e07db41cabbc1dc91c03dcfea9dc5d37669993c128bc56d181e"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "kind": {
-                        "enum": [
-                          "external"
-                        ],
-                        "type": "string"
-                      },
-                      "login": {
-                        "maxLength": 64,
-                        "minLength": 1,
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$",
-                        "type": "string"
-                      },
-                      "provider": {
-                        "enum": [
-                          "github"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "login",
-                      "provider"
-                    ],
-                    "type": "object"
-                  }
-                ]
-              },
-              "at": {
-                "maxLength": 64,
-                "minLength": 10,
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-                "type": "string"
-              },
-              "fields": {
-                "items": {
-                  "enum": [
-                    "labels",
-                    "path",
-                    "priority",
-                    "state",
-                    "text"
-                  ],
-                  "type": "string"
-                },
-                "maxItems": 5,
-                "minItems": 1,
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "assigned",
-                  "cancelled",
-                  "claimed",
-                  "completed",
-                  "created",
-                  "delegated",
-                  "failed",
-                  "needs.replaced",
-                  "promoted",
-                  "readied",
-                  "released",
-                  "renewed",
-                  "reopened",
-                  "session.ended",
-                  "updated"
-                ],
-                "type": "string"
-              },
-              "origin": {
-                "enum": [
-                  "maia",
-                  "node",
-                  "sync"
-                ],
-                "type": "string"
-              },
-              "revision": {
-                "allOf": [
-                  {
-                    "pattern": "^[1-9]\\d*$"
-                  }
-                ],
-                "maxLength": 19,
-                "minLength": 1,
-                "pattern": "^(?:0|[1-9]\\d*)$",
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "at",
-              "kind",
-              "origin",
-              "revision"
-            ],
-            "type": "object"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "messages": {
-          "$ref": "#/schemas/sha256:bb61f87876961b598a821c7da64af25cae7a5718d375369af52b77261abbd932"
-        },
-        "method": {
-          "enum": [
-            "board.task.show"
-          ],
-          "type": "string"
-        },
-        "nextCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "replyCount": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "activity",
-        "messages",
-        "method",
-        "replyCount",
-        "task"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".activity[].at: a valid UTC calendar timestamp",
-        ".activity[].revision: a signed 64-bit non-negative revision",
-        ".messages[].createdAt: a valid UTC calendar timestamp",
-        ".messages[].text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": the task's own messages, and a cursor only after messages"
-      ]
-    },
-    "sha256:1a298a302f8f7ab2357d668c61977c1e497e350e04595b5831133e8623b03e57": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "message": {
-          "$ref": "#/schemas/sha256:f1787b0d6f0d8f5168114d2a6639d21e85d0d7f1abb605401413379403eb3e93"
-        },
-        "method": {
-          "enum": [
-            "board.message.post"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "thread": {
-          "additionalProperties": false,
-          "properties": {
-            "boardId": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-              "type": "string"
-            },
-            "createdAt": {
-              "maxLength": 64,
-              "minLength": 10,
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-              "type": "string"
-            },
-            "id": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-              "type": "string"
-            },
-            "path": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-              "type": "string"
-            },
-            "schemaVersion": {
-              "enum": [
-                "maia.board/v1"
-              ],
-              "type": "string"
-            },
-            "state": {
-              "enum": [
-                "waiting",
-                "ready",
-                "claimed",
-                "blocked",
-                "completed",
-                "failed",
-                "cancelled",
-                "triage",
-                "in_review"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "boardId",
-            "createdAt",
-            "id",
-            "path",
-            "schemaVersion"
-          ],
-          "type": "object"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "message",
-        "receipt",
-        "method",
-        "thread"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".message.createdAt: a valid UTC calendar timestamp",
-        ".message.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".thread.createdAt: a valid UTC calendar timestamp",
-        ": a post result with the thread's root message and its receipt"
-      ]
-    },
-    "sha256:1b46670edea64a927135e7601ada4149a74f3c5d0edc296fa4d7f93c2f98db0a": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.complete"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.complete result bound to its receipt"
-      ]
-    },
-    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "type": "string"
-        },
-        "message": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "resource": {
-          "enum": [
-            "cpu",
-            "disk",
-            "memory"
-          ],
-          "type": "string"
-        },
-        "retryable": {
-          "type": "boolean"
-        },
-        "saturation": {
-          "enum": [
-            "admission",
-            "account",
-            "host"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message",
-        "retryable"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ": a resource on every host saturation",
-        ": a resource only on a host saturation",
-        ": a saturation kind only on a saturated error"
-      ]
-    },
-    "sha256:20a7973d2f5843e8e7e09eb906d12d8ae1e1982e5ee10380b52860becf7a0d26": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.reopen"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.reopen result bound to its receipt"
-      ]
-    },
-    "sha256:256d08d9ed901221c56862cf88531ed67e4e0971199e127353e424a7eec804fb": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "claimToken": {
-          "maxLength": 128,
-          "minLength": 8,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "reason": {
-          "maxLength": 8192,
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "claimToken",
-        "taskId",
-        "reason"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".reason: text encoded as 1 to 8192 UTF-8 bytes without NUL"
-      ]
-    },
-    "sha256:2b38068f517d21183f1eed15dfbf9bf52ccb49bf1d6bd5cb4c0fd72f38ca9ea1": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "claimToken": {
-          "maxLength": 128,
-          "minLength": 8,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "result": {
-          "maxLength": 8192,
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "claimToken",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".result: text encoded as 1 to 8192 UTF-8 bytes without NUL"
-      ]
-    },
-    "sha256:2ce65f6363ea07c47b2d9e1e2e484d526fa280264c2cda5f8260646c20abaa2b": {
-      "additionalProperties": false,
-      "properties": {
-        "afterCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "limit": {
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "threadId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "sha256:30268a34f516c8305f24a9bde973b68db0a926fd1253ba979186e9dd6446f87c": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.delegate.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a delegated task claimed for its Session"
-      ]
-    },
-    "sha256:3472b8f4d488d771c93f873369e8150db9d019058d8c10bf477b160206a5e0e5": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.cancel"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.cancel result bound to its receipt"
-      ]
-    },
-    "sha256:37955edcbe60f3232d697c35b1c89a0562415562cd909ac2ff4b487f39eb1e0e": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "claimToken": {
-          "maxLength": 128,
-          "minLength": 8,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "claimToken",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:3a7691530ec72e07db41cabbc1dc91c03dcfea9dc5d37669993c128bc56d181e": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:cbb714add3769d532c0002b6bf6924c86a5cab7b2c436a97c7a395582479c29a"
-      },
-      "required": [
-        "agent",
-        "kind",
-        "via"
-      ],
-      "type": "object"
-    },
-    "sha256:3bb100f3e45b95b8a70af126395dfb0a8628495422443e56e1e0397db14153d0": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "assignee": {
-          "allOf": [
-            {
-              "pattern": "^agent_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "personAssignee": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "pool": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ": assignee, personAssignee or pool, exactly one"
-      ]
-    },
-    "sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "id": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-              "type": "string"
-            },
-            "kind": {
-              "enum": [
-                "person",
-                "bot"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "$ref": "#/schemas/sha256:3a7691530ec72e07db41cabbc1dc91c03dcfea9dc5d37669993c128bc56d181e"
-        }
-      ]
-    },
-    "sha256:52c3e9b0dab39492f1efcf0eaaf461aa8be4f8feb224985af263a13df6ad8b68": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.create"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.create result bound to its receipt"
-      ]
-    },
-    "sha256:588053ccd18be523ead2ea7e4d86dfe3441afdcff6b3764c0d484e7eef8f5ac9": {
-      "additionalProperties": false,
-      "properties": {
-        "claimBinding": {
-          "enum": [
-            "session"
-          ],
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 118,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "connectionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "executor": {
-          "maxLength": 63,
-          "pattern": "^[a-z][a-z0-9-]{0,62}$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "goal": {
-          "additionalProperties": false,
-          "properties": {
-            "dod": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "run": {
-                    "maxLength": 1024,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "text": {
-                    "maxLength": 1024,
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "text"
-                ],
-                "type": "object"
-              },
-              "maxItems": 32,
-              "minItems": 1,
-              "type": "array"
-            },
-            "text": {
-              "maxLength": 131072,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "text"
-          ],
-          "type": "object"
-        },
-        "inputDigest": {
-          "maxLength": 64,
-          "minLength": 32,
-          "pattern": "^[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.delegate.preview"
-          ],
-          "type": "string"
-        },
-        "model": {
-          "maxLength": 256,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
-          "type": "string"
-        },
-        "proof": {
-          "maxLength": 43,
-          "minLength": 22,
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "validUntil": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "taskId",
-        "inputDigest",
-        "proof",
-        "validUntil",
-        "claimBinding",
-        "goal",
-        "method",
-        "workspaceId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".validUntil: a valid UTC calendar timestamp"
-      ]
-    },
-    "sha256:600ee1a456f0bd89b2145b475df0f729dd1c5cc00af7a9cd4ef463cd33ff7f54": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.needs.replace"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.needs.replace result bound to its receipt"
-      ]
-    },
-    "sha256:6611bd2052e304c887e2a91bd7556c8a1a38de03d2b13ba182641bf76d7cfc4e": {
-      "assignee": {
-        "allOf": [
-          {
-            "pattern": "^agent_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "author": {
-        "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-      },
-      "claim": {
-        "$ref": "#/schemas/sha256:d83482d6248e00e1a2766d89079d63226c5d95b77931c212bf5fb2e243abd261"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "id": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "labels": {
-        "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-      },
-      "needs": {
-        "items": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "maxItems": 8,
-        "minItems": 1,
-        "type": "array"
-      },
-      "ownedBy": {
-        "enum": [
-          "board",
-          "run-ledger"
-        ],
-        "type": "string"
-      },
-      "path": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-        "type": "string"
-      },
-      "personAssignee": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "priority": {
-        "enum": [
-          "urgent",
-          "high",
-          "normal",
-          "low"
-        ],
-        "type": "string"
-      },
-      "revision": {
-        "allOf": [
-          {
-            "pattern": "^[1-9]\\d*$"
-          }
-        ],
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.board/v1"
-        ],
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "waiting",
-          "ready",
-          "claimed",
-          "blocked",
-          "completed",
-          "failed",
-          "cancelled",
-          "triage",
-          "in_review"
-        ],
-        "type": "string"
-      },
-      "title": {
-        "maxLength": 120,
-        "minLength": 1,
-        "type": "string"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "workspaceId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      }
-    },
-    "sha256:68cd5d9b3238d0a37ecd3017e0cd01957502e01c59af47baed3efb6a8023e823": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.renew"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.renew result bound to its receipt"
-      ]
-    },
-    "sha256:691a43746f388da0740191e3623cf08ee91aa036496ee49cf12d3ea221f104d3": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "needs": {
-          "items": {
-            "maxLength": 128,
-            "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-            "type": "string"
-          },
-          "maxItems": 8,
-          "type": "array"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "needs",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".needs: task ids named at most once"
-      ]
-    },
-    "sha256:784d932ff2a89aab3b3056d61e3102fde88afb9ea0d7bb25710500bc1e9f9bce": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "labels": {
-          "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-        },
-        "path": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-          "type": "string"
-        },
-        "text": {
-          "maxLength": 65536,
-          "minLength": 1,
-          "type": "string"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "path",
-        "text",
-        "workspaceId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".text: message text of at most 65536 UTF-8 bytes without NUL"
-      ]
-    },
-    "sha256:7a9fa2c511cc7c26988aa5f13e884226041f01669af64296fb18f5b148a6bcdc": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "labels": {
-          "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-        },
-        "needs": {
-          "items": {
-            "maxLength": 128,
-            "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-            "type": "string"
-          },
-          "maxItems": 8,
-          "type": "array"
-        },
-        "path": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-          "type": "string"
-        },
-        "priority": {
-          "enum": [
-            "urgent",
-            "high",
-            "normal",
-            "low"
-          ],
-          "type": "string"
-        },
-        "text": {
-          "maxLength": 65536,
-          "minLength": 1,
-          "type": "string"
-        },
-        "triage": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "path",
-        "text",
-        "workspaceId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".needs: task ids named at most once",
-        ".text: message text of at most 65536 UTF-8 bytes without NUL"
-      ]
-    },
-    "sha256:8504eb6f9a4a4a3ccfe42b53f7c25321af81aa790612d0ec6c0ba6219461b1fc": {
-      "additionalProperties": false,
-      "properties": {
-        "afterCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "limit": {
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "taskId"
-      ],
-      "type": "object"
-    },
-    "sha256:8524875e8653760ca937c1341fc0176c2a198dcfc9ecbab5263e1036dd4eee98": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.release"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.release result bound to its receipt"
-      ]
-    },
-    "sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06": {
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "maxLength": 64,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]*$",
-            "type": "string"
-          },
-          "value": {
-            "maxLength": 128,
-            "pattern": "^[^\\p{Cc}]*$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "value"
-        ],
-        "type": "object"
-      },
-      "maxItems": 256,
-      "type": "array"
-    },
-    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
-      "actorId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "aggregateRevision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "commandId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "eventCursor": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "method": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "proposedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "receiptId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          1
-        ],
-        "type": "number"
-      },
-      "state": {
-        "enum": [
-          "succeeded"
-        ],
-        "type": "string"
-      },
-      "target": {
-        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:9b5b39a7b4f5938a91ce79efab603e4a4a19579cde2d09aabd27b870a6f5b12b": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "labels": {
-          "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-        },
-        "text": {
-          "maxLength": 65536,
-          "minLength": 1,
-          "type": "string"
-        },
-        "threadId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "text",
-        "threadId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".text: message text of at most 65536 UTF-8 bytes without NUL"
-      ]
-    },
-    "sha256:9fb464988fd9c489ad4ed4a7d2c7d3ea5a0691e52801d25c8cb2157d54546c90": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "tasks": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "assignee": {
-                "allOf": [
-                  {
-                    "pattern": "^agent_[a-f0-9]{32}$"
-                  }
-                ],
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                "type": "string"
-              },
-              "key": {
-                "maxLength": 64,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
-                "type": "string"
-              },
-              "labels": {
-                "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-              },
-              "needs": {
-                "items": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                  "type": "string"
-                },
-                "maxItems": 8,
-                "type": "array"
-              },
-              "path": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-                "type": "string"
-              },
-              "text": {
-                "maxLength": 65536,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "key",
-              "path",
-              "text"
-            ],
-            "type": "object"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "tasks",
-        "workspaceId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".tasks: plan tasks of at most 1044480 UTF-8 bytes as compact JSON",
-        ".tasks: plan texts of at most 131072 UTF-8 bytes in all",
-        ".tasks[].needs: task ids named at most once",
-        ".tasks[].text: message text of at most 65536 UTF-8 bytes without NUL"
-      ]
-    },
-    "sha256:a2805e2e168d35e6466c07226ae565c54942d0fa52ae457b507f27fe6f92c8ad": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "labels": {
-          "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-        },
-        "path": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-          "type": "string"
-        },
-        "priority": {
-          "enum": [
-            "urgent",
-            "high",
-            "normal",
-            "low"
-          ],
-          "type": "string"
-        },
-        "state": {
-          "enum": [
-            "accepted",
-            "claimed",
-            "in_review"
-          ],
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "text": {
-          "maxLength": 65536,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".text: message text of at most 65536 UTF-8 bytes without NUL",
-        ": at least one of labels, path, priority, state or text"
-      ]
-    },
-    "sha256:a2f1559c564038b3c33d5c8b81116197de0a3c18affdd90e65ec7dc318c0d90a": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "needs": {
-          "items": {
-            "maxLength": 128,
-            "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-            "type": "string"
-          },
-          "maxItems": 8,
-          "type": "array"
-        },
-        "threadId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "threadId",
-        "workspaceId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".needs: task ids named at most once"
-      ]
-    },
-    "sha256:a957f96400e945d1d40e6b81fa61a5d24bedf2626bccfe02a6edd5c032fc31b2": {
-      "binding": {
-        "enum": [
-          "lease",
-          "session"
-        ],
-        "type": "string"
-      },
-      "claimant": {
-        "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-      },
-      "claimedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "leaseExpiresAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:a9c44bafc262900a2ff06ad356ce0c42c1d78160b2e9463a32bca42fe8789781": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "message": {
-          "$ref": "#/schemas/sha256:f1787b0d6f0d8f5168114d2a6639d21e85d0d7f1abb605401413379403eb3e93"
-        },
-        "method": {
-          "enum": [
-            "board.message.reply"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "message",
-        "receipt",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".message.createdAt: a valid UTC calendar timestamp",
-        ".message.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": a reply result with a message after the root and its receipt"
-      ]
-    },
-    "sha256:ac0b7553ffc17760d2b649924ccc171898813acf7c36d16c9fdfff2cd12fde80": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.update"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.update result bound to its receipt"
-      ]
-    },
-    "sha256:ac8da6b3b2cb719bdb2af57b19f4cae6f04eb3cd64282073c05e65758ee39b5a": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:6611bd2052e304c887e2a91bd7556c8a1a38de03d2b13ba182641bf76d7cfc4e"
-      },
-      "required": [
-        "createdAt",
-        "id",
-        "labels",
-        "ownedBy",
-        "path",
-        "priority",
-        "revision",
-        "schemaVersion",
-        "state",
-        "title",
-        "updatedAt",
-        "workspaceId"
-      ],
-      "type": "object"
-    },
-    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
-      },
-      "required": [
-        "actorId",
-        "aggregateRevision",
-        "commandId",
-        "createdAt",
-        "eventCursor",
-        "method",
-        "receiptId",
-        "schemaVersion",
-        "state",
-        "target",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:b4fd5210078798a55a312b5a47d4af20096e986772b3d75f6de32ac127ed8257": {
-      "additionalProperties": false,
-      "properties": {
-        "afterCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "inProjectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "labels": {
-          "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-        },
-        "limit": {
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "path": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-          "type": "string"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "state": {
-          "enum": [
-            "waiting",
-            "ready",
-            "claimed",
-            "blocked",
-            "completed",
-            "failed",
-            "cancelled",
-            "triage",
-            "in_review"
-          ],
-          "type": "string"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "type": "object",
-      "x-maia-opaque": [
-        ": a workspaceId, sessionId, projectId or inProjectId"
-      ]
-    },
-    "sha256:b8d5bac6b49e22a2c59956c0c378800f489d51c864f24a0ed2ed276504dee696": {
-      "author": {
-        "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "id": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "labels": {
-        "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-      },
-      "links": {
-        "$ref": "#/schemas/sha256:c0d1f5971a0adbd235249826189d7c677f9432125fd9e535bf56a8eb0d093da4"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.board/v1"
-        ],
-        "type": "string"
-      },
-      "text": {
-        "maxLength": 65536,
-        "minLength": 1,
-        "type": "string"
-      },
-      "threadId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      }
-    },
-    "sha256:bb61f87876961b598a821c7da64af25cae7a5718d375369af52b77261abbd932": {
-      "items": {
-        "$ref": "#/schemas/sha256:f1787b0d6f0d8f5168114d2a6639d21e85d0d7f1abb605401413379403eb3e93"
-      },
-      "maxItems": 100,
-      "type": "array"
-    },
-    "sha256:c0d1f5971a0adbd235249826189d7c677f9432125fd9e535bf56a8eb0d093da4": {
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "kind": {
-            "enum": [
-              "pull_request",
-              "commit",
-              "session",
-              "node"
-            ],
-            "type": "string"
-          },
-          "target": {
-            "maxLength": 256,
-            "minLength": 1,
-            "pattern": "^[^\\s\\p{Cc}]+$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "target"
-        ],
-        "type": "object"
-      },
-      "maxItems": 40,
-      "type": "array"
-    },
-    "sha256:c6c673338225fef96d9f3aeb83b2dbf85a2216d4b8ef8ca38af9d6af5c5f4075": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:ece50945f8efb10fba9b15868952b9252e8f27f0fa7a66070df40b245f100de4"
-      },
-      "required": [
-        "createdAt",
-        "excerpt",
-        "id",
-        "lastActivityAt",
-        "path",
-        "replyCount",
-        "schemaVersion",
-        "workspaceId"
-      ],
-      "type": "object"
-    },
-    "sha256:cbb714add3769d532c0002b6bf6924c86a5cab7b2c436a97c7a395582479c29a": {
-      "agent": {
-        "maxLength": 64,
-        "minLength": 1,
-        "pattern": "^[a-z0-9][a-z0-9._-]*$",
-        "type": "string"
-      },
-      "kind": {
-        "enum": [
-          "session"
-        ],
-        "type": "string"
-      },
-      "sessionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "via": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "person",
-              "bot"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind"
-        ],
-        "type": "object"
-      }
-    },
-    "sha256:d522066da0f6f560058e9bcbe0a287b70a6ff6725cb52b15ed5f94334e9b271b": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "claimToken": {
-          "maxLength": 128,
-          "minLength": 8,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "leaseSeconds": {
-          "maximum": 3600,
-          "minimum": 30,
-          "type": "integer"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "claimToken",
-        "taskId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:d83482d6248e00e1a2766d89079d63226c5d95b77931c212bf5fb2e243abd261": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:a957f96400e945d1d40e6b81fa61a5d24bedf2626bccfe02a6edd5c032fc31b2"
-      },
-      "required": [
-        "binding",
-        "claimant",
-        "claimedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:db48426a9f9e811a4b482d4613c5b4cf5dcf6033b87b6898a57406d7ecf6d3a7": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-        },
-        "messages": {
-          "$ref": "#/schemas/sha256:bb61f87876961b598a821c7da64af25cae7a5718d375369af52b77261abbd932"
-        },
-        "method": {
-          "enum": [
-            "board.thread.show"
-          ],
-          "type": "string"
-        },
-        "nextCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:ac8da6b3b2cb719bdb2af57b19f4cae6f04eb3cd64282073c05e65758ee39b5a"
-        },
-        "thread": {
-          "$ref": "#/schemas/sha256:c6c673338225fef96d9f3aeb83b2dbf85a2216d4b8ef8ca38af9d6af5c5f4075"
-        }
-      },
-      "required": [
-        "actor",
-        "messages",
-        "method",
-        "thread"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".messages[].createdAt: a valid UTC calendar timestamp",
-        ".messages[].text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim exactly on a claimed or in-review board task and at most one assignee",
-        ".thread.createdAt: a valid UTC calendar timestamp",
-        ".thread.lastActivityAt: a valid UTC calendar timestamp",
-        ": the thread's own messages, and its task exactly when it has a state"
-      ]
-    },
-    "sha256:dcd101fba2c1703a48d86da121b6b4b1500f7b5aca780a24c3df4941f63d36ea": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 118,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "connectionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "executor": {
-          "maxLength": 63,
-          "pattern": "^[a-z][a-z0-9-]{0,62}$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "maxLength": 64,
-          "minLength": 32,
-          "pattern": "^[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "model": {
-          "maxLength": 256,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
-          "type": "string"
-        },
-        "proof": {
-          "maxLength": 43,
-          "minLength": 22,
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "validUntil": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "taskId",
-        "inputDigest",
-        "proof",
-        "validUntil"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".validUntil: a valid UTC calendar timestamp"
-      ]
-    },
-    "sha256:df52e6eeba8fb75d914375b291d39047e17c97a8673df3cd31c3805196039752": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.fail"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.fail result bound to its receipt"
-      ]
-    },
-    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "type": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type"
-      ],
-      "type": "object"
-    },
-    "sha256:e21d7c180f075d6b84c3081be17f56def7038d5ec776cea5ce8effbb8ff6dc70": {
-      "additionalProperties": false,
-      "properties": {
-        "claimToken": {
-          "maxLength": 128,
-          "minLength": 8,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.claim"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "claimToken",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a claimed task bound to its receipt"
-      ]
-    },
-    "sha256:e2fcd4c44ae7cd91f21f49cd3054622938c2f8bfeeb715d3ca3b7aaa3bc8836f": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "board.task.assign"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "task": {
-          "$ref": "#/schemas/sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "task",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".task.claim.claimedAt: a valid UTC calendar timestamp",
-        ".task.claim.leaseExpiresAt: a valid UTC calendar timestamp",
-        ".task.claim: a lease end exactly on a lease claim",
-        ".task.createdAt: a valid UTC calendar timestamp",
-        ".task.needs: task ids named at most once",
-        ".task.reason: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.result: text encoded as 1 to 8192 UTF-8 bytes without NUL",
-        ".task.revision: a signed 64-bit non-negative revision",
-        ".task.text: message text of at most 65536 UTF-8 bytes without NUL",
-        ".task.updatedAt: a valid UTC calendar timestamp",
-        ".task: a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
-        ": a board.task.assign result bound to its receipt"
-      ]
-    },
-    "sha256:ece50945f8efb10fba9b15868952b9252e8f27f0fa7a66070df40b245f100de4": {
-      "author": {
-        "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "excerpt": {
-        "maxLength": 120,
-        "minLength": 1,
-        "type": "string"
-      },
-      "id": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "lastActivityAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "path": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-        "type": "string"
-      },
-      "replyCount": {
-        "maximum": 9007199254740991,
-        "minimum": 0,
-        "type": "integer"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.board/v1"
-        ],
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "waiting",
-          "ready",
-          "claimed",
-          "blocked",
-          "completed",
-          "failed",
-          "cancelled",
-          "triage",
-          "in_review"
-        ],
-        "type": "string"
-      },
-      "workspaceId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      }
-    },
-    "sha256:f0debf018bfd0b44d173c26528049e0e4cbb15f89fbe5e704a6263108f163cf5": {
-      "assignee": {
-        "allOf": [
-          {
-            "pattern": "^agent_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "author": {
-        "$ref": "#/schemas/sha256:457dc1e96ffb5bf6282b96bfdcfeae50970ee911e53a682806e956904054ba4c"
-      },
-      "claim": {
-        "$ref": "#/schemas/sha256:d83482d6248e00e1a2766d89079d63226c5d95b77931c212bf5fb2e243abd261"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "id": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "labels": {
-        "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-      },
-      "needs": {
-        "items": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "maxItems": 8,
-        "minItems": 1,
-        "type": "array"
-      },
-      "ownedBy": {
-        "enum": [
-          "board",
-          "run-ledger"
-        ],
-        "type": "string"
-      },
-      "path": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-        "type": "string"
-      },
-      "personAssignee": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "priority": {
-        "enum": [
-          "urgent",
-          "high",
-          "normal",
-          "low"
-        ],
-        "type": "string"
-      },
-      "reason": {
-        "maxLength": 8192,
-        "type": "string"
-      },
-      "result": {
-        "maxLength": 8192,
-        "type": "string"
-      },
-      "revision": {
-        "allOf": [
-          {
-            "pattern": "^[1-9]\\d*$"
-          }
-        ],
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.board/v1"
-        ],
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "waiting",
-          "ready",
-          "claimed",
-          "blocked",
-          "completed",
-          "failed",
-          "cancelled",
-          "triage",
-          "in_review"
-        ],
-        "type": "string"
-      },
-      "text": {
-        "maxLength": 65536,
-        "minLength": 1,
-        "type": "string"
-      },
-      "title": {
-        "maxLength": 120,
-        "minLength": 1,
-        "type": "string"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "workspaceId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      }
-    },
-    "sha256:f0ffa4419021aa86f3f39bd0c73d1b111dced2910176e6c3db1d1d0a5111b658": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:f0debf018bfd0b44d173c26528049e0e4cbb15f89fbe5e704a6263108f163cf5"
-      },
-      "required": [
-        "createdAt",
-        "id",
-        "labels",
-        "ownedBy",
-        "path",
-        "priority",
-        "revision",
-        "schemaVersion",
-        "state",
-        "title",
-        "updatedAt",
-        "workspaceId",
-        "text"
-      ],
-      "type": "object"
-    },
-    "sha256:f1787b0d6f0d8f5168114d2a6639d21e85d0d7f1abb605401413379403eb3e93": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:b8d5bac6b49e22a2c59956c0c378800f489d51c864f24a0ed2ed276504dee696"
-      },
-      "required": [
-        "createdAt",
-        "id",
-        "labels",
-        "links",
-        "schemaVersion",
-        "text",
-        "threadId"
-      ],
-      "type": "object"
-    },
-    "sha256:fe90ab8545e70ff4edff96ee31468c28a0ec294828ffeadd8b3e0fb0d836acd3": {
-      "additionalProperties": false,
-      "properties": {
-        "as": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "labels": {
-          "$ref": "#/schemas/sha256:8b9797a9d5e17b388b85b81f857873553bcbc0e1a38612f6af2186901cff9c06"
-        },
-        "leaseSeconds": {
-          "maximum": 3600,
-          "minimum": 30,
-          "type": "integer"
-        },
-        "path": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$",
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "workspaceId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ": taskId with expectedRevision, or workspaceId with path and optional labels"
-      ]
-    }
-  },
-  "schemaVersion": "maia.catalog-lock/v1"
+    "011a83c5575c": ["commandId","expectedRevision","taskId"],
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "06eaf240e969": ["createdAt","id","labels","ownedBy","path","priority","revision","schemaVersion","state","title","updatedAt","workspaceId","text"],
+    "0d36ed089d9b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/abce31194e84"},"required":{"$ref":"#/schemas/688f6a49a772"},"type":"object"},
+    "113ea6d4c9e8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/ee369a362fc0"},"required":["binding","claimant","claimedAt"],"type":"object","x-maia-opaque":["a lease end exactly on a lease claim"]},
+    "14ec7b639b8e": {"maxLength":64,"minLength":32,"pattern":"^[a-f0-9]{64}$","type":"string"},
+    "151736fc1589": {"enum":{"$ref":"#/schemas/1d99d41b681e"},"type":"string"},
+    "1a859664cdda": {"maxLength":120,"minLength":1,"type":"string"},
+    "1ba8578247ca": {"enum":["lease","session"],"type":"string"},
+    "1d3577ac4d4a": ["a claim exactly on a claimed or in-review board task and at most one assignee"],
+    "1d99d41b681e": ["pull_request","commit","session","node"],
+    "1e51637d4049": [{"$ref":"#/schemas/e238f277e0a0"},{"type":"null"}],
+    "1f18ff7b5251": {"enum":["duplicate","new"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "21e268f1ed0f": {"enum":["maia.board/v1"],"type":"string"},
+    "230a2da87849": {"additionalProperties":false,"properties":{"$ref":"#/schemas/b5f54a3e894f"},"required":{"$ref":"#/schemas/f3faaaf33d69"},"type":"object"},
+    "238ac5d443a8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/d94705d80f75"},"required":["agent","kind","via"],"type":"object"},
+    "24d4d61bb74b": {"anyOf":{"$ref":"#/schemas/1e51637d4049"}},
+    "2a13b48b4932": {"items":{"$ref":"#/schemas/a760ada44865"},"maxItems":8,"type":"array","x-maia-opaque":["task ids named at most once"]},
+    "2addfdd1df54": {"maxLength":65536,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/c50b1853f8f1"}},
+    "2b62a4a9e80d": [{"$ref":"#/schemas/bd27453d7805"},{"type":"null"}],
+    "2fe3a140cc7f": {"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9_.-]*$","type":"string"},
+    "2ffea6dae90f": {"assignee":{"$ref":"#/schemas/75bc52638650"},"author":{"$ref":"#/schemas/ec9fce90f03f"},"claim":{"$ref":"#/schemas/b924d8b11a48"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"labels":{"$ref":"#/schemas/8b9797a9d5e1"},"needs":{"$ref":"#/schemas/c23a05193f82"},"ownedBy":{"$ref":"#/schemas/301fccf18aa9"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"personAssignee":{"$ref":"#/schemas/1f87a7a48bce"},"priority":{"$ref":"#/schemas/abeaf4be9f15"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"$ref":"#/schemas/21e268f1ed0f"},"state":{"$ref":"#/schemas/da30faf02190"},"title":{"$ref":"#/schemas/1a859664cdda"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},
+    "301fccf18aa9": {"enum":["board","run-ledger"],"type":"string"},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "37f7d2e3432d": {"anyOf":{"$ref":"#/schemas/d1ab7ec04225"}},
+    "38350013ae95": {"maxLength":43,"minLength":22,"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "42c017408fb0": {"maxLength":8192,"type":"string","x-maia-opaque":{"$ref":"#/schemas/961dfb7289de"}},
+    "4431096ce3b6": ["commandId","expectedRevision","claimToken","taskId"],
+    "46dcb5c7352d": [{"$ref":"#/schemas/113ea6d4c9e8"},{"type":"null"}],
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "4da5a7e6fc58": ["waiting","ready","claimed","blocked","completed","failed","cancelled","triage","in_review"],
+    "4f80bbec348e": {"anyOf":{"$ref":"#/schemas/6a8427718597"}},
+    "532d8f9fe7bc": {"anyOf":{"$ref":"#/schemas/ddb2bb665b4a"}},
+    "5806ac83b205": [{"$ref":"#/schemas/e378057fc854"},{"type":"null"}],
+    "64f6a5112897": {"allOf":[{"pattern":"^agent_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "688f6a49a772": ["createdAt","id","labels","links","schemaVersion","text","threadId"],
+    "6a8427718597": [{"$ref":"#/schemas/fc4763bc234f"},{"type":"null"}],
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6e2be2e4a22f": {"additionalProperties":false,"properties":{"$ref":"#/schemas/dd49d800e1ea"},"required":["key","value"],"type":"object"},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "7513aded17a2": {"enum":["person","bot"],"type":"string"},
+    "75bc52638650": {"anyOf":{"$ref":"#/schemas/ecbe44680fc6"}},
+    "76388b2de733": {"anyOf":{"$ref":"#/schemas/9a68e8833f4d"}},
+    "76fdb628d57c": ["createdAt","id","labels","ownedBy","path","priority","revision","schemaVersion","state","title","updatedAt","workspaceId"],
+    "7943db1aa8d1": {"anyOf":{"$ref":"#/schemas/95ce82bd915d"}},
+    "7afb2db54d62": [{"$ref":"#/schemas/abeaf4be9f15"},{"type":"null"}],
+    "7f4a8dffda4c": {"maxLength":256,"minLength":1,"pattern":"^[^\\s\\p{Cc}]+$","type":"string"},
+    "7fe22ad2c208": {"id":{"$ref":"#/schemas/a760ada44865"},"kind":{"$ref":"#/schemas/7513aded17a2"}},
+    "82c44be6d1d3": {"maxLength":64,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9_-]*$","type":"string"},
+    "83487e833294": {"maxLength":128,"minLength":8,"pattern":"^[A-Za-z0-9_-]+$","type":"string"},
+    "839816b9d2e7": {"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:/@-]*$","type":"string"},
+    "839c0535d9dc": ["commandId","delivery","receipt","task","method"],
+    "853dc66f7484": {"additionalProperties":false,"properties":{"$ref":"#/schemas/2ffea6dae90f"},"required":{"$ref":"#/schemas/76fdb628d57c"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/1d3577ac4d4a"}},
+    "88eb01c2fb04": {"anyOf":{"$ref":"#/schemas/8ae2c19e9a9d"}},
+    "89c0a1922e8a": {"assignee":{"$ref":"#/schemas/75bc52638650"},"author":{"$ref":"#/schemas/ec9fce90f03f"},"claim":{"$ref":"#/schemas/b924d8b11a48"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"labels":{"$ref":"#/schemas/8b9797a9d5e1"},"needs":{"$ref":"#/schemas/c23a05193f82"},"ownedBy":{"$ref":"#/schemas/301fccf18aa9"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"personAssignee":{"$ref":"#/schemas/1f87a7a48bce"},"priority":{"$ref":"#/schemas/abeaf4be9f15"},"reason":{"$ref":"#/schemas/88eb01c2fb04"},"result":{"$ref":"#/schemas/88eb01c2fb04"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"$ref":"#/schemas/21e268f1ed0f"},"state":{"$ref":"#/schemas/da30faf02190"},"text":{"$ref":"#/schemas/2addfdd1df54"},"title":{"$ref":"#/schemas/1a859664cdda"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},
+    "8ae2c19e9a9d": [{"$ref":"#/schemas/42c017408fb0"},{"type":"null"}],
+    "8b9797a9d5e1": {"items":{"$ref":"#/schemas/6e2be2e4a22f"},"maxItems":256,"type":"array"},
+    "8d3e810a7e03": {"maxLength":118,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "8e3c4794bab7": [{"$ref":"#/schemas/839816b9d2e7"},{"type":"null"}],
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "95ce82bd915d": [{"$ref":"#/schemas/2a13b48b4932"},{"type":"null"}],
+    "961dfb7289de": ["text encoded as 1 to 8192 UTF-8 bytes without NUL"],
+    "96aee5b16e22": {"anyOf":{"$ref":"#/schemas/8e3c4794bab7"}},
+    "97cc9ecfdea9": {"maximum":9007199254740991,"minimum":0,"type":"integer"},
+    "99ddb3ecb828": {"maxLength":128,"pattern":"^[^\\p{Cc}]*$","type":"string"},
+    "9a68e8833f4d": [{"enum":[true],"type":"boolean"},{"type":"null"}],
+    "a06ec9ea6630": {"additionalProperties":false,"properties":{"$ref":"#/schemas/89c0a1922e8a"},"required":{"$ref":"#/schemas/06eaf240e969"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/dfb42b7745cb"}},
+    "a32f478be5e3": {"anyOf":{"$ref":"#/schemas/ae94ce5e4412"}},
+    "a4528b5f4eb4": {"kind":{"$ref":"#/schemas/151736fc1589"},"target":{"$ref":"#/schemas/7f4a8dffda4c"}},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "abce31194e84": {"author":{"$ref":"#/schemas/ec9fce90f03f"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"labels":{"$ref":"#/schemas/8b9797a9d5e1"},"links":{"$ref":"#/schemas/c0d1f5971a0a"},"schemaVersion":{"$ref":"#/schemas/21e268f1ed0f"},"text":{"$ref":"#/schemas/2addfdd1df54"},"threadId":{"$ref":"#/schemas/a760ada44865"}},
+    "abeaf4be9f15": {"enum":["urgent","high","normal","low"],"type":"string"},
+    "ae94ce5e4412": [{"$ref":"#/schemas/dc49a17bb2b0"},{"type":"null"}],
+    "b10d64eff19a": ["commandId","path","text","workspaceId"],
+    "b2be91c6986f": [{"$ref":"#/schemas/da30faf02190"},{"type":"null"}],
+    "b5f54a3e894f": {"author":{"$ref":"#/schemas/ec9fce90f03f"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"excerpt":{"$ref":"#/schemas/1a859664cdda"},"id":{"$ref":"#/schemas/a760ada44865"},"lastActivityAt":{"$ref":"#/schemas/06004c4140bb"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"replyCount":{"$ref":"#/schemas/97cc9ecfdea9"},"schemaVersion":{"$ref":"#/schemas/21e268f1ed0f"},"state":{"$ref":"#/schemas/dced155e0751"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},
+    "b924d8b11a48": {"anyOf":{"$ref":"#/schemas/46dcb5c7352d"}},
+    "bc4e722f9115": {"additionalProperties":false,"properties":{"$ref":"#/schemas/7fe22ad2c208"},"required":["id","kind"],"type":"object"},
+    "bd27453d7805": {"maxLength":63,"pattern":"^[a-z][a-z0-9-]{0,62}$","type":"string"},
+    "c0d1f5971a0a": {"items":{"$ref":"#/schemas/e3256a91c8ae"},"maxItems":40,"type":"array"},
+    "c23a05193f82": {"anyOf":{"$ref":"#/schemas/da3c680e2973"}},
+    "c50b1853f8f1": ["message text of at most 65536 UTF-8 bytes without NUL"],
+    "cc66f26a2a39": {"anyOf":{"$ref":"#/schemas/5806ac83b205"}},
+    "cdd2494f451e": [{"$ref":"#/schemas/bc4e722f9115"},{"$ref":"#/schemas/238ac5d443a8"},{"type":"null"}],
+    "d1ab7ec04225": [{"$ref":"#/schemas/bc4e722f9115"},{"$ref":"#/schemas/238ac5d443a8"}],
+    "d94705d80f75": {"agent":{"$ref":"#/schemas/e378057fc854"},"kind":{"enum":["session"],"type":"string"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"},"via":{"$ref":"#/schemas/bc4e722f9115"}},
+    "da30faf02190": {"enum":{"$ref":"#/schemas/4da5a7e6fc58"},"type":"string"},
+    "da3c680e2973": [{"$ref":"#/schemas/f62c4af13dd4"},{"type":"null"}],
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "dc49a17bb2b0": {"maxLength":128,"minLength":1,"pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}$","type":"string"},
+    "dced155e0751": {"anyOf":{"$ref":"#/schemas/b2be91c6986f"}},
+    "dd49d800e1ea": {"key":{"$ref":"#/schemas/2fe3a140cc7f"},"value":{"$ref":"#/schemas/99ddb3ecb828"}},
+    "ddb2bb665b4a": [{"$ref":"#/schemas/8b9797a9d5e1"},{"type":"null"}],
+    "dfb42b7745cb": ["a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one"],
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e238f277e0a0": {"maximum":100,"minimum":1,"type":"integer"},
+    "e3256a91c8ae": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a4528b5f4eb4"},"required":["kind","target"],"type":"object"},
+    "e378057fc854": {"maxLength":64,"minLength":1,"pattern":"^[a-z0-9][a-z0-9._-]*$","type":"string"},
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "ebc6978d3a5a": {"items":{"$ref":"#/schemas/0d36ed089d9b"},"maxItems":100,"type":"array"},
+    "ec9fce90f03f": {"anyOf":{"$ref":"#/schemas/cdd2494f451e"}},
+    "ecbe44680fc6": [{"$ref":"#/schemas/64f6a5112897"},{"type":"null"}],
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "ee369a362fc0": {"binding":{"$ref":"#/schemas/1ba8578247ca"},"claimant":{"$ref":"#/schemas/37f7d2e3432d"},"claimedAt":{"$ref":"#/schemas/06004c4140bb"},"leaseExpiresAt":{"$ref":"#/schemas/48d2374554d5"}},
+    "f3faaaf33d69": ["createdAt","excerpt","id","lastActivityAt","path","replyCount","schemaVersion","workspaceId"],
+    "f62c4af13dd4": {"items":{"$ref":"#/schemas/a760ada44865"},"maxItems":8,"minItems":1,"type":"array","x-maia-opaque":["task ids named at most once"]},
+    "fabb316ed860": {"anyOf":{"$ref":"#/schemas/2b62a4a9e80d"}},
+    "fb8bf21b4942": {"anyOf":{"$ref":"#/schemas/7afb2db54d62"}},
+    "fc4763bc234f": {"maximum":3600,"minimum":30,"type":"integer"},
+    "sha256:0bbac726abd80f811ccc173641e6ac217c7d72ef59058ef2882dbdaf0c309021": {"additionalProperties":false,"properties":{"claimToken":{"$ref":"#/schemas/83487e833294"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.claim"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":["commandId","delivery","receipt","task","claimToken","method"],"type":"object","x-maia-opaque":["a claimed task bound to its receipt"]},
+    "sha256:0d3f55b19e9c849053534a484bca8348b3df3e42d37533115402c75521c8f8ca": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"path":{"$ref":"#/schemas/a32f478be5e3"},"priority":{"$ref":"#/schemas/fb8bf21b4942"},"state":{"anyOf":[{"enum":["accepted","claimed","in_review"],"type":"string"},{"type":"null"}]},"taskId":{"$ref":"#/schemas/a760ada44865"},"text":{"anyOf":[{"$ref":"#/schemas/2addfdd1df54"},{"type":"null"}]}},"required":{"$ref":"#/schemas/011a83c5575c"},"type":"object","x-maia-opaque":["at least one of labels, path, priority, state or text"]},
+    "sha256:180b372f5c696ba4c1ef162e7e5d363641f1cdcc6b06f767841a031172643d17": {"additionalProperties":false,"properties":{"activity":{"items":{"additionalProperties":false,"properties":{"actor":{"anyOf":[{"$ref":"#/schemas/bc4e722f9115"},{"$ref":"#/schemas/238ac5d443a8"},{"additionalProperties":false,"properties":{"kind":{"enum":["external"],"type":"string"},"login":{"maxLength":64,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9-]*$","type":"string"},"provider":{"enum":["github"],"type":"string"}},"required":["kind","login","provider"],"type":"object"}]},"at":{"$ref":"#/schemas/06004c4140bb"},"fields":{"anyOf":[{"items":{"enum":["labels","path","priority","state","text"],"type":"string"},"maxItems":5,"minItems":1,"type":"array"},{"type":"null"}]},"kind":{"enum":["assigned","cancelled","claimed","completed","created","delegated","failed","needs.replaced","promoted","readied","released","renewed","reopened","session.ended","updated"],"type":"string"},"origin":{"enum":["maia","node","sync"],"type":"string"},"revision":{"$ref":"#/schemas/db9972174813"}},"required":["actor","at","kind","origin","revision"],"type":"object"},"maxItems":100,"type":"array"},"messages":{"$ref":"#/schemas/ebc6978d3a5a"},"method":{"enum":["board.task.show"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"},"replyCount":{"$ref":"#/schemas/97cc9ecfdea9"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":["activity","messages","method","replyCount","task"],"type":"object","x-maia-opaque":["the task's own messages, and a cursor only after messages"]},
+    "sha256:197c5f08a76dc823ad335ff84e27aea400f764c88f77bbd13c06651488f24599": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.renew"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.renew result bound to its receipt"]},
+    "sha256:3345254c44ca248f813626b7bde56fda39e77eda4a7711b869cc679e6beac039": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.create"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.create result bound to its receipt"]},
+    "sha256:38d67bd7260fc8c15051a420f1800dcb58e8158cd402ba54e48db3821bd687c2": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.delegate.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":["commandId","delivery","receipt","task","method","sessionId"],"type":"object","x-maia-opaque":["a delegated task claimed for its Session"]},
+    "sha256:39e5ed99a9241d9941cf54ab1c3e3040de22814a217af7ee8c9a474ab7ba388f": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"inProjectId":{"$ref":"#/schemas/1f87a7a48bce"},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"limit":{"$ref":"#/schemas/24d4d61bb74b"},"path":{"$ref":"#/schemas/a32f478be5e3"},"projectId":{"$ref":"#/schemas/1f87a7a48bce"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"},"state":{"$ref":"#/schemas/dced155e0751"},"workspaceId":{"$ref":"#/schemas/1f87a7a48bce"}},"type":"object","x-maia-opaque":["a workspaceId, sessionId, projectId or inProjectId"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:49ed7568607218a0bcf1c8f37f9c77dd4e6de7d4b84dbb7f8744f6a6e07bf9fa": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.cancel"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.cancel result bound to its receipt"]},
+    "sha256:4d57de2c75d9d6059b5bc316f9a257729ebb3b24e7bc537ffc42432efc89813f": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"text":{"$ref":"#/schemas/2addfdd1df54"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/b10d64eff19a"},"type":"object"},
+    "sha256:4f30b8982720a89ba84184596781076d78ff2a1916b6681791384193dfb1a40f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.plan"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"tasks":{"items":{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/a760ada44865"},"key":{"$ref":"#/schemas/82c44be6d1d3"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"revision":{"enum":["1"],"type":"string"},"state":{"enum":["ready","waiting"],"type":"string"}},"required":["id","key","path","revision","state"],"type":"object"},"maxItems":32,"minItems":1,"type":"array"}},"required":["commandId","delivery","method","receipt","tasks"],"type":"object","x-maia-opaque":["a plan's tasks, each once, bound to its board receipt"]},
+    "sha256:55885bb1f14a0b12220831f2a2f9378b1065047f9ad043d59b5fa3e62bf4ae9d": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/8d3e810a7e03"},"connectionId":{"$ref":"#/schemas/1f87a7a48bce"},"executor":{"$ref":"#/schemas/fabb316ed860"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/14ec7b639b8e"},"model":{"$ref":"#/schemas/96aee5b16e22"},"proof":{"$ref":"#/schemas/38350013ae95"},"taskId":{"$ref":"#/schemas/a760ada44865"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","taskId","inputDigest","proof","validUntil"],"type":"object"},
+    "sha256:576369b7dda514c5f4ad7275ac4559b990a2a8ac62ae41b0e4c24d41ecfafc67": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"as":{"$ref":"#/schemas/cc66f26a2a39"},"limit":{"$ref":"#/schemas/24d4d61bb74b"},"threadId":{"$ref":"#/schemas/a760ada44865"}},"required":["threadId"],"type":"object"},
+    "sha256:5bc05bc3c97262a72ccab1e3d35b6130d3d24bc51ae1f6e015a21aca9c462ff9": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"as":{"$ref":"#/schemas/cc66f26a2a39"},"limit":{"$ref":"#/schemas/24d4d61bb74b"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["path","workspaceId"],"type":"object"},
+    "sha256:5d53af37320e4dd1afcb9f5bc64a9f0cb4ae779d727e921e61a94854db72a1a6": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.update"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.update result bound to its receipt"]},
+    "sha256:630a156bd5c705341e5709e2d7282466996dae15a2bd9fbcb139e8e692002e78": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/011a83c5575c"},"type":"object"},
+    "sha256:65745ab4a7138c6e8eb02598123d7dbe44285b580bab009e037e5f539c563c1e": {"additionalProperties":false,"properties":{"actor":{"$ref":"#/schemas/37f7d2e3432d"},"messages":{"$ref":"#/schemas/ebc6978d3a5a"},"method":{"enum":["board.thread.show"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"},"task":{"anyOf":[{"$ref":"#/schemas/853dc66f7484"},{"type":"null"}]},"thread":{"$ref":"#/schemas/230a2da87849"}},"required":["actor","messages","method","thread"],"type":"object","x-maia-opaque":["the thread's own messages, and its task exactly when it has a state"]},
+    "sha256:6d6a9f85c45824089b6a71dd25c1a3e1c68ac5fdb01b79caf3f1244dda68fb64": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.assign"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.assign result bound to its receipt"]},
+    "sha256:803744d8355ace4af63f596346a2e93408e521c1d0e5b1efd58ecb1ed89c3aee": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.complete"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.complete result bound to its receipt"]},
+    "sha256:803f7c1b14731a65578827a40b9ac1f19625753e80546a20e2de702222d238c9": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"needs":{"$ref":"#/schemas/7943db1aa8d1"},"threadId":{"$ref":"#/schemas/a760ada44865"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","threadId","workspaceId"],"type":"object"},
+    "sha256:80ef8827bc9f522e1c128c454f7490008809d4e6b2a5a8bad00b7435b0b6f2d4": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"claimToken":{"$ref":"#/schemas/83487e833294"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"leaseSeconds":{"$ref":"#/schemas/4f80bbec348e"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/4431096ce3b6"},"type":"object"},
+    "sha256:83ee71f6c2bb84d604466d3cea293b3716c2615442449f7c0d4008574052d570": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"text":{"$ref":"#/schemas/2addfdd1df54"},"threadId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","text","threadId"],"type":"object"},
+    "sha256:892e0df1be6453eb8356898c27ac14cce5ea13ca04631504df0f8cab907493a3": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"message":{"$ref":"#/schemas/0d36ed089d9b"},"method":{"enum":["board.message.reply"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["commandId","delivery","message","receipt","method"],"type":"object","x-maia-opaque":["a reply result with a message after the root and its receipt"]},
+    "sha256:8971edd1231b60f45ffebbb88e0bb95cde63c3aacb4def650253c902b9b1a5a2": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"needs":{"$ref":"#/schemas/7943db1aa8d1"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"priority":{"$ref":"#/schemas/fb8bf21b4942"},"text":{"$ref":"#/schemas/2addfdd1df54"},"triage":{"$ref":"#/schemas/76388b2de733"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/b10d64eff19a"},"type":"object"},
+    "sha256:897ae8f5fe3ca4e6f79bb1673a942fffbe11bc43555412ded3a2955e5c068a8e": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"claimToken":{"$ref":"#/schemas/83487e833294"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"reason":{"$ref":"#/schemas/42c017408fb0"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","claimToken","taskId","reason"],"type":"object"},
+    "sha256:89f751628b6adc3899246b49da1684dc11adc438a345eb314ed7e50bd938d743": {"additionalProperties":false,"properties":{"actor":{"$ref":"#/schemas/37f7d2e3432d"},"items":{"items":{"$ref":"#/schemas/230a2da87849"},"maxItems":100,"type":"array"},"method":{"enum":["board.path.read"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["actor","items","method"],"type":"object","x-maia-opaque":["threads of one Workspace and a cursor only after items"]},
+    "sha256:8f19eef730b9b06edea379065abcbd8a4adc4f8c4a35170b757af96115a14ba7": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"$ref":"#/schemas/24d4d61bb74b"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":["taskId"],"type":"object"},
+    "sha256:922939b1c6296f96219badeef1bed207dcb48bccca530b1d1c9743a789df66d2": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.fail"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.fail result bound to its receipt"]},
+    "sha256:97d0415f0426f4dc60c68451b26ebe9c276ed5ee269725c96693cbc02cf83031": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"anyOf":[{"$ref":"#/schemas/db9972174813"},{"type":"null"}]},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"leaseSeconds":{"$ref":"#/schemas/4f80bbec348e"},"path":{"$ref":"#/schemas/a32f478be5e3"},"taskId":{"$ref":"#/schemas/1f87a7a48bce"},"workspaceId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["commandId"],"type":"object","x-maia-opaque":["taskId with expectedRevision, or workspaceId with path and optional labels"]},
+    "sha256:9978c190e2df36a8f17e9ccf29e121c8cfbb7da4b10ed350d680b2995b19d615": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"assignee":{"$ref":"#/schemas/75bc52638650"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"personAssignee":{"$ref":"#/schemas/1f87a7a48bce"},"pool":{"$ref":"#/schemas/76388b2de733"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/011a83c5575c"},"type":"object","x-maia-opaque":["assignee, personAssignee or pool, exactly one"]},
+    "sha256:b4c5aee1672d945fe6202906bb080083f63c34857eae6a0cf7c19493e3694b49": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/853dc66f7484"},"maxItems":100,"type":"array"},"method":{"enum":["board.task.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["items","method"],"type":"object","x-maia-opaque":["a cursor only after items"]},
+    "sha256:b993c5f64dab89e0dc0687bc0f6df447d055e9c07bc1dc78aa4ea05a1c793c0f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.promote"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.promote result bound to its receipt"]},
+    "sha256:bae1f56114ea58a9eea5fd0631a048721d392c187c512258b7e8ae8be031a988": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/8d3e810a7e03"},"connectionId":{"$ref":"#/schemas/1f87a7a48bce"},"executor":{"$ref":"#/schemas/fabb316ed860"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"model":{"$ref":"#/schemas/96aee5b16e22"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/011a83c5575c"},"type":"object"},
+    "sha256:bd9d86cd7521e4121b861aac80528091da947dabda2589fe265a57efe00dc9d7": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"claimToken":{"$ref":"#/schemas/83487e833294"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"result":{"$ref":"#/schemas/88eb01c2fb04"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/4431096ce3b6"},"type":"object"},
+    "sha256:c63d931f0eca8a04338588585a7034760d37e58e758c7b9238bdd9e40b42e038": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.needs.replace"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.needs.replace result bound to its receipt"]},
+    "sha256:d3c40d096b7b21573832a863574811394115cd2f96994e3885abe8bd027b0882": {"additionalProperties":false,"properties":{"claimBinding":{"enum":["session"],"type":"string"},"commandId":{"$ref":"#/schemas/8d3e810a7e03"},"connectionId":{"$ref":"#/schemas/1f87a7a48bce"},"executor":{"$ref":"#/schemas/fabb316ed860"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"goal":{"additionalProperties":false,"properties":{"dod":{"anyOf":[{"items":{"additionalProperties":false,"properties":{"run":{"anyOf":[{"maxLength":1024,"minLength":1,"type":"string","x-maia-opaque":["a definition-of-done check of at most 1024 UTF-8 bytes","a definition-of-done check on one line, not only whitespace"]},{"type":"null"}]},"text":{"maxLength":1024,"minLength":1,"type":"string","x-maia-opaque":["a definition-of-done line of at most 1024 UTF-8 bytes","a definition-of-done line on one line, not only whitespace"]}},"required":["text"],"type":"object"},"maxItems":32,"minItems":1,"type":"array"},{"type":"null"}]},"text":{"maxLength":131072,"minLength":1,"type":"string","x-maia-opaque":["goal text of at most 131072 UTF-8 bytes","goal text that is not only whitespace"]}},"required":["text"],"type":"object"},"inputDigest":{"$ref":"#/schemas/14ec7b639b8e"},"method":{"enum":["board.task.delegate.preview"],"type":"string"},"model":{"$ref":"#/schemas/96aee5b16e22"},"proof":{"$ref":"#/schemas/38350013ae95"},"taskId":{"$ref":"#/schemas/a760ada44865"},"validUntil":{"$ref":"#/schemas/06004c4140bb"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","taskId","inputDigest","proof","validUntil","claimBinding","goal","method","workspaceId"],"type":"object"},
+    "sha256:d4ced53fe75c94b1d1f4ea24b8a2cde3500943f90d2b28d80319a790205fdda7": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.release"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.release result bound to its receipt"]},
+    "sha256:da4e32eed98fbc216474898cbd9829ce7e8c7d7b178e5e701e94ae03101b95c3": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"needs":{"$ref":"#/schemas/2a13b48b4932"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","needs","taskId"],"type":"object"},
+    "sha256:e6d7e6cbac502c3525a2fce229656deb7d701b827f2dbdfb46b624127bb96e6f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"message":{"$ref":"#/schemas/0d36ed089d9b"},"method":{"enum":["board.message.post"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"thread":{"additionalProperties":false,"properties":{"boardId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"schemaVersion":{"$ref":"#/schemas/21e268f1ed0f"},"state":{"$ref":"#/schemas/dced155e0751"}},"required":["boardId","createdAt","id","path","schemaVersion"],"type":"object"}},"required":["commandId","delivery","message","receipt","method","thread"],"type":"object","x-maia-opaque":["a post result with the thread's root message and its receipt"]},
+    "sha256:f5a9b82194208761c8064c4c6d99cb039543f0fb222bb71905f07b1a1fc89b54": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["board.task.reopen"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/a06ec9ea6630"}},"required":{"$ref":"#/schemas/839c0535d9dc"},"type":"object","x-maia-opaque":["a board.task.reopen result bound to its receipt"]},
+    "sha256:f7f2773355554cb04a705d3cd2ae44687fd8cd8e9530df60ec608fad1f88c91a": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"claimToken":{"$ref":"#/schemas/83487e833294"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/4431096ce3b6"},"type":"object"},
+    "sha256:fd7c21a42f866f4dc44977f7ebd9aecf0d7d058186bc36456b667346716af80a": {"additionalProperties":false,"properties":{"as":{"$ref":"#/schemas/cc66f26a2a39"},"commandId":{"$ref":"#/schemas/a760ada44865"},"tasks":{"items":{"additionalProperties":false,"properties":{"assignee":{"$ref":"#/schemas/75bc52638650"},"key":{"$ref":"#/schemas/82c44be6d1d3"},"labels":{"$ref":"#/schemas/532d8f9fe7bc"},"needs":{"$ref":"#/schemas/7943db1aa8d1"},"path":{"$ref":"#/schemas/dc49a17bb2b0"},"text":{"$ref":"#/schemas/2addfdd1df54"}},"required":["key","path","text"],"type":"object"},"maxItems":32,"minItems":1,"type":"array","x-maia-opaque":["plan tasks of at most 1044480 UTF-8 bytes as compact JSON","plan texts of at most 131072 UTF-8 bytes in all"]},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","tasks","workspaceId"],"type":"object"}
+  }
 }

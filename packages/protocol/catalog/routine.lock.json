@@ -2,10 +2,10 @@
   "domain": "routine",
   "operations": [
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.list",
-      "input": "sha256:13f9c3bc523a7e4fef082114a080d651ee37f752becfe005dd455c797440ca8b",
-      "output": "sha256:f94f7660e66305da29194e7925c2a833fa5b2351d3b5e0f609502b04341b429f",
+      "input": "sha256:9a8bbe8ffc9137130a1f478dddf4356b85da8711effb3007bda06bd9211e90bb",
+      "output": "sha256:dc2cf3b9db691c2d6a19a50944d80f8008a08fff3cd4e6010b9035623f684b93",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -21,10 +21,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.show",
       "input": "sha256:7fc8388aa1df1d106dea5de3d668afae3cd41f86532ffe453777c94ec19f3098",
-      "output": "sha256:56019e24c007438deae6ce2915603dee3ad09e67f5b416acc1139598ff677981",
+      "output": "sha256:ec1016e23e716722f3d0391891949bf8bb2e98c503d594f93934eae6f1c3b563",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -40,10 +40,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.runs",
-      "input": "sha256:013981fc48ebb66a17d20950939c09be25ac9c8c40315b7edecbbb4a4cb17497",
-      "output": "sha256:4bbb65fd0e9355a8813e418ff405d64e1ca8f081daecd97f96f1a59352020850",
+      "input": "sha256:fe9cee144edf6cd9aac426f3ae1db0d22cb0842839272e3b902c9cd890cb350d",
+      "output": "sha256:f81fa1a7b5b1076aa41bd8a729eae6fe492ab3fd06751bd5b1b94754961b7b67",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -59,10 +59,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.create.preview",
-      "input": "sha256:bd3a9bfa62d80c983f3d1ae4ffd57e275163a67de9ac4a75f4f6ce8f7ad67512",
-      "output": "sha256:b2d5cc9c0e93fdc04a5339eb8a6dd2e41d08b7475c4cec77396e823d79771669",
+      "input": "sha256:a8ddc9f5cf0f1dff3bc7f69398c8749de510262f5cca38eed7128501e49eb5d6",
+      "output": "sha256:34a56f5bc9b9fb08657030c7bc7872c9542b80fdd863f449288ce9e7402e089c",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -75,10 +75,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.create.confirm",
-      "input": "sha256:5ddc67336ee226673fe3927b5b4ba2feab823bd5a2a7f64d04f5f2f9800bfab4",
-      "output": "sha256:c2ed6ba675e00140367886987e9ac2b8dc4f7cf87c5882952fe3fd64bf5c5ca5",
+      "input": "sha256:cb5aa503895d3b97c2db31b973909494a983b4b693612930d737baaee15a4650",
+      "output": "sha256:5ca6976d09f59fcf5ce96e750bbfb0949064062da58afeafb04c18f26d7b837d",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -91,10 +91,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.pause",
-      "input": "sha256:c8dde41f5da2e29179127e68b340c78f76055a072a156f8f877e99412ad72a70",
-      "output": "sha256:da4f3e566581c06e436a2c2ada98f0960757d652e409e8b2abfef9af9a643351",
+      "input": "sha256:03e8e8a25333c56bbe05c87a9f8a52b96a4c4a7063655c107fd86027b372a1b4",
+      "output": "sha256:048592cc457e7bfb3279e34ba6c56dd9460795a122569a2dc7073e0377948570",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -107,10 +107,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.resume",
-      "input": "sha256:c8dde41f5da2e29179127e68b340c78f76055a072a156f8f877e99412ad72a70",
-      "output": "sha256:c22b7108bb51125690f7ba342ca87426425d849f65db571fb6b77c0c40addcd5",
+      "input": "sha256:03e8e8a25333c56bbe05c87a9f8a52b96a4c4a7063655c107fd86027b372a1b4",
+      "output": "sha256:5544e357b68ab4ace4feb6d9251297c01b90f918e2f0d8e03a00aa864211e08b",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -123,10 +123,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.disable.preview",
-      "input": "sha256:c8dde41f5da2e29179127e68b340c78f76055a072a156f8f877e99412ad72a70",
-      "output": "sha256:2e6a79dbbe1cafbf5be5cde8e1cdc71fe7a8289a4749cb942aec564666f57bd1",
+      "input": "sha256:03e8e8a25333c56bbe05c87a9f8a52b96a4c4a7063655c107fd86027b372a1b4",
+      "output": "sha256:86ad795bedb32745a04a11cd40e1722166c1c5f45a978c379c8f9a34e9fb6dc9",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -139,10 +139,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.disable.confirm",
-      "input": "sha256:e3119a738a84f53b224b2227d291a69edc74ecd8a498c98bf3af6f37f4b437a1",
-      "output": "sha256:b34ca85f15db294842859ee4cecffd0cb1b51f3a23e831531f84882edf504bb4",
+      "input": "sha256:b3a45de42876069fb39161db51f0644050ea174896ba3d4cebd80fe1cea75956",
+      "output": "sha256:2386c866c3f7e9c94bc908971f50e68c2ee65a6349614e70ed5e183e6400d7d8",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -155,10 +155,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.run.preview",
-      "input": "sha256:c8dde41f5da2e29179127e68b340c78f76055a072a156f8f877e99412ad72a70",
-      "output": "sha256:372ee10cb115767d614097b1e5428dda14934b67690bf899fb0cb33433a8f8f8",
+      "input": "sha256:03e8e8a25333c56bbe05c87a9f8a52b96a4c4a7063655c107fd86027b372a1b4",
+      "output": "sha256:c1b1cf9707d04467a47d2f5aee1911fc17f02bf0a5b45112b5e5adfa8830502d",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -171,10 +171,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.run.confirm",
-      "input": "sha256:e3119a738a84f53b224b2227d291a69edc74ecd8a498c98bf3af6f37f4b437a1",
-      "output": "sha256:425c4cd776466592d71c3e632fd6a54f0ffb1e897e65b07526909a63e2e56798",
+      "input": "sha256:b3a45de42876069fb39161db51f0644050ea174896ba3d4cebd80fe1cea75956",
+      "output": "sha256:dd8717eb8d1d3184d29f743395781d9837fc079850ad80405d22391f02dae677",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -187,10 +187,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.update.preview",
-      "input": "sha256:1c2ebd39c03764e7de5f577786d6c83493aa94b650e064fd66da2feef76450ca",
-      "output": "sha256:2afc1317fd89a32afe59f626e9a5d80dfea94d9fbdf12c7d09c01c04bfae5cc3",
+      "input": "sha256:6f89462bc8bc3949926c80e6f3adff93a3793c69c3f742c522b9be6d73a38228",
+      "output": "sha256:8097734468319df91eca7b377efd63d6873d8364216ff56eb12255e5d7e6c4f9",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -202,10 +202,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.update.confirm",
-      "input": "sha256:130ee83c2edbf17dcef4f369e643174c152b1b3a1f47e8af28cf0b31dc27c087",
-      "output": "sha256:3e70d3d55fbffd798d1274e27673a80671713d62a06a5c59b7d16359505e24c2",
+      "input": "sha256:05c5a632ee533476ea4e002091ad495de5350abfbab84f7ccac89d77e119ccc9",
+      "output": "sha256:655d1b5a576c3e98f08c242b1ebdb0f9e092ed774514da4f83b008b5de6bcf2d",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -217,10 +217,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.move.preview",
-      "input": "sha256:65a21440a9eec73ad3d1cc61d2d936e2ed2f9374b0112382dd3f9d38a4667807",
-      "output": "sha256:52a2829b6b6e6728514f16db4e27c572e9961c5de7bd34ffd344184cea905a04",
+      "input": "sha256:67fd534d110d759c13c1e50bfa2703d88426b6abb32fd81956b53462f71adfb3",
+      "output": "sha256:1ad5cc68d9287f9328da5f55f8098d04e018306179736d7c9f57c799e62c69dd",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -232,10 +232,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.move.confirm",
-      "input": "sha256:dda45339140055ca465f6dd2e4bbf0f8cb91f219467c7275aa3964a9f851b3f5",
-      "output": "sha256:e06fde51f104d298bb2157e3b0a4507b23dc08210409686ebd82a5af5d3bb47f",
+      "input": "sha256:934d4d824329852130af7f998dc102906206ad9c154428a78d3819cbbf443fca",
+      "output": "sha256:85bdab66bf8a9a0cdf1e94ca58bc4527e6cdf8d281e129adcb24569d9099b0b1",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -247,10 +247,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.trigger.list",
       "input": "sha256:7fc8388aa1df1d106dea5de3d668afae3cd41f86532ffe453777c94ec19f3098",
-      "output": "sha256:35bec381fe3a0e8df33fbd7914de295afef8bcaf05dad632e2e6368e5ce2de51",
+      "output": "sha256:a765a0ea1bfeb331e2fe5cb78b382c8306bdcdbcc1f2e27fcdd19f19c61f7f66",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -263,10 +263,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.trigger.create.preview",
       "input": "sha256:7a1574155abd79e9676189d78aba60ad1a8e808a61ebe1576bd52678bec081e1",
-      "output": "sha256:caf70ffcbec149bcbbf3d953b73af9fa95988e39ba25d30adc3a103366a8cc7a",
+      "output": "sha256:709e6f4011dc8528aa870aac96f947dcd09b298df7a8bc0844cad7ea706ec7dd",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -278,10 +278,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.trigger.create.confirm",
       "input": "sha256:8b286d686fa6101400609c5f505ab03d7b443d48c413d26dfdd412d184bf90ed",
-      "output": "sha256:4f2a87c396396c8ad5fd0d9b6743bf49eb1bd0bd551da3d04b571654c929049e",
+      "output": "sha256:a9031fcbe3244225d369151ea472e57acc90d8a3e667414a5039805d7568b1e1",
       "risk": "consequential",
       "scope": [
         "loopback-only",
@@ -294,10 +294,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "routine.trigger.disable",
-      "input": "sha256:b63022546eef8f1111179f6d1bddf473abcc47e04b2d4143d6f075816d7da22e",
-      "output": "sha256:448cfa9672379bf573c00ba71b12ab105052205f8cdcb17476584f7e86db587f",
+      "input": "sha256:d74b47f77efc8a5999cbc7b8de321633bfc99df025bec8655a371a1d20ba82d4",
+      "output": "sha256:a6ef8eeb29adf6cfe9717a0a8930516002d7ef47e130abcbfcf3f37224ae50a9",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -309,2764 +309,172 @@
       ]
     }
   ],
+  "schemaVersion": "maia.catalog-lock/v1",
   "schemas": {
-    "sha256:00a244f3d84477ab9de520c5dccb42348d4f2337ff0256f7808ed2650e2e27c6": {
-      "confirmedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "filters": {
-        "$ref": "#/schemas/sha256:295ff89a484c9f9488f9539d8288473c2edd3fece9ed6ed924de992136a83eeb"
-      },
-      "id": {
-        "allOf": [
-          {
-            "pattern": "^trigger_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "ratePerMinute": {
-        "maximum": 60,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "revision": {
-        "allOf": [
-          {
-            "pattern": "^[1-9]\\d*$"
-          }
-        ],
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "routineId": {
-        "allOf": [
-          {
-            "pattern": "^routine_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.routine-trigger/v1"
-        ],
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "active",
-          "disabled"
-        ],
-        "type": "string"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:013981fc48ebb66a17d20950939c09be25ac9c8c40315b7edecbbb4a4cb17497": {
-      "additionalProperties": false,
-      "properties": {
-        "afterCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "limit": {
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "limit"
-      ],
-      "type": "object"
-    },
-    "sha256:130ee83c2edbf17dcef4f369e643174c152b1b3a1f47e8af28cf0b31dc27c087": {
-      "additionalProperties": false,
-      "properties": {
-        "agentId": {
-          "allOf": [
-            {
-              "pattern": "^agent_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "prompt": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "schedule": {
-          "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "inputDigest",
-        "proof"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".schedule.at: a valid UTC calendar timestamp",
-        ".schedule.startsAt: a valid UTC calendar timestamp",
-        ": at least one of a prompt, a schedule, an Agent and a target Session"
-      ]
-    },
-    "sha256:13f9c3bc523a7e4fef082114a080d651ee37f752becfe005dd455c797440ca8b": {
-      "additionalProperties": false,
-      "properties": {
-        "afterCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "limit": {
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "state": {
-          "enum": [
-            "active",
-            "disabled",
-            "paused"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "limit"
-      ],
-      "type": "object"
-    },
-    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "type": "string"
-        },
-        "message": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "resource": {
-          "enum": [
-            "cpu",
-            "disk",
-            "memory"
-          ],
-          "type": "string"
-        },
-        "retryable": {
-          "type": "boolean"
-        },
-        "saturation": {
-          "enum": [
-            "admission",
-            "account",
-            "host"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message",
-        "retryable"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ": a resource on every host saturation",
-        ": a resource only on a host saturation",
-        ": a saturation kind only on a saturated error"
-      ]
-    },
-    "sha256:1c2ebd39c03764e7de5f577786d6c83493aa94b650e064fd66da2feef76450ca": {
-      "additionalProperties": false,
-      "properties": {
-        "agentId": {
-          "allOf": [
-            {
-              "pattern": "^agent_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "prompt": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "schedule": {
-          "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".schedule.at: a valid UTC calendar timestamp",
-        ".schedule.startsAt: a valid UTC calendar timestamp",
-        ": at least one of a prompt, a schedule, an Agent and a target Session"
-      ]
-    },
-    "sha256:295ff89a484c9f9488f9539d8288473c2edd3fece9ed6ed924de992136a83eeb": {
-      "items": {
-        "$ref": "#/schemas/sha256:3c8285d4a6220a3759b822ef312495438a4c58821fb6cfb6376d98d5e37044e8"
-      },
-      "maxItems": 8,
-      "type": "array"
-    },
-    "sha256:29fe6be87b6c1a44f8352557ecc604e962b0dbd5d187d73ca4aa0d1146e94b4c": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:00a244f3d84477ab9de520c5dccb42348d4f2337ff0256f7808ed2650e2e27c6"
-      },
-      "required": [
-        "confirmedBy",
-        "createdAt",
-        "filters",
-        "id",
-        "ratePerMinute",
-        "revision",
-        "routineId",
-        "schemaVersion",
-        "state",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:2afc1317fd89a32afe59f626e9a5d80dfea94d9fbdf12c7d09c01c04bfae5cc3": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "agentId": {
-          "allOf": [
-            {
-              "pattern": "^agent_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "changes": {
-          "additionalProperties": false,
-          "properties": {
-            "agentId": {
-              "additionalProperties": false,
-              "properties": {
-                "after": {
-                  "allOf": [
-                    {
-                      "pattern": "^agent_[a-f0-9]{32}$"
-                    }
-                  ],
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                  "type": "string"
-                },
-                "before": {
-                  "allOf": [
-                    {
-                      "pattern": "^agent_[a-f0-9]{32}$"
-                    }
-                  ],
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "after",
-                "before"
-              ],
-              "type": "object"
-            },
-            "prompt": {
-              "additionalProperties": false,
-              "properties": {
-                "after": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "before": {
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "after",
-                "before"
-              ],
-              "type": "object"
-            },
-            "schedule": {
-              "additionalProperties": false,
-              "properties": {
-                "after": {
-                  "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-                },
-                "before": {
-                  "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-                },
-                "nextFireAt": {
-                  "maxLength": 64,
-                  "minLength": 10,
-                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "after",
-                "before"
-              ],
-              "type": "object"
-            },
-            "sessionId": {
-              "additionalProperties": false,
-              "properties": {
-                "after": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                  "type": "string"
-                },
-                "before": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "after",
-                "before"
-              ],
-              "type": "object"
-            }
-          },
-          "type": "object"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "expiresAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "issuedAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.update.preview"
-          ],
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "prompt": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "schedule": {
-          "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "inputDigest",
-        "proof",
-        "actorId",
-        "expiresAt",
-        "issuedAt",
-        "changes",
-        "method",
-        "name"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".changes.prompt.after: turn input encoded as at most 16384 UTF-8 bytes",
-        ".changes.prompt.before: turn input encoded as at most 16384 UTF-8 bytes",
-        ".changes.schedule.after.at: a valid UTC calendar timestamp",
-        ".changes.schedule.after.startsAt: a valid UTC calendar timestamp",
-        ".changes.schedule.before.at: a valid UTC calendar timestamp",
-        ".changes.schedule.before.startsAt: a valid UTC calendar timestamp",
-        ".changes.schedule.nextFireAt: a valid UTC calendar timestamp",
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".expiresAt: a valid UTC calendar timestamp",
-        ".issuedAt: a valid UTC calendar timestamp",
-        ".name: a display name without terminal or line controls",
-        ".prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".schedule.at: a valid UTC calendar timestamp",
-        ".schedule.startsAt: a valid UTC calendar timestamp",
-        ": a preview that expires after it was issued",
-        ": one change for each field the update names, and no other"
-      ]
-    },
-    "sha256:2e6a79dbbe1cafbf5be5cde8e1cdc71fe7a8289a4749cb942aec564666f57bd1": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "expiresAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "issuedAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.disable.preview"
-          ],
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "inputDigest",
-        "proof",
-        "actorId",
-        "expiresAt",
-        "issuedAt",
-        "method",
-        "name"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".expiresAt: a valid UTC calendar timestamp",
-        ".issuedAt: a valid UTC calendar timestamp",
-        ".name: a display name without terminal or line controls",
-        ": a preview that expires after it was issued"
-      ]
-    },
-    "sha256:2fdae9a6261c563382f6195e72b3ff9d58ac7a45ff66d6a5a3a97e88b12f1fb7": {
-      "enum": [
-        "agent_disabled",
-        "connection_disabled",
-        "held",
-        "home_session_unavailable",
-        "launch_failed",
-        "outcome_unknown",
-        "overlap",
-        "precheck_failed",
-        "precheck_skipped",
-        "precheck_timeout",
-        "precheck_unconfirmed",
-        "routine_not_active",
-        "saturated",
-        "workspace_unavailable"
-      ],
-      "type": "string"
-    },
-    "sha256:35bec381fe3a0e8df33fbd7914de295afef8bcaf05dad632e2e6368e5ce2de51": {
-      "additionalProperties": false,
-      "properties": {
-        "method": {
-          "enum": [
-            "routine.trigger.list"
-          ],
-          "type": "string"
-        },
-        "triggers": {
-          "items": {
-            "$ref": "#/schemas/sha256:29fe6be87b6c1a44f8352557ecc604e962b0dbd5d187d73ca4aa0d1146e94b4c"
-          },
-          "maxItems": 32,
-          "type": "array"
-        }
-      },
-      "required": [
-        "method",
-        "triggers"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".triggers[].createdAt: a valid UTC calendar timestamp",
-        ".triggers[].revision: a signed 64-bit non-negative revision",
-        ".triggers[].updatedAt: a valid UTC calendar timestamp",
-        ".triggers[]: a trigger not updated before it was created"
-      ]
-    },
-    "sha256:36f305c9bfa51736558e0c1c6fcb76c89d5b5d09214c117dcb1815d7bd66d9ca": {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "items": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array"
-        },
-        "timeoutSeconds": {
-          "maximum": 300,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "command",
-        "timeoutSeconds"
-      ],
-      "type": "object"
-    },
-    "sha256:372ee10cb115767d614097b1e5428dda14934b67690bf899fb0cb33433a8f8f8": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "expiresAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "issuedAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.run.preview"
-          ],
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "inputDigest",
-        "proof",
-        "actorId",
-        "expiresAt",
-        "issuedAt",
-        "method",
-        "name"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".expiresAt: a valid UTC calendar timestamp",
-        ".issuedAt: a valid UTC calendar timestamp",
-        ".name: a display name without terminal or line controls",
-        ": a preview that expires after it was issued"
-      ]
-    },
-    "sha256:3c8285d4a6220a3759b822ef312495438a4c58821fb6cfb6376d98d5e37044e8": {
-      "additionalProperties": false,
-      "properties": {
-        "equals": {
-          "anyOf": [
-            {
-              "maxLength": 128,
-              "type": "string"
-            },
-            {
-              "maximum": 9007199254740991,
-              "minimum": -9007199254740991,
-              "type": "integer"
-            },
-            {
-              "type": "boolean"
-            }
-          ]
-        },
-        "path": {
-          "pattern": "^[A-Za-z0-9_-]{1,32}(?:\\.[A-Za-z0-9_-]{1,32}){0,3}$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "equals",
-        "path"
-      ],
-      "type": "object"
-    },
-    "sha256:3e70d3d55fbffd798d1274e27673a80671713d62a06a5c59b7d16359505e24c2": {
-      "additionalProperties": false,
-      "properties": {
-        "changed": {
-          "items": {
-            "enum": [
-              "agentId",
-              "prompt",
-              "schedule",
-              "sessionId"
-            ],
-            "type": "string"
-          },
-          "maxItems": 4,
-          "minItems": 1,
-          "type": "array"
-        },
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.update.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "changed",
-        "delivery",
-        "method",
-        "receipt",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
-        ": an updated routine matching its receipt"
-      ]
-    },
-    "sha256:425c4cd776466592d71c3e632fd6a54f0ffb1e897e65b07526909a63e2e56798": {
-      "additionalProperties": false,
-      "properties": {
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "fire": {
-          "$ref": "#/schemas/sha256:94268bbee57cce94c1776fc388ac09d687577baf781b22adfb7505f2d4cea68d"
-        },
-        "method": {
-          "enum": [
-            "routine.run.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "delivery",
-        "fire",
-        "method",
-        "receipt"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".fire.recordedAt: a valid UTC calendar timestamp",
-        ".fire.scheduledAt: a valid UTC calendar timestamp",
-        ".fire: a fire whose outcome matches its reason, Session and turn",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": a launching manual fire matching its receipt"
-      ]
-    },
-    "sha256:448cfa9672379bf573c00ba71b12ab105052205f8cdcb17476584f7e86db587f": {
-      "additionalProperties": false,
-      "properties": {
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.trigger.disable"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "trigger": {
-          "$ref": "#/schemas/sha256:29fe6be87b6c1a44f8352557ecc604e962b0dbd5d187d73ca4aa0d1146e94b4c"
-        }
-      },
-      "required": [
-        "delivery",
-        "method",
-        "receipt",
-        "trigger"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".trigger.createdAt: a valid UTC calendar timestamp",
-        ".trigger.revision: a signed 64-bit non-negative revision",
-        ".trigger.updatedAt: a valid UTC calendar timestamp",
-        ".trigger: a trigger not updated before it was created",
-        ": a disabled trigger matching its receipt"
-      ]
-    },
-    "sha256:4bbb65fd0e9355a8813e418ff405d64e1ca8f081daecd97f96f1a59352020850": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/schemas/sha256:94268bbee57cce94c1776fc388ac09d687577baf781b22adfb7505f2d4cea68d"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "routine.runs"
-          ],
-          "type": "string"
-        },
-        "nextCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "items",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".items[].recordedAt: a valid UTC calendar timestamp",
-        ".items[].scheduledAt: a valid UTC calendar timestamp",
-        ".items[]: a fire whose outcome matches its reason, Session and turn"
-      ]
-    },
-    "sha256:4f2a87c396396c8ad5fd0d9b6743bf49eb1bd0bd551da3d04b571654c929049e": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.trigger.create.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "trigger": {
-          "$ref": "#/schemas/sha256:29fe6be87b6c1a44f8352557ecc604e962b0dbd5d187d73ca4aa0d1146e94b4c"
-        }
-      },
-      "required": [
-        "actorId",
-        "commandId",
-        "delivery",
-        "inputDigest",
-        "method",
-        "receipt",
-        "trigger"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".trigger.createdAt: a valid UTC calendar timestamp",
-        ".trigger.revision: a signed 64-bit non-negative revision",
-        ".trigger.updatedAt: a valid UTC calendar timestamp",
-        ".trigger: a trigger not updated before it was created",
-        ": a created trigger matching its receipt"
-      ]
-    },
-    "sha256:52a2829b6b6e6728514f16db4e27c572e9961c5de7bd34ffd344184cea905a04": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "expiresAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "fromProjectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "issuedAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.move.preview"
-          ],
-          "type": "string"
-        },
-        "moves": {
-          "additionalProperties": false,
-          "properties": {
-            "fires": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "triggers": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "fires",
-            "triggers"
-          ],
-          "type": "object"
-        },
-        "name": {
-          "type": "string"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "projectId",
-        "inputDigest",
-        "proof",
-        "actorId",
-        "expiresAt",
-        "issuedAt",
-        "fromProjectId",
-        "method",
-        "moves",
-        "name"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".expiresAt: a valid UTC calendar timestamp",
-        ".issuedAt: a valid UTC calendar timestamp",
-        ".name: a display name without terminal or line controls",
-        ": a destination Project other than the routine's own",
-        ": a preview that expires after it was issued"
-      ]
-    },
-    "sha256:56019e24c007438deae6ce2915603dee3ad09e67f5b416acc1139598ff677981": {
-      "additionalProperties": false,
-      "properties": {
-        "fires": {
-          "items": {
-            "$ref": "#/schemas/sha256:94268bbee57cce94c1776fc388ac09d687577baf781b22adfb7505f2d4cea68d"
-          },
-          "maxItems": 20,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "routine.show"
-          ],
-          "type": "string"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "fires",
-        "method",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".fires[].recordedAt: a valid UTC calendar timestamp",
-        ".fires[].scheduledAt: a valid UTC calendar timestamp",
-        ".fires[]: a fire whose outcome matches its reason, Session and turn",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine"
-      ]
-    },
-    "sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:67fc78bb0a73894eab9d2e97bfa6f566d633aa24b04011f9bc9046639006f3a5"
-      },
-      "required": [
-        "confirmedBy",
-        "createdAt",
-        "id",
-        "name",
-        "revision",
-        "schedule",
-        "schemaVersion",
-        "state",
-        "template",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:5ddc67336ee226673fe3927b5b4ba2feab823bd5a2a7f64d04f5f2f9800bfab4": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "paused": {
-          "type": "boolean"
-        },
-        "precheck": {
-          "$ref": "#/schemas/sha256:36f305c9bfa51736558e0c1c6fcb76c89d5b5d09214c117dcb1815d7bd66d9ca"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "schedule": {
-          "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-        },
-        "template": {
-          "$ref": "#/schemas/sha256:d2f4b86794734666541af0e2fab1c41cbbdcd7666aae9951f8efa292764f4bea"
-        }
-      },
-      "required": [
-        "commandId",
-        "name",
-        "schedule",
-        "template",
-        "inputDigest",
-        "proof"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".name: a display name without terminal or line controls",
-        ".schedule.at: a valid UTC calendar timestamp",
-        ".schedule.startsAt: a valid UTC calendar timestamp",
-        ".template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own"
-      ]
-    },
-    "sha256:65a21440a9eec73ad3d1cc61d2d936e2ed2f9374b0112382dd3f9d38a4667807": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "projectId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:67fc78bb0a73894eab9d2e97bfa6f566d633aa24b04011f9bc9046639006f3a5": {
-      "confirmedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "id": {
-        "allOf": [
-          {
-            "pattern": "^routine_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "name": {
-        "type": "string"
-      },
-      "nextFireAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "precheck": {
-        "$ref": "#/schemas/sha256:e9e4f1c189b3ce5ba2a6a93385bad9f90f6239282e1fcc5011df20b24f251eea"
-      },
-      "revision": {
-        "allOf": [
-          {
-            "pattern": "^[1-9]\\d*$"
-          }
-        ],
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "schedule": {
-        "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.routine/v1"
-        ],
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "active",
-          "disabled",
-          "paused"
-        ],
-        "type": "string"
-      },
-      "template": {
-        "$ref": "#/schemas/sha256:d2f4b86794734666541af0e2fab1c41cbbdcd7666aae9951f8efa292764f4bea"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:69ba266cb1a2859bce6e6f720580f30aaed08b0b87f2c047af69cbef807e87e1": {
-      "everyMinutes": {
-        "maximum": 527040,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "startsAt": {
-        "allOf": [
-          {
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
-          }
-        ],
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:72d1d31b15b19b61c892974f057a7cde717d47394a81bd14949b3143cae18c9e": {
-      "eventId": {
-        "pattern": "^event_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
-        "type": "string"
-      },
-      "failure": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "maxLength": 64,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-            "type": "string"
-          },
-          "message": {
-            "maxLength": 256,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "type": "object"
-      },
-      "failureReason": {
-        "enum": [
-          "approval_required",
-          "repository_changed",
-          "runtime_failed",
-          "turn_rejected",
-          "output_limit_exceeded",
-          "protocol_invalid",
-          "runtime_exited",
-          "turn_deadline_exceeded"
-        ],
-        "type": "string"
-      },
-      "id": {
-        "allOf": [
-          {
-            "pattern": "^fire_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "missed": {
-        "maximum": 9007199254740991,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "outcome": {
-        "enum": [
-          "failed",
-          "launching",
-          "skipped",
-          "started"
-        ],
-        "type": "string"
-      },
-      "reason": {
-        "$ref": "#/schemas/sha256:2fdae9a6261c563382f6195e72b3ff9d58ac7a45ff66d6a5a3a97e88b12f1fb7"
-      },
-      "recordedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "routineId": {
-        "allOf": [
-          {
-            "pattern": "^routine_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "scheduledAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "sessionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "triggerKind": {
-        "enum": [
-          "cron",
-          "event",
-          "manual",
-          "webhook"
-        ],
-        "type": "string"
-      },
-      "turnId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "turnState": {
-        "enum": [
-          "completed",
-          "dispatching",
-          "failed",
-          "interrupted",
-          "outcome-unknown",
-          "queued",
-          "running"
-        ],
-        "type": "string"
-      }
-    },
-    "sha256:7a1574155abd79e9676189d78aba60ad1a8e808a61ebe1576bd52678bec081e1": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "filters": {
-          "$ref": "#/schemas/sha256:295ff89a484c9f9488f9539d8288473c2edd3fece9ed6ed924de992136a83eeb"
-        },
-        "ratePerMinute": {
-          "maximum": 60,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "filters",
-        "ratePerMinute",
-        "routineId"
-      ],
-      "type": "object"
-    },
-    "sha256:7fc8388aa1df1d106dea5de3d668afae3cd41f86532ffe453777c94ec19f3098": {
-      "additionalProperties": false,
-      "properties": {
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "routineId"
-      ],
-      "type": "object"
-    },
-    "sha256:80898da2c05d23e94e3038d3cc4de5d201b181fe1df6afad5540f80b4a7cb895": {
-      "additionalProperties": false,
-      "properties": {
-        "expression": {
-          "pattern": "^[0-9A-Za-z*/,-]{1,64}(?: [0-9A-Za-z*/,-]{1,64}){4}$",
-          "type": "string"
-        },
-        "timezone": {
-          "maxLength": 64,
-          "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+){0,2}$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "expression",
-        "timezone"
-      ],
-      "type": "object"
-    },
-    "sha256:8b286d686fa6101400609c5f505ab03d7b443d48c413d26dfdd412d184bf90ed": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "filters": {
-          "$ref": "#/schemas/sha256:295ff89a484c9f9488f9539d8288473c2edd3fece9ed6ed924de992136a83eeb"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "ratePerMinute": {
-          "maximum": 60,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "signingSecret": {
-          "pattern": "^[!-~]{32,256}$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "filters",
-        "ratePerMinute",
-        "routineId",
-        "inputDigest",
-        "proof",
-        "signingSecret"
-      ],
-      "type": "object"
-    },
-    "sha256:8e8cc39a6d3feb2ef274062454b071de3bfd86640e847d87431883e8949e1787": {
-      "additionalProperties": false,
-      "properties": {
-        "at": {
-          "allOf": [
-            {
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
-            }
-          ],
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "at"
-      ],
-      "type": "object"
-    },
-    "sha256:8f77301486ce12f09ba03be09e3db3aef6cbe8c53b75c524544264772b40a66b": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:69ba266cb1a2859bce6e6f720580f30aaed08b0b87f2c047af69cbef807e87e1"
-      },
-      "required": [
-        "everyMinutes",
-        "startsAt"
-      ],
-      "type": "object"
-    },
-    "sha256:94268bbee57cce94c1776fc388ac09d687577baf781b22adfb7505f2d4cea68d": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:72d1d31b15b19b61c892974f057a7cde717d47394a81bd14949b3143cae18c9e"
-      },
-      "required": [
-        "id",
-        "outcome",
-        "recordedAt",
-        "routineId",
-        "scheduledAt",
-        "triggerKind"
-      ],
-      "type": "object"
-    },
-    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
-      "actorId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "aggregateRevision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "commandId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "eventCursor": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "method": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "proposedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "receiptId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          1
-        ],
-        "type": "number"
-      },
-      "state": {
-        "enum": [
-          "succeeded"
-        ],
-        "type": "string"
-      },
-      "target": {
-        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
-      },
-      "required": [
-        "actorId",
-        "aggregateRevision",
-        "commandId",
-        "createdAt",
-        "eventCursor",
-        "method",
-        "receiptId",
-        "schemaVersion",
-        "state",
-        "target",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:b2d5cc9c0e93fdc04a5339eb8a6dd2e41d08b7475c4cec77396e823d79771669": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expiresAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "issuedAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.create.preview"
-          ],
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "nextFires": {
-          "items": {
-            "maxLength": 64,
-            "minLength": 10,
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-            "type": "string"
-          },
-          "maxItems": 3,
-          "type": "array"
-        },
-        "paused": {
-          "type": "boolean"
-        },
-        "precheck": {
-          "$ref": "#/schemas/sha256:36f305c9bfa51736558e0c1c6fcb76c89d5b5d09214c117dcb1815d7bd66d9ca"
-        },
-        "precheckDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "schedule": {
-          "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-        },
-        "template": {
-          "$ref": "#/schemas/sha256:d2f4b86794734666541af0e2fab1c41cbbdcd7666aae9951f8efa292764f4bea"
-        }
-      },
-      "required": [
-        "commandId",
-        "name",
-        "schedule",
-        "template",
-        "inputDigest",
-        "proof",
-        "actorId",
-        "expiresAt",
-        "issuedAt",
-        "method",
-        "nextFires",
-        "routineId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expiresAt: a valid UTC calendar timestamp",
-        ".issuedAt: a valid UTC calendar timestamp",
-        ".name: a display name without terminal or line controls",
-        ".nextFires[]: a valid UTC calendar timestamp",
-        ".schedule.at: a valid UTC calendar timestamp",
-        ".schedule.startsAt: a valid UTC calendar timestamp",
-        ".template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ": a precheck digest exactly when the routine has a precheck",
-        ": a preview that expires after it was issued",
-        ": one to three next fires for a time schedule and none for an event schedule"
-      ]
-    },
-    "sha256:b34ca85f15db294842859ee4cecffd0cb1b51f3a23e831531f84882edf504bb4": {
-      "additionalProperties": false,
-      "properties": {
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.disable.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "delivery",
-        "method",
-        "receipt",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
-        ": a disabled routine matching its receipt"
-      ]
-    },
-    "sha256:b63022546eef8f1111179f6d1bddf473abcc47e04b2d4143d6f075816d7da22e": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "triggerId": {
-          "allOf": [
-            {
-              "pattern": "^trigger_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "triggerId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:bd3a9bfa62d80c983f3d1ae4ffd57e275163a67de9ac4a75f4f6ce8f7ad67512": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "paused": {
-          "type": "boolean"
-        },
-        "precheck": {
-          "$ref": "#/schemas/sha256:36f305c9bfa51736558e0c1c6fcb76c89d5b5d09214c117dcb1815d7bd66d9ca"
-        },
-        "schedule": {
-          "$ref": "#/schemas/sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180"
-        },
-        "template": {
-          "$ref": "#/schemas/sha256:d2f4b86794734666541af0e2fab1c41cbbdcd7666aae9951f8efa292764f4bea"
-        }
-      },
-      "required": [
-        "commandId",
-        "name",
-        "schedule",
-        "template"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".name: a display name without terminal or line controls",
-        ".schedule.at: a valid UTC calendar timestamp",
-        ".schedule.startsAt: a valid UTC calendar timestamp",
-        ".template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own"
-      ]
-    },
-    "sha256:c22b7108bb51125690f7ba342ca87426425d849f65db571fb6b77c0c40addcd5": {
-      "additionalProperties": false,
-      "properties": {
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.resume"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "delivery",
-        "method",
-        "receipt",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
-        ": a active routine matching its receipt"
-      ]
-    },
-    "sha256:c2ed6ba675e00140367886987e9ac2b8dc4f7cf87c5882952fe3fd64bf5c5ca5": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.create.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "actorId",
-        "commandId",
-        "delivery",
-        "inputDigest",
-        "method",
-        "receipt",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
-        ": a created routine matching its receipt"
-      ]
-    },
-    "sha256:c8dde41f5da2e29179127e68b340c78f76055a072a156f8f877e99412ad72a70": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:caf70ffcbec149bcbbf3d953b73af9fa95988e39ba25d30adc3a103366a8cc7a": {
-      "additionalProperties": false,
-      "properties": {
-        "actorId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expiresAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "filters": {
-          "$ref": "#/schemas/sha256:295ff89a484c9f9488f9539d8288473c2edd3fece9ed6ed924de992136a83eeb"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "issuedAt": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.trigger.create.preview"
-          ],
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "ratePerMinute": {
-          "maximum": 60,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "triggerId": {
-          "allOf": [
-            {
-              "pattern": "^trigger_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "filters",
-        "ratePerMinute",
-        "routineId",
-        "inputDigest",
-        "proof",
-        "actorId",
-        "expiresAt",
-        "issuedAt",
-        "method",
-        "triggerId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expiresAt: a valid UTC calendar timestamp",
-        ".issuedAt: a valid UTC calendar timestamp",
-        ": a preview that expires after it was issued"
-      ]
-    },
-    "sha256:d2f4b86794734666541af0e2fab1c41cbbdcd7666aae9951f8efa292764f4bea": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:d8d19fe11ce9de5c73a5d1acff3ecb75f9b82f6dfb521ddefac616865cf08780"
-      },
-      "required": [
-        "projectId",
-        "prompt"
-      ],
-      "type": "object"
-    },
-    "sha256:d8d19fe11ce9de5c73a5d1acff3ecb75f9b82f6dfb521ddefac616865cf08780": {
-      "agentId": {
-        "allOf": [
-          {
-            "pattern": "^agent_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "connectionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "executor": {
-        "pattern": "^[a-z][a-z0-9-]{0,62}$",
-        "type": "string"
-      },
-      "mode": {
-        "enum": [
-          "new",
-          "continue"
-        ],
-        "type": "string"
-      },
-      "model": {
-        "maxLength": 256,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
-        "type": "string"
-      },
-      "projectId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "prompt": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "sessionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      }
-    },
-    "sha256:da4f3e566581c06e436a2c2ada98f0960757d652e409e8b2abfef9af9a643351": {
-      "additionalProperties": false,
-      "properties": {
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.pause"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "delivery",
-        "method",
-        "receipt",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
-        ": a paused routine matching its receipt"
-      ]
-    },
-    "sha256:dda45339140055ca465f6dd2e4bbf0f8cb91f219467c7275aa3964a9f851b3f5": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "projectId",
-        "inputDigest",
-        "proof"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:e06fde51f104d298bb2157e3b0a4507b23dc08210409686ebd82a5af5d3bb47f": {
-      "additionalProperties": false,
-      "properties": {
-        "delivery": {
-          "enum": [
-            "new",
-            "duplicate"
-          ],
-          "type": "string"
-        },
-        "fromProjectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "routine.move.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "routine": {
-          "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-        }
-      },
-      "required": [
-        "delivery",
-        "fromProjectId",
-        "method",
-        "receipt",
-        "routine"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".routine.createdAt: a valid UTC calendar timestamp",
-        ".routine.name: a display name without terminal or line controls",
-        ".routine.nextFireAt: a valid UTC calendar timestamp",
-        ".routine.revision: a signed 64-bit non-negative revision",
-        ".routine.schedule.at: a valid UTC calendar timestamp",
-        ".routine.schedule.startsAt: a valid UTC calendar timestamp",
-        ".routine.template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".routine.template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".routine.updatedAt: a valid UTC calendar timestamp",
-        ".routine: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
-        ": a routine moved to another Project, matching its receipt"
-      ]
-    },
-    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "type": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type"
-      ],
-      "type": "object"
-    },
-    "sha256:e3119a738a84f53b224b2227d291a69edc74ecd8a498c98bf3af6f37f4b437a1": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "routineId": {
-          "allOf": [
-            {
-              "pattern": "^routine_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "routineId",
-        "inputDigest",
-        "proof"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:e9e4f1c189b3ce5ba2a6a93385bad9f90f6239282e1fcc5011df20b24f251eea": {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "items": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array"
-        },
-        "digest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "timeoutSeconds": {
-          "maximum": 300,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "command",
-        "timeoutSeconds",
-        "digest"
-      ],
-      "type": "object"
-    },
-    "sha256:ee25942be697bd69b73f269d337e492c9a3308ec4943957a0155030a95281180": {
-      "anyOf": [
-        {
-          "$ref": "#/schemas/sha256:80898da2c05d23e94e3038d3cc4de5d201b181fe1df6afad5540f80b4a7cb895"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "event": {
-              "maxLength": 128,
-              "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*){1,4}$",
-              "type": "string"
-            }
-          },
-          "required": [
-            "event"
-          ],
-          "type": "object"
-        },
-        {
-          "$ref": "#/schemas/sha256:8e8cc39a6d3feb2ef274062454b071de3bfd86640e847d87431883e8949e1787"
-        },
-        {
-          "$ref": "#/schemas/sha256:8f77301486ce12f09ba03be09e3db3aef6cbe8c53b75c524544264772b40a66b"
-        }
-      ]
-    },
-    "sha256:f94f7660e66305da29194e7925c2a833fa5b2351d3b5e0f609502b04341b429f": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/schemas/sha256:5708aefc2d7c18bbe0e14a7740f4f9c2aa0509f715c45420b5b5ec86f66e6049"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "routine.list"
-          ],
-          "type": "string"
-        },
-        "nextCursor": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "items",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".items[].createdAt: a valid UTC calendar timestamp",
-        ".items[].name: a display name without terminal or line controls",
-        ".items[].nextFireAt: a valid UTC calendar timestamp",
-        ".items[].revision: a signed 64-bit non-negative revision",
-        ".items[].schedule.at: a valid UTC calendar timestamp",
-        ".items[].schedule.startsAt: a valid UTC calendar timestamp",
-        ".items[].template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
-        ".items[].template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own",
-        ".items[].updatedAt: a valid UTC calendar timestamp",
-        ".items[]: a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine"
-      ]
-    }
-  },
-  "schemaVersion": "maia.catalog-lock/v1"
+    "00f46adbd0b0": [{"$ref":"#/schemas/a75b0c83c3b2"},{"type":"null"}],
+    "01d5d54a2833": {"anyOf":{"$ref":"#/schemas/8fe16aa39069"}},
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "066dcb653c59": {"anyOf":{"$ref":"#/schemas/b47728bf8c04"}},
+    "0904df66f1a3": [{"$ref":"#/schemas/80898da2c05d"},{"$ref":"#/schemas/4e13880c0694"},{"$ref":"#/schemas/2835db317f37"},{"$ref":"#/schemas/fffbf4e82b9b"},{"type":"null"}],
+    "0ce5b1c1d132": {"anyOf":{"$ref":"#/schemas/2fefc3724fa7"}},
+    "0e9c319b49af": {"event":{"$ref":"#/schemas/86f0908d3789"}},
+    "0f4839bba665": {"anyOf":{"$ref":"#/schemas/9dbc5096209d"}},
+    "1413a184b2c4": {"pattern":"^event_[0-7][0-9A-HJKMNP-TV-Z]{25}$","type":"string"},
+    "16f9a42476f2": {"allOf":[{"pattern":"^routine_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "1be442cf128d": {"code":{"$ref":"#/schemas/c4b32d753dc2"},"message":{"$ref":"#/schemas/22ccdeb48f62"}},
+    "1e3a7802f296": {"enum":["active","disabled","paused"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "222e3a504a16": {"enum":{"$ref":"#/schemas/ccb152bb1326"},"type":"string"},
+    "22ccdeb48f62": {"maxLength":256,"minLength":1,"type":"string"},
+    "249dc7cc398c": ["a preview that expires after it was issued"],
+    "263d945e0653": {"additionalProperties":false,"properties":{"$ref":"#/schemas/7322dbc04018"},"required":{"$ref":"#/schemas/6cbbfeb7f71c"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/a25c782d0b20"}},
+    "278eaeabce08": {"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},
+    "2835db317f37": {"additionalProperties":false,"properties":{"$ref":"#/schemas/8d3e8ae5ac76"},"required":["at"],"type":"object"},
+    "295ff89a484c": {"items":{"$ref":"#/schemas/3c8285d4a622"},"maxItems":8,"type":"array"},
+    "29cd6ef1a014": {"anyOf":{"$ref":"#/schemas/44045db1ca75"}},
+    "2e5d2465875a": {"items":{"$ref":"#/schemas/94da78e27bd6"},"maxItems":32,"minItems":1,"type":"array"},
+    "2faca1f89739": {"pattern":"^[A-Za-z0-9_-]{1,32}(?:\\.[A-Za-z0-9_-]{1,32}){0,3}$","type":"string"},
+    "2fdae9a6261c": {"enum":{"$ref":"#/schemas/42d4497117df"},"type":"string"},
+    "2fefc3724fa7": [{"$ref":"#/schemas/2fdae9a6261c"},{"type":"null"}],
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "36f305c9bfa5": {"additionalProperties":false,"properties":{"$ref":"#/schemas/eda7933c1d03"},"required":["command","timeoutSeconds"],"type":"object"},
+    "3c8285d4a622": {"additionalProperties":false,"properties":{"$ref":"#/schemas/638f6847fc80"},"required":["equals","path"],"type":"object"},
+    "3f77537976cf": {"anyOf":{"$ref":"#/schemas/7f8e273b7e58"}},
+    "42d4497117df": ["agent_disabled","connection_disabled","held","home_session_unavailable","launch_failed","outcome_unknown","overlap","precheck_failed","precheck_skipped","precheck_timeout","precheck_unconfirmed","routine_not_active","saturated","workspace_unavailable"],
+    "44045db1ca75": [{"$ref":"#/schemas/e9e4f1c189b3"},{"type":"null"}],
+    "46a60a637ebc": {"agentId":{"$ref":"#/schemas/75bc52638650"},"connectionId":{"$ref":"#/schemas/1f87a7a48bce"},"executor":{"$ref":"#/schemas/806a2e84f6f8"},"mode":{"$ref":"#/schemas/066dcb653c59"},"model":{"$ref":"#/schemas/96aee5b16e22"},"projectId":{"$ref":"#/schemas/a760ada44865"},"prompt":{"$ref":"#/schemas/a75b0c83c3b2"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"}},
+    "47f1aa4ca17e": {"anyOf":{"$ref":"#/schemas/e6996d2a2426"}},
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "4940b642dd42": {"allOf":[{"pattern":"^trigger_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "4984d74d169a": {"enum":{"$ref":"#/schemas/a3a5f9e326fe"},"type":"string"},
+    "49de692b391a": ["turn input encoded as at most 16384 UTF-8 bytes"],
+    "4bdeec4c942e": {"anyOf":{"$ref":"#/schemas/ce90249ae17d"}},
+    "4c04a65459f3": {"maxLength":64,"pattern":"^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+){0,2}$","type":"string"},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "4e13880c0694": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0e9c319b49af"},"required":["event"],"type":"object"},
+    "51191a0deca7": {"maximum":300,"minimum":1,"type":"integer"},
+    "5150b4aadcab": ["commandId","expectedRevision","routineId","inputDigest","proof","actorId","expiresAt","issuedAt","method","name"],
+    "53df0f50ef53": {"maximum":527040,"minimum":1,"type":"integer"},
+    "5b2be8fc7c3b": {"confirmedBy":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"filters":{"$ref":"#/schemas/295ff89a484c"},"id":{"$ref":"#/schemas/4940b642dd42"},"ratePerMinute":{"$ref":"#/schemas/ced441e4008c"},"revision":{"$ref":"#/schemas/db9972174813"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"schemaVersion":{"$ref":"#/schemas/c452f42fb79c"},"state":{"$ref":"#/schemas/925ed68b3ccb"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "5ca3fdf3cbbc": {"pattern":"^[0-9A-Za-z*/,-]{1,64}(?: [0-9A-Za-z*/,-]{1,64}){4}$","type":"string"},
+    "625d5ddcbb72": {"enum":["maia.routine/v1"],"type":"string"},
+    "638a8a28eed0": ["commandId","expectedRevision","routineId"],
+    "638f6847fc80": {"equals":{"$ref":"#/schemas/0f4839bba665"},"path":{"$ref":"#/schemas/2faca1f89739"}},
+    "64f6a5112897": {"allOf":[{"pattern":"^agent_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "668540b8254f": {"anyOf":{"$ref":"#/schemas/a2e2c7d0b352"}},
+    "6a1762611a44": {"anyOf":[{"type":"boolean"},{"type":"null"}]},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6cbbfeb7f71c": ["id","outcome","recordedAt","routineId","scheduledAt","triggerKind"],
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "7322dbc04018": {"eventId":{"$ref":"#/schemas/8628c66d658a"},"failure":{"$ref":"#/schemas/668540b8254f"},"failureReason":{"$ref":"#/schemas/ddbecfe8decc"},"id":{"$ref":"#/schemas/ce386f0647dd"},"missed":{"$ref":"#/schemas/01d5d54a2833"},"outcome":{"$ref":"#/schemas/222e3a504a16"},"reason":{"$ref":"#/schemas/0ce5b1c1d132"},"recordedAt":{"$ref":"#/schemas/06004c4140bb"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"scheduledAt":{"$ref":"#/schemas/06004c4140bb"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"},"triggerKind":{"$ref":"#/schemas/e057e06f6354"},"turnId":{"$ref":"#/schemas/1f87a7a48bce"},"turnState":{"$ref":"#/schemas/4bdeec4c942e"}},
+    "7412221ec849": ["commandId","expectedRevision","routineId","inputDigest","proof"],
+    "75bc52638650": {"anyOf":{"$ref":"#/schemas/ecbe44680fc6"}},
+    "7f8e273b7e58": [{"$ref":"#/schemas/80898da2c05d"},{"$ref":"#/schemas/4e13880c0694"},{"$ref":"#/schemas/2835db317f37"},{"$ref":"#/schemas/fffbf4e82b9b"}],
+    "806a2e84f6f8": {"anyOf":{"$ref":"#/schemas/8df694d4bb9a"}},
+    "80898da2c05d": {"additionalProperties":false,"properties":{"$ref":"#/schemas/bbd8229fe19a"},"required":["expression","timezone"],"type":"object"},
+    "832f74667a0c": {"enum":{"$ref":"#/schemas/86e5d86bdfed"},"type":"string"},
+    "839816b9d2e7": {"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:/@-]*$","type":"string"},
+    "8628c66d658a": {"anyOf":{"$ref":"#/schemas/e23b7ca4a088"}},
+    "86e5d86bdfed": ["approval_required","repository_changed","runtime_failed","turn_rejected","output_limit_exceeded","protocol_invalid","runtime_exited","turn_deadline_exceeded"],
+    "86f0908d3789": {"maxLength":128,"pattern":"^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*){1,4}$","type":"string"},
+    "8d3e8ae5ac76": {"at":{"$ref":"#/schemas/e7c71ad5a138"}},
+    "8df694d4bb9a": [{"$ref":"#/schemas/e7ff4ca6242a"},{"type":"null"}],
+    "8e3c4794bab7": [{"$ref":"#/schemas/839816b9d2e7"},{"type":"null"}],
+    "8fe16aa39069": [{"$ref":"#/schemas/ea288f4ef558"},{"type":"null"}],
+    "9076985dd52a": {"anyOf":{"$ref":"#/schemas/0904df66f1a3"}},
+    "925ed68b3ccb": {"enum":["active","disabled"],"type":"string"},
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "94da78e27bd6": {"maxLength":1024,"minLength":1,"type":"string"},
+    "96aee5b16e22": {"anyOf":{"$ref":"#/schemas/8e3c4794bab7"}},
+    "97cc9ecfdea9": {"maximum":9007199254740991,"minimum":0,"type":"integer"},
+    "9880e55e54d5": ["delivery","method","receipt","routine"],
+    "9dbc5096209d": [{"maxLength":128,"type":"string"},{"$ref":"#/schemas/278eaeabce08"},{"type":"boolean"}],
+    "a20f5019882f": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e61d3c12375e"},"required":{"$ref":"#/schemas/fa8dcb7c64d0"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/f525524f40c5"}},
+    "a25c782d0b20": ["a fire whose outcome matches its reason, Session and turn"],
+    "a2e2c7d0b352": [{"$ref":"#/schemas/b05c4ec3c2b8"},{"type":"null"}],
+    "a3a5f9e326fe": ["completed","dispatching","failed","interrupted","outcome-unknown","queued","running"],
+    "a75b0c83c3b2": {"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/49de692b391a"}},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "a9a37be24eb3": ["confirmedBy","createdAt","filters","id","ratePerMinute","revision","routineId","schemaVersion","state","updatedAt"],
+    "b05c4ec3c2b8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/1be442cf128d"},"required":["code","message"],"type":"object"},
+    "b47728bf8c04": [{"$ref":"#/schemas/dd30883fbbeb"},{"type":"null"}],
+    "bb7ee1349cf0": [{"$ref":"#/schemas/d232f385210c"}],
+    "bbd8229fe19a": {"expression":{"$ref":"#/schemas/5ca3fdf3cbbc"},"timezone":{"$ref":"#/schemas/4c04a65459f3"}},
+    "c452f42fb79c": {"enum":["maia.routine-trigger/v1"],"type":"string"},
+    "c4b32d753dc2": {"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "ccb152bb1326": ["failed","launching","skipped","started"],
+    "ce386f0647dd": {"allOf":[{"pattern":"^fire_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "ce90249ae17d": [{"$ref":"#/schemas/4984d74d169a"},{"type":"null"}],
+    "ced441e4008c": {"maximum":60,"minimum":1,"type":"integer"},
+    "d0f80918767a": [{"$ref":"#/schemas/832f74667a0c"},{"type":"null"}],
+    "d14e3976430c": {"additionalProperties":false,"properties":{"$ref":"#/schemas/5b2be8fc7c3b"},"required":{"$ref":"#/schemas/a9a37be24eb3"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d62ccdf272fa"}},
+    "d15077848265": ["a display name without terminal or line controls"],
+    "d17f9782e1cc": {"enum":["new","duplicate"],"type":"string"},
+    "d232f385210c": {"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"},
+    "d3b5ed84c776": {"additionalProperties":false,"properties":{"$ref":"#/schemas/46a60a637ebc"},"required":["projectId","prompt"],"type":"object","x-maia-opaque":{"$ref":"#/schemas/fa2cda93d9c2"}},
+    "d62ccdf272fa": ["a trigger not updated before it was created"],
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "dd30883fbbeb": {"enum":["new","continue"],"type":"string"},
+    "ddbecfe8decc": {"anyOf":{"$ref":"#/schemas/d0f80918767a"}},
+    "e057e06f6354": {"enum":["cron","event","manual","webhook"],"type":"string"},
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e238f277e0a0": {"maximum":100,"minimum":1,"type":"integer"},
+    "e23b7ca4a088": [{"$ref":"#/schemas/1413a184b2c4"},{"type":"null"}],
+    "e292291250fb": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/d15077848265"}},
+    "e61d3c12375e": {"confirmedBy":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/16f9a42476f2"},"name":{"$ref":"#/schemas/e292291250fb"},"nextFireAt":{"$ref":"#/schemas/48d2374554d5"},"precheck":{"$ref":"#/schemas/29cd6ef1a014"},"revision":{"$ref":"#/schemas/db9972174813"},"schedule":{"$ref":"#/schemas/3f77537976cf"},"schemaVersion":{"$ref":"#/schemas/625d5ddcbb72"},"state":{"$ref":"#/schemas/1e3a7802f296"},"template":{"$ref":"#/schemas/d3b5ed84c776"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "e6996d2a2426": [{"$ref":"#/schemas/36f305c9bfa5"},{"type":"null"}],
+    "e7c71ad5a138": {"allOf":{"$ref":"#/schemas/bb7ee1349cf0"},"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "e7ff4ca6242a": {"pattern":"^[a-z][a-z0-9-]{0,62}$","type":"string"},
+    "e819d343d553": {"command":{"$ref":"#/schemas/2e5d2465875a"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"timeoutSeconds":{"$ref":"#/schemas/51191a0deca7"}},
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "e9e4f1c189b3": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e819d343d553"},"required":["command","timeoutSeconds","digest"],"type":"object"},
+    "ea288f4ef558": {"maximum":9007199254740991,"minimum":1,"type":"integer"},
+    "ebe31b964346": ["at least one of a prompt, a schedule, an Agent and a target Session"],
+    "ecbe44680fc6": [{"$ref":"#/schemas/64f6a5112897"},{"type":"null"}],
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "eda7933c1d03": {"command":{"$ref":"#/schemas/2e5d2465875a"},"timeoutSeconds":{"$ref":"#/schemas/51191a0deca7"}},
+    "f3b358750543": {"anyOf":{"$ref":"#/schemas/00f46adbd0b0"}},
+    "f525524f40c5": ["a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine"],
+    "f7af2fec03a2": {"everyMinutes":{"$ref":"#/schemas/53df0f50ef53"},"startsAt":{"$ref":"#/schemas/e7c71ad5a138"}},
+    "fa2cda93d9c2": ["an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own"],
+    "fa8dcb7c64d0": ["confirmedBy","createdAt","id","name","revision","schedule","schemaVersion","state","template","updatedAt"],
+    "fffbf4e82b9b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/f7af2fec03a2"},"required":["everyMinutes","startsAt"],"type":"object"},
+    "sha256:03e8e8a25333c56bbe05c87a9f8a52b96a4c4a7063655c107fd86027b372a1b4": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":{"$ref":"#/schemas/638a8a28eed0"},"type":"object"},
+    "sha256:048592cc457e7bfb3279e34ba6c56dd9460795a122569a2dc7073e0377948570": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["routine.pause"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":{"$ref":"#/schemas/9880e55e54d5"},"type":"object","x-maia-opaque":["a paused routine matching its receipt"]},
+    "sha256:05c5a632ee533476ea4e002091ad495de5350abfbab84f7ccac89d77e119ccc9": {"additionalProperties":false,"properties":{"agentId":{"$ref":"#/schemas/75bc52638650"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"prompt":{"$ref":"#/schemas/f3b358750543"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"schedule":{"$ref":"#/schemas/9076985dd52a"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":{"$ref":"#/schemas/7412221ec849"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/ebe31b964346"}},
+    "sha256:1ad5cc68d9287f9328da5f55f8098d04e018306179736d7c9f57c799e62c69dd": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"fromProjectId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["routine.move.preview"],"type":"string"},"moves":{"additionalProperties":false,"properties":{"fires":{"$ref":"#/schemas/97cc9ecfdea9"},"triggers":{"$ref":"#/schemas/97cc9ecfdea9"}},"required":["fires","triggers"],"type":"object"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":["commandId","expectedRevision","routineId","projectId","inputDigest","proof","actorId","expiresAt","issuedAt","fromProjectId","method","moves","name"],"type":"object","x-maia-opaque":["a destination Project other than the routine's own","a preview that expires after it was issued"]},
+    "sha256:2386c866c3f7e9c94bc908971f50e68c2ee65a6349614e70ed5e183e6400d7d8": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["routine.disable.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":{"$ref":"#/schemas/9880e55e54d5"},"type":"object","x-maia-opaque":["a disabled routine matching its receipt"]},
+    "sha256:34a56f5bc9b9fb08657030c7bc7872c9542b80fdd863f449288ce9e7402e089c": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["routine.create.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"nextFires":{"items":{"$ref":"#/schemas/06004c4140bb"},"maxItems":3,"type":"array"},"paused":{"$ref":"#/schemas/6a1762611a44"},"precheck":{"$ref":"#/schemas/47f1aa4ca17e"},"precheckDigest":{"anyOf":[{"$ref":"#/schemas/cc7f56dd2f42"},{"type":"null"}]},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"schedule":{"$ref":"#/schemas/3f77537976cf"},"template":{"$ref":"#/schemas/d3b5ed84c776"}},"required":["commandId","name","schedule","template","inputDigest","proof","actorId","expiresAt","issuedAt","method","nextFires","routineId"],"type":"object","x-maia-opaque":["a precheck digest exactly when the routine has a precheck","a preview that expires after it was issued","one to three next fires for a time schedule and none for an event schedule"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"$ref":"#/schemas/c4b32d753dc2"},"message":{"$ref":"#/schemas/94da78e27bd6"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:5544e357b68ab4ace4feb6d9251297c01b90f918e2f0d8e03a00aa864211e08b": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["routine.resume"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":{"$ref":"#/schemas/9880e55e54d5"},"type":"object","x-maia-opaque":["a active routine matching its receipt"]},
+    "sha256:5ca6976d09f59fcf5ce96e750bbfb0949064062da58afeafb04c18f26d7b837d": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["routine.create.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":["actorId","commandId","delivery","inputDigest","method","receipt","routine"],"type":"object","x-maia-opaque":["a created routine matching its receipt"]},
+    "sha256:655d1b5a576c3e98f08c242b1ebdb0f9e092ed774514da4f83b008b5de6bcf2d": {"additionalProperties":false,"properties":{"changed":{"items":{"enum":["agentId","prompt","schedule","sessionId"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["routine.update.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":["changed","delivery","method","receipt","routine"],"type":"object","x-maia-opaque":["an updated routine matching its receipt"]},
+    "sha256:67fd534d110d759c13c1e50bfa2703d88426b6abb32fd81956b53462f71adfb3": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"projectId":{"$ref":"#/schemas/a760ada44865"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":["commandId","expectedRevision","routineId","projectId"],"type":"object"},
+    "sha256:6f89462bc8bc3949926c80e6f3adff93a3793c69c3f742c522b9be6d73a38228": {"additionalProperties":false,"properties":{"agentId":{"$ref":"#/schemas/75bc52638650"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"prompt":{"$ref":"#/schemas/f3b358750543"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"schedule":{"$ref":"#/schemas/9076985dd52a"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":{"$ref":"#/schemas/638a8a28eed0"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/ebe31b964346"}},
+    "sha256:709e6f4011dc8528aa870aac96f947dcd09b298df7a8bc0844cad7ea706ec7dd": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"filters":{"$ref":"#/schemas/295ff89a484c"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["routine.trigger.create.preview"],"type":"string"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"ratePerMinute":{"$ref":"#/schemas/ced441e4008c"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"triggerId":{"$ref":"#/schemas/4940b642dd42"}},"required":["commandId","filters","ratePerMinute","routineId","inputDigest","proof","actorId","expiresAt","issuedAt","method","triggerId"],"type":"object","x-maia-opaque":{"$ref":"#/schemas/249dc7cc398c"}},
+    "sha256:7a1574155abd79e9676189d78aba60ad1a8e808a61ebe1576bd52678bec081e1": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"filters":{"$ref":"#/schemas/295ff89a484c"},"ratePerMinute":{"$ref":"#/schemas/ced441e4008c"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":["commandId","filters","ratePerMinute","routineId"],"type":"object"},
+    "sha256:7fc8388aa1df1d106dea5de3d668afae3cd41f86532ffe453777c94ec19f3098": {"additionalProperties":false,"properties":{"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":["routineId"],"type":"object"},
+    "sha256:8097734468319df91eca7b377efd63d6873d8364216ff56eb12255e5d7e6c4f9": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"agentId":{"$ref":"#/schemas/75bc52638650"},"changes":{"additionalProperties":false,"properties":{"agentId":{"anyOf":[{"additionalProperties":false,"properties":{"after":{"$ref":"#/schemas/64f6a5112897"},"before":{"$ref":"#/schemas/64f6a5112897"}},"required":["after","before"],"type":"object"},{"type":"null"}]},"prompt":{"anyOf":[{"additionalProperties":false,"properties":{"after":{"$ref":"#/schemas/a75b0c83c3b2"},"before":{"$ref":"#/schemas/a75b0c83c3b2"}},"required":["after","before"],"type":"object"},{"type":"null"}]},"schedule":{"anyOf":[{"additionalProperties":false,"properties":{"after":{"$ref":"#/schemas/3f77537976cf"},"before":{"$ref":"#/schemas/3f77537976cf"},"nextFireAt":{"$ref":"#/schemas/48d2374554d5"}},"required":["after","before"],"type":"object"},{"type":"null"}]},"sessionId":{"anyOf":[{"additionalProperties":false,"properties":{"after":{"$ref":"#/schemas/a760ada44865"},"before":{"$ref":"#/schemas/a760ada44865"}},"required":["after","before"],"type":"object"},{"type":"null"}]}},"type":"object"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["routine.update.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"prompt":{"$ref":"#/schemas/f3b358750543"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"schedule":{"$ref":"#/schemas/9076985dd52a"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["commandId","expectedRevision","routineId","inputDigest","proof","actorId","expiresAt","issuedAt","changes","method","name"],"type":"object","x-maia-opaque":["a preview that expires after it was issued","one change for each field the update names, and no other"]},
+    "sha256:85bdab66bf8a9a0cdf1e94ca58bc4527e6cdf8d281e129adcb24569d9099b0b1": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"fromProjectId":{"$ref":"#/schemas/a760ada44865"},"method":{"enum":["routine.move.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":["delivery","fromProjectId","method","receipt","routine"],"type":"object","x-maia-opaque":["a routine moved to another Project, matching its receipt"]},
+    "sha256:86ad795bedb32745a04a11cd40e1722166c1c5f45a978c379c8f9a34e9fb6dc9": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["routine.disable.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":{"$ref":"#/schemas/5150b4aadcab"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/249dc7cc398c"}},
+    "sha256:8b286d686fa6101400609c5f505ab03d7b443d48c413d26dfdd412d184bf90ed": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"filters":{"$ref":"#/schemas/295ff89a484c"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"ratePerMinute":{"$ref":"#/schemas/ced441e4008c"},"routineId":{"$ref":"#/schemas/16f9a42476f2"},"signingSecret":{"pattern":"^[!-~]{32,256}$","type":"string"}},"required":["commandId","filters","ratePerMinute","routineId","inputDigest","proof","signingSecret"],"type":"object"},
+    "sha256:934d4d824329852130af7f998dc102906206ad9c154428a78d3819cbbf443fca": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":["commandId","expectedRevision","routineId","projectId","inputDigest","proof"],"type":"object"},
+    "sha256:9a8bbe8ffc9137130a1f478dddf4356b85da8711effb3007bda06bd9211e90bb": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"$ref":"#/schemas/e238f277e0a0"},"projectId":{"$ref":"#/schemas/1f87a7a48bce"},"state":{"anyOf":[{"$ref":"#/schemas/1e3a7802f296"},{"type":"null"}]}},"required":["limit"],"type":"object"},
+    "sha256:a6ef8eeb29adf6cfe9717a0a8930516002d7ef47e130abcbfcf3f37224ae50a9": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["routine.trigger.disable"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"trigger":{"$ref":"#/schemas/d14e3976430c"}},"required":["delivery","method","receipt","trigger"],"type":"object","x-maia-opaque":["a disabled trigger matching its receipt"]},
+    "sha256:a765a0ea1bfeb331e2fe5cb78b382c8306bdcdbcc1f2e27fcdd19f19c61f7f66": {"additionalProperties":false,"properties":{"method":{"enum":["routine.trigger.list"],"type":"string"},"triggers":{"items":{"$ref":"#/schemas/d14e3976430c"},"maxItems":32,"type":"array"}},"required":["method","triggers"],"type":"object"},
+    "sha256:a8ddc9f5cf0f1dff3bc7f69398c8749de510262f5cca38eed7128501e49eb5d6": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"name":{"$ref":"#/schemas/e292291250fb"},"paused":{"$ref":"#/schemas/6a1762611a44"},"precheck":{"$ref":"#/schemas/47f1aa4ca17e"},"schedule":{"$ref":"#/schemas/3f77537976cf"},"template":{"$ref":"#/schemas/d3b5ed84c776"}},"required":["commandId","name","schedule","template"],"type":"object"},
+    "sha256:a9031fcbe3244225d369151ea472e57acc90d8a3e667414a5039805d7568b1e1": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["routine.trigger.create.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"trigger":{"$ref":"#/schemas/d14e3976430c"}},"required":["actorId","commandId","delivery","inputDigest","method","receipt","trigger"],"type":"object","x-maia-opaque":["a created trigger matching its receipt"]},
+    "sha256:b3a45de42876069fb39161db51f0644050ea174896ba3d4cebd80fe1cea75956": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":{"$ref":"#/schemas/7412221ec849"},"type":"object"},
+    "sha256:c1b1cf9707d04467a47d2f5aee1911fc17f02bf0a5b45112b5e5adfa8830502d": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["routine.run.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"routineId":{"$ref":"#/schemas/16f9a42476f2"}},"required":{"$ref":"#/schemas/5150b4aadcab"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/249dc7cc398c"}},
+    "sha256:cb5aa503895d3b97c2db31b973909494a983b4b693612930d737baaee15a4650": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"name":{"$ref":"#/schemas/e292291250fb"},"paused":{"$ref":"#/schemas/6a1762611a44"},"precheck":{"$ref":"#/schemas/47f1aa4ca17e"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"schedule":{"$ref":"#/schemas/3f77537976cf"},"template":{"$ref":"#/schemas/d3b5ed84c776"}},"required":["commandId","name","schedule","template","inputDigest","proof"],"type":"object"},
+    "sha256:d74b47f77efc8a5999cbc7b8de321633bfc99df025bec8655a371a1d20ba82d4": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"triggerId":{"$ref":"#/schemas/4940b642dd42"}},"required":["commandId","expectedRevision","triggerId"],"type":"object"},
+    "sha256:dc2cf3b9db691c2d6a19a50944d80f8008a08fff3cd4e6010b9035623f684b93": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/a20f5019882f"},"maxItems":100,"type":"array"},"method":{"enum":["routine.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["items","method"],"type":"object"},
+    "sha256:dd8717eb8d1d3184d29f743395781d9837fc079850ad80405d22391f02dae677": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"fire":{"$ref":"#/schemas/263d945e0653"},"method":{"enum":["routine.run.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["delivery","fire","method","receipt"],"type":"object","x-maia-opaque":["a launching manual fire matching its receipt"]},
+    "sha256:ec1016e23e716722f3d0391891949bf8bb2e98c503d594f93934eae6f1c3b563": {"additionalProperties":false,"properties":{"fires":{"items":{"$ref":"#/schemas/263d945e0653"},"maxItems":20,"type":"array"},"method":{"enum":["routine.show"],"type":"string"},"routine":{"$ref":"#/schemas/a20f5019882f"}},"required":["fires","method","routine"],"type":"object"},
+    "sha256:f81fa1a7b5b1076aa41bd8a729eae6fe492ab3fd06751bd5b1b94754961b7b67": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/263d945e0653"},"maxItems":100,"type":"array"},"method":{"enum":["routine.runs"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["items","method"],"type":"object"},
+    "sha256:fe9cee144edf6cd9aac426f3ae1db0d22cb0842839272e3b902c9cd890cb350d": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"$ref":"#/schemas/e238f277e0a0"},"routineId":{"anyOf":[{"$ref":"#/schemas/16f9a42476f2"},{"type":"null"}]}},"required":["limit"],"type":"object"}
+  }
 }

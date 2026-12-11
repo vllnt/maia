@@ -2,10 +2,10 @@
   "domain": "goal",
   "operations": [
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.set",
-      "input": "sha256:4d7b01ab3a7c8bb9c7cf1f9a4482b208de6bd3ed7c9041037b3d2b71fd7b4bba",
-      "output": "sha256:4316ea2045c270806e504616bc73b96dd216ebf36fc1d6c995202b6d4d70fd8d",
+      "input": "sha256:b61694647dc5fa87f26519b3b683c98f039fe3fc58b254d2a8f9ac0fca368942",
+      "output": "sha256:92f556f827d3ba5daca67f3198cbb6424117c59260d0916d4ee710d666b12c05",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -19,10 +19,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.show",
-      "input": "sha256:e30653b0a1177cc92d551b89cc4776b370c2337d8e05dbd021f37c0e2732ab16",
-      "output": "sha256:fe4dfeeb60caf2d4819c6fa9d1647fe0bf6e0ebbaac157776b6ffddd0902b06b",
+      "input": "sha256:71d7b4ec9297e9187b9248e0d05da94e47839292662b2f7d53c195f43072e493",
+      "output": "sha256:423dccc7e75ca1b055a88b84793175f9fbc5621dedc1232500149254574b18f0",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -37,10 +37,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.list",
-      "input": "sha256:3ffd77ae45efc57d948262f006c249e5e3a83946ec971a7e9a64e8675c4c7f9a",
-      "output": "sha256:55fe6215311251d840e8c5025d1c46b7a0a7a293c3f969eb54cb18be3203789f",
+      "input": "sha256:2851d132be7872c6e81d074d00d8f2aba0f023be07da9f5200312a69a97d8d03",
+      "output": "sha256:f0ab4b1f1449a870c1f31182c8411ded6cc4f39ce224cc4956b585d6ed0ba220",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -54,10 +54,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.update",
-      "input": "sha256:4c31ffca35e5a96f924f2fc6c72cf88aaf17a654be4f7378eb27278d8ed342d3",
-      "output": "sha256:23d9ed46e49707643e20deb2bbd45a6f1dea0a75ff8155dc2ebcc441d65ffbbb",
+      "input": "sha256:4513858d3cb9a6ed804c610ca25c0b7ac978b514c2ffd03e3822762f0c69a707",
+      "output": "sha256:1770e54efb9342a906cb3bca129198b09c02a3cc0558ba410cc48bbb9ac38036",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -71,10 +71,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.clear",
-      "input": "sha256:a825139c2b1707c2288d36ad8f4bcccc35091c8480e1e07a6266734300728113",
-      "output": "sha256:90084e03cde8d775633b63954279561c7a453bd33aabbc4fcc0636769db0a0de",
+      "input": "sha256:540ccc731764732420e363d1cde079181049ca71c578d322d6539538ae605442",
+      "output": "sha256:e9ec8ee335e7f97c9446c4e5b90204073826db75378b94947ba124e9a0844980",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -88,10 +88,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.mark",
-      "input": "sha256:ac711b576f31949a8396a0a4c3d325c16f0a65f714e97febb3112ccd9881cf0a",
-      "output": "sha256:9dc0fa58dc0dde02d4d982637db06b56506a33d37271601b934fb4e84dc82c0c",
+      "input": "sha256:733c388429a62c1a526d135415a5bfc6692d936d09600b49ecea7f3c2f012cda",
+      "output": "sha256:9bdfc16d56cb9f3b1c0fc06a759e88a5db1100a9fd80ef6b3cb20a496a7dfacd",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -104,10 +104,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "goal.transition",
-      "input": "sha256:474b85e971952539a4ec44cbb0e9452f99a5c38b7ba5c60b59c64ba68aae3143",
-      "output": "sha256:006fd4d838af6b770a6998af92438d0a507c69c74f59cfb6111b53ecf9b8a9d4",
+      "input": "sha256:bedab6a558db16bd3e04bbe314f1941820c1975ec83b0c202125eedd4597cc10",
+      "output": "sha256:ab79f2cf54d8d7407634e3d774d10116c62bb3446455d53e6eb02a7f3fb0061c",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -121,10 +121,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "session.pause.preview",
-      "input": "sha256:7c19d52bc104b9ef04c93881174e469b0625a6a15ef068fdfcae21adee97831d",
-      "output": "sha256:c0ded1b34b1746cafc1cb597c60a224d55e5ec6a32e040dc501948d12384d6eb",
+      "input": "sha256:154c29ccaa2e0a155569bf93c2873303ee540ce52841c9468a079363ec4ea56a",
+      "output": "sha256:2e1c55dd36997fed4cbd017cc5e759c11c91ea745946d1eaf06c695509f0f42e",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -137,10 +137,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "session.pause.confirm",
-      "input": "sha256:cb08d53fa05f89f3cc187f0dd31f8ed12c699de25d33655b48df515997f03ae7",
-      "output": "sha256:3c0f866e8f1d1be8934dda15c3ec7fa6ae23fc3c67613472cc82479e9ee8a59d",
+      "input": "sha256:f5e98b730242d779c0173fa1a4549b4b413d3069cb9ac64e92e182d73be0d6ee",
+      "output": "sha256:cff0e996abd602074af58434b9b0d99be6f3d30387b74190a67e1a2986876e79",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -152,1562 +152,86 @@
       ]
     }
   ],
+  "schemaVersion": "maia.catalog-lock/v1",
   "schemas": {
-    "sha256:006fd4d838af6b770a6998af92438d0a507c69c74f59cfb6111b53ecf9b8a9d4": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "method": {
-          "enum": [
-            "goal.transition"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "expectedRevision",
-        "goal",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an unnamed filter"
-      ]
-    },
-    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "type": "string"
-        },
-        "message": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "resource": {
-          "enum": [
-            "cpu",
-            "disk",
-            "memory"
-          ],
-          "type": "string"
-        },
-        "retryable": {
-          "type": "boolean"
-        },
-        "saturation": {
-          "enum": [
-            "admission",
-            "account",
-            "host"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message",
-        "retryable"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ": a resource on every host saturation",
-        ": a resource only on a host saturation",
-        ": a saturation kind only on a saturated error"
-      ]
-    },
-    "sha256:23d9ed46e49707643e20deb2bbd45a6f1dea0a75ff8155dc2ebcc441d65ffbbb": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "method": {
-          "enum": [
-            "goal.update"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "expectedRevision",
-        "goal",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an unnamed filter"
-      ]
-    },
-    "sha256:3bec644e406806340bf6542ee0b59610155b536fd87c35e674ad86211f87efe1": {
-      "done": {
-        "$ref": "#/schemas/sha256:6f9a8aa34654bf72d1b2ec5f02f88f46e09bac38e6c0ce29b2840ed57206bd3c"
-      },
-      "line": {
-        "maximum": 32,
-        "minimum": 1,
-        "type": "integer"
-      },
-      "run": {
-        "maxLength": 1024,
-        "minLength": 1,
-        "type": "string"
-      },
-      "text": {
-        "maxLength": 1024,
-        "minLength": 1,
-        "type": "string"
-      }
-    },
-    "sha256:3c0f866e8f1d1be8934dda15c3ec7fa6ae23fc3c67613472cc82479e9ee8a59d": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "interrupted": {
-          "$ref": "#/schemas/sha256:8b51c0a1562bbe5efc01b123a2840908b9935c5fc32f5a9d58cba78882ce8daa"
-        },
-        "method": {
-          "enum": [
-            "session.pause.confirm"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "expectedRevision",
-        "goal",
-        "interrupted",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an unnamed filter"
-      ]
-    },
-    "sha256:3ffd77ae45efc57d948262f006c249e5e3a83946ec971a7e9a64e8675c4c7f9a": {
-      "additionalProperties": false,
-      "properties": {
-        "limit": {
-          "maximum": 50,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "state": {
-          "enum": [
-            "active",
-            "paused",
-            "blocked",
-            "done",
-            "failed",
-            "cancelled",
-            "budget"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "projectId"
-      ],
-      "type": "object"
-    },
-    "sha256:4316ea2045c270806e504616bc73b96dd216ebf36fc1d6c995202b6d4d70fd8d": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "method": {
-          "enum": [
-            "goal.set"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "goal",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an unnamed filter"
-      ]
-    },
-    "sha256:474b85e971952539a4ec44cbb0e9452f99a5c38b7ba5c60b59c64ba68aae3143": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "state": {
-          "enum": [
-            "active",
-            "paused",
-            "blocked",
-            "done",
-            "failed",
-            "cancelled"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "sessionId",
-        "state"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:4c31ffca35e5a96f924f2fc6c72cf88aaf17a654be4f7378eb27278d8ed342d3": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "dod": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "run": {
-                "maxLength": 1024,
-                "minLength": 1,
-                "type": "string"
-              },
-              "text": {
-                "maxLength": 1024,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "type": "object"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "text": {
-          "maxLength": 131072,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".text: goal text of at most 131072 UTF-8 bytes",
-        ".text: goal text that is not only whitespace",
-        ": a new text, a new definition of done or both"
-      ]
-    },
-    "sha256:4d7b01ab3a7c8bb9c7cf1f9a4482b208de6bd3ed7c9041037b3d2b71fd7b4bba": {
-      "additionalProperties": false,
-      "properties": {
-        "budget": {
-          "additionalProperties": false,
-          "properties": {
-            "limit": {
-              "maximum": 10000,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "unit": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "turns"
-                  ],
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "required": [
-            "limit",
-            "unit"
-          ],
-          "type": "object"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "dod": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "run": {
-                "maxLength": 1024,
-                "minLength": 1,
-                "type": "string"
-              },
-              "text": {
-                "maxLength": 1024,
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "type": "object"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "text": {
-          "maxLength": 131072,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "text",
-        "commandId",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".text: goal text of at most 131072 UTF-8 bytes",
-        ".text: goal text that is not only whitespace"
-      ]
-    },
-    "sha256:55fe6215311251d840e8c5025d1c46b7a0a7a293c3f969eb54cb18be3203789f": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "budget": {
-                "$ref": "#/schemas/sha256:d9524c2f8412d188b958139f3e24fca79e2001b7c0205e394367a65407a48518"
-              },
-              "dod": {
-                "additionalProperties": false,
-                "properties": {
-                  "done": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "total": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "done",
-                  "total"
-                ],
-                "type": "object"
-              },
-              "revision": {
-                "allOf": [
-                  {
-                    "pattern": "^[1-9]\\d*$"
-                  }
-                ],
-                "maxLength": 19,
-                "minLength": 1,
-                "pattern": "^(?:0|[1-9]\\d*)$",
-                "type": "string"
-              },
-              "sessionId": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                "type": "string"
-              },
-              "setAt": {
-                "maxLength": 64,
-                "minLength": 10,
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-                "type": "string"
-              },
-              "state": {
-                "enum": [
-                  "active",
-                  "paused",
-                  "blocked",
-                  "done",
-                  "failed",
-                  "cancelled",
-                  "budget"
-                ],
-                "type": "string"
-              },
-              "text": {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              "version": {
-                "maximum": 9007199254740991,
-                "minimum": 1,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "budget",
-              "dod",
-              "revision",
-              "sessionId",
-              "setAt",
-              "state",
-              "text",
-              "version"
-            ],
-            "type": "object"
-          },
-          "maxItems": 50,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "goal.list"
-          ],
-          "type": "string"
-        },
-        "projectId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "items",
-        "method",
-        "projectId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".items[].revision: a signed 64-bit non-negative revision",
-        ".items[].setAt: a valid UTC calendar timestamp"
-      ]
-    },
-    "sha256:636dfb092fa1755e0a1a5cacc8147358c0de788a6d070cf4d1215984d4bc12d1": {
-      "items": {
-        "$ref": "#/schemas/sha256:fa3563e041eb2c0d96209f7ce69f6e7de813f6ae766790390e0f0ef165d4a5eb"
-      },
-      "maxItems": 32,
-      "type": "array"
-    },
-    "sha256:6f9a8aa34654bf72d1b2ec5f02f88f46e09bac38e6c0ce29b2840ed57206bd3c": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:709f0b69fca9bfd63d32069c94c4b198e45551acfbc838242bc941fe026bb6d3"
-      },
-      "required": [
-        "at",
-        "by",
-        "evidence"
-      ],
-      "type": "object"
-    },
-    "sha256:709f0b69fca9bfd63d32069c94c4b198e45551acfbc838242bc941fe026bb6d3": {
-      "at": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "by": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "evidence": {
-        "maxLength": 1024,
-        "minLength": 1,
-        "type": "string"
-      }
-    },
-    "sha256:7c19d52bc104b9ef04c93881174e469b0625a6a15ef068fdfcae21adee97831d": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 118,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:87ee1d8d60562b1383c237eb4f46426c1e6d5b9decded5514a4290dbb7321b13": {
-      "additionalProperties": false,
-      "properties": {
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "turnId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId",
-        "turnId"
-      ],
-      "type": "object"
-    },
-    "sha256:8b51c0a1562bbe5efc01b123a2840908b9935c5fc32f5a9d58cba78882ce8daa": {
-      "items": {
-        "$ref": "#/schemas/sha256:87ee1d8d60562b1383c237eb4f46426c1e6d5b9decded5514a4290dbb7321b13"
-      },
-      "maxItems": 64,
-      "type": "array"
-    },
-    "sha256:90084e03cde8d775633b63954279561c7a453bd33aabbc4fcc0636769db0a0de": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "goal.clear"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        },
-        "revision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "expectedRevision",
-        "method",
-        "revision",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".revision: a signed 64-bit non-negative revision",
-        ": an unnamed filter"
-      ]
-    },
-    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
-      "actorId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "aggregateRevision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "commandId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "eventCursor": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "method": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "proposedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "receiptId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          1
-        ],
-        "type": "number"
-      },
-      "state": {
-        "enum": [
-          "succeeded"
-        ],
-        "type": "string"
-      },
-      "target": {
-        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:9dc0fa58dc0dde02d4d982637db06b56506a33d37271601b934fb4e84dc82c0c": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "method": {
-          "enum": [
-            "goal.mark"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "receipt",
-        "expectedRevision",
-        "goal",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an unnamed filter"
-      ]
-    },
-    "sha256:a825139c2b1707c2288d36ad8f4bcccc35091c8480e1e07a6266734300728113": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:ac711b576f31949a8396a0a4c3d325c16f0a65f714e97febb3112ccd9881cf0a": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "evidence": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "line": {
-          "maximum": 32,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "evidence",
-        "expectedRevision",
-        "line",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".evidence: evidence of at most 1024 UTF-8 bytes",
-        ".evidence: evidence on one line, not only whitespace",
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
-      },
-      "required": [
-        "actorId",
-        "aggregateRevision",
-        "commandId",
-        "createdAt",
-        "eventCursor",
-        "method",
-        "receiptId",
-        "schemaVersion",
-        "state",
-        "target",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:c0ded1b34b1746cafc1cb597c60a224d55e5ec6a32e040dc501948d12384d6eb": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 118,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "inputDigest": {
-          "pattern": "^[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "session.pause.preview"
-          ],
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "turns": {
-          "$ref": "#/schemas/sha256:8b51c0a1562bbe5efc01b123a2840908b9935c5fc32f5a9d58cba78882ce8daa"
-        },
-        "validUntil": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "sessionId",
-        "inputDigest",
-        "proof",
-        "validUntil",
-        "goal",
-        "method",
-        "turns"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".validUntil: a valid UTC calendar timestamp"
-      ]
-    },
-    "sha256:cb08d53fa05f89f3cc187f0dd31f8ed12c699de25d33655b48df515997f03ae7": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 118,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "inputDigest": {
-          "pattern": "^[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "proof": {
-          "pattern": "^[A-Za-z0-9_-]{43}$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "validUntil": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "sessionId",
-        "inputDigest",
-        "proof",
-        "validUntil"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".validUntil: a valid UTC calendar timestamp"
-      ]
-    },
-    "sha256:d9524c2f8412d188b958139f3e24fca79e2001b7c0205e394367a65407a48518": {
-      "additionalProperties": false,
-      "properties": {
-        "limit": {
-          "maximum": 10000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "unit": {
-          "anyOf": [
-            {
-              "enum": [
-                "turns"
-              ],
-              "type": "string"
-            }
-          ]
-        },
-        "used": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "limit",
-        "unit",
-        "used"
-      ],
-      "type": "object"
-    },
-    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "type": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type"
-      ],
-      "type": "object"
-    },
-    "sha256:e30653b0a1177cc92d551b89cc4776b370c2337d8e05dbd021f37c0e2732ab16": {
-      "additionalProperties": false,
-      "properties": {
-        "history": {
-          "maximum": 16,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId"
-      ],
-      "type": "object"
-    },
-    "sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:ef025479b49b549753a0ae300ec5b036a5020c7430836504815aeb24b17ba519"
-      },
-      "required": [
-        "budget",
-        "digest",
-        "dod",
-        "revision",
-        "sessionId",
-        "setAt",
-        "state",
-        "text",
-        "version"
-      ],
-      "type": "object"
-    },
-    "sha256:ef025479b49b549753a0ae300ec5b036a5020c7430836504815aeb24b17ba519": {
-      "budget": {
-        "$ref": "#/schemas/sha256:d9524c2f8412d188b958139f3e24fca79e2001b7c0205e394367a65407a48518"
-      },
-      "digest": {
-        "pattern": "^sha256:[a-f0-9]{64}$",
-        "type": "string"
-      },
-      "dod": {
-        "$ref": "#/schemas/sha256:636dfb092fa1755e0a1a5cacc8147358c0de788a6d070cf4d1215984d4bc12d1"
-      },
-      "pausedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "revision": {
-        "allOf": [
-          {
-            "pattern": "^[1-9]\\d*$"
-          }
-        ],
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "sessionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "setAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "active",
-          "paused",
-          "blocked",
-          "done",
-          "failed",
-          "cancelled",
-          "budget"
-        ],
-        "type": "string"
-      },
-      "text": {
-        "maxLength": 131072,
-        "minLength": 1,
-        "type": "string"
-      },
-      "version": {
-        "maximum": 9007199254740991,
-        "minimum": 1,
-        "type": "integer"
-      }
-    },
-    "sha256:fa3563e041eb2c0d96209f7ce69f6e7de813f6ae766790390e0f0ef165d4a5eb": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:3bec644e406806340bf6542ee0b59610155b536fd87c35e674ad86211f87efe1"
-      },
-      "required": [
-        "done",
-        "line",
-        "text"
-      ],
-      "type": "object"
-    },
-    "sha256:fe4dfeeb60caf2d4819c6fa9d1647fe0bf6e0ebbaac157776b6ffddd0902b06b": {
-      "additionalProperties": false,
-      "properties": {
-        "goal": {
-          "$ref": "#/schemas/sha256:e34e0c9660f8d021243978f8bc16357fce6b76aaf5a469c612fcd2759b983325"
-        },
-        "history": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "digest": {
-                "pattern": "^sha256:[a-f0-9]{64}$",
-                "type": "string"
-              },
-              "dod": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "run": {
-                      "maxLength": 1024,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "text": {
-                      "maxLength": 1024,
-                      "minLength": 1,
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "text"
-                  ],
-                  "type": "object"
-                },
-                "maxItems": 32,
-                "type": "array"
-              },
-              "setAt": {
-                "maxLength": 64,
-                "minLength": 10,
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-                "type": "string"
-              },
-              "setBy": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                "type": "string"
-              },
-              "text": {
-                "maxLength": 131072,
-                "minLength": 1,
-                "type": "string"
-              },
-              "version": {
-                "maximum": 9007199254740991,
-                "minimum": 1,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "digest",
-              "dod",
-              "setAt",
-              "text",
-              "version"
-            ],
-            "type": "object"
-          },
-          "maxItems": 16,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "goal.show"
-          ],
-          "type": "string"
-        },
-        "revision": {
-          "allOf": [
-            {
-              "pattern": "^[1-9]\\d*$"
-            }
-          ],
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "sessionId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "goal",
-        "method",
-        "revision",
-        "sessionId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".goal.dod: definition-of-done lines numbered from 1 in order",
-        ".goal.dod[].done.at: a valid UTC calendar timestamp",
-        ".goal.dod[].done.evidence: evidence of at most 1024 UTF-8 bytes",
-        ".goal.dod[].done.evidence: evidence on one line, not only whitespace",
-        ".goal.dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".goal.dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".goal.dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".goal.dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".goal.revision: a signed 64-bit non-negative revision",
-        ".goal.setAt: a valid UTC calendar timestamp",
-        ".goal.text: goal text of at most 131072 UTF-8 bytes",
-        ".goal.text: goal text that is not only whitespace",
-        ".goal: a pause marker on a paused goal alone",
-        ".history[].dod[].run: a definition-of-done check of at most 1024 UTF-8 bytes",
-        ".history[].dod[].run: a definition-of-done check on one line, not only whitespace",
-        ".history[].dod[].text: a definition-of-done line of at most 1024 UTF-8 bytes",
-        ".history[].dod[].text: a definition-of-done line on one line, not only whitespace",
-        ".history[].setAt: a valid UTC calendar timestamp",
-        ".history[].text: goal text of at most 131072 UTF-8 bytes",
-        ".history[].text: goal text that is not only whitespace",
-        ".revision: a signed 64-bit non-negative revision",
-        ": the goal of the requested Session at the record's revision"
-      ]
-    }
-  },
-  "schemaVersion": "maia.catalog-lock/v1"
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "0ee89ae8fd39": {"maximum":32,"minimum":1,"type":"integer"},
+    "14a0d26706ee": {"additionalProperties":false,"properties":{"$ref":"#/schemas/2ef27bf67cca"},"required":{"$ref":"#/schemas/de5d75b68d9a"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/87efc3f4d6c0"}},
+    "14fb06bb987f": {"additionalProperties":false,"properties":{"$ref":"#/schemas/61d5c217b216"},"required":["text"],"type":"object"},
+    "198e17821e96": [{"$ref":"#/schemas/f458d24acf55"},{"type":"null"}],
+    "1f18ff7b5251": {"enum":["duplicate","new"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "20571666877f": ["goal text of at most 131072 UTF-8 bytes","goal text that is not only whitespace"],
+    "23d9ce3aaf0f": [{"$ref":"#/schemas/26d5e6fc60b9"},{"type":"null"}],
+    "2585a3adcbf0": {"anyOf":[{"enum":["turns"],"type":"string"}]},
+    "26d5e6fc60b9": {"additionalProperties":false,"properties":{"$ref":"#/schemas/bc07665749fa"},"required":["at","by","evidence"],"type":"object"},
+    "2ef27bf67cca": {"budget":{"$ref":"#/schemas/57c114a78144"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"dod":{"$ref":"#/schemas/2f93ad2e9623"},"pausedBy":{"$ref":"#/schemas/1f87a7a48bce"},"revision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"setAt":{"$ref":"#/schemas/06004c4140bb"},"state":{"$ref":"#/schemas/c3ed2a42dd48"},"text":{"$ref":"#/schemas/875cdc82219a"},"version":{"$ref":"#/schemas/ea288f4ef558"}},
+    "2f93ad2e9623": {"items":{"$ref":"#/schemas/2fab82673341"},"maxItems":32,"type":"array","x-maia-opaque":{"$ref":"#/schemas/b66379b3fc9b"}},
+    "2fab82673341": {"additionalProperties":false,"properties":{"$ref":"#/schemas/9a6ff6e5ee76"},"required":["done","line","text"],"type":"object"},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "358557f912ac": {"anyOf":{"$ref":"#/schemas/37331d305e4a"}},
+    "37331d305e4a": [{"$ref":"#/schemas/fe02a34b20fa"},{"type":"null"}],
+    "38ee8458096d": ["a definition-of-done line of at most 1024 UTF-8 bytes","a definition-of-done line on one line, not only whitespace"],
+    "3f370fe0fb43": {"maxLength":1024,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/38ee8458096d"}},
+    "514bf6161cf2": {"sessionId":{"$ref":"#/schemas/a760ada44865"},"turnId":{"$ref":"#/schemas/a760ada44865"}},
+    "57c114a78144": {"anyOf":{"$ref":"#/schemas/e6faba1c07f2"}},
+    "61d5c217b216": {"run":{"$ref":"#/schemas/c0db388a69c9"},"text":{"$ref":"#/schemas/3f370fe0fb43"}},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "70793141d9a8": ["commandId","expectedRevision","sessionId"],
+    "834f54dd84dd": ["commandId","delivery","receipt","expectedRevision","goal","method"],
+    "875cdc82219a": {"maxLength":131072,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/20571666877f"}},
+    "87ee1d8d6056": {"additionalProperties":false,"properties":{"$ref":"#/schemas/514bf6161cf2"},"required":["sessionId","turnId"],"type":"object"},
+    "87efc3f4d6c0": ["a pause marker on a paused goal alone"],
+    "8981409f8069": ["a definition-of-done check of at most 1024 UTF-8 bytes","a definition-of-done check on one line, not only whitespace"],
+    "8b51c0a1562b": {"items":{"$ref":"#/schemas/87ee1d8d6056"},"maxItems":64,"type":"array"},
+    "8d3e810a7e03": {"maxLength":118,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "8d84283928a1": {"pattern":"^[a-f0-9]{64}$","type":"string"},
+    "906b40adf99f": {"maximum":10000,"minimum":1,"type":"integer"},
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "97cc9ecfdea9": {"maximum":9007199254740991,"minimum":0,"type":"integer"},
+    "9a6ff6e5ee76": {"done":{"$ref":"#/schemas/bfcffb7ddeab"},"line":{"$ref":"#/schemas/0ee89ae8fd39"},"run":{"$ref":"#/schemas/c0db388a69c9"},"text":{"$ref":"#/schemas/3f370fe0fb43"}},
+    "9c4f3064cebf": ["active","paused","blocked","done","failed","cancelled","budget"],
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "aaa3312f1f75": ["evidence of at most 1024 UTF-8 bytes","evidence on one line, not only whitespace"],
+    "b66379b3fc9b": ["definition-of-done lines numbered from 1 in order"],
+    "bc07665749fa": {"at":{"$ref":"#/schemas/06004c4140bb"},"by":{"$ref":"#/schemas/a760ada44865"},"evidence":{"$ref":"#/schemas/d057933f3682"}},
+    "bfcffb7ddeab": {"anyOf":{"$ref":"#/schemas/23d9ce3aaf0f"}},
+    "c0db388a69c9": {"anyOf":{"$ref":"#/schemas/198e17821e96"}},
+    "c3ed2a42dd48": {"enum":{"$ref":"#/schemas/9c4f3064cebf"},"type":"string"},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "d057933f3682": {"maxLength":1024,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/aaa3312f1f75"}},
+    "d9524c2f8412": {"additionalProperties":false,"properties":{"$ref":"#/schemas/ed0d0d6e5d26"},"required":["limit","unit","used"],"type":"object"},
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "de5d75b68d9a": ["budget","digest","dod","revision","sessionId","setAt","state","text","version"],
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e6faba1c07f2": [{"$ref":"#/schemas/d9524c2f8412"},{"type":"null"}],
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "ea288f4ef558": {"maximum":9007199254740991,"minimum":1,"type":"integer"},
+    "ed0d0d6e5d26": {"limit":{"$ref":"#/schemas/906b40adf99f"},"unit":{"$ref":"#/schemas/2585a3adcbf0"},"used":{"$ref":"#/schemas/97cc9ecfdea9"}},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f458d24acf55": {"maxLength":1024,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/8981409f8069"}},
+    "fe02a34b20fa": {"items":{"$ref":"#/schemas/14fb06bb987f"},"maxItems":32,"minItems":1,"type":"array"},
+    "sha256:154c29ccaa2e0a155569bf93c2873303ee540ce52841c9468a079363ec4ea56a": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/8d3e810a7e03"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/70793141d9a8"},"type":"object"},
+    "sha256:1770e54efb9342a906cb3bca129198b09c02a3cc0558ba410cc48bbb9ac38036": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"goal":{"$ref":"#/schemas/14a0d26706ee"},"method":{"enum":["goal.update"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/834f54dd84dd"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:2851d132be7872c6e81d074d00d8f2aba0f023be07da9f5200312a69a97d8d03": {"additionalProperties":false,"properties":{"limit":{"anyOf":[{"maximum":50,"minimum":1,"type":"integer"},{"type":"null"}]},"projectId":{"$ref":"#/schemas/a760ada44865"},"state":{"anyOf":[{"$ref":"#/schemas/c3ed2a42dd48"},{"type":"null"}]}},"required":["projectId"],"type":"object"},
+    "sha256:2e1c55dd36997fed4cbd017cc5e759c11c91ea745946d1eaf06c695509f0f42e": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/8d3e810a7e03"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"goal":{"$ref":"#/schemas/14a0d26706ee"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"method":{"enum":["session.pause.preview"],"type":"string"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"turns":{"$ref":"#/schemas/8b51c0a1562b"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","sessionId","inputDigest","proof","validUntil","goal","method","turns"],"type":"object"},
+    "sha256:423dccc7e75ca1b055a88b84793175f9fbc5621dedc1232500149254574b18f0": {"additionalProperties":false,"properties":{"goal":{"anyOf":[{"$ref":"#/schemas/14a0d26706ee"},{"type":"null"}]},"history":{"anyOf":[{"items":{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"dod":{"items":{"$ref":"#/schemas/14fb06bb987f"},"maxItems":32,"type":"array"},"setAt":{"$ref":"#/schemas/06004c4140bb"},"setBy":{"$ref":"#/schemas/1f87a7a48bce"},"text":{"$ref":"#/schemas/875cdc82219a"},"version":{"$ref":"#/schemas/ea288f4ef558"}},"required":["digest","dod","setAt","text","version"],"type":"object"},"maxItems":16,"type":"array"},{"type":"null"}]},"method":{"enum":["goal.show"],"type":"string"},"revision":{"anyOf":[{"$ref":"#/schemas/db9972174813"},{"type":"null"}]},"sessionId":{"$ref":"#/schemas/a760ada44865"}},"required":["goal","method","revision","sessionId"],"type":"object","x-maia-opaque":["the goal of the requested Session at the record's revision"]},
+    "sha256:4513858d3cb9a6ed804c610ca25c0b7ac978b514c2ffd03e3822762f0c69a707": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"dod":{"$ref":"#/schemas/358557f912ac"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"text":{"anyOf":[{"$ref":"#/schemas/875cdc82219a"},{"type":"null"}]}},"required":{"$ref":"#/schemas/70793141d9a8"},"type":"object","x-maia-opaque":["a new text, a new definition of done or both"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:540ccc731764732420e363d1cde079181049ca71c578d322d6539538ae605442": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/70793141d9a8"},"type":"object"},
+    "sha256:71d7b4ec9297e9187b9248e0d05da94e47839292662b2f7d53c195f43072e493": {"additionalProperties":false,"properties":{"history":{"anyOf":[{"maximum":16,"minimum":1,"type":"integer"},{"type":"null"}]},"sessionId":{"$ref":"#/schemas/a760ada44865"}},"required":["sessionId"],"type":"object"},
+    "sha256:733c388429a62c1a526d135415a5bfc6692d936d09600b49ecea7f3c2f012cda": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"evidence":{"$ref":"#/schemas/d057933f3682"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"line":{"$ref":"#/schemas/0ee89ae8fd39"},"sessionId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","evidence","expectedRevision","line","sessionId"],"type":"object"},
+    "sha256:92f556f827d3ba5daca67f3198cbb6424117c59260d0916d4ee710d666b12c05": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"goal":{"$ref":"#/schemas/14a0d26706ee"},"method":{"enum":["goal.set"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["commandId","delivery","receipt","goal","method"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:9bdfc16d56cb9f3b1c0fc06a759e88a5db1100a9fd80ef6b3cb20a496a7dfacd": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"goal":{"$ref":"#/schemas/14a0d26706ee"},"method":{"enum":["goal.mark"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/834f54dd84dd"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:ab79f2cf54d8d7407634e3d774d10116c62bb3446455d53e6eb02a7f3fb0061c": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"goal":{"$ref":"#/schemas/14a0d26706ee"},"method":{"enum":["goal.transition"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/834f54dd84dd"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:b61694647dc5fa87f26519b3b683c98f039fe3fc58b254d2a8f9ac0fca368942": {"additionalProperties":false,"properties":{"budget":{"anyOf":[{"additionalProperties":false,"properties":{"limit":{"$ref":"#/schemas/906b40adf99f"},"unit":{"$ref":"#/schemas/2585a3adcbf0"}},"required":["limit","unit"],"type":"object"},{"type":"null"}]},"commandId":{"$ref":"#/schemas/a760ada44865"},"dod":{"$ref":"#/schemas/358557f912ac"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"text":{"$ref":"#/schemas/875cdc82219a"}},"required":["text","commandId","sessionId"],"type":"object"},
+    "sha256:bedab6a558db16bd3e04bbe314f1941820c1975ec83b0c202125eedd4597cc10": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"state":{"enum":["active","paused","blocked","done","failed","cancelled"],"type":"string"}},"required":["commandId","expectedRevision","sessionId","state"],"type":"object"},
+    "sha256:cff0e996abd602074af58434b9b0d99be6f3d30387b74190a67e1a2986876e79": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"goal":{"$ref":"#/schemas/14a0d26706ee"},"interrupted":{"$ref":"#/schemas/8b51c0a1562b"},"method":{"enum":["session.pause.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["commandId","delivery","receipt","expectedRevision","goal","interrupted","method"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:e9ec8ee335e7f97c9446c4e5b90204073826db75378b94947ba124e9a0844980": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"method":{"enum":["goal.clear"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"revision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","delivery","receipt","expectedRevision","method","revision","sessionId"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:f0ab4b1f1449a870c1f31182c8411ded6cc4f39ce224cc4956b585d6ed0ba220": {"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"budget":{"$ref":"#/schemas/57c114a78144"},"dod":{"additionalProperties":false,"properties":{"done":{"$ref":"#/schemas/97cc9ecfdea9"},"total":{"$ref":"#/schemas/97cc9ecfdea9"}},"required":["done","total"],"type":"object"},"revision":{"$ref":"#/schemas/db9972174813"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"setAt":{"$ref":"#/schemas/06004c4140bb"},"state":{"$ref":"#/schemas/c3ed2a42dd48"},"text":{"maxLength":200,"minLength":1,"type":"string"},"version":{"$ref":"#/schemas/ea288f4ef558"}},"required":["budget","dod","revision","sessionId","setAt","state","text","version"],"type":"object"},"maxItems":50,"type":"array"},"method":{"enum":["goal.list"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["items","method","projectId"],"type":"object"},
+    "sha256:f5e98b730242d779c0173fa1a4549b4b413d3069cb9ac64e92e182d73be0d6ee": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/8d3e810a7e03"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","sessionId","inputDigest","proof","validUntil"],"type":"object"}
+  }
 }

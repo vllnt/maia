@@ -297,26 +297,51 @@ Status: Source candidate. The protocol's operations are locked in
 feature. Each entry holds an operation's ID, risk, scope (`loopback-only`,
 `paired-operator`, `paired-reader`), surfaces, the protocol version it entered
 the lock under (`since`), and the digests of its input, output and error JSON
-Schema, which the protocol's own exporter writes from Effect Schema. The file
-keeps those schemas too, each repeated subtree once, so a check can compare
-their structure.
+Schema. The protocol's own exporter writes each schema from Effect Schema as
+a strict decoder reads it, `null` branches included. The file keeps those
+schemas too, one per line, each repeated subtree once behind a short `$ref`,
+so a check can compare their structure. `manifest.json` lists every shard
+with the digest of its text.
 
 `node scripts/quality/catalog-lock.mjs --check` runs in `pnpm check:static`
-and the pre-push checks. It exits 1 on a breaking change: a removed
-operation, field or union member, an added required field, a field that
-turns required or optional, a narrowed literal set, a changed risk or scope,
-a dropped surface, or any other schema difference it cannot prove additive.
-An added operation, optional field, literal, union member or surface passes,
-with a notice. `--write` (or `pnpm pins:write`) records the current catalog;
-an intended break updates the lock in the same pull request, which says why.
+and the pre-push checks. It exits 1 on a breaking change, which depends on
+the role of the schema:
+
+- Input: a removed operation, field or union member, an added required
+  field, a field that turns required or optional, a narrowed literal set, an
+  optional field added to an object that admitted any other key, or any
+  other difference it cannot prove additive. An optional field on a closed
+  object, a literal or a union member it gains passes, with a notice.
+- Output and error: any structural change. The SDK and the client core
+  decode responses strictly (excess properties, unknown literals and union
+  members fail), so a client released before the change refuses even an
+  added optional field. Only an annotation (a description, a title,
+  examples) may change.
+- Either: a changed risk or scope, a dropped surface. An added operation or
+  surface passes, with a notice.
+- The lock itself: a shard the manifest lists that is gone, a shard it does
+  not list, an empty shard, a shard whose text or domain does not match, an
+  operation in two shards, a stored schema no operation reaches, a `since`
+  that names no protocol version, or a stored schema that does not match its
+  digest.
+
+`--write` (or `pnpm pins:write`) records the current catalog; an intended
+break updates the lock in the same pull request, which says why. An Effect
+upgrade can change how the exporter writes a schema without changing what it
+admits, and the check then reports breaks: read them, and when each one is
+the exporter's and not the contract's, run `--write` and say so in the pull
+request.
 
 JSON Schema cannot express a custom filter or a declaration, and the exporter
-drops both silently. Each exported schema lists them under `x-maia-opaque` by
-path and label (`.text: text of at most 8192 UTF-8 bytes`), and the check
-fails on any label that goes, changes or appears on a field that was there
-before. A change to a predicate that keeps its label stays out of sight; give
-such a check a new label. A schema the exporter cannot write at all fails the
-check.
+drops both silently. The lock lists each one's label under `x-maia-opaque` on
+the schema node it constrains (`"x-maia-opaque": ["text of at most 8192 UTF-8
+bytes"]`), and the check counts them: on a node that both schemas have, a
+label that goes, changes or appears breaks, as does a list that is not sorted
+labels. A label that arrives with a new field or union member travels with
+it. A label whose node the export lacks stays on the deepest node it
+reaches, after the JSON Pointer of the rest of its path. A change to a
+predicate that keeps its label stays out of sight; give such a check a new
+label. A schema the exporter cannot write at all fails the check.
 
 ## Flaky tests
 

@@ -48,7 +48,6 @@ const maximumDiffBytes = 64 * 1024 * 1024;
 /**
  * @typedef {Readonly<{
  *   header: boolean;
- *   lines: ReadonlyArray<AddedLine>;
  *   next: number;
  *   path: string;
  * }>} DiffState
@@ -105,22 +104,21 @@ const readHeaderLine = (state, text) => {
   return hunk ? { ...state, header: false, next: Number(hunk[1]) } : state;
 };
 
-/** @param {DiffState} state @param {string} text @returns {DiffState} */
-const readHunkLine = (state, text) => {
+/**
+ * Appends an added line to `lines`: copying the list per line would make a
+ * large diff quadratic.
+ * @param {DiffState} state @param {string} text @param {Array<AddedLine>} lines
+ * @returns {DiffState}
+ */
+const readHunkLine = (state, text, lines) => {
   const hunk = hunkPattern.exec(text);
   if (hunk) return { ...state, next: Number(hunk[1]) };
   if (!text.startsWith("+")) return state;
   if (state.path === "") {
     throw new Error("Could not tell which file a staged line belongs to.");
   }
-  return {
-    ...state,
-    lines: [
-      ...state.lines,
-      { line: state.next, path: state.path, text: text.slice(1) },
-    ],
-    next: state.next + 1,
-  };
+  lines.push({ line: state.next, path: state.path, text: text.slice(1) });
+  return { ...state, next: state.next + 1 };
 };
 
 /**
@@ -130,7 +128,9 @@ const readHunkLine = (state, text) => {
  * @param {string} diff
  * @returns {ReadonlyArray<AddedLine>}
  */
-export const parseAddedLines = (diff) =>
+export const parseAddedLines = (diff) => {
+  /** @type {Array<AddedLine>} */
+  const lines = [];
   diff.split("\n").reduce(
     /** @param {DiffState} state @returns {DiffState} */
     (state, text) => {
@@ -139,10 +139,12 @@ export const parseAddedLines = (diff) =>
       }
       return state.header
         ? readHeaderLine(state, text)
-        : readHunkLine(state, text);
+        : readHunkLine(state, text, lines);
     },
-    { header: false, lines: [], next: 0, path: "" },
-  ).lines;
+    { header: false, next: 0, path: "" },
+  );
+  return lines;
+};
 
 /** @param {ReadonlyArray<AddedLine>} lines @returns {ReadonlyArray<string>} */
 export const findSecrets = (lines) =>

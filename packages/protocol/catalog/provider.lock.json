@@ -2,10 +2,10 @@
   "domain": "provider",
   "operations": [
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "provider.pool.list",
       "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
-      "output": "sha256:d7a42044ec34bbc195fa123c525dcfedfb9b6b4c10b8f8f4aea083ff62af5f1a",
+      "output": "sha256:170585ac5e1f68db419c3bca379a7f59930ade5e3ca2edb36c2906defb076f43",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -18,139 +18,12 @@
       ]
     }
   ],
+  "schemaVersion": "maia.catalog-lock/v1",
   "schemas": {
-    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "type": "string"
-        },
-        "message": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "resource": {
-          "enum": [
-            "cpu",
-            "disk",
-            "memory"
-          ],
-          "type": "string"
-        },
-        "retryable": {
-          "type": "boolean"
-        },
-        "saturation": {
-          "enum": [
-            "admission",
-            "account",
-            "host"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message",
-        "retryable"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ": a resource on every host saturation",
-        ": a resource only on a host saturation",
-        ": a saturation kind only on a saturated error"
-      ]
-    },
-    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
-      "additionalProperties": false,
-      "type": "object"
-    },
-    "sha256:d7a42044ec34bbc195fa123c525dcfedfb9b6b4c10b8f8f4aea083ff62af5f1a": {
-      "additionalProperties": false,
-      "properties": {
-        "method": {
-          "enum": [
-            "provider.pool.list"
-          ],
-          "type": "string"
-        },
-        "pools": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "availableCredentialCount": {
-                "maximum": 32,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "credentialCount": {
-                "maximum": 32,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "default": {
-                "type": "boolean"
-              },
-              "model": {
-                "maxLength": 256,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
-                "type": "string"
-              },
-              "poolId": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                "type": "string"
-              },
-              "providerId": {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-                "type": "string"
-              }
-            },
-            "required": [
-              "availableCredentialCount",
-              "credentialCount",
-              "default",
-              "model",
-              "poolId",
-              "providerId"
-            ],
-            "type": "object"
-          },
-          "maxItems": 16,
-          "type": "array"
-        },
-        "releaseQualified": {
-          "enum": [
-            false
-          ],
-          "type": "boolean"
-        },
-        "schemaVersion": {
-          "enum": [
-            "maia.provider/v1"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "method",
-        "pools",
-        "releaseQualified",
-        "schemaVersion"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ": a bounded provider pool list with unique pool IDs, valid counts, and at most one default"
-      ]
-    }
-  },
-  "schemaVersion": "maia.catalog-lock/v1"
+    "90ab5badee0c": {"maximum":32,"minimum":0,"type":"integer"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "sha256:170585ac5e1f68db419c3bca379a7f59930ade5e3ca2edb36c2906defb076f43": {"additionalProperties":false,"properties":{"method":{"enum":["provider.pool.list"],"type":"string"},"pools":{"items":{"additionalProperties":false,"properties":{"availableCredentialCount":{"$ref":"#/schemas/90ab5badee0c"},"credentialCount":{"$ref":"#/schemas/90ab5badee0c"},"default":{"type":"boolean"},"model":{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:/-]*$","type":"string"},"poolId":{"$ref":"#/schemas/a760ada44865"},"providerId":{"$ref":"#/schemas/a760ada44865"}},"required":["availableCredentialCount","credentialCount","default","model","poolId","providerId"],"type":"object"},"maxItems":16,"type":"array"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":["maia.provider/v1"],"type":"string"}},"required":["method","pools","releaseQualified","schemaVersion"],"type":"object","x-maia-opaque":["a bounded provider pool list with unique pool IDs, valid counts, and at most one default"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"}
+  }
 }

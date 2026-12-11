@@ -2,10 +2,10 @@
   "domain": "inbox",
   "operations": [
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "inbox.list",
-      "input": "sha256:497478fce848d4c5c16d7ad8c0e4fa70e1860f4e4151352eb36e0080ea329f9d",
-      "output": "sha256:e13b097ae18f15fda5cbc4d6eac6db59d7d18e860c39ef49aea29dadb5089bce",
+      "input": "sha256:5f82f0df1413156e7327dc3c5ec8f37afabd86546038dac613d6d40e7fef679c",
+      "output": "sha256:09e355975b5e0ebe8e2a15a203b393d2e60dcde768fae58949df1df11c56b835",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -19,10 +19,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "inbox.post",
-      "input": "sha256:7b7eb8ee92bf9c07640f8e3251b8457ca19ee6814d7350e80a6526b748dc7238",
-      "output": "sha256:cfc3e5d20cec0b738007f29f7fe10e82e9d21b8db16bf2a3f22aeb3e01fb1090",
+      "input": "sha256:d12c1f98033cad13537ac876991a9a527fd73bcdbb530b07f12d33ff6bfaf888",
+      "output": "sha256:e3f620d315165b7f915a918d3fb80e7d7e8ec7064b331857c1e2c2daf04407b7",
       "risk": "reversible",
       "scope": [],
       "since": "maia.protocol/v1alpha1",
@@ -32,10 +32,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "inbox.show",
       "input": "sha256:e33600f294b25edb6d624bc6fd1a9bcc50b88debf4de5eb3541c6c46f5c6d014",
-      "output": "sha256:3406c9b3bd13271238a5c69ad00142b6b3c241d92606f8c1d0d2ed686313b7a0",
+      "output": "sha256:06c0974ae3d014a6c9683d19c6e974dc598e843ec3305b37928cd2cb86c14e79",
       "risk": "read",
       "scope": [
         "paired-operator",
@@ -49,10 +49,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "inbox.respond",
-      "input": "sha256:047435ac789c0dead8fd1181e828385e686c82cf89caecade66b834623971c83",
-      "output": "sha256:130adf23a879e7b30844a992eef956193edb7cfd16fc2b2c866a6aa964c12a10",
+      "input": "sha256:a0d288dcf764af613ccdb7f236717b514c19583dd7fff9a7ff778ca02efce690",
+      "output": "sha256:fa490ddda3f424fb7561c3d14823ab308b3648f6d3d0ac1a817b5cb9d778ff74",
       "risk": "consequential",
       "scope": [
         "paired-operator"
@@ -65,10 +65,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "inbox.settle",
-      "input": "sha256:6658f42ea3b4791c7e836308aa31e2f93751c3fa476e72a84a1181497cef80ef",
-      "output": "sha256:3f3b5319989b035e333f7e49e9829f7511a9840c9e1607aa633b2662917013a7",
+      "input": "sha256:779b35dda7d223434e0e2ae625c561ab2b04e3afc8da0bd70838f4f58d82af24",
+      "output": "sha256:845a26bd7c5fa38f3306444463f65e2d35e59376c0e8ec7d0d477e7be0d2278d",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -81,10 +81,10 @@
       ]
     },
     {
-      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
       "id": "inbox.snooze",
-      "input": "sha256:9edace08594a245a1dfea8c6809570064d2957f8fad93bc0d4bc8adc67504854",
-      "output": "sha256:a8459cfdb0774ce35e8f7e1edc79bb467a7f4bcecc357dcdd9e6353f883d0911",
+      "input": "sha256:660df9873e5891ca809ee388e907164c89c7dde3dfdd0092461db5a73376163e",
+      "output": "sha256:9ac5f021bd85996f6916b66509626c78a65bc12276e96f10d6165e567a41bd27",
       "risk": "reversible",
       "scope": [
         "paired-operator"
@@ -97,1343 +97,122 @@
       ]
     }
   ],
+  "schemaVersion": "maia.catalog-lock/v1",
   "schemas": {
-    "sha256:047435ac789c0dead8fd1181e828385e686c82cf89caecade66b834623971c83": {
-      "additionalProperties": false,
-      "properties": {
-        "answer": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "answers": {
-          "items": {
-            "items": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 8,
-            "minItems": 1,
-            "type": "array"
-          },
-          "maxItems": 4,
-          "minItems": 1,
-          "type": "array"
-        },
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "decision": {
-          "enum": [
-            "answer",
-            "approve",
-            "approve_for_session",
-            "deny"
-          ],
-          "type": "string"
-        },
-        "itemId": {
-          "allOf": [
-            {
-              "pattern": "^inbox_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "reason": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "requestDigest": {
-          "pattern": "^sha256:[a-f0-9]{64}$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "itemId",
-        "commandId",
-        "decision",
-        "requestDigest"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".answer: text of at most 4096 UTF-8 bytes",
-        ".answers[][]: text of at most 1024 UTF-8 bytes",
-        ".reason: text of at most 1024 UTF-8 bytes",
-        ": an answer only to answer, a reason only to deny"
-      ]
-    },
-    "sha256:130adf23a879e7b30844a992eef956193edb7cfd16fc2b2c866a6aa964c12a10": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "approval": {
-              "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
-            },
-            "commandId": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-              "type": "string"
-            },
-            "delivery": {
-              "enum": [
-                "duplicate",
-                "new"
-              ],
-              "type": "string"
-            },
-            "item": {
-              "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-            },
-            "method": {
-              "enum": [
-                "inbox.respond"
-              ],
-              "type": "string"
-            },
-            "receipt": {
-              "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-            }
-          },
-          "required": [
-            "commandId",
-            "delivery",
-            "item",
-            "receipt",
-            "approval",
-            "method"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "commandId": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-              "type": "string"
-            },
-            "confirmation": {
-              "$ref": "#/schemas/sha256:957230369d7c8b0ddba1980a5e6a0e808c720fd6b3aecc626765be6480beb329"
-            },
-            "delivery": {
-              "enum": [
-                "duplicate",
-                "new"
-              ],
-              "type": "string"
-            },
-            "executed": {
-              "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-            },
-            "item": {
-              "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-            },
-            "method": {
-              "enum": [
-                "inbox.respond"
-              ],
-              "type": "string"
-            },
-            "receipt": {
-              "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-            }
-          },
-          "required": [
-            "commandId",
-            "delivery",
-            "item",
-            "receipt",
-            "confirmation",
-            "method"
-          ],
-          "type": "object"
-        }
-      ],
-      "x-maia-opaque": [
-        ".approval.createdAt: a valid UTC calendar timestamp",
-        ".approval.expiresAt: a valid UTC calendar timestamp",
-        ".approval.options[].label: text of at most 240 UTF-8 bytes",
-        ".approval.questions[].header: text of at most 8192 UTF-8 bytes",
-        ".approval.questions[].options: the recommended option first, and no other",
-        ".approval.questions[].options[].description: text of at most 1024 UTF-8 bytes",
-        ".approval.questions[].options[].label: text of at most 240 UTF-8 bytes",
-        ".approval.questions[].question: text of at most 8192 UTF-8 bytes",
-        ".approval.reason: text of at most 1024 UTF-8 bytes",
-        ".approval.resolution.answer: text of at most 4096 UTF-8 bytes",
-        ".approval.resolution.answers[][]: text of at most 1024 UTF-8 bytes",
-        ".approval.resolution.guardRevision: a signed 64-bit non-negative revision",
-        ".approval.resolution.reason: text of at most 1024 UTF-8 bytes",
-        ".approval.resolution.resolvedAt: a valid UTC calendar timestamp",
-        ".approval.revision: a signed 64-bit non-negative revision",
-        ".approval.summary: text of at most 8192 UTF-8 bytes",
-        ".approval: a consistent approval lifecycle",
-        ".confirmation.createdAt: a valid UTC calendar timestamp",
-        ".confirmation.expiresAt: a valid UTC calendar timestamp",
-        ".confirmation.resolution.reason: text of at most 1024 UTF-8 bytes",
-        ".confirmation.resolution.resolvedAt: a valid UTC calendar timestamp",
-        ".confirmation.revision: a signed 64-bit non-negative revision",
-        ".confirmation: a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone",
-        ".executed.aggregateRevision: a signed 64-bit non-negative revision",
-        ".executed.createdAt: a valid UTC calendar timestamp",
-        ".executed.eventCursor: a signed 64-bit non-negative revision",
-        ".executed.updatedAt: a valid UTC calendar timestamp",
-        ".item.createdAt: a valid UTC calendar timestamp",
-        ".item.createdAt: a valid UTC calendar timestamp",
-        ".item.revision: a signed 64-bit non-negative revision",
-        ".item.revision: a signed 64-bit non-negative revision",
-        ".item.snoozedUntil: a valid UTC calendar timestamp",
-        ".item.snoozedUntil: a valid UTC calendar timestamp",
-        ".item.updatedAt: a valid UTC calendar timestamp",
-        ".item.updatedAt: a valid UTC calendar timestamp",
-        ".item: a consistent inbox item",
-        ".item: a consistent inbox item",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": a decided proposal bound to the person's receipt",
-        ": a resolved approval bound to its receipt"
-      ]
-    },
-    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "type": "string"
-        },
-        "message": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "resource": {
-          "enum": [
-            "cpu",
-            "disk",
-            "memory"
-          ],
-          "type": "string"
-        },
-        "retryable": {
-          "type": "boolean"
-        },
-        "saturation": {
-          "enum": [
-            "admission",
-            "account",
-            "host"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message",
-        "retryable"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ": a resource on every host saturation",
-        ": a resource only on a host saturation",
-        ": a saturation kind only on a saturated error"
-      ]
-    },
-    "sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:550a5aa04d7b748af3c64125a990123c3cf224129772c9537adc8f12cf50769d"
-      },
-      "required": [
-        "createdAt",
-        "itemId",
-        "kind",
-        "principalId",
-        "revision",
-        "schemaVersion",
-        "state",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:2f2e5f431ba2119137f0bb0292d590aec1b2bd2c8a1244bafba80a3cb4235b07": {
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "expiresAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "input": {
-        "type": "object"
-      },
-      "inputDigest": {
-        "pattern": "^[a-f0-9]{64}$",
-        "type": "string"
-      },
-      "itemId": {
-        "allOf": [
-          {
-            "pattern": "^inbox_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "operation": {
-        "maxLength": 128,
-        "minLength": 1,
-        "type": "string"
-      },
-      "principalId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "principalName": {
-        "pattern": "^[a-z][a-z0-9-]{0,31}$",
-        "type": "string"
-      },
-      "requestDigest": {
-        "pattern": "^sha256:[a-f0-9]{64}$",
-        "type": "string"
-      },
-      "resolution": {
-        "$ref": "#/schemas/sha256:32355aab18866970219565d098be396660a36c581ea15ade6960058c645e7a3d"
-      },
-      "revision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "status": {
-        "enum": [
-          "confirmed",
-          "denied",
-          "expired",
-          "pending"
-        ],
-        "type": "string"
-      },
-      "targets": {
-        "$ref": "#/schemas/sha256:c5b4885902ba48d830301fc87e68ce6c5b9ab665b14362e12a13357370bd3e5d"
-      }
-    },
-    "sha256:32355aab18866970219565d098be396660a36c581ea15ade6960058c645e7a3d": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:fc100def652dc27365fd25cca373d34f11a401dea011708bb7b6a65b5fa4410b"
-      },
-      "required": [
-        "actorId",
-        "resolvedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:3406c9b3bd13271238a5c69ad00142b6b3c241d92606f8c1d0d2ed686313b7a0": {
-      "additionalProperties": false,
-      "properties": {
-        "approval": {
-          "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
-        },
-        "confirmation": {
-          "$ref": "#/schemas/sha256:957230369d7c8b0ddba1980a5e6a0e808c720fd6b3aecc626765be6480beb329"
-        },
-        "item": {
-          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-        },
-        "markdown": {
-          "maxLength": 65536,
-          "minLength": 1,
-          "pattern": "\\S",
-          "type": "string"
-        },
-        "method": {
-          "enum": [
-            "inbox.show"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "item",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".approval.createdAt: a valid UTC calendar timestamp",
-        ".approval.expiresAt: a valid UTC calendar timestamp",
-        ".approval.options[].label: text of at most 240 UTF-8 bytes",
-        ".approval.questions[].header: text of at most 8192 UTF-8 bytes",
-        ".approval.questions[].options: the recommended option first, and no other",
-        ".approval.questions[].options[].description: text of at most 1024 UTF-8 bytes",
-        ".approval.questions[].options[].label: text of at most 240 UTF-8 bytes",
-        ".approval.questions[].question: text of at most 8192 UTF-8 bytes",
-        ".approval.reason: text of at most 1024 UTF-8 bytes",
-        ".approval.resolution.answer: text of at most 4096 UTF-8 bytes",
-        ".approval.resolution.answers[][]: text of at most 1024 UTF-8 bytes",
-        ".approval.resolution.guardRevision: a signed 64-bit non-negative revision",
-        ".approval.resolution.reason: text of at most 1024 UTF-8 bytes",
-        ".approval.resolution.resolvedAt: a valid UTC calendar timestamp",
-        ".approval.revision: a signed 64-bit non-negative revision",
-        ".approval.summary: text of at most 8192 UTF-8 bytes",
-        ".approval: a consistent approval lifecycle",
-        ".confirmation.createdAt: a valid UTC calendar timestamp",
-        ".confirmation.expiresAt: a valid UTC calendar timestamp",
-        ".confirmation.resolution.reason: text of at most 1024 UTF-8 bytes",
-        ".confirmation.resolution.resolvedAt: a valid UTC calendar timestamp",
-        ".confirmation.revision: a signed 64-bit non-negative revision",
-        ".confirmation: a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone",
-        ".item.createdAt: a valid UTC calendar timestamp",
-        ".item.revision: a signed 64-bit non-negative revision",
-        ".item.snoozedUntil: a valid UTC calendar timestamp",
-        ".item.updatedAt: a valid UTC calendar timestamp",
-        ".item: a consistent inbox item",
-        ".markdown: Markdown of at most 65536 UTF-8 bytes",
-        ".markdown: Markdown with no control character but tabs and line breaks, and no bidirectional override",
-        ": the approval, the proposal or the text the item names"
-      ]
-    },
-    "sha256:3f3b5319989b035e333f7e49e9829f7511a9840c9e1607aa633b2662917013a7": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "item": {
-          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-        },
-        "method": {
-          "enum": [
-            "inbox.settle"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "item",
-        "receipt",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".item.createdAt: a valid UTC calendar timestamp",
-        ".item.revision: a signed 64-bit non-negative revision",
-        ".item.snoozedUntil: a valid UTC calendar timestamp",
-        ".item.updatedAt: a valid UTC calendar timestamp",
-        ".item: a consistent inbox item",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an inbox item bound to its receipt"
-      ]
-    },
-    "sha256:497478fce848d4c5c16d7ad8c0e4fa70e1860f4e4151352eb36e0080ea329f9d": {
-      "additionalProperties": false,
-      "properties": {
-        "limit": {
-          "maximum": 50,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "state": {
-          "enum": [
-            "open",
-            "settled",
-            "snoozed"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "limit"
-      ],
-      "type": "object"
-    },
-    "sha256:550a5aa04d7b748af3c64125a990123c3cf224129772c9537adc8f12cf50769d": {
-      "approvalId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "botName": {
-        "pattern": "^[a-z][a-z0-9-]{0,31}$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "itemId": {
-        "allOf": [
-          {
-            "pattern": "^inbox_[a-f0-9]{32}$"
-          }
-        ],
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "kind": {
-        "enum": [
-          "approval",
-          "confirmation",
-          "failed_turn",
-          "finished_session",
-          "goal_drift",
-          "must_read",
-          "question",
-          "secret_request"
-        ],
-        "type": "string"
-      },
-      "principalId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "revision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.inbox/v1"
-        ],
-        "type": "string"
-      },
-      "secretName": {
-        "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
-        "type": "string"
-      },
-      "sessionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "snoozedUntil": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "state": {
-        "enum": [
-          "open",
-          "settled",
-          "snoozed"
-        ],
-        "type": "string"
-      },
-      "title": {
-        "allOf": [
-          {
-            "pattern": "\\S"
-          }
-        ],
-        "maxLength": 120,
-        "minLength": 1,
-        "pattern": "^[^\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]*$",
-        "type": "string"
-      },
-      "turnId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:6658f42ea3b4791c7e836308aa31e2f93751c3fa476e72a84a1181497cef80ef": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "itemId": {
-          "allOf": [
-            {
-              "pattern": "^inbox_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "itemId"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision"
-      ]
-    },
-    "sha256:6cef9dfc650f99737c4fc524a991fb2c8ea2174644b774cf89fd6bbeefe82e9a": {
-      "actorId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "answer": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "answers": {
-        "items": {
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 8,
-          "minItems": 1,
-          "type": "array"
-        },
-        "maxItems": 4,
-        "minItems": 1,
-        "type": "array"
-      },
-      "forSession": {
-        "enum": [
-          true
-        ],
-        "type": "boolean"
-      },
-      "guardRevision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "reason": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "resolvedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:77ed32c7863ea5c2014b1701c18821a75321ee76483409fcc950e0ead1e9ef3a": {
-      "items": {
-        "$ref": "#/schemas/sha256:d121468de09910026cda8439b14d98466cbe31a9c189a4d3ec787090ab51a8a8"
-      },
-      "maxItems": 8,
-      "minItems": 2,
-      "type": "array"
-    },
-    "sha256:7b7eb8ee92bf9c07640f8e3251b8457ca19ee6814d7350e80a6526b748dc7238": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "markdown": {
-          "maxLength": 65536,
-          "minLength": 1,
-          "pattern": "\\S",
-          "type": "string"
-        },
-        "title": {
-          "allOf": [
-            {
-              "pattern": "\\S"
-            }
-          ],
-          "maxLength": 120,
-          "minLength": 1,
-          "pattern": "^[^\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "markdown",
-        "title"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".markdown: Markdown of at most 65536 UTF-8 bytes",
-        ".markdown: Markdown with no control character but tabs and line breaks, and no bidirectional override"
-      ]
-    },
-    "sha256:83089edd7505430f5e40153b8e20179140287974ddecd2b60b6780eac18ec1da": {
-      "header": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "multiSelect": {
-        "enum": [
-          true
-        ],
-        "type": "boolean"
-      },
-      "options": {
-        "$ref": "#/schemas/sha256:77ed32c7863ea5c2014b1701c18821a75321ee76483409fcc950e0ead1e9ef3a"
-      },
-      "question": {
-        "minLength": 1,
-        "type": "string"
-      }
-    },
-    "sha256:9192d67c386aaba9de07cdbe0a9ad038559f3bfdefe109fe80e67d9c468a9f83": {
-      "approvalId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "executor": {
-        "enum": [
-          "claude-code",
-          "codex-cli",
-          "antigravity",
-          "grok-cli",
-          "maia-agent",
-          "pi"
-        ],
-        "type": "string"
-      },
-      "expiresAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "forSessionOffered": {
-        "type": "boolean"
-      },
-      "kind": {
-        "enum": [
-          "command",
-          "file_change",
-          "question",
-          "tool"
-        ],
-        "type": "string"
-      },
-      "options": {
-        "items": {
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "optionId": {
-              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
-              "type": "string"
-            }
-          },
-          "required": [
-            "label",
-            "optionId"
-          ],
-          "type": "object"
-        },
-        "maxItems": 8,
-        "minItems": 2,
-        "type": "array"
-      },
-      "questions": {
-        "$ref": "#/schemas/sha256:ea95d493ad597f2569eb8def6a00fdd773e191a242b009f3e2ef03e856e03a93"
-      },
-      "reason": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "requestDigest": {
-        "pattern": "^sha256:[a-f0-9]{64}$",
-        "type": "string"
-      },
-      "resolution": {
-        "$ref": "#/schemas/sha256:bca728992bc11aac2266b31788ca5df6a831e957fac2dd8c6d32f66d69238d4a"
-      },
-      "revision": {
-        "allOf": [
-          {
-            "pattern": "^[12]$"
-          }
-        ],
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          "maia.approval/v1"
-        ],
-        "type": "string"
-      },
-      "sessionId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "status": {
-        "enum": [
-          "approved",
-          "answered",
-          "cancelled",
-          "denied",
-          "expired",
-          "pending"
-        ],
-        "type": "string"
-      },
-      "summary": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "turnId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "workspaceId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      }
-    },
-    "sha256:957230369d7c8b0ddba1980a5e6a0e808c720fd6b3aecc626765be6480beb329": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:2f2e5f431ba2119137f0bb0292d590aec1b2bd2c8a1244bafba80a3cb4235b07"
-      },
-      "required": [
-        "expiresAt",
-        "input",
-        "inputDigest",
-        "requestDigest",
-        "targets",
-        "createdAt",
-        "itemId",
-        "operation",
-        "principalId",
-        "status"
-      ],
-      "type": "object"
-    },
-    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
-      "actorId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "aggregateRevision": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "commandId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "createdAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      },
-      "eventCursor": {
-        "maxLength": 19,
-        "minLength": 1,
-        "pattern": "^(?:0|[1-9]\\d*)$",
-        "type": "string"
-      },
-      "method": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "proposedBy": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "receiptId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "schemaVersion": {
-        "enum": [
-          1
-        ],
-        "type": "number"
-      },
-      "state": {
-        "enum": [
-          "succeeded"
-        ],
-        "type": "string"
-      },
-      "target": {
-        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
-      },
-      "updatedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    },
-    "sha256:9edace08594a245a1dfea8c6809570064d2957f8fad93bc0d4bc8adc67504854": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "expectedRevision": {
-          "maxLength": 19,
-          "minLength": 1,
-          "pattern": "^(?:0|[1-9]\\d*)$",
-          "type": "string"
-        },
-        "itemId": {
-          "allOf": [
-            {
-              "pattern": "^inbox_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "until": {
-          "maxLength": 64,
-          "minLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "commandId",
-        "expectedRevision",
-        "itemId",
-        "until"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".expectedRevision: a signed 64-bit non-negative revision",
-        ".until: a valid UTC calendar timestamp"
-      ]
-    },
-    "sha256:a8459cfdb0774ce35e8f7e1edc79bb467a7f4bcecc357dcdd9e6353f883d0911": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "item": {
-          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-        },
-        "method": {
-          "enum": [
-            "inbox.snooze"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "item",
-        "receipt",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".item.createdAt: a valid UTC calendar timestamp",
-        ".item.revision: a signed 64-bit non-negative revision",
-        ".item.snoozedUntil: a valid UTC calendar timestamp",
-        ".item.updatedAt: a valid UTC calendar timestamp",
-        ".item: a consistent inbox item",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": an inbox item bound to its receipt"
-      ]
-    },
-    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
-      },
-      "required": [
-        "actorId",
-        "aggregateRevision",
-        "commandId",
-        "createdAt",
-        "eventCursor",
-        "method",
-        "receiptId",
-        "schemaVersion",
-        "state",
-        "target",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:b77818a1439d577e5764b51f8a8833569292c31001a99bd33a1675e8dc17d857": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:83089edd7505430f5e40153b8e20179140287974ddecd2b60b6780eac18ec1da"
-      },
-      "required": [
-        "question"
-      ],
-      "type": "object"
-    },
-    "sha256:bca728992bc11aac2266b31788ca5df6a831e957fac2dd8c6d32f66d69238d4a": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:6cef9dfc650f99737c4fc524a991fb2c8ea2174644b774cf89fd6bbeefe82e9a"
-      },
-      "required": [
-        "actorId",
-        "resolvedAt"
-      ],
-      "type": "object"
-    },
-    "sha256:c5b4885902ba48d830301fc87e68ce6c5b9ab665b14362e12a13357370bd3e5d": {
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-            "type": "string"
-          },
-          "type": {
-            "pattern": "^[a-z][a-z_]{0,31}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "type"
-        ],
-        "type": "object"
-      },
-      "maxItems": 16,
-      "type": "array"
-    },
-    "sha256:cfc3e5d20cec0b738007f29f7fe10e82e9d21b8db16bf2a3f22aeb3e01fb1090": {
-      "additionalProperties": false,
-      "properties": {
-        "commandId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "delivery": {
-          "enum": [
-            "duplicate",
-            "new"
-          ],
-          "type": "string"
-        },
-        "item": {
-          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-        },
-        "method": {
-          "enum": [
-            "inbox.post"
-          ],
-          "type": "string"
-        },
-        "receipt": {
-          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
-        }
-      },
-      "required": [
-        "commandId",
-        "delivery",
-        "item",
-        "receipt",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".item.createdAt: a valid UTC calendar timestamp",
-        ".item.revision: a signed 64-bit non-negative revision",
-        ".item.snoozedUntil: a valid UTC calendar timestamp",
-        ".item.updatedAt: a valid UTC calendar timestamp",
-        ".item: a consistent inbox item",
-        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
-        ".receipt.createdAt: a valid UTC calendar timestamp",
-        ".receipt.eventCursor: a signed 64-bit non-negative revision",
-        ".receipt.updatedAt: a valid UTC calendar timestamp",
-        ": a must-read item",
-        ": an inbox item bound to its receipt"
-      ]
-    },
-    "sha256:d121468de09910026cda8439b14d98466cbe31a9c189a4d3ec787090ab51a8a8": {
-      "additionalProperties": false,
-      "properties": {
-        "description": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "label": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "optionId": {
-          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
-          "type": "string"
-        },
-        "recommended": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "label",
-        "optionId"
-      ],
-      "type": "object"
-    },
-    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        },
-        "type": {
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "type"
-      ],
-      "type": "object"
-    },
-    "sha256:e13b097ae18f15fda5cbc4d6eac6db59d7d18e860c39ef49aea29dadb5089bce": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
-          },
-          "maxItems": 50,
-          "type": "array"
-        },
-        "method": {
-          "enum": [
-            "inbox.list"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "items",
-        "method"
-      ],
-      "type": "object",
-      "x-maia-opaque": [
-        ".items[].createdAt: a valid UTC calendar timestamp",
-        ".items[].revision: a signed 64-bit non-negative revision",
-        ".items[].snoozedUntil: a valid UTC calendar timestamp",
-        ".items[].updatedAt: a valid UTC calendar timestamp",
-        ".items[]: a consistent inbox item",
-        ": unique inbox items"
-      ]
-    },
-    "sha256:e33600f294b25edb6d624bc6fd1a9bcc50b88debf4de5eb3541c6c46f5c6d014": {
-      "additionalProperties": false,
-      "properties": {
-        "itemId": {
-          "allOf": [
-            {
-              "pattern": "^inbox_[a-f0-9]{32}$"
-            }
-          ],
-          "maxLength": 128,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "itemId"
-      ],
-      "type": "object"
-    },
-    "sha256:ea95d493ad597f2569eb8def6a00fdd773e191a242b009f3e2ef03e856e03a93": {
-      "items": {
-        "$ref": "#/schemas/sha256:b77818a1439d577e5764b51f8a8833569292c31001a99bd33a1675e8dc17d857"
-      },
-      "maxItems": 4,
-      "minItems": 1,
-      "type": "array"
-    },
-    "sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f": {
-      "additionalProperties": false,
-      "properties": {
-        "$ref": "#/schemas/sha256:9192d67c386aaba9de07cdbe0a9ad038559f3bfdefe109fe80e67d9c468a9f83"
-      },
-      "required": [
-        "approvalId",
-        "createdAt",
-        "executor",
-        "expiresAt",
-        "forSessionOffered",
-        "kind",
-        "requestDigest",
-        "revision",
-        "schemaVersion",
-        "sessionId",
-        "status",
-        "summary",
-        "turnId",
-        "workspaceId"
-      ],
-      "type": "object"
-    },
-    "sha256:fc100def652dc27365fd25cca373d34f11a401dea011708bb7b6a65b5fa4410b": {
-      "actorId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "executedReceiptId": {
-        "maxLength": 128,
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
-        "type": "string"
-      },
-      "reason": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "resolvedAt": {
-        "maxLength": 64,
-        "minLength": 10,
-        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
-        "type": "string"
-      }
-    }
-  },
-  "schemaVersion": "maia.catalog-lock/v1"
+    "00ff1690e41a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/deb6eea3f427"},"required":["id","type"],"type":"object"},
+    "027412faef28": {"approvalId":{"$ref":"#/schemas/1f87a7a48bce"},"botName":{"$ref":"#/schemas/7c47eb4b6f5f"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"itemId":{"$ref":"#/schemas/74c0434664ee"},"kind":{"$ref":"#/schemas/deb24879ef72"},"principalId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"$ref":"#/schemas/9dac9b2fe725"},"secretName":{"$ref":"#/schemas/13fde3fb90b2"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"},"snoozedUntil":{"$ref":"#/schemas/48d2374554d5"},"state":{"$ref":"#/schemas/3766b92fd86b"},"title":{"$ref":"#/schemas/28303e0eb91a"},"turnId":{"$ref":"#/schemas/1f87a7a48bce"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "058ee6b19746": {"approvalId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"executor":{"$ref":"#/schemas/9e98c6b41073"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"forSessionOffered":{"type":"boolean"},"kind":{"$ref":"#/schemas/8e92a6cb4b89"},"options":{"$ref":"#/schemas/5050aca41dd9"},"questions":{"$ref":"#/schemas/1022ff048606"},"reason":{"$ref":"#/schemas/08edb0adb246"},"requestDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"resolution":{"$ref":"#/schemas/217d167f18f2"},"revision":{"$ref":"#/schemas/3a9f190b6894"},"schemaVersion":{"$ref":"#/schemas/9e2f3854f65a"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"status":{"$ref":"#/schemas/64f8b9d27465"},"summary":{"$ref":"#/schemas/858de4798c4d"},"turnId":{"$ref":"#/schemas/a760ada44865"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "08edb0adb246": {"anyOf":{"$ref":"#/schemas/e9449db6c97c"}},
+    "0c55650c71fe": [{"$ref":"#/schemas/5ba881a413e2"},{"type":"null"}],
+    "0d09b7df138d": ["approved","answered","cancelled","denied","expired","pending"],
+    "0dfe8ecbd6dc": {"anyOf":{"$ref":"#/schemas/e3bc7b3a8bfe"}},
+    "0ecb9c166569": {"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"input":{"type":"object"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"itemId":{"$ref":"#/schemas/74c0434664ee"},"operation":{"$ref":"#/schemas/29ec966ad6b3"},"principalId":{"$ref":"#/schemas/a760ada44865"},"principalName":{"$ref":"#/schemas/7c47eb4b6f5f"},"requestDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"resolution":{"$ref":"#/schemas/0dfe8ecbd6dc"},"revision":{"$ref":"#/schemas/8ab2da9d5fe4"},"status":{"$ref":"#/schemas/bc6f8e4c37bc"},"targets":{"$ref":"#/schemas/c5b4885902ba"}},
+    "1022ff048606": {"anyOf":{"$ref":"#/schemas/0c55650c71fe"}},
+    "13fde3fb90b2": {"anyOf":{"$ref":"#/schemas/928c9623dd95"}},
+    "18abe067cdbc": [{"$ref":"#/schemas/f056bcc65438"},{"type":"null"}],
+    "18d137ed37f4": {"pattern":"^[a-z][a-z0-9_-]{0,31}$","type":"string"},
+    "1f18ff7b5251": {"enum":["duplicate","new"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "217d167f18f2": {"anyOf":{"$ref":"#/schemas/4f1ee31c3ecd"}},
+    "22477d455860": {"anyOf":{"$ref":"#/schemas/5bf44e4976ba"}},
+    "2267a5c11a52": {"additionalProperties":false,"properties":{"$ref":"#/schemas/027412faef28"},"required":{"$ref":"#/schemas/31472111024f"},"type":"object","x-maia-opaque":["a consistent inbox item"]},
+    "28303e0eb91a": {"anyOf":{"$ref":"#/schemas/18abe067cdbc"}},
+    "29ec966ad6b3": {"maxLength":128,"minLength":1,"type":"string"},
+    "2c70e6de4a51": ["commandId","delivery","item","receipt","method"],
+    "2eae15d6c8df": {"additionalProperties":false,"properties":{"$ref":"#/schemas/c09f4a95039c"},"required":["label","optionId"],"type":"object"},
+    "2ed062ea6b53": ["Markdown of at most 65536 UTF-8 bytes","Markdown with no control character but tabs and line breaks, and no bidirectional override"],
+    "2f7022388f47": {"maxLength":65536,"minLength":1,"pattern":"\\S","type":"string","x-maia-opaque":{"$ref":"#/schemas/2ed062ea6b53"}},
+    "2fec65036c4f": {"items":{"$ref":"#/schemas/b6e8e0f3cdb7"},"maxItems":8,"minItems":2,"type":"array"},
+    "30ba57c85d9a": {"actorId":{"$ref":"#/schemas/a760ada44865"},"answer":{"$ref":"#/schemas/732d801ae93b"},"answers":{"$ref":"#/schemas/3e1c24d746a3"},"forSession":{"$ref":"#/schemas/76388b2de733"},"guardRevision":{"$ref":"#/schemas/8ab2da9d5fe4"},"reason":{"$ref":"#/schemas/08edb0adb246"},"resolvedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "31472111024f": ["createdAt","itemId","kind","principalId","revision","schemaVersion","state","updatedAt"],
+    "3766b92fd86b": {"enum":["open","settled","snoozed"],"type":"string"},
+    "37c8bb9aa1e6": [{"$ref":"#/schemas/6c01f13c9ae4"},{"type":"null"}],
+    "3a9f190b6894": {"allOf":[{"pattern":"^[12]$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "3add4da3e89e": ["confirmed","denied","expired","pending"],
+    "3bcfce3e3652": [{"$ref":"#/schemas/5e8745895472"},{"type":"null"}],
+    "3e1c24d746a3": {"anyOf":{"$ref":"#/schemas/dcd36383d1e0"}},
+    "3eb1e35a8154": {"enum":["inbox.respond"],"type":"string"},
+    "43f1df3dbf98": {"pattern":"^[a-z][a-z_]{0,31}$","type":"string"},
+    "44ac3ff64907": ["claude-code","codex-cli","antigravity","grok-cli","maia-agent","pi"],
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "49a4f36de1ab": {"header":{"$ref":"#/schemas/cfb373aeaf60"},"multiSelect":{"$ref":"#/schemas/76388b2de733"},"options":{"$ref":"#/schemas/22477d455860"},"question":{"$ref":"#/schemas/858de4798c4d"}},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "4dceca1a1899": {"items":{"$ref":"#/schemas/61cad697f8d6"},"maxItems":8,"minItems":1,"type":"array"},
+    "4f1ee31c3ecd": [{"$ref":"#/schemas/fcfc41758bd3"},{"type":"null"}],
+    "5050aca41dd9": {"anyOf":{"$ref":"#/schemas/fba5770e33e7"}},
+    "5340fc3fb34c": {"additionalProperties":false,"properties":{"$ref":"#/schemas/9e99c64b6e13"},"required":["actorId","resolvedAt"],"type":"object"},
+    "551e6cdb9e73": {"additionalProperties":false,"properties":{"$ref":"#/schemas/058ee6b19746"},"required":{"$ref":"#/schemas/fdff0b6f2d82"},"type":"object","x-maia-opaque":["a consistent approval lifecycle"]},
+    "571ca655e181": ["expiresAt","input","inputDigest","requestDigest","targets","createdAt","itemId","operation","principalId","status"],
+    "5ba881a413e2": {"items":{"$ref":"#/schemas/774a330085d7"},"maxItems":4,"minItems":1,"type":"array"},
+    "5bf44e4976ba": [{"$ref":"#/schemas/744674f8b5fd"},{"type":"null"}],
+    "5e8745895472": {"minLength":1,"type":"string","x-maia-opaque":["text of at most 4096 UTF-8 bytes"]},
+    "60182ddec1f2": {"pattern":"^[A-Za-z][A-Za-z0-9_.-]{0,63}$","type":"string"},
+    "61cad697f8d6": {"minLength":1,"type":"string","x-maia-opaque":["text of at most 1024 UTF-8 bytes"]},
+    "64f8b9d27465": {"enum":{"$ref":"#/schemas/0d09b7df138d"},"type":"string"},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "732d801ae93b": {"anyOf":{"$ref":"#/schemas/3bcfce3e3652"}},
+    "744674f8b5fd": {"items":{"$ref":"#/schemas/2eae15d6c8df"},"maxItems":8,"minItems":2,"type":"array","x-maia-opaque":{"$ref":"#/schemas/af6e56de028a"}},
+    "74c0434664ee": {"allOf":[{"pattern":"^inbox_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "76388b2de733": {"anyOf":{"$ref":"#/schemas/9a68e8833f4d"}},
+    "774a330085d7": {"additionalProperties":false,"properties":{"$ref":"#/schemas/49a4f36de1ab"},"required":["question"],"type":"object"},
+    "7c47eb4b6f5f": {"anyOf":{"$ref":"#/schemas/be15a067c688"}},
+    "858de4798c4d": {"minLength":1,"type":"string","x-maia-opaque":["text of at most 8192 UTF-8 bytes"]},
+    "8ab2da9d5fe4": {"anyOf":{"$ref":"#/schemas/37c8bb9aa1e6"}},
+    "8d84283928a1": {"pattern":"^[a-f0-9]{64}$","type":"string"},
+    "8e92a6cb4b89": {"enum":{"$ref":"#/schemas/e3b8a5444dc9"},"type":"string"},
+    "928c9623dd95": [{"$ref":"#/schemas/60182ddec1f2"},{"type":"null"}],
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "9a68e8833f4d": [{"enum":[true],"type":"boolean"},{"type":"null"}],
+    "9a8e5a5602b1": {"label":{"$ref":"#/schemas/c6bad88459e6"},"optionId":{"$ref":"#/schemas/18d137ed37f4"}},
+    "9dac9b2fe725": {"enum":["maia.inbox/v1"],"type":"string"},
+    "9e2f3854f65a": {"enum":["maia.approval/v1"],"type":"string"},
+    "9e98c6b41073": {"enum":{"$ref":"#/schemas/44ac3ff64907"},"type":"string"},
+    "9e99c64b6e13": {"actorId":{"$ref":"#/schemas/a760ada44865"},"executedReceiptId":{"$ref":"#/schemas/1f87a7a48bce"},"reason":{"$ref":"#/schemas/08edb0adb246"},"resolvedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "a35f3fd2b666": {"pattern":"^[a-z][a-z0-9-]{0,31}$","type":"string"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "ad35819ac344": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0ecb9c166569"},"required":{"$ref":"#/schemas/571ca655e181"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/f3428fa1de96"}},
+    "af6e56de028a": ["the recommended option first, and no other"],
+    "b5c54c9f036f": [{"$ref":"#/schemas/858de4798c4d"},{"type":"null"}],
+    "b6e8e0f3cdb7": {"additionalProperties":false,"properties":{"$ref":"#/schemas/9a8e5a5602b1"},"required":["label","optionId"],"type":"object"},
+    "bc6f8e4c37bc": {"enum":{"$ref":"#/schemas/3add4da3e89e"},"type":"string"},
+    "be15a067c688": [{"$ref":"#/schemas/a35f3fd2b666"},{"type":"null"}],
+    "c09f4a95039c": {"description":{"$ref":"#/schemas/08edb0adb246"},"label":{"$ref":"#/schemas/c6bad88459e6"},"optionId":{"$ref":"#/schemas/18d137ed37f4"},"recommended":{"$ref":"#/schemas/76388b2de733"}},
+    "c5b4885902ba": {"items":{"$ref":"#/schemas/00ff1690e41a"},"maxItems":16,"type":"array"},
+    "c6bad88459e6": {"minLength":1,"type":"string","x-maia-opaque":["text of at most 240 UTF-8 bytes"]},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "cfb373aeaf60": {"anyOf":{"$ref":"#/schemas/b5c54c9f036f"}},
+    "dbc649c00278": ["approval","confirmation","failed_turn","finished_session","goal_drift","must_read","question","secret_request"],
+    "dbea332256cc": {"items":{"$ref":"#/schemas/4dceca1a1899"},"maxItems":4,"minItems":1,"type":"array"},
+    "dcd36383d1e0": [{"$ref":"#/schemas/dbea332256cc"},{"type":"null"}],
+    "deb24879ef72": {"enum":{"$ref":"#/schemas/dbc649c00278"},"type":"string"},
+    "deb6eea3f427": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/43f1df3dbf98"}},
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e3b8a5444dc9": ["command","file_change","question","tool"],
+    "e3bc7b3a8bfe": [{"$ref":"#/schemas/5340fc3fb34c"},{"type":"null"}],
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "e9449db6c97c": [{"$ref":"#/schemas/61cad697f8d6"},{"type":"null"}],
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f056bcc65438": {"allOf":[{"pattern":"\\S"}],"maxLength":120,"minLength":1,"pattern":"^[^\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]*$","type":"string"},
+    "f3428fa1de96": ["a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone"],
+    "fba5770e33e7": [{"$ref":"#/schemas/2fec65036c4f"},{"type":"null"}],
+    "fcfc41758bd3": {"additionalProperties":false,"properties":{"$ref":"#/schemas/30ba57c85d9a"},"required":["actorId","resolvedAt"],"type":"object"},
+    "fdff0b6f2d82": ["approvalId","createdAt","executor","expiresAt","forSessionOffered","kind","requestDigest","revision","schemaVersion","sessionId","status","summary","turnId","workspaceId"],
+    "sha256:06c0974ae3d014a6c9683d19c6e974dc598e843ec3305b37928cd2cb86c14e79": {"additionalProperties":false,"properties":{"approval":{"anyOf":[{"$ref":"#/schemas/551e6cdb9e73"},{"type":"null"}]},"confirmation":{"anyOf":[{"$ref":"#/schemas/ad35819ac344"},{"type":"null"}]},"item":{"$ref":"#/schemas/2267a5c11a52"},"markdown":{"anyOf":[{"$ref":"#/schemas/2f7022388f47"},{"type":"null"}]},"method":{"enum":["inbox.show"],"type":"string"}},"required":["item","method"],"type":"object","x-maia-opaque":["the approval, the proposal or the text the item names"]},
+    "sha256:09e355975b5e0ebe8e2a15a203b393d2e60dcde768fae58949df1df11c56b835": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/2267a5c11a52"},"maxItems":50,"type":"array"},"method":{"enum":["inbox.list"],"type":"string"}},"required":["items","method"],"type":"object","x-maia-opaque":["unique inbox items"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:5f82f0df1413156e7327dc3c5ec8f37afabd86546038dac613d6d40e7fef679c": {"additionalProperties":false,"properties":{"limit":{"maximum":50,"minimum":1,"type":"integer"},"state":{"anyOf":[{"$ref":"#/schemas/3766b92fd86b"},{"type":"null"}]}},"required":["limit"],"type":"object"},
+    "sha256:660df9873e5891ca809ee388e907164c89c7dde3dfdd0092461db5a73376163e": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"itemId":{"$ref":"#/schemas/74c0434664ee"},"until":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","itemId","until"],"type":"object"},
+    "sha256:779b35dda7d223434e0e2ae625c561ab2b04e3afc8da0bd70838f4f58d82af24": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"itemId":{"$ref":"#/schemas/74c0434664ee"}},"required":["commandId","expectedRevision","itemId"],"type":"object"},
+    "sha256:845a26bd7c5fa38f3306444463f65e2d35e59376c0e8ec7d0d477e7be0d2278d": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"item":{"$ref":"#/schemas/2267a5c11a52"},"method":{"enum":["inbox.settle"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/2c70e6de4a51"},"type":"object","x-maia-opaque":["an inbox item bound to its receipt"]},
+    "sha256:9ac5f021bd85996f6916b66509626c78a65bc12276e96f10d6165e567a41bd27": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"item":{"$ref":"#/schemas/2267a5c11a52"},"method":{"enum":["inbox.snooze"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/2c70e6de4a51"},"type":"object","x-maia-opaque":["an inbox item bound to its receipt"]},
+    "sha256:a0d288dcf764af613ccdb7f236717b514c19583dd7fff9a7ff778ca02efce690": {"additionalProperties":false,"properties":{"answer":{"$ref":"#/schemas/732d801ae93b"},"answers":{"$ref":"#/schemas/3e1c24d746a3"},"commandId":{"$ref":"#/schemas/a760ada44865"},"decision":{"enum":["answer","approve","approve_for_session","deny"],"type":"string"},"itemId":{"$ref":"#/schemas/74c0434664ee"},"reason":{"$ref":"#/schemas/08edb0adb246"},"requestDigest":{"$ref":"#/schemas/cc7f56dd2f42"}},"required":["itemId","commandId","decision","requestDigest"],"type":"object","x-maia-opaque":["an answer only to answer, a reason only to deny"]},
+    "sha256:d12c1f98033cad13537ac876991a9a527fd73bcdbb530b07f12d33ff6bfaf888": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"markdown":{"$ref":"#/schemas/2f7022388f47"},"title":{"$ref":"#/schemas/f056bcc65438"}},"required":["commandId","markdown","title"],"type":"object"},
+    "sha256:e33600f294b25edb6d624bc6fd1a9bcc50b88debf4de5eb3541c6c46f5c6d014": {"additionalProperties":false,"properties":{"itemId":{"$ref":"#/schemas/74c0434664ee"}},"required":["itemId"],"type":"object"},
+    "sha256:e3f620d315165b7f915a918d3fb80e7d7e8ec7064b331857c1e2c2daf04407b7": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"item":{"$ref":"#/schemas/2267a5c11a52"},"method":{"enum":["inbox.post"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/2c70e6de4a51"},"type":"object","x-maia-opaque":["a must-read item","an inbox item bound to its receipt"]},
+    "sha256:fa490ddda3f424fb7561c3d14823ab308b3648f6d3d0ac1a817b5cb9d778ff74": {"anyOf":[{"additionalProperties":false,"properties":{"approval":{"$ref":"#/schemas/551e6cdb9e73"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"item":{"$ref":"#/schemas/2267a5c11a52"},"method":{"$ref":"#/schemas/3eb1e35a8154"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["commandId","delivery","item","receipt","approval","method"],"type":"object","x-maia-opaque":["a resolved approval bound to its receipt"]},{"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"confirmation":{"$ref":"#/schemas/ad35819ac344"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"executed":{"anyOf":[{"$ref":"#/schemas/929fe752414a"},{"type":"null"}]},"item":{"$ref":"#/schemas/2267a5c11a52"},"method":{"$ref":"#/schemas/3eb1e35a8154"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["commandId","delivery","item","receipt","confirmation","method"],"type":"object","x-maia-opaque":["a decided proposal bound to the person's receipt"]}]}
+  }
 }
