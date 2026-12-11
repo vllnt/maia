@@ -12,6 +12,7 @@ import {
 import { Option } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { reconcileBoardOf } from "../github/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
@@ -766,7 +767,10 @@ export const mutateGoal = (
     commitCommandWithMutation({
       database: context.database,
       input: journalInput(identity, request.parameters.sessionId, prepared),
-      mutate: prepared.apply,
+      mutate: () => {
+        prepared.apply();
+        reconcileBoardOf(context.database, { at: context.now });
+      },
       recordedAt: context.now,
     }),
   );

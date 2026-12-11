@@ -193,6 +193,7 @@ export const BOARD_TASK_ACTIVITY_KINDS = [
   "claimed",
   "completed",
   "created",
+  "delegated",
   "failed",
   "needs.replaced",
   "promoted",

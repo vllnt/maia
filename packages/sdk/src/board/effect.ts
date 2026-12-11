@@ -15,6 +15,10 @@ import {
   boardTaskCompleteResultSchema,
   type BoardTaskCreateParameters,
   boardTaskCreateResultSchema,
+  type BoardTaskDelegateConfirmParameters,
+  boardTaskDelegateConfirmResultSchema,
+  type BoardTaskDelegatePreviewParameters,
+  boardTaskDelegatePreviewResultSchema,
   boardTaskFailResultSchema,
   type BoardTaskListParameters,
   boardTaskListResultSchema,
@@ -310,6 +314,7 @@ type BoardMutations = Omit<
   BoardClient,
   | "listBoardTasks"
   | "postBoardMessage"
+  | "previewDelegateBoardTask"
   | "readBoardPath"
   | "replyToBoardMessage"
   | "showBoardTask"
@@ -467,6 +472,76 @@ const makeUpdateMutation = <TError>(
     ),
 });
 
+/** The preview names the task and the revision the request named, with the Session-bound claim. */
+const parseDelegatePreview = (
+  value: unknown,
+  input: BoardTaskDelegatePreviewParameters,
+) => {
+  const result = boardTaskDelegatePreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.taskId === input.taskId &&
+      result.expectedRevision === input.expectedRevision,
+  );
+  return result;
+};
+
+/** The task lands claimed for the new Session one revision on; a replay answers as the first confirmation did. */
+const parseDelegateConfirm = (
+  value: unknown,
+  input: BoardTaskDelegateConfirmParameters,
+) => {
+  const result = boardTaskDelegateConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.task.id === input.taskId &&
+      nextRevision(result.task, input.expectedRevision),
+  );
+  return result;
+};
+
+/** A person's delegation of a task to a new Session, from the preview they confirm. */
+const makeDelegateMutation = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<Pick<BoardMutations, "confirmDelegateBoardTask">, TError> => ({
+  confirmDelegateBoardTask: (parameters, options) =>
+    request(
+      { method: "board.task.delegate.confirm", parameters },
+      { parse: (value) => parseDelegateConfirm(value, parameters) },
+      options,
+    ),
+});
+
+/** The task reads: list, show and the preview of a delegation. */
+const makeTaskReads = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<
+  Pick<
+    BoardClient,
+    "listBoardTasks" | "previewDelegateBoardTask" | "showBoardTask"
+  >,
+  TError
+> => ({
+  listBoardTasks: (parameters, options) =>
+    request(
+      { method: "board.task.list", parameters },
+      { parse: (value) => parseList(value, parameters) },
+      options,
+    ),
+  previewDelegateBoardTask: (parameters, options) =>
+    request(
+      { method: "board.task.delegate.preview", parameters },
+      { parse: (value) => parseDelegatePreview(value, parameters) },
+      options,
+    ),
+  showBoardTask: (parameters, options) =>
+    request(
+      { method: "board.task.show", parameters },
+      { parse: (value) => parseShow(value, parameters) },
+      options,
+    ),
+});
+
 /** The owner's changes: assign, promote a thread and replace needs. */
 const makeManageMutations = <TError>(
   request: LocalNodeEffectRequester<TError>,
@@ -512,19 +587,9 @@ export const makeBoardOperations = <TError>(
     ...makeLifecycleMutations(verified),
     ...makeManageMutations(verified),
     ...makeUpdateMutation(verified),
+    ...makeDelegateMutation(verified),
     ...makeMessageMutations(verified),
     ...makeMessageReads(request),
-    listBoardTasks: (parameters, options) =>
-      request(
-        { method: "board.task.list", parameters },
-        { parse: (value) => parseList(value, parameters) },
-        options,
-      ),
-    showBoardTask: (parameters, options) =>
-      request(
-        { method: "board.task.show", parameters },
-        { parse: (value) => parseShow(value, parameters) },
-        options,
-      ),
+    ...makeTaskReads(request),
   };
 };

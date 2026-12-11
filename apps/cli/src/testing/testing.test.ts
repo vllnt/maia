@@ -57,6 +57,7 @@ const EXAMPLES = new Map<string, string>([
     "board tasks create",
     "board tasks create --workspace workspace_1 --path dev --text Fix",
   ],
+  ["board tasks delegate", "board tasks delegate task_1 --dry-run"],
   [
     "board tasks fail",
     `board tasks fail task_1 --reason Broke --claim-token-stdin --expected-revision 1`,

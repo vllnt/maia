@@ -11,6 +11,10 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import {
+  delegatedSessionSql,
+  reconcileDelegatedTasks,
+} from "../board/delegate/index.js";
 import { archivedProjectForSessionSql } from "../hold/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
@@ -225,6 +229,14 @@ const INSTALLATION_COLUMNS = `(SELECT app_id FROM github_connections AS owner
     WHERE owner.connection_id = l.connection_id) AS installationId`;
 
 /**
+ * A link the Node may read: live, through the host's `gh` or an active
+ * Connection. The query uses l for `pr_links`.
+ */
+const READABLE_SQL = `l.unlinked_at IS NULL AND (l.connection_id IS NULL
+  OR l.connection_id IN (
+    SELECT connection_id FROM github_connections WHERE state = 'active'))`;
+
+/**
  * A live link the Node may read now, watched or not, with what reads it: the
  * host's `gh`, or an active Connection's installation. An unknown link, one
  * unlinked and one under a revoked Connection are not found alike.
@@ -236,11 +248,7 @@ export const requireReadableLink = (
   const stored = database
     .prepare(
       `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
-       FROM pr_links l
-       WHERE link_id = ? AND unlinked_at IS NULL AND (connection_id IS NULL
-         OR connection_id IN (
-           SELECT connection_id FROM github_connections WHERE state = 'active'
-         ))`,
+       FROM pr_links l WHERE l.link_id = ? AND ${READABLE_SQL}`,
     )
     .get(linkId);
   if (stored === undefined)
@@ -252,19 +260,29 @@ export const requireReadableLink = (
 };
 
 /**
- * A link a poll reads: live, and watched by a person or waited on by an
- * armed `pull_request` trigger. The query uses l for `pr_links`.
+ * A link a person admitted to the poll: watched, or waited on by an armed
+ * `pull_request` trigger. Admission counts these alone. The query uses l
+ * for `pr_links`.
  */
-const POLLED_LINK_SQL = `l.unlinked_at IS NULL AND (l.watching = 1
+const ADMITTED_SQL = `(l.watching = 1
   OR EXISTS (SELECT 1 FROM triggers t WHERE t.source = 'pull_request'
     AND t.target_key = l.link_id AND t.state = 'armed'
     AND t.origin <> 'default'))`;
 
 /**
- * Whether a link may join the links a poll reads: `ok` when it already does
+ * A link a poll reads: live, and admitted, or an unsettled pull request of
+ * a Session that holds a delegated board task, which the poll follows
+ * without waking the Session, in the room admitted links leave.
+ */
+const POLLED_LINK_SQL = `${READABLE_SQL} AND (${ADMITTED_SQL}
+  OR (coalesce(json_extract(l.observation_json, '$.state'), 'open') = 'open'
+    AND ${delegatedSessionSql("l.session_id")}))`;
+
+/**
+ * Whether a person may admit a link to the poll: `ok` when it already is
  * or there is room, `full` past the Node's cap and `host_full` past the
  * host `gh`'s. A link polls once a minute whatever the count of triggers
- * that wait on it.
+ * that wait on it; the links a delegated task follows never take the room.
  */
 export const pollRoomOf = (
   database: DatabaseSync,
@@ -274,7 +292,8 @@ export const pollRoomOf = (
     Number(
       database
         .prepare(
-          `SELECT count(*) AS n FROM pr_links l WHERE ${POLLED_LINK_SQL}${where}`,
+          `SELECT count(*) AS n FROM pr_links l
+           WHERE l.unlinked_at IS NULL AND ${ADMITTED_SQL}${where}`,
         )
         .get(...values)?.n ?? 0,
     );
@@ -360,46 +379,70 @@ export const requirePullRequestTarget = (
     );
 };
 
-export const isPrLinkProjectArchived = (
+/**
+ * Whether the Node may still record what it read of the link: readable, and
+ * its Project not archived. A read that outlived an unlink, a revoked
+ * Connection or an archive records nothing.
+ */
+export const isPrLinkRecordable = (
   database: DatabaseSync,
   linkId: string,
 ): boolean =>
   database
     .prepare(
-      `SELECT 1 FROM pr_links l WHERE link_id = ?
-      AND ${archivedProjectForSessionSql("l.session_id")}`,
+      `SELECT 1 FROM pr_links l WHERE l.link_id = ? AND ${READABLE_SQL}
+      AND NOT ${archivedProjectForSessionSql("l.session_id")}`,
     )
     .get(linkId) !== undefined;
 
-/** The links a poll reads, through the host or an active Connection, oldest first. */
-export const listWatchedLinks = (
-  database: DatabaseSync,
-  limit: number,
-): readonly WatchedLink[] =>
+/**
+ * The links one poll reads, through the host or an active Connection:
+ * admitted ones first, then each oldest first. The host `gh`'s cap cuts
+ * host links before the Node's cap cuts the rest, so a host link past its
+ * cap never takes an App link's place; a link watched before a cap existed
+ * waits.
+ */
+const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
   database
     .prepare(
-      `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
-       FROM pr_links l
-       WHERE ${POLLED_LINK_SQL}
-         AND NOT ${archivedProjectForSessionSql("l.session_id")}
-         AND (connection_id IS NULL OR connection_id IN (
-         SELECT connection_id FROM github_connections WHERE state = 'active'
-       ))
-       ORDER BY created_at, link_id LIMIT ?`,
+      `WITH ranked AS (
+         SELECT l.link_id AS ranked_id, ${ADMITTED_SQL} AS admitted,
+           row_number() OVER (PARTITION BY l.connection_id IS NULL
+             ORDER BY ${ADMITTED_SQL} DESC, l.created_at, l.link_id) AS place
+         FROM pr_links l
+         WHERE ${POLLED_LINK_SQL}
+           AND NOT ${archivedProjectForSessionSql("l.session_id")})
+       SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
+       FROM ranked r JOIN pr_links l ON l.link_id = r.ranked_id
+       WHERE l.connection_id IS NOT NULL OR r.place <= ?
+       ORDER BY r.admitted DESC, l.created_at, l.link_id LIMIT ?`,
     )
-    .all(limit)
+    .all(MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS)
     .map(watchedLinkOf);
 
-/** The links in order, with no host link past the first `cap`; a link watched before the cap existed waits. */
-export const withinHostCap = (
-  links: readonly WatchedLink[],
-  cap: number,
-): readonly WatchedLink[] => {
-  const beyond = new Set(
-    links.filter(({ app }) => app === undefined).slice(cap),
-  );
-  return links.filter((link) => !beyond.has(link));
-};
+/**
+ * Settles the board tasks every Session holds by delegation, in the
+ * caller's transaction, and returns the links one poll reads, the set the
+ * board settled against: one Session's link, watch, trigger or merge can
+ * move another's pull request into or out of the poll. `linked` names a
+ * Session's new pull request.
+ */
+export const reconcileBoardOf = (
+  database: DatabaseSync,
+  input: {
+    readonly at: string;
+    readonly linked?: {
+      readonly number: number;
+      readonly repository: string;
+      readonly sessionId: string;
+    };
+  },
+): readonly WatchedLink[] =>
+  reconcileDelegatedTasks(database, {
+    ...input,
+    idOf: ({ link }) => link.linkId,
+    poll: () => polledLinks(database),
+  });
 
 export const listEventKeys = (
   database: DatabaseSync,
@@ -520,8 +563,9 @@ export const writeObservation = (
         : "UPDATE pr_links SET poll_error = ? WHERE link_id = ?",
     )
     .run(value, linkId);
-  if (sessionId !== undefined)
-    signalPrStatus(database, { linkId, recordedAt, sessionId });
+  if (sessionId === undefined) return;
+  signalPrStatus(database, { linkId, recordedAt, sessionId });
+  if (reads) reconcileBoardOf(database, { at: recordedAt });
 };
 
 /** Which pull requests of which repository, as the Sessions of which Workspace linked them. */

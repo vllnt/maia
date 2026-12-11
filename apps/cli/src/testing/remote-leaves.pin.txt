@@ -13,6 +13,7 @@ board tasks cancel
 board tasks claim
 board tasks complete
 board tasks create
+board tasks delegate
 board tasks fail
 board tasks list
 board tasks needs

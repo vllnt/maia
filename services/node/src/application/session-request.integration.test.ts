@@ -1451,6 +1451,64 @@ describe("board tasks through a Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "a person delegates a task to a new Session that starts with its goal, and a Session may not delegate",
+    () =>
+      Effect.gen(function* () {
+        const { fixture, task, worker } = yield* workerWithTask;
+        const parameters = {
+          commandId: "command_delegate",
+          expectedRevision: task.revision,
+          taskId: task.id,
+        };
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "board.task.delegate.preview",
+              parameters,
+            }),
+          ),
+        ).toBe("role_denied");
+        const preview = yield* fixture.operator({
+          method: "board.task.delegate.preview",
+          parameters,
+        });
+        if (preview.method !== "board.task.delegate.preview")
+          return yield* Effect.die("Expected a delegation preview.");
+        const {
+          claimBinding: _binding,
+          goal: _goal,
+          method: _method,
+          workspaceId: _workspace,
+          ...confirmation
+        } = preview;
+        const confirmed = yield* fixture.operator({
+          method: "board.task.delegate.confirm",
+          parameters: confirmation,
+        });
+        if (confirmed.method !== "board.task.delegate.confirm")
+          return yield* Effect.die("Expected a delegation confirmation.");
+        expect(confirmed.task).toMatchObject({
+          claim: { binding: "session" },
+          state: "claimed",
+        });
+        expect(claimantSessionOf(fixture, task.id)).toEqual({
+          sessionId: confirmed.sessionId,
+        });
+        expect(
+          yield* fixture.operator({
+            method: "goal.show",
+            parameters: { sessionId: confirmed.sessionId },
+          }),
+        ).toMatchObject({
+          goal: {
+            dod: [{ text: "PR merged, or the result stated" }],
+            text: "Fix the login.",
+          },
+        });
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("appear as held on the claimant's own session.list entry", () =>
     Effect.gen(function* () {
       const board = yield* workerWithTask;

@@ -67,7 +67,7 @@ export const requireMintedPreview = Effect.fn("Session.requireMintedPreview")(
       /** State the preview saw that the digest does not carry, which a change since voids. */
       readonly bound?: string;
       readonly digest: string;
-      readonly operation: "fork" | "setup" | "spawn" | "switch";
+      readonly operation: "delegation" | "fork" | "setup" | "spawn" | "switch";
       readonly parameters: MintedPreview;
     },
   ) {

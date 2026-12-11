@@ -35,6 +35,7 @@ import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   pollRoomOf,
   type PrStatusChange,
+  reconcileBoardOf,
   requireConnection,
   requireLink,
   requireSession,
@@ -386,6 +387,18 @@ const newLink = (
     watching: false,
   });
 
+/** A link, unlink or watch change moves what every delegated task follows; a new link adds its reply. */
+const reconcileBoard = (
+  context: GithubStoreContext,
+  link: PrLink,
+  isNew = false,
+): void => {
+  reconcileBoardOf(context.database, {
+    at: context.now,
+    ...(isNew ? { linked: link } : {}),
+  });
+};
+
 const prepareLink = (
   context: GithubStoreContext,
   input: Input<"pr.link">,
@@ -399,6 +412,7 @@ const prepareLink = (
     apply: () => {
       insertLink(context.database, link);
       signalPrStatus(context.database, statusChangeOf(context, link));
+      reconcileBoard(context, link, true);
     },
     eventPayload: {
       connectionId: link.connectionId,
@@ -520,6 +534,7 @@ const prepareUnlink = (
         recordedAt: context.now,
       });
       signalPrStatus(context.database, statusChangeOf(context, link));
+      reconcileBoard(context, link);
     },
     eventPayload: { linkId: link.linkId, sessionId: link.sessionId },
     eventType: "pr.unlinked",
@@ -544,6 +559,7 @@ const prepareWatch = (
     apply: () => {
       updateWatch(context.database, link, current.revision);
       signalPrStatus(context.database, statusChangeOf(context, link));
+      reconcileBoard(context, link);
     },
     eventPayload: {
       linkId: link.linkId,

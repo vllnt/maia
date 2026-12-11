@@ -67,8 +67,14 @@ export const sessionLabelsEffectSchema = Schema.Record(
 
 /** What a preview seals and its confirmation repeats: the input digest, its proof and the instant the proof expires. */
 export const sessionPreviewProof = {
-  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
-  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  inputDigest: Schema.String.check(
+    Schema.isBetweenLength(64, 64),
+    Schema.isPattern(/^[a-f0-9]{64}$/u),
+  ),
+  proof: Schema.String.check(
+    Schema.isBetweenLength(43, 43),
+    Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
+  ),
   validUntil: recordedAtEffectSchema,
 };
 

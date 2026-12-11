@@ -7,6 +7,8 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
+import { hasBaselinedPackage } from "./native-gate.mjs";
+
 /**
  * Architecture guardrails (docs/contributing/architecture.mdx#guardrails):
  * one static list of the checks that keep the architecture from drifting.
@@ -36,9 +38,12 @@ import { runCommand } from "../lib/process.mjs";
  *   rules: ReadonlyArray<Rule>;
  *   runs: string;
  *   script: string;
+ *   skip?: string;
  * }>} Check
  * `command` is the arguments of `node`, with `{base}` for the base ref;
- * `script` is the file it executes; `runs` says where else it runs.
+ * `script` is the file it executes; `runs` says where else it runs; `skip`
+ * says why a check that is not `local` is not run (default: it needs
+ * private input).
  * @typedef {"failed" | "missing" | "passed" | "skipped"} Outcome
  */
 
@@ -50,16 +55,17 @@ const atZero =
 
 /**
  * A check that guards one rule, named like it; its command runs its source.
- * @param {Rule & Partial<Pick<Check, "command" | "local" | "script">> & Pick<Check, "runs">} fields
+ * @param {Rule & Partial<Pick<Check, "command" | "local" | "script" | "skip">> & Pick<Check, "runs">} fields
  * @returns {Check}
  */
-const solo = ({ command, local = true, runs, script, ...rule }) => ({
+const solo = ({ command, local = true, runs, script, skip, ...rule }) => ({
   command: command ?? [rule.source],
   id: rule.id,
   local,
   rules: [rule],
   runs,
   script: script ?? rule.source,
+  ...(skip === undefined ? {} : { skip }),
 });
 
 /** @type {ReadonlyArray<Check>} */
@@ -130,6 +136,18 @@ export const checks = [
     runs: "pnpm test:tooling; CI test",
     script: "scripts/quality/protocol-public-exports.test.mjs",
     source: "scripts/quality/protocol-public-exports.mjs",
+  }),
+  solo({
+    command: ["scripts/quality/native-gate.mjs", "--all"],
+    id: "native-gate",
+    local: hasBaselinedPackage(repositoryRoot),
+    owner: tooling,
+    removal:
+      "when the native go/no-go drops scriptc, with its pin; a package's baseline goes when it reaches zero",
+    rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic statements and fences only shrink",
+    runs: "pnpm native:gate <package>; no CI job until a package has a baseline",
+    skip: "no baselined package yet",
+    source: "scripts/quality/native-gate.mjs",
   }),
   solo({
     id: "headless-surface",
@@ -223,9 +241,9 @@ export const checks = [
 ];
 
 /** @param {Check} check @returns {string} */
-const describe = ({ command, id, local, rules, runs }) =>
+const describe = ({ command, id, local, rules, runs, skip }) =>
   [
-    `${id}: node ${command.join(" ")}${local ? "" : " (skipped by check:architecture: needs private input)"}`,
+    `${id}: node ${command.join(" ")}${local ? "" : ` (skipped by check:architecture: ${skip ?? "needs private input"})`}`,
     `  runs: ${runs}`,
     ...rules.flatMap(({ id: rule, owner, removal, rule: text, source }) => [
       `  - ${rule}: ${text}`,
@@ -263,7 +281,12 @@ const resultFor = (check, { base, exists, run }) => {
       detail: `${missing.join(", ")} is missing; restore the check or remove its entry from scripts/quality/architecture-manifest.mjs`,
       outcome: "missing",
     };
-  if (!check.local) return { check, detail: check.runs, outcome: "skipped" };
+  if (!check.local)
+    return {
+      check,
+      detail: check.skip === undefined ? check.runs : `not run: ${check.skip}`,
+      outcome: "skipped",
+    };
   const arguments_ = check.command.map((part) =>
     part === "{base}" ? base : part,
   );

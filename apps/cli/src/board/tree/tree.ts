@@ -145,6 +145,17 @@ export const BOARD_TREE = {
       },
     ],
     [
+      "board tasks delegate (<task-id> [--harness <executor-id>] [--model <id>] [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["board.task.delegate.preview", "board.task.delegate.confirm"],
+      "Start a Session with the task as its goal and hand it the task.",
+      {
+        example: "maia board tasks delegate task_1 --harness codex --yes",
+        kind: "two-phase",
+        run: [board, "boardTasksDelegate"],
+      },
+    ],
+    [
       "board tasks needs <task-id> (<task-id>... | --none) --expected-revision <revision> [--as <agent>] [--command-id <id>]",
       1,
       "board.task.needs.replace",

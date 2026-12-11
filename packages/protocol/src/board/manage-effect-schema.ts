@@ -2,7 +2,13 @@ import * as Schema from "effect/Schema";
 
 import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
+import { goalSpecEffectSchema } from "../goal/effect-schema.js";
+import {
+  sessionExecutorKindEffectSchema,
+  sessionPreviewProof,
+} from "../session/fields/effect-schema.js";
 
 import {
   asField,
@@ -64,6 +70,42 @@ export const boardTaskNeedsReplaceParametersEffectSchema = Schema.Struct({
   taskId: id,
 });
 
+/**
+ * A person hands a task to a new Session (TASK-FLOW-1): the executor fields
+ * are `session.create`'s but its effort, which stays the executor's
+ * default, and none names the Node's default. The command
+ * ID leaves room for the `.session` ID the Node derives.
+ */
+const delegateChange = {
+  commandId: id.check(Schema.isMaxLength(118)),
+  connectionId: Schema.optional(id),
+  executor: Schema.optional(
+    sessionExecutorKindEffectSchema.check(Schema.isMaxLength(63)),
+  ),
+  expectedRevision: revisionEffectSchema,
+  model: Schema.optional(connectionModelIdEffectSchema),
+  taskId: id,
+};
+export const boardTaskDelegatePreviewParametersEffectSchema =
+  Schema.Struct(delegateChange);
+export const boardTaskDelegateConfirmParametersEffectSchema = Schema.Struct({
+  ...delegateChange,
+  ...sessionPreviewProof,
+});
+/**
+ * The goal draft the new Session would start with, from the task's text and
+ * its `- [ ]` lines, and the claim it would hold until it ends, sealed for
+ * the confirmation.
+ */
+export const boardTaskDelegatePreviewResultEffectSchema = Schema.Struct({
+  ...delegateChange,
+  ...sessionPreviewProof,
+  claimBinding: Schema.Literal("session"),
+  goal: goalSpecEffectSchema,
+  method: Schema.Literal("board.task.delegate.preview"),
+  workspaceId: id,
+});
+
 type ManageResultView = {
   readonly commandId: string;
   readonly method: string;
@@ -71,30 +113,52 @@ type ManageResultView = {
   readonly task: typeof boardTaskEffectSchema.Type;
 };
 
-/** The receipt names the command, the task and the revision the change made; no one holds the task and it has not finished. */
+/** The receipt names the command, the task and the revision the change made. */
 const binds = (value: ManageResultView): boolean =>
   value.receipt.commandId === value.commandId &&
   value.receipt.method === value.method &&
   value.receipt.target.type === BOARD_TASK_AGGREGATE_TYPE &&
   value.receipt.target.id === value.task.id &&
-  value.receipt.aggregateRevision === value.task.revision &&
-  ["ready", "triage", "waiting"].includes(value.task.state);
+  value.receipt.aggregateRevision === value.task.revision;
 
+const change = {
+  commandId: id,
+  delivery: Schema.Literals(["duplicate", "new"]),
+  receipt: commandReceiptEffectSchema,
+  task: boardTaskEffectSchema,
+};
+
+/** An owner's change leaves the task unheld and unfinished. */
 const manageResult = <TMethod extends string>(
   method: TMethod,
   holds: (value: ManageResultView) => boolean,
 ) =>
-  Schema.Struct({
-    commandId: id,
-    delivery: Schema.Literals(["duplicate", "new"]),
-    method: Schema.Literal(method),
-    receipt: commandReceiptEffectSchema,
-    task: boardTaskEffectSchema,
-  }).check(
-    Schema.makeFilter((value) => binds(value) && holds(value), {
-      expected: `a ${method} result bound to its receipt`,
-    }),
+  Schema.Struct({ ...change, method: Schema.Literal(method) }).check(
+    Schema.makeFilter(
+      (value) =>
+        binds(value) &&
+        ["ready", "triage", "waiting"].includes(value.task.state) &&
+        holds(value),
+      { expected: `a ${method} result bound to its receipt` },
+    ),
   );
+
+/** The task as the confirmation left it: claimed until the new Session `sessionId` ends. */
+export const boardTaskDelegateConfirmResultEffectSchema = Schema.Struct({
+  ...change,
+  method: Schema.Literal("board.task.delegate.confirm"),
+  sessionId: id,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      binds(value) &&
+      value.task.state === "claimed" &&
+      value.task.claim?.binding === "session" &&
+      value.task.claim.claimant.kind === "session" &&
+      value.task.claim.claimant.sessionId === value.sessionId,
+    { expected: "a delegated task claimed for its Session" },
+  ),
+);
 
 export const boardTaskAssignResultEffectSchema = manageResult(
   "board.task.assign",
@@ -117,9 +181,19 @@ export const boardManageRequestEffectSchema = Schema.Union([
     boardTaskNeedsReplaceParametersEffectSchema,
   ),
   request("board.task.promote", boardTaskPromoteParametersEffectSchema),
+  request(
+    "board.task.delegate.preview",
+    boardTaskDelegatePreviewParametersEffectSchema,
+  ),
+  request(
+    "board.task.delegate.confirm",
+    boardTaskDelegateConfirmParametersEffectSchema,
+  ),
 ]);
 
 export const boardManageResultEffectSchema = Schema.Union([
+  boardTaskDelegateConfirmResultEffectSchema,
+  boardTaskDelegatePreviewResultEffectSchema,
   boardTaskAssignResultEffectSchema,
   boardTaskNeedsReplaceResultEffectSchema,
   boardTaskPromoteResultEffectSchema,

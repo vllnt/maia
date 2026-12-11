@@ -25,6 +25,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "board.task.claim",
   "board.task.complete",
   "board.task.create",
+  "board.task.delegate.confirm",
   "board.task.fail",
   "board.task.needs.replace",
   "board.task.plan",
