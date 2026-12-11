@@ -372,8 +372,16 @@ packages that are not private. It also holds each `AGENTS.md` to a line
 budget that only goes down
 ([instruction budgets](./development.mdx#instruction-budgets)).
 
-Planned guardrails: a resource-kind check for the six nouns, a lint that
-keeps provider names out of core and a store import ratchet.
+The store import ratchet (the `maia-effect` rules `sqlite-import` and
+`sqlite-type-import`, run by `lint-policy`) keeps `node:sqlite` in the store's
+SQLite adapter, the `services/node/src/storage/transaction` helper
+([SQLite imports](./effect.mdx#sqlite-imports)). Today's other non-test Node
+importers, `testing/` helpers included, sit in the baseline in
+`scripts/quality/lint-policy-baseline.json`: a new importer fails, and so
+does an entry whose file no longer imports it.
+
+Planned guardrails: a resource-kind check for the six nouns and a lint that
+keeps provider names out of core.
 
 ## Removal checklist
 
