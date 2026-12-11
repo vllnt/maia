@@ -8,8 +8,10 @@ import { appendDerivedEvent } from "../../storage/journal/index.js";
 import {
   appendActivity,
   CLEAR_CLAIM,
+  insertMessage,
   parseActor,
   readyDependents,
+  writeTask,
 } from "../index.js";
 
 type Link = {
@@ -24,11 +26,7 @@ const digestOf = (domain: string, ...parts: readonly string[]): string =>
     .digest("hex")
     .slice(0, 32);
 
-const INSERT_REPLY = `INSERT INTO board_messages(message_id, thread_id, author,
-    body, labels, links, created_at)
-  VALUES (?, ?, ?, ?, '[]', ?, ?) ON CONFLICT(message_id) DO NOTHING`;
-
-/** A reply on the task's thread that links `link`, with an id `key` derives, so the same event adds it once. */
+/** A reply on the task's thread that links `link`, with an id `key` derives, so the same pull request linked again adds it once. */
 export const appendLinkReply = (
   database: DatabaseSync,
   reply: {
@@ -40,16 +38,24 @@ export const appendLinkReply = (
     readonly text: string;
   },
 ): void => {
-  database
-    .prepare(INSERT_REPLY)
-    .run(
-      `message_${digestOf("maia.board/link/v1", reply.taskId, reply.key)}`,
-      reply.taskId,
-      JSON.stringify(reply.author),
-      reply.text,
-      JSON.stringify([reply.link]),
-      reply.at,
-    );
+  const id = `message_${digestOf("maia.board/link/v1", reply.taskId, reply.key)}`;
+  if (
+    database
+      .prepare("SELECT 1 FROM board_messages WHERE message_id = ?")
+      .get(id)
+  )
+    return;
+  insertMessage(
+    { database, now: reply.at },
+    {
+      author: reply.author,
+      id,
+      labels: [],
+      links: [reply.link],
+      text: reply.text,
+      threadId: reply.taskId,
+    },
+  );
 };
 
 const heldSchema = Schema.Struct({
@@ -154,24 +160,20 @@ const appendMoveEvent = (
   });
 };
 
-/** The task's row at the move's state, one revision on from the one read. */
+/** The task's row at the move's state, one revision on. */
 const writeMove = (
   database: DatabaseSync,
-  { revision: previous, taskId }: Held,
+  { revision, taskId }: Held,
   move: Target & { readonly at: string },
 ): void => {
-  database
-    .prepare(
-      `UPDATE board_tasks SET ${move.assignments}, revision = :revision,
-         updated_at = :at WHERE thread_id = :taskId AND revision = :previous`,
-    )
-    .run({
-      at: move.at,
-      ...(move.outcome === undefined ? {} : { outcome: move.outcome }),
-      previous,
-      revision: previous + 1,
-      taskId,
-    });
+  writeTask(
+    { database, now: move.at },
+    { id: taskId, revision },
+    {
+      assignments: move.assignments,
+      values: move.outcome === undefined ? {} : { outcome: move.outcome },
+    },
+  );
 };
 
 /** Moves the task one revision on, with a Node activity entry in the claimant's name, its event, and the tasks its completion readies. */

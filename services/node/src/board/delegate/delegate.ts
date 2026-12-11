@@ -2,6 +2,9 @@ import {
   type BoardTask,
   type BoardTaskDelegateConfirmResult,
   type BoardTaskDelegatePreviewResult,
+  hasControlCharacter,
+  MAX_GOAL_TEXT_BYTES,
+  MAX_SESSION_TITLE_LENGTH,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
 } from "@maiaos/protocol";
@@ -70,14 +73,32 @@ export type DelegateServices = {
   readonly sessions: DelegateSessions;
 };
 
-const MAX_TITLE_CHARACTERS = 80;
-
-/** The task's title within a Session title's bound, cut at whole characters. */
-const sessionTitleOf = (title: string): string =>
-  Array.from(new Intl.Segmenter().segment(title), ({ segment }) => segment)
-    .slice(0, MAX_TITLE_CHARACTERS)
+/** The task's title as a Session title: each control character a space, cut at whole characters within the bound in UTF-16 units. */
+const sessionTitleOf = (title: string): string => {
+  const segments = Array.from(
+    new Intl.Segmenter().segment(title),
+    ({ segment }) => (hasControlCharacter(segment) ? " " : segment),
+  );
+  const ends = segments.reduce<readonly number[]>(
+    (kept, segment) => [...kept, (kept.at(-1) ?? 0) + segment.length],
+    [],
+  );
+  return segments
+    .slice(0, ends.filter((end) => end <= MAX_SESSION_TITLE_LENGTH).length)
     .join("")
     .trim();
+};
+
+/** Refuses a goal whose text, fenced and escaped, passes a goal's byte limit. */
+const requireGoalWithinLimit = (create: SessionCreateParameters) =>
+  Buffer.byteLength(create.goal?.text ?? "") > MAX_GOAL_TEXT_BYTES
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "board_limit_exceeded",
+          `The task's text, as its goal, passes ${String(MAX_GOAL_TEXT_BYTES)} UTF-8 bytes; shorten the task before you delegate it.`,
+        ),
+      )
+    : Effect.void;
 
 /** The `session.create` a delegation makes: a worker in the task's Workspace with its goal, labelled with the task. */
 const sessionCreateOf = (
@@ -94,7 +115,7 @@ const sessionCreateOf = (
     labels: { task: task.id },
     ...(model === undefined ? {} : { model }),
     role: "worker",
-    title: sessionTitleOf(task.title),
+    title: sessionTitleOf(task.title) || task.id,
     workspaceId: task.workspaceId,
   };
 };
@@ -111,14 +132,17 @@ const requireCreatable = (
     ),
     (task) => {
       const create = sessionCreateOf(parameters, task);
-      return sessionCreateParametersSchema.safeParse(create).success
-        ? Effect.succeed({ create, task })
-        : Effect.fail(
-            makeNodeRuntimeError(
-              "frame_invalid",
-              "The executor and model do not form a Session the Node can create; name a Connection or an executor that takes them.",
+      return Effect.andThen(
+        requireGoalWithinLimit(create),
+        sessionCreateParametersSchema.safeParse(create).success
+          ? Effect.succeed({ create, task })
+          : Effect.fail(
+              makeNodeRuntimeError(
+                "frame_invalid",
+                "The executor and model do not form a Session the Node can create; name a Connection or an executor that takes them.",
+              ),
             ),
-          );
+      );
     },
   );
 

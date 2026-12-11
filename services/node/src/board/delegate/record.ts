@@ -1,5 +1,4 @@
 import {
-  BOARD_TASK_AGGREGATE_TYPE,
   type BoardActor,
   type BoardTask,
   type BoardTaskDelegateConfirmResult,
@@ -8,7 +7,6 @@ import {
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
-  commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
@@ -17,6 +15,7 @@ import {
   boardCommandIdentity,
   type BoardDelegateRequest,
   type Context,
+  persistChange,
   recordedAnswer,
   requireBoardTask,
   requireRevision,
@@ -79,17 +78,12 @@ export const requireDelegable = (
   return reread(context, taskId);
 };
 
-/** The recorded answer, with the task's text and labels read back from its root message. */
+/** The recorded answer, with the task's text and labels read back from its root message; the journal refuses the ID used for another method. */
 const answerOf = (
   context: Context,
   request: ConfirmRequest,
   persisted: PersistedCommandResult,
 ): BoardTaskDelegateConfirmResult => {
-  if (persisted.method !== request.method)
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The command identifier was already used for another request.",
-    );
   const { stored, ...recorded } = recordedAnswer(
     context,
     request.parameters.commandId,
@@ -189,35 +183,10 @@ export const recordDelegation = (
     commandId,
     sessionId,
   });
-  commitDelegation(context, request, { claimant, claimed, sessionId });
-};
-
-/** The confirmation's receipt and `board.task.delegated` event, in the open transaction. */
-const commitDelegation = (
-  context: Context,
-  request: ConfirmRequest,
-  input: ReturnType<typeof claimForSession> & { readonly sessionId: string },
-): void => {
-  const { claimant, claimed, sessionId } = input;
-  const { labels: _labels, text: _text, ...kept } = claimed;
-  commitCommandInCurrentTransaction(
-    context.database,
-    {
-      ...boardCommandIdentity(context.caller, request),
-      aggregateId: claimed.id,
-      aggregateType: BOARD_TASK_AGGREGATE_TYPE,
-      eventPayloadJson: JSON.stringify({
-        claimant,
-        revision: claimed.revision,
-        sessionId,
-        state: claimed.state,
-        taskId: claimed.id,
-      }),
-      eventType: "board.task.delegated",
-      resultJson: JSON.stringify({ sessionId, task: kept }),
-      targetId: claimed.id,
-      targetType: BOARD_TASK_AGGREGATE_TYPE,
-    },
-    context.now,
-  );
+  persistChange(context, request, {
+    event: { claimant, sessionId },
+    kind: "delegated",
+    result: { sessionId },
+    task: claimed,
+  });
 };

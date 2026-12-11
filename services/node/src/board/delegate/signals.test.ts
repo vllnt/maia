@@ -91,6 +91,18 @@ const delegated = Effect.gen(function* () {
         },
       }),
     );
+  /** A person's watch of the link, which needs room among the links a poll reads. */
+  const watch = (linkId: unknown) =>
+    github.executeGithubRequest(OPERATOR_ID, {
+      method: "pr.watch",
+      parameters: {
+        allowedAuthors: [],
+        commandId: `command_watch_${String(linkId)}`,
+        expectedRevision: "1",
+        linkId: String(linkId),
+        watching: true,
+      },
+    });
   const polled = Effect.map(github.listWatchedPrLinks, (links) =>
     links.map(({ link }) => link.number),
   );
@@ -114,6 +126,7 @@ const delegated = Effect.gen(function* () {
     show: () => showTask(store, task.id),
     store,
     task,
+    watch,
   };
 });
 
@@ -238,6 +251,52 @@ describe("a delegated task follows its Session's pull requests and goal", () => 
         yield* link(7);
         expect(yield* polled).toEqual([1, 2, 3, 4]);
         expect((yield* show()).state).toBe("claimed");
+      }),
+  );
+
+  it.effect(
+    "never takes a person's room: a watch succeeds while delegated Sessions link 15 pull requests, and polls first",
+    () =>
+      Effect.gen(function* () {
+        const { database, link, polled, services, store, watch } =
+          yield* delegated;
+        yield* delegateTask(services, yield* createTask(store));
+        yield* delegateTask(services, yield* createTask(store));
+        yield* Effect.forEach(
+          Array.from({ length: 15 }, (_, index) => index + 1),
+          (number) => link(number, `session_d${String(Math.ceil(number / 5))}`),
+        );
+        insertSession(database, "session_01");
+        const watched = yield* link(20, "session_01");
+        yield* watch(watched.linkId);
+        expect(yield* polled).toEqual([20, 1, 2, 3]);
+      }),
+  );
+
+  it.effect(
+    "a closed pull request gives up its poll slot, so the replacement is polled, puts the task in review, and its merge completes it",
+    () =>
+      Effect.gen(function* () {
+        const { database, link, observe, polled, show, watch } =
+          yield* delegated;
+        insertSession(database, "session_01");
+        yield* Effect.forEach([21, 22, 23], (number) =>
+          Effect.flatMap(link(number, "session_01"), ({ linkId }) =>
+            watch(linkId),
+          ),
+        );
+        const first = yield* link(7);
+        expect((yield* show()).state).toBe("in_review");
+        yield* observe(first.linkId, "closed");
+        expect((yield* show()).state).toBe("claimed");
+        const replacement = yield* link(8);
+        expect(yield* polled).toEqual([21, 22, 23, 8]);
+        expect((yield* show()).state).toBe("in_review");
+        yield* observe(replacement.linkId, "merged");
+        expect(yield* show()).toMatchObject({
+          result: `pr:${url(8)}`,
+          state: "completed",
+        });
       }),
   );
 

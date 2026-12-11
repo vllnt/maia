@@ -257,22 +257,29 @@ export const requireReadableLink = (
 };
 
 /**
- * A link a poll reads: live, and watched by a person, waited on by an armed
- * `pull_request` trigger, or of a Session that holds a delegated board task,
- * which the poll follows without waking the Session. The query uses l for
- * `pr_links`.
+ * A link a person admitted to the poll: watched, or waited on by an armed
+ * `pull_request` trigger. Admission counts these alone. The query uses l
+ * for `pr_links`.
  */
-const POLLED_LINK_SQL = `l.unlinked_at IS NULL AND (l.watching = 1
+const ADMITTED_SQL = `(l.watching = 1
   OR EXISTS (SELECT 1 FROM triggers t WHERE t.source = 'pull_request'
     AND t.target_key = l.link_id AND t.state = 'armed'
-    AND t.origin <> 'default')
-  OR ${delegatedSessionSql("l.session_id")})`;
+    AND t.origin <> 'default'))`;
 
 /**
- * Whether a link may join the links a poll reads: `ok` when it already does
+ * A link a poll reads: live, and admitted, or an unsettled pull request of
+ * a Session that holds a delegated board task, which the poll follows
+ * without waking the Session, in the room admitted links leave.
+ */
+const POLLED_LINK_SQL = `l.unlinked_at IS NULL AND (${ADMITTED_SQL}
+  OR (coalesce(json_extract(l.observation_json, '$.state'), 'open') = 'open'
+    AND ${delegatedSessionSql("l.session_id")}))`;
+
+/**
+ * Whether a person may admit a link to the poll: `ok` when it already is
  * or there is room, `full` past the Node's cap and `host_full` past the
  * host `gh`'s. A link polls once a minute whatever the count of triggers
- * that wait on it.
+ * that wait on it; the links a delegated task follows never take the room.
  */
 export const pollRoomOf = (
   database: DatabaseSync,
@@ -282,7 +289,8 @@ export const pollRoomOf = (
     Number(
       database
         .prepare(
-          `SELECT count(*) AS n FROM pr_links l WHERE ${POLLED_LINK_SQL}${where}`,
+          `SELECT count(*) AS n FROM pr_links l
+           WHERE l.unlinked_at IS NULL AND ${ADMITTED_SQL}${where}`,
         )
         .get(...values)?.n ?? 0,
     );
@@ -379,7 +387,7 @@ export const isPrLinkProjectArchived = (
     )
     .get(linkId) !== undefined;
 
-/** The links a poll reads, through the host or an active Connection, oldest first. */
+/** The links a poll reads, through the host or an active Connection: admitted ones first, so the caps cut followed ones first, each oldest first. */
 const listWatchedLinks = (
   database: DatabaseSync,
   limit: number,
@@ -393,7 +401,7 @@ const listWatchedLinks = (
          AND (connection_id IS NULL OR connection_id IN (
          SELECT connection_id FROM github_connections WHERE state = 'active'
        ))
-       ORDER BY created_at, link_id LIMIT ?`,
+       ORDER BY ${ADMITTED_SQL} DESC, created_at, link_id LIMIT ?`,
     )
     .all(limit)
     .map(watchedLinkOf);
@@ -416,32 +424,33 @@ export const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
     MAX_HOST_WATCHED_LINKS,
   );
 
-const decodePullStates = Schema.decodeUnknownSync(
-  Schema.Array(Schema.Struct({ linkId: Schema.String, state: Schema.String })),
+const decodePulls = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      linkId: Schema.String,
+      number: Schema.Number,
+      repository: Schema.String,
+      state: Schema.String,
+    }),
+  ),
 );
 
-/** The Session's pull requests among the links a poll reads, each open until a reading says otherwise. */
+/** The Session's live pull requests a reading settled as merged, or that a poll reads now, each open until a reading says otherwise. */
 const followedPullsOf = (
   database: DatabaseSync,
   sessionId: string,
 ): readonly FollowedPull[] => {
-  const states = new Map(
-    decodePullStates(
-      database
-        .prepare(
-          `SELECT link_id AS linkId,
-             coalesce(json_extract(observation_json, '$.state'), 'open') AS state
-           FROM pr_links WHERE session_id = ? AND unlinked_at IS NULL`,
-        )
-        .all(sessionId),
-    ).map(({ linkId, state }) => [linkId, state]),
-  );
-  return polledLinks(database).flatMap(({ link }) => {
-    const state = states.get(link.linkId);
-    return state === undefined
-      ? []
-      : [{ number: link.number, repository: link.repository, state }];
-  });
+  const polled = new Set(polledLinks(database).map(({ link }) => link.linkId));
+  return decodePulls(
+    database
+      .prepare(
+        `SELECT link_id AS linkId, repository, number,
+           coalesce(json_extract(observation_json, '$.state'), 'open') AS state
+         FROM pr_links WHERE session_id = ? AND unlinked_at IS NULL
+         ORDER BY created_at, link_id`,
+      )
+      .all(sessionId),
+  ).filter(({ linkId, state }) => state === "merged" || polled.has(linkId));
 };
 
 /**

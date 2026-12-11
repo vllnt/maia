@@ -160,6 +160,47 @@ describe("a person's delegation of a task to a new Session", () => {
       }),
   );
 
+  it.effect(
+    "turns control characters in the task's title into spaces and cuts it within a Session title's bound in UTF-16 units",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const { created, sessions } = delegateSessions(database);
+        const services = delegateServices(store, sessions);
+        const task = yield* createTask(store, {
+          text: `Ship\tthe\u0007 ${"🚀".repeat(60)}`,
+        });
+        yield* delegateTask(services, task);
+        const title = created[0]?.title ?? "";
+        expect(title.startsWith("Ship the  🚀")).toBe(true);
+        expect(title.length).toBeLessThanOrEqual(80);
+        expect(title).not.toMatch(/\p{Cc}/u);
+      }),
+  );
+
+  it.effect(
+    "refuses a task whose fenced text passes a goal's byte limit as a limit, not as an executor mismatch",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const { created, sessions } = delegateSessions(database);
+        const services = delegateServices(store, sessions);
+        const task = yield* createTask(store);
+        database
+          .prepare("UPDATE board_messages SET body = ? WHERE message_id = ?")
+          .run("&".repeat(30_000), task.id);
+        database
+          .prepare(
+            "UPDATE board_tasks SET state = 'triage' WHERE thread_id = ?",
+          )
+          .run(task.id);
+        expect(yield* codeOf(previewDelegation(services, task))).toBe(
+          "board_limit_exceeded",
+        );
+        expect(created).toEqual([]);
+      }),
+  );
+
   it.effect("refuses to delegate a task a Session already holds", () =>
     Effect.gen(function* () {
       const { database, store } = setup();

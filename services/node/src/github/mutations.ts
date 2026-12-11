@@ -444,7 +444,7 @@ const requireWatchable = (context: GithubStoreContext, current: PrLink) => {
   if (room === "full")
     throw makeNodeRuntimeError(
       "storage_conflict",
-      `The Node polls at most ${String(MAX_WATCHED_LINKS)} pull requests, watched, waited on by a trigger or followed for a delegated task; stop watching one or cancel its triggers first.`,
+      `The Node polls at most ${String(MAX_WATCHED_LINKS)} pull requests, watched or waited on by a trigger; stop watching one or cancel its triggers first.`,
     );
   if (room === "host_full")
     throw makeNodeRuntimeError(

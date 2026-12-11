@@ -33,6 +33,7 @@ import {
   boardActorOf,
   type BoardCaller,
   boardCommandIdentity,
+  type BoardCommandRequest,
   type BoardManageRequest,
   type BoardMutationRequest,
   type BoardResult,
@@ -221,13 +222,42 @@ const recordedTask = ({
 }: BoardTask): Omit<BoardTask, "labels" | "text"> => task;
 
 /** The event names the task, its revision and state; never a token or the text. */
-const eventPayloadOf = ({ event, task }: CommitEntry): string =>
+const eventPayloadOf = ({
+  event,
+  task,
+}: Pick<CommitEntry, "event" | "task">): string =>
   JSON.stringify({
     ...event,
     revision: task.revision,
     state: task.state,
     taskId: task.id,
   });
+
+/** The change's receipt and its `board.task.<kind>` event in the open transaction; `result` sits beside the task the receipt keeps. */
+export const persistChange = (
+  context: Context,
+  request: BoardCommandRequest,
+  entry: Pick<CommitEntry, "event" | "kind" | "task"> & {
+    readonly result?: Readonly<Record<string, unknown>>;
+  },
+): PersistedCommandResult =>
+  commitCommandInCurrentTransaction(
+    context.database,
+    {
+      ...boardCommandIdentity(context.caller, request),
+      aggregateId: entry.task.id,
+      aggregateType: BOARD_TASK_AGGREGATE_TYPE,
+      eventPayloadJson: eventPayloadOf(entry),
+      eventType: `board.task.${entry.kind}`,
+      resultJson: JSON.stringify({
+        ...entry.result,
+        task: recordedTask(entry.task),
+      }),
+      targetId: entry.task.id,
+      targetType: BOARD_TASK_AGGREGATE_TYPE,
+    },
+    context.now,
+  );
 
 /** The change's activity entry: who asked, through Maia, at the task's new revision. */
 const recordActivity = (
@@ -257,20 +287,7 @@ export const commit = (
   recordActivity(context, request, entry);
   return resultFromCommand(context, request, {
     ...(entry.claimToken === undefined ? {} : { claimToken: entry.claimToken }),
-    persisted: commitCommandInCurrentTransaction(
-      context.database,
-      {
-        ...boardCommandIdentity(context.caller, request),
-        aggregateId: entry.task.id,
-        aggregateType: BOARD_TASK_AGGREGATE_TYPE,
-        eventPayloadJson: eventPayloadOf(entry),
-        eventType: `board.task.${entry.kind}`,
-        resultJson: JSON.stringify({ task: recordedTask(entry.task) }),
-        targetId: entry.task.id,
-        targetType: BOARD_TASK_AGGREGATE_TYPE,
-      },
-      context.now,
-    ),
+    persisted: persistChange(context, request, entry),
   });
 };
 
@@ -358,8 +375,8 @@ type TaskWrite = {
 
 /** One compare-and-set write on the task row; nothing else moved it in this transaction. */
 export const writeTask = (
-  context: Context,
-  row: TaskRow,
+  context: Pick<Context, "database" | "now">,
+  row: Pick<TaskRow, "id" | "revision">,
   { assignments, values }: TaskWrite,
 ): void => {
   const changed = context.database
@@ -427,16 +444,17 @@ export const requireWithinLimits = (
 
 const INSERT_THREAD =
   "INSERT INTO board_threads(thread_id, board_id, path, created_at) VALUES (?, ?, ?, ?)";
-const INSERT_MESSAGE = `INSERT INTO board_messages(message_id, thread_id, author, body, labels, created_at)
-  VALUES (?, ?, ?, ?, ?, ?)`;
+const INSERT_MESSAGE = `INSERT INTO board_messages(message_id, thread_id, author, body, labels, links, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)`;
 
 /** A message in a thread; a thread's root message takes the thread's id. */
 export const insertMessage = (
-  { database, now }: Context,
+  { database, now }: Pick<Context, "database" | "now">,
   message: {
     readonly author: BoardActor;
     readonly id: string;
     readonly labels: readonly unknown[];
+    readonly links?: readonly unknown[];
     readonly text: string;
     readonly threadId: string;
   },
@@ -449,6 +467,7 @@ export const insertMessage = (
       actorJson(message.author),
       message.text,
       JSON.stringify(message.labels),
+      JSON.stringify(message.links ?? []),
       now,
     );
 };

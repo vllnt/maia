@@ -14,12 +14,15 @@ export {
   type BoardMint,
   CLEAR_CLAIM,
   type Context,
+  insertMessage,
+  persistChange,
   recordedAnswer,
   requireBoardTask,
   requireRevision,
   requireState,
   reread,
   writeClaim,
+  writeTask,
 } from "./mutations.js";
 export { readyDependents } from "./needs.js";
 export type { SessionHeldTasks } from "./reads.js";

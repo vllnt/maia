@@ -3,12 +3,12 @@ import * as Schema from "effect/Schema";
 import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
-import {
-  protocolIdentifierEffectSchema as id,
-  recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
+import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
 import { goalSpecEffectSchema } from "../goal/effect-schema.js";
-import { sessionExecutorKindEffectSchema } from "../session/fields/effect-schema.js";
+import {
+  sessionExecutorKindEffectSchema,
+  sessionPreviewProof,
+} from "../session/fields/effect-schema.js";
 
 import {
   asField,
@@ -74,7 +74,7 @@ export const boardTaskNeedsReplaceParametersEffectSchema = Schema.Struct({
  * A person hands a task to a new Session (TASK-FLOW-1): the executor fields
  * are `session.create`'s but its effort, which stays the executor's
  * default, and none names the Node's default. The command
- * ID leaves room for the `.session` and `.stop` IDs the Node derives.
+ * ID leaves room for the `.session` ID the Node derives.
  */
 const delegateChange = {
   commandId: id.check(Schema.isMaxLength(118)),
@@ -86,24 +86,11 @@ const delegateChange = {
   model: Schema.optional(connectionModelIdEffectSchema),
   taskId: id,
 };
-/** What a delegate preview seals and its confirmation repeats. */
-const delegateConfirmation = {
-  inputDigest: Schema.String.check(
-    Schema.isBetweenLength(64, 64),
-    Schema.isPattern(/^[a-f0-9]{64}$/u),
-  ),
-  proof: Schema.String.check(
-    Schema.isBetweenLength(43, 43),
-    Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
-  ),
-  validUntil: recordedAtEffectSchema,
-};
-
 export const boardTaskDelegatePreviewParametersEffectSchema =
   Schema.Struct(delegateChange);
 export const boardTaskDelegateConfirmParametersEffectSchema = Schema.Struct({
   ...delegateChange,
-  ...delegateConfirmation,
+  ...sessionPreviewProof,
 });
 /**
  * The goal draft the new Session would start with, from the task's text and
@@ -112,7 +99,7 @@ export const boardTaskDelegateConfirmParametersEffectSchema = Schema.Struct({
  */
 export const boardTaskDelegatePreviewResultEffectSchema = Schema.Struct({
   ...delegateChange,
-  ...delegateConfirmation,
+  ...sessionPreviewProof,
   claimBinding: Schema.Literal("session"),
   goal: goalSpecEffectSchema,
   method: Schema.Literal("board.task.delegate.preview"),

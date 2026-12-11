@@ -136,7 +136,7 @@ export const boardActorOf = (
 };
 
 /** Every request that changes the board under a command id. */
-type BoardCommandRequest =
+export type BoardCommandRequest =
   | BoardDelegateRequest
   | BoardPlanRequest
   | BoardTaskChangeRequest
