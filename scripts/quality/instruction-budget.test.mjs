@@ -138,29 +138,48 @@ void test("the repository input reads the base's budgets and the accepting trail
       });
       commitAll(root, "docs: grow AGENTS.md");
       const comparison = { base: "base", required: true };
-      const raised = repositoryBudgets(root, comparison);
-      assert.deepEqual(raised.findings, []);
-      assert.equal(checkInstructionBudgets(raised.input).length, 1);
+      assert.equal(
+        checkInstructionBudgets(repositoryBudgets(root, comparison)).length,
+        1,
+      );
       commitAll(
         root,
         "docs: accept it\n\nInstruction-Budget-Accepted: AGENTS.md: one rule needs it",
       );
       assert.deepEqual(
-        checkInstructionBudgets(repositoryBudgets(root, comparison).input),
+        checkInstructionBudgets(repositoryBudgets(root, comparison)),
         [],
       );
+    },
+  );
+});
+
+void test("a base that CI requires and the clone lacks fails; a local run skips it", () => {
+  withFiles(
+    { ...files, [budgetsPath]: `${JSON.stringify(table)}\n` },
+    (root) => {
+      commitAll(root, "chore: add budgets");
       assert.deepEqual(
-        repositoryBudgets(root, { base: "missing", required: true }).findings,
+        checkInstructionBudgets(
+          repositoryBudgets(root, { base: "missing", required: true }),
+        ),
         [`${budgetsPath}: the base missing is not in this clone; fetch it`],
+      );
+      assert.deepEqual(
+        checkInstructionBudgets(
+          repositoryBudgets(root, { base: "missing", required: false }),
+        ),
+        [],
       );
     },
   );
 });
 
 void test("every AGENTS.md in the repository is at its budget", () => {
-  const { findings, input } = repositoryBudgets(undefined, {
-    base: "HEAD",
-    required: true,
-  });
-  assert.deepEqual([...findings, ...checkInstructionBudgets(input)], []);
+  assert.deepEqual(
+    checkInstructionBudgets(
+      repositoryBudgets(undefined, { base: "HEAD", required: true }),
+    ),
+    [],
+  );
 });

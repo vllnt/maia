@@ -713,13 +713,11 @@ const run = () => {
     process.exitCode = 1;
     return;
   }
-  const budgets = repositoryBudgets();
   const findings = [
     ...checkDocumentationPolicy(),
     ...checkDocumentationDrift(),
     ...checkArchitecturePageDrift({ checks }),
-    ...budgets.findings,
-    ...checkInstructionBudgets(budgets.input),
+    ...checkInstructionBudgets(repositoryBudgets()),
     ...checkPlanningMaterial(),
   ];
   findings.forEach((message) => {

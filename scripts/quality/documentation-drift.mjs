@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -161,7 +161,6 @@ export const checkDocumentationDrift = ({ root = repositoryRoot } = {}) => [
 
 const architecturePage = "docs/contributing/architecture.mdx";
 const workspaceContainers = ["apps", "packages", "services"];
-const driftFix = "restore it or update scripts/quality/documentation-drift.mjs";
 
 /**
  * The names of the workspace packages npm publishes (not `private`). A
@@ -170,21 +169,18 @@ const driftFix = "restore it or update scripts/quality/documentation-drift.mjs";
  * @param {string} root @returns {ReadonlyArray<string>}
  */
 const publishedPackages = (root) =>
-  workspaceContainers.flatMap((container) => {
-    const entries = (() => {
-      try {
-        return readdirSync(resolve(root, container), { withFileTypes: true });
-      } catch {
-        return [];
-      }
-    })();
-    return entries.flatMap((entry) => {
-      const manifest = entry.isDirectory()
-        ? readText(root, `${container}/${entry.name}/package.json`)
-        : false;
+  workspaceContainers
+    .flatMap((container) =>
+      existsSync(resolve(root, container))
+        ? readdirSync(resolve(root, container)).map(
+            (name) => `${container}/${name}/package.json`,
+          )
+        : [],
+    )
+    .flatMap((path) => {
       try {
         /** @type {{ name?: unknown; private?: unknown }} */
-        const parsed = manifest === false ? {} : JSON.parse(manifest);
+        const parsed = JSON.parse(readFileSync(resolve(root, path), "utf8"));
         return parsed.private === true || typeof parsed.name !== "string"
           ? []
           : [parsed.name];
@@ -192,7 +188,6 @@ const publishedPackages = (root) =>
         return [];
       }
     });
-  });
 
 /**
  * Findings for one list the page names against the list that exists: a
@@ -221,13 +216,9 @@ const compareLists = ({ actual, named, owner, subject }) => [
     ),
 ];
 
-/** The contents of a text's leading code spans, which commas or "and" separate. @param {string} text */
-const leadingCodeSpans = (text) =>
-  [
-    ...(/^(?:`[^`\n]+`(?:,\s*|\s+and\s+|\s*$))+/u
-      .exec(text.trim())?.[0]
-      .matchAll(/`([^`\n]+)`/gu) ?? []),
-  ].map(([, name = ""]) => name);
+/** The contents of a text's code spans. @param {string} [text] */
+const codeSpans = (text = "") =>
+  [...text.matchAll(/`([^`\n]+)`/gu)].map(([, name = ""]) => name);
 
 /**
  * Each bullet of the list after `marker`, as its label and its leading code
@@ -241,19 +232,18 @@ const labelledList = (page, marker) => {
   if (start < 0) return false;
   const lines = page.slice(start + marker.length + 2).split("\n");
   const end = lines.findIndex((line) => /^[^\s-]/u.test(line));
-  const bullets = lines
+  return lines
     .slice(0, end < 0 ? lines.length : end)
     .join("\n")
     .split(/^- /mu)
     .slice(1)
-    .map((bullet) => bullet.replaceAll(/\s+/gu, " "));
-  return bullets.map((bullet) => {
-    const colon = bullet.indexOf(":");
-    return [
-      bullet.slice(0, colon).trim(),
-      leadingCodeSpans(bullet.slice(colon + 1)),
-    ];
-  });
+    .map((bullet) => {
+      const [label = "", rest = ""] = bullet
+        .replaceAll(/\s+/gu, " ")
+        .split(/:(.*)/su);
+      const ids = /^(?:`[^`]+`(?:,\s*|\s+and\s+|\s*$))+/u.exec(rest.trim());
+      return [label.trim(), codeSpans(ids?.[0])];
+    });
 };
 
 /**
@@ -262,9 +252,7 @@ const labelledList = (page, marker) => {
  * @returns {ReadonlyArray<string>}
  */
 const packageFindings = (root, [, count = "", list = ""]) => {
-  const named = [...list.matchAll(/`([^`\n]+)`/gu)].map(
-    ([, name = ""]) => name,
-  );
+  const named = codeSpans(list);
   return [
     ...(statedNumber(count) === named.length
       ? []
@@ -280,10 +268,12 @@ const packageFindings = (root, [, count = "", list = ""]) => {
   ];
 };
 
+/** @typedef {ReadonlyArray<Readonly<{ ci: string; id: string }>>} PageChecks */
+
 /**
  * Each CI job's checks on the page against the checks whose `ci` names it.
  * @param {ReadonlyArray<readonly [string, ReadonlyArray<string>]>} stages
- * @param {ReadonlyArray<Readonly<{ ci: string; id: string }>>} checks
+ * @param {PageChecks} checks
  * @returns {ReadonlyArray<string>}
  */
 const stageFindings = (stages, checks) =>
@@ -307,7 +297,7 @@ const stageFindings = (stages, checks) =>
  * Findings for the target architecture page's lists that drift from the
  * repository: the published package names against the public workspace
  * packages, and each CI job's checks against the manifest's `ci` fields.
- * @param {Readonly<{ checks: ReadonlyArray<Readonly<{ ci: string; id: string }>>; root?: string }>} options
+ * @param {Readonly<{ checks: PageChecks; root?: string }>} options
  * @returns {ReadonlyArray<string>}
  */
 export const checkArchitecturePageDrift = ({
@@ -319,13 +309,9 @@ export const checkArchitecturePageDrift = ({
   const packages =
     /The\s+(\w+)\s+published\s+package\s+names\s+stay:([^.]+)\./u.exec(page);
   const stages = labelledList(page, "Where each check runs in CI:");
-  if (packages === null)
+  if (packages === null || stages === false)
     return [
-      `${architecturePage}: no "The <count> published package names stay: ..." sentence; ${driftFix}`,
-    ];
-  if (stages === false)
-    return [
-      `${architecturePage}: no "Where each check runs in CI:" list; ${driftFix}`,
+      `${architecturePage}: no ${packages === null ? '"The <count> published package names stay: ..." sentence' : '"Where each check runs in CI:" list'}; restore it or update scripts/quality/documentation-drift.mjs`,
     ];
   return [...packageFindings(root, packages), ...stageFindings(stages, checks)];
 };

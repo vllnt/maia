@@ -265,13 +265,9 @@ export const checks = [
 ];
 
 const checkFields = /** @type {const} */ (["ci", "id", "runs", "script"]);
-const ruleFields = /** @type {const} */ ([
-  "id",
-  "owner",
-  "removal",
-  "rule",
-  "source",
-]);
+const ruleFields = /** @type {ReadonlyArray<keyof Rule>} */ (
+  "id owner removal rule source".split(" ")
+);
 
 const manifestFix = "fill it in scripts/quality/architecture-manifest.mjs";
 
