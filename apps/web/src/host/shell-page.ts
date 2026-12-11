@@ -119,12 +119,6 @@ export type HostPage = PageConnection & {
    */
   readonly secretEntry?: true;
   readonly shell?: ShellParts;
-  /**
-   * False where the host's bridge does not carry `board.task.update` (a
-   * task's text, priority or Accept): the registry projects it to no shell
-   * yet. Absent: the browser, which sends it.
-   */
-  readonly taskUpdates?: false;
 };
 
 /** The shell's folder chooser as a page program; a refusal in words. */
@@ -386,7 +380,6 @@ const shellPagesOf = (
         nodes: choiceOf(nodes, entry, pairing),
         ...(own ? ownPartsOf(bridge, shell) : {}),
         shell,
-        taskUpdates: false,
       };
     },
   );
