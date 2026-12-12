@@ -1,7 +1,12 @@
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
-import { keepInboxOf, layNodeStatus, requestedOperation } from "../faked.ts";
+import {
+  calmHost,
+  keepInboxOf,
+  layNodeStatus,
+  requestedOperation,
+} from "../faked.ts";
 import { nodeClientOf, stopSession } from "../node.ts";
 
 import { openIn, projectUrl, stackOf, urlOf } from "./shell.ts";
@@ -26,20 +31,6 @@ test.afterEach(async () => {
   await Promise.all(
     started.splice(0).map((id) => stopSession(stack.node.root, id)),
   );
-});
-
-/** A machine with room to spare, which reports no incident. */
-const calmHost = () => ({
-  cpuCores: 8,
-  diskFreeGib: 80,
-  diskFreePercent: 80,
-  diskTotalGib: 100,
-  loadPerCpu: 0.25,
-  memoryAvailableGib: 20,
-  memoryAvailablePercent: 62.5,
-  memoryTotalGib: 32,
-  observedAt: new Date().toISOString(),
-  pressure: { level: "ok", resources: [] },
 });
 
 /** A notice as the stand-in records it. */
