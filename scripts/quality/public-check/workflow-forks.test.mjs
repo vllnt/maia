@@ -57,6 +57,31 @@ void test("a GitHub-hosted runner may run a fork's job", () => {
   );
 });
 
+/** A job whose runner reads `matrix`. @param {unknown} matrix */
+const matrixJob = (matrix) => ({
+  ["runs-on"]: "${{ matrix.runner }}",
+  strategy: { matrix },
+});
+
+void test("a matrix runner is hosted only when every literal entry names a hosted label", () => {
+  assert.deepEqual(
+    jobNames(
+      workflow({
+        expression: matrixJob("${{ fromJSON(vars.RUNNERS) }}"),
+        hosted: matrixJob({
+          include: [{ runner: "ubuntu-24.04-arm" }, { runner: "macos-15" }],
+        }),
+        missing: matrixJob({ include: [{ runner: "macos-15" }, {}] }),
+        mixed: matrixJob({
+          include: [{ runner: "macos-15" }, { runner: "own-runner" }],
+        }),
+        product: matrixJob({ include: [], runner: ["ubuntu-latest"] }),
+      }),
+    ),
+    ["expression", "missing", "mixed", "product"],
+  );
+});
+
 void test("a hosted label beside self-hosted counts as our runner", () => {
   assert.deepEqual(
     jobNames(

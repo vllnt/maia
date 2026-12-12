@@ -244,7 +244,12 @@ its raw output must pass first: `event-ids` wants the events of an
 to the event's `ts`, which both `events.read` cases name.
 
 A digest of fixed input, such as the presentation catalog's or a goal's,
-stays exact. A case names any host-specific field it ignores. The fixture
+stays exact. A case names any host-specific field it ignores. A field the
+Node sends on some platforms alone is named in the case's `presentOn` with
+those platforms: on a listed platform it must be there (its value may still
+be ignored), and on any other it must be absent. `node.status` sends
+`executorHost` on Linux alone, and a test reads that rule from the Node's
+source. The fixture
 repository's commit has a fixed date, so its SHA is part of the golden, and
 `events.read` resumes from the cursor the live Node handed out. The built
 Node has no fixed clock, and a native build should not need one, so the
@@ -260,6 +265,18 @@ runs `--target node` in the primitives part of the web E2E job, after the
 Node and CLI build it already makes, when the Node, the CLI, the web app or
 the suite's runner, goldens or probe change. A pull request from a fork
 gets no sudo for that unit, so the merge group runs the suite for it.
+
+The `cli-diff` job of CI runs the same `--target node` suite against the Node
+and CLI build on macOS on Apple silicon (`macos-15`). The macOS process host
+contains no tree in the kernel, so the job needs no delegated cgroup, uses no
+sudo, and a pull request from a fork runs it too. A pull request runs it when
+the CLI, the suite's runner, goldens, probe or the files it imports (its
+scripts and the protocol's location rule), or `ci.yml` change; the daily
+canary workflow (`canary-update.yml`) runs it whatever changed. arm64 Linux is
+not covered yet because no linux-arm64 process host ships. The suite finds the
+Node's connection file by the Node's own location rule
+(`packages/protocol/src/local-node/profile-location.ts`), so the same lookup
+holds on Linux and macOS.
 
 ## Fixtures, snapshots and flakes
 
