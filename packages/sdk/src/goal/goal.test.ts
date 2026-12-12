@@ -499,3 +499,90 @@ void test("a mark without evidence or a move to budget never leaves the client",
   ]);
   assert.deepEqual(seen, []);
 });
+
+const pauseChange = {
+  commandId: "command_01",
+  expectedRevision: "1",
+  sessionId: "session_01",
+} as const;
+const pauseTurns = [{ sessionId: "session_02", turnId: "turn_01" }] as const;
+const pausePreview = {
+  ...pauseChange,
+  goal,
+  inputDigest: "a".repeat(64),
+  method: "session.pause.preview",
+  proof: "B".repeat(43),
+  turns: pauseTurns,
+  validUntil: AT,
+} as const;
+const pauseConfirmation = {
+  ...pauseChange,
+  inputDigest: pausePreview.inputDigest,
+  proof: pausePreview.proof,
+  validUntil: AT,
+} as const;
+const paused = {
+  commandId: "command_01",
+  delivery: "new",
+  expectedRevision: "1",
+  goal: { ...goal, pausedBy: "command_01", revision: "2", state: "paused" },
+  interrupted: pauseTurns,
+  method: "session.pause.confirm",
+  receipt: receiptOf("session.pause.confirm", "2"),
+} as const;
+
+void test("a pause previews the goal and its turns, then confirms it under a receipt for that Session's goal", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(pausePreview, seen).previewSessionPause(
+      pauseChange,
+      options,
+    ),
+    pausePreview,
+  );
+  assert.deepEqual(
+    await clientFor(paused, seen).confirmSessionPause(
+      pauseConfirmation,
+      options,
+    ),
+    paused,
+  );
+  assert.deepEqual(seen, [
+    { method: "session.pause.preview", parameters: pauseChange },
+    { method: "session.pause.confirm", parameters: pauseConfirmation },
+  ]);
+  await assert.rejects(
+    clientFor(pausePreview).previewSessionPause(
+      { ...pauseChange, expectedRevision: "2" },
+      options,
+    ),
+    failsWith("invalid_response"),
+  );
+});
+
+void test("a pause whose receipt names another command, Session or revision is an unknown outcome", async () => {
+  await Promise.all(
+    [
+      { ...pauseConfirmation, sessionId: "session_other" },
+      { ...pauseConfirmation, commandId: "command_02" },
+      { ...pauseConfirmation, expectedRevision: "3" },
+    ].map((confirmation) =>
+      assert.rejects(
+        clientFor(paused).confirmSessionPause(confirmation, options),
+        failsWith("outcome_unknown"),
+      ),
+    ),
+  );
+});
+
+void test("a pause confirmation without its sealed proof never leaves the client", async () => {
+  const seen: unknown[] = [];
+  await assert.rejects(
+    clientFor(paused, seen).confirmSessionPause(
+      { ...pauseConfirmation, proof: "short" },
+      options,
+    ),
+    failsWith("invalid_request"),
+  );
+  assert.deepEqual(seen, []);
+});

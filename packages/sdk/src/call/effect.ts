@@ -4,11 +4,8 @@ import {
   localNodeRequestPayloadSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
-  PULL_REQUEST_TARGET_TYPE,
-  pullRequestTargetId,
   SESSION_BACKGROUND_TARGET_TYPE,
   SESSION_CHILD_TARGET_TYPE,
-  SESSION_GOAL_TARGET_TYPE,
   SESSION_SPAWN_CAPS_TARGET,
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
@@ -36,24 +33,11 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
-/** The pull request a merge names by repository and number. */
-const pullRequestOf = (parameters: unknown): unknown => {
-  const repository = field(parameters, "repository");
-  const number = field(parameters, "number");
-  return typeof repository === "string" && typeof number === "number"
-    ? pullRequestTargetId(repository, number)
-    : undefined;
-};
-
-/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), the goal of the Session a pause names (D-364), the background jobs of the Session a mark or stop names, or the pull request a merge names. */
+/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), or the background jobs of the Session a mark or stop names. */
 const namedTargetId = (type: string, parameters: unknown): unknown => {
   if (type === SESSION_SPAWN_CAPS_TARGET.type)
     return SESSION_SPAWN_CAPS_TARGET.id;
-  if (type === PULL_REQUEST_TARGET_TYPE) return pullRequestOf(parameters);
-  if (
-    type === SESSION_GOAL_TARGET_TYPE ||
-    type === SESSION_BACKGROUND_TARGET_TYPE
-  )
+  if (type === SESSION_BACKGROUND_TARGET_TYPE)
     return field(parameters, "sessionId");
   return type === SESSION_CHILD_TARGET_TYPE
     ? field(parameters, "childSessionId")

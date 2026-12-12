@@ -5,6 +5,7 @@ import {
   connectionGithubRevokeParametersSchema,
   type ConnectionGithubShowParameters,
   connectionGithubShowParametersSchema,
+  type LocalNodeClient,
   type PrChecksLogReadParameters,
   prChecksLogReadParametersSchema,
   type PrChecksRerunConfirmParameters,
@@ -22,7 +23,7 @@ import {
   sessionShowParametersSchema,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
 
 const connectionClient = (node: CliNodeOperations) => ({
   createGithubConnection: (input: ConnectionGithubCreateParameters) =>
@@ -121,6 +122,33 @@ const checksClient = (node: CliNodeOperations) => ({
     ),
 });
 
+type MergeName = "confirmPullRequestMerge" | "previewPullRequestMerge";
+type MergeParameters<TName extends MergeName> = Parameters<
+  LocalNodeClient[TName]
+>[0];
+/** Named, so the declaration refers to the SDK's result rather than spelling it out. */
+type MergeResult<TName extends MergeName> = CliNodeEffect<
+  Awaited<ReturnType<LocalNodeClient[TName]>>
+>;
+
+/** An open pull request's merge: a preview, then a person's confirmation of the head it read. */
+const mergeClient = (node: CliNodeOperations) => ({
+  confirmPullRequestMerge: (
+    input: MergeParameters<"confirmPullRequestMerge">,
+  ): MergeResult<"confirmPullRequestMerge"> =>
+    node.runNodeClientOperation(
+      (client, options) => client.confirmPullRequestMerge(input, options),
+      { commandId: input.commandId },
+    ),
+  previewPullRequestMerge: (
+    input: MergeParameters<"previewPullRequestMerge">,
+  ): MergeResult<"previewPullRequestMerge"> =>
+    node.runNodeClientOperation(
+      (client, options) => client.previewPullRequestMerge(input, options),
+      { commandId: input.commandId },
+    ),
+});
+
 /**
  * GitHub through the public SDK: a Connection the operator creates, shows and
  * revokes, and a Session's pull request linked, read, watched and unlinked. A change
@@ -131,6 +159,7 @@ export const makeGithubCliClient = (node: CliNodeOperations) => ({
   ...pullRequestClient(node),
   ...linkChangeClient(node),
   ...checksClient(node),
+  ...mergeClient(node),
 });
 
 export type GithubCliDependencies = ReturnType<typeof makeGithubCliClient>;
