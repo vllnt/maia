@@ -6,7 +6,7 @@ import { makeTestCli } from "../../testing/cli.js";
 import {
   exactReference,
   type ScriptedAnswer,
-  scriptedCall,
+  scriptedSessionMarks,
 } from "../../testing/scripted-node.js";
 
 /** The wire value that restores the model default. */
@@ -52,13 +52,13 @@ const run = async (argv: readonly string[], answer: ScriptedAnswer) => {
   const seen: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const call = scriptedCall((payload) => {
+  const node = scriptedSessionMarks((payload) => {
     const exact = exactReference(payload);
     if (exact !== undefined) return exact;
     seen.push(payload);
     return answer;
   });
-  const code = await makeTestCli({ call } as CliDependencies)(argv, "0.0.0", {
+  const code = await makeTestCli(node as CliDependencies)(argv, "0.0.0", {
     stderr: (text) => stderr.push(text),
     stdout: (text) => stdout.push(text),
   });

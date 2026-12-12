@@ -1,4 +1,4 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { SessionUnarchiveResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -10,15 +10,17 @@ import {
   readExpectedRevision,
   requirePositionals,
 } from "../../command-line/input/index.js";
-import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
+
+import type { SessionMarks } from "./client.js";
 
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<Pick<SessionMarks, "unarchiveSession">>;
 };
 
 const presenter = {
-  toResult: (value: LocalNodeCallResult<"session.unarchive">) => ({
+  toResult: (value: SessionUnarchiveResult) => ({
     command: "session.unarchive",
     result: {
       delivery: value.delivery,
@@ -59,14 +61,14 @@ export const runSessionUnarchive = (
   const expectedRevision = readExpectedRevision(
     parsed.options.get("--expected-revision"),
   );
-  const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.die(new Error("Missing the typed Node call."));
+  const { unarchiveSession } = context.dependencies;
+  if (unarchiveSession === undefined)
+    return Effect.die(new Error("Missing the Session unarchive operation."));
   return Effect.flatMap(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) =>
       Effect.map(
-        call("session.unarchive", {
+        unarchiveSession({
           commandId,
           expectedRevision,
           sessionId: parsed.positionals[0] ?? "",
