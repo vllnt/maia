@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -17,10 +18,12 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  discoverSdkOperations,
   FEATURE_SOURCE_PATHS,
   inspectAgentToolGaps,
   inspectCliCoverage,
   inspectFeatureCoverage,
+  inspectOperationRegistration,
   inspectRegistryParity,
   inspectResumeClaim,
   inspectSnapshotContent,
@@ -29,6 +32,7 @@ import {
   joinTreeUsages,
   legacyUsage,
   listOperationSourcePaths,
+  listSdkSourcePaths,
   listTreeSourcePaths,
   MAXIMUM_FLAG_BYTES,
   MAXIMUM_SCAN_FILE_BYTES,
@@ -44,6 +48,7 @@ import {
   parseNodeFeatureHandlers,
   parseProtocolMethods,
   parseRegistryParityArgv,
+  parseSdkClientRoots,
   parseSdkOperations,
   parseSurfaceGapReasons,
   parseSurfaceGaps,
@@ -206,32 +211,16 @@ void test("includes composed presentation and interaction SDK operations", () =>
   });
 });
 
-void test("requires the composed presentation and interaction SDK sources", () => {
+void test("requires the SDK sources and the SDK's feature bindings", () => {
   withTemporary((root) => {
     const { findings, report } = inspectRegistryParity({ root });
     assert.equal(report.ok, false);
     [
-      "packages/sdk/src/interaction/interaction.ts",
-      "packages/sdk/src/presentation/client.ts",
-    ].forEach((path) => {
-      assert.ok(
-        findings.includes(
-          `${path}: required registry source is missing or oversized`,
-        ),
-      );
+      "packages/sdk/src: required registry source is missing",
+      "packages/sdk/src/feature-bindings/feature-bindings.ts: required registry source is missing or oversized",
+    ].forEach((finding) => {
+      assert.ok(findings.includes(finding), finding);
     });
-  });
-});
-
-void test("requires the dedicated human grant SDK source", () => {
-  withTemporary((root) => {
-    const { findings, report } = inspectRegistryParity({ root });
-    assert.equal(report.ok, false);
-    assert.ok(
-      findings.includes(
-        "packages/sdk/src/agent-permission/agent-permission.ts: required registry source is missing or oversized",
-      ),
-    );
   });
 });
 
@@ -475,6 +464,12 @@ const currentFeatureOperations = () =>
     ...FEATURE_SOURCE_PATHS,
     ...listOperationSourcePaths(repositoryRoot),
   ].flatMap((path) => parseFeatureOperations(readSource(path)));
+
+/** The current SDK modules, as `discoverSdkOperations` reads them. */
+const currentSdkFiles = () =>
+  listSdkSourcePaths(repositoryRoot).map(
+    (path) => /** @type {const} */ ([path, readSource(path)]),
+  );
 
 const SURFACE_GAPS_SOURCE =
   "packages/protocol/src/feature/testing/surface-gaps.ts";
@@ -722,12 +717,15 @@ void test("lists each operation file under a protocol scope's operations folder"
   withTemporary((root) => {
     const scope = join(root, "packages/protocol/src/scope");
     mkdirSync(join(scope, "operations/item"), { recursive: true });
+    mkdirSync(join(scope, "operations/item/testing"), { recursive: true });
     [
       "feature.ts",
       "operations/item/create.ts",
       "operations/item/create.test.ts",
+      "operations/item/create.spec.ts",
       "operations/item/index.ts",
       "operations/item/show.ts",
+      "operations/item/testing/fixture.ts",
     ].forEach((path) => {
       writeFileSync(join(scope, path), "export {};\n");
     });
@@ -741,6 +739,351 @@ void test("lists each operation file under a protocol scope's operations folder"
       "packages/protocol/src/board/operations/task/create.ts",
     ),
   );
+});
+
+/** An operation file holding the fixture's descriptor under `name`. @param {string} name */
+const operationFile = (name) => {
+  const entry = /\{\s*method:[\s\S]*\n {4}\},/u.exec(featureOperationFixture);
+  assert.ok(entry);
+  return `import type { MaiaFeatureOperationDescriptor } from "../../../feature/descriptor/index.js";
+export const ${name} = ${entry[0].slice(0, -1)} as const satisfies MaiaFeatureOperationDescriptor;
+`;
+};
+
+/** A scope feature whose list holds `names`. @param {ReadonlyArray<string>} names */
+const scopeFeature = (names) =>
+  `export const SCOPE_FEATURE_OPERATIONS = [\n${names.map((name) => `  ${name},\n`).join("")}] as const satisfies readonly MaiaFeatureOperationDescriptor[];\n`;
+
+const SCOPE_FEATURE = "packages/protocol/src/scope/feature.ts";
+const SCOPE_OPERATION = "packages/protocol/src/scope/operations/item/create.ts";
+
+void test("reads digit-bearing operation and exposure names", () => {
+  const plain = parseFeatureOperations(operationFile("ITEM_CREATE_OPERATION"));
+  assert.equal(plain.length, 1);
+  assert.deepEqual(
+    parseFeatureOperations(operationFile("A2A_ITEM_V2_CREATE_OPERATION")),
+    plain,
+  );
+  const inline = operationFile("A2A_ITEM_CREATE_OPERATION");
+  const exposure = /\bagent: (\{[^}]*\}),/u.exec(inline)?.[1];
+  assert.ok(exposure);
+  assert.deepEqual(
+    parseFeatureOperations(
+      `const A2A_EXPOSURE = ${exposure} as const;\n${inline.replace(
+        `agent: ${exposure},`,
+        "agent: A2A_EXPOSURE,",
+      )}`,
+    ),
+    plain,
+  );
+});
+
+void test("reads a digit-bearing feature operations list", () => {
+  assert.deepEqual(
+    parseFeatureOperations(
+      featureOperationFixture.replace(
+        /export const [A-Z_]*_FEATURE_OPERATIONS/u,
+        "export const A2A_FEATURE_OPERATIONS",
+      ),
+    ),
+    parseFeatureOperations(featureOperationFixture),
+  );
+});
+
+void test("passes an operation file its scope feature lists, digits included", () => {
+  [
+    "ITEM_CREATE_OPERATION",
+    "A2A_ITEM_CREATE_OPERATION",
+    "V2_ITEM_CREATE_OPERATION",
+  ].forEach((name) => {
+    assert.deepEqual(
+      inspectOperationRegistration(
+        [[SCOPE_OPERATION, operationFile(name)]],
+        new Map([[SCOPE_FEATURE, scopeFeature(["OTHER_OPERATION", name])]]),
+      ),
+      [],
+    );
+  });
+});
+
+/** @param {string} source @param {string} feature */
+const inspectScopeOperation = (source, feature) =>
+  inspectOperationRegistration(
+    [[SCOPE_OPERATION, source]],
+    new Map([[SCOPE_FEATURE, feature]]),
+  );
+
+void test("fails an operation file its scope feature does not list", () => {
+  const inspect = inspectScopeOperation;
+  const file = operationFile("A2A_ITEM_CREATE_OPERATION");
+  assert.deepEqual(inspect(file, scopeFeature(["A2A_ITEM_SHOW_OPERATION"])), [
+    `${SCOPE_OPERATION}: A2A_ITEM_CREATE_OPERATION is not registered in ${SCOPE_FEATURE}`,
+  ]);
+  assert.deepEqual(
+    inspect(
+      file,
+      `${scopeFeature([])}// A2A_ITEM_CREATE_OPERATION\nexport { A2A_ITEM_CREATE_OPERATION };\n`,
+    ),
+    [
+      `${SCOPE_OPERATION}: A2A_ITEM_CREATE_OPERATION is not registered in ${SCOPE_FEATURE}`,
+    ],
+  );
+});
+
+void test("fails an operation file without one parsable descriptor in a feature scope", () => {
+  const inspect = inspectScopeOperation;
+  const file = operationFile("A2A_ITEM_CREATE_OPERATION");
+  assert.deepEqual(inspect("export const helper = 1;\n", scopeFeature([])), [
+    `${SCOPE_OPERATION}: operation file exports no *_OPERATION descriptor`,
+  ]);
+  assert.deepEqual(
+    inspect(`${file}export const SECOND_OPERATION = {};\n`, scopeFeature([])),
+    [`${SCOPE_OPERATION}: operation file exports more than one descriptor`],
+  );
+  assert.deepEqual(
+    inspect(
+      file.replace("as const satisfies", "satisfies"),
+      scopeFeature(["A2A_ITEM_CREATE_OPERATION"]),
+    ),
+    [`${SCOPE_OPERATION}: A2A_ITEM_CREATE_OPERATION could not be parsed`],
+  );
+  assert.deepEqual(
+    inspectOperationRegistration([[SCOPE_OPERATION, file]], new Map()),
+    [`${SCOPE_OPERATION}: ${SCOPE_FEATURE} is not a feature source`],
+  );
+});
+
+void test("registers every current operation file in its scope feature", () => {
+  const operationFiles = listOperationSourcePaths(repositoryRoot).map(
+    (path) => /** @type {const} */ ([path, readSource(path)]),
+  );
+  assert.ok(operationFiles.length > 0);
+  assert.deepEqual(
+    inspectOperationRegistration(
+      operationFiles,
+      new Map(FEATURE_SOURCE_PATHS.map((path) => [path, readSource(path)])),
+    ),
+    [],
+  );
+});
+
+const SDK_BINDINGS = `type FeatureSdkClient<TClient> = TClient extends "local-node"
+  ? LocalNodeClient
+  : TClient extends "voice-orchestrator"
+    ? VoiceClient
+    : unknown;
+`;
+
+/**
+ * An SDK module declaring `head` with one `member` operation.
+ * @param {string} path @param {string} head @param {string} member
+ * @returns {readonly [string, string]}
+ */
+const sdkClientFile = (path, head, member) => [
+  path,
+  `export type ${head} {\n  readonly ${member}: () => void;\n};\n`,
+];
+
+const SDK_CLIENT_FILES = [
+  sdkClientFile(
+    "packages/sdk/src/client/local-node-client.ts",
+    "LocalNodeClient = BoardClient &\n  ConnectionClient &",
+    "showStatus",
+  ),
+  sdkClientFile(
+    "packages/sdk/src/board/board.ts",
+    "BoardClient =",
+    "createTask",
+  ),
+  sdkClientFile(
+    "packages/sdk/src/connection/connection.ts",
+    "ConnectionClient = HarnessClient &",
+    "login",
+  ),
+  sdkClientFile(
+    "packages/sdk/src/connection/harness.ts",
+    "HarnessClient =",
+    "installHarness",
+  ),
+  sdkClientFile("packages/sdk/src/voice/voice.ts", "VoiceClient =", "callTool"),
+  sdkClientFile(
+    "packages/sdk/src/unbound/unbound.ts",
+    "UnboundClient =",
+    "notBound",
+  ),
+];
+
+void test("discovers SDK operations by walking each bound client type", () => {
+  assert.deepEqual(parseSdkClientRoots(SDK_BINDINGS), [
+    "LocalNodeClient",
+    "VoiceClient",
+  ]);
+  const discovered = discoverSdkOperations(SDK_BINDINGS, SDK_CLIENT_FILES);
+  assert.deepEqual(discovered.findings, []);
+  assert.deepEqual(discovered.operations.toSorted(), [
+    "callTool",
+    "createTask",
+    "installHarness",
+    "login",
+    "showStatus",
+  ]);
+});
+
+void test("fails SDK discovery it cannot complete", () => {
+  const root = /** @type {const} */ ([
+    "packages/sdk/src/client/local-node-client.ts",
+    'export type LocalNodeClient = MissingClient & Pick<OtherClient, "a"> & {\n  readonly showStatus: () => void;\n};\n',
+  ]);
+  const voice = /** @type {const} */ ([
+    "packages/sdk/src/voice/voice.ts",
+    "export type VoiceClient = {\n  readonly callTool: () => void;\n};\n",
+  ]);
+  const discovered = discoverSdkOperations(SDK_BINDINGS, [root, voice, voice]);
+  assert.deepEqual(discovered.findings, [
+    "SDK client type MissingClient must be declared once under packages/sdk/src, found 0",
+    `${root[0]}: LocalNodeClient intersects Pick<OtherClient, "a">, which is not a client type the parity check can read`,
+    "SDK client type VoiceClient must be declared once under packages/sdk/src, found 2",
+  ]);
+  assert.deepEqual(discoverSdkOperations("", [root]).findings.slice(0, 1), [
+    "SDK client roots could not be parsed",
+  ]);
+});
+
+void test("discovers the current SDK clients from the SDK's feature bindings", () => {
+  const discovered = discoverSdkOperations(
+    readSource("packages/sdk/src/feature-bindings/feature-bindings.ts"),
+    currentSdkFiles(),
+  );
+  assert.deepEqual(discovered.findings, []);
+  assert.equal(
+    new Set(discovered.operations).size,
+    discovered.operations.length,
+  );
+  [
+    "callVoiceOrchestratorTool",
+    "confirmHarnessInstall",
+    "createBoardTask",
+    "call",
+  ].forEach((operation) => {
+    assert.ok(discovered.operations.includes(operation), operation);
+  });
+});
+
+/** The registry sources the check reads, copied so a test may break one. */
+const PARITY_FIXTURE_PATHS = [
+  "AGENTS.md",
+  "README.md",
+  "package.json",
+  "apps/cli/src",
+  "apps/desktop/src-tauri/src/node_methods.rs",
+  "apps/web/src/surface/placements.generated.json",
+  "packages/protocol/src",
+  "packages/sdk/src",
+  "scripts/dev/environment.mjs",
+  "scripts/lib/git-fixture-environment.mjs",
+  "scripts/lib/process.mjs",
+  "scripts/quality/registry-parity.mjs",
+  "services/node/src/application/feature-handlers.ts",
+];
+
+/**
+ * Runs the copied check's CLI, whose root is the copy.
+ * @param {string} root
+ */
+const runCopiedParity = (root) => {
+  const result = spawnSync(
+    process.execPath,
+    [join(root, "scripts/quality/registry-parity.mjs")],
+    { encoding: "utf8" },
+  );
+  const report =
+    /** @type {{ ok: boolean; findings: ReadonlyArray<string>; warnings: ReadonlyArray<string> }} */ (
+      JSON.parse(result.stdout)
+    );
+  return { report, status: result.status };
+};
+
+/** @param {(root: string) => void} run */
+const withParityCopy = (run) => {
+  withTemporary((root) => {
+    PARITY_FIXTURE_PATHS.forEach((path) => {
+      cpSync(join(repositoryRoot, path), join(root, path), {
+        recursive: true,
+      });
+    });
+    const copied = runCopiedParity(root);
+    assert.equal(copied.status, 0);
+    assert.equal(copied.report.ok, true);
+    assert.deepEqual(copied.report.warnings, currentReport().report.warnings);
+    run(root);
+  });
+};
+
+/** @param {string} root @param {string} path @param {(source: string) => string} change */
+const rewrite = (root, path, change) => {
+  const before = readFileSync(join(root, path), "utf8");
+  const after = change(before);
+  assert.notEqual(after, before);
+  writeFileSync(join(root, path), after);
+};
+
+void test("exits 1 when an operation file is missing from its feature list", () => {
+  withParityCopy((root) => {
+    rewrite(root, "packages/protocol/src/board/feature.ts", (source) =>
+      source.replace(
+        /(_FEATURE_OPERATIONS = \[[\s\S]*?)\n {2}BOARD_TASK_PLAN_OPERATION,/u,
+        "$1",
+      ),
+    );
+    const finding =
+      "packages/protocol/src/board/operations/task/plan.ts: BOARD_TASK_PLAN_OPERATION is not registered in packages/protocol/src/board/feature.ts";
+    const { report } = inspectRegistryParity({ root });
+    assert.equal(report.ok, false);
+    assert.ok(report.findings.includes(finding));
+    const copied = runCopiedParity(root);
+    assert.equal(copied.status, 1);
+    assert.equal(copied.report.ok, false);
+    assert.ok(copied.report.findings.includes(finding));
+  });
+});
+
+void test("exits 1 when an SDK client leaves the bound client type", () => {
+  withParityCopy((root) => {
+    rewrite(root, "packages/sdk/src/client/local-node-client.ts", (source) =>
+      source.replace(/^ {2}BoardClient &\n/mu, ""),
+    );
+    const copied = runCopiedParity(root);
+    assert.equal(copied.status, 1);
+    assert.equal(copied.report.ok, false);
+    assert.ok(
+      copied.report.findings.includes(
+        "SDK LocalNodeClient is missing createBoardTask",
+      ),
+    );
+  });
+});
+
+void test("exits 1 when a bound SDK client's source is gone", () => {
+  withParityCopy((root) => {
+    [
+      "packages/sdk/src/agent-permission/agent-permission.ts",
+      "packages/sdk/src/interaction/interaction.ts",
+      "packages/sdk/src/presentation/client.ts",
+    ].forEach((path) => {
+      rmSync(join(root, path));
+    });
+    const copied = runCopiedParity(root);
+    assert.equal(copied.status, 1);
+    assert.equal(copied.report.ok, false);
+    [
+      "AgentPermissionClient",
+      "InteractionClient",
+      "PresentationClient",
+    ].forEach((name) => {
+      const finding = `SDK client type ${name} must be declared once under packages/sdk/src, found 0`;
+      assert.ok(copied.report.findings.includes(finding), finding);
+    });
+  });
 });
 
 void test("parses compile-time feature operations", () => {

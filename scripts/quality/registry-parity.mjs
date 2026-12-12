@@ -51,50 +51,6 @@ const SOURCE_PATHS = {
   projectLinksContract: "packages/protocol/src/project-links/contract.ts",
   projectWorkspaceContract:
     "packages/protocol/src/project-workspace/contract.ts",
-  sdk: "packages/sdk/src/client/local-node-client.ts",
-  sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
-  sdkAgents: "packages/sdk/src/agents/agents.ts",
-  sdkApproval: "packages/sdk/src/approval/approval.ts",
-  sdkBoard: "packages/sdk/src/board/board.ts",
-  sdkCall: "packages/sdk/src/call/call.ts",
-  sdkConnection: "packages/sdk/src/connection/connection.ts",
-  sdkContainer: "packages/sdk/src/container/container.ts",
-  sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
-  sdkGithub: "packages/sdk/src/github/github.ts",
-  sdkGoal: "packages/sdk/src/goal/goal.ts",
-  sdkHarnessChange: "packages/sdk/src/connection/harness-change.ts",
-  sdkHold: "packages/sdk/src/hold/hold.ts",
-  sdkInbox: "packages/sdk/src/inbox/inbox.ts",
-  sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
-  sdkMcpServers: "packages/sdk/src/mcp-servers/mcp-servers.ts",
-  sdkNodeSnapshot: "packages/sdk/src/node-snapshot/node-snapshot.ts",
-  sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
-  sdkPairing: "packages/sdk/src/pairing/pairing.ts",
-  sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
-  sdkPresentation: "packages/sdk/src/presentation/client.ts",
-  sdkPrincipal: "packages/sdk/src/principal/principal.ts",
-  sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
-  sdkProjectKnowledge:
-    "packages/sdk/src/project-knowledge/project-knowledge.ts",
-  sdkProjectLinks: "packages/sdk/src/project-links/project-links.ts",
-  sdkProjectPage: "packages/sdk/src/project-page/project-page.ts",
-  sdkProjectWorkspace:
-    "packages/sdk/src/project-workspace/project-workspace.ts",
-  sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
-  sdkReach: "packages/sdk/src/reach/reach.ts",
-  sdkRelocation: "packages/sdk/src/execution/relocation.ts",
-  sdkRemoteNode: "packages/sdk/src/remote-node/remote-node.ts",
-  sdkRoutine: "packages/sdk/src/routine/routine.ts",
-  sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
-  sdkSecret: "packages/sdk/src/secret/secret.ts",
-  sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
-  sdkSkillsSync: "packages/sdk/src/skills-sync/skills-sync.ts",
-  sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
-  sdkTrigger: "packages/sdk/src/trigger/trigger.ts",
-  sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
-  sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
-  sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
-  sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
   sessionBackgroundContract:
     "packages/protocol/src/session/background/contract.ts",
   sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
@@ -170,29 +126,36 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/trigger/feature.ts",
 ];
 
+/** The SDK source root, whose client types the parity check discovers. */
+const SDK_SOURCE_DIRECTORY = "packages/sdk/src";
+/** The SDK type that maps each protocol `sdk.client` to its client. */
+const SDK_FEATURE_BINDINGS_SOURCE =
+  "packages/sdk/src/feature-bindings/feature-bindings.ts";
+/** The deepest folder level below a source root that the walk reads. */
+const MAXIMUM_SOURCE_DEPTH = 8;
+
 /**
- * Every one-file-per-operation descriptor source: each module under a
- * protocol scope's `operations/` folder but its indexes and tests, read
- * from the folder so that the check reads a new operation file too. The
- * scope's `feature.ts` lists them in registry order.
+ * Every production TypeScript module under a source root: no tests, specs
+ * or `testing/` helpers, sorted by path.
  * @param {string} root
+ * @param {string} directory
  * @returns {ReadonlyArray<string>}
  */
-export const listOperationSourcePaths = (root) => {
-  /** @param {string} relative @param {boolean} inside @param {number} depth @returns {ReadonlyArray<string>} */
-  const walk = (relative, inside, depth) => {
-    if (depth > 4) return [];
+const listProductionSources = (root, directory) => {
+  /** @param {string} relative @param {number} depth @returns {ReadonlyArray<string>} */
+  const walk = (relative, depth) => {
+    if (depth > MAXIMUM_SOURCE_DEPTH) return [];
     try {
       return readdirSync(absolutePath(root, relative), {
         withFileTypes: true,
       }).flatMap((entry) => {
         const child = `${relative}/${entry.name}`;
         if (entry.isDirectory())
-          return walk(child, inside || entry.name === "operations", depth + 1);
-        return inside &&
-          entry.isFile() &&
+          return entry.name === "testing" ? [] : walk(child, depth + 1);
+        return entry.isFile() &&
           entry.name.endsWith(".ts") &&
-          entry.name !== "index.ts" &&
+          !entry.name.endsWith(".d.ts") &&
+          !entry.name.endsWith(".spec.ts") &&
           !entry.name.endsWith(".test.ts")
           ? [child]
           : [];
@@ -201,8 +164,29 @@ export const listOperationSourcePaths = (root) => {
       return [];
     }
   };
-  return walk(PROTOCOL_SOURCE_DIRECTORY, false, 0).toSorted();
+  return walk(directory, 0).toSorted();
 };
+
+/**
+ * Every one-file-per-operation descriptor source: each production module
+ * under a protocol scope's `operations/` folder but its indexes. The
+ * scope's `feature.ts` must list each one; see
+ * `inspectOperationRegistration`.
+ * @param {string} root
+ * @returns {ReadonlyArray<string>}
+ */
+export const listOperationSourcePaths = (root) =>
+  listProductionSources(root, PROTOCOL_SOURCE_DIRECTORY).filter(
+    (path) => path.includes("/operations/") && !path.endsWith("/index.ts"),
+  );
+
+/**
+ * Every production SDK module: the modules that declare the client types.
+ * @param {string} root
+ * @returns {ReadonlyArray<string>}
+ */
+export const listSdkSourcePaths = (root) =>
+  listProductionSources(root, SDK_SOURCE_DIRECTORY);
 
 const EXPECTED_COMPACT_FILES = [
   SOURCE_PATHS.compactReceipt,
@@ -473,11 +457,13 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  * }>} RequiredSource
  */
 
+/** @typedef {RequiredSource & Readonly<{ path: string }>} PathedSource */
+
 /**
  * @typedef {Readonly<{
  *   contract: RequiredSource;
  *   desktopBridge: RequiredSource;
- *   features: ReadonlyArray<RequiredSource>;
+ *   features: ReadonlyArray<PathedSource>;
  *   githubContract: RequiredSource;
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
@@ -490,48 +476,9 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   nodeSnapshotContract: RequiredSource;
- *   sdk: RequiredSource;
- *   sdkAgentPermission: RequiredSource;
- *   sdkAgents: RequiredSource;
- *   sdkApproval: RequiredSource;
- *   sdkCall: RequiredSource;
- *   sdkContainer: RequiredSource;
- *   sdkConnection: RequiredSource;
- *   sdkHarnessChange: RequiredSource;
- *   sdkDiscovery: RequiredSource;
- *   sdkHold: RequiredSource;
- *   sdkInbox: RequiredSource;
- *   sdkSecret: RequiredSource;
- *   sdkInteraction: RequiredSource;
- *   sdkPortLease: RequiredSource;
- *   sdkProjectGuard: RequiredSource;
- *   sdkProjectKnowledge: RequiredSource;
- *   sdkRemoteNode: RequiredSource;
- *   sdkRoutine: RequiredSource;
- *   sdkRunLedger: RequiredSource;
- *   sdkPresentation: RequiredSource;
- *   sdkProjectWorkspace: RequiredSource;
- *   sdkProviderPool: RequiredSource;
- *   sdkRelocation: RequiredSource;
- *   sdkSessionMailbox: RequiredSource;
- *   sdkTeamWorkspace: RequiredSource;
- *   sdkVoiceManagedTurn: RequiredSource;
- *   sdkVoiceOrchestrator: RequiredSource;
- *   sdkVoicePiRelay: RequiredSource;
- *   sdkWebhooks: RequiredSource;
- *   sdkMcpServers: RequiredSource;
- *   sdkProjectLinks: RequiredSource;
- *   sdkBoard: RequiredSource;
- *   sdkProjectPage: RequiredSource;
- *   sdkGithub: RequiredSource;
- *   sdkGoal: RequiredSource;
- *   sdkPairing: RequiredSource;
- *   sdkPrincipal: RequiredSource;
- *   sdkSkillsSync: RequiredSource;
- *   sdkTrigger: RequiredSource;
- *   sdkReach: RequiredSource;
- *   sdkNodeSnapshot: RequiredSource;
- *   sdkNodeUpdate: RequiredSource;
+ *   operationFiles: ReadonlyArray<PathedSource>;
+ *   sdkFeatureBindings: RequiredSource;
+ *   sdkSources: ReadonlyArray<PathedSource>;
  *   surfaceGaps: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
  *   treeFindings: ReadonlyArray<string>;
@@ -592,7 +539,9 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
  *   nodeFeatureHandlers: ReadonlyArray<string>;
+ *   operationRegistrationFindings: ReadonlyArray<string>;
  *   protocolMethods: ReadonlyArray<string>;
+ *   sdkClientFindings: ReadonlyArray<string>;
  *   sdkOperations: ReadonlyArray<string>;
  *   streamInventory: ReadonlyArray<StreamInventoryRow>;
  *   streamOperations: ReadonlyArray<string>;
@@ -827,6 +776,122 @@ const parseSdkClientOperations = (source, typeName) => {
 export const parseSdkOperations = (source) =>
   parseSdkClientOperations(source, "LocalNodeClient");
 
+/**
+ * The client types the SDK binds protocol `sdk.client` names to, read from
+ * its `FeatureSdkClient` conditional type.
+ * @param {string} source
+ * @returns {ReadonlyArray<string>}
+ */
+export const parseSdkClientRoots = (source) =>
+  [
+    ...(
+      /\btype FeatureSdkClient<[^>]*> =([^;]*);/u.exec(
+        stripSourceComments(source),
+      )?.[1] ?? ""
+    ).matchAll(/"[a-z][a-z0-9-]*"\s*\?\s*([A-Z][A-Za-z0-9]*)\b/gu),
+  ].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+
+/**
+ * Each SDK client type name with the modules that declare it.
+ * @param {ReadonlyArray<readonly [string, string]>} sdkFiles
+ * @returns {ReadonlyMap<string, ReadonlyArray<readonly [string, string]>>}
+ */
+const indexSdkClientDeclarations = (sdkFiles) =>
+  sdkFiles.reduce((index, file) => {
+    quotedMatches(
+      stripSourceComments(file[1]),
+      /^export type ([A-Z][A-Za-z0-9]*Client)\b/gmu,
+    ).forEach((name) => {
+      index.set(name, [...(index.get(name) ?? []), file]);
+    });
+    return index;
+  }, /** @type {Map<string, ReadonlyArray<readonly [string, string]>>} */ (new Map()));
+
+/**
+ * The types a client type intersects, before its own members.
+ * @param {string} name
+ * @param {string} source
+ * @returns {ReadonlyArray<string>}
+ */
+const sdkClientIntersections = (name, source) =>
+  (
+    new RegExp(`\\bexport type ${name} =([^{;]*)`, "u").exec(
+      stripSourceComments(source),
+    )?.[1] ?? ""
+  )
+    .split("&")
+    .map((member) => member.trim())
+    .filter((member) => member !== "");
+
+/**
+ * @typedef {Readonly<{
+ *   findings: ReadonlyArray<string>;
+ *   operations: ReadonlyArray<string>;
+ * }>} SdkDiscovery
+ */
+
+/** @param {ReadonlyArray<string>} findings @returns {SdkDiscovery} */
+const sdkFindings = (findings) => ({ findings, operations: [] });
+
+/**
+ * The members of one client type and, depth first, of each client type it
+ * intersects; a type the walk already read adds nothing.
+ * @param {ReadonlyMap<string, ReadonlyArray<readonly [string, string]>>} declarations
+ * @param {string} name
+ * @param {Set<string>} visited
+ * @returns {SdkDiscovery}
+ */
+const walkSdkClient = (declarations, name, visited) => {
+  if (visited.has(name)) return sdkFindings([]);
+  visited.add(name);
+  const found = declarations.get(name) ?? [];
+  const [declaration] = found;
+  if (declaration === undefined || found.length > 1)
+    return sdkFindings([
+      `SDK client type ${name} must be declared once under ${SDK_SOURCE_DIRECTORY}, found ${String(found.length)}`,
+    ]);
+  const [path, source] = declaration;
+  const members = sdkClientIntersections(name, source).map((member) =>
+    /^[A-Z][A-Za-z0-9]*Client$/u.test(member)
+      ? walkSdkClient(declarations, member, visited)
+      : sdkFindings([
+          `${path}: ${name} intersects ${member}, which is not a client type the parity check can read`,
+        ]),
+  );
+  return {
+    findings: members.flatMap((member) => member.findings),
+    operations: [
+      ...parseSdkClientOperations(source, name),
+      ...members.flatMap((member) => member.operations),
+    ],
+  };
+};
+
+/**
+ * Every SDK operation a protocol binding may name: the members of each
+ * client root and of every client type it intersects, found by walking the
+ * SDK's own types so that a new client needs no edit here.
+ * @param {string} bindingsSource
+ * @param {ReadonlyArray<readonly [string, string]>} sdkFiles path and source of each SDK module
+ * @returns {SdkDiscovery}
+ */
+export const discoverSdkOperations = (bindingsSource, sdkFiles) => {
+  const declarations = indexSdkClientDeclarations(sdkFiles);
+  /** @type {Set<string>} */
+  const visited = new Set();
+  const roots = parseSdkClientRoots(bindingsSource);
+  const walked = roots.map((root) =>
+    walkSdkClient(declarations, root, visited),
+  );
+  return {
+    findings: [
+      ...emptyParseFinding("SDK client roots", roots.length),
+      ...walked.flatMap((client) => client.findings),
+    ],
+    operations: walked.flatMap((client) => client.operations),
+  };
+};
+
 /** @param {string} source @returns {ReadonlyArray<VoiceToolBinding>} */
 export const parseVoiceToolBindings = (source) =>
   [
@@ -1003,18 +1068,29 @@ const withSharedAgentExposures = (source) => {
   /** @type {Map<string, string>} */
   const exposures = new Map(
     Array.from(
-      source.matchAll(/\bconst ([A-Z][A-Z_]*) = \{\s*access:\s*"([a-z-]+)"/gu),
+      source.matchAll(
+        /\bconst ([A-Z][A-Z0-9_]*) = \{\s*access:\s*"([a-z-]+)"/gu,
+      ),
       (match) => [String(match[1]), String(match[2])],
     ),
   );
   return source.replaceAll(
-    /\bagent: ([A-Z][A-Z_]*),/gu,
+    /\bagent: ([A-Z][A-Z0-9_]*),/gu,
     (/** @type {string} */ whole, /** @type {string} */ name) => {
       const access = exposures.get(name);
       return access === undefined ? whole : `agent: { access: "${access}" },`;
     },
   );
 };
+
+/** A scope's `*_FEATURE_OPERATIONS` list; its body is group 1. */
+const FEATURE_OPERATIONS_LIST =
+  /export const [A-Z][A-Z0-9_]*_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u;
+/** One operation file's descriptor; its object is group 1. */
+const OPERATION_DESCRIPTOR =
+  /export const [A-Z][A-Z0-9_]*_OPERATION = (\{[\s\S]*?\}) as const satisfies MaiaFeatureOperationDescriptor;/u;
+/** Each exported `*_OPERATION` constant of an operation file; its name is group 1. */
+const OPERATION_EXPORTS = /\bexport const ([A-Z][A-Z0-9_]*_OPERATION)\b/gu;
 
 /**
  * @param {string} source
@@ -1023,12 +1099,7 @@ const withSharedAgentExposures = (source) => {
 export const parseFeatureOperations = (source) => {
   const text = withSharedAgentExposures(stripSourceComments(source));
   const block =
-    /export const [A-Z][A-Z_]*_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
-      text,
-    ) ??
-    /export const [A-Z][A-Z_]*_OPERATION = (\{[\s\S]*?\}) as const satisfies MaiaFeatureOperationDescriptor;/u.exec(
-      text,
-    );
+    FEATURE_OPERATIONS_LIST.exec(text) ?? OPERATION_DESCRIPTOR.exec(text);
   if (block === null) return [];
   const body = block[1] ?? "";
   const starts = [...body.matchAll(/\{\s*method:\s*"([a-z][a-z0-9.-]*)",/gu)];
@@ -1040,6 +1111,35 @@ export const parseFeatureOperations = (source) => {
     return parseFeatureOperation(method, body.slice(start, end));
   });
 };
+
+/**
+ * Each operation file declares one descriptor that parses, and its scope's
+ * `feature.ts` lists it: a file the feature omits would otherwise still
+ * read as a registered operation here.
+ * @param {ReadonlyArray<readonly [string, string]>} operationFiles path and source of each operation file
+ * @param {ReadonlyMap<string, string>} featureSources source of each feature file by path
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectOperationRegistration = (operationFiles, featureSources) =>
+  operationFiles.flatMap(([path, source]) => {
+    const names = quotedMatches(stripSourceComments(source), OPERATION_EXPORTS);
+    const [name] = names;
+    if (name === undefined)
+      return [`${path}: operation file exports no *_OPERATION descriptor`];
+    if (names.length > 1)
+      return [`${path}: operation file exports more than one descriptor`];
+    if (parseFeatureOperations(source).length !== 1)
+      return [`${path}: ${name} could not be parsed`];
+    const featurePath = `${path.slice(0, path.indexOf("/operations/"))}/feature.ts`;
+    const feature = featureSources.get(featurePath);
+    if (feature === undefined)
+      return [`${path}: ${featurePath} is not a feature source`];
+    const list =
+      FEATURE_OPERATIONS_LIST.exec(stripSourceComments(feature))?.[1] ?? "";
+    return new RegExp(`\\b${name}\\b`, "u").test(list)
+      ? []
+      : [`${path}: ${name} is not registered in ${featurePath}`];
+  });
 
 /**
  * The fixed list of reasons a row of `MAIA_SURFACE_GAPS` may name, read from
@@ -1842,7 +1942,8 @@ export const readWebPlacements = (root) => {
 export const WEB_PLACEMENTS_ABSENT_NOTICE = `Surface parity: B1 (a CLI command for every operation the web calls) and B2 (a typed SDK method for each) were skipped because ${WEB_PLACEMENTS_SOURCE} is absent`;
 
 /**
- * One row per registry operation, in registration order.
+ * One row per registry operation: each feature file's operations in its
+ * order, then each operation file's, by path.
  * @param {ReadonlyArray<FeatureOperation>} featureOperations
  * @param {ReadonlyArray<InventoryRow>} inventory
  * @param {ReadonlyArray<SurfaceGap>} surfaceGaps
@@ -2462,55 +2563,31 @@ export const inspectTreeFragment = (path, source) => {
       ];
 };
 
-/** @param {(path: string) => RequiredSource} read */
-const loadFeatureSdkSources = (read) => ({
-  sdkBoard: read(SOURCE_PATHS.sdkBoard),
-  sdkGithub: read(SOURCE_PATHS.sdkGithub),
-  sdkGoal: read(SOURCE_PATHS.sdkGoal),
-  sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
-  sdkMcpServers: read(SOURCE_PATHS.sdkMcpServers),
-  sdkNodeSnapshot: read(SOURCE_PATHS.sdkNodeSnapshot),
-  sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
-  sdkPairing: read(SOURCE_PATHS.sdkPairing),
-  sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
-  sdkProjectLinks: read(SOURCE_PATHS.sdkProjectLinks),
-  sdkProjectPage: read(SOURCE_PATHS.sdkProjectPage),
-  sdkReach: read(SOURCE_PATHS.sdkReach),
-  sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
-  sdkTrigger: read(SOURCE_PATHS.sdkTrigger),
-});
-
-/** @param {(path: string) => RequiredSource} read */
-const loadSdkSources = (read) => ({
-  sdk: read(SOURCE_PATHS.sdk),
-  sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
-  sdkAgents: read(SOURCE_PATHS.sdkAgents),
-  sdkApproval: read(SOURCE_PATHS.sdkApproval),
-  sdkCall: read(SOURCE_PATHS.sdkCall),
-  sdkConnection: read(SOURCE_PATHS.sdkConnection),
-  sdkContainer: read(SOURCE_PATHS.sdkContainer),
-  sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
-  sdkHold: read(SOURCE_PATHS.sdkHold),
-  sdkInbox: read(SOURCE_PATHS.sdkInbox),
-  sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
-  sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
-  sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
-  sdkProjectGuard: read(SOURCE_PATHS.sdkProjectGuard),
-  sdkProjectKnowledge: read(SOURCE_PATHS.sdkProjectKnowledge),
-  sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
-  sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
-  sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
-  sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
-  sdkRoutine: read(SOURCE_PATHS.sdkRoutine),
-  sdkRunLedger: read(SOURCE_PATHS.sdkRunLedger),
-  sdkSecret: read(SOURCE_PATHS.sdkSecret),
-  sdkSessionMailbox: read(SOURCE_PATHS.sdkSessionMailbox),
-  sdkTeamWorkspace: read(SOURCE_PATHS.sdkTeamWorkspace),
-  sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
-  sdkVoiceOrchestrator: read(SOURCE_PATHS.sdkVoiceOrchestrator),
-  sdkVoicePiRelay: read(SOURCE_PATHS.sdkVoicePiRelay),
-  sdkWebhooks: read(SOURCE_PATHS.sdkWebhooks),
-});
+/**
+ * The operation files, and the SDK modules with the SDK's feature bindings.
+ * @param {string} root
+ * @param {(path: string) => RequiredSource} read
+ */
+const loadListedSources = (root, read) => {
+  const sdkPaths = listSdkSourcePaths(root);
+  return {
+    operationFiles: listOperationSourcePaths(root).map((path) => ({
+      ...read(path),
+      path,
+    })),
+    sdkFeatureBindings: read(SDK_FEATURE_BINDINGS_SOURCE),
+    sdkSources:
+      sdkPaths.length === 0
+        ? [
+            {
+              content: /** @type {const} */ (false),
+              finding: `${SDK_SOURCE_DIRECTORY}: required registry source is missing`,
+              path: SDK_SOURCE_DIRECTORY,
+            },
+          ]
+        : sdkPaths.map((path) => ({ ...read(path), path })),
+  };
+};
 
 /**
  * @param {string} root
@@ -2542,13 +2619,9 @@ const loadTreeSources = (root, read) => {
 const loadRegistrySources = (root) => {
   const read = (/** @type {string} */ path) => readRequiredSource(root, path);
   return {
-    ...loadFeatureSdkSources(read),
-    ...loadSdkSources(read),
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
-    features: [...FEATURE_SOURCE_PATHS, ...listOperationSourcePaths(root)].map(
-      read,
-    ),
+    features: FEATURE_SOURCE_PATHS.map((path) => ({ ...read(path), path })),
     githubContract: read(SOURCE_PATHS.githubContract),
     inventory: read(SOURCE_PATHS.inventory),
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
@@ -2562,6 +2635,7 @@ const loadRegistrySources = (root) => {
     sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     shipContract: read(SOURCE_PATHS.shipContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
+    ...loadListedSources(root, read),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
   };
@@ -2577,66 +2651,18 @@ const requiredSourceFindings = (sources) =>
         : [entry.finding],
     );
 
-/** Every SDK source the inspection reads; a missing one stops it. */
-const SDK_SOURCE_KEYS = /** @type {const} */ ([
-  "sdk",
-  "sdkAgentPermission",
-  "sdkAgents",
-  "sdkApproval",
-  "sdkCall",
-  "sdkConnection",
-  "sdkHarnessChange",
-  "sdkContainer",
-  "sdkDiscovery",
-  "sdkHold",
-  "sdkInbox",
-  "sdkSecret",
-  "sdkInteraction",
-  "sdkPortLease",
-  "sdkProjectGuard",
-  "sdkProjectKnowledge",
-  "sdkRemoteNode",
-  "sdkRoutine",
-  "sdkRunLedger",
-  "sdkPresentation",
-  "sdkProjectWorkspace",
-  "sdkProviderPool",
-  "sdkRelocation",
-  "sdkSessionMailbox",
-  "sdkTeamWorkspace",
-  "sdkVoiceManagedTurn",
-  "sdkVoiceOrchestrator",
-  "sdkVoicePiRelay",
-  "sdkWebhooks",
-  "sdkMcpServers",
-  "sdkProjectLinks",
-  "sdkBoard",
-  "sdkProjectPage",
-  "sdkGithub",
-  "sdkGoal",
-  "sdkPairing",
-  "sdkPrincipal",
-  "sdkReach",
-  "sdkNodeSnapshot",
-  "sdkNodeUpdate",
-  "sdkSkillsSync",
-  "sdkTrigger",
-]);
-
-/** @param {RegistrySources} sources */
-const sdkSourcesAreComplete = (sources) =>
-  SDK_SOURCE_KEYS.every((key) => sources[key].content !== false);
-
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
   sources.contract.content !== false &&
   sources.desktopBridge.content !== false &&
   sources.features.every(({ content }) => content !== false) &&
+  sources.operationFiles.every(({ content }) => content !== false) &&
   sources.tree.every(({ content }) => content !== false) &&
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
   sources.nodeFeatureHandlers.content !== false &&
-  sdkSourcesAreComplete(sources) &&
+  sources.sdkFeatureBindings.content !== false &&
+  sources.sdkSources.every(({ content }) => content !== false) &&
   sources.surfaceGaps.content !== false &&
   sources.voicePolicy.content !== false;
 
@@ -2711,67 +2737,11 @@ const finishInspection = (input) => {
 };
 
 /**
- * @param {RegistrySources} required
- * @returns {ReadonlyArray<readonly [RequiredSource, string]>}
+ * @param {ReadonlyArray<PathedSource>} sources
+ * @returns {ReadonlyArray<readonly [string, string]>}
  */
-const featureSdkClients = (required) => [
-  [required.sdkBoard, "BoardClient"],
-  [required.sdkProjectPage, "ProjectPageClient"],
-  [required.sdkGithub, "GithubClient"],
-  [required.sdkGoal, "GoalClient"],
-  [required.sdkHarnessChange, "HarnessChangeClient"],
-  [required.sdkMcpServers, "McpServersClient"],
-  [required.sdkProjectLinks, "ProjectLinksClient"],
-  [required.sdkPairing, "PairingClient"],
-  [required.sdkPrincipal, "PrincipalClient"],
-  [required.sdkReach, "ReachClient"],
-  [required.sdkSecret, "SecretClient"],
-  [required.sdkNodeSnapshot, "NodeSnapshotClient"],
-  [required.sdkNodeUpdate, "NodeUpdateClient"],
-  [required.sdkSkillsSync, "SkillsSyncClient"],
-  [required.sdkTrigger, "TriggerClient"],
-];
-
-/**
- * @param {RegistrySources} required
- * @returns {ReadonlyArray<readonly [RequiredSource, string]>}
- */
-const sdkClients = (required) => [
-  [required.sdk, "LocalNodeClient"],
-  [required.sdkAgentPermission, "AgentPermissionClient"],
-  [required.sdkAgents, "AgentsClient"],
-  [required.sdkApproval, "ApprovalClient"],
-  [required.sdkCall, "LocalNodeCallClient"],
-  [required.sdkConnection, "ConnectionClient"],
-  [required.sdkContainer, "ContainerClient"],
-  [required.sdkDiscovery, "DiscoveryClient"],
-  [required.sdkHold, "HoldClient"],
-  [required.sdkInbox, "InboxClient"],
-  [required.sdkInteraction, "InteractionClient"],
-  [required.sdkPortLease, "PortLeaseClient"],
-  [required.sdkProjectGuard, "ProjectGuardClient"],
-  [required.sdkProjectKnowledge, "ProjectKnowledgeClient"],
-  [required.sdkRemoteNode, "RemoteNodeClient"],
-  [required.sdkRoutine, "RoutineClient"],
-  [required.sdkRunLedger, "RunLedgerClient"],
-  [required.sdkPresentation, "PresentationClient"],
-  [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
-  [required.sdkProviderPool, "ProviderPoolClient"],
-  [required.sdkRelocation, "ExecutionRelocationClient"],
-  [required.sdkSessionMailbox, "SessionMailboxClient"],
-  [required.sdkTeamWorkspace, "TeamWorkspaceClient"],
-  [required.sdkVoiceManagedTurn, "VoiceManagedTurnClient"],
-  [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
-  [required.sdkVoicePiRelay, "VoicePiRelayClient"],
-  [required.sdkWebhooks, "WebhooksClient"],
-  ...featureSdkClients(required),
-];
-
-/** @param {RegistrySources} required */
-const parseAllSdkOperations = (required) =>
-  sdkClients(required).flatMap(([source, name]) =>
-    parseSdkClientOperations(requiredText(source), name),
-  );
+const pathedTexts = (sources) =>
+  sources.map((source) => [source.path, requiredText(source)]);
 
 /**
  * The CLI's usages, from the command tree, and the inventory and stream
@@ -2814,6 +2784,18 @@ const parseContractSources = (required) =>
     required.sessionTriageContract,
   ].flatMap((source) => parseContractMethods(requiredText(source)));
 
+/** @param {RegistrySources} required */
+const sdkFromSources = (required) => {
+  const discovered = discoverSdkOperations(
+    requiredText(required.sdkFeatureBindings),
+    pathedTexts(required.sdkSources),
+  );
+  return {
+    sdkClientFindings: discovered.findings,
+    sdkOperations: discovered.operations,
+  };
+};
+
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
@@ -2825,15 +2807,19 @@ const parseLoadedSources = (required) => ({
   desktopMethods: parseDesktopReviewedMethods(
     requiredText(required.desktopBridge),
   ),
-  featureOperations: required.features.flatMap((source) =>
-    parseFeatureOperations(requiredText(source)),
+  featureOperations: [...required.features, ...required.operationFiles].flatMap(
+    (source) => parseFeatureOperations(requiredText(source)),
   ),
   gapReasons: parseSurfaceGapReasons(requiredText(required.surfaceGaps)),
   nodeFeatureHandlers: parseNodeFeatureHandlers(
     requiredText(required.nodeFeatureHandlers),
   ),
+  operationRegistrationFindings: inspectOperationRegistration(
+    pathedTexts(required.operationFiles),
+    new Map(pathedTexts(required.features)),
+  ),
   protocolMethods: parseProtocolMethods(requiredText(required.methods)),
-  sdkOperations: parseAllSdkOperations(required),
+  ...sdkFromSources(required),
   streamOperations: parseStreamOperationIds(requiredText(required.methods)),
   surfaceGaps: parseSurfaceGaps(requiredText(required.surfaceGaps)),
   voiceToolBindings: parseVoiceToolBindings(requiredText(required.voicePolicy)),
@@ -2861,6 +2847,8 @@ const catalogFromParsed = (parsed, snapshot) => ({
 
 /** @param {ParsedSources} parsed */
 const loadedParseFindings = (parsed) => [
+  ...parsed.operationRegistrationFindings,
+  ...parsed.sdkClientFindings,
   ...parseFailureFindings({
     help: parsed.helpRows,
     inventory: parsed.inventory,
