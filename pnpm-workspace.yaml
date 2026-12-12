@@ -89,7 +89,7 @@ packages:
   - "!services/model-proxy-prototype"
 
 catalog:
-  "@tamagui/core": 2.7.4
+  "@tamagui/core": 3.3.3
   "@types/node": 24.13.3
   "@effect/platform-node-shared": 4.2.1
   "@effect/vitest": 4.2.1
