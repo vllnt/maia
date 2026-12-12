@@ -875,3 +875,157 @@ void test("Project archive and restore send one exact request each and refuse an
       { discard: true },
     ),
   ));
+
+const discovered = {
+  elapsedMilliseconds: 42,
+  limited: false,
+  method: "project.discover",
+  repositories: [
+    {
+      branch: "main",
+      lastActivityAt: "2026-12-01T10:00:00.000Z",
+      name: "web",
+      path: "/srv/code/web",
+      remote: { host: "example.com", repository: "team/web" },
+    },
+    { name: "notes", path: "/srv/code/notes" },
+  ],
+  roots: [
+    { path: "/srv/code", state: "scanned" },
+    { path: "/srv/src", state: "missing" },
+  ],
+} as const;
+const invalidResponse = (error: unknown) =>
+  error instanceof MaiaClientError && error.code === "invalid_response";
+
+void test("discoverProjects sends its roots and rejects an answer with a relative path or an extra key", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(discovered, (payload) =>
+      seen.push(payload),
+    ).discoverProjects({ roots: ["/srv/work"] }, options),
+    discovered,
+  );
+  assert.deepEqual(seen, [
+    { method: "project.discover", parameters: { roots: ["/srv/work"] } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...discovered,
+      repositories: [{ name: "web", path: "code/web" }],
+    }).discoverProjects({}, options),
+    invalidResponse,
+  );
+  await assert.rejects(
+    clientFor({ ...discovered, hostName: "machine" }).discoverProjects(
+      {},
+      options,
+    ),
+    invalidResponse,
+  );
+});
+
+const codeHostAccess = {
+  host: "example.com",
+  permission: "write",
+  repository: "team/web",
+  state: "connected",
+  viewer: "octo",
+} as const;
+const codeHostFreshness = {
+  access: codeHostAccess,
+  observedAt: "2026-12-04T10:00:00.000Z",
+  refreshing: false,
+  workspaceId: "workspace_01",
+} as const;
+const codeHostPulls = {
+  ...codeHostFreshness,
+  items: [
+    {
+      author: "octo",
+      checks: "failing",
+      draft: true,
+      number: 12,
+      review: "approved",
+      state: "open",
+      title: "Add the panel",
+      updatedAt: "2026-12-04T09:00:00Z",
+      url: "https://example.com/team/web/pull/12",
+    },
+  ],
+  method: "workspace.code-host.pull-requests.list",
+  nextCursor: "Y3Vyc29yOjE=",
+} as const;
+const codeHostIssues = {
+  ...codeHostFreshness,
+  items: [
+    {
+      assignees: [],
+      comments: 2,
+      labels: ["bug"],
+      number: 7,
+      state: "closed",
+      title: "It breaks",
+      updatedAt: "2026-12-04T09:00:00Z",
+      url: "https://example.com/team/web/issues/7",
+    },
+  ],
+  method: "workspace.code-host.issues.list",
+} as const;
+
+void test("code-host reads send their Workspace and reject another operation's answer", async () => {
+  const seen: unknown[] = [];
+  const capture = (payload: unknown) => seen.push(payload);
+  assert.deepEqual(
+    await clientFor(
+      { ...codeHostFreshness, method: "workspace.code-host.access.show" },
+      capture,
+    ).showWorkspaceCodeHostAccess(
+      { refresh: true, workspaceId: "workspace_01" },
+      options,
+    ),
+    { ...codeHostFreshness, method: "workspace.code-host.access.show" },
+  );
+  assert.deepEqual(
+    await clientFor(codeHostPulls, capture).listWorkspaceCodeHostPullRequests(
+      { limit: 1, state: "open", workspaceId: "workspace_01" },
+      options,
+    ),
+    codeHostPulls,
+  );
+  assert.deepEqual(
+    await clientFor(codeHostIssues, capture).listWorkspaceCodeHostIssues(
+      { limit: 1, state: "closed", workspaceId: "workspace_01" },
+      options,
+    ),
+    codeHostIssues,
+  );
+  assert.deepEqual(seen, [
+    {
+      method: "workspace.code-host.access.show",
+      parameters: { refresh: true, workspaceId: "workspace_01" },
+    },
+    {
+      method: "workspace.code-host.pull-requests.list",
+      parameters: { limit: 1, state: "open", workspaceId: "workspace_01" },
+    },
+    {
+      method: "workspace.code-host.issues.list",
+      parameters: { limit: 1, state: "closed", workspaceId: "workspace_01" },
+    },
+  ]);
+  await assert.rejects(
+    clientFor(codeHostIssues).listWorkspaceCodeHostPullRequests(
+      { limit: 1, state: "open", workspaceId: "workspace_01" },
+      options,
+    ),
+    invalidResponse,
+  );
+  await assert.rejects(
+    clientFor(codeHostPulls).showWorkspaceCodeHostAccess(
+      { workspaceId: "workspace_01" },
+      options,
+    ),
+    invalidResponse,
+  );
+});

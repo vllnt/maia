@@ -147,7 +147,7 @@ export const suggestedFolders = (
   onMachine(
     choice,
     node,
-    readNode((client, options) => client.call("project.discover", {}, options)),
+    readNode((client, options) => client.discoverProjects({}, options)),
   ).pipe(
     Effect.map(({ repositories }) => repositories.map(({ path }) => path)),
   );

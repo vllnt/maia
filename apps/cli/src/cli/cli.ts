@@ -850,6 +850,19 @@ const makeDefaultCliDependencies = (
     },
   ),
   ...lazyDependencies(
+    loadProjectWorkspace,
+    (module, node) => module.makeProjectLookupClient(node),
+    {
+      ...binding,
+      names: [
+        "discoverProjects",
+        "listWorkspaceCodeHostIssues",
+        "listWorkspaceCodeHostPullRequests",
+        "showWorkspaceCodeHostAccess",
+      ],
+    },
+  ),
+  ...lazyDependencies(
     () => import("../project-workspace/index.js"),
     (module, node) => module.makeProjectMetadataClient(node),
     {

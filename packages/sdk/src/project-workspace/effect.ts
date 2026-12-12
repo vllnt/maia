@@ -8,6 +8,7 @@ import {
   projectContextShowResultSchema,
   projectCreateConfirmResultSchema,
   projectCreatePreviewResultSchema,
+  projectDiscoverResultSchema,
   projectInstructionsChangeConfirmResultSchema,
   projectInstructionsChangePreviewResultSchema,
   projectInstructionsShowResultSchema,
@@ -19,6 +20,9 @@ import {
   projectRestorePreviewResultSchema,
   projectShowResultSchema,
   type RuntimeParser,
+  workspaceCodeHostAccessShowResultSchema,
+  workspaceCodeHostIssuesListResultSchema,
+  workspaceCodeHostPullRequestsListResultSchema,
   workspaceContextShowResultSchema,
   workspaceListResultSchema,
   type WorkspaceMembershipAttachParameters,
@@ -207,6 +211,47 @@ const makeWorkspaceReadOperations = <TError>(
     request(
       { method: "workspace.context.show", parameters },
       workspaceContextShowResultSchema,
+      options,
+    ),
+});
+
+/** The Git repositories on the Node's machine that are no Project yet. */
+const makeProjectDiscovery = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<EffectClient<ProjectWorkspaceClient, TError>, "discoverProjects"> => ({
+  discoverProjects: (parameters, options) =>
+    request(
+      { method: "project.discover", parameters },
+      projectDiscoverResultSchema,
+      options,
+    ),
+});
+
+/** Whether Maia may read a Workspace's repository at its code host, and its pull requests and issues. */
+const makeCodeHostReads = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, TError>,
+  | "listWorkspaceCodeHostIssues"
+  | "listWorkspaceCodeHostPullRequests"
+  | "showWorkspaceCodeHostAccess"
+> => ({
+  listWorkspaceCodeHostIssues: (parameters, options) =>
+    request(
+      { method: "workspace.code-host.issues.list", parameters },
+      workspaceCodeHostIssuesListResultSchema,
+      options,
+    ),
+  listWorkspaceCodeHostPullRequests: (parameters, options) =>
+    request(
+      { method: "workspace.code-host.pull-requests.list", parameters },
+      workspaceCodeHostPullRequestsListResultSchema,
+      options,
+    ),
+  showWorkspaceCodeHostAccess: (parameters, options) =>
+    request(
+      { method: "workspace.code-host.access.show", parameters },
+      workspaceCodeHostAccessShowResultSchema,
       options,
     ),
 });
@@ -533,6 +578,8 @@ export const makeProjectWorkspaceOperations = <TError>(
     ...makeProjectOperations(context),
     ...makeProjectContextOperations(context),
     ...makeWorkspaceReadOperations(request),
+    ...makeProjectDiscovery(request),
+    ...makeCodeHostReads(request),
     ...makeWorkspaceMutationOperations(context),
   };
 };

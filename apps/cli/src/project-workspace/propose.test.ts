@@ -6,7 +6,7 @@ import { makeTestCli } from "../testing/cli.js";
 import {
   exactReference,
   type ScriptedAnswer,
-  scriptedCall,
+  scriptedProjectLookup,
 } from "../testing/scripted-node.js";
 
 const discovered = {
@@ -56,7 +56,7 @@ const run = async (
   const seen: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const call = scriptedCall((payload) => {
+  const dependencies = scriptedProjectLookup((payload) => {
     const exact = exactReference(payload);
     if (exact !== undefined) return exact;
     seen.push(payload);
@@ -64,10 +64,14 @@ const run = async (
       ? (answers.discover ?? { ok: true, result: discovered })
       : (answers.list ?? { ok: true, result: listed });
   });
-  const code = await makeTestCli({ call } as CliDependencies)(argv, "0.0.0", {
-    stderr: (text) => stderr.push(text),
-    stdout: (text) => stdout.push(text),
-  });
+  const code = await makeTestCli(dependencies as CliDependencies)(
+    argv,
+    "0.0.0",
+    {
+      stderr: (text) => stderr.push(text),
+      stdout: (text) => stdout.push(text),
+    },
+  );
   return { code, seen, stderr: stderr.join(""), stdout: stdout.join("") };
 };
 

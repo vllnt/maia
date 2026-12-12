@@ -139,7 +139,7 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "discoverProjects" },
   },
   {
     method: "project.create.preview",
@@ -708,7 +708,7 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "showWorkspaceCodeHostAccess" },
   },
   {
     method: "workspace.code-host.pull-requests.list",
@@ -736,7 +736,10 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: {
+      client: "local-node",
+      operation: "listWorkspaceCodeHostPullRequests",
+    },
   },
   {
     method: "workspace.code-host.issues.list",
@@ -764,7 +767,7 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "listWorkspaceCodeHostIssues" },
   },
   {
     method: "workspace.select",

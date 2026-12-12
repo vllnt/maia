@@ -1,5 +1,6 @@
 import {
   type LocalNodeCallResult,
+  type LocalNodeClient,
   sourceControlCheckoutKey,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
@@ -17,12 +18,16 @@ import {
 } from "../command-line/input/index.js";
 import type { CliNodeCall, CliNodeResult } from "../local-node/index.js";
 
+import type { ProjectLookupCliDependencies } from "./lookup-client.js";
+
 /** What proposals need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: { readonly call?: CliNodeCall } & Partial<
+    Pick<ProjectLookupCliDependencies, "discoverProjects">
+  >;
 };
 
-type Discovered = LocalNodeCallResult<"project.discover">;
+type Discovered = Awaited<ReturnType<LocalNodeClient["discoverProjects"]>>;
 type Folder = Discovered["repositories"][number];
 type Listed = LocalNodeCallResult<"source-control.repositories.list">;
 
@@ -158,11 +163,11 @@ export const runProjectPropose = (
   context: CommandContext,
 ) => {
   const query = readQuery(tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
+  const { call, discoverProjects } = context.dependencies;
+  if (call === undefined || discoverProjects === undefined)
     return Effect.die(new Error("Missing the typed Node call."));
   const reads = [
-    call("project.discover", {}),
+    discoverProjects({}),
     call(
       "source-control.repositories.list",
       query === undefined ? {} : { query },

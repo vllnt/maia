@@ -57,6 +57,10 @@ export {
   runWorkspaceCodeHostShow,
 } from "./git-reads.js";
 export {
+  makeProjectLookupClient,
+  type ProjectLookupCliDependencies,
+} from "./lookup-client.js";
+export {
   makeProjectMetadataClient,
   type ProjectMetadataCliDependencies,
 } from "./metadata-client.js";

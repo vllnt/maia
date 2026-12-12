@@ -138,6 +138,7 @@ import type {
   CreateExecutionPlacementInput,
   CreateExecutionWorktreeInput,
   ImportExecutionWorktreeInput,
+  ProjectLookupCliDependencies,
   ProjectMetadataCliDependencies,
   ReadExecutionFileInput,
   ReconcileExecutionWorktreeInput,
@@ -218,6 +219,7 @@ export type CliDependencies = Partial<
     ProjectInstructionsCliDependencies &
     ProjectKnowledgeCliDependencies &
     ProjectPageCliDependencies &
+    ProjectLookupCliDependencies &
     ProjectMetadataCliDependencies &
     ReachCliDependencies &
     RemoteNodeCliDependencies &

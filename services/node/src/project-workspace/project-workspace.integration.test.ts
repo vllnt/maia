@@ -473,7 +473,7 @@ it.live(
       const sdk = connection.client;
       const options = { messageId: "request_built_discover" };
       const before = yield* Effect.tryPromise(() =>
-        sdk.call("project.discover", {}, options),
+        sdk.discoverProjects({}, options),
       );
       expect(before.repositories.map(({ path }) => path).toSorted()).toEqual(
         [app, notes].toSorted(),
