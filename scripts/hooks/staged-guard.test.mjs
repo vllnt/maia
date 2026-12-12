@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import {
@@ -140,6 +141,21 @@ void test("a line that starts with ++ stays content of its file", () => {
     () => parseAddedLines("diff --git x y\n@@ -0,0 +1 @@\n+orphan"),
     /Could not tell which file/u,
   );
+});
+
+void test("reads a diff of many added lines in linear time", () => {
+  const count = 60_000;
+  const diff = [
+    "diff --git a/big.json b/big.json",
+    "+++ b/big.json",
+    `@@ -0,0 +1,${String(count)} @@`,
+    ...Array.from({ length: count }, (_, index) => `+line ${String(index)}`),
+  ].join("\n");
+  const started = performance.now();
+  const lines = parseAddedLines(diff);
+  assert.equal(lines.length, count);
+  assert.equal(lines.at(-1)?.line, count);
+  assert.ok(performance.now() - started < 2000, "parsing took over 2 s");
 });
 
 void test("reads header paths with spaces, quotes and escapes", () => {

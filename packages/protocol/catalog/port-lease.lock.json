@@ -1,0 +1,118 @@
+{
+  "domain": "port-lease",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "port.lease.acquire",
+      "input": "sha256:f0eb7386eb3de3203bff889397a924ff9270d3fa5fc9e9ebff36b48693c8a588",
+      "output": "sha256:92fe70c618ee95974de9a41ba7223ca2dd835065cb1ab93efda1712e2972896c",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "port.lease.renew",
+      "input": "sha256:c89a62153d5be4bfc1d5e2246095935c157164c0746ed8830dba7471bc44a2a3",
+      "output": "sha256:c5061a6e473b6c1d959ce456f1cece0e4f4e751365b7574206345c2fe4524f81",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "port.lease.release",
+      "input": "sha256:34436d6e73928ad8fc8a8b78c442171b0430a361afdb65ab626c5b2f93c5e90f",
+      "output": "sha256:70608b51b571a17fb37a36bafb0b969cc748a24af53d23f04c936faa82196ff3",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "port.lease.list",
+      "input": "sha256:2132ddaf7ff5dcf6b12a05627be4d6b58bd83d94550097b276568a6600e4aca7",
+      "output": "sha256:2feb829dd186af2e2bf882afd7460e4c65bfbbd0c79e0542231bae55bfd75b0e",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "1f18ff7b5251": {"enum":["duplicate","new"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "45f40ad286d0": [{"$ref":"#/schemas/ffcc44b079b8"},{"$ref":"#/schemas/7d1f65e6edc0"}],
+    "5bd820e4ed1d": {"anyOf":{"$ref":"#/schemas/45f40ad286d0"}},
+    "5c0d52e2c36b": {"items":{"$ref":"#/schemas/647facd765c1"},"maxItems":8,"minItems":1,"type":"array","x-maia-opaque":["unique ports"]},
+    "647facd765c1": {"maximum":65535,"minimum":1024,"type":"integer"},
+    "67890c1482ea": {"pattern":"^[a-z0-9][a-z0-9._-]{0,63}$","type":"string"},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "760de1d5b2a7": ["owner_missing","owner_released","session_ended","ttl_expired"],
+    "7bb8982ac46b": ["commandId","delivery","lease","receipt","method"],
+    "7d1f65e6edc0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/dd477bd32b97"},"required":["kind","principalId"],"type":"object"},
+    "806d445c73d7": [{"$ref":"#/schemas/f4276c0297d1"},{"type":"null"}],
+    "910ab6455cf9": {"kind":{"enum":["session"],"type":"string"},"sessionId":{"$ref":"#/schemas/a760ada44865"}},
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "9b9012c84d01": {"endReason":{"$ref":"#/schemas/fdd467108b57"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"grantedAt":{"$ref":"#/schemas/06004c4140bb"},"leaseId":{"$ref":"#/schemas/a760ada44865"},"owner":{"$ref":"#/schemas/5bd820e4ed1d"},"ports":{"$ref":"#/schemas/5c0d52e2c36b"},"purpose":{"$ref":"#/schemas/67890c1482ea"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"$ref":"#/schemas/e948bf24c057"},"state":{"$ref":"#/schemas/f7f1e27c0e7b"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "a2c8b5324c68": ["expiresAt","grantedAt","leaseId","owner","ports","purpose","revision","schemaVersion","state","updatedAt"],
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "dd477bd32b97": {"kind":{"enum":["principal"],"type":"string"},"principalId":{"$ref":"#/schemas/a760ada44865"}},
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "e948bf24c057": {"enum":["maia.port-lease/v1"],"type":"string"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "edb94c52f29b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/9b9012c84d01"},"required":{"$ref":"#/schemas/a2c8b5324c68"},"type":"object","x-maia-opaque":["a consistent port lease lifecycle"]},
+    "f4276c0297d1": {"enum":{"$ref":"#/schemas/760de1d5b2a7"},"type":"string"},
+    "f7f1e27c0e7b": {"enum":["active","expired","released"],"type":"string"},
+    "fdd467108b57": {"anyOf":{"$ref":"#/schemas/806d445c73d7"}},
+    "ffcc44b079b8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/910ab6455cf9"},"required":["kind","sessionId"],"type":"object"},
+    "sha256:2132ddaf7ff5dcf6b12a05627be4d6b58bd83d94550097b276568a6600e4aca7": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["limit"],"type":"object"},
+    "sha256:2feb829dd186af2e2bf882afd7460e4c65bfbbd0c79e0542231bae55bfd75b0e": {"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"lease":{"$ref":"#/schemas/edb94c52f29b"},"probes":{"items":{"additionalProperties":false,"properties":{"inUse":{"type":"boolean"},"port":{"$ref":"#/schemas/647facd765c1"}},"required":["inUse","port"],"type":"object"},"type":"array"}},"required":["lease","probes"],"type":"object","x-maia-opaque":["one probe per port of an active lease"]},"maxItems":100,"type":"array"},"method":{"enum":["port.lease.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"},"range":{"additionalProperties":false,"properties":{"end":{"$ref":"#/schemas/647facd765c1"},"start":{"$ref":"#/schemas/647facd765c1"}},"required":["end","start"],"type":"object","x-maia-opaque":["an ascending port range"]}},"required":["items","method","range"],"type":"object","x-maia-opaque":["unique leases and a cursor only after items"]},
+    "sha256:34436d6e73928ad8fc8a8b78c442171b0430a361afdb65ab626c5b2f93c5e90f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"leaseId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","leaseId"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:70608b51b571a17fb37a36bafb0b969cc748a24af53d23f04c936faa82196ff3": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"lease":{"$ref":"#/schemas/edb94c52f29b"},"method":{"enum":["port.lease.release"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/7bb8982ac46b"},"type":"object","x-maia-opaque":["an ended lease bound to its receipt"]},
+    "sha256:92fe70c618ee95974de9a41ba7223ca2dd835065cb1ab93efda1712e2972896c": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"lease":{"$ref":"#/schemas/edb94c52f29b"},"method":{"enum":["port.lease.acquire"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/7bb8982ac46b"},"type":"object","x-maia-opaque":["a new active lease bound to its receipt"]},
+    "sha256:c5061a6e473b6c1d959ce456f1cece0e4f4e751365b7574206345c2fe4524f81": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"lease":{"$ref":"#/schemas/edb94c52f29b"},"method":{"enum":["port.lease.renew"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["commandId","delivery","lease","receipt","expectedRevision","method"],"type":"object","x-maia-opaque":["an active lease advanced by one revision"]},
+    "sha256:c89a62153d5be4bfc1d5e2246095935c157164c0746ed8830dba7471bc44a2a3": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"leaseId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","leaseId"],"type":"object"},
+    "sha256:f0eb7386eb3de3203bff889397a924ff9270d3fa5fc9e9ebff36b48693c8a588": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"count":{"anyOf":[{"maximum":8,"minimum":1,"type":"integer"},{"type":"null"}]},"preferred":{"anyOf":[{"$ref":"#/schemas/647facd765c1"},{"type":"null"}]},"purpose":{"$ref":"#/schemas/67890c1482ea"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["commandId","purpose"],"type":"object"}
+  }
+}

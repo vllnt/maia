@@ -1,0 +1,540 @@
+{
+  "domain": "integration-authorization",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.claude-code",
+      "input": "sha256:c16340367b0d074012c2d8b1c06c587ccad110040774f7359de26337b861d88a",
+      "output": "sha256:52c981ec1107e3d7f20f43985cac3257ce1e63b28e3ad0c2b4c0dff581c86fd8",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.codex",
+      "input": "sha256:1607c816293c91687cf7d02b2917475c1d633676aa10d3bd85d273a0bf5cc467",
+      "output": "sha256:de624ea19e4ea6759325895a20d6c12a2e2e9349708d1083d1f054c2a88294b4",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.pi-rpc",
+      "input": "sha256:5236f0c9280a664f2b5a02a1fc688c02112ee346b601091ec9624cc8aa4936bd",
+      "output": "sha256:2a99c985b918f423b7adc0b1d10e1839bb07d5d42bac00b63319fa830ac372cf",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.claude-code",
+      "input": "sha256:a64cb684aec437b530466146057406218116e67d7b030f7fe745c3f889ae4b14",
+      "output": "sha256:f460d168ea3e021dcdc4b6620c301de7fea6dbaa79df5eac2a920f58b09642b0",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.codex",
+      "input": "sha256:4ba91688d30fbf55d0eb9603ca9875fb615d0e4db42ae5313ce3d54cd715b810",
+      "output": "sha256:354bea63b83a05282b2284e92ae35486ed365e7d6170d9f1feef0172ff605411",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.pi-rpc",
+      "input": "sha256:8db3b9fb5279984aeea4130e1a4d25364269a1f97197c61e3a30d4d957f5d44d",
+      "output": "sha256:90cc982248e2f82f606edf3e8af732c511ede87df10c261e5b9d6e756e7e3644",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.claude-code",
+      "input": "sha256:c16340367b0d074012c2d8b1c06c587ccad110040774f7359de26337b861d88a",
+      "output": "sha256:85ded9525c19802ce578547f99035ebae79fe746e659f7e26fd77f3182cc6593",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.codex",
+      "input": "sha256:1607c816293c91687cf7d02b2917475c1d633676aa10d3bd85d273a0bf5cc467",
+      "output": "sha256:ee86f8014f315146071212339d74b961eebaf00adb54f33f9637bb1b857b608b",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.pi-rpc",
+      "input": "sha256:5236f0c9280a664f2b5a02a1fc688c02112ee346b601091ec9624cc8aa4936bd",
+      "output": "sha256:3e75563f1264822ad06a0ffe5b5786e9bcc9b1dd89d750ffdbff05468b259a42",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.claude-code",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:9b66aa4d397ba3d745e5fa3990881eea2151229d7c1ba64bac14d87f5d684384",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.codex",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:52da6a73564a13072453545cad5ba9ab76a74b83846619d2c884262057bd0207",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.pi-rpc",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:1929ccdfabb2d514c7a4386e48d29ac2858dab12b2e2a9c1d3c7293e9e4c56c7",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.maia-agent",
+      "input": "sha256:ec1abdc7319bd5152a1ccde6509ef7076a04d8ea9208543183e729facfe3ec82",
+      "output": "sha256:50bb1c1de03e2c96177b034aefd3ead4f9a129284b2da007f3327f5a8f95ef20",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.maia-agent",
+      "input": "sha256:ec1abdc7319bd5152a1ccde6509ef7076a04d8ea9208543183e729facfe3ec82",
+      "output": "sha256:b23c53ce66f207f40f25927387879cafa27c93a0f5efdfdd66ed13958c971178",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.maia-agent",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:dabcba2399831134ebbc5c836c2ca029590cffc3de60ae97aff0e2152f86f99c",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.maia-agent",
+      "input": "sha256:70814155e75f8dc2a3c514bfa04f1a4573b6dd7f966029eadfbd4571d88b6a57",
+      "output": "sha256:07e090732a47055a334a2cb26f3f53c4c42247eb16b6e414a140213d3085b12f",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.pi",
+      "input": "sha256:47920dea3e816e40667461f9a9b72096b115cf7ade668e78319984693af7b402",
+      "output": "sha256:30374d9561a573abc4eb6d8509a8dcba385544323e66999ad9f1f468b025a884",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.pi",
+      "input": "sha256:47920dea3e816e40667461f9a9b72096b115cf7ade668e78319984693af7b402",
+      "output": "sha256:e42444fafb15fa3ff8d378a204a3299157c65cbc4e4e123d2b0a641aeef5cf99",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.pi",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:580e6c8d45eb4c67ed18d3dd3a036dcbbfc182be7c4d58a85b979f15d7b6eed8",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.pi",
+      "input": "sha256:281244f0af791fd9d2cb0515f042655db1468f8bba7c57ce838bff7282ea5bb6",
+      "output": "sha256:1ee53a39018ff25e11e6b069b582502a191927225735d30be573dfd7e7043695",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.antigravity",
+      "input": "sha256:543380823cf07256ad5225778b18c2a79c0cb0485d764f5621fe0975db786f0f",
+      "output": "sha256:a5d8959e4a3860d3c2f11516e6b7aa8a06ada33daf53ea38b70ab8364f1c90d2",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.antigravity",
+      "input": "sha256:543380823cf07256ad5225778b18c2a79c0cb0485d764f5621fe0975db786f0f",
+      "output": "sha256:3f9922d11cad16eca5a45357a14551017ad0178fb68d630357ec71941a74a486",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.antigravity",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:27661d38d929c9a27b4cd8738ccc4f9268cc8dc53d1c82a930da0b2e74de609b",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.antigravity",
+      "input": "sha256:eb964d98547c37264314aab5af19b87995a0ad8a02009285b88f181e38287e88",
+      "output": "sha256:9a0997c08545a60bbae58fc41c9e2ac9c195b770a54aeb4b588e69dc59d01a48",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.plan.grok-cli",
+      "input": "sha256:fa3bb6d5a5ead55c581a50269148f87adb286e7b168d91ab32c4bfa5060c7629",
+      "output": "sha256:195609b77623ba57c0f5ecd70b84f22bd77a6e7de65f5a682c33afaadc2dd337",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.status.grok-cli",
+      "input": "sha256:fa3bb6d5a5ead55c581a50269148f87adb286e7b168d91ab32c4bfa5060c7629",
+      "output": "sha256:36b47c3f0263c0b34f7345838d9c84e71779f0e88402fc4d3551bfbf164e1dfc",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.apply.grok-cli",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:0e75eecc14dfb418550381233a022275d3133c80046ffe822a47766005d2e5a9",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "integration.remove.grok-cli",
+      "input": "sha256:06e71c7e7229d0d7bfdb505ec06bb85e3e3437f04fa82edc04ec232f8379fd4b",
+      "output": "sha256:34ac88cbc72fab812c70ed7ed571eaf60478ffafc4373daf97f9203208ba3ce9",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "0140ee6a0e34": [{"$ref":"#/schemas/293ae21dc80a"}],
+    "032d7b107dbe": {"device":{"$ref":"#/schemas/3d2623e5bcdd"},"inode":{"$ref":"#/schemas/3d2623e5bcdd"},"sizeBytes":{"$ref":"#/schemas/3d2623e5bcdd"}},
+    "0442af0a9798": {"additionalProperties":false,"properties":{"$ref":"#/schemas/96734cd1a6d4"},"required":{"$ref":"#/schemas/4830511810fb"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "0a9026b59a91": {"maxLength":64,"minLength":32,"pattern":"^[0-9a-f]{64}$","type":"string"},
+    "0c7603a91e8a": [{"$ref":"#/schemas/e0f8add05418"},{"$ref":"#/schemas/f36afa131295"}],
+    "0cb20ee9d77d": {"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/9704bab57148"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},
+    "0ec24a0c7a98": {"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/b04e7db1325b"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},
+    "1416db2c502f": ["inspect_cleanup_unknown","none","plan_and_apply","wait_for_revocation"],
+    "15a86ebea754": [{"$ref":"#/schemas/a31c3c42aeeb"}],
+    "1b4683de0fc7": [{"$ref":"#/schemas/d8720301eddb"}],
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "293ae21dc80a": {"enum":["grok-cli-session"],"type":"string"},
+    "29962bb588e3": {"items":{"$ref":"#/schemas/4ed66db11193"},"maxItems":2,"minItems":2,"type":"array"},
+    "30721b6fea5c": {"additionalProperties":false,"properties":{"$ref":"#/schemas/32f6d3a76fca"},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "31643f61fd23": ["adapterVersion","executableSha256","ownerKinds","planDigest","planId","revision","sandboxPolicyRevision","vouchPolicyRevision","state"],
+    "32f6d3a76fca": {"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/c7df63e1127a"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},
+    "340f0c619ddd": ["a non-empty absolute executable path of at most 4096 UTF-8 bytes","a normalized absolute executable path without dot segments"],
+    "34b7ce347463": ["active","revoking","revoked","replaced","cleanup_unknown"],
+    "38bad6db9a80": {"enum":{"$ref":"#/schemas/34b7ce347463"},"type":"string"},
+    "3d2623e5bcdd": {"maxLength":20,"minLength":1,"pattern":"^[0-9]+$","type":"string"},
+    "407de4bfe1e8": {"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/d00ffea93a7f"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},
+    "44a71a23f81d": [{"$ref":"#/schemas/87810ee8f3b1"},{"$ref":"#/schemas/869d9af46600"}],
+    "4830511810fb": ["adapterVersion","conversationPolicyRevision","entryFileIdentity","entrySha256","interpreterArchitecture","interpreterFileIdentity","interpreterSha256","interpreterVersion","ownerKinds","packageClosureBytes","packageClosureEntries","packageClosureSha256","packageManifestSha256","packageName","packageVersion","planDigest","planId","revision","vouchPolicyRevision","state"],
+    "4ed66db11193": [{"enum":["codex-probe"],"type":"string"},{"$ref":"#/schemas/944d9280d7f0"}],
+    "51ab76298dbb": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/bb4c6ecc2b92"}},
+    "532c1dee0e77": ["a Pi package name of at most 214 UTF-8 bytes"],
+    "5627e90faab9": ["integration","releaseQualified","schemaVersion","authorization","delivery","invalidatedIssuedPermits","method","outcome","receipt","remainingUnsettledPermits"],
+    "597806559797": {"enum":["cleanup_unknown","revoked"],"type":"string"},
+    "5bba5a17a96b": [{"$ref":"#/schemas/944d9280d7f0"}],
+    "6104dcda8a5e": ["createdAt","expiresAt","integration","planBytes","planDigest","planId","target"],
+    "65d9b2e95017": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0ec24a0c7a98"},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "689137cbcb67": [{"$ref":"#/schemas/b5b70d46149f"}],
+    "68ad1b627bb1": {"additionalProperties":false,"properties":{"$ref":"#/schemas/8f7ba3e2c500"},"required":["device","inode","sizeBytes"],"type":"object"},
+    "6bdaa8d3ac53": {"enum":["pi-rpc-session"],"type":"string"},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6e471af6c8cc": {"items":{"$ref":"#/schemas/9901622d653f"},"maxItems":1,"minItems":1,"type":"array"},
+    "6f4509bed24e": {"maxLength":19,"minLength":1,"pattern":"^[1-9]\\d*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ee0864c416a0"}},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "711ceb6526d7": {"items":{"$ref":"#/schemas/806034c86f0f"},"maxItems":1,"minItems":1,"type":"array"},
+    "73992eba429f": {"anyOf":{"$ref":"#/schemas/ee87c99ccf88"}},
+    "7d9d75ae9548": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0cb20ee9d77d"},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "806034c86f0f": [{"enum":["pi-session"],"type":"string"}],
+    "80c907056948": {"maximum":8192,"minimum":1,"type":"integer"},
+    "869d9af46600": {"enum":["claude-code-session"],"type":"string"},
+    "87810ee8f3b1": {"enum":["claude-code-login"],"type":"string"},
+    "8b42f8823af0": ["a status item consistent with its authorization state"],
+    "8b56a1abd2a6": [{"$ref":"#/schemas/869d9af46600"}],
+    "8b9b75fb6050": ["adapter","adapterVersion","executableIdentity","executablePath","executableSha256","ownerKinds","sandboxPolicyRevision","vouchPolicyRevision"],
+    "8be50fba0250": [{"$ref":"#/schemas/d8720301eddb"},{"$ref":"#/schemas/6bdaa8d3ac53"}],
+    "8f7ba3e2c500": {"device":{"$ref":"#/schemas/a727e004590d"},"inode":{"$ref":"#/schemas/a727e004590d"},"sizeBytes":{"$ref":"#/schemas/a727e004590d"}},
+    "9060cc73bd33": [{"$ref":"#/schemas/6e471af6c8cc"},{"$ref":"#/schemas/beeea46da403"},{"$ref":"#/schemas/29962bb588e3"}],
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "939d9f33ae90": ["integration","releaseQualified","schemaVersion","authorization","delivery","method","outcome","receipt"],
+    "944d9280d7f0": {"enum":["codex-session"],"type":"string"},
+    "96734cd1a6d4": {"adapterVersion":{"$ref":"#/schemas/e6731f45fd8d"},"conversationPolicyRevision":{"$ref":"#/schemas/e6731f45fd8d"},"entryFileIdentity":{"$ref":"#/schemas/68ad1b627bb1"},"entrySha256":{"$ref":"#/schemas/0a9026b59a91"},"interpreterArchitecture":{"enum":["arm64","x64"],"type":"string"},"interpreterFileIdentity":{"$ref":"#/schemas/68ad1b627bb1"},"interpreterSha256":{"$ref":"#/schemas/0a9026b59a91"},"interpreterVersion":{"enum":["24.22.1"],"type":"string"},"ownerKinds":{"$ref":"#/schemas/73992eba429f"},"packageClosureBytes":{"$ref":"#/schemas/a727e004590d"},"packageClosureEntries":{"$ref":"#/schemas/e742c047d05b"},"packageClosureSha256":{"$ref":"#/schemas/0a9026b59a91"},"packageManifestSha256":{"$ref":"#/schemas/0a9026b59a91"},"packageName":{"$ref":"#/schemas/b085868b521a"},"packageVersion":{"$ref":"#/schemas/fc38fa8c4816"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/e6731f45fd8d"}},
+    "9704bab57148": {"anyOf":{"$ref":"#/schemas/0c7603a91e8a"}},
+    "989cd6f78c51": {"additionalProperties":false,"properties":{"$ref":"#/schemas/407de4bfe1e8"},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "9901622d653f": [{"enum":["codex-probe"],"type":"string"}],
+    "a31c3c42aeeb": {"enum":["maia-agent-session"],"type":"string"},
+    "a727e004590d": {"maxLength":20,"minLength":1,"pattern":"^[0-9]+$","type":"string","x-maia-opaque":["an unsigned 64-bit decimal value"]},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "ac6b2b3d328e": ["integration","releaseQualified","schemaVersion","items","method"],
+    "ace00dc46cb5": {"items":{"$ref":"#/schemas/1b4683de0fc7"},"maxItems":1,"minItems":1,"type":"array"},
+    "aea4528807dc": {"anyOf":{"$ref":"#/schemas/9060cc73bd33"}},
+    "b04e7db1325b": {"items":{"$ref":"#/schemas/689137cbcb67"},"maxItems":1,"minItems":1,"type":"array"},
+    "b085868b521a": {"maxLength":214,"minLength":1,"pattern":"^(?:@[a-z0-9._-]+\\/)?[a-z0-9._-]+$","type":"string","x-maia-opaque":{"$ref":"#/schemas/532c1dee0e77"}},
+    "b32e67ca97de": ["activeUnsettledPermits","authorization","authorizationAvailable","nextAction","revokingUnsettledPermits"],
+    "b5b70d46149f": {"enum":["antigravity-session"],"type":"string"},
+    "ba783b564c6e": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e9ecf862a380"},"required":{"$ref":"#/schemas/f0e67d836783"},"type":"object"},
+    "bb08d9cda05d": {"maximum":16,"minimum":0,"type":"integer"},
+    "bb4c6ecc2b92": ["a non-empty integration revision of at most 128 UTF-8 bytes"],
+    "beeea46da403": {"items":{"$ref":"#/schemas/5bba5a17a96b"},"maxItems":1,"minItems":1,"type":"array"},
+    "c5e6b9340f95": {"items":{"$ref":"#/schemas/8be50fba0250"},"maxItems":2,"minItems":2,"type":"array"},
+    "c71e29377df4": {"maxLength":4096,"minLength":1,"pattern":"^\\/[^\\0]*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/340f0c619ddd"}},
+    "c7df63e1127a": {"items":{"$ref":"#/schemas/0140ee6a0e34"},"maxItems":1,"minItems":1,"type":"array"},
+    "d00ffea93a7f": {"items":{"$ref":"#/schemas/15a86ebea754"},"maxItems":1,"minItems":1,"type":"array"},
+    "d08465c97541": ["a remove outcome consistent with its authorization state"],
+    "d1688162e775": {"enum":["plan_and_apply"],"type":"string"},
+    "d17f9782e1cc": {"enum":["new","duplicate"],"type":"string"},
+    "d8720301eddb": {"enum":["pi-rpc-probe"],"type":"string"},
+    "de13e0397ea6": {"additionalProperties":false,"properties":{"$ref":"#/schemas/032d7b107dbe"},"required":["device","inode","sizeBytes"],"type":"object"},
+    "df717f6a4242": ["a Pi package version of at most 128 UTF-8 bytes"],
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e0f8add05418": {"items":{"$ref":"#/schemas/8b56a1abd2a6"},"maxItems":1,"minItems":1,"type":"array"},
+    "e1989edbcbc0": {"enum":["no_authorization"],"type":"string"},
+    "e3f1d24ff2aa": {"enum":{"$ref":"#/schemas/1416db2c502f"},"type":"string"},
+    "e6731f45fd8d": {"maxLength":96,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ecbd0082f5e3"}},
+    "e742c047d05b": {"maximum":16384,"minimum":1,"type":"integer"},
+    "e7cae6e994b9": ["a non-empty absolute executable path of at most 4096 UTF-8 bytes","a non-root normalized absolute Pi RPC path","a normalized absolute executable path without dot segments"],
+    "e81c2079f18c": {"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/711ceb6526d7"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},
+    "e845e46ae9f8": ["integration","releaseQualified","schemaVersion","method","plan"],
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "e9c945bdc819": {"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/aea4528807dc"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"$ref":"#/schemas/38bad6db9a80"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},
+    "e9ecf862a380": {"authorizationAvailable":{"enum":[false],"type":"boolean"},"nextAction":{"$ref":"#/schemas/d1688162e775"},"reason":{"$ref":"#/schemas/e1989edbcbc0"}},
+    "ebf5cb70b5b1": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e9c945bdc819"},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "ecbd0082f5e3": ["a non-empty Pi RPC revision of at most 96 UTF-8 bytes"],
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "ee0864c416a0": ["a positive signed 64-bit authorization revision"],
+    "ee87c99ccf88": [{"$ref":"#/schemas/ace00dc46cb5"},{"$ref":"#/schemas/c5e6b9340f95"}],
+    "f0e67d836783": ["authorizationAvailable","nextAction","reason"],
+    "f36afa131295": {"items":{"$ref":"#/schemas/44a71a23f81d"},"maxItems":2,"minItems":2,"type":"array"},
+    "faca8076d819": {"maxLength":4096,"minLength":1,"pattern":"^\\/[^\\0]*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/e7cae6e994b9"}},
+    "fade9ba0370f": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e81c2079f18c"},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object","x-maia-opaque":["an integration authorization state"]},
+    "fc38fa8c4816": {"maxLength":128,"minLength":1,"pattern":"^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$","type":"string","x-maia-opaque":{"$ref":"#/schemas/df717f6a4242"}},
+    "sha256:06e71c7e7229d0d7bfdb505ec06bb85e3e3437f04fa82edc04ec232f8379fd4b": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["grok-cli"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:07e090732a47055a334a2cb26f3f53c4c42247eb16b6e414a140213d3085b12f": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/989cd6f78c51"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["maia-agent"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.maia-agent"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:0e75eecc14dfb418550381233a022275d3133c80046ffe822a47766005d2e5a9": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/c7df63e1127a"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["grok-cli"],"type":"string"},"method":{"enum":["integration.apply.grok-cli"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:1607c816293c91687cf7d02b2917475c1d633676aa10d3bd85d273a0bf5cc467": {"additionalProperties":false,"properties":{"integration":{"enum":["codex"],"type":"string"}},"required":["integration"],"type":"object"},
+    "sha256:1929ccdfabb2d514c7a4386e48d29ac2858dab12b2e2a9c1d3c7293e9e4c56c7": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/e6731f45fd8d"},"conversationPolicyRevision":{"$ref":"#/schemas/e6731f45fd8d"},"entryFileIdentity":{"$ref":"#/schemas/68ad1b627bb1"},"entrySha256":{"$ref":"#/schemas/0a9026b59a91"},"interpreterArchitecture":{"enum":["arm64","x64"],"type":"string"},"interpreterFileIdentity":{"$ref":"#/schemas/68ad1b627bb1"},"interpreterSha256":{"$ref":"#/schemas/0a9026b59a91"},"interpreterVersion":{"enum":["24.22.1"],"type":"string"},"ownerKinds":{"$ref":"#/schemas/73992eba429f"},"packageClosureBytes":{"$ref":"#/schemas/a727e004590d"},"packageClosureEntries":{"$ref":"#/schemas/e742c047d05b"},"packageClosureSha256":{"$ref":"#/schemas/0a9026b59a91"},"packageManifestSha256":{"$ref":"#/schemas/0a9026b59a91"},"packageName":{"$ref":"#/schemas/b085868b521a"},"packageVersion":{"$ref":"#/schemas/fc38fa8c4816"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/e6731f45fd8d"}},"required":{"$ref":"#/schemas/4830511810fb"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["pi-rpc"],"type":"string"},"method":{"enum":["integration.apply.pi-rpc"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:195609b77623ba57c0f5ecd70b84f22bd77a6e7de65f5a682c33afaadc2dd337": {"additionalProperties":false,"properties":{"integration":{"enum":["grok-cli"],"type":"string"},"method":{"enum":["integration.plan.grok-cli"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["grok-cli"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["grok-cli"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableIdentity":{"$ref":"#/schemas/de13e0397ea6"},"executablePath":{"$ref":"#/schemas/c71e29377df4"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/c7df63e1127a"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/8b9b75fb6050"},"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:1ee53a39018ff25e11e6b069b582502a191927225735d30be573dfd7e7043695": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/fade9ba0370f"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["pi"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.pi"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:27661d38d929c9a27b4cd8738ccc4f9268cc8dc53d1c82a930da0b2e74de609b": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/b04e7db1325b"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["antigravity"],"type":"string"},"method":{"enum":["integration.apply.antigravity"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:281244f0af791fd9d2cb0515f042655db1468f8bba7c57ce838bff7282ea5bb6": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["pi"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:2a99c985b918f423b7adc0b1d10e1839bb07d5d42bac00b63319fa830ac372cf": {"additionalProperties":false,"properties":{"integration":{"enum":["pi-rpc"],"type":"string"},"method":{"enum":["integration.plan.pi-rpc"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["pi-rpc"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["pi-rpc"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/e6731f45fd8d"},"conversationPolicyRevision":{"$ref":"#/schemas/e6731f45fd8d"},"entry":{"additionalProperties":false,"properties":{"identity":{"$ref":"#/schemas/68ad1b627bb1"},"path":{"$ref":"#/schemas/faca8076d819"},"sha256":{"$ref":"#/schemas/0a9026b59a91"}},"required":["identity","path","sha256"],"type":"object"},"interpreter":{"additionalProperties":false,"properties":{"architecture":{"enum":["arm64","x64"],"type":"string"},"identity":{"$ref":"#/schemas/68ad1b627bb1"},"path":{"$ref":"#/schemas/faca8076d819"},"sha256":{"$ref":"#/schemas/0a9026b59a91"},"version":{"enum":["24.22.1"],"type":"string"}},"required":["architecture","identity","path","sha256","version"],"type":"object"},"ownerKinds":{"$ref":"#/schemas/73992eba429f"},"packageClosure":{"additionalProperties":false,"properties":{"closureSha256":{"$ref":"#/schemas/0a9026b59a91"},"entryCount":{"$ref":"#/schemas/e742c047d05b"},"manifestFormat":{"enum":["maia.pi-package-closure/v1"],"type":"string"},"manifestSha256":{"$ref":"#/schemas/0a9026b59a91"},"packageName":{"$ref":"#/schemas/b085868b521a"},"packageRoot":{"$ref":"#/schemas/faca8076d819"},"packageVersion":{"$ref":"#/schemas/fc38fa8c4816"},"totalBytes":{"$ref":"#/schemas/a727e004590d"}},"required":["closureSha256","entryCount","manifestFormat","manifestSha256","packageName","packageRoot","packageVersion","totalBytes"],"type":"object"},"vouchPolicyRevision":{"$ref":"#/schemas/e6731f45fd8d"}},"required":["adapter","adapterVersion","conversationPolicyRevision","entry","interpreter","ownerKinds","packageClosure","vouchPolicyRevision"],"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:30374d9561a573abc4eb6d8509a8dcba385544323e66999ad9f1f468b025a884": {"additionalProperties":false,"properties":{"integration":{"enum":["pi"],"type":"string"},"method":{"enum":["integration.plan.pi"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["pi"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["pi"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableIdentity":{"$ref":"#/schemas/de13e0397ea6"},"executablePath":{"$ref":"#/schemas/c71e29377df4"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/711ceb6526d7"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/8b9b75fb6050"},"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:34ac88cbc72fab812c70ed7ed571eaf60478ffafc4373daf97f9203208ba3ce9": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/30721b6fea5c"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["grok-cli"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.grok-cli"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:354bea63b83a05282b2284e92ae35486ed365e7d6170d9f1feef0172ff605411": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/ebf5cb70b5b1"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["codex"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.codex"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:36b47c3f0263c0b34f7345838d9c84e71779f0e88402fc4d3551bfbf164e1dfc": {"additionalProperties":false,"properties":{"integration":{"enum":["grok-cli"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/30721b6fea5c"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.grok-cli"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["a grok-cli integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:3e75563f1264822ad06a0ffe5b5786e9bcc9b1dd89d750ffdbff05468b259a42": {"additionalProperties":false,"properties":{"integration":{"enum":["pi-rpc"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/0442af0a9798"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.pi-rpc"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["a Pi RPC integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:3f9922d11cad16eca5a45357a14551017ad0178fb68d630357ec71941a74a486": {"additionalProperties":false,"properties":{"integration":{"enum":["antigravity"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/65d9b2e95017"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.antigravity"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["an antigravity integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:47920dea3e816e40667461f9a9b72096b115cf7ade668e78319984693af7b402": {"additionalProperties":false,"properties":{"integration":{"enum":["pi"],"type":"string"}},"required":["integration"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:4ba91688d30fbf55d0eb9603ca9875fb615d0e4db42ae5313ce3d54cd715b810": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["codex"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:50bb1c1de03e2c96177b034aefd3ead4f9a129284b2da007f3327f5a8f95ef20": {"additionalProperties":false,"properties":{"integration":{"enum":["maia-agent"],"type":"string"},"method":{"enum":["integration.plan.maia-agent"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["maia-agent"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["maia-agent"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableIdentity":{"$ref":"#/schemas/de13e0397ea6"},"executablePath":{"$ref":"#/schemas/c71e29377df4"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/d00ffea93a7f"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/8b9b75fb6050"},"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:5236f0c9280a664f2b5a02a1fc688c02112ee346b601091ec9624cc8aa4936bd": {"additionalProperties":false,"properties":{"integration":{"enum":["pi-rpc"],"type":"string"}},"required":["integration"],"type":"object"},
+    "sha256:52c981ec1107e3d7f20f43985cac3257ce1e63b28e3ad0c2b4c0dff581c86fd8": {"additionalProperties":false,"properties":{"integration":{"enum":["claude-code"],"type":"string"},"method":{"enum":["integration.plan.claude-code"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["claude-code"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["claude-code"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableIdentity":{"$ref":"#/schemas/de13e0397ea6"},"executablePath":{"$ref":"#/schemas/c71e29377df4"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/9704bab57148"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/8b9b75fb6050"},"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:52da6a73564a13072453545cad5ba9ab76a74b83846619d2c884262057bd0207": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/aea4528807dc"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["codex"],"type":"string"},"method":{"enum":["integration.apply.codex"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"planId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","planId"],"type":"object"},
+    "sha256:543380823cf07256ad5225778b18c2a79c0cb0485d764f5621fe0975db786f0f": {"additionalProperties":false,"properties":{"integration":{"enum":["antigravity"],"type":"string"}},"required":["integration"],"type":"object"},
+    "sha256:580e6c8d45eb4c67ed18d3dd3a036dcbbfc182be7c4d58a85b979f15d7b6eed8": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/711ceb6526d7"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["pi"],"type":"string"},"method":{"enum":["integration.apply.pi"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:70814155e75f8dc2a3c514bfa04f1a4573b6dd7f966029eadfbd4571d88b6a57": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["maia-agent"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:85ded9525c19802ce578547f99035ebae79fe746e659f7e26fd77f3182cc6593": {"additionalProperties":false,"properties":{"integration":{"enum":["claude-code"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/7d9d75ae9548"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.claude-code"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["a Claude Code integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:8db3b9fb5279984aeea4130e1a4d25364269a1f97197c61e3a30d4d957f5d44d": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["pi-rpc"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:90cc982248e2f82f606edf3e8af732c511ede87df10c261e5b9d6e756e7e3644": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/0442af0a9798"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["pi-rpc"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.pi-rpc"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:9a0997c08545a60bbae58fc41c9e2ac9c195b770a54aeb4b588e69dc59d01a48": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/65d9b2e95017"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["antigravity"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.antigravity"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:9b66aa4d397ba3d745e5fa3990881eea2151229d7c1ba64bac14d87f5d684384": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/9704bab57148"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["claude-code"],"type":"string"},"method":{"enum":["integration.apply.claude-code"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:a5d8959e4a3860d3c2f11516e6b7aa8a06ada33daf53ea38b70ab8364f1c90d2": {"additionalProperties":false,"properties":{"integration":{"enum":["antigravity"],"type":"string"},"method":{"enum":["integration.plan.antigravity"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["antigravity"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["antigravity"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableIdentity":{"$ref":"#/schemas/de13e0397ea6"},"executablePath":{"$ref":"#/schemas/c71e29377df4"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/b04e7db1325b"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/8b9b75fb6050"},"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:a64cb684aec437b530466146057406218116e67d7b030f7fe745c3f889ae4b14": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["claude-code"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:b23c53ce66f207f40f25927387879cafa27c93a0f5efdfdd66ed13958c971178": {"additionalProperties":false,"properties":{"integration":{"enum":["maia-agent"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/989cd6f78c51"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.maia-agent"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["a maia-agent integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:c16340367b0d074012c2d8b1c06c587ccad110040774f7359de26337b861d88a": {"additionalProperties":false,"properties":{"integration":{"enum":["claude-code"],"type":"string"}},"required":["integration"],"type":"object"},
+    "sha256:dabcba2399831134ebbc5c836c2ca029590cffc3de60ae97aff0e2152f86f99c": {"additionalProperties":false,"properties":{"authorization":{"additionalProperties":false,"properties":{"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/d00ffea93a7f"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6f4509bed24e"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"state":{"enum":["active"],"type":"string"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/31643f61fd23"},"type":"object"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["maia-agent"],"type":"string"},"method":{"enum":["integration.apply.maia-agent"],"type":"string"},"outcome":{"enum":["applied"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/939d9f33ae90"},"type":"object"},
+    "sha256:de624ea19e4ea6759325895a20d6c12a2e2e9349708d1083d1f054c2a88294b4": {"additionalProperties":false,"properties":{"integration":{"enum":["codex"],"type":"string"},"method":{"enum":["integration.plan.codex"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"integration":{"enum":["codex"],"type":"string"},"planBytes":{"$ref":"#/schemas/80c907056948"},"planDigest":{"$ref":"#/schemas/0a9026b59a91"},"planId":{"$ref":"#/schemas/a760ada44865"},"target":{"additionalProperties":false,"properties":{"adapter":{"enum":["codex"],"type":"string"},"adapterVersion":{"$ref":"#/schemas/51ab76298dbb"},"executableIdentity":{"$ref":"#/schemas/de13e0397ea6"},"executablePath":{"$ref":"#/schemas/c71e29377df4"},"executableSha256":{"$ref":"#/schemas/0a9026b59a91"},"ownerKinds":{"$ref":"#/schemas/aea4528807dc"},"sandboxPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"},"vouchPolicyRevision":{"$ref":"#/schemas/51ab76298dbb"}},"required":{"$ref":"#/schemas/8b9b75fb6050"},"type":"object"}},"required":{"$ref":"#/schemas/6104dcda8a5e"},"type":"object"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/e845e46ae9f8"},"type":"object"},
+    "sha256:e42444fafb15fa3ff8d378a204a3299157c65cbc4e4e123d2b0a641aeef5cf99": {"additionalProperties":false,"properties":{"integration":{"enum":["pi"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/fade9ba0370f"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.pi"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["a pi integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:eb964d98547c37264314aab5af19b87995a0ad8a02009285b88f181e38287e88": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"integration":{"enum":["antigravity"],"type":"string"}},"required":["commandId","integration"],"type":"object"},
+    "sha256:ec1abdc7319bd5152a1ccde6509ef7076a04d8ea9208543183e729facfe3ec82": {"additionalProperties":false,"properties":{"integration":{"enum":["maia-agent"],"type":"string"}},"required":["integration"],"type":"object"},
+    "sha256:ee86f8014f315146071212339d74b961eebaf00adb54f33f9637bb1b857b608b": {"additionalProperties":false,"properties":{"integration":{"enum":["codex"],"type":"string"},"items":{"items":[{"anyOf":[{"additionalProperties":false,"properties":{"activeUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"authorization":{"$ref":"#/schemas/ebf5cb70b5b1"},"authorizationAvailable":{"enum":[true],"type":"boolean"},"nextAction":{"$ref":"#/schemas/e3f1d24ff2aa"},"revokingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"}},"required":{"$ref":"#/schemas/b32e67ca97de"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/8b42f8823af0"}},{"$ref":"#/schemas/ba783b564c6e"}]}],"maxItems":1,"minItems":1,"type":"array"},"method":{"enum":["integration.status.codex"],"type":"string"},"releaseQualified":{"enum":[false],"type":"boolean"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/ac6b2b3d328e"},"type":"object","x-maia-opaque":["an integration authorization status result of at most 2048 UTF-8 bytes"]},
+    "sha256:f460d168ea3e021dcdc4b6620c301de7fea6dbaa79df5eac2a920f58b09642b0": {"additionalProperties":false,"properties":{"authorization":{"$ref":"#/schemas/7d9d75ae9548"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"integration":{"enum":["claude-code"],"type":"string"},"invalidatedIssuedPermits":{"$ref":"#/schemas/bb08d9cda05d"},"method":{"enum":["integration.remove.claude-code"],"type":"string"},"outcome":{"$ref":"#/schemas/597806559797"},"receipt":{"$ref":"#/schemas/929fe752414a"},"releaseQualified":{"enum":[false],"type":"boolean"},"remainingUnsettledPermits":{"$ref":"#/schemas/bb08d9cda05d"},"schemaVersion":{"enum":[1],"type":"number"}},"required":{"$ref":"#/schemas/5627e90faab9"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/d08465c97541"}},
+    "sha256:fa3bb6d5a5ead55c581a50269148f87adb286e7b168d91ab32c4bfa5060c7629": {"additionalProperties":false,"properties":{"integration":{"enum":["grok-cli"],"type":"string"}},"required":["integration"],"type":"object"}
+  }
+}

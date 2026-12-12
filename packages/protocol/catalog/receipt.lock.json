@@ -1,0 +1,58 @@
+{
+  "domain": "receipt",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "receipt.get",
+      "input": "sha256:653dac879b1d4a4ddadcd1ff2e2c42e93ce0150dbae865bd3dd4fcb2b198721a",
+      "output": "sha256:d35adad063f181ec6007f47eaaa55b36e97647c67419962a0690fb14f453224c",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "receipt.list",
+      "input": "sha256:29c17daa1bc69b58a6fb04ee8e4be7603da0831e27d6441244d724598ee40cf2",
+      "output": "sha256:6ea75333592a747e416a677ae16b9371807ae95de7f2a51c59355c605bd57848",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "sha256:29c17daa1bc69b58a6fb04ee8e4be7603da0831e27d6441244d724598ee40cf2": {"additionalProperties":false,"properties":{"actor":{"$ref":"#/schemas/1f87a7a48bce"},"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"maximum":32,"minimum":1,"type":"integer"},"method":{"anyOf":[{"enum":["agents.change.confirm","approval.respond","board.message.post","board.message.reply","board.task.assign","board.task.cancel","board.task.claim","board.task.complete","board.task.create","board.task.delegate.confirm","board.task.fail","board.task.needs.replace","board.task.plan","board.task.promote","board.task.release","board.task.renew","board.task.reopen","board.task.update","browser.act","browser.close","browser.navigate","browser.open","browser.screenshot","connection.capacity.set","connection.create","connection.gateway.create","connection.github.create","connection.github.revoke","connection.grant.set.confirm","connection.login.complete","connection.login.start","connection.pool.set.confirm","connection.state.set","connection.upkeep.confirm","container.create.confirm","container.rename.confirm","editor.open","execution.checkpoint.create","execution.command.run","execution.file.read","execution.placement.create","execution.relocation.apply","execution.relocation.reconcile","execution.worktree.create","execution.worktree.import","execution.worktree.reconcile","execution.worktree.remove.apply","goal.clear","goal.mark","goal.set","goal.transition","goal.update","harness.install.confirm","harness.update.confirm","hold.place.confirm","hold.release.confirm","inbox.post","inbox.respond","inbox.settle","inbox.snooze","integration.apply.antigravity","integration.apply.claude-code","integration.apply.codex","integration.apply.grok-cli","integration.apply.maia-agent","integration.apply.pi","integration.apply.pi-rpc","integration.remove.antigravity","integration.remove.claude-code","integration.remove.codex","integration.remove.grok-cli","integration.remove.maia-agent","integration.remove.pi","integration.remove.pi-rpc","interaction.cancel","interaction.create","interaction.respond","mcp.servers.change.confirm","node.pairing.confirm","node.pairing.redeem","node.principal.confirm","node.reach.confirm","node.remote.install.confirm","node.remote.register.confirm","node.remote.remove.confirm","node.snapshot.restore.confirm","node.update.apply.confirm","node.update.pause","node.update.policy.set","node.update.resume","node.update.rollback.confirm","port.lease.acquire","port.lease.release","port.lease.renew","pr.checks.rerun.confirm","pr.link","pr.merge.confirm","pr.unlink","pr.watch","project.archive.confirm","project.context.record","project.create.confirm","project.guard.confirm","project.instructions.change.confirm","project.knowledge.add.commit","project.knowledge.remove.confirm","project.links.change.confirm","project.page.archive","project.page.create","project.page.move","project.page.patch","project.page.restore","project.register","project.rename.confirm","project.restore.confirm","routine.create.confirm","routine.disable.confirm","routine.move.confirm","routine.pause","routine.resume","routine.run.confirm","routine.trigger.create.confirm","routine.trigger.disable","routine.update.confirm","run.create","run.dispatch.settle-terminal","run.inbox.ack","run.ledger.create","run.ledger.task.dispatch","run.ledger.task.settle","run.question.cancel","run.question.open","run.question.reply","secret.http","secret.request","secret.set.confirm","session.adopt.confirm","session.agent-permission.confirm","session.archive","session.background.cancel.confirm","session.background.mark","session.create","session.detach.confirm","session.git.ship.confirm","session.inbox.ack","session.message.send","session.pause.confirm","session.pin","session.read.mark","session.rename","session.resume","session.settings.set","session.setup.confirm","session.snooze.clear","session.snooze.set","session.spawn-caps.confirm","session.spawn.record","session.start","session.stop","session.switch.confirm","session.tools.set.confirm","session.unarchive","session.usage-limit.set","skills.sync.confirm","team-workspace.bootstrap.apply","terminal.controller.acquire","terminal.controller.release","terminal.controller.renew","terminal.controller.request","terminal.create","terminal.input.write","terminal.mutation.reconcile","terminal.observer.attach","terminal.observer.detach","terminal.session.close","terminal.session.delete","terminal.session.resize","terminal.session.restart","terminal.session.signal","trigger.cancel","trigger.create","turn.cancel","turn.interrupt","turn.queue.edit","turn.queue.promote","turn.send","voice.pi.relay","webhooks.change.confirm","workspace.execution.configure","workspace.membership.attach","workspace.repository.attach","workspace.select"],"type":"string"},{"type":"null"}]},"since":{"$ref":"#/schemas/48d2374554d5"},"until":{"$ref":"#/schemas/48d2374554d5"}},"required":["limit"],"type":"object","x-maia-opaque":["an inclusive since/until recorded-at range"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:653dac879b1d4a4ddadcd1ff2e2c42e93ce0150dbae865bd3dd4fcb2b198721a": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId"],"type":"object"},
+    "sha256:6ea75333592a747e416a677ae16b9371807ae95de7f2a51c59355c605bd57848": {"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"$ref":"#/schemas/a760ada44865"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"}},"required":["commandId","createdAt","method","receiptId","state","target"],"type":"object"},"maxItems":32,"type":"array"},"method":{"enum":["receipt.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["items","method"],"type":"object"},
+    "sha256:d35adad063f181ec6007f47eaaa55b36e97647c67419962a0690fb14f453224c": {"additionalProperties":false,"properties":{"eventsPruned":{"anyOf":[{"enum":[true],"type":"boolean"},{"type":"null"}]},"method":{"enum":["receipt.get"],"type":"string"},"receipt":{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],"type":"object"},"result":{}},"required":["method","receipt","result"],"type":"object"}
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "domain": "mcp-servers",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "mcp.servers.list",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:01e18990d29a38fd9f7da383639f0bef8880c199aaec3fa44275bc3e3d4ba8e6",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "mcp.servers.change.preview",
+      "input": "sha256:e9f6e3989cbd00772e10a45949546e2bc1b071dd0017bc2ab5502da31b79ace2",
+      "output": "sha256:2becc539b27751c5e9746157b908c7ce3620484aad1385d8298791ffebc38106",
+      "risk": "reversible",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "mcp.servers.change.confirm",
+      "input": "sha256:e7ad3426103c29157d5aff53b5b3754fd4de3ea325b17a244f1f372c2a47d6ed",
+      "output": "sha256:dfef2ce8045923f67e131b93e110e29419f63abec2f24267811f41d67253bb12",
+      "risk": "consequential",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "085ec09bc956": [{"$ref":"#/schemas/44c1e6261565"},{"$ref":"#/schemas/a68229098a47"}],
+    "2e2cab98f8e0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/463a09d376ac"},"required":["kind","server"],"type":"object"},
+    "32fbcb9d5c57": ["an absolute path without control characters"],
+    "39e5f7134ed3": {"enum":["active","removed"],"type":"string"},
+    "44c1e6261565": {"additionalProperties":false,"properties":{"$ref":"#/schemas/55c786285945"},"required":["args","command","kind"],"type":"object"},
+    "463a09d376ac": {"kind":{"enum":["add"],"type":"string"},"server":{"$ref":"#/schemas/5331baedcc71"}},
+    "465bbc5aac78": {"expectedRevision":{"$ref":"#/schemas/db9972174813"},"kind":{"enum":["remove"],"type":"string"},"name":{"$ref":"#/schemas/9680d2b720c5"}},
+    "5331baedcc71": {"additionalProperties":false,"properties":{"$ref":"#/schemas/bd24297211a7"},"required":["name","transport"],"type":"object"},
+    "55c786285945": {"args":{"$ref":"#/schemas/8fba8782b8d2"},"command":{"$ref":"#/schemas/e73db2918f0e"},"kind":{"enum":["stdio"],"type":"string"}},
+    "5879aae3b022": ["actorId","createdAt","name","revision","schemaVersion","state","transport","updatedAt"],
+    "5d45fadd6eb8": {"kind":{"enum":["http"],"type":"string"},"url":{"$ref":"#/schemas/dddbe247312b"}},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "8fba8782b8d2": {"items":{"$ref":"#/schemas/a15e07ecd9f3"},"maxItems":32,"type":"array"},
+    "9680d2b720c5": {"pattern":"^[a-z][a-z0-9_-]{0,31}$","type":"string","x-maia-opaque":["a name that does not start with maia"]},
+    "a15e07ecd9f3": {"maxLength":1024,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/c1e637bda314"}},
+    "a68229098a47": {"additionalProperties":false,"properties":{"$ref":"#/schemas/5d45fadd6eb8"},"required":["kind","url"],"type":"object"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "b096abb28401": ["an https URL, or http to a loopback host, without credentials, query or fragment"],
+    "bd24297211a7": {"name":{"$ref":"#/schemas/9680d2b720c5"},"transport":{"$ref":"#/schemas/cdac1774c43c"}},
+    "c1e637bda314": ["an argument without control characters"],
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "cdac1774c43c": {"anyOf":{"$ref":"#/schemas/085ec09bc956"}},
+    "d839ecca3868": [{"$ref":"#/schemas/2e2cab98f8e0"},{"$ref":"#/schemas/daa66334e1f5"}],
+    "daa66334e1f5": {"additionalProperties":false,"properties":{"$ref":"#/schemas/465bbc5aac78"},"required":["expectedRevision","kind","name"],"type":"object"},
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "dddbe247312b": {"maxLength":2048,"minLength":4,"type":"string","x-maia-opaque":{"$ref":"#/schemas/b096abb28401"}},
+    "e73db2918f0e": {"maxLength":1024,"minLength":1,"pattern":"^\\/","type":"string","x-maia-opaque":{"$ref":"#/schemas/32fbcb9d5c57"}},
+    "e81a27edc253": {"enum":["maia.mcp-server/v1"],"type":"string"},
+    "eb66e4ab6469": {"additionalProperties":false,"properties":{"$ref":"#/schemas/f8c65a9d91f0"},"required":{"$ref":"#/schemas/5879aae3b022"},"type":"object"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f197bba30e76": {"anyOf":{"$ref":"#/schemas/d839ecca3868"}},
+    "f8c65a9d91f0": {"actorId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"name":{"$ref":"#/schemas/9680d2b720c5"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"$ref":"#/schemas/e81a27edc253"},"state":{"$ref":"#/schemas/39e5f7134ed3"},"transport":{"$ref":"#/schemas/cdac1774c43c"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "sha256:01e18990d29a38fd9f7da383639f0bef8880c199aaec3fa44275bc3e3d4ba8e6": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/eb66e4ab6469"},"maxItems":32,"type":"array"},"method":{"enum":["mcp.servers.list"],"type":"string"}},"required":["items","method"],"type":"object"},
+    "sha256:2becc539b27751c5e9746157b908c7ce3620484aad1385d8298791ffebc38106": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"change":{"$ref":"#/schemas/f197bba30e76"},"commandId":{"$ref":"#/schemas/a760ada44865"},"current":{"anyOf":[{"$ref":"#/schemas/eb66e4ab6469"},{"type":"null"}]},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["mcp.servers.change.preview"],"type":"string"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["change","commandId","inputDigest","proof","actorId","expiresAt","issuedAt","method"],"type":"object","x-maia-opaque":["a forward-timed preview of the server a change names"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"},
+    "sha256:dfef2ce8045923f67e131b93e110e29419f63abec2f24267811f41d67253bb12": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"enum":["new","duplicate"],"type":"string"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"kind":{"enum":["add","remove"],"type":"string"},"method":{"enum":["mcp.servers.change.confirm"],"type":"string"},"receipt":{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"anyOf":[{"$ref":"#/schemas/a760ada44865"},{"type":"null"}]},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},"required":["id","type"],"type":"object"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],"type":"object"},"server":{"$ref":"#/schemas/eb66e4ab6469"}},"required":["actorId","commandId","delivery","inputDigest","kind","method","receipt","server"],"type":"object","x-maia-opaque":["a confirmed change bound to its server and receipt"]},
+    "sha256:e7ad3426103c29157d5aff53b5b3754fd4de3ea325b17a244f1f372c2a47d6ed": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/f197bba30e76"},"commandId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["change","commandId","inputDigest","proof"],"type":"object"},
+    "sha256:e9f6e3989cbd00772e10a45949546e2bc1b071dd0017bc2ab5502da31b79ace2": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/f197bba30e76"},"commandId":{"$ref":"#/schemas/a760ada44865"}},"required":["change","commandId"],"type":"object"}
+  }
+}

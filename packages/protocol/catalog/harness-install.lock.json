@@ -1,0 +1,114 @@
+{
+  "domain": "harness-install",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "harness.install.preview",
+      "input": "sha256:4c0ad18e6a5c4a4bb55d913eef791c3a0d9f3a75c34fbffa057a79d1b58fec30",
+      "output": "sha256:45f1b21f4986b2919bf1d9a534b3c39c468472d46c3a9179ef6c97bfd9c4f102",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "harness.install.confirm",
+      "input": "sha256:9c1c17bcfdfd3de2dd44e01c4901272ae5951ba1aa985f502ee176bcefeecc60",
+      "output": "sha256:c6f0d3c7f72056b5448f13fe51401f77d3d99facd3713af6d8d39a7451f8d93b",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "harness.update.preview",
+      "input": "sha256:4c0ad18e6a5c4a4bb55d913eef791c3a0d9f3a75c34fbffa057a79d1b58fec30",
+      "output": "sha256:0ce3e738a54145bc024dda6b0834fffa6f783887134917888ba27a80464345ca",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "harness.update.confirm",
+      "input": "sha256:9c1c17bcfdfd3de2dd44e01c4901272ae5951ba1aa985f502ee176bcefeecc60",
+      "output": "sha256:26ef3d4c68cb176e14f3da473dca2cf1516105ca55fb10ff05e9851212dff0a6",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "052f1bce9845": ["command","package","prefix","publishedAt","version"],
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "18ec011681d1": {"enum":{"$ref":"#/schemas/e3cdaecd81be"},"type":"string"},
+    "1bc47e8b5fc0": {"command":{"$ref":"#/schemas/9cca718b14f3"},"from":{"$ref":"#/schemas/52bf9d8e0160"},"package":{"$ref":"#/schemas/9c3144c1edfa"},"prefix":{"$ref":"#/schemas/af158f6b3306"},"publishedAt":{"$ref":"#/schemas/06004c4140bb"},"version":{"$ref":"#/schemas/24c96bc73f0b"}},
+    "1f18ff7b5251": {"enum":["duplicate","new"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "24c96bc73f0b": {"pattern":"^\\d[0-9A-Za-z.+-]{0,63}$","type":"string"},
+    "286550e2637a": [{"$ref":"#/schemas/9cca718b14f3"},{"type":"null"}],
+    "2dcf1d749552": {"additionalProperties":false,"properties":{"$ref":"#/schemas/64155bd10ce5"},"required":["binary","version"],"type":"object"},
+    "2ec8df80f1c1": {"enum":["harness.install.preview"],"type":"string"},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "3701352b2c45": {"anyOf":{"$ref":"#/schemas/286550e2637a"}},
+    "41439fbeee08": {"enum":["claude-code","codex-cli"],"type":"string"},
+    "52bf9d8e0160": {"anyOf":{"$ref":"#/schemas/7c248a047193"}},
+    "64155bd10ce5": {"binary":{"$ref":"#/schemas/af158f6b3306"},"version":{"$ref":"#/schemas/24c96bc73f0b"}},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "71d0f76c44de": {"additionalProperties":false,"properties":{"$ref":"#/schemas/1bc47e8b5fc0"},"required":{"$ref":"#/schemas/052f1bce9845"},"type":"object"},
+    "7c248a047193": [{"$ref":"#/schemas/24c96bc73f0b"},{"type":"null"}],
+    "82397c4f85be": ["actorId","commandId","executor","expiresAt","inputDigest","issuedAt","method","plan","proof","state"],
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "9c3144c1edfa": {"pattern":"^@?[a-z0-9][a-z0-9._-]*(\\/[a-z0-9][a-z0-9._-]*)?$","type":"string"},
+    "9cca718b14f3": {"maxLength":600,"minLength":1,"pattern":"^[ -~]+$","type":"string"},
+    "9de63872c7f8": {"enum":["harness.update.preview"],"type":"string"},
+    "9f15df332556": ["actorId","commandId","executor","method","reason","state"],
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "af158f6b3306": {"maxLength":4096,"minLength":1,"type":"string","x-maia-opaque":["an unnamed filter"]},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e3cdaecd81be": ["already-installed","installed-another-way","no-eligible-version","not-installed","not-on-node-path","npm-missing"],
+    "e65b313c9a87": ["actorId","approval","commandId","delivery","executor","inputDigest","installed","method","receipt"],
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "sha256:0ce3e738a54145bc024dda6b0834fffa6f783887134917888ba27a80464345ca": {"anyOf":[{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"executor":{"$ref":"#/schemas/41439fbeee08"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"$ref":"#/schemas/9de63872c7f8"},"plan":{"$ref":"#/schemas/71d0f76c44de"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"state":{"enum":["ready"],"type":"string"}},"required":{"$ref":"#/schemas/82397c4f85be"},"type":"object"},{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"executor":{"$ref":"#/schemas/41439fbeee08"},"hint":{"$ref":"#/schemas/3701352b2c45"},"method":{"$ref":"#/schemas/9de63872c7f8"},"reason":{"$ref":"#/schemas/18ec011681d1"},"state":{"enum":["blocked"],"type":"string"}},"required":{"$ref":"#/schemas/9f15df332556"},"type":"object"}]},
+    "sha256:26ef3d4c68cb176e14f3da473dca2cf1516105ca55fb10ff05e9851212dff0a6": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"approval":{"$ref":"#/schemas/929fe752414a"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"executor":{"$ref":"#/schemas/41439fbeee08"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"installed":{"$ref":"#/schemas/2dcf1d749552"},"method":{"enum":["harness.update.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/e65b313c9a87"},"type":"object"},
+    "sha256:45f1b21f4986b2919bf1d9a534b3c39c468472d46c3a9179ef6c97bfd9c4f102": {"anyOf":[{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"executor":{"$ref":"#/schemas/41439fbeee08"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"$ref":"#/schemas/2ec8df80f1c1"},"plan":{"$ref":"#/schemas/71d0f76c44de"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"state":{"enum":["ready"],"type":"string"}},"required":{"$ref":"#/schemas/82397c4f85be"},"type":"object"},{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"executor":{"$ref":"#/schemas/41439fbeee08"},"hint":{"$ref":"#/schemas/3701352b2c45"},"method":{"$ref":"#/schemas/2ec8df80f1c1"},"reason":{"$ref":"#/schemas/18ec011681d1"},"state":{"enum":["blocked"],"type":"string"}},"required":{"$ref":"#/schemas/9f15df332556"},"type":"object"}]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:4c0ad18e6a5c4a4bb55d913eef791c3a0d9f3a75c34fbffa057a79d1b58fec30": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"executor":{"$ref":"#/schemas/41439fbeee08"}},"required":["commandId","executor"],"type":"object"},
+    "sha256:9c1c17bcfdfd3de2dd44e01c4901272ae5951ba1aa985f502ee176bcefeecc60": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"executor":{"$ref":"#/schemas/41439fbeee08"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","executor","inputDigest","proof"],"type":"object"},
+    "sha256:c6f0d3c7f72056b5448f13fe51401f77d3d99facd3713af6d8d39a7451f8d93b": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"approval":{"$ref":"#/schemas/929fe752414a"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"executor":{"$ref":"#/schemas/41439fbeee08"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"installed":{"$ref":"#/schemas/2dcf1d749552"},"method":{"enum":["harness.install.confirm"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/e65b313c9a87"},"type":"object"}
+  }
+}

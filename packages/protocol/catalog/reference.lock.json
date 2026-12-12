@@ -1,0 +1,37 @@
+{
+  "domain": "reference",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "reference.resolve",
+      "input": "sha256:08a49d4b60238c370d1b8f8030e2aaa851ed60eb4bcbd51188280e3a0be7496c",
+      "output": "sha256:d95bf3b417b7179f1de80464ed568f5acf806edd159cc81bf69e0c88ca88e837",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "1a68e555f6a1": {"enum":["reference.resolve"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "22ccdeb48f62": {"maxLength":256,"minLength":1,"type":"string"},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "8b88a9e6ad3b": {"anyOf":{"$ref":"#/schemas/c7e5a35c2da9"}},
+    "98bb8efec1b6": {"enum":{"$ref":"#/schemas/a23bc7fb9fea"},"type":"string"},
+    "a23bc7fb9fea": ["connection","container","project","session","workspace"],
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "c7e5a35c2da9": [{"$ref":"#/schemas/22ccdeb48f62"},{"type":"null"}],
+    "sha256:08a49d4b60238c370d1b8f8030e2aaa851ed60eb4bcbd51188280e3a0be7496c": {"additionalProperties":false,"properties":{"kind":{"$ref":"#/schemas/98bb8efec1b6"},"path":{"anyOf":[{"type":"string","x-maia-opaque":["an absolute path of at most 4096 bytes"]},{"type":"null"}]},"projectId":{"$ref":"#/schemas/1f87a7a48bce"},"reference":{"anyOf":[{"maxLength":256,"minLength":1,"type":"string","x-maia-opaque":["a one-line reference"]},{"type":"null"}]}},"required":["kind"],"type":"object","x-maia-opaque":["a reference (narrowed to a Project only for a session or workspace), or no reference and an optional path for a project or workspace"]},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:d95bf3b417b7179f1de80464ed568f5acf806edd159cc81bf69e0c88ca88e837": {"anyOf":[{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/a760ada44865"},"kind":{"$ref":"#/schemas/98bb8efec1b6"},"label":{"$ref":"#/schemas/8b88a9e6ad3b"},"match":{"enum":["id","prefix","name","path","selection"],"type":"string"},"method":{"$ref":"#/schemas/1a68e555f6a1"},"outcome":{"enum":["resolved"],"type":"string"},"projectId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["id","kind","match","method","outcome"],"type":"object"},{"additionalProperties":false,"properties":{"candidates":{"items":{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/a760ada44865"},"label":{"$ref":"#/schemas/8b88a9e6ad3b"}},"required":["id"],"type":"object"},"maxItems":8,"minItems":2,"type":"array"},"kind":{"$ref":"#/schemas/98bb8efec1b6"},"method":{"$ref":"#/schemas/1a68e555f6a1"},"outcome":{"enum":["ambiguous"],"type":"string"}},"required":["candidates","kind","method","outcome"],"type":"object"}]}
+  }
+}

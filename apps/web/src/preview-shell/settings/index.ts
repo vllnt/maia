@@ -18,6 +18,7 @@ export type {
   SectionEntry,
   SectionGroup,
   SectionId,
+  SettingsScreen,
 } from "./catalog";
 export {
   APP_HREF,

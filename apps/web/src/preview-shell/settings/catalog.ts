@@ -208,6 +208,19 @@ export const movedOf = (segment?: string): MovedTo | undefined =>
     ? undefined
     : MOVED[segment];
 
+/**
+ * A page of Settings: a section, the Machines list, one machine, the old
+ * address of a section that moved (it opens the new home), or an address
+ * that names none.
+ */
+export type SettingsScreen =
+  | { readonly id: SectionId; readonly kind: "section"; readonly title: string }
+  | { readonly id: string; readonly kind: "machine" }
+  | { readonly kind: "default" }
+  | { readonly kind: "machines" }
+  | { readonly kind: "missing" }
+  | { readonly kind: "moved"; readonly to: MovedTo };
+
 export type FrameView = {
   /** The section the address names, for the list's current row. */
   readonly active?: SectionId;

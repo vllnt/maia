@@ -19,8 +19,9 @@ import {
   LiveSessionCardNode,
   LiveShellProvider,
 } from "../shell-data";
+import { ShellSlot, ShellSlotsProvider } from "../slots";
 
-import { PreviewScreen } from "./screen";
+import { SHELL_SLOT_REGISTRY } from "./slot-registry";
 
 /**
  * The `/preview` app: the frame around every screen (the top bar, the
@@ -41,21 +42,23 @@ const Themed = ({ children }: { readonly children: ReactNode }) => (
 );
 
 const PreviewTree = () => (
-  <LiveShellProvider>
-    <LiveRequestBook>
-      <LiveChatTools>
-        <LiveReviewBook>
-          <LiveSessionCardNode>
-            <GoalBoardProvider>
-              <PreviewFrame>
-                <PreviewScreen />
-              </PreviewFrame>
-            </GoalBoardProvider>
-          </LiveSessionCardNode>
-        </LiveReviewBook>
-      </LiveChatTools>
-    </LiveRequestBook>
-  </LiveShellProvider>
+  <ShellSlotsProvider registry={SHELL_SLOT_REGISTRY}>
+    <LiveShellProvider>
+      <LiveRequestBook>
+        <LiveChatTools>
+          <LiveReviewBook>
+            <LiveSessionCardNode>
+              <GoalBoardProvider>
+                <PreviewFrame>
+                  <ShellSlot id="navigation.page" props={{}} />
+                </PreviewFrame>
+              </GoalBoardProvider>
+            </LiveSessionCardNode>
+          </LiveReviewBook>
+        </LiveChatTools>
+      </LiveRequestBook>
+    </LiveShellProvider>
+  </ShellSlotsProvider>
 );
 
 export const PreviewApp = () => (

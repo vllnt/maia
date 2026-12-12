@@ -1,0 +1,154 @@
+{
+  "domain": "agents",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "agents.detect",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:b6cf69a7fd713c41f9719d7b475f40510a29b830e6b76e96d2fcc3a23c1b0089",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "agents.list",
+      "input": "sha256:a5ab62933ad511e944a785ce3a50b89837e553cea97dfd7595662aadbd72ffeb",
+      "output": "sha256:898183f3932646edac9029a0787a46f9c80b78812681403c101342fffc9c10b0",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "agents.show",
+      "input": "sha256:3c12d5e0843c34a6b0b86a15c05a71e60eb13b4c61e085c300469d97b223a5de",
+      "output": "sha256:32310ac25213f0d3782207b4d1b36e60002a785ed3e6ad223e54c81315168873",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "agents.change.preview",
+      "input": "sha256:5e4997e5a55923b3c28148748af19f6ab5567631bd0f41fea7390181261b6a23",
+      "output": "sha256:2ecdeca1235f3d53072587a3ec196ab3974c5d5b863ad81f6d4d2f6711a07fd5",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "agents.change.confirm",
+      "input": "sha256:a05042169c64d126c41b87ae9fc301635a4d8d80d461c79af690a9d4696c2aef",
+      "output": "sha256:7fff2494a91f491b03aee007e4f90d855b3248b3c7956d1b2d6417bb9a7fc53c",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "0e9629d0974f": {"enum":{"$ref":"#/schemas/4d5f28ade21a"},"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "233f73ed71b1": {"anyOf":{"$ref":"#/schemas/8cd377bfeff6"}},
+    "23b7ef94f2bb": {"enum":{"$ref":"#/schemas/8496c1d6e415"},"type":"string"},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "35dea6795df8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/507e38c5844e"},"required":{"$ref":"#/schemas/c656f3e9c40c"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "3c02e0f2ccff": {"maxLength":16384,"minLength":1,"pattern":"^[^\\0]*$","type":"string","x-maia-opaque":["an unnamed filter"]},
+    "4d5f28ade21a": ["board","browser","children","core","fork","goals","inbox","mailbox","pages","project","pulls","queue","routines","runtime","secrets","spawn","triggers"],
+    "4f6f6d4e2011": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a523ff544c63"},"required":{"$ref":"#/schemas/bb75d47d1261"},"type":"object"},
+    "507e38c5844e": {"contentDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/64f6a5112897"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"$ref":"#/schemas/c15f70dfbe74"},"spec":{"$ref":"#/schemas/a40c3efe02c3"},"state":{"$ref":"#/schemas/925ed68b3ccb"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "53cba48bc207": ["a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex"],
+    "6113a192519d": {"additionalProperties":false,"properties":{"$ref":"#/schemas/90b5e1670a63"},"required":["kind","projectId","spec"],"type":"object"},
+    "62cd44e0dd55": {"agentId":{"$ref":"#/schemas/64f6a5112897"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"kind":{"enum":["disable"],"type":"string"}},
+    "64f6a5112897": {"allOf":[{"pattern":"^agent_[a-f0-9]{32}$"}],"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "75bc52638650": {"anyOf":{"$ref":"#/schemas/ecbe44680fc6"}},
+    "839816b9d2e7": {"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:/@-]*$","type":"string"},
+    "8496c1d6e415": ["claude-code","codex-cli","maia-agent","pi"],
+    "8956f3ec16c3": ["accountableActorId","harness","instruction","name","placement"],
+    "8cd377bfeff6": [{"$ref":"#/schemas/ca6fe75785bd"},{"type":"null"}],
+    "8e3c4794bab7": [{"$ref":"#/schemas/839816b9d2e7"},{"type":"null"}],
+    "90b5e1670a63": {"kind":{"enum":["create"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"spec":{"$ref":"#/schemas/a40c3efe02c3"}},
+    "925ed68b3ccb": {"enum":["active","disabled"],"type":"string"},
+    "93e8482d941b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/62cd44e0dd55"},"required":["agentId","expectedRevision","kind"],"type":"object"},
+    "9680d2b720c5": {"pattern":"^[a-z][a-z0-9_-]{0,31}$","type":"string","x-maia-opaque":["a name that does not start with maia"]},
+    "96aee5b16e22": {"anyOf":{"$ref":"#/schemas/8e3c4794bab7"}},
+    "9aae776ec4a5": {"anyOf":{"$ref":"#/schemas/f61308464240"}},
+    "a40c3efe02c3": {"additionalProperties":false,"properties":{"$ref":"#/schemas/c1b43ac37779"},"required":{"$ref":"#/schemas/8956f3ec16c3"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/53cba48bc207"}},
+    "a523ff544c63": {"agentId":{"$ref":"#/schemas/64f6a5112897"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"kind":{"enum":["revise"],"type":"string"},"spec":{"$ref":"#/schemas/a40c3efe02c3"}},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "bb75d47d1261": ["agentId","expectedRevision","kind","spec"],
+    "c15f70dfbe74": {"enum":["maia.agent/v1"],"type":"string"},
+    "c1b43ac37779": {"accountableActorId":{"$ref":"#/schemas/a760ada44865"},"connectionId":{"$ref":"#/schemas/1f87a7a48bce"},"effort":{"$ref":"#/schemas/ce45e09bc016"},"harness":{"$ref":"#/schemas/23b7ef94f2bb"},"homeSessionId":{"$ref":"#/schemas/1f87a7a48bce"},"instruction":{"$ref":"#/schemas/3c02e0f2ccff"},"managerAgentId":{"$ref":"#/schemas/75bc52638650"},"mcpServers":{"$ref":"#/schemas/c42be5094b33"},"model":{"$ref":"#/schemas/96aee5b16e22"},"name":{"$ref":"#/schemas/e292291250fb"},"placement":{"enum":["local"],"type":"string"},"tools":{"$ref":"#/schemas/233f73ed71b1"}},
+    "c42be5094b33": {"anyOf":{"$ref":"#/schemas/e93b595505eb"}},
+    "c624dfeab802": [{"$ref":"#/schemas/cf58aa5b2487"},{"type":"null"}],
+    "c656f3e9c40c": ["contentDigest","createdAt","id","projectId","revision","schemaVersion","spec","state","updatedAt"],
+    "ca6fe75785bd": {"items":{"$ref":"#/schemas/0e9629d0974f"},"maxItems":17,"type":"array","x-maia-opaque":["distinct tool groups"]},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "ce45e09bc016": {"anyOf":{"$ref":"#/schemas/c624dfeab802"}},
+    "cf58aa5b2487": {"enum":{"$ref":"#/schemas/efc4e678c513"},"type":"string"},
+    "d15077848265": ["a display name without terminal or line controls"],
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "e292291250fb": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/d15077848265"}},
+    "e93b595505eb": [{"$ref":"#/schemas/fd549a374c50"},{"type":"null"}],
+    "ecbe44680fc6": [{"$ref":"#/schemas/64f6a5112897"},{"type":"null"}],
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "efc4e678c513": ["low","medium","high","xhigh","max","ultra"],
+    "f61308464240": [{"$ref":"#/schemas/6113a192519d"},{"$ref":"#/schemas/4f6f6d4e2011"},{"$ref":"#/schemas/93e8482d941b"}],
+    "fd549a374c50": {"items":{"$ref":"#/schemas/9680d2b720c5"},"maxItems":8,"type":"array","x-maia-opaque":["distinct server names"]},
+    "sha256:2ecdeca1235f3d53072587a3ec196ab3974c5d5b863ad81f6d4d2f6711a07fd5": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"agentId":{"$ref":"#/schemas/64f6a5112897"},"change":{"$ref":"#/schemas/9aae776ec4a5"},"commandId":{"$ref":"#/schemas/a760ada44865"},"current":{"anyOf":[{"$ref":"#/schemas/35dea6795df8"},{"type":"null"}]},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["agents.change.preview"],"type":"string"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["change","commandId","inputDigest","proof","actorId","agentId","expiresAt","issuedAt","method"],"type":"object","x-maia-opaque":["a forward-timed preview of the Agent a change names"]},
+    "sha256:32310ac25213f0d3782207b4d1b36e60002a785ed3e6ad223e54c81315168873": {"additionalProperties":false,"properties":{"agent":{"$ref":"#/schemas/35dea6795df8"},"method":{"enum":["agents.show"],"type":"string"}},"required":["agent","method"],"type":"object"},
+    "sha256:3c12d5e0843c34a6b0b86a15c05a71e60eb13b4c61e085c300469d97b223a5de": {"additionalProperties":false,"properties":{"agentId":{"$ref":"#/schemas/64f6a5112897"},"revision":{"anyOf":[{"$ref":"#/schemas/db9972174813"},{"type":"null"}]}},"required":["agentId"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:5e4997e5a55923b3c28148748af19f6ab5567631bd0f41fea7390181261b6a23": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/9aae776ec4a5"},"commandId":{"$ref":"#/schemas/a760ada44865"}},"required":["change","commandId"],"type":"object"},
+    "sha256:7fff2494a91f491b03aee007e4f90d855b3248b3c7956d1b2d6417bb9a7fc53c": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"agent":{"$ref":"#/schemas/35dea6795df8"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"enum":["new","duplicate"],"type":"string"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"kind":{"enum":["create","disable","revise"],"type":"string"},"method":{"enum":["agents.change.confirm"],"type":"string"},"receipt":{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},"required":["id","type"],"type":"object"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],"type":"object"}},"required":["actorId","agent","commandId","delivery","inputDigest","kind","method","receipt"],"type":"object","x-maia-opaque":["a confirmed change bound to its Agent and receipt"]},
+    "sha256:898183f3932646edac9029a0787a46f9c80b78812681403c101342fffc9c10b0": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/35dea6795df8"},"maxItems":100,"type":"array"},"method":{"enum":["agents.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["items","method"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:a05042169c64d126c41b87ae9fc301635a4d8d80d461c79af690a9d4696c2aef": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/9aae776ec4a5"},"commandId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["change","commandId","inputDigest","proof"],"type":"object"},
+    "sha256:a5ab62933ad511e944a785ce3a50b89837e553cea97dfd7595662aadbd72ffeb": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"projectId":{"$ref":"#/schemas/a760ada44865"},"state":{"anyOf":[{"$ref":"#/schemas/925ed68b3ccb"},{"type":"null"}]}},"required":["limit","projectId"],"type":"object"},
+    "sha256:b6cf69a7fd713c41f9719d7b475f40510a29b830e6b76e96d2fcc3a23c1b0089": {"additionalProperties":false,"properties":{"harnesses":{"items":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"maxLength":512,"minLength":1,"type":"string"},"scope":{"enum":["user"],"type":"string"}},"required":["path","scope"],"type":"object"},"maxItems":8,"type":"array"},"found":{"type":"boolean"},"id":{"enum":["claude-code","codex-cli"],"type":"string"},"version":{"anyOf":[{"maxLength":64,"minLength":1,"type":"string"},{"type":"null"}]}},"required":["folders","found","id"],"type":"object"},"maxItems":2,"type":"array"},"method":{"enum":["agents.detect"],"type":"string"},"scopes":{"additionalProperties":false,"properties":{"user":{"anyOf":[{"additionalProperties":false,"properties":{"status":{"enum":["ok"],"type":"string"}},"required":["status"],"type":"object"},{"additionalProperties":false,"properties":{"reason":{"enum":["failed","invalid_output","output_too_large","timeout","unsupported"],"type":"string"},"status":{"enum":["unavailable"],"type":"string"}},"required":["reason","status"],"type":"object"}]}},"required":["user"],"type":"object"}},"required":["harnesses","method","scopes"],"type":"object"},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"}
+  }
+}

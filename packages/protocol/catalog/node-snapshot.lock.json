@@ -1,0 +1,75 @@
+{
+  "domain": "node-snapshot",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.snapshot.create",
+      "input": "sha256:869f6af1d0e19c75f6393393fc702269fa09c99f311f5d41a9870a5b4092a6cd",
+      "output": "sha256:8b5d979302b49d52356e235efb7ac7aee237aa76a68f5cac939392640a1f231f",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.snapshot.restore.preview",
+      "input": "sha256:4e222544ddcbc5c1c8d8dc935198c232987678098f3d118ca86204e035b61be4",
+      "output": "sha256:d121351ead0b5c1d6814ec8752a2c256b89ffa8be1026dd2db8dff65b3273b32",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.snapshot.restore.confirm",
+      "input": "sha256:ba2774398101cba4915d2e74007da50251a2a3b8b18110406d5662919062d6af",
+      "output": "sha256:f93ed747268f339dd6d6d4ed06cf57c3d93700c2a0bfeb7477ae98def623a628",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "05bf0b831727": {"additionalProperties":false,"properties":{"$ref":"#/schemas/7c3c14238180"},"required":["bytes","digest"],"type":"object"},
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "185ef9ea7156": {"pattern":"^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$","type":"string"},
+    "511bed1e72b7": {"maxLength":4096,"minLength":1,"pattern":"^\\/[^\\0]*$","type":"string"},
+    "5333da7e7772": {"^[a-z][a-z0-9_]{0,127}$":{"$ref":"#/schemas/97cc9ecfdea9"}},
+    "5de05706237f": ["counts","createdAt","excluded","format","nodeVersion","payload","schemaVersion"],
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "7c3c14238180": {"bytes":{"$ref":"#/schemas/97cc9ecfdea9"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"}},
+    "7c9c175b8db6": {"additionalProperties":false,"patternProperties":{"$ref":"#/schemas/5333da7e7772"},"type":"object","x-maia-opaque":["at most 1024 entities"]},
+    "8d84283928a1": {"pattern":"^[a-f0-9]{64}$","type":"string"},
+    "97cc9ecfdea9": {"maximum":9007199254740991,"minimum":0,"type":"integer"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "ac2b83c1d495": {"items":{"$ref":"#/schemas/c82bf9b0240d"},"type":"array"},
+    "bc1cd9919459": {"enum":["maia.node-snapshot/v1"],"type":"string"},
+    "c82bf9b0240d": {"enum":["secret-values"],"type":"string"},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "ccbade0cffd4": {"counts":{"$ref":"#/schemas/7c9c175b8db6"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"excluded":{"$ref":"#/schemas/ac2b83c1d495"},"format":{"$ref":"#/schemas/bc1cd9919459"},"nodeVersion":{"$ref":"#/schemas/185ef9ea7156"},"payload":{"$ref":"#/schemas/05bf0b831727"},"schemaVersion":{"$ref":"#/schemas/ea288f4ef558"}},
+    "ea288f4ef558": {"maximum":9007199254740991,"minimum":1,"type":"integer"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f5d658e0b1f6": {"additionalProperties":false,"properties":{"$ref":"#/schemas/ccbade0cffd4"},"required":{"$ref":"#/schemas/5de05706237f"},"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:4e222544ddcbc5c1c8d8dc935198c232987678098f3d118ca86204e035b61be4": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"path":{"$ref":"#/schemas/511bed1e72b7"}},"required":["commandId","path"],"type":"object"},
+    "sha256:869f6af1d0e19c75f6393393fc702269fa09c99f311f5d41a9870a5b4092a6cd": {"additionalProperties":false,"properties":{"path":{"$ref":"#/schemas/511bed1e72b7"}},"required":["path"],"type":"object"},
+    "sha256:8b5d979302b49d52356e235efb7ac7aee237aa76a68f5cac939392640a1f231f": {"additionalProperties":false,"properties":{"bytes":{"$ref":"#/schemas/97cc9ecfdea9"},"manifest":{"$ref":"#/schemas/f5d658e0b1f6"},"method":{"enum":["node.snapshot.create"],"type":"string"},"path":{"$ref":"#/schemas/511bed1e72b7"}},"required":["bytes","manifest","method","path"],"type":"object"},
+    "sha256:ba2774398101cba4915d2e74007da50251a2a3b8b18110406d5662919062d6af": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"path":{"$ref":"#/schemas/511bed1e72b7"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","digest","inputDigest","proof","revision","validUntil","path"],"type":"object"},
+    "sha256:d121351ead0b5c1d6814ec8752a2c256b89ffa8be1026dd2db8dff65b3273b32": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"current":{"additionalProperties":false,"properties":{"counts":{"$ref":"#/schemas/7c9c175b8db6"},"nodeVersion":{"$ref":"#/schemas/185ef9ea7156"},"schemaVersion":{"$ref":"#/schemas/ea288f4ef558"}},"required":["counts","nodeVersion","schemaVersion"],"type":"object"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"liveSessions":{"items":{"$ref":"#/schemas/a760ada44865"},"maxItems":4096,"type":"array"},"manifest":{"$ref":"#/schemas/f5d658e0b1f6"},"method":{"enum":["node.snapshot.restore.preview"],"type":"string"},"migrates":{"type":"boolean"},"path":{"$ref":"#/schemas/511bed1e72b7"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","digest","inputDigest","proof","revision","validUntil","current","liveSessions","manifest","method","migrates","path"],"type":"object"},
+    "sha256:f93ed747268f339dd6d6d4ed06cf57c3d93700c2a0bfeb7477ae98def623a628": {"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["node.snapshot.restore.confirm"],"type":"string"},"path":{"$ref":"#/schemas/511bed1e72b7"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"replaced":{"anyOf":[{"$ref":"#/schemas/511bed1e72b7"},{"type":"null"}]},"replayed":{"type":"boolean"},"secretsToReEnter":{"items":{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"type":"string"},"name":{"maxLength":128,"minLength":1,"type":"string"},"scope":{"enum":["connection","named","trigger"],"type":"string"}},"required":["id","name","scope"],"type":"object"},"maxItems":4096,"type":"array"},"state":{"enum":["staged","applied"],"type":"string"}},"required":["digest","method","path","receiptId","replayed","secretsToReEnter","state"],"type":"object"}
+  }
+}

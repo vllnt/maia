@@ -1,0 +1,37 @@
+{
+  "domain": "invocation-context",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "context.show",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:f863f5695943ed19db2232b158aeecbacaef8ee4f5e5847fddf0451f7339123e",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "39b2ed4a93c0": ["an exact target, never the literal all"],
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "c4b32d753dc2": {"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"$ref":"#/schemas/c4b32d753dc2"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"},
+    "sha256:f863f5695943ed19db2232b158aeecbacaef8ee4f5e5847fddf0451f7339123e": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"allowedActions":{"items":{"$ref":"#/schemas/c4b32d753dc2"},"maxItems":84,"type":"array"},"attachmentUsed":{"type":"boolean"},"contextRevision":{"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string"},"credential":{"anyOf":[{"enum":["session"],"type":"string"},{"type":"null"}]},"deviceId":{"$ref":"#/schemas/1f87a7a48bce"},"expiresAt":{"$ref":"#/schemas/48d2374554d5"},"issuedAt":{"$ref":"#/schemas/48d2374554d5"},"machine":{"anyOf":[{"additionalProperties":false,"properties":{"audience":{"maxLength":122,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},"certificateFingerprint":{"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},"grants":{"items":{"additionalProperties":false,"properties":{"capabilities":{"items":{"maxLength":32,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/39b2ed4a93c0"}},"maxItems":8,"minItems":1,"type":"array","x-maia-opaque":["unique capability codes"]},"projectId":{"maxLength":122,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-maia-opaque":{"$ref":"#/schemas/39b2ed4a93c0"}}},"required":["capabilities","projectId"],"type":"object"},"maxItems":16,"type":"array","x-maia-opaque":["at most one grant per Project"]},"registrationIncarnation":{"$ref":"#/schemas/a760ada44865"},"revocationRevision":{"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":["a signed 64-bit non-negative revision"]}},"required":["audience","certificateFingerprint","grants","registrationIncarnation","revocationRevision"],"type":"object"},{"type":"null"}]},"method":{"enum":["context.show"],"type":"string"},"nodeId":{"$ref":"#/schemas/1f87a7a48bce"},"principal":{"additionalProperties":false,"properties":{"displayName":{"anyOf":[{"type":"string","x-maia-opaque":["a display name without terminal or line controls"]},{"type":"null"}]},"id":{"$ref":"#/schemas/a760ada44865"},"kind":{"enum":["client","session","machine","person"],"type":"string"}},"required":["id","kind"],"type":"object"},"related":{"anyOf":[{"additionalProperties":false,"properties":{"agentId":{"$ref":"#/schemas/1f87a7a48bce"},"attemptId":{"$ref":"#/schemas/1f87a7a48bce"},"cursor":{"$ref":"#/schemas/1f87a7a48bce"},"dispatchId":{"$ref":"#/schemas/1f87a7a48bce"},"instanceId":{"$ref":"#/schemas/1f87a7a48bce"},"mailboxId":{"$ref":"#/schemas/1f87a7a48bce"},"projectId":{"$ref":"#/schemas/1f87a7a48bce"},"runId":{"$ref":"#/schemas/1f87a7a48bce"},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"},"taskId":{"$ref":"#/schemas/1f87a7a48bce"},"workspaceId":{"$ref":"#/schemas/1f87a7a48bce"}},"type":"object"},{"type":"null"}]},"role":{"anyOf":[{"enum":["orchestrator","worker"],"type":"string"},{"type":"null"}]},"schemaVersion":{"enum":["maia.invocation-context/v1"],"type":"string"}},"required":["actorId","allowedActions","attachmentUsed","contextRevision","method","principal","schemaVersion"],"type":"object","x-maia-opaque":["a Client Invocation-context projection without attachment, related IDs, or issue/expiry timestamps","a Session Invocation-context projection, by attachment or by its own credential with its role and actor, with Session/Workspace related IDs","a machine Invocation-context projection by its Execution Node identity and grants alone, with no user, Session or attachment fields","a person Invocation-context projection by the paired person's actor ID and display name alone, with no Session or attachment fields","an encoded Invocation-context projection of at most 16384 UTF-8 bytes","unique Invocation-context allowed-action codes"]}
+  }
+}

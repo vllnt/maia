@@ -645,6 +645,7 @@ offered there.
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `app/`              | Routes only, plus `theme.css`: the layout, `/` (the shell entry), `/preview`'s one page, Sessions, Updates, and later pages |
 | `src/screens`       | The `/preview` app: the frame's providers and the screen each address names, one client route tree                          |
+| `src/slots`         | The shell's slots: where each protocol slot sits, the registry seam that fills it, and the check against the protocol list  |
 | `src/connection`    | The transport, one read boundary and one write boundary: Effect services over `@maiaos/sdk/browser`                         |
 | `src/host`          | The host provider, the sign-in state, the polling resource and the command state                                            |
 | `src/sign-in`       | The "Sign in again" notice, its field and the gate                                                                          |
@@ -684,6 +685,20 @@ roles, which `tailwind.config.ts` names as colours: `sidebar`, `pill`,
 badge. Components use these tokens and the library's; no component holds a
 colour literal. Muted text is `#8A8A8A` on dark because
 `#737373` is 3.7:1 on the active row, under the 4.5:1 that WCAG AA asks for.
+
+### Slots
+
+The shell takes its slots from the protocol's static slot list
+(`UI_SPEC_CATALOG.slots`). `src/slots` places every slot and says whether
+it holds one feature or several; each place renders `<ShellSlot id=…>`
+with its props, and `src/screens/slot-registry.tsx` names the features
+that fill each slot today: the screen (`navigation.page`), the Settings
+section (`settings.page`), the Session pane (`panel.session`), the Task
+drawer (`panel.task`), the launcher (`palette.command`) and the goal chip
+(`composer.chip`). The registry is a static table, so registering has no
+side effect. `src/screens/slot-registry.test.ts` fails when a protocol slot
+has no placement, when the shell places, renders or fills a slot the list
+does not hold, or when two features claim a single-occupancy slot.
 
 Components only render: side effects are Effect programs, lifted at the
 smallest boundary. Relative imports in this app carry no `.js` extension,
