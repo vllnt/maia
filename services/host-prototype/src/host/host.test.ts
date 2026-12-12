@@ -31,11 +31,7 @@ const nonce = new Uint8Array(32).fill(3);
 /** The host's layer on a given control channel. */
 const hostLayer = (channel: Layer.Layer<ControlChannel>) =>
   Host.layer.pipe(
-    Layer.provide([
-      channel,
-      NodeChildProcessSpawner.layer,
-      NodeCrypto.layerDigest,
-    ]),
+    Layer.provide([channel, NodeChildProcessSpawner.layer, NodeCrypto.layer]),
     Layer.provide([NodeFileSystem.layer, NodePath.layer]),
   );
 

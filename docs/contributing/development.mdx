@@ -348,7 +348,10 @@ prompts.
 Status: **Source candidate**. scriptc compiles TypeScript to native
 executables ([one language](./architecture.mdx#one-language)).
 `pnpm native:gate <package>` measures how far a package is from that, and
-keeps it from drifting further:
+keeps it from drifting further. The
+[native programs](#native-programs) are gated on outcomes instead (the
+[outcome gate](#outcome-gate) below); everything until then describes the
+coverage gate of the other packages.
 
 ```sh
 pnpm native:gate @maiaos/protocol          # check one package; @maiaos/ is optional
@@ -436,7 +439,8 @@ fails until a pull request adds it with a reason. The rules:
   entry no run reaches any more is deleted by hand.
 
 `pnpm check:architecture` runs `--all` once a package has a baseline; until
-then it lists the gate as not run, which is not a pass. No CI job runs the
+then it lists the gate as not run, which is not a pass. `--all` covers the
+packages' baselines, not the native programs'. No CI job runs the
 gate: a dedicated job comes with the first baseline. A run analyzes every
 dependency the entry reaches: `@maiaos/protocol` takes about 5 minutes and
 1.7 GiB of memory on Linux x64.
@@ -475,10 +479,164 @@ compile, which no accepted blocker excuses:
   its own files, against 9,432 and 52 fence groups in the whole program; 31
   statements that do not compile. About 110 s and 1.3 GiB a run. No binary.
 
-The P0 exit check "`pnpm native:gate` exits 0 for the host and proxy
-prototypes" is not met. It needs scriptc to compile Effect and
-`@effect/platform-node-shared` without a Node island; the code of the
-prototypes adds no blocker of its own.
+With islands off, the prototypes cannot pass on any Effect release scriptc
+0.5.2 compiles: Effect and `@effect/platform-node-shared` need a Node island,
+though the code of the prototypes adds no blocker of its own. So the gate
+judges them by what their build does ([outcome gate](#outcome-gate)).
+
+#### Native programs
+
+The host and model-proxy prototypes run on Effect 4.0.0; the rest of the
+repository stays on the root catalog's Effect and keeps receiving its
+updates (owner decision, 11 Dec 2026). Under scriptc 0.5.2, 4.0.0 is the one
+Effect release that a default `scriptc build`, which allows Node islands,
+compiles without one; from 4.0.1 on, the build routes `effect` to a Node
+island and asks for scriptc's libnode package (SC8005). The workspace
+cannot follow: `effect/crypto/*`, which many workspace files import, arrived
+in 4.1.0, and `@maiaos/protocol` does not compile natively on 4.0.0 either.
+So the pin is scoped:
+
+- Each native program is its own install root, outside the workspace, like
+  `tools/native`: a `pnpm-workspace.yaml` whose catalog pins `effect` and
+  `@effect/*` exactly at 4.0.0, and its own lockfile. The root
+  `pnpm-workspace.yaml` excludes each folder.
+- A native program imports no `@maiaos/*` package, whose Effect is newer,
+  and no `effect/crypto/*` module; it reads the wire format where it needs
+  a workspace type.
+- `pnpm native:programs` installs each from its frozen lockfile and runs its
+  lint, typecheck and tests; the static checks job runs it on every change.
+  `pnpm check:changed` does not run it yet.
+- Dependabot reads the native programs in an update entry of their own,
+  which ignores `effect` and `@effect/*` above 4.0.0. An ignore applies only
+  to the entry that declares it, and the root entry reads the root
+  workspace, which excludes them, so the rest of the repository still gets
+  Effect updates. `scripts/quality/native-programs.test.mjs` checks the pin,
+  the exclusion, the imports and both Dependabot entries.
+- The native programs receive no Effect fix released after 4.0.0. Effect's
+  security advisories are watched; a fix that applies to them is backported
+  onto their 4.0.0 with `pnpm patch` in their install root, never by
+  upgrading. They upgrade once scriptc compiles a newer Effect natively, in
+  a pull request that lifts the pin, the Dependabot ignore and any patch
+  together.
+
+Measured on Effect 4.0.0 (scriptc 0.5.2, Linux x64, 11 Dec 2026), with the
+gate unchanged:
+
+- `pnpm native:gate` fails for both, on Node islands (SC8002, islands
+  off): `effect` (first reason the `FormData` global) and
+  `@effect/platform-node-shared` (an `execFile` callback for the host, a
+  `readdir` with options for the proxy). Neither has a blocker in its own
+  files. 27 statements fail to compile in the host and 31 in the proxy.
+  The accepted blockers were recorded on 4.2.1, and their ids move with
+  Effect's files: 1 still matches, and 3 Effect blockers in the host and 4
+  in the proxy are not on the list. About 150 s and 1 GiB a run.
+- Before the host drained its output on shutdown, a default
+  `scriptc build src/bin/main.ts` linked a standalone executable
+  for each that loads only libc and libm (linked by gcc through a `clang`
+  wrapper; the build host had no clang). The host is 32.2 MB, starts and
+  exits on empty input in 17 ms (median of 20) and peaks at 25 MB of
+  memory; the proxy is 40.2 MB, 27 ms and 35 MB. The same entries bundled
+  for Node 24 take 124 ms and 62 MB, and 209 ms and 75 MB. A smoke run
+  prints what Node prints: the host runs one `/bin/sh` command through
+  LAUNCH, START and EXIT, and the proxy forwards one request to a local fake
+  provider and refuses a line that is not JSON. scriptc warns of 3 sites in
+  the host and 4 in the proxy, all in Effect, that can behave unlike Node.
+  A build takes 3 to 4 minutes and 1.3 to 1.6 GiB.
+
+#### Outcome gate
+
+`pnpm native:gate @maiaos/host-prototype` and
+`pnpm native:gate @maiaos/model-proxy-prototype` gate the two native
+programs on what their default build does, whatever Node islands scriptc's
+report names (owner decision, 11 Dec 2026). The gate code is
+`scripts/quality/native-outcome.mjs`. A run fails unless:
+
+1. No libnode pack is resolvable: no `@scriptc/libnode-*` package, installed
+   or in pnpm's store, in a `node_modules` folder of the program, of
+   `tools/native` or of any folder above them.
+2. clang is on `PATH`: `scriptc build` links with it, and the gate says how
+   to install it before it builds anything.
+3. `scriptc build src/bin/main.ts` (default mode, Node islands allowed)
+   makes an executable.
+4. The executable loads only allowed libraries and carries no Node or V8
+   symbol. On Linux, `readelf -d` lists its libraries and the allowed ones
+   are `libc.so.6`, `libm.so.6` and the dynamic loader
+   (`ld-linux-x86-64.so.2`, `ld-linux-aarch64.so.1`); on macOS `otool -L`,
+   and the allowed one is `/usr/lib/libSystem.B.dylib`. `nm` (with `-D` on
+   Linux) must list no `v8::` or `node::` C++ symbol and no Node-API
+   (`napi_*`, `node_api_*`) symbol. A missing tool fails the run; other
+   platforms are not supported.
+5. The executable prints what Node prints. The gate runs it and the same
+   entry on Node 24 (`--experimental-transform-types`, with
+   `scripts/quality/native-node-reference.mjs` resolving `./x.js` imports
+   to their `.ts` files), from the program's folder, with the program's
+   fixed input in `fixtures/outcome/` and an environment that holds only
+   `PATH=""`. Standard output must match byte for byte, and the exit code
+   too. The host's input is two LAUNCH frames: PREPARED with its SHA-256
+   receipt, then FAILED, exit 1. The proxy's is a line that is not JSON, a
+   request to a closed local port and a request of the wrong shape. Neither
+   reads a clock or reaches a real peer.
+6. It does not need `PATH`. When its output differs with `PATH=""` but
+   matches once `PATH` is set, the gate says the executable runs a command,
+   which a standalone program may not.
+7. Blockers, own fences and Node island reasons only shrink. `scriptc
+coverage --print diagnostics`, in default mode, counts them: blockers as
+   in the coverage gate above, wherever the program reaches them; fences
+   (distinct deferred-operation groups) in the program's own files; and the
+   reasons scriptc gives for each Node island it would choose. The counts
+   live under `programs` in `scripts/quality/native-gate-baselines.json`,
+   with the entry and the scriptc version. A count above its baseline fails;
+   so does one below it, and the message says to lower the baseline with
+   `pnpm native:gate <program> --write`. `--write` records the counts only
+   when every other outcome holds, and refuses growth outside a scriptc
+   upgrade, which re-seeds them.
+
+A run takes about 5 to 7 minutes (a coverage pass, then a build) and up to 1.7 GiB
+of memory a program on Linux x64. No CI job runs it: `check:architecture`'s `--all` leaves it out, and a
+pull request that changes a native program runs it by hand. Measured on 11
+Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
+
+- host: 32.2 MB; it loads `libc.so.6`, `libm.so.6` and
+  `ld-linux-x86-64.so.2` and carries no Node or V8 symbol; it prints Node's
+  bytes for its fixed input (PREPARED, FAILED, exit 1) with `PATH=""`, and
+  starts and exits on empty input in 21 ms (median of 20). 4 blockers, all
+  in Effect (3 divergences reached, 1 unreached statement that does not
+  compile), 0 own fences, and 41 Node island reasons: 34 in `effect`, 7 in
+  `@effect/platform-node-shared`.
+- model proxy: 40.2 MB, the same three libraries and no Node or V8 symbol;
+  it prints Node's lines for its fixed input (exit 0) and starts and exits
+  in 24 ms. 5 blockers, 0 own fences, 43 Node island reasons.
+- Node 24 runs the same TypeScript entries, transformed on load and not
+  bundled, in 691 ms and 736 ms on the same loaded machine; that is the
+  reference's cost, not a benchmark. A build takes 2 to 2.5 minutes and
+  1.4 to 1.7 GiB; the coverage pass 2 to 3 minutes and about 1 GiB.
+
+#### Native canary
+
+`.github/workflows/native-canary.yml` runs `node
+scripts/quality/native-canary.mjs` once a week and when a person starts it.
+It builds both native programs against the latest Effect 4.x (`^4.0.0`) and
+the latest scriptc, in a scratch install outside the repository that keeps
+the dependency policy (7 days of release age, Effect and scriptc exempt),
+and runs the outcome gate's checks. The job summary lists, for each
+program, the versions, what it measured and each candidate failure:
+
+- A failed check is a candidate failure, with scriptc's own message.
+- A count the coverage pass could not measure (its report stopped before
+  compiling) reads unavailable, never zero, and the build still runs.
+- A count above the pinned baseline is a candidate failure; one below it,
+  or one from another scriptc version, is a note. The canary never
+  suggests a change to the pinned baseline: only the pinned build, through
+  `pnpm native:gate <program> --write`, sets it.
+
+It only reports: the step may fail, the job still passes, it is not a
+required check, and it holds no secret. On 11 Dec 2026 a local run on
+Effect 4.2.1 and scriptc 0.5.2 failed both candidates, each for its own
+reason: the host does not compile, because `effect/Crypto`, which it
+imports on 4.0.0, is not in 4.2.1; the proxy compiles but its build needs
+scriptc's libnode pack (SC8005), since `@effect/platform-node-shared` 4.2.1
+reaches `effect/PlatformError`, a Node island. When both candidates pass,
+the programs' Effect pin can move in a pull request.
 
 scriptc stays out of the repository's install: the compiler packages take
 about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the

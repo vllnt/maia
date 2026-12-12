@@ -10,6 +10,7 @@ import {
   buildGraph,
   checkDependencyGraph,
   compareGraphs,
+  installedIn,
   readPaths,
   readSpecifiers,
 } from "./dependency-graph.mjs";
@@ -224,6 +225,25 @@ void test("an alias that shadows a builtin or an installed package forms a cycle
     [b, 'import { a } from "./a.js"; export const x = a;'],
   ];
   assert.equal(scan(files).graph.cycles.static.length, 1);
+});
+
+void test("a dependency its own install root declares resolves before that root is installed, and an undeclared one does not", () => {
+  const root = mkdtempSync(join(tmpdir(), "graph-install-root-"));
+  mkdirSync(join(root, "services", "native", "src"), { recursive: true });
+  mkdirSync(join(root, "services", "member", "src"), { recursive: true });
+  const manifest = JSON.stringify({
+    dependencies: { effect: "catalog:" },
+    devDependencies: { vitest: "catalog:" },
+  });
+  writeFileSync(join(root, "services", "native", "package.json"), manifest);
+  writeFileSync(join(root, "services", "native", "pnpm-lock.yaml"), "");
+  // A workspace member has no lockfile of its own: the root installs it.
+  writeFileSync(join(root, "services", "member", "package.json"), manifest);
+  const isExternal = installedIn(root);
+  assert.equal(isExternal("services/native/src/main.ts", "effect"), true);
+  assert.equal(isExternal("services/native/src/main.ts", "vitest"), true);
+  assert.equal(isExternal("services/native/src/main.ts", "undeclared"), false);
+  assert.equal(isExternal("services/member/src/main.ts", "effect"), false);
 });
 
 void test("tsconfig paths are read through extends", () => {

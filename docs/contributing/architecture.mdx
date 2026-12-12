@@ -61,10 +61,11 @@ ships on Node.
 Status: **Planned**. Today every TypeScript process runs on Node, and the
 process host is native code in `services/node/native`. The `node`
 go/no-go ran on 11 Dec 2026 and came out no-go, as recorded below.
-Throwaway `host` and `model-proxy` prototypes on Effect measure the gap:
-neither passes the [native gate](./development.mdx#native-gate) yet,
-because Effect and its Node platform layers need a Node island under
-scriptc 0.5.2.
+Throwaway `host` and `model-proxy` prototypes on Effect measure the gap.
+Pinned to Effect 4.0.0, both pass the native gate's
+[outcome checks](./development.mdx#outcome-gate): scriptc 0.5.2's default
+build makes a standalone executable of each that prints what Node prints.
+On the root workspace's Effect, scriptc still needs a Node island.
 
 ### The `node` go/no-go
 
@@ -111,21 +112,26 @@ built against the root workspace's Effect version (4.2.1 today) natively,
 with no libnode pack and no Node or V8 linked. The native `host` and
 `model-proxy` builds cannot show this, because they pin their own Effect
 (below). When it holds, the experiment runs again from the first step.
-Status: **Planned**. Today no check measures this: `pnpm native:gate`
-still runs `scriptc coverage` with Node islands off, and no CI job runs
-it.
+Status: **Source candidate**. The weekly
+[native canary](./development.mdx#native-canary) watches for it: it builds
+the native programs against the latest Effect 4.x and scriptc and runs the
+outcome checks, and reports without blocking anything. It measures the two
+programs, not the Node's code, so a pass starts the re-run, not a verdict.
 
-Planned alongside it: the native `host` and `model-proxy` builds pin
-Effect 4.0.0 in their own install root, while the rest of the repository
-stays on 4.2.1. With scriptc 0.5.2, Effect 4.0.0 is the only 4.x release
-measured whose default build compiles natively: in
+The native `host` and `model-proxy` programs pin Effect 4.0.0, each in
+its own install root, while the rest of the repository stays on 4.2.1
+([native programs](./development.mdx#native-programs)). With scriptc
+0.5.2, Effect 4.0.0 is the only 4.x release measured whose default
+build compiles natively: in
 [pull request #438](https://github.com/vllnt/maia/pull/438) both
 prototypes built with no libnode pack, linked only libc and libm, and
 matched Node's output, with the start timestamp masked and frame order
-not compared. The native gate moves to outcome
-checks: the default build succeeds with no libnode pack and no Node or V8
-linked, fences only shrink, and the Node-versus-native differential suite
-matches Node.
+not compared. `pnpm native:gate` now gates both on those outcomes
+([outcome gate](./development.mdx#outcome-gate)): the default build
+succeeds with clang and no libnode pack, links no Node or V8, prints what
+Node 24 prints for a fixed input with an empty `PATH`, and its blockers,
+fences and Node island reasons only shrink. The black-box differential
+suite against a native build stays planned.
 
 ## Effect everywhere, no exception
 
@@ -165,7 +171,9 @@ Dependencies flow one way: protocol, then SDK, then Node and Server, then CLI,
 then agent, then clients. Clients never import Node. Status: **Planned**. The
 package-ownership check enforces each package's declared layers, imports and
 exports today, but the Node still declares the CLI as a runtime dependency;
-the split processes are **Planned** too.
+the split processes are **Planned** too, except `maia-model-proxy`, a
+**Source candidate**: an Effect library in `services/node/src/model-proxy`
+with a loopback executable that the Node does not start yet.
 
 ## The operation contract
 
@@ -372,8 +380,16 @@ packages that are not private. It also holds each `AGENTS.md` to a line
 budget that only goes down
 ([instruction budgets](./development.mdx#instruction-budgets)).
 
-Planned guardrails: a resource-kind check for the six nouns, a lint that
-keeps provider names out of core and a store import ratchet.
+The store import ratchet (the `maia-effect` rules `sqlite-import` and
+`sqlite-type-import`, run by `lint-policy`) keeps `node:sqlite` in the store's
+SQLite adapter, the `services/node/src/storage/transaction` helper
+([SQLite imports](./effect.mdx#sqlite-imports)). Today's other non-test Node
+importers, `testing/` helpers included, sit in the baseline in
+`scripts/quality/lint-policy-baseline.json`: a new importer fails, and so
+does an entry whose file no longer imports it.
+
+Planned guardrails: a resource-kind check for the six nouns and a lint that
+keeps provider names out of core.
 
 ## Removal checklist
 

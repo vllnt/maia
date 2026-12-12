@@ -577,11 +577,39 @@ export const readPaths = (root, directory) => {
   };
 };
 
-/** Whether an installed module of that name serves the importer's workspace. @param {string} root @returns {Environment["isExternal"]} */
-const installedIn = (root) => (importer, name) =>
-  [importer.split("/").slice(0, 2).join("/"), "."].some((directory) =>
-    existsSync(resolve(root, directory, "node_modules", name)),
+/**
+ * Whether a package directory with its own lockfile, an install root outside
+ * the workspace, declares the module in its manifest. CI installs such a root
+ * in a step of its own, so its modules may be absent when this check runs.
+ * @param {string} root @param {string} directory @param {string} name
+ */
+const declaredByOwnInstallRoot = (root, directory, name) => {
+  if (!existsSync(resolve(root, directory, "pnpm-lock.yaml"))) return false;
+  /** @type {Partial<Record<string, Record<string, string>>>} */
+  const manifest = JSON.parse(
+    readFileSync(resolve(root, directory, "package.json"), "utf8"),
   );
+  return [
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+  ].some((section) => Object.hasOwn(manifest[section] ?? {}, name));
+};
+
+/**
+ * Whether an installed module of that name serves the importer's package, or
+ * the package's own install root declares it.
+ * @param {string} root @returns {Environment["isExternal"]}
+ */
+export const installedIn = (root) => (importer, name) => {
+  const directory = importer.split("/").slice(0, 2).join("/");
+  return (
+    [directory, "."].some((candidate) =>
+      existsSync(resolve(root, candidate, "node_modules", name)),
+    ) || declaredByOwnInstallRoot(root, directory, name)
+  );
+};
 
 /** @param {string} root @returns {ReadonlyMap<string, Workspace>} */
 const readWorkspaces = (root) => {

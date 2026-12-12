@@ -57,6 +57,16 @@ const boundaryAdapters = [
       "The one helper that begins, commits and rolls back a synchronous node:sqlite write transaction.",
   },
   {
+    adapter: "Store SQLite adapter",
+    allows: ["sqlite-type-import/typeImport"],
+    files: [
+      "services/node/src/storage/transaction/before-commit.ts",
+      "services/node/src/storage/transaction/transaction.ts",
+    ],
+    reason:
+      "The store's SQLite adapter: the one Node module that imports node:sqlite, today its types alone. Every other importer sits in the lint-policy baseline, which never grows; a test pins these two files.",
+  },
+  {
     adapter: "SDK Promise facade",
     allows: asyncAwait,
     files: ["packages/sdk/src/voice/orchestrator.ts"],
@@ -189,6 +199,13 @@ const boundaryAdapters = [
       "Effect's FetchHttpClient takes a fetch but offers no fixed-address lookup, so one connector on node:http and node:https connects to the validated address while the name stays the Host and TLS server name (D-203).",
   },
   {
+    adapter: "Model proxy listener and pinned upstream",
+    allows: ["restricted-imports/http"],
+    files: ["services/node/src/model-proxy/node-http.ts"],
+    reason:
+      "The model proxy streams each SSE chunk to its loopback client as it arrives and connects to the upstream address it resolved and checked, with the name kept as the Host and TLS server name; Effect's FetchHttpClient offers no fixed-address lookup, and the Node has no Effect HttpServer implementation. Its policy stays in proxy.ts.",
+  },
+  {
     adapter: "Process proxy setting",
     allows: ["restricted-imports/http"],
     files: ["services/node/src/settings/network.ts"],
@@ -235,6 +252,7 @@ export const effectBoundariesPolicy = Object.freeze({
     loops: "long-lived-loops",
     moduleState: "module-state",
     promises: "promise-orchestration",
+    sqliteImports: "sqlite-imports",
     sqlRows: "sql-row-assertion",
     transactions: "immediate-transactions",
   }),
@@ -244,7 +262,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
+ *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "sqliteImports" | "transactions"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

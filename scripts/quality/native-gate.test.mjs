@@ -24,6 +24,7 @@ import {
   gatePackage,
   nextBaseline,
   parseReport,
+  readBaselines,
 } from "./native-gate.mjs";
 
 const fence = "SC2020-a732e190";
@@ -905,6 +906,38 @@ void test("a malformed baseline file throws before scriptc runs", () => {
   );
 });
 
+void test("the baseline file holds the native programs' outcome counts, and refuses a malformed one", () => {
+  const root = mkdtempSync(join(tmpdir(), "native-gate-programs-"));
+  const program = {
+    blockers: 33,
+    entry: "src/bin/main.ts",
+    fences: 0,
+    islandReasons: 58,
+    scriptc: version,
+  };
+  /** @param {unknown} programs */
+  const read = (programs) => {
+    mkdirSync(join(root, "scripts/quality"), { recursive: true });
+    writeFileSync(
+      join(root, baselinePath),
+      JSON.stringify({ packages: {}, programs }),
+    );
+    return readBaselines(root);
+  };
+  try {
+    assert.deepEqual(read({ "@maiaos/host-prototype": program }).programs, {
+      "@maiaos/host-prototype": program,
+    });
+    assert.throws(
+      () => read({ "@maiaos/host-prototype": { ...program, fences: -1 } }),
+      /@maiaos\/host-prototype must be .*"programs": \{name: \{blockers, entry, fences, islandReasons, scriptc\}\}/u,
+    );
+    assert.throws(() => read([]), /programs must be/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 /**
  * @typedef {Readonly<{
  *   compiler?: boolean;
@@ -926,6 +959,7 @@ const cliScratch = (options, setup = {}) => {
     writeScratch(root, "exit 9", { packages: setup.packages ?? {} });
     [
       "scripts/quality/native-gate.mjs",
+      "scripts/quality/native-outcome.mjs",
       "scripts/dev/environment.mjs",
       "scripts/lib/process.mjs",
       "scripts/lib/git-fixture-environment.mjs",

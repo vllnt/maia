@@ -13,7 +13,9 @@ instead.
 
 **Scope.** Application code: every file in a workspace `src/` (`apps/*`,
 `packages/*`, `services/*`) except tests (`*.test.*`, `*.spec.*`), `testing/`
-support and declaration files. Package `scripts/` and
+support and declaration files. The two [SQLite import](#sqlite-imports) rules
+cover `services/node/src` alone, and `testing/` support there too. Package
+`scripts/` and
 repository tooling are out of scope (Effect applies there only to scripts that
 orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
 
@@ -28,6 +30,8 @@ orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
 | `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
 | `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                                      |
 | `immediate-transaction` | a literal `BEGIN …` passed to `exec(…)`                                                                 | `inImmediateTransaction` from `storage/transaction`                                                                       |
+| `sqlite-import`         | a runtime import or re-export of `node:sqlite`, or any call that takes the literal                      | the `NodeDatabase` service and `inImmediateTransaction`                                                                   |
+| `sqlite-type-import`    | a type-only import or re-export of `node:sqlite`, or `import("node:sqlite")` as a type                  | `NodeDatabaseResource` or a narrower operations type from `storage/database`                                              |
 | `event-journal-reads`   | a string or template literal naming `domain_events` or `event_journal_meta`                             | the events module: `listAggregateEvents`, `listObservationRecords`, `readEventJournalSnapshot`, the journal reader        |
 | `harness-literal`       | a string or template literal that is exactly `claude-code`, `codex-cli`, `maia-agent` or `pi`           | the executor registry and `EXECUTOR_IDS`; an adapter keeps its literals inside `harness/<name>/`                          |
 | `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
@@ -161,6 +165,27 @@ Existing hand-written transactions sit in the [baseline](#baseline) and only
 shrink. The journal's command writes stay there on purpose: one commits early
 when a receipt already exists, and one nests as a `SAVEPOINT`.
 
+## SQLite imports
+
+In the Node, the store's SQLite adapter (`services/node/src/storage/transaction`)
+is the one module that imports `node:sqlite`. Every other module, `testing/`
+helpers included, takes the database from the `NodeDatabase` service in
+`storage/database` and writes through `inImmediateTransaction`; a module that
+needs a type names `NodeDatabaseResource` or a narrower operations type rather
+than the raw `DatabaseSync`. Test files are out of scope.
+
+Two rules split the loads, so each keeps its own [baseline](#baseline):
+`sqlite-import` reports a runtime import or re-export, a side-effect import and
+any call that takes the literal `"node:sqlite"` (`import()`, `require`, a
+`createRequire` result, `process.getBuiltinModule`), parentheses included;
+`sqlite-type-import` reports `import type`, imports or re-exports whose names
+are all `type`, and `import("node:sqlite")` as a type. A file the baseline
+holds for a type import fails when it starts to load values. The rules read
+syntax: they miss a module name built from parts or held in a variable, and
+a local re-export of a value the file already imported, so a new barrel needs
+review. Script text that another runtime runs (a string holding
+`require("node:sqlite")`) is not a load and does not count.
+
 ## Event journal
 
 Only the events module (`services/node/src/events`) reads or writes the
@@ -210,6 +235,9 @@ every other rule still applies to it.
   `React.lazy`, a document-scoped stylesheet and a focus change after render.
 - **SQLite transaction:** `inImmediateTransaction` wraps the synchronous
   `BEGIN IMMEDIATE`, `COMMIT` and `ROLLBACK` of `node:sqlite` in one module.
+- **Store SQLite adapter:** `transaction.ts` and `before-commit.ts` in
+  `services/node/src/storage/transaction` import the `node:sqlite` types; a
+  test pins the list to those two files.
 - **Secure filesystem:** `restricted-imports` counts each `node:fs` name
   apart. The primitives Effect's `FileSystem` lacks (a no-follow `open` and
   its raw descriptors, `lstat`, bigint descriptor identity through `fstat`,
@@ -271,7 +299,10 @@ native compilation adds to the rules above:
   `Object.setPrototypeOf` and uses constructs scriptc does not lower yet
   (46 to 50 reasons in the [prototypes](./development.mdx#native-gate)),
   and `@effect/platform-node-shared` needs one too, so no program that
-  imports `effect` passes the gate yet. Fix such a finding in your own code;
+  imports `effect` passes the gate yet. The native programs stay on Effect
+  4.0.0, whose default scriptc build needs no island
+  ([native programs](./development.mdx#native-programs)). Fix such a
+  finding in your own code;
   Effect's own divergences pass only as
   [accepted blockers](./development.mdx#accepted-blockers).
 - **Fix the key order of hashed values.** scriptc warns (SC6014) when objects

@@ -185,6 +185,12 @@ jobs:
         env:
           KNOWN_FAILURES_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: pnpm check:static
+      # The native programs are their own install roots on Effect 4.0.0,
+      # outside the workspace the other jobs read: this installs each from
+      # its own lockfile and runs its lint, typecheck and tests
+      # (docs/contributing/development.mdx#native-programs).
+      - name: Check the native programs
+        run: pnpm native:programs
 
   # The Node's lint is the longest single task (about 3 minutes on a hosted
   # runner after its build), so it has a job of its own, and every other
