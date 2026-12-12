@@ -1,3 +1,8 @@
+import type { ServerResponse } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import type { Socket } from "node:net";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
+
 import { describe, expect, it } from "@effect/vitest";
 import {
   type Cause,
@@ -6,8 +11,10 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Queue,
   Redacted,
+  Ref,
   Scope,
   Stream,
 } from "effect";
@@ -17,15 +24,20 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Dns from "effect/net/Dns";
 import * as NetAddress from "effect/net/NetAddress";
 
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   gatewayKeyRef,
   type SecretStoreService,
 } from "../secret-store/index.js";
+import { issue } from "../testing/x509.js";
 
 import { nodeLoopbackListener, nodeUpstreamTransport } from "./node-http.js";
 import {
   LoopbackListener,
+  makeHandler,
+  type ProxyHandler,
   serveModelProxy,
+  type UpstreamRequest,
   UpstreamTransport,
 } from "./proxy.js";
 
@@ -219,5 +231,405 @@ describe("model proxy over loopback", () => {
 
       expect(refused.reason).toBe("upstream_failed");
     }).pipe(Effect.scoped, Effect.provide(realLayers)),
+  );
+});
+
+const AUTHORITY = issue({ serial: 1, subject: "Test authority" });
+const SERVER = issue({
+  authority: AUTHORITY,
+  hosts: ["api.example.com"],
+  serial: 2,
+  subject: "Test upstream",
+});
+
+/** An HTTPS upstream on loopback that counts the connections it accepts. */
+type CountingUpstream = {
+  /** The `authorization` header of every request, in order. */
+  readonly authorizations: string[];
+  /** Takes one value per connection that closed. */
+  readonly closed: Queue.Queue<boolean>;
+  /** Every connection accepted, in order. */
+  readonly connections: Socket[];
+  /** Streams left open for the test to finish. */
+  readonly held: ServerResponse[];
+  readonly port: number;
+};
+
+/**
+ * Trusts the test authority for the scope, then serves `/v1/redirect` as a
+ * 307 with a body, `/v1/hold` as one SSE chunk left open, and anything else
+ * as its path and bearer token.
+ */
+const countingUpstream = Effect.gen(function* () {
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const before = getCACertificates("default");
+      setDefaultCACertificates([...before, AUTHORITY.certificate]);
+      return before;
+    }),
+    (before) =>
+      Effect.sync(() => {
+        setDefaultCACertificates(before);
+      }),
+  );
+  const closed = yield* Queue.unbounded<boolean>();
+  const state = {
+    authorizations: new Array<string>(),
+    connections: new Array<Socket>(),
+    held: new Array<ServerResponse>(),
+  };
+  const server = createTlsServer(
+    {
+      cert: SERVER.certificate,
+      key: SERVER.key.export({ format: "pem", type: "pkcs8" }),
+    },
+    (request, response) => {
+      state.authorizations.push(request.headers.authorization ?? "");
+      request.resume();
+      if (request.url === "/v1/redirect") {
+        response.writeHead(307, { location: "/v1/final" });
+        response.end("moved to final");
+      } else if (request.url === "/v1/hold") {
+        response.writeHead(200, { ["content-type"]: "text/event-stream" });
+        response.write("data: 1\n\n");
+        state.held.push(response);
+      } else {
+        response.end(
+          `${request.url ?? ""} ${request.headers.authorization ?? ""}`,
+        );
+      }
+    },
+  );
+  server.on("connection", (socket: Socket) => {
+    state.connections.push(socket);
+    socket.once("close", () => Queue.offerUnsafe(closed, true));
+  });
+  const port = yield* Effect.acquireRelease(
+    Effect.callback<number>((resume) => {
+      server.listen(0, "127.0.0.1", () => {
+        const bound = server.address();
+        resume(
+          Effect.succeed(
+            typeof bound === "object" && bound !== null ? bound.port : 0,
+          ),
+        );
+      });
+    }),
+    () =>
+      Effect.callback<boolean>((resume) => {
+        state.connections.forEach((socket) => socket.destroy());
+        server.close(() => {
+          resume(Effect.succeed(true));
+        });
+      }),
+  );
+  return { ...state, closed, port } satisfies CountingUpstream;
+});
+
+/** One request to the upstream over the transport, its body read to the end. */
+const fetchText = (port: number, path: string, host = "api.example.com") =>
+  Effect.gen(function* () {
+    const transport = yield* UpstreamTransport;
+    const response = yield* transport.send({
+      address: loopback,
+      body: new Uint8Array(),
+      headers: {},
+      key: Redacted.make(KEY),
+      method: "GET",
+      url: new URL(`https://${host}:${String(port)}${path}`),
+    });
+    return yield* response.body.pipe(Stream.decodeText(), Stream.mkString);
+  }).pipe(Effect.scoped);
+
+/**
+ * The real transport with the public address the proxy checked swapped for
+ * loopback, where the test upstream listens.
+ */
+const loopbackUpstream = Layer.effect(
+  UpstreamTransport,
+  Effect.gen(function* () {
+    const real = yield* UpstreamTransport;
+    return {
+      send: (request: UpstreamRequest) =>
+        real.send({ ...request, address: loopback }),
+    };
+  }),
+).pipe(Layer.provide(nodeUpstreamTransport));
+
+/**
+ * The proxy's services for the test's whole scope; `Effect.provide` would
+ * close the transport, and its connections, as soon as `makeHandler` returns.
+ */
+const proxyServices = Layer.build(Layer.mergeAll(loopbackUpstream, publicDns));
+
+/** A secret store whose key the test rotates or revokes between requests. */
+const rotatingSecrets = (key: Ref.Ref<Option.Option<string>>) => ({
+  ...secrets,
+  get: () =>
+    Ref.get(key).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(makeNodeRuntimeError("storage_failed", "Revoked.")),
+          onSome: (value) => Effect.succeed(Redacted.make(value)),
+        }),
+      ),
+    ),
+});
+
+const proxyConfig = (port: number, store: SecretStoreService = secrets) => ({
+  keyRef: gatewayKeyRef("conn_fake"),
+  listenHost: "127.0.0.1",
+  listenPort: 0,
+  secrets: store,
+  sessionToken: Redacted.make(TOKEN),
+  upstream: new URL(`https://api.example.com:${String(port)}/v1`),
+});
+
+const proxyRequest = (target: string) => ({
+  body: new Uint8Array(),
+  headers: { authorization: `Bearer ${TOKEN}` },
+  method: "POST",
+  target,
+});
+
+/** One request through the proxy's handler, its body read to the end. */
+const readThrough = (handle: ProxyHandler, target: string) =>
+  handle(proxyRequest(target)).pipe(
+    Effect.flatMap((response) =>
+      response.body.pipe(Stream.decodeText(), Stream.mkString),
+    ),
+    Effect.scoped,
+  );
+
+describe("upstream connections kept alive", () => {
+  it.effect("reuses one TLS connection for requests to the same upstream", () =>
+    Effect.gen(function* () {
+      const upstream = yield* countingUpstream;
+      const bodies = [
+        yield* fetchText(upstream.port, "/v1/a"),
+        yield* fetchText(upstream.port, "/v1/b"),
+        yield* fetchText(upstream.port, "/v1/c"),
+      ];
+
+      expect(bodies).toEqual([
+        `/v1/a Bearer ${KEY}`,
+        `/v1/b Bearer ${KEY}`,
+        `/v1/c Bearer ${KEY}`,
+      ]);
+      expect(upstream.connections).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
+  );
+
+  it.effect("never shares a connection between two checked addresses", () =>
+    Effect.gen(function* () {
+      const first = yield* countingUpstream;
+      const second = yield* countingUpstream;
+      yield* fetchText(first.port, "/v1/a");
+      yield* fetchText(second.port, "/v1/a");
+      yield* fetchText(first.port, "/v1/b");
+      yield* fetchText(second.port, "/v1/b");
+
+      expect(first.connections).toHaveLength(1);
+      expect(second.connections).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
+  );
+
+  it.effect(
+    "refuses a name that resolves privately after a warm request, sending nothing",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const lookups = yield* Ref.make(0);
+        const rebinding = Layer.succeed(
+          Dns.Dns,
+          Dns.make({
+            lookup: () =>
+              Ref.getAndUpdate(lookups, (count) => count + 1).pipe(
+                Effect.map((count) => [
+                  NetAddress.ipFromStringUnsafe(
+                    count === 0 ? "93.184.216.34" : "10.0.0.5",
+                  ),
+                ]),
+              ),
+          }),
+        );
+        const handle = yield* makeHandler(proxyConfig(upstream.port)).pipe(
+          Effect.provideContext(
+            yield* Layer.build(Layer.mergeAll(loopbackUpstream, rebinding)),
+          ),
+        );
+
+        expect(yield* readThrough(handle, "/a")).toBe(`/v1/a Bearer ${KEY}`);
+        expect(yield* readThrough(handle, "/b")).toBe(
+          '{"error":"blocked_address"}',
+        );
+        expect(upstream.authorizations).toHaveLength(1);
+        expect(upstream.connections).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps a connection to its TLS server name; another name dials anew and fails verification",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        yield* fetchText(upstream.port, "/v1/a");
+        const refused = yield* fetchText(
+          upstream.port,
+          "/v1/a",
+          "other.example.com",
+        ).pipe(Effect.flip);
+        yield* fetchText(upstream.port, "/v1/b");
+
+        expect(refused.reason).toBe("upstream_failed");
+        expect(upstream.authorizations).toHaveLength(2);
+        expect(upstream.connections).toHaveLength(2);
+      }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
+  );
+
+  it.effect(
+    "closes every kept connection with the layer and fails closed after",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const scope = yield* Scope.make();
+        const context = yield* Layer.buildWithScope(
+          nodeUpstreamTransport,
+          scope,
+        );
+        yield* fetchText(upstream.port, "/v1/a").pipe(
+          Effect.provideContext(context),
+        );
+
+        yield* Scope.close(scope, Exit.void);
+        expect(yield* Queue.take(upstream.closed)).toBe(true);
+        const refused = yield* fetchText(upstream.port, "/v1/b").pipe(
+          Effect.provideContext(context),
+          Effect.flip,
+        );
+
+        expect(refused.reason).toBe("upstream_failed");
+        expect(upstream.connections).toHaveLength(1);
+        expect(upstream.authorizations).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "sends each request's key fresh over the kept connection and sends nothing once revoked",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const key = yield* Ref.make(Option.some("fake-key-one"));
+        const handle = yield* makeHandler(
+          proxyConfig(upstream.port, rotatingSecrets(key)),
+        ).pipe(Effect.provideContext(yield* proxyServices));
+
+        yield* readThrough(handle, "/a");
+        yield* Ref.set(key, Option.some("fake-key-two"));
+        yield* readThrough(handle, "/b");
+        yield* Ref.set(key, Option.none());
+        const revoked = yield* readThrough(handle, "/c");
+
+        expect(upstream.authorizations).toEqual([
+          "Bearer fake-key-one",
+          "Bearer fake-key-two",
+        ]);
+        expect(upstream.connections).toHaveLength(1);
+        expect(revoked).toBe('{"error":"key_unavailable"}');
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "closes a connection whose stream was cut short and opens a fresh one next",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const transport = yield* UpstreamTransport;
+        const scope = yield* Scope.make();
+        const response = yield* transport
+          .send({
+            address: loopback,
+            body: new Uint8Array(),
+            headers: {},
+            key: Redacted.make(KEY),
+            method: "GET",
+            url: new URL(
+              `https://api.example.com:${String(upstream.port)}/v1/hold`,
+            ),
+          })
+          .pipe(Scope.provide(scope));
+        const first = yield* response.body.pipe(
+          Stream.decodeText(),
+          Stream.take(1),
+          Stream.mkString,
+        );
+        expect(first).toBe("data: 1\n\n");
+
+        yield* Scope.close(scope, Exit.void);
+        expect(yield* Queue.take(upstream.closed)).toBe(true);
+        expect(yield* fetchText(upstream.port, "/v1/next")).toBe(
+          `/v1/next Bearer ${KEY}`,
+        );
+        expect(upstream.connections).toHaveLength(2);
+      }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
+  );
+
+  it.effect(
+    "closes an unread redirect's connection and follows it on a fresh one",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const handle = yield* makeHandler(proxyConfig(upstream.port)).pipe(
+          Effect.provideContext(yield* proxyServices),
+        );
+
+        expect(yield* readThrough(handle, "/redirect")).toBe(
+          `/v1/final Bearer ${KEY}`,
+        );
+        expect(yield* Queue.take(upstream.closed)).toBe(true);
+        expect(yield* readThrough(handle, "/again")).toBe(
+          `/v1/again Bearer ${KEY}`,
+        );
+        expect(upstream.connections).toHaveLength(2);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "streams each SSE chunk to the client before the upstream writes the next",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const port = yield* serveModelProxy(proxyConfig(upstream.port));
+        const client = yield* HttpClient.HttpClient;
+        const response = yield* client.execute(
+          HttpClientRequest.post(`http://127.0.0.1:${String(port)}/hold`).pipe(
+            HttpClientRequest.bearerToken(TOKEN),
+          ),
+        );
+        const received = yield* Queue.unbounded<string>();
+        const reader = yield* response.stream.pipe(
+          Stream.decodeText(),
+          Stream.runForEach((chunk) => Queue.offer(received, chunk)),
+          Effect.forkChild,
+        );
+
+        expect(yield* Queue.take(received)).toBe("data: 1\n\n");
+        expect(upstream.held).toHaveLength(1);
+        upstream.held.forEach((held) => held.end("data: 2\n\n"));
+        expect(yield* Queue.take(received)).toBe("data: 2\n\n");
+        yield* Fiber.join(reader);
+        expect(response.headers["content-type"]).toBe("text/event-stream");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            nodeLoopbackListener,
+            loopbackUpstream,
+            publicDns,
+            FetchHttpClient.layer,
+          ),
+        ),
+      ),
   );
 });
