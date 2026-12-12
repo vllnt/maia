@@ -44,6 +44,12 @@ public schema.
   `eligible` carries a one-line reason. A method with no descriptor fails the
   registry test, `scripts/quality/registry-parity.mjs` and a type check; do
   not keep an exposure table beside the registry.
+- A scope may instead keep one file per operation under
+  `<scope>/operations/` (`board` does): each file exports one
+  `<METHOD>_OPERATION` descriptor `as const satisfies
+MaiaFeatureOperationDescriptor`, and `feature.ts` lists them in registry
+  order. The registry, the catalog lock and the parity check read it as
+  they read an inline entry.
 - An operation with `cli: false` or `paired: false` has one row in
   `MAIA_SURFACE_GAPS` (`feature/testing/surface-gaps.ts`): one reason from
   the fixed list there and, for a pending one, the ask that closes it
