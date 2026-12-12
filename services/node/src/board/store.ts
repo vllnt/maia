@@ -5,6 +5,7 @@ import {
   boardTaskCancelParametersSchema,
   boardTaskCreateParametersSchema,
   boardTaskReopenParametersSchema,
+  boardTaskUpdateParametersSchema,
   type RuntimeSchema,
 } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
@@ -35,7 +36,7 @@ import {
   isBoardManageRequest,
   isBoardThreadReadRequest,
 } from "./contract.js";
-import { assignTask, manageBoard } from "./manage.js";
+import { assignTask, manageBoard, updateTask } from "./manage.js";
 import {
   type BoardMint,
   cancelOrReopen,
@@ -88,6 +89,11 @@ export type BoardReopenOperation = BoardTaskOperation<
   KernelRequest<"board.task.reopen">
 >;
 
+/** `board.task.update` as the kernel runs it. */
+export type BoardUpdateOperation = BoardTaskOperation<
+  KernelRequest<"board.task.update">
+>;
+
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
 export type BoardStore = {
   /** The one assign path: the Node's routes and `mutate` both run it through the kernel. */
@@ -128,6 +134,8 @@ export type BoardStore = {
     caller: BoardCaller,
     request: BoardThreadRequest,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
+  /** The one update path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly update: BoardUpdateOperation;
 };
 
 /** 128-bit ids and a 256-bit claim token. */
@@ -298,8 +306,26 @@ const assignWith = (
     request: (parameters) => ({ method: "board.task.assign", parameters }),
   });
 
+/** A person updates a task; a Session's credential never does (TASK-MODEL-1). */
+const updateWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardUpdateOperation =>
+  taskOperationWith(input, base, {
+    authorize: personOnly(
+      "A Session cannot update a task; the board's owner does.",
+    ),
+    change: updateTask,
+    method: "board.task.update",
+    parameters: boardTaskUpdateParametersSchema,
+    request: (parameters) => ({ method: "board.task.update", parameters }),
+  });
+
 /** The task changes the kernel runs. */
-type BoardKernel = Pick<BoardStore, "assign" | "cancel" | "create" | "reopen">;
+type BoardKernel = Pick<
+  BoardStore,
+  "assign" | "cancel" | "create" | "reopen" | "update"
+>;
 
 /**
  * Runs a kernel task change for the caller `authenticate` yields: the
@@ -320,6 +346,8 @@ export const callBoardKernel = (
       return kernelCall(store.create, call);
     case "board.task.reopen":
       return kernelCall(store.reopen, call);
+    case "board.task.update":
+      return kernelCall(store.update, call);
   }
 };
 
@@ -341,7 +369,7 @@ const inspectWith =
       ),
     );
 
-/** An assign, a cancel, a create or a reopen runs through the kernel; every other change takes the writer lock here. */
+/** An assign, a cancel, a create, a reopen or an update runs through the kernel; every other change takes the writer lock here. */
 const mutateWith =
   (
     input: BoardStoreInput,
@@ -372,6 +400,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
     cancel: cancelWith(input, base),
     create: createWith(input, base),
     reopen: reopenWith(input, base),
+    update: updateWith(input, base),
   };
   return {
     ...kernel,

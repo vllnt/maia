@@ -1526,7 +1526,7 @@ const createdOf = (payload: Effect.Success<ReturnType<typeof callOverHttp>>) =>
 
 describe("board changes over the Node's HTTP door", () => {
   it.effect(
-    "answers a stale cancel, assign and reopen with 409 and writes nothing, then assigns, cancels and reopens through the kernel",
+    "answers a stale cancel, assign, reopen and update with 409 and writes nothing, then assigns, cancels, reopens and updates through the kernel",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1566,6 +1566,16 @@ describe("board changes over the Node's HTTP door", () => {
             yield* answered({
               method: "board.task.reopen",
               parameters: { ...stale, commandId: "command_http_reopen" },
+            }),
+          ).toEqual([409, "board_revision_conflict"]);
+          expect(
+            yield* answered({
+              method: "board.task.update",
+              parameters: {
+                ...stale,
+                commandId: "command_http_update",
+                priority: "high",
+              },
             }),
           ).toEqual([409, "board_revision_conflict"]);
           const [assigned, records] = yield* observed(
@@ -1620,6 +1630,30 @@ describe("board changes over the Node's HTTP door", () => {
           });
           expect(reopenRecords).toEqual([
             signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 4),
+          ]);
+          const [changed, updateRecords] = yield* observed(
+            fixture,
+            callOverHttp(origin, [bearer], {
+              method: "board.task.update",
+              parameters: {
+                commandId: "command_http_update_person",
+                expectedRevision: "4",
+                path: "dev/http",
+                priority: "high",
+                taskId: task.id,
+              },
+            }),
+          );
+          expect(changed).toMatchObject({
+            ok: true,
+            result: {
+              delivery: "new",
+              method: "board.task.update",
+              task: { path: "dev/http", priority: "high", revision: "5" },
+            },
+          });
+          expect(updateRecords).toEqual([
+            signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 5),
           ]);
         }),
       ),
