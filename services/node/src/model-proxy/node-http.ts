@@ -1,4 +1,5 @@
 import {
+  Agent as HttpAgent,
   createServer,
   type IncomingHttpHeaders,
   type IncomingMessage,
@@ -6,7 +7,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import type { Socket } from "node:net";
 
 import * as NodeStream from "@effect/platform-node-shared/NodeStream";
@@ -173,14 +174,34 @@ export const nodeLoopbackListener = Layer.succeed(LoopbackListener, {
 });
 
 /**
+ * The upstream connections one transport keeps: alive between requests, at
+ * most four idle per address, port and TLS server name, each closed after
+ * four idle seconds, the most recent reused first. Open connections are not
+ * capped, so a long stream never holds back another request.
+ */
+const POOL = {
+  keepAlive: true,
+  maxFreeSockets: 4,
+  scheduling: "lifo",
+  timeout: 4000,
+} as const;
+
+/** The transport's own connection pools, never the process-wide agents. */
+type Pools = {
+  closed: boolean;
+  readonly http: HttpAgent;
+  readonly https: HttpsAgent;
+};
+
+/**
  * Connects to the checked IP itself, so no second resolution can swap it,
  * while the URL's name stays the Host header and the TLS server name that
- * the certificate must match.
+ * the certificate must match. The pool keys each connection by that IP, port
+ * and server name; a request takes a kept connection when all three match.
  */
 const requestOptions = (request: UpstreamRequest, signal: AbortSignal) => {
   const name = request.url.hostname.replaceAll(/^\[|\]$/gu, "");
   return {
-    agent: false,
     headers: {
       ...request.headers,
       authorization: `Bearer ${Redacted.value(request.key)}`,
@@ -203,14 +224,17 @@ const requestOptions = (request: UpstreamRequest, signal: AbortSignal) => {
  * that lands after it; a synchronous throw, such as an invalid header value,
  * fails typed.
  */
-const open = (request: UpstreamRequest) =>
+const open = (request: UpstreamRequest, pools: Pools) =>
   Effect.callback<IncomingMessage, ModelProxyError>((resume, signal) => {
-    const send = request.url.protocol === "http:" ? httpRequest : httpsRequest;
+    const options = requestOptions(request, signal);
+    const answered = (incoming: IncomingMessage) => {
+      if (signal.aborted) incoming.destroy();
+      else resume(Effect.succeed(incoming));
+    };
     const outgoing = Result.try(() =>
-      send(requestOptions(request, signal), (incoming) => {
-        if (signal.aborted) incoming.destroy();
-        else resume(Effect.succeed(incoming));
-      }),
+      request.url.protocol === "http:"
+        ? httpRequest({ ...options, agent: pools.http }, answered)
+        : httpsRequest({ ...options, agent: pools.https }, answered),
     );
     if (Result.isFailure(outgoing)) {
       resume(Effect.fail(upstreamFailed()));
@@ -223,16 +247,27 @@ const open = (request: UpstreamRequest) =>
   });
 
 /**
- * node:http(s) to the address the proxy checked. The key reaches the
- * `authorization` header and nothing else. The transport follows no
- * redirect; the proxy decides each one.
+ * A response read to its end has already handed its connection back to the
+ * pool; any other, unread like a redirect's or cut off by an interruption,
+ * closes its connection so no later request reads its leftover bytes.
  */
-export const nodeUpstreamTransport = Layer.succeed(UpstreamTransport, {
-  send: (request): Effect.Effect<ProxyResponse, ModelProxyError, Scope.Scope> =>
-    Effect.acquireRelease(
-      open(request),
-      (incoming) => Effect.sync(() => incoming.destroy()),
-      { interruptible: true },
+const release = (incoming: IncomingMessage) =>
+  incoming.complete && incoming.readableEnded
+    ? Effect.void
+    : Effect.sync(() => incoming.destroy());
+
+/** Sends over the pools while the layer lives, and fails closed after. */
+const sendOver =
+  (pools: Pools) =>
+  (
+    request: UpstreamRequest,
+  ): Effect.Effect<ProxyResponse, ModelProxyError, Scope.Scope> =>
+    Effect.suspend(() =>
+      pools.closed
+        ? Effect.fail(upstreamFailed())
+        : Effect.acquireRelease(open(request, pools), release, {
+            interruptible: true,
+          }),
     ).pipe(
       Effect.map((incoming) => ({
         body: NodeStream.fromReadable({
@@ -242,5 +277,28 @@ export const nodeUpstreamTransport = Layer.succeed(UpstreamTransport, {
         headers: plainHeaders(incoming.headers),
         status: incoming.statusCode ?? 502,
       })),
-    ),
-});
+    );
+
+/**
+ * node:http(s) to the address the proxy checked. The key reaches the
+ * `authorization` header of its own request and nothing else; a kept
+ * connection holds no key. The transport follows no redirect; the
+ * proxy decides each one. Connections live as long as the layer: closing its
+ * scope closes every one, and a later request fails without connecting.
+ */
+export const nodeUpstreamTransport = Layer.effect(
+  UpstreamTransport,
+  Effect.acquireRelease(
+    Effect.sync((): Pools => ({
+      closed: false,
+      http: new HttpAgent(POOL),
+      https: new HttpsAgent(POOL),
+    })),
+    (pools) =>
+      Effect.sync(() => {
+        pools.closed = true;
+        pools.http.destroy();
+        pools.https.destroy();
+      }),
+  ).pipe(Effect.map((pools) => ({ send: sendOver(pools) }))),
+);
