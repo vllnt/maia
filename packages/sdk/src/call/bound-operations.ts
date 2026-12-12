@@ -1,7 +1,7 @@
 /**
  * Each operation whose descriptor binds the typed call and its idempotency,
  * in registry order. Generated from `@maiaos/protocol/feature-registry` by
- * `scripts/bound-operations.mjs` when the SDK builds; do not edit it.
+ * `scripts/bound-operations.mjs --write` (`pnpm pins:write`); do not edit it.
  */
 export const CALL_BOUND_OPERATIONS = [
   ["session.fork.preview", "none"],

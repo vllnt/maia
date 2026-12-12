@@ -27,14 +27,28 @@ type LocalNodeCallEntry = {
   ]: readonly [TOperation["method"], TOperation["policy"]["idempotency"]];
 }[LocalNodeCallMethod];
 
+/** A call-bound operation the generated table lacks. */
+type MissingCallEntry = Exclude<
+  LocalNodeCallMethod,
+  (typeof CALL_BOUND_OPERATIONS)[number][0]
+>;
+
 /**
- * Each call-bound operation and its idempotency, in registry order. The SDK
- * build generates the table from the feature registry, so a client bundles it
- * and not the descriptors; TypeScript rejects an extra or different entry and
- * the build rejects a missing or stale one.
+ * The table's type when it holds every call-bound operation; otherwise a type
+ * the table never matches, whose `missing` names the operations it lacks.
+ */
+type CompleteCallTable = [MissingCallEntry] extends [never]
+  ? readonly LocalNodeCallEntry[]
+  : { readonly missing: MissingCallEntry };
+
+/**
+ * Each call-bound operation and its idempotency, in registry order.
+ * `pnpm pins:write` generates the table from the feature registry, so a client
+ * bundles it and not the descriptors. Every compile rejects an extra,
+ * different or missing entry, and the SDK build rejects a stale table.
  */
 export const LOCAL_NODE_CALL_ENTRIES: typeof CALL_BOUND_OPERATIONS =
-  CALL_BOUND_OPERATIONS satisfies readonly LocalNodeCallEntry[];
+  CALL_BOUND_OPERATIONS satisfies CompleteCallTable;
 
 /** Every call-bound operation, in registry order. */
 export const LOCAL_NODE_CALL_METHODS: readonly LocalNodeCallMethod[] =
