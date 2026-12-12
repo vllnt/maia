@@ -6,9 +6,12 @@ type InputOf<TName extends keyof LocalNodeClient> = Parameters<
   LocalNodeClient[TName]
 >[0];
 
-/** Named so the declaration refers to the SDK's result instead of spelling out its schema-inferred shape. */
-type DiscoveredProjects = Awaited<
-  ReturnType<LocalNodeClient["discoverProjects"]>
+/**
+ * The SDK's result, named so the published declaration refers to it through
+ * `@maiaos/sdk` instead of spelling out its shape or importing the protocol.
+ */
+type ResultOf<TName extends keyof LocalNodeClient> = Awaited<
+  ReturnType<LocalNodeClient[TName]>
 >;
 
 /**
@@ -18,25 +21,25 @@ type DiscoveredProjects = Awaited<
 export const makeProjectLookupClient = (node: CliNodeOperations) => ({
   discoverProjects: (
     input: InputOf<"discoverProjects">,
-  ): CliNodeEffect<DiscoveredProjects> =>
+  ): CliNodeEffect<ResultOf<"discoverProjects">> =>
     node.runNodeClientOperation((client, options) =>
       client.discoverProjects(input, options),
     ),
   listWorkspaceCodeHostIssues: (
     input: InputOf<"listWorkspaceCodeHostIssues">,
-  ) =>
+  ): CliNodeEffect<ResultOf<"listWorkspaceCodeHostIssues">> =>
     node.runNodeClientOperation((client, options) =>
       client.listWorkspaceCodeHostIssues(input, options),
     ),
   listWorkspaceCodeHostPullRequests: (
     input: InputOf<"listWorkspaceCodeHostPullRequests">,
-  ) =>
+  ): CliNodeEffect<ResultOf<"listWorkspaceCodeHostPullRequests">> =>
     node.runNodeClientOperation((client, options) =>
       client.listWorkspaceCodeHostPullRequests(input, options),
     ),
   showWorkspaceCodeHostAccess: (
     input: InputOf<"showWorkspaceCodeHostAccess">,
-  ) =>
+  ): CliNodeEffect<ResultOf<"showWorkspaceCodeHostAccess">> =>
     node.runNodeClientOperation((client, options) =>
       client.showWorkspaceCodeHostAccess(input, options),
     ),
