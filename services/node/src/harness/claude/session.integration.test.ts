@@ -30,6 +30,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { makeInProcessGatewayProxy } from "../testing/gateway-proxy.js";
 
 import { PROC_ENVIRON_ALLOWS } from "./sandbox/index.js";
 import {
@@ -129,6 +130,7 @@ const gatewaySandbox = async (
         dependencies: {
           ...context.dependencies,
           executableVersion: () => Effect.succeed(Option.some("2.1.325")),
+          gatewayProxy: makeInProcessGatewayProxy().proxy,
           hostFiles,
           platform: "linux",
           query: (request) => {

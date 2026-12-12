@@ -38,6 +38,10 @@ import type {
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
 import type { GatewayLaunch } from "../gateway/index.js";
+import {
+  makeInProcessGatewayProxy,
+  tokenDigest,
+} from "../testing/gateway-proxy.js";
 import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
 import {
@@ -1022,6 +1026,7 @@ const gatewaySetup = async (
   keySource: GatewayKeySource = "store",
 ) => {
   const { dependencies, harness } = await setup("gateway");
+  const proxy = makeInProcessGatewayProxy();
   const connectionId = "connection_gateway";
   const secrets = makeMemorySecretStore();
   await Effect.runPromise(
@@ -1050,6 +1055,7 @@ const gatewaySetup = async (
     } satisfies ExecutorSessionActivationInput,
     dependencies: {
       ...dependencies,
+      gatewayProxy: proxy.proxy,
       readConnection: () => Effect.succeed(record),
       resolveExecutable: () =>
         Effect.succeed({
@@ -1060,6 +1066,7 @@ const gatewaySetup = async (
       ...(keySource === "store" ? { secrets } : {}),
     } satisfies CodexExecutorDependencies,
     harness,
+    proxy,
   };
 };
 
@@ -1589,7 +1596,7 @@ describe("Codex Session on a gateway Connection", () => {
       expect(launch.env).toMatchObject(
         Object.fromEntries([
           ["CODEX_HOME", join(home, "home")],
-          ["MAIA_GATEWAY_API_KEY", "<redacted>"],
+          ["MAIA_GATEWAY_API_KEY", tokenDigest(context.proxy.tokens[0] ?? "")],
           ["TMPDIR", join(home, "tmp")],
         ]),
       );
@@ -1598,13 +1605,25 @@ describe("Codex Session on a gateway Connection", () => {
           (name) => !["HOME", "LANG", "LC_ALL", "PATH", "USER"].includes(name),
         ),
       ).toEqual(["TMPDIR", "CODEX_HOME", "MAIA_GATEWAY_API_KEY"]);
+      expect(launch.argv).toContainEqual(
+        expect.stringMatching(
+          /^model_providers\.maia-gateway\.base_url="http:\/\/127\.0\.0\.1:\d+\/v1"$/u,
+        ),
+      );
+      expect(launch.argv.join(" ")).not.toContain(fake.baseUrl);
+      expect(context.proxy.requests.map(({ sessionId }) => sessionId)).toEqual([
+        context.activation.sessionId,
+      ]);
       expect(launch.argv).toEqual(
         expect.arrayContaining([
-          `model_providers.maia-gateway.base_url="${fake.baseUrl}/v1"`,
           'model_providers.maia-gateway.env_key="MAIA_GATEWAY_API_KEY"',
           'shell_environment_policy.exclude=["MAIA_GATEWAY_API_KEY"]',
         ]),
       );
+      expect(launch.env.MAIA_GATEWAY_API_KEY).not.toBe(
+        tokenDigest(GATEWAY_KEY),
+      );
+      expect(JSON.stringify(launch.env)).not.toContain(GATEWAY_KEY);
       expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
       expect(await filesContaining(context.harness.root, GATEWAY_KEY)).toEqual(
         [],
@@ -1636,6 +1655,25 @@ describe("Codex Session on a gateway Connection", () => {
       readFile(`${context.harness.log}.launch`, "utf8"),
     ).rejects.toMatchObject({ code: "ENOENT" });
     expect(fake.requests).toHaveLength(before);
+    expect(context.proxy.requests).toEqual([]);
+  });
+
+  it("ends the Session when its proxy is lost for good", async () => {
+    fake ??= await startFakeGateway();
+    const context = await gatewaySetup(fake, "enabled");
+    const loss = makeNodeRuntimeError("transport_failed", "proxy lost");
+    const losing = makeInProcessGatewayProxy(Effect.fail(loss));
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: context.activation,
+          dependencies: { ...context.dependencies, gatewayProxy: losing.proxy },
+        }).pipe(
+          Effect.flatMap((conversation) => Effect.flip(conversation.failure)),
+        ),
+      ),
+    );
+    expect(failure).toBe(loss);
   });
 
   it("fails closed when the gateway Connection is disabled", async () => {
@@ -1653,6 +1691,7 @@ describe("Codex Session on a gateway Connection", () => {
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(fake.requests).toHaveLength(before);
+    expect(context.proxy.requests).toEqual([]);
   });
 });
 

@@ -1,22 +1,31 @@
 import type { Connection } from "@maiaos/protocol";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option, Redacted, type Scope } from "effect";
 
 import { readGatewayAccess } from "../../connection/gateway/index.js";
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
+
+import type { GatewayProxy } from "./proxy.js";
 
 /**
  * The one place that turns a gateway Connection into launch inputs. Each
- * executor's launch adds these variables to its fixed allow-list; the key
- * travels in an environment value, never in an argument, a written
- * configuration file or a log.
+ * executor's launch adds these variables to its fixed allow-list: a proxied
+ * Session's proxy URL and token, or a direct launch's gateway and key, in an
+ * environment value, never an argument, a written configuration file or a log.
  */
 export const GATEWAY_API_KEY_VARIABLE = "MAIA_GATEWAY_API_KEY";
 export const GATEWAY_PROVIDER_ID = "maia-gateway";
 
 export type GatewayLaunch = {
+  /** The gateway, or for a proxied Session the Session's loopback proxy. */
   readonly baseUrl: string;
+  /** The gateway's key, or for a proxied Session the Session's own token. */
   readonly key: Redacted.Redacted;
+  /** Fails once a proxied Session's proxy stopped for good; absent for a direct launch. */
+  readonly lost?: Effect.Effect<never, NodeRuntimeError>;
   readonly model?: string;
 };
 
@@ -41,6 +50,48 @@ export const resolveGatewayLaunch = (
         })),
       ),
     ),
+  );
+
+/** The parts of a coding Session's open input a proxied launch reads. */
+type ProxiedSession = {
+  readonly activation: {
+    readonly executor: { readonly model?: string };
+    readonly sessionId: string;
+  };
+  readonly dependencies: {
+    readonly gatewayProxy?: GatewayProxy;
+    readonly secrets?: SecretStoreService;
+  };
+};
+
+const NO_PROXY = makeNodeRuntimeError(
+  "configuration_invalid",
+  "This Node cannot start the model proxy a gateway Session runs through, so the Session did not start.",
+);
+
+/**
+ * A coding Session's gateway through its own model proxy, in the caller's
+ * scope: the launch reads the key first, so a missing key fails closed before
+ * anything starts; the executor gets the proxy's URL and token alone.
+ */
+export const resolveProxiedGatewayLaunch = (
+  connection: Connection,
+  { activation, dependencies }: ProxiedSession,
+): Effect.Effect<GatewayLaunch | undefined, NodeRuntimeError, Scope.Scope> =>
+  resolveGatewayLaunch(
+    dependencies.secrets,
+    connection,
+    activation.executor.model,
+  ).pipe(
+    Effect.flatMap((direct) => {
+      if (direct === undefined) return Effect.undefined;
+      if (dependencies.gatewayProxy === undefined) return Effect.fail(NO_PROXY);
+      const { sessionId } = activation;
+      return Effect.map(
+        dependencies.gatewayProxy({ access: direct, connection, sessionId }),
+        ({ baseUrl, lost, token: key }) => ({ ...direct, baseUrl, key, lost }),
+      );
+    }),
   );
 
 /**
