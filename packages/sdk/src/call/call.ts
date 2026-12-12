@@ -33,7 +33,7 @@ type LocalNodeCallEntry = {
  * and not the descriptors; TypeScript rejects an extra or different entry and
  * the build rejects a missing or stale one.
  */
-export const LOCAL_NODE_CALL_ENTRIES =
+export const LOCAL_NODE_CALL_ENTRIES: typeof CALL_BOUND_OPERATIONS =
   CALL_BOUND_OPERATIONS satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */
