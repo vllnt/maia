@@ -168,6 +168,10 @@ const edit = (
   change: (database: DatabaseSync) => void,
 ) => Effect.scoped(configuredConnection(paths.databasePath, change));
 
+/**
+ * Reads through a connection that cannot write. On a WAL file it leaves `-shm` and
+ * `-wal` beside the file, so a test lists a directory before it reads there.
+ */
 const read = <TValue>(
   databasePath: string,
   query: (database: DatabaseSync) => TValue,
@@ -229,14 +233,14 @@ describe("the coordination store in a Node database", () => {
         yield* startAndStop(paths);
         const [backup = "missing", ...others] = yield* backups(paths);
         expect(others).toEqual([]);
+        yield* startAndStop(paths);
+        expect(yield* backups(paths)).toEqual([backup]);
         const backupPath = join(paths.stateDirectory, BACKUPS, backup);
         expect(yield* read(backupPath, storeTables)).toEqual([]);
         expect(yield* read(paths.databasePath, secrets)).toEqual({
           metadata: before.metadata,
           store: before.metadata,
         });
-        yield* startAndStop(paths);
-        expect(yield* backups(paths)).toHaveLength(1);
       }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
