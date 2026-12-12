@@ -159,7 +159,10 @@ import {
 import { makeRoutineOperations } from "../routine/effect.js";
 import { makeRunLedgerOperations } from "../run-ledger/effect.js";
 import { makeSecretOperations } from "../secret/effect.js";
-import { makeSessionMailboxOperations } from "../session/effect.js";
+import {
+  makeSessionMailboxOperations,
+  makeSessionMarksOperations,
+} from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
 import { makeTriggerOperations } from "../trigger/effect.js";
@@ -1357,6 +1360,7 @@ const makeSessionOperations = (request: LocalNodeEffectRequester) => ({
   ...makeSessionQueryOperations(request),
   ...makeSessionWaitOperation(request),
   ...makeSessionMailboxOperations(request),
+  ...makeSessionMarksOperations(request),
 });
 
 const makeProjectNavigationOperations = (

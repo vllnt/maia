@@ -1520,7 +1520,7 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
 
 describe("board changes over the Node's HTTP door", () => {
   it.effect(
-    "answers a stale cancel and a stale assign with 409 and writes nothing, then assigns through the kernel",
+    "answers a stale cancel, assign and reopen with 409 and writes nothing, then assigns, cancels and reopens through the kernel",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1556,6 +1556,12 @@ describe("board changes over the Node's HTTP door", () => {
               },
             }),
           ).toEqual([409, "board_revision_conflict"]);
+          expect(
+            yield* answered({
+              method: "board.task.reopen",
+              parameters: { ...stale, commandId: "command_http_reopen" },
+            }),
+          ).toEqual([409, "board_revision_conflict"]);
           const [assigned, records] = yield* observed(
             fixture,
             callOverHttp(origin, [bearer], {
@@ -1578,6 +1584,36 @@ describe("board changes over the Node's HTTP door", () => {
           });
           expect(records).toEqual([
             signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 2),
+          ]);
+          yield* callOverHttp(origin, [bearer], {
+            method: "board.task.cancel",
+            parameters: {
+              commandId: "command_http_cancel_person",
+              expectedRevision: "2",
+              taskId: task.id,
+            },
+          });
+          const [reopened, reopenRecords] = yield* observed(
+            fixture,
+            callOverHttp(origin, [bearer], {
+              method: "board.task.reopen",
+              parameters: {
+                commandId: "command_http_reopen_person",
+                expectedRevision: "3",
+                taskId: task.id,
+              },
+            }),
+          );
+          expect(reopened).toMatchObject({
+            ok: true,
+            result: {
+              delivery: "new",
+              method: "board.task.reopen",
+              task: { revision: "4", state: "ready" },
+            },
+          });
+          expect(reopenRecords).toEqual([
+            signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 4),
           ]);
         }),
       ),

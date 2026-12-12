@@ -25,8 +25,7 @@ export const renameSession = (
   title: string,
 ) =>
   writeNode((client, { commandId, options }) =>
-    client.call(
-      "session.rename",
+    client.renameSession(
       { commandId, expectedRevision: revision, sessionId, title },
       options,
     ),
@@ -87,8 +86,7 @@ export const renameCurrent = (sessionId: string, title: string) =>
 export const unarchiveCurrent = (sessionId: string) =>
   atCurrent(sessionId, "restored", ({ revision }) =>
     writeNode((client, { commandId, options }) =>
-      client.call(
-        "session.unarchive",
+      client.unarchiveSession(
         { commandId, expectedRevision: revision, sessionId },
         options,
       ),
@@ -126,8 +124,7 @@ const settingsWrite =
     const level = effort === null ? effort : effortOf(effort);
     return writeNode(
       (client, call) =>
-        client.call(
-          "session.settings.set",
+        client.setSessionSettings(
           {
             commandId: call.commandId,
             expectedRevision: revision,
@@ -167,8 +164,7 @@ export const settingsCurrent = (sessionId: string, settings: SessionSettings) =>
 export const pinCurrent = (sessionId: string, pinned: boolean) =>
   atCurrent(sessionId, pinned ? "pinned" : "unpinned", ({ revision }) =>
     writeNode((client, { commandId, options }) =>
-      client.call(
-        "session.pin",
+      client.pinSession(
         { commandId, expectedRevision: revision, pinned, sessionId },
         options,
       ),
@@ -178,7 +174,7 @@ export const pinCurrent = (sessionId: string, pinned: boolean) =>
 /** Marks a Session read for the person (`session.read.mark`); it moves no Session revision. */
 export const markRead = (sessionId: string) =>
   writeNode((client, { commandId, options }) =>
-    client.call("session.read.mark", { commandId, sessionId }, options),
+    client.markSessionRead({ commandId, sessionId }, options),
   );
 
 /**
@@ -189,14 +185,10 @@ export const markRead = (sessionId: string) =>
 export const snoozeSession = (sessionId: string, until?: string) =>
   until === undefined
     ? writeNode((client, { commandId, options }) =>
-        client.call("session.snooze.clear", { commandId, sessionId }, options),
+        client.clearSessionSnooze({ commandId, sessionId }, options),
       )
     : writeNode((client, { commandId, options }) =>
-        client.call(
-          "session.snooze.set",
-          { commandId, sessionId, until },
-          options,
-        ),
+        client.setSessionSnooze({ commandId, sessionId, until }, options),
       );
 
 /** Updates the failed turn the person saw in the composer. */

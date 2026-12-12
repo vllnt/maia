@@ -88,14 +88,18 @@ export const isBoardManageRequest = (
 /** The task changes the kernel runs: the lookup and the write share one transaction after authentication, strict decoding and authorization. */
 export type BoardKernelRequest = Extract<
   BoardTaskChangeRequest,
-  { readonly method: "board.task.assign" | "board.task.cancel" }
+  {
+    readonly method:
+      "board.task.assign" | "board.task.cancel" | "board.task.reopen";
+  }
 >;
 
 export const isBoardKernelRequest = (
   request: BoardRequest,
 ): request is BoardKernelRequest =>
   request.method === "board.task.assign" ||
-  request.method === "board.task.cancel";
+  request.method === "board.task.cancel" ||
+  request.method === "board.task.reopen";
 
 export const isBoardDelegateRequest = (
   request: BoardRequest,

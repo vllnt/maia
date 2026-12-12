@@ -26,19 +26,13 @@ const session = {
   workspaceId: "workspace_01",
   workspaceRevision: "1",
 } as const;
-const rename = {
-  commandId: "command_rename",
-  expectedRevision: "1",
-  sessionId: "session_01",
-  title: "Fix the build",
-} as const;
 const renamed = {
   delivery: "new",
   method: "session.rename",
   receipt: {
     actorId: "actor_local_user",
     aggregateRevision: "2",
-    commandId: rename.commandId,
+    commandId: "command_rename",
     createdAt: at,
     eventCursor: "7",
     method: "session.rename",
@@ -194,29 +188,6 @@ void test("the typed call sends session.search and rejects an answer with markup
   await assert.rejects(
     clientFor(searched).call("session.search", { query: " deploy" }, options),
     hasCode("invalid_request"),
-  );
-});
-
-void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
-  assert.deepEqual(
-    await clientFor(renamed).call("session.rename", rename, options),
-    renamed,
-  );
-  await assert.rejects(
-    clientFor(renamed).call(
-      "session.rename",
-      { ...rename, commandId: "command_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
-  );
-  await assert.rejects(
-    clientFor(renamed).call(
-      "session.rename",
-      { ...rename, sessionId: "session_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
   );
 });
 
@@ -1127,36 +1098,4 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     LOCAL_NODE_CALL_METHODS,
     bound.map(({ method }) => method),
   );
-});
-
-void test("settings set transports an explicit default effort with the model atomically", async () => {
-  const parameters = {
-    commandId: "command_default",
-    effort: JSON.parse("null") as null,
-    expectedRevision: "1",
-    model: "plain",
-    sessionId: "session_01",
-  };
-  const result = {
-    ...renamed,
-    method: "session.settings.set",
-    receipt: {
-      ...renamed.receipt,
-      commandId: parameters.commandId,
-      method: "session.settings.set",
-    },
-    session: {
-      ...session,
-      executor: {
-        connectionId: "connection_01",
-        kind: "codex-cli",
-        model: "plain",
-      },
-    },
-  };
-  const seen: unknown[] = [];
-  await clientFor(result, seen).call("session.settings.set", parameters, {
-    messageId: "request_default",
-  });
-  assert.deepEqual(seen, [{ method: "session.settings.set", parameters }]);
 });

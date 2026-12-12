@@ -23,6 +23,10 @@ import {
   makeCallClient,
   makeCliNodeOperations,
 } from "../local-node/index.js";
+import {
+  makeSessionMarksClient,
+  type SessionMarks,
+} from "../session/marks/index.js";
 
 import { NODE_STATUS } from "./node-status.js";
 
@@ -207,6 +211,18 @@ export const scriptedDependencies =
     ...overrides,
   });
 
+/** The CLI's Node operations over a scripted transport. */
+const scriptedOperations = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[],
+) =>
+  makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(scriptedTransport(answer, requests)),
+    ),
+    discoveryOptions: {},
+  });
+
 /**
  * The real typed call (the SDK client over a scripted transport) that answers
  * each payload with `answer(payload)` and records it in `requests`.
@@ -214,12 +230,16 @@ export const scriptedDependencies =
 export const scriptedCall = (
   answer: (payload: unknown) => ScriptedAnswer,
   requests: unknown[] = [],
-): CliNodeCall =>
-  makeCallClient(
-    makeCliNodeOperations({
-      connector: scriptedConnector(
-        scriptedConnection(scriptedTransport(answer, requests)),
-      ),
-      discoveryOptions: {},
-    }),
-  ).call;
+): CliNodeCall => makeCallClient(scriptedOperations(answer, requests)).call;
+
+/**
+ * The typed call, which resolves references, and the Session marks, both
+ * through the real SDK client over one scripted transport.
+ */
+export const scriptedSessionMarks = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[] = [],
+): Pick<CliDependencies, "call"> & SessionMarks => {
+  const node = scriptedOperations(answer, requests);
+  return { ...makeCallClient(node), ...makeSessionMarksClient(node) };
+};
