@@ -4,22 +4,47 @@ import type {
 } from "../registry.js";
 
 /**
+ * Who owns each kind of gap and what keeps it (D-354). A structural kind
+ * stays while the decision it names stands. A temporary kind names the UTC
+ * day (`YYYY-MM-DD`) on which its owner next reviews every row of that
+ * kind, at most 90 days ahead; past that day
+ * `scripts/quality/registry-parity.mjs` fails until the owner closes the
+ * rows or sets the next review day. A review day is not a removal promise.
+ */
+type MaiaGapKindPolicies = Readonly<
+  Record<
+    string,
+    | {
+        readonly decision: `D-${string}`;
+        readonly owner: `${string} maintainers`;
+      }
+    | {
+        readonly owner: `${string} maintainers`;
+        readonly review: `20${string}`;
+      }
+  >
+>;
+
+/**
  * Why an operation has no CLI command, or a paired client may not call it:
- * one kind from this fixed list (D-354).
+ * one kind from this fixed list.
  * - `access-setup`: it changes who reaches the Node (D-230, D-340).
- * - `desktop-app`: the Desktop app alone calls it, for voice and the Node's lifecycle.
- * - `node-internal`: orchestration that a Session's own credential, a coordinator or a worker drives; no person's screen calls it.
- * - `pending-ask`: nobody has reviewed it for that surface yet; `ask` names the work.
+ * - `desktop-app`: the Desktop app alone calls it, for voice and the Node's lifecycle (D-076).
+ * - `node-internal`: orchestration that a Session's own credential, a coordinator or a worker drives; no person's screen calls it (D-031).
+ * - `pending-ask`: nobody has reviewed it for that surface yet; `ask` names the work, a runtime ask the Node takes first.
  * - `release-disabled`: no release enables it, so no surface offers it.
  * - `secret-entry`: it carries a secret value in, entered on the Node's machine alone (D-356).
  */
-type MaiaSurfaceGapKind =
-  | "access-setup"
-  | "desktop-app"
-  | "node-internal"
-  | "pending-ask"
-  | "release-disabled"
-  | "secret-entry";
+export const MAIA_SURFACE_GAP_KINDS = {
+  "access-setup": { decision: "D-230, D-340", owner: "Node maintainers" },
+  "desktop-app": { decision: "D-076", owner: "Desktop maintainers" },
+  "node-internal": { decision: "D-031", owner: "Node maintainers" },
+  "pending-ask": { owner: "Node maintainers", review: "2027-01-11" },
+  "release-disabled": { owner: "release maintainers", review: "2027-01-11" },
+  "secret-entry": { decision: "D-356", owner: "Node maintainers" },
+} as const satisfies MaiaGapKindPolicies;
+
+type MaiaSurfaceGapKind = keyof typeof MAIA_SURFACE_GAP_KINDS;
 
 /** `ask` is the open request to close the gap. */
 type MaiaSurfaceGapRow = readonly [
@@ -181,12 +206,19 @@ export const surfaceGapsMatchRegistry: [
   : never = true;
 
 /**
- * Why a person's operation has no Session tool yet (TOOLS-PARITY):
+ * Why a person's operation has no Session tool yet (TOOLS-PARITY), with its
+ * owner and decision or review day as for the surface gap kinds:
  * - `access-setup`: it changes who reaches the Node (D-230, D-340).
- * - `pending`: nobody has given agents a tool for it yet.
- * - `person-surface`: it serves a person's own voice on the Desktop app.
+ * - `pending`: nobody has given agents a tool for it yet; the Node owns Session tool projections.
+ * - `person-surface`: it serves a person's own voice on the Desktop app (D-051).
  */
-type MaiaAgentToolGapKind = "access-setup" | "pending" | "person-surface";
+export const MAIA_AGENT_TOOL_GAP_KINDS = {
+  "access-setup": { decision: "D-230, D-340", owner: "Node maintainers" },
+  pending: { owner: "Node maintainers", review: "2027-01-11" },
+  "person-surface": { decision: "D-051", owner: "Desktop maintainers" },
+} as const satisfies MaiaGapKindPolicies;
+
+type MaiaAgentToolGapKind = keyof typeof MAIA_AGENT_TOOL_GAP_KINDS;
 
 /**
  * The named exception for each operation a person reaches from the CLI or
