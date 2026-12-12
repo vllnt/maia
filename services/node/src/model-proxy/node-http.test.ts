@@ -244,8 +244,6 @@ const SERVER = issue({
 
 /** An HTTPS upstream on loopback that counts the connections it accepts. */
 type CountingUpstream = {
-  /** The `authorization` header of every request, in order. */
-  readonly authorizations: string[];
   /** Takes one value per connection that closed. */
   readonly closed: Queue.Queue<boolean>;
   /** Every connection accepted, in order. */
@@ -253,13 +251,15 @@ type CountingUpstream = {
   /** Streams left open for the test to finish. */
   readonly held: ServerResponse[];
   readonly port: number;
+  /** Every request's path and `authorization` header, in order. */
+  readonly requests: string[];
 };
 
 /**
  * Trusts the test authority for the scope, then serves `/v1/redirect` as a
  * 307 with a body, `/v1/hold` as one SSE chunk left open, and anything else
- * as its path and bearer token, on `host` and `port` (any free port by
- * default).
+ * as a fixed `ok`, on `host` and `port` (any free port by default). It
+ * records each request's path and bearer token on its own side.
  */
 const listenCounting = Effect.fn("listenCounting")(function* (
   host: string,
@@ -278,9 +278,9 @@ const listenCounting = Effect.fn("listenCounting")(function* (
   );
   const closed = yield* Queue.unbounded<boolean>();
   const state = {
-    authorizations: new Array<string>(),
     connections: new Array<Socket>(),
     held: new Array<ServerResponse>(),
+    requests: new Array<string>(),
   };
   const server = createTlsServer(
     {
@@ -288,7 +288,9 @@ const listenCounting = Effect.fn("listenCounting")(function* (
       key: SERVER.key.export({ format: "pem", type: "pkcs8" }),
     },
     (request, response) => {
-      state.authorizations.push(request.headers.authorization ?? "");
+      state.requests.push(
+        `${request.url ?? ""} ${request.headers.authorization ?? ""}`,
+      );
       request.resume();
       if (request.url === "/v1/redirect") {
         response.writeHead(307, { location: "/v1/final" });
@@ -298,9 +300,7 @@ const listenCounting = Effect.fn("listenCounting")(function* (
         response.write("data: 1\n\n");
         state.held.push(response);
       } else {
-        response.end(
-          `${request.url ?? ""} ${request.headers.authorization ?? ""}`,
-        );
+        response.end("ok");
       }
     },
   );
@@ -331,6 +331,9 @@ const listenCounting = Effect.fn("listenCounting")(function* (
 });
 
 const countingUpstream = listenCounting("127.0.0.1", 0);
+
+/** What the upstream records for a request to `path` with `key`. */
+const seen = (path: string, key = KEY) => `${path} Bearer ${key}`;
 
 /** One request to the upstream over the transport, its body read to the end. */
 const fetchText = (
@@ -424,10 +427,11 @@ describe("upstream connections kept alive", () => {
         yield* fetchText(upstream.port, "/v1/c"),
       ];
 
-      expect(bodies).toEqual([
-        `/v1/a Bearer ${KEY}`,
-        `/v1/b Bearer ${KEY}`,
-        `/v1/c Bearer ${KEY}`,
+      expect(bodies).toEqual(["ok", "ok", "ok"]);
+      expect(upstream.requests).toEqual([
+        seen("/v1/a"),
+        seen("/v1/b"),
+        seen("/v1/c"),
       ]);
       expect(upstream.connections).toHaveLength(1);
     }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
@@ -453,9 +457,9 @@ describe("upstream connections kept alive", () => {
         });
 
         expect(ipv4.connections).toHaveLength(1);
-        expect(ipv4.authorizations).toHaveLength(2);
+        expect(ipv4.requests).toEqual([seen("/v1/a"), seen("/v1/b")]);
         expect(ipv6.connections).toHaveLength(1);
-        expect(ipv6.authorizations).toHaveLength(2);
+        expect(ipv6.requests).toEqual([seen("/v1/a"), seen("/v1/b")]);
       }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
   );
 
@@ -487,9 +491,8 @@ describe("upstream connections kept alive", () => {
       );
       expect(yield* Queue.take(upstream.closed)).toBe(true);
       expect(yield* Queue.take(upstream.closed)).toBe(true);
-      expect(yield* fetchText(upstream.port, "/v1/after")).toBe(
-        `/v1/after Bearer ${KEY}`,
-      );
+      expect(yield* fetchText(upstream.port, "/v1/after")).toBe("ok");
+      expect(upstream.requests.slice(6)).toEqual([seen("/v1/after")]);
       expect(upstream.connections).toHaveLength(6);
       expect(yield* Queue.size(upstream.closed)).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
@@ -520,11 +523,11 @@ describe("upstream connections kept alive", () => {
           ),
         );
 
-        expect(yield* readThrough(handle, "/a")).toBe(`/v1/a Bearer ${KEY}`);
+        expect(yield* readThrough(handle, "/a")).toBe("ok");
         expect(yield* readThrough(handle, "/b")).toBe(
           '{"error":"blocked_address"}',
         );
-        expect(upstream.authorizations).toHaveLength(1);
+        expect(upstream.requests).toEqual([seen("/v1/a")]);
         expect(upstream.connections).toHaveLength(1);
       }).pipe(Effect.scoped),
   );
@@ -541,7 +544,7 @@ describe("upstream connections kept alive", () => {
         yield* fetchText(upstream.port, "/v1/b");
 
         expect(refused.reason).toBe("upstream_failed");
-        expect(upstream.authorizations).toHaveLength(2);
+        expect(upstream.requests).toEqual([seen("/v1/a"), seen("/v1/b")]);
         expect(upstream.connections).toHaveLength(2);
       }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
   );
@@ -569,7 +572,7 @@ describe("upstream connections kept alive", () => {
 
         expect(refused.reason).toBe("upstream_failed");
         expect(upstream.connections).toHaveLength(1);
-        expect(upstream.authorizations).toHaveLength(1);
+        expect(upstream.requests).toEqual([seen("/v1/a")]);
       }).pipe(Effect.scoped),
   );
 
@@ -589,9 +592,9 @@ describe("upstream connections kept alive", () => {
         yield* Ref.set(key, Option.none());
         const revoked = yield* readThrough(handle, "/c");
 
-        expect(upstream.authorizations).toEqual([
-          "Bearer fake-key-one",
-          "Bearer fake-key-two",
+        expect(upstream.requests).toEqual([
+          seen("/v1/a", "fake-key-one"),
+          seen("/v1/b", "fake-key-two"),
         ]);
         expect(upstream.connections).toHaveLength(1);
         expect(revoked).toBe('{"error":"key_unavailable"}');
@@ -626,9 +629,8 @@ describe("upstream connections kept alive", () => {
 
         yield* Scope.close(scope, Exit.void);
         expect(yield* Queue.take(upstream.closed)).toBe(true);
-        expect(yield* fetchText(upstream.port, "/v1/next")).toBe(
-          `/v1/next Bearer ${KEY}`,
-        );
+        expect(yield* fetchText(upstream.port, "/v1/next")).toBe("ok");
+        expect(upstream.requests).toEqual([seen("/v1/hold"), seen("/v1/next")]);
         expect(upstream.connections).toHaveLength(2);
       }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
   );
@@ -642,13 +644,14 @@ describe("upstream connections kept alive", () => {
           Effect.provideContext(yield* proxyServices),
         );
 
-        expect(yield* readThrough(handle, "/redirect")).toBe(
-          `/v1/final Bearer ${KEY}`,
-        );
+        expect(yield* readThrough(handle, "/redirect")).toBe("ok");
         expect(yield* Queue.take(upstream.closed)).toBe(true);
-        expect(yield* readThrough(handle, "/again")).toBe(
-          `/v1/again Bearer ${KEY}`,
-        );
+        expect(yield* readThrough(handle, "/again")).toBe("ok");
+        expect(upstream.requests).toEqual([
+          seen("/v1/redirect"),
+          seen("/v1/final"),
+          seen("/v1/again"),
+        ]);
         expect(upstream.connections).toHaveLength(2);
       }).pipe(Effect.scoped),
   );
