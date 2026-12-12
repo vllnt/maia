@@ -182,8 +182,10 @@ const AllPages = ({
  * first, then the Project's other pages in their order, then `+` and the
  * "All pages" menu. A tab opens its page; a person drags a tab onto another,
  * or presses Alt+Left or Alt+Right on it, to move it. The tabs scroll
- * sideways when wider than the panel, with the open one in view; `+` and
- * the menu stay at the end of the row.
+ * sideways when wider than the panel, with the open one in view; on a
+ * phone, where the panel is a full-width drawer, they wrap onto more rows
+ * instead, so the drawer never scrolls sideways. `+` and the menu stay at
+ * the end of the row.
  */
 export const PageTabs = ({
   archived,
@@ -212,7 +214,7 @@ export const PageTabs = ({
       )}
     >
       <ul
-        className="flex min-w-0 flex-1 items-center gap-x-1.5 overflow-x-auto overscroll-x-contain p-0.5"
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 p-0.5 md:flex-nowrap md:overflow-x-auto md:overscroll-x-contain"
         ref={list}
       >
         {pages.map((page) => (
