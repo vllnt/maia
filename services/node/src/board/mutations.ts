@@ -854,11 +854,15 @@ const CANCELLABLE = [
 ] as const;
 const FINISHED = ["completed", "failed", "cancelled"] as const;
 
-/** Cancel ends a task that has not finished; reopen readies a finished one, or leaves it waiting while a task it needs has not completed. */
-const cancelOrReopen = (
+/**
+ * Cancel ends a task that has not finished; reopen readies a finished one,
+ * or leaves it waiting while a task it needs has not completed. The kernel
+ * runs either inside its open transaction.
+ */
+export const cancelOrReopen = (
   context: Context,
   request: Request<"board.task.cancel" | "board.task.reopen">,
-) => {
+): BoardResult => {
   const { expectedRevision, taskId } = request.parameters;
   const row = requireBoardTask(context, taskId);
   requireRevision(row, expectedRevision);
@@ -881,10 +885,10 @@ const cancelOrReopen = (
   });
 };
 
-/** Every task change but a cancel, which goes through the kernel; `manage.ts` holds an assign. */
+/** Every task change but a cancel or a reopen, which go through the kernel; `manage.ts` holds an assign. */
 export type BoardLegacyMutationRequest = Exclude<
   BoardMutationRequest,
-  Request<"board.task.cancel">
+  Request<"board.task.cancel" | "board.task.reopen">
 >;
 
 const apply =
@@ -895,8 +899,6 @@ const apply =
         return createTask(context, request);
       case "board.task.claim":
         return claimTask(context, request, binding);
-      case "board.task.reopen":
-        return cancelOrReopen(context, request);
       case "board.task.complete":
       case "board.task.fail":
       case "board.task.release":
@@ -935,12 +937,6 @@ export const replayTaskCommand = (
     ? undefined
     : resultFromCommand(context, request, { persisted: recorded });
 };
-
-/** `board.task.cancel`'s change inside the open transaction, which the kernel runs. */
-export const cancelTask = (
-  context: Context,
-  request: Request<"board.task.cancel">,
-): BoardResult => cancelOrReopen(context, request);
 
 export const mutateBoard = (
   context: Omit<Context, "now"> & { readonly sampleNow: () => string },

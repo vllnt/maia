@@ -86,8 +86,8 @@ const authenticateOperator = (
 /**
  * The operator's request: the principal claims, or an agent it names with
  * `as` (`<agent> via <principal>`), which adds no access. The board refuses
- * an Invocation attachment, as the Run ledger does. An assign or a cancel
- * runs through the kernel, which authenticates first.
+ * an Invocation attachment, as the Run ledger does. An assign, a cancel or
+ * a reopen runs through the kernel, which authenticates first.
  */
 export const executeBoardRequest = Effect.fn("Board.executeRequest")(function* (
   services: BoardServices & { readonly profile: string },
