@@ -2162,7 +2162,7 @@ void test("a pull request builds, packs and scans the release tarballs with the 
 const uploadAction =
   "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 const downloadAction =
-  "actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131";
+  "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
 
 void test("measures every pull request, merge group and push that changes a package", () => {
   const metrics = workflowJob("metrics");
