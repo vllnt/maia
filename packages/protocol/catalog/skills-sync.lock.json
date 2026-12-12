@@ -1,0 +1,95 @@
+{
+  "domain": "skills-sync",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "skills.sync.show",
+      "input": "sha256:80ce467411cde8996d7a926b3942d045ec4b322574fd93c3aed1c09f0921f6ca",
+      "output": "sha256:1a67f80641f1f0214a457ee88f3d9afb2b62cccdf57583ce873f39f596be3d4c",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "skills.sync.preview",
+      "input": "sha256:28c1ea97d18d76fc563aa5e8b62e6fbdd081d1a31598deb06afa09d076a8391b",
+      "output": "sha256:9ea62d496ff1af4a12906538dc7b0d2febe32ef680487245f2e1017eb6f8d8a7",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "skills.sync.confirm",
+      "input": "sha256:1207cba1e171521c18f4a2a4a5d3a180c3e7d8aa54716fce9f8def7e9cb70a21",
+      "output": "sha256:01fed454b0c2808fcdd048c40584a993a94c4740e27c19c85aed0f82dab7fd88",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "04099d88cd3d": {"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"files":{"$ref":"#/schemas/1de30bb3659a"},"name":{"$ref":"#/schemas/a4a15eb66037"}},
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "147870ccd0a6": {"items":{"$ref":"#/schemas/44088d10ab09"},"maxItems":64,"type":"array"},
+    "187b910af037": [{"$ref":"#/schemas/cc7f56dd2f42"},{"type":"null"}],
+    "18a4cdf41813": {"anyOf":{"$ref":"#/schemas/8f964ac3e46c"}},
+    "1de30bb3659a": {"items":{"$ref":"#/schemas/f44a616f5d19"},"maxItems":32,"minItems":1,"type":"array"},
+    "224e4bd392bc": ["a set with unique skill names and file paths within the file and size limits"],
+    "34c1c6830c9d": {"kind":{"enum":["rollback"],"type":"string"}},
+    "38185b331196": {"additionalProperties":false,"properties":{"$ref":"#/schemas/34c1c6830c9d"},"required":["kind"],"type":"object"},
+    "38ab6c62e21b": {"enum":["apply","rollback"],"type":"string"},
+    "41439fbeee08": {"enum":["claude-code","codex-cli"],"type":"string"},
+    "417cac61985e": {"maxLength":96,"pattern":"^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}$","type":"string"},
+    "44088d10ab09": {"additionalProperties":false,"properties":{"$ref":"#/schemas/04099d88cd3d"},"required":["digest","files","name"],"type":"object"},
+    "47d9d092e4c5": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e700e7579a5c"},"required":["commit"],"type":"object"},
+    "4e35aaec6391": {"kind":{"enum":["apply"],"type":"string"},"set":{"$ref":"#/schemas/f28f12fe41ad"}},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "8d84283928a1": {"pattern":"^[a-f0-9]{64}$","type":"string"},
+    "8f964ac3e46c": [{"$ref":"#/schemas/e79d4d6d4338"},{"$ref":"#/schemas/38185b331196"}],
+    "9941b18d0c13": {"pattern":"^(?:[a-f0-9]{40}|[a-f0-9]{64})$","type":"string"},
+    "a4a15eb66037": {"pattern":"^[a-z0-9][a-z0-9-]{0,62}$","type":"string"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "d8074e3df66d": {"content":{"maxLength":174764,"type":"string"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"path":{"$ref":"#/schemas/417cac61985e"}},
+    "dce549ff0af4": {"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"skills":{"$ref":"#/schemas/147870ccd0a6"},"source":{"$ref":"#/schemas/47d9d092e4c5"}},
+    "e5c9370f2117": {"anyOf":{"$ref":"#/schemas/187b910af037"}},
+    "e700e7579a5c": {"commit":{"$ref":"#/schemas/9941b18d0c13"}},
+    "e79d4d6d4338": {"additionalProperties":false,"properties":{"$ref":"#/schemas/4e35aaec6391"},"required":["kind","set"],"type":"object"},
+    "ea288f4ef558": {"maximum":9007199254740991,"minimum":1,"type":"integer"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f28f12fe41ad": {"additionalProperties":false,"properties":{"$ref":"#/schemas/dce549ff0af4"},"required":["digest","skills","source"],"type":"object","x-maia-opaque":{"$ref":"#/schemas/224e4bd392bc"}},
+    "f44a616f5d19": {"additionalProperties":false,"properties":{"$ref":"#/schemas/d8074e3df66d"},"required":["digest","path","content"],"type":"object"},
+    "sha256:01fed454b0c2808fcdd048c40584a993a94c4740e27c19c85aed0f82dab7fd88": {"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"kind":{"$ref":"#/schemas/38ab6c62e21b"},"method":{"enum":["skills.sync.confirm"],"type":"string"},"previousDigest":{"$ref":"#/schemas/e5c9370f2117"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"replayed":{"type":"boolean"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"source":{"$ref":"#/schemas/47d9d092e4c5"},"workspace":{"$ref":"#/schemas/a4a15eb66037"}},"required":["digest","kind","method","receiptId","replayed","revision","source","workspace"],"type":"object"},
+    "sha256:1207cba1e171521c18f4a2a4a5d3a180c3e7d8aa54716fce9f8def7e9cb70a21": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/18a4cdf41813"},"commandId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"validUntil":{"$ref":"#/schemas/06004c4140bb"},"workspace":{"$ref":"#/schemas/a4a15eb66037"}},"required":["commandId","inputDigest","proof","revision","validUntil","workspace","change"],"type":"object"},
+    "sha256:1a67f80641f1f0214a457ee88f3d9afb2b62cccdf57583ce873f39f596be3d4c": {"additionalProperties":false,"properties":{"maiaSkills":{"anyOf":[{"items":{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"harnesses":{"items":{"anyOf":[{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/41439fbeee08"},"state":{"enum":["missing","unreadable"],"type":"string"}},"required":["id","state"],"type":"object"},{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"id":{"$ref":"#/schemas/41439fbeee08"},"state":{"enum":["edited"],"type":"string"}},"required":["digest","id","state"],"type":"object"},{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"id":{"$ref":"#/schemas/41439fbeee08"},"state":{"enum":["installed","outdated"],"type":"string"},"version":{"$ref":"#/schemas/ea288f4ef558"}},"required":["digest","id","state","version"],"type":"object"}]},"maxItems":2,"type":"array","x-maia-opaque":["one entry per harness"]},"name":{"$ref":"#/schemas/a4a15eb66037"},"version":{"$ref":"#/schemas/ea288f4ef558"}},"required":["digest","harnesses","name","version"],"type":"object"},"maxItems":16,"type":"array"},{"type":"null"}]},"method":{"enum":["skills.sync.show"],"type":"string"},"pin":{"anyOf":[{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"previousDigest":{"$ref":"#/schemas/e5c9370f2117"},"skills":{"items":{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"files":{"items":{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"path":{"$ref":"#/schemas/417cac61985e"}},"required":["digest","path"],"type":"object"},"maxItems":32,"minItems":1,"type":"array"},"name":{"$ref":"#/schemas/a4a15eb66037"}},"required":["digest","files","name"],"type":"object"},"maxItems":64,"type":"array"},"source":{"$ref":"#/schemas/47d9d092e4c5"}},"required":["digest","skills","source"],"type":"object"},{"type":"null"}]},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"skills":{"items":{"additionalProperties":false,"properties":{"localDigest":{"$ref":"#/schemas/e5c9370f2117"},"name":{"$ref":"#/schemas/a4a15eb66037"},"pinnedDigest":{"$ref":"#/schemas/e5c9370f2117"},"state":{"enum":["added","edited","in_sync","missing"],"type":"string"}},"required":["name","state"],"type":"object"},"maxItems":128,"type":"array"},"state":{"enum":["drift","in_sync","unpinned"],"type":"string"},"tampered":{"type":"boolean"},"workspace":{"$ref":"#/schemas/a4a15eb66037"}},"required":["workspace","method","revision","skills","state","tampered"],"type":"object"},
+    "sha256:28c1ea97d18d76fc563aa5e8b62e6fbdd081d1a31598deb06afa09d076a8391b": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/18a4cdf41813"},"commandId":{"$ref":"#/schemas/a760ada44865"},"workspace":{"$ref":"#/schemas/a4a15eb66037"}},"required":["change","commandId","workspace"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:80ce467411cde8996d7a926b3942d045ec4b322574fd93c3aed1c09f0921f6ca": {"additionalProperties":false,"properties":{"workspace":{"$ref":"#/schemas/a4a15eb66037"}},"required":["workspace"],"type":"object"},
+    "sha256:9ea62d496ff1af4a12906538dc7b0d2febe32ef680487245f2e1017eb6f8d8a7": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"kind":{"$ref":"#/schemas/38ab6c62e21b"},"method":{"enum":["skills.sync.preview"],"type":"string"},"plan":{"additionalProperties":false,"properties":{"changes":{"items":{"additionalProperties":false,"properties":{"action":{"enum":["add","remove","update"],"type":"string"},"name":{"$ref":"#/schemas/a4a15eb66037"}},"required":["action","name"],"type":"object"},"maxItems":128,"type":"array"},"conflicts":{"items":{"additionalProperties":false,"properties":{"incomingDigest":{"$ref":"#/schemas/e5c9370f2117"},"localDigest":{"$ref":"#/schemas/e5c9370f2117"},"name":{"$ref":"#/schemas/a4a15eb66037"},"reason":{"enum":["added","edited","missing"],"type":"string"}},"required":["name","reason"],"type":"object"},"maxItems":128,"type":"array"},"proposals":{"items":{"additionalProperties":false,"properties":{"kind":{"enum":["added","edited"],"type":"string"},"localDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"name":{"$ref":"#/schemas/a4a15eb66037"}},"required":["kind","localDigest","name"],"type":"object"},"maxItems":128,"type":"array"}},"required":["changes","conflicts","proposals"],"type":"object"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"validUntil":{"$ref":"#/schemas/06004c4140bb"},"workspace":{"$ref":"#/schemas/a4a15eb66037"}},"required":["commandId","inputDigest","proof","revision","validUntil","workspace","digest","kind","method","plan"],"type":"object"}
+  }
+}

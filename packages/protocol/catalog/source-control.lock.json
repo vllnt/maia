@@ -1,0 +1,51 @@
+{
+  "domain": "source-control",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "source-control.status",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:37dbc17e7afefb25b6ccebe354c394a90454cfba0ecd303f3456ba9da6aa6f1f",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "source-control.repositories.list",
+      "input": "sha256:91526217d873b5274ebd8e3822c5c99d67e34dcc8bb907cf1770f221f47dedca",
+      "output": "sha256:17ce5a46ee6317c37f31d2a37ab2daee69771634455c67984b3d1126875a02cc",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "59cf3345df55": {"type":"string","x-maia-opaque":["a label of up to 64 bytes"]},
+    "bbb28e935136": {"anyOf":[{"enum":["github"],"type":"string"}]},
+    "c643b738eeed": {"type":"string","x-maia-opaque":["a host name of up to 255 bytes"]},
+    "sha256:17ce5a46ee6317c37f31d2a37ab2daee69771634455c67984b3d1126875a02cc": {"additionalProperties":false,"properties":{"limited":{"type":"boolean"},"method":{"enum":["source-control.repositories.list"],"type":"string"},"provider":{"$ref":"#/schemas/bbb28e935136"},"repositories":{"items":{"additionalProperties":false,"properties":{"description":{"anyOf":[{"type":"string","x-maia-opaque":["a description of up to 1024 bytes"]},{"type":"null"}]},"host":{"$ref":"#/schemas/c643b738eeed"},"name":{"pattern":"^[A-Za-z0-9][A-Za-z0-9-]{0,38}\\/[A-Za-z0-9._-]{1,100}$","type":"string"},"private":{"type":"boolean"},"pushedAt":{"anyOf":[{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}]}},"required":["host","name","private"],"type":"object"},"maxItems":50,"type":"array"},"state":{"enum":["ready","tool_missing","signed_out","host_authority_off","rate_limited","unavailable"],"type":"string"}},"required":["limited","method","provider","repositories","state"],"type":"object","x-maia-opaque":["no repositories unless the list is ready"]},
+    "sha256:37dbc17e7afefb25b6ccebe354c394a90454cfba0ecd303f3456ba9da6aa6f1f": {"additionalProperties":false,"properties":{"method":{"enum":["source-control.status"],"type":"string"},"observedAt":{"$ref":"#/schemas/06004c4140bb"},"providers":{"items":{"anyOf":[{"additionalProperties":false,"properties":{"accounts":{"items":{"additionalProperties":false,"properties":{"active":{"type":"boolean"},"host":{"$ref":"#/schemas/c643b738eeed"},"login":{"pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}(?:\\[bot\\])?$","type":"string"},"scopes":{"items":{"pattern":"^[a-z0-9:_-]{1,64}$","type":"string"},"maxItems":64,"type":"array"}},"required":["active","host","login","scopes"],"type":"object"},"maxItems":16,"type":"array"},"command":{"anyOf":[{"type":"string","x-maia-opaque":["a command of up to 255 bytes"]},{"type":"null"}]},"id":{"$ref":"#/schemas/bbb28e935136"},"label":{"$ref":"#/schemas/59cf3345df55"},"reason":{"anyOf":[{"type":"string","x-maia-opaque":["a sentence of up to 1024 bytes"]},{"type":"null"}]},"state":{"enum":["ready","tool_missing","signed_out","host_authority_off","tool_outdated","unavailable"],"type":"string"},"support":{"enum":["supported"],"type":"string"},"tool":{"additionalProperties":false,"properties":{"command":{"pattern":"^[a-z][a-z0-9-]{0,31}$","type":"string"},"version":{"anyOf":[{"pattern":"^[0-9][0-9A-Za-z.+-]{0,63}$","type":"string"},{"type":"null"}]}},"required":["command"],"type":"object"}},"required":["id","label","accounts","state","support","tool"],"type":"object"},{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/bbb28e935136"},"label":{"$ref":"#/schemas/59cf3345df55"},"support":{"enum":["not_supported"],"type":"string"}},"required":["id","label","support"],"type":"object"}]},"maxItems":16,"type":"array"}},"required":["method","observedAt","providers"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:91526217d873b5274ebd8e3822c5c99d67e34dcc8bb907cf1770f221f47dedca": {"additionalProperties":false,"properties":{"query":{"anyOf":[{"type":"string","x-maia-opaque":["search text of up to 256 bytes"]},{"type":"null"}]}},"type":"object"},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"}
+  }
+}

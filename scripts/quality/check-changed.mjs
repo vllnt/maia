@@ -274,6 +274,14 @@ const policySteps = (input) => [
   ...policyScripts.map(([script = "", name = ""]) =>
     qualityScript(input.root, script, name),
   ),
+  {
+    arguments: [
+      join(input.root, "scripts/quality/catalog-lock.mjs"),
+      "--check",
+    ],
+    command: process.execPath,
+    name: "catalog lock",
+  },
 ];
 
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */

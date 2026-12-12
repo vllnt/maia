@@ -1,0 +1,93 @@
+{
+  "domain": "pairing",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.pairing.show",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:dd2c04a9e672733b13379efd5283772889989924564d11786b3ae7ae7dcb5779",
+      "risk": "read",
+      "scope": [
+        "loopback-only",
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.pairing.preview",
+      "input": "sha256:9d1275248c95cebc759476d6553f7467e28c4cbecb82e325878c1ce934c16ba3",
+      "output": "sha256:ee6e86d3ab8db683641e548662fa769aae50ef7cd7ff1eed713f10a97cf54c1d",
+      "risk": "reversible",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.pairing.confirm",
+      "input": "sha256:74a833f3ea292034a73cc2ec48f02d026e5193047b7bda512a1242acdb5dfba3",
+      "output": "sha256:ad758d7e9e9b64d50ebb1cdd5b17c26f1af99ce350a213295e517f6aaf0268b2",
+      "risk": "consequential",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "node.pairing.redeem",
+      "input": "sha256:75bca137475da61dbacc2018b6429cd707df6456025dcdb4a4b3710e8e0355d1",
+      "output": "sha256:edfe419491da05f7b4a70313304b70efaca09e2889e2ec3e9c4267d64ff288be",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "124c282bfbfc": [{"$ref":"#/schemas/6d78d0589bc2"},{"type":"null"}],
+    "5cf8d3d97115": {"anyOf":{"$ref":"#/schemas/b078383cf6fa"}},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "75f51a0e8c1b": {"anyOf":{"$ref":"#/schemas/124c282bfbfc"}},
+    "7f005623548d": {"kind":{"enum":["revoke"],"type":"string"},"pairingId":{"$ref":"#/schemas/a760ada44865"}},
+    "88ac68973a4b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a20fc1751d10"},"required":["kind","role"],"type":"object"},
+    "8d84283928a1": {"pattern":"^[a-f0-9]{64}$","type":"string"},
+    "a20fc1751d10": {"kind":{"enum":["create"],"type":"string"},"role":{"$ref":"#/schemas/b80681a09e1b"}},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "b078383cf6fa": [{"$ref":"#/schemas/88ac68973a4b"},{"$ref":"#/schemas/d024fbd5164b"}],
+    "b80681a09e1b": {"enum":["operator","reader"],"type":"string"},
+    "d024fbd5164b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/7f005623548d"},"required":["kind","pairingId"],"type":"object"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:74a833f3ea292034a73cc2ec48f02d026e5193047b7bda512a1242acdb5dfba3": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/5cf8d3d97115"},"commandId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["change","commandId","inputDigest","proof","revision","validUntil"],"type":"object"},
+    "sha256:75bca137475da61dbacc2018b6429cd707df6456025dcdb4a4b3710e8e0355d1": {"additionalProperties":false,"properties":{"clientId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"}},"required":["clientId","commandId"],"type":"object"},
+    "sha256:9d1275248c95cebc759476d6553f7467e28c4cbecb82e325878c1ce934c16ba3": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/5cf8d3d97115"},"commandId":{"$ref":"#/schemas/a760ada44865"}},"required":["change","commandId"],"type":"object"},
+    "sha256:ad758d7e9e9b64d50ebb1cdd5b17c26f1af99ce350a213295e517f6aaf0268b2": {"additionalProperties":false,"properties":{"code":{"$ref":"#/schemas/75f51a0e8c1b"},"expiresAt":{"anyOf":[{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}]},"method":{"enum":["node.pairing.confirm"],"type":"string"},"pairingId":{"$ref":"#/schemas/a760ada44865"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"replayed":{"type":"boolean"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"role":{"$ref":"#/schemas/b80681a09e1b"},"state":{"enum":["pending","revoked"],"type":"string"}},"required":["method","pairingId","receiptId","replayed","revision","role","state"],"type":"object"},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"},
+    "sha256:dd2c04a9e672733b13379efd5283772889989924564d11786b3ae7ae7dcb5779": {"additionalProperties":false,"properties":{"method":{"enum":["node.pairing.show"],"type":"string"},"pairings":{"items":{"additionalProperties":false,"properties":{"clientId":{"anyOf":[{"$ref":"#/schemas/a760ada44865"},{"type":"null"}]},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"pairingId":{"$ref":"#/schemas/a760ada44865"},"role":{"$ref":"#/schemas/b80681a09e1b"},"state":{"enum":["active","expired","pending","revoked"],"type":"string"}},"required":["createdAt","expiresAt","pairingId","role","state"],"type":"object"},"maxItems":100,"type":"array"}},"required":["method","pairings"],"type":"object"},
+    "sha256:edfe419491da05f7b4a70313304b70efaca09e2889e2ec3e9c4267d64ff288be": {"additionalProperties":false,"properties":{"clientId":{"$ref":"#/schemas/a760ada44865"},"credential":{"$ref":"#/schemas/75f51a0e8c1b"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["node.pairing.redeem"],"type":"string"},"pairingId":{"$ref":"#/schemas/a760ada44865"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"replayed":{"type":"boolean"},"role":{"$ref":"#/schemas/b80681a09e1b"}},"required":["clientId","expiresAt","method","pairingId","receiptId","replayed","role"],"type":"object"},
+    "sha256:ee6e86d3ab8db683641e548662fa769aae50ef7cd7ff1eed713f10a97cf54c1d": {"additionalProperties":false,"properties":{"change":{"$ref":"#/schemas/5cf8d3d97115"},"commandId":{"$ref":"#/schemas/a760ada44865"},"inputDigest":{"$ref":"#/schemas/8d84283928a1"},"method":{"enum":["node.pairing.preview"],"type":"string"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["change","commandId","inputDigest","proof","revision","validUntil","method"],"type":"object"}
+  }
+}

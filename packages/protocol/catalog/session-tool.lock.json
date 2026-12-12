@@ -1,0 +1,30 @@
+{
+  "domain": "session-tool",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "session.tools.show",
+      "input": "sha256:016526761e585bedfca70688d6b630224af80adae3e4e59dd7183108fa36db33",
+      "output": "sha256:301a571e09d0a1cc13545d46e8e09238bdd917891246af35eef6c0d282273b77",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk",
+        "session"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "0e9629d0974f": {"enum":{"$ref":"#/schemas/4d5f28ade21a"},"type":"string"},
+    "251c3acd1918": {"items":{"$ref":"#/schemas/0e9629d0974f"},"maxItems":17,"type":"array"},
+    "4d5f28ade21a": ["board","browser","children","core","fork","goals","inbox","mailbox","pages","project","pulls","queue","routines","runtime","secrets","spawn","triggers"],
+    "6f6342dc49bc": {"items":{"$ref":"#/schemas/8b749d801182"},"maxItems":256,"type":"array"},
+    "8b749d801182": {"pattern":"^[a-z][a-z0-9_]{0,63}$","type":"string"},
+    "sha256:016526761e585bedfca70688d6b630224af80adae3e4e59dd7183108fa36db33": {"additionalProperties":false,"properties":{"load":{"anyOf":[{"$ref":"#/schemas/251c3acd1918"},{"type":"null"}]},"sessionId":{"anyOf":[{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},{"type":"null"}]}},"type":"object"},
+    "sha256:301a571e09d0a1cc13545d46e8e09238bdd917891246af35eef6c0d282273b77": {"additionalProperties":false,"properties":{"loaded":{"$ref":"#/schemas/251c3acd1918"},"mcpServers":{"anyOf":[{"items":{"pattern":"^[a-z][a-z0-9_-]{0,31}$","type":"string","x-maia-opaque":["a name that does not start with maia"]},"maxItems":8,"type":"array","x-maia-opaque":["distinct server names"]},{"type":"null"}]},"method":{"enum":["session.tools.show"],"type":"string"},"offered":{"items":{"additionalProperties":false,"properties":{"group":{"$ref":"#/schemas/0e9629d0974f"},"summary":{"maxLength":160,"minLength":1,"type":"string"},"tools":{"$ref":"#/schemas/6f6342dc49bc"}},"required":["group","summary","tools"],"type":"object"},"maxItems":17,"type":"array"},"source":{"anyOf":[{"enum":["node-defaults","saved"],"type":"string"},{"type":"null"}]},"tools":{"$ref":"#/schemas/6f6342dc49bc"},"unavailable":{"$ref":"#/schemas/251c3acd1918"}},"required":["loaded","method","offered","tools","unavailable"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]}
+  }
+}

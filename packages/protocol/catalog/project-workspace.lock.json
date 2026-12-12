@@ -1,0 +1,791 @@
+{
+  "domain": "project-workspace",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.list",
+      "input": "sha256:545872834664ae10c571dde8754ff5bc6269adf23e9aebe87b0865c80b4251fc",
+      "output": "sha256:b7e539019ca57878febecc2ff791375760c0543e9938f23af9528202f928d9e0",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.show",
+      "input": "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825",
+      "output": "sha256:8689590fe5de5486aed9fb32c45c0e83b9357b105192724983f6d33bca0419c2",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.register",
+      "input": "sha256:af23cbe430439fc61ccbf5c16355bb128c2b05f7f8c5f3a2a944954a60f6a3e0",
+      "output": "sha256:a62314bb673f3c01e170d9323e3530b9dec1b38feb7c5c73c515f57f3ad6b6e6",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.discover",
+      "input": "sha256:5964ce058067b7eded2e8e3862fa7d9cae02e168653e812a3afcd00e3b78fda6",
+      "output": "sha256:27b2d238cf6cb2a5780df455630421daa110eb73fc192c35915ee3946bc2805c",
+      "risk": "read",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.create.preview",
+      "input": "sha256:7d3a80a11ed82427327d4d798566d643834b4a9fa8fc90a3bbd694f7a2c711c4",
+      "output": "sha256:e21df5a468748251bf1f63e9cede727533fe1468bcc086b2b58dbec8e5bc6cee",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.create.confirm",
+      "input": "sha256:8abde03e0da574d5bfcb122795b24eda70eaca7d08237eec872fb2f96075c0fb",
+      "output": "sha256:e337fe8724638fbdd2695de6a5de1e4c85dbfc31a91b6f08aa31af68cf7de0f9",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.instructions.show",
+      "input": "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825",
+      "output": "sha256:fa56971d83daaee08c87e7a0b28d1ea45ae6911a81738b940130328c7f6f3be6",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.instructions.change.preview",
+      "input": "sha256:e14f0eb7acbcd20428367a4c3286cce59acc663f52401d277f42fdfa4c5fd243",
+      "output": "sha256:24a8bb61842a53489ee74fde69ae7c98af5454c07b6d6157a0d27ead2eda43d3",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.instructions.change.confirm",
+      "input": "sha256:1155c894a92e3b169f99b0a6865f5730b783f04c680b76c4ff6606eb7475bd10",
+      "output": "sha256:16031505100a08db0863673aa6b9fb363bfbd41fe9fbac11c4168108f546991f",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.list",
+      "input": "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825",
+      "output": "sha256:b6e1b28d2a4283f783fe2451073d04681d28bd7bbb5d9806e4b7ed94ac5ff3dc",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.search",
+      "input": "sha256:9a9b187d53154cf75208f4d5b0305dfb2f3692ce8cb02a1c74a1875a35eff924",
+      "output": "sha256:c81fcb3df02130f342f25e96ca47f3a26875f2da00cc5a522e18e06d7f95b756",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.add.preview",
+      "input": "sha256:16e6af123cebbfd7f1cb9ab6050580b69af30e51734d97b0d3e2f6a0d6a28c24",
+      "output": "sha256:7bdcac20f0cb7072d2762492cff9dca5d9b82f2650dd0297822cd21c51b2fb41",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.add.confirm",
+      "input": "sha256:36c8bf7fbf33bf16fa0397c062729932f5255059d28722dcd1ae83f1f62d44e8",
+      "output": "sha256:d60e8b95012f7c50ec75877460bff066817aff8026a0dc060ea40f98a5396a08",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.add.chunk",
+      "input": "sha256:f9425718f97c4f5f014b1412666ac2f4f7244856503972ab349a675da1a7b842",
+      "output": "sha256:f034c48479ef8a6fff975ffd43072ad98db5c5df666f9ceb135b597bf12f5526",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.add.commit",
+      "input": "sha256:5e1ef6c48402795bc2ffc49ab3cc466bcc0dd853514515ec1e05f973b9da3714",
+      "output": "sha256:c0c8fba20beec1dacd1a3111274e9ecc4bbe3259b751699afd6620693b8734f7",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.remove.preview",
+      "input": "sha256:0e00423f2a1961525c9044fa42c27deb322c43418bf3b5b01724533f62571570",
+      "output": "sha256:1a3587a492043a2754ae533a7341b6f38892cdff0161846a6c919578dba1a664",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.knowledge.remove.confirm",
+      "input": "sha256:07dc7a6bd855c67f6ae08a3aa36591bfa8474ea6d6bc0678b1d8aa582b399aad",
+      "output": "sha256:8cd7a1fe81db5eddf4dd6a1072be1ec7f492369fcffc136c9b32d247204cb119",
+      "risk": "destructive",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.context.show",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:3c180e120d14e18b47a9e24e0927862c625393b846eb1946a80099ab7e676c9d",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.list",
+      "input": "sha256:e6ca5c93d74b07602e6e1f236b73996c45d5edb29a19fadd56698d359d60be83",
+      "output": "sha256:30bd580899224f3b16bbd46a746b7e3bfe9c73fb895560a8f4fa8136a1d4b431",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.show",
+      "input": "sha256:c24046c63368d8d6e64f499b8395872620c7c2c067fe259502455b89d972ed35",
+      "output": "sha256:e433fb1f69baa1cd8ed3bee8ba6f1ed31862c6d2a44806ac176aa410ba8bd9b3",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.branches.list",
+      "input": "sha256:eec5dae77f3ff24374144ba65b55eec70de9fe94b0492d88e847baa5818ac4d3",
+      "output": "sha256:08cd747277aa9be4b0d763ff673c785b7dcdc27a6cece93eb75b5aeac7b6e697",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.code-host.show",
+      "input": "sha256:c24046c63368d8d6e64f499b8395872620c7c2c067fe259502455b89d972ed35",
+      "output": "sha256:dfa957535077506d83a7e93c68caf9446ae187dcddb506e651de24ba8ec63de9",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.code-host.access.show",
+      "input": "sha256:3c11abea5b1473a7d1035ecc6213df79bd1fe77d1a8e129a3557b260eb3666cd",
+      "output": "sha256:ac5e39fa571ec44ac3277ebcce91c9c88ec6710b901b34b78479d50b2027af31",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.code-host.pull-requests.list",
+      "input": "sha256:4dea0d972bd1e5b2f207cc3dbca2ac1806c7b3c5e77978c98cf01e8a89ddca78",
+      "output": "sha256:17c5c68a4e9a12f137895e14ec27fbc93fc87492fa45d22e3042bf26ab813806",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.code-host.issues.list",
+      "input": "sha256:cee12d499c94bac31dc18f2f305f66be565b16d63b828b43336d804e62a208d8",
+      "output": "sha256:542805e275af950cd9c8290602c09e7d3dd268842e658f691768ec4885ca4c5a",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.select",
+      "input": "sha256:962962666b5cb78d2d95c92e127d9db105897fc8a003c8532dd1aaa8e1685265",
+      "output": "sha256:27222173b1a1690ae315e51444641dd92cf6ea580351f1975bd072ea226c09d3",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.context.list",
+      "input": "sha256:e6ca5c93d74b07602e6e1f236b73996c45d5edb29a19fadd56698d359d60be83",
+      "output": "sha256:74fe5fc1b8b4d9918e7fbb5cd66cb72b3aea66199f661c2e6acf4654fa87feef",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.context.record",
+      "input": "sha256:ba4fdb6b4ba5c24f5599191b70ee62f307ea762ed65a1a75b698ce63d9ec0736",
+      "output": "sha256:30e061b30360c9aaa99d3b431e886cab3f5d32e174cd65e427892b048e35d4d0",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.context.show",
+      "input": "sha256:4253d53b1507426265162e9d86c2928edda1234a5034303019556d712abca876",
+      "output": "sha256:9cf7edb9a2521761280ab6ae1f3ccca93cec4998861a8c5e1a036d4b0e1c48ec",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.rename.preview",
+      "input": "sha256:715bd96f83923528faf1d58dd37a2972db727262381bf47bd2d9704fea2954f6",
+      "output": "sha256:fd22338aed307d3b8397edc36fbf5922cee93365724a9cd89d3a1ca9d4d0d779",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.rename.confirm",
+      "input": "sha256:944ca558cb1fa3ebc94cf411b80fee84532cc4c023fdcd6b99b3ec9038c1ab94",
+      "output": "sha256:918d6131a690495f0f89cac493bd51aa11a183719cbd6f04c8034600353d5cde",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.archive.preview",
+      "input": "sha256:dd6ae6178d03be2d3d8c22da50e038c4e0633bbd2518906c3e1cdf4f7222929b",
+      "output": "sha256:7d08a3bcd0a4db9adba336296ea64e66a2d8558b8a8db5a5ce3b0c9bb8a13b96",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.archive.confirm",
+      "input": "sha256:5ee036084970e4b9ca2069d7ddea25fbf8ba9739a35892ed956b7a67a007bc19",
+      "output": "sha256:40b71586fc3a9713e00243b7432f19508c65f038fc07de2e5bc4bea558966ec7",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.restore.preview",
+      "input": "sha256:dd6ae6178d03be2d3d8c22da50e038c4e0633bbd2518906c3e1cdf4f7222929b",
+      "output": "sha256:5cb33093ba464671d7ae3481b52033bbb3d92237a908e304ea180c1f1e31fc4d",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.restore.confirm",
+      "input": "sha256:5ee036084970e4b9ca2069d7ddea25fbf8ba9739a35892ed956b7a67a007bc19",
+      "output": "sha256:785dba115415760607b91d09d159a6346e0e981c4707dd7604ac818e7e93371f",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.membership.attach",
+      "input": "sha256:bfcf3be14c808b10f610c827b733422ec72acbf95730566b61d262fc44294047",
+      "output": "sha256:8ee8adc5e90b28b35531624b28634508b55e72ca3762812d81cc140809780ac2",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "workspace.repository.attach",
+      "input": "sha256:8f51bb2c4372bf06291026c500471e32222fd40c5bf02aaf00b8b4b4e3200829",
+      "output": "sha256:27bd8d1a4e8f06aa2753f18cd28cb5627e4e7beb14f10b2cd9489536330caacf",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "016d37bef1de": {"projectId":{"$ref":"#/schemas/a760ada44865"},"projectRevision":{"$ref":"#/schemas/db9972174813"},"repositoryId":{"$ref":"#/schemas/a760ada44865"},"repositoryRevision":{"$ref":"#/schemas/db9972174813"}},
+    "0545b29ebd5d": ["a Workspace context matching its versioned system-prompt input"],
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "07949fd0de98": ["host","permission","repository","state","viewer"],
+    "08a769dbe033": {"anyOf":{"$ref":"#/schemas/af4f649e7c24"}},
+    "0caba0a5b665": {"cleanup":{"$ref":"#/schemas/ada566444cfe"},"creationReceiptId":{"$ref":"#/schemas/a760ada44865"},"kind":{"$ref":"#/schemas/ca51c5e7f8a3"}},
+    "0fcc03e6fa5f": {"command":{"$ref":"#/schemas/414252c798e5"},"host":{"$ref":"#/schemas/c643b738eeed"},"reason":{"$ref":"#/schemas/109f38f0e87d"},"repository":{"$ref":"#/schemas/a51907812ea8"},"state":{"$ref":"#/schemas/64d5fd88aaf7"}},
+    "108a252f9105": {"anyOf":{"$ref":"#/schemas/8cf6865f17e7"}},
+    "109f38f0e87d": {"type":"string","x-maia-opaque":["a sentence of up to 1024 bytes"]},
+    "13df3f1475f7": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0caba0a5b665"},"required":["cleanup","creationReceiptId","kind"],"type":"object"},
+    "141650862381": {"enum":{"$ref":"#/schemas/e68971e5fb6e"},"type":"string"},
+    "15b853aaeb31": {"items":{"$ref":"#/schemas/d4cb64bd72af"},"maxItems":1024,"minItems":1,"type":"array","x-maia-opaque":["unique paths"]},
+    "16ab0ec0e49b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/016d37bef1de"},"required":{"$ref":"#/schemas/4dd28d0b6c99"},"type":"object"},
+    "17c8f5085b2f": ["a branch name of up to 1024 bytes without control characters"],
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "1fbf2daa3a9a": {"anyOf":{"$ref":"#/schemas/e3d46b6ff554"}},
+    "21275a4d64f6": {"additionalProperties":false,"properties":{"$ref":"#/schemas/37f5a441a4e7"},"required":["reason","remote","state"],"type":"object"},
+    "236f3d12012f": {"reason":{"$ref":"#/schemas/109f38f0e87d"},"state":{"enum":["no_remote"],"type":"string"}},
+    "23c135070e8f": ["a branch cursor a previous page returned"],
+    "2472e844df22": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/17c8f5085b2f"}},
+    "25ab1b1147ff": [{"$ref":"#/schemas/d18eaf47145a"},{"type":"null"}],
+    "27c5035e6360": ["attribution","body","createdAt","id","projectId","schemaVersion","sequence"],
+    "28db6e59d886": {"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"locationId":{"$ref":"#/schemas/a760ada44865"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"enum":[1],"type":"number"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"vcs":{"enum":["git"],"type":"string"}},
+    "2d5c58f25be7": {"enum":["primary","attached"],"type":"string"},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "320aaf2830f7": ["read","triage","write","maintain","admin"],
+    "3252c1288aa7": [{"pattern":"^container_[A-Za-z0-9_-]+$"}],
+    "37c8bb9aa1e6": [{"$ref":"#/schemas/6c01f13c9ae4"},{"type":"null"}],
+    "37f5a441a4e7": {"host":{"$ref":"#/schemas/1fbf2daa3a9a"},"reason":{"$ref":"#/schemas/109f38f0e87d"},"remote":{"$ref":"#/schemas/932927ee24cc"},"repository":{"$ref":"#/schemas/61e76da53f63"},"state":{"$ref":"#/schemas/3e7412de34c5"}},
+    "381ac938191f": ["contextRevision","schemaVersion","systemPromptInput","updatedAt","workspaceId","workspaceRevision"],
+    "382e30c9c6f3": [{"$ref":"#/schemas/d8ae4f318380"},{"type":"null"}],
+    "3e7412de34c5": {"enum":["not_supported"],"type":"string"},
+    "414252c798e5": {"anyOf":{"$ref":"#/schemas/f4dddd8ee629"}},
+    "414adbf1001b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/ffab3f734cb2"},"required":["bytes","path","sha256"],"type":"object"},
+    "431ca0ebe07b": {"additionalProperties":false,"properties":{"$ref":"#/schemas/76632ad01a36"},"required":["cleanup","kind"],"type":"object"},
+    "48ad666801de": [{"$ref":"#/schemas/2472e844df22"},{"type":"null"}],
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "4946f418b77b": {"anyOf":{"$ref":"#/schemas/382e30c9c6f3"}},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "4dd28d0b6c99": ["projectId","repositoryId","projectRevision","repositoryRevision"],
+    "511bed1e72b7": {"maxLength":4096,"minLength":1,"pattern":"^\\/[^\\0]*$","type":"string"},
+    "55b56edeb43d": {"projectId":{"$ref":"#/schemas/a760ada44865"},"repositoryId":{"$ref":"#/schemas/a760ada44865"}},
+    "56d21485ba4f": {"enum":["open","closed"],"type":"string"},
+    "5733cc93a377": ["instructions text of at most 16384 UTF-8 bytes","instructions text without NUL characters"],
+    "5bcedfb99283": {"additionalProperties":false,"properties":{"$ref":"#/schemas/55b56edeb43d"},"required":["projectId","repositoryId"],"type":"object"},
+    "5d45682bd3f6": {"maxLength":512,"type":"string","x-maia-opaque":{"$ref":"#/schemas/a5cfea6d4511"}},
+    "5e55a2b25d6a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/d66abe15fec8"},"required":{"$ref":"#/schemas/acee154bf16a"},"type":"object"},
+    "5fc273542fab": {"anyOf":{"$ref":"#/schemas/48ad666801de"}},
+    "61e76da53f63": {"anyOf":{"$ref":"#/schemas/67ee908b4329"}},
+    "64a7667b6022": ["unique Workspace repositories containing the exact selected focus"],
+    "64d5fd88aaf7": {"enum":{"$ref":"#/schemas/b8e56b5963de"},"type":"string"},
+    "67ee908b4329": [{"$ref":"#/schemas/a51907812ea8"},{"type":"null"}],
+    "6a1762611a44": {"anyOf":[{"type":"boolean"},{"type":"null"}]},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "701c7ea54e9e": {"enum":["unregister-only"],"type":"string"},
+    "706ddb484748": {"baseRevision":{"$ref":"#/schemas/f50329d51529"},"branch":{"$ref":"#/schemas/5d45682bd3f6"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"dirty":{"type":"boolean"},"headRevision":{"$ref":"#/schemas/f50329d51529"},"id":{"$ref":"#/schemas/a760ada44865"},"locationId":{"$ref":"#/schemas/a760ada44865"},"mode":{"$ref":"#/schemas/b2a23a809703"},"ownership":{"$ref":"#/schemas/7a6ad6da6f4a"},"repositoryId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/db9972174813"},"role":{"$ref":"#/schemas/2d5c58f25be7"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"$ref":"#/schemas/141650862381"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},
+    "7240f68dbf19": {"attribution":{"enum":["user"],"type":"string"},"body":{"$ref":"#/schemas/f19cbcf435f9"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"projectId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"sequence":{"$ref":"#/schemas/db9972174813"}},
+    "76632ad01a36": {"cleanup":{"$ref":"#/schemas/701c7ea54e9e"},"kind":{"enum":["imported"],"type":"string"}},
+    "77f688e6dc10": {"additionalProperties":false,"properties":{"$ref":"#/schemas/ec480afd862d"},"required":{"$ref":"#/schemas/07949fd0de98"},"type":"object"},
+    "7a338b4145f9": {"pattern":"^refs\\/(?:heads|remotes)\\/","type":"string","x-maia-opaque":{"$ref":"#/schemas/23c135070e8f"}},
+    "7a6ad6da6f4a": {"anyOf":{"$ref":"#/schemas/a7adab581f90"}},
+    "7a79a9c438ed": {"additionalProperties":false,"properties":{"$ref":"#/schemas/baa135a03327"},"required":{"$ref":"#/schemas/aa3ed89c0e29"},"type":"object"},
+    "7de54a5305c3": {"additionalProperties":false,"properties":{"$ref":"#/schemas/28db6e59d886"},"required":{"$ref":"#/schemas/e2b70daccc00"},"type":"object"},
+    "7e6874faca55": ["no items unless the repository is readable"],
+    "80762fd4bafb": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0fcc03e6fa5f"},"required":["host","reason","repository","state"],"type":"object"},
+    "84ffc2bc8706": {"items":{"$ref":"#/schemas/414adbf1001b"},"maxItems":1024,"minItems":1,"type":"array","x-maia-opaque":["files with unique paths"]},
+    "860f54fe94b1": ["baseRevision","branch","createdAt","dirty","headRevision","id","locationId","mode","ownership","repositoryId","revision","role","schemaVersion","state","updatedAt","workspaceId"],
+    "87326122018f": {"additionalProperties":false,"properties":{"$ref":"#/schemas/706ddb484748"},"required":{"$ref":"#/schemas/860f54fe94b1"},"type":"object"},
+    "886df04ae9e2": {"allOf":{"$ref":"#/schemas/3252c1288aa7"},"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "8ab2da9d5fe4": {"anyOf":{"$ref":"#/schemas/37c8bb9aa1e6"}},
+    "8cf6865f17e7": [{"$ref":"#/schemas/77f688e6dc10"},{"$ref":"#/schemas/80762fd4bafb"},{"$ref":"#/schemas/21275a4d64f6"},{"$ref":"#/schemas/cf417d237063"}],
+    "9048d5bac6d7": {"enum":{"$ref":"#/schemas/320aaf2830f7"},"type":"string"},
+    "907b7bc12fe0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e8ad2d866416"},"required":["cleanup","kind"],"type":"object"},
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "932927ee24cc": {"type":"string","x-maia-opaque":["a remote name of up to 1024 bytes"]},
+    "9354d5a3a3d4": {"maximum":50,"minimum":1,"type":"integer"},
+    "97cc9ecfdea9": {"maximum":9007199254740991,"minimum":0,"type":"integer"},
+    "a51907812ea8": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/c85471861b8f"}},
+    "a5cfea6d4511": ["a Git branch without control or NUL characters"],
+    "a6d151d805a6": {"maxLength":2048,"pattern":"^https:\\/\\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\\d{1,5})?(?:[/?#][!-~]*)?$","type":"string"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a7adab581f90": [{"$ref":"#/schemas/907b7bc12fe0"},{"$ref":"#/schemas/431ca0ebe07b"},{"$ref":"#/schemas/13df3f1475f7"}],
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "aa3ed89c0e29": ["createdAt","id","kind","name","projectId","revision","schemaVersion","state","updatedAt"],
+    "acee154bf16a": ["createdAt","id","name","revision","schemaVersion","updatedAt"],
+    "ada566444cfe": {"enum":["plan-required"],"type":"string"},
+    "af4f649e7c24": [{"$ref":"#/schemas/e1add116d5e7"},{"type":"null"}],
+    "b05f2d46be5a": {"type":"string","x-maia-opaque":["a title of up to 1024 bytes"]},
+    "b2a23a809703": {"enum":["canonical","git-worktree"],"type":"string"},
+    "b300679a3fdd": ["a non-NUL project context note encoded as 1 to 4096 UTF-8 bytes"],
+    "b55fd92c6884": {"type":"string","x-maia-opaque":["a command of up to 255 bytes"]},
+    "b8e56b5963de": ["gh_missing","gh_signed_out","host_authority_off","no_access","rate_limited","unavailable"],
+    "b9aa7c6d2956": {"additionalProperties":false,"properties":{"$ref":"#/schemas/7240f68dbf19"},"required":{"$ref":"#/schemas/27c5035e6360"},"type":"object"},
+    "baa135a03327": {"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"kind":{"$ref":"#/schemas/d8fe9676873c"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"$ref":"#/schemas/141650862381"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "bf9d4c1f8cf6": {"anyOf":{"$ref":"#/schemas/cb10bd007e58"}},
+    "c21650ce50b1": ["actorId","commandId","delivery","inputDigest","project","receipt","expectedRevision","method"],
+    "c23a00f39f01": {"items":{"$ref":"#/schemas/16ab0ec0e49b"},"maxItems":32,"minItems":1,"type":"array"},
+    "c643b738eeed": {"type":"string","x-maia-opaque":["a host name of up to 255 bytes"]},
+    "c85471861b8f": ["a repository path of up to 1024 bytes"],
+    "ca51c5e7f8a3": {"enum":["maia-created"],"type":"string"},
+    "cb10bd007e58": [{"$ref":"#/schemas/7a338b4145f9"},{"type":"null"}],
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "cf417d237063": {"additionalProperties":false,"properties":{"$ref":"#/schemas/236f3d12012f"},"required":["reason","state"],"type":"object"},
+    "cfdf2127a62c": {"additionalProperties":false,"properties":{"$ref":"#/schemas/cfe048894458"},"required":{"$ref":"#/schemas/fff57d0d46ea"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/64a7667b6022"}},
+    "cfe048894458": {"contextRevision":{"$ref":"#/schemas/db9972174813"},"focus":{"$ref":"#/schemas/5bcedfb99283"},"members":{"$ref":"#/schemas/c23a00f39f01"},"schemaVersion":{"enum":[1],"type":"number"},"workspaceId":{"$ref":"#/schemas/a760ada44865"},"workspaceRevision":{"$ref":"#/schemas/db9972174813"}},
+    "d15077848265": ["a display name without terminal or line controls"],
+    "d17f9782e1cc": {"enum":["new","duplicate"],"type":"string"},
+    "d18eaf47145a": {"enum":["rate_limited","unavailable"],"type":"string"},
+    "d24d5f1faa4d": {"anyOf":{"$ref":"#/schemas/25ab1b1147ff"}},
+    "d4cb64bd72af": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/fb43c7509a4d"}},
+    "d66abe15fec8": {"archivedAt":{"$ref":"#/schemas/48d2374554d5"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"name":{"$ref":"#/schemas/e292291250fb"},"revision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"enum":[1],"type":"number"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "d8ae4f318380": {"pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}(?:\\[bot\\])?$","type":"string"},
+    "d8fe9676873c": {"enum":["local-main","git-worktree"],"type":"string"},
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e1add116d5e7": {"pattern":"^[A-Za-z0-9+/=_-]{1,256}$","type":"string"},
+    "e238f277e0a0": {"maximum":100,"minimum":1,"type":"integer"},
+    "e292291250fb": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/d15077848265"}},
+    "e2b70daccc00": ["createdAt","id","locationId","name","projectId","revision","schemaVersion","updatedAt","vcs"],
+    "e3d46b6ff554": [{"$ref":"#/schemas/c643b738eeed"},{"type":"null"}],
+    "e68971e5fb6e": ["provisioning","ready","removing","failed"],
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "e8ad2d866416": {"cleanup":{"enum":["never"],"type":"string"},"kind":{"enum":["canonical"],"type":"string"}},
+    "ea288f4ef558": {"maximum":9007199254740991,"minimum":1,"type":"integer"},
+    "eaf9b7bad685": {"contextRevision":{"$ref":"#/schemas/db9972174813"},"schemaVersion":{"enum":[1],"type":"number"},"systemPromptInput":{"$ref":"#/schemas/cfdf2127a62c"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"workspaceId":{"$ref":"#/schemas/a760ada44865"},"workspaceRevision":{"$ref":"#/schemas/db9972174813"}},
+    "ec480afd862d": {"host":{"$ref":"#/schemas/c643b738eeed"},"permission":{"$ref":"#/schemas/9048d5bac6d7"},"repository":{"$ref":"#/schemas/a51907812ea8"},"state":{"enum":["connected"],"type":"string"},"viewer":{"$ref":"#/schemas/d8ae4f318380"}},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f19cbcf435f9": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/b300679a3fdd"}},
+    "f4dddd8ee629": [{"$ref":"#/schemas/b55fd92c6884"},{"type":"null"}],
+    "f50329d51529": {"maxLength":64,"minLength":20,"pattern":"^(?:[a-f0-9]{40}|[a-f0-9]{64})$","type":"string"},
+    "f5e7b8c30673": {"additionalProperties":false,"properties":{"$ref":"#/schemas/eaf9b7bad685"},"required":{"$ref":"#/schemas/381ac938191f"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/0545b29ebd5d"}},
+    "f7704101aa18": ["commandId","expectedRevision","projectId","inputDigest","proof","actorId","expiresAt","issuedAt","name","method"],
+    "f7be3125a203": {"maxLength":4096,"minLength":1,"type":"string"},
+    "f8c04afb6b26": {"maxLength":16384,"type":"string","x-maia-opaque":{"$ref":"#/schemas/5733cc93a377"}},
+    "fb388184bf7d": ["observedAt","refreshing","workspaceId","access","items","method"],
+    "fb43c7509a4d": ["a relative path of at most 256 UTF-8 bytes with no empty, dot, dot-dot, backslash or control segment"],
+    "ffab3f734cb2": {"bytes":{"$ref":"#/schemas/97cc9ecfdea9"},"path":{"$ref":"#/schemas/d4cb64bd72af"},"sha256":{"$ref":"#/schemas/cc7f56dd2f42"}},
+    "fff57d0d46ea": ["contextRevision","focus","members","schemaVersion","workspaceId","workspaceRevision"],
+    "sha256:07dc7a6bd855c67f6ae08a3aa36591bfa8474ea6d6bc0678b1d8aa582b399aad": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"paths":{"$ref":"#/schemas/15b853aaeb31"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","paths","projectId","inputDigest","proof","validUntil"],"type":"object"},
+    "sha256:08cd747277aa9be4b0d763ff673c785b7dcdc27a6cece93eb75b5aeac7b6e697": {"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"committedAt":{"$ref":"#/schemas/48d2374554d5"},"current":{"type":"boolean"},"headRevision":{"pattern":"^(?:[a-f0-9]{40}|[a-f0-9]{64})$","type":"string"},"kind":{"enum":["local","remote"],"type":"string"},"name":{"$ref":"#/schemas/2472e844df22"},"upstream":{"$ref":"#/schemas/5fc273542fab"}},"required":["current","headRevision","kind","name"],"type":"object"},"maxItems":100,"type":"array"},"method":{"enum":["workspace.branches.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/bf9d4c1f8cf6"}},"required":["items","method"],"type":"object"},
+    "sha256:0e00423f2a1961525c9044fa42c27deb322c43418bf3b5b01724533f62571570": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"paths":{"$ref":"#/schemas/15b853aaeb31"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","paths","projectId"],"type":"object"},
+    "sha256:1155c894a92e3b169f99b0a6865f5730b783f04c680b76c4ff6606eb7475bd10": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"text":{"$ref":"#/schemas/f8c04afb6b26"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","projectId","text","inputDigest","proof","validUntil"],"type":"object"},
+    "sha256:16031505100a08db0863673aa6b9fb363bfbd41fe9fbac11c4168108f546991f": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.instructions.change.confirm"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"receipt":{"$ref":"#/schemas/929fe752414a"},"revision":{"$ref":"#/schemas/db9972174813"}},"required":["actorId","commandId","delivery","digest","expectedRevision","inputDigest","method","projectId","receipt","revision"],"type":"object","x-maia-opaque":["a confirmed change bound to its Project and receipt"]},
+    "sha256:16e6af123cebbfd7f1cb9ab6050580b69af30e51734d97b0d3e2f6a0d6a28c24": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"files":{"$ref":"#/schemas/84ffc2bc8706"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","files","projectId"],"type":"object"},
+    "sha256:17c5c68a4e9a12f137895e14ec27fbc93fc87492fa45d22e3042bf26ab813806": {"additionalProperties":false,"properties":{"access":{"$ref":"#/schemas/108a252f9105"},"items":{"items":{"additionalProperties":false,"properties":{"author":{"$ref":"#/schemas/4946f418b77b"},"checks":{"anyOf":[{"enum":["failing","passing","pending"],"type":"string"},{"type":"null"}]},"draft":{"type":"boolean"},"mergeable":{"anyOf":[{"enum":["conflicting","mergeable"],"type":"string"},{"type":"null"}]},"number":{"$ref":"#/schemas/ea288f4ef558"},"review":{"anyOf":[{"enum":["approved","changes_requested","review_required"],"type":"string"},{"type":"null"}]},"sessionId":{"$ref":"#/schemas/1f87a7a48bce"},"state":{"enum":["closed","merged","open"],"type":"string"},"title":{"$ref":"#/schemas/b05f2d46be5a"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"url":{"$ref":"#/schemas/a6d151d805a6"}},"required":["number","title","updatedAt","url","draft","state"],"type":"object"},"maxItems":50,"type":"array"},"method":{"enum":["workspace.code-host.pull-requests.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/08a769dbe033"},"observedAt":{"$ref":"#/schemas/06004c4140bb"},"refreshError":{"$ref":"#/schemas/d24d5f1faa4d"},"refreshing":{"type":"boolean"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/fb388184bf7d"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/7e6874faca55"}},
+    "sha256:1a3587a492043a2754ae533a7341b6f38892cdff0161846a6c919578dba1a664": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"fileCount":{"$ref":"#/schemas/97cc9ecfdea9"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.knowledge.remove.preview"],"type":"string"},"paths":{"$ref":"#/schemas/15b853aaeb31"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"totalBytes":{"$ref":"#/schemas/97cc9ecfdea9"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","paths","projectId","fileCount","totalBytes","inputDigest","proof","validUntil","actorId","method"],"type":"object"},
+    "sha256:24a8bb61842a53489ee74fde69ae7c98af5454c07b6d6157a0d27ead2eda43d3": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.instructions.change.preview"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"text":{"$ref":"#/schemas/f8c04afb6b26"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","projectId","text","inputDigest","proof","validUntil","actorId","method"],"type":"object"},
+    "sha256:27222173b1a1690ae315e51444641dd92cf6ea580351f1975bd072ea226c09d3": {"additionalProperties":false,"properties":{"context":{"$ref":"#/schemas/f5e7b8c30673"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["workspace.select"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"workspace":{"$ref":"#/schemas/7a79a9c438ed"}},"required":["context","delivery","method","receipt","workspace"],"type":"object","x-maia-opaque":["a selected Workspace context with a matching receipt"]},
+    "sha256:27b2d238cf6cb2a5780df455630421daa110eb73fc192c35915ee3946bc2805c": {"additionalProperties":false,"properties":{"elapsedMilliseconds":{"$ref":"#/schemas/97cc9ecfdea9"},"limited":{"type":"boolean"},"method":{"enum":["project.discover"],"type":"string"},"repositories":{"items":{"additionalProperties":false,"properties":{"branch":{"anyOf":[{"type":"string","x-maia-opaque":["a branch name"]},{"type":"null"}]},"lastActivityAt":{"$ref":"#/schemas/48d2374554d5"},"name":{"type":"string","x-maia-opaque":["a folder name"]},"path":{"$ref":"#/schemas/511bed1e72b7"},"remote":{"anyOf":[{"additionalProperties":false,"properties":{"host":{"type":"string","x-maia-opaque":["a host name"]},"repository":{"type":"string","x-maia-opaque":["a repository path"]}},"required":["host","repository"],"type":"object"},{"type":"null"}]}},"required":["name","path"],"type":"object"},"maxItems":500,"type":"array"},"roots":{"items":{"additionalProperties":false,"properties":{"path":{"$ref":"#/schemas/511bed1e72b7"},"state":{"enum":["scanned","partial","missing","refused"],"type":"string"}},"required":["path","state"],"type":"object"},"maxItems":16,"type":"array"}},"required":["elapsedMilliseconds","limited","method","repositories","roots"],"type":"object"},
+    "sha256:27bd8d1a4e8f06aa2753f18cd28cb5627e4e7beb14f10b2cd9489536330caacf": {"additionalProperties":false,"properties":{"checkout":{"$ref":"#/schemas/87326122018f"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["workspace.repository.attach"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"repository":{"$ref":"#/schemas/7de54a5305c3"},"workspace":{"$ref":"#/schemas/7a79a9c438ed"}},"required":["checkout","delivery","method","receipt","repository","workspace"],"type":"object"},
+    "sha256:30bd580899224f3b16bbd46a746b7e3bfe9c73fb895560a8f4fa8136a1d4b431": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/7a79a9c438ed"},"maxItems":100,"type":"array"},"method":{"enum":["workspace.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/8ab2da9d5fe4"}},"required":["items","method"],"type":"object"},
+    "sha256:30e061b30360c9aaa99d3b431e886cab3f5d32e174cd65e427892b048e35d4d0": {"additionalProperties":false,"properties":{"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["project.context.record"],"type":"string"},"note":{"$ref":"#/schemas/b9aa7c6d2956"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["delivery","method","note","receipt"],"type":"object","x-maia-opaque":["a project context record receipt matching its project note"]},
+    "sha256:36c8bf7fbf33bf16fa0397c062729932f5255059d28722dcd1ae83f1f62d44e8": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"files":{"$ref":"#/schemas/84ffc2bc8706"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","files","projectId","inputDigest","proof","validUntil"],"type":"object"},
+    "sha256:3c11abea5b1473a7d1035ecc6213df79bd1fe77d1a8e129a3557b260eb3666cd": {"additionalProperties":false,"properties":{"refresh":{"$ref":"#/schemas/6a1762611a44"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["workspaceId"],"type":"object"},
+    "sha256:3c180e120d14e18b47a9e24e0927862c625393b846eb1946a80099ab7e676c9d": {"additionalProperties":false,"properties":{"context":{"$ref":"#/schemas/f5e7b8c30673"},"method":{"enum":["workspace.context.show"],"type":"string"},"workspace":{"$ref":"#/schemas/7a79a9c438ed"}},"required":["context","method","workspace"],"type":"object","x-maia-opaque":["a Workspace context matching the returned Workspace"]},
+    "sha256:40b71586fc3a9713e00243b7432f19508c65f038fc07de2e5bc4bea558966ec7": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.archive.confirm"],"type":"string"},"project":{"$ref":"#/schemas/5e55a2b25d6a"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/c21650ce50b1"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:4253d53b1507426265162e9d86c2928edda1234a5034303019556d712abca876": {"additionalProperties":false,"properties":{"noteId":{"$ref":"#/schemas/a760ada44865"}},"required":["noteId"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:4dea0d972bd1e5b2f207cc3dbca2ac1806c7b3c5e77978c98cf01e8a89ddca78": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/08a769dbe033"},"draft":{"$ref":"#/schemas/6a1762611a44"},"limit":{"$ref":"#/schemas/9354d5a3a3d4"},"mine":{"$ref":"#/schemas/6a1762611a44"},"refresh":{"$ref":"#/schemas/6a1762611a44"},"state":{"$ref":"#/schemas/56d21485ba4f"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["workspaceId","limit","state"],"type":"object"},
+    "sha256:542805e275af950cd9c8290602c09e7d3dd268842e658f691768ec4885ca4c5a": {"additionalProperties":false,"properties":{"access":{"$ref":"#/schemas/108a252f9105"},"items":{"items":{"additionalProperties":false,"properties":{"assignees":{"items":{"$ref":"#/schemas/d8ae4f318380"},"maxItems":10,"type":"array"},"author":{"$ref":"#/schemas/4946f418b77b"},"comments":{"$ref":"#/schemas/97cc9ecfdea9"},"labels":{"items":{"type":"string","x-maia-opaque":["a label of up to 255 bytes"]},"maxItems":10,"type":"array"},"number":{"$ref":"#/schemas/ea288f4ef558"},"state":{"enum":["closed","open"],"type":"string"},"title":{"$ref":"#/schemas/b05f2d46be5a"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"},"url":{"$ref":"#/schemas/a6d151d805a6"}},"required":["number","title","updatedAt","url","assignees","comments","labels","state"],"type":"object"},"maxItems":50,"type":"array"},"method":{"enum":["workspace.code-host.issues.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/08a769dbe033"},"observedAt":{"$ref":"#/schemas/06004c4140bb"},"refreshError":{"$ref":"#/schemas/d24d5f1faa4d"},"refreshing":{"type":"boolean"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":{"$ref":"#/schemas/fb388184bf7d"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/7e6874faca55"}},
+    "sha256:545872834664ae10c571dde8754ff5bc6269adf23e9aebe87b0865c80b4251fc": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/8ab2da9d5fe4"},"limit":{"$ref":"#/schemas/e238f277e0a0"}},"required":["limit"],"type":"object"},
+    "sha256:5964ce058067b7eded2e8e3862fa7d9cae02e168653e812a3afcd00e3b78fda6": {"additionalProperties":false,"properties":{"roots":{"anyOf":[{"items":{"$ref":"#/schemas/511bed1e72b7"},"maxItems":8,"type":"array"},{"type":"null"}]}},"type":"object"},
+    "sha256:5cb33093ba464671d7ae3481b52033bbb3d92237a908e304ea180c1f1e31fc4d": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["project.restore.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":{"$ref":"#/schemas/f7704101aa18"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:5e1ef6c48402795bc2ffc49ab3cc466bcc0dd853514515ec1e05f973b9da3714": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","projectId"],"type":"object"},
+    "sha256:5ee036084970e4b9ca2069d7ddea25fbf8ba9739a35892ed956b7a67a007bc19": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","expectedRevision","projectId","inputDigest","proof"],"type":"object"},
+    "sha256:715bd96f83923528faf1d58dd37a2972db727262381bf47bd2d9704fea2954f6": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","containerId","expectedRevision","name","projectId"],"type":"object"},
+    "sha256:74fe5fc1b8b4d9918e7fbb5cd66cb72b3aea66199f661c2e6acf4654fa87feef": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/b9aa7c6d2956"},"maxItems":100,"type":"array"},"method":{"enum":["project.context.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/8ab2da9d5fe4"}},"required":["items","method"],"type":"object"},
+    "sha256:785dba115415760607b91d09d159a6346e0e981c4707dd7604ac818e7e93371f": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.restore.confirm"],"type":"string"},"project":{"$ref":"#/schemas/5e55a2b25d6a"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":{"$ref":"#/schemas/c21650ce50b1"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:7bdcac20f0cb7072d2762492cff9dca5d9b82f2650dd0297822cd21c51b2fb41": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"fileCount":{"$ref":"#/schemas/97cc9ecfdea9"},"files":{"$ref":"#/schemas/84ffc2bc8706"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.knowledge.add.preview"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"},"replaced":{"$ref":"#/schemas/97cc9ecfdea9"},"totalBytes":{"$ref":"#/schemas/97cc9ecfdea9"},"validUntil":{"$ref":"#/schemas/06004c4140bb"}},"required":["commandId","expectedRevision","files","projectId","fileCount","totalBytes","inputDigest","proof","validUntil","actorId","method","replaced"],"type":"object"},
+    "sha256:7d08a3bcd0a4db9adba336296ea64e66a2d8558b8a8db5a5ce3b0c9bb8a13b96": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["project.archive.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":{"$ref":"#/schemas/f7704101aa18"},"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:7d3a80a11ed82427327d4d798566d643834b4a9fa8fc90a3bbd694f7a2c711c4": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"expectedContainerRevision":{"$ref":"#/schemas/db9972174813"},"name":{"$ref":"#/schemas/e292291250fb"}},"required":["commandId","containerId","expectedContainerRevision","name"],"type":"object"},
+    "sha256:8689590fe5de5486aed9fb32c45c0e83b9357b105192724983f6d33bca0419c2": {"additionalProperties":false,"properties":{"method":{"enum":["project.show"],"type":"string"},"project":{"$ref":"#/schemas/5e55a2b25d6a"},"repositories":{"items":{"$ref":"#/schemas/7de54a5305c3"},"maxItems":100,"type":"array"}},"required":["method","project","repositories"],"type":"object"},
+    "sha256:8abde03e0da574d5bfcb122795b24eda70eaca7d08237eec872fb2f96075c0fb": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"expectedContainerRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"name":{"$ref":"#/schemas/e292291250fb"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","containerId","expectedContainerRevision","name","inputDigest","proof"],"type":"object"},
+    "sha256:8cd7a1fe81db5eddf4dd6a1072be1ec7f492369fcffc136c9b32d247204cb119": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"fileCount":{"$ref":"#/schemas/97cc9ecfdea9"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.knowledge.remove.confirm"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"receipt":{"$ref":"#/schemas/929fe752414a"},"removed":{"$ref":"#/schemas/97cc9ecfdea9"},"revision":{"$ref":"#/schemas/db9972174813"},"totalBytes":{"$ref":"#/schemas/97cc9ecfdea9"}},"required":["fileCount","totalBytes","actorId","commandId","delivery","expectedRevision","projectId","receipt","revision","inputDigest","method","removed"],"type":"object","x-maia-opaque":["a confirmed removal bound to its Project and receipt"]},
+    "sha256:8ee8adc5e90b28b35531624b28634508b55e72ca3762812d81cc140809780ac2": {"additionalProperties":false,"properties":{"context":{"$ref":"#/schemas/f5e7b8c30673"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"membership":{"additionalProperties":false,"properties":{"projectId":{"$ref":"#/schemas/a760ada44865"},"repositoryId":{"$ref":"#/schemas/a760ada44865"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["projectId","repositoryId","workspaceId"],"type":"object"},"method":{"enum":["workspace.membership.attach"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"workspace":{"$ref":"#/schemas/7a79a9c438ed"}},"required":["context","delivery","membership","method","receipt","workspace"],"type":"object","x-maia-opaque":["an attached Workspace membership with matching context and receipt"]},
+    "sha256:8f51bb2c4372bf06291026c500471e32222fd40c5bf02aaf00b8b4b4e3200829": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"name":{"$ref":"#/schemas/e292291250fb"},"rootPath":{"$ref":"#/schemas/f7be3125a203"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","name","rootPath","workspaceId"],"type":"object"},
+    "sha256:918d6131a690495f0f89cac493bd51aa11a183719cbd6f04c8034600353d5cde": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.rename.confirm"],"type":"string"},"project":{"$ref":"#/schemas/5e55a2b25d6a"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["actorId","commandId","containerId","delivery","inputDigest","project","receipt","expectedRevision","method"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:944ca558cb1fa3ebc94cf411b80fee84532cc4c023fdcd6b99b3ec9038c1ab94": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","containerId","expectedRevision","name","projectId","inputDigest","proof"],"type":"object"},
+    "sha256:962962666b5cb78d2d95c92e127d9db105897fc8a003c8532dd1aaa8e1685265": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedActiveContextRevision":{"$ref":"#/schemas/db9972174813"},"expectedActiveWorkspaceId":{"$ref":"#/schemas/a760ada44865"},"expectedContextRevision":{"$ref":"#/schemas/db9972174813"},"expectedWorkspaceRevision":{"$ref":"#/schemas/db9972174813"},"projectId":{"$ref":"#/schemas/a760ada44865"},"repositoryId":{"$ref":"#/schemas/a760ada44865"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedActiveContextRevision","expectedActiveWorkspaceId","expectedContextRevision","expectedWorkspaceRevision","projectId","repositoryId","workspaceId"],"type":"object"},
+    "sha256:9a9b187d53154cf75208f4d5b0305dfb2f3692ce8cb02a1c74a1875a35eff924": {"additionalProperties":false,"properties":{"limit":{"anyOf":[{"maximum":20,"minimum":1,"type":"integer"},{"type":"null"}]},"projectId":{"$ref":"#/schemas/1f87a7a48bce"},"query":{"maxLength":256,"type":"string"}},"required":["query"],"type":"object"},
+    "sha256:9cf7edb9a2521761280ab6ae1f3ccca93cec4998861a8c5e1a036d4b0e1c48ec": {"additionalProperties":false,"properties":{"method":{"enum":["project.context.show"],"type":"string"},"note":{"$ref":"#/schemas/b9aa7c6d2956"}},"required":["method","note"],"type":"object"},
+    "sha256:a62314bb673f3c01e170d9323e3530b9dec1b38feb7c5c73c515f57f3ad6b6e6": {"additionalProperties":false,"properties":{"checkout":{"$ref":"#/schemas/87326122018f"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"method":{"enum":["project.register"],"type":"string"},"project":{"$ref":"#/schemas/5e55a2b25d6a"},"receipt":{"$ref":"#/schemas/929fe752414a"},"repository":{"$ref":"#/schemas/7de54a5305c3"},"workspace":{"$ref":"#/schemas/7a79a9c438ed"}},"required":["checkout","delivery","method","project","receipt","repository","workspace"],"type":"object"},
+    "sha256:ac5e39fa571ec44ac3277ebcce91c9c88ec6710b901b34b78479d50b2027af31": {"additionalProperties":false,"properties":{"access":{"$ref":"#/schemas/108a252f9105"},"method":{"enum":["workspace.code-host.access.show"],"type":"string"},"observedAt":{"$ref":"#/schemas/06004c4140bb"},"refreshError":{"$ref":"#/schemas/d24d5f1faa4d"},"refreshing":{"type":"boolean"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["observedAt","refreshing","workspaceId","access","method"],"type":"object"},
+    "sha256:af23cbe430439fc61ccbf5c16355bb128c2b05f7f8c5f3a2a944954a60f6a3e0": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"enum":["0"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"rootPath":{"$ref":"#/schemas/f7be3125a203"}},"required":["commandId","expectedRevision","name","rootPath"],"type":"object"},
+    "sha256:b6e1b28d2a4283f783fe2451073d04681d28bd7bbb5d9806e4b7ed94ac5ff3dc": {"additionalProperties":false,"properties":{"fileCount":{"$ref":"#/schemas/97cc9ecfdea9"},"files":{"items":{"additionalProperties":false,"properties":{"bytes":{"$ref":"#/schemas/97cc9ecfdea9"},"path":{"$ref":"#/schemas/d4cb64bd72af"},"sha256":{"$ref":"#/schemas/cc7f56dd2f42"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["bytes","path","sha256","updatedAt"],"type":"object"},"maxItems":256,"type":"array"},"inContext":{"type":"boolean"},"method":{"enum":["project.knowledge.list"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"totalBytes":{"$ref":"#/schemas/97cc9ecfdea9"}},"required":["fileCount","totalBytes","files","inContext","method","projectId","revision"],"type":"object"},
+    "sha256:b7e539019ca57878febecc2ff791375760c0543e9938f23af9528202f928d9e0": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/5e55a2b25d6a"},"maxItems":100,"type":"array"},"method":{"enum":["project.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/8ab2da9d5fe4"}},"required":["items","method"],"type":"object"},
+    "sha256:ba4fdb6b4ba5c24f5599191b70ee62f307ea762ed65a1a75b698ce63d9ec0736": {"additionalProperties":false,"properties":{"attribution":{"enum":["user"],"type":"string"},"body":{"$ref":"#/schemas/f19cbcf435f9"},"commandId":{"$ref":"#/schemas/a760ada44865"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["attribution","body","commandId","projectId"],"type":"object"},
+    "sha256:bfcf3be14c808b10f610c827b733422ec72acbf95730566b61d262fc44294047": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedContextRevision":{"$ref":"#/schemas/db9972174813"},"expectedWorkspaceRevision":{"$ref":"#/schemas/db9972174813"},"projectId":{"$ref":"#/schemas/a760ada44865"},"repositoryId":{"$ref":"#/schemas/a760ada44865"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedContextRevision","expectedWorkspaceRevision","projectId","repositoryId","workspaceId"],"type":"object"},
+    "sha256:c0c8fba20beec1dacd1a3111274e9ecc4bbe3259b751699afd6620693b8734f7": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"added":{"$ref":"#/schemas/97cc9ecfdea9"},"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"fileCount":{"$ref":"#/schemas/97cc9ecfdea9"},"method":{"enum":["project.knowledge.add.commit"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"receipt":{"$ref":"#/schemas/929fe752414a"},"replaced":{"$ref":"#/schemas/97cc9ecfdea9"},"revision":{"$ref":"#/schemas/db9972174813"},"totalBytes":{"$ref":"#/schemas/97cc9ecfdea9"}},"required":["fileCount","totalBytes","actorId","commandId","delivery","expectedRevision","projectId","receipt","revision","added","method","replaced"],"type":"object","x-maia-opaque":["a committed upload bound to its Project and receipt"]},
+    "sha256:c24046c63368d8d6e64f499b8395872620c7c2c067fe259502455b89d972ed35": {"additionalProperties":false,"properties":{"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["workspaceId"],"type":"object"},
+    "sha256:c81fcb3df02130f342f25e96ca47f3a26875f2da00cc5a522e18e06d7f95b756": {"additionalProperties":false,"properties":{"hits":{"items":{"additionalProperties":false,"properties":{"path":{"$ref":"#/schemas/d4cb64bd72af"},"snippet":{"type":"string","x-maia-opaque":["a snippet of at most 512 UTF-8 bytes"]}},"required":["path","snippet"],"type":"object"},"maxItems":20,"type":"array"},"method":{"enum":["project.knowledge.search"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"}},"required":["hits","method","projectId","revision"],"type":"object"},
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {"additionalProperties":false,"type":"object"},
+    "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825": {"additionalProperties":false,"properties":{"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["projectId"],"type":"object"},
+    "sha256:cee12d499c94bac31dc18f2f305f66be565b16d63b828b43336d804e62a208d8": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/08a769dbe033"},"limit":{"$ref":"#/schemas/9354d5a3a3d4"},"mine":{"$ref":"#/schemas/6a1762611a44"},"refresh":{"$ref":"#/schemas/6a1762611a44"},"state":{"$ref":"#/schemas/56d21485ba4f"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["workspaceId","limit","state"],"type":"object"},
+    "sha256:d60e8b95012f7c50ec75877460bff066817aff8026a0dc060ea40f98a5396a08": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.knowledge.add.confirm"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"uploadExpiresAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["actorId","commandId","expectedRevision","inputDigest","method","projectId","uploadExpiresAt"],"type":"object"},
+    "sha256:dd6ae6178d03be2d3d8c22da50e038c4e0633bbd2518906c3e1cdf4f7222929b": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","projectId"],"type":"object"},
+    "sha256:dfa957535077506d83a7e93c68caf9446ae187dcddb506e651de24ba8ec63de9": {"additionalProperties":false,"properties":{"host":{"$ref":"#/schemas/1fbf2daa3a9a"},"kind":{"enum":["github","unknown"],"type":"string"},"method":{"enum":["workspace.code-host.show"],"type":"string"},"remote":{"$ref":"#/schemas/5fc273542fab"},"repository":{"$ref":"#/schemas/61e76da53f63"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["kind","method","workspaceId"],"type":"object","x-maia-opaque":["a known code host with its host and repository"]},
+    "sha256:e14f0eb7acbcd20428367a4c3286cce59acc663f52401d277f42fdfa4c5fd243": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"projectId":{"$ref":"#/schemas/a760ada44865"},"text":{"$ref":"#/schemas/f8c04afb6b26"}},"required":["commandId","expectedRevision","projectId","text"],"type":"object"},
+    "sha256:e21df5a468748251bf1f63e9cede727533fe1468bcc086b2b58dbec8e5bc6cee": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"expectedContainerRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["project.create.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","containerId","expectedContainerRevision","name","inputDigest","proof","actorId","expiresAt","issuedAt","method","projectId"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:e337fe8724638fbdd2695de6a5de1e4c85dbfc31a91b6f08aa31af68cf7de0f9": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"containerRevision":{"$ref":"#/schemas/db9972174813"},"delivery":{"$ref":"#/schemas/d17f9782e1cc"},"expectedContainerRevision":{"$ref":"#/schemas/db9972174813"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.create.confirm"],"type":"string"},"project":{"$ref":"#/schemas/5e55a2b25d6a"},"receipt":{"$ref":"#/schemas/929fe752414a"}},"required":["actorId","commandId","containerId","delivery","inputDigest","project","receipt","containerRevision","expectedContainerRevision","method"],"type":"object","x-maia-opaque":["an unnamed filter"]},
+    "sha256:e433fb1f69baa1cd8ed3bee8ba6f1ed31862c6d2a44806ac176aa410ba8bd9b3": {"additionalProperties":false,"properties":{"checkouts":{"items":{"$ref":"#/schemas/87326122018f"},"maxItems":100,"type":"array"},"method":{"enum":["workspace.show"],"type":"string"},"workspace":{"$ref":"#/schemas/7a79a9c438ed"}},"required":["checkouts","method","workspace"],"type":"object"},
+    "sha256:e6ca5c93d74b07602e6e1f236b73996c45d5edb29a19fadd56698d359d60be83": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/8ab2da9d5fe4"},"limit":{"$ref":"#/schemas/e238f277e0a0"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["limit","projectId"],"type":"object"},
+    "sha256:eec5dae77f3ff24374144ba65b55eec70de9fe94b0492d88e847baa5818ac4d3": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/bf9d4c1f8cf6"},"kind":{"anyOf":[{"enum":["all","local","remote"],"type":"string"},{"type":"null"}]},"limit":{"$ref":"#/schemas/e238f277e0a0"},"query":{"anyOf":[{"type":"string","x-maia-opaque":["a query of up to 255 bytes without control characters"]},{"type":"null"}]},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["limit","workspaceId"],"type":"object"},
+    "sha256:f034c48479ef8a6fff975ffd43072ad98db5c5df666f9ceb135b597bf12f5526": {"additionalProperties":false,"properties":{"bytes":{"$ref":"#/schemas/97cc9ecfdea9"},"commandId":{"$ref":"#/schemas/a760ada44865"},"method":{"enum":["project.knowledge.add.chunk"],"type":"string"},"offset":{"$ref":"#/schemas/97cc9ecfdea9"},"path":{"$ref":"#/schemas/d4cb64bd72af"}},"required":["bytes","commandId","method","offset","path"],"type":"object"},
+    "sha256:f9425718f97c4f5f014b1412666ac2f4f7244856503972ab349a675da1a7b842": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"data":{"maxLength":699052,"pattern":"^[A-Za-z0-9+/]*={0,2}$","type":"string","x-maia-opaque":["padded base64"]},"offset":{"$ref":"#/schemas/97cc9ecfdea9"},"path":{"$ref":"#/schemas/d4cb64bd72af"},"projectId":{"$ref":"#/schemas/a760ada44865"},"sha256":{"$ref":"#/schemas/cc7f56dd2f42"}},"required":["commandId","data","offset","path","projectId","sha256"],"type":"object"},
+    "sha256:fa56971d83daaee08c87e7a0b28d1ea45ae6911a81738b940130328c7f6f3be6": {"additionalProperties":false,"properties":{"instructions":{"anyOf":[{"additionalProperties":false,"properties":{"digest":{"$ref":"#/schemas/cc7f56dd2f42"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/db9972174813"},"text":{"$ref":"#/schemas/f8c04afb6b26"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["digest","projectId","revision","text","updatedAt"],"type":"object"},{"type":"null"}]},"method":{"enum":["project.instructions.show"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["instructions","method","projectId"],"type":"object"},
+    "sha256:fd22338aed307d3b8397edc36fbf5922cee93365724a9cd89d3a1ca9d4d0d779": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"commandId":{"$ref":"#/schemas/a760ada44865"},"containerId":{"$ref":"#/schemas/886df04ae9e2"},"expectedRevision":{"$ref":"#/schemas/db9972174813"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"method":{"enum":["project.rename.preview"],"type":"string"},"name":{"$ref":"#/schemas/e292291250fb"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","containerId","expectedRevision","name","projectId","inputDigest","proof","actorId","expiresAt","issuedAt","method"],"type":"object","x-maia-opaque":["an unnamed filter"]}
+  }
+}

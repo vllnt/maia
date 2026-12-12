@@ -1,0 +1,92 @@
+{
+  "domain": "project-guard",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.guard.show",
+      "input": "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825",
+      "output": "sha256:e50a90b43a17b444150fb9a54547deeaa4213cbc9623cf5cb212ebc87a13bbeb",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.guard.preview",
+      "input": "sha256:f9e0c946784fc126545cc10839047c6d66fcd435eb730828ede3ed9f163dfbc8",
+      "output": "sha256:8883c867742988fb3d8ebbb7ca29f25f8a6e33686694d3cc23318e5ee1d33d69",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.guard.confirm",
+      "input": "sha256:767bd7ecd4077f48714c95b46a926ffc64db03dbe57e5a6c663ae14df62547f4",
+      "output": "sha256:f26953689348691e020baee6d7c73a52d5413dae448987504dcf3499cf286e91",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "0c4ced159291": {"additionalProperties":false,"properties":{"$ref":"#/schemas/65458d9038bf"},"required":{"$ref":"#/schemas/cfb420a19ea1"},"type":"object"},
+    "0f75388504b8": ["Project guards at revision 0 without updatedAt, or set guards with both"],
+    "1288a488d62d": ["approvalGrants","browserNetwork","limits","projectId","revision","schemaVersion","source"],
+    "182eb0858e75": {"maximum":600,"minimum":1,"type":"integer"},
+    "3422290f537a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/c5c06950845b"},"type":"object"},
+    "40dbd96c9404": {"additionalProperties":false,"properties":{"$ref":"#/schemas/bce1e52bbf48"},"required":{"$ref":"#/schemas/1288a488d62d"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/0f75388504b8"}},
+    "48d2374554d5": {"anyOf":{"$ref":"#/schemas/4d4524214125"}},
+    "4d4524214125": [{"$ref":"#/schemas/06004c4140bb"},{"type":"null"}],
+    "58363c061d21": {"anyOf":{"$ref":"#/schemas/f1fff1eddefb"}},
+    "65458d9038bf": {"maxDepth":{"$ref":"#/schemas/6766212dfe15"},"maxLeasesPerSession":{"$ref":"#/schemas/6992fd8980ef"},"maxLiveChildren":{"$ref":"#/schemas/6992fd8980ef"},"maxMessagesPerMinute":{"$ref":"#/schemas/182eb0858e75"}},
+    "654babae6f01": {"additionalProperties":false,"properties":{"$ref":"#/schemas/89fe476af48b"},"required":["coordinator"],"type":"object"},
+    "6766212dfe15": {"maximum":4,"minimum":1,"type":"integer"},
+    "6992fd8980ef": {"maximum":64,"minimum":1,"type":"integer"},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6d78d0589bc2": {"pattern":"^[A-Za-z0-9_-]{43}$","type":"string"},
+    "7d328c4cbb44": {"enum":["maia.session-guard/v1"],"type":"string"},
+    "89fe476af48b": {"coordinator":{"$ref":"#/schemas/ddee1e3b8d70"}},
+    "91e059cdb92c": {"enum":["default","project"],"type":"string"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "baf2ff2a85c5": [{"$ref":"#/schemas/e4b65e838a2b"},{"type":"null"}],
+    "bce1e52bbf48": {"approvalGrants":{"$ref":"#/schemas/654babae6f01"},"browserNetwork":{"$ref":"#/schemas/e4b65e838a2b"},"limits":{"$ref":"#/schemas/0c4ced159291"},"projectId":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"$ref":"#/schemas/7d328c4cbb44"},"source":{"$ref":"#/schemas/91e059cdb92c"},"updatedAt":{"$ref":"#/schemas/48d2374554d5"}},
+    "c5c06950845b": {"coordinator":{"$ref":"#/schemas/d451037af822"}},
+    "cc7f56dd2f42": {"pattern":"^sha256:[a-f0-9]{64}$","type":"string"},
+    "cfb420a19ea1": ["maxDepth","maxLeasesPerSession","maxLiveChildren","maxMessagesPerMinute"],
+    "d451037af822": {"anyOf":{"$ref":"#/schemas/ef7910299355"}},
+    "ddee1e3b8d70": {"enum":["none","answer","decide"],"type":"string"},
+    "e209bad1e0eb": {"anyOf":{"$ref":"#/schemas/baf2ff2a85c5"}},
+    "e4b65e838a2b": {"enum":["public","private"],"type":"string"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "ef7910299355": [{"$ref":"#/schemas/ddee1e3b8d70"},{"type":"null"}],
+    "f1fff1eddefb": [{"$ref":"#/schemas/3422290f537a"},{"type":"null"}],
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:767bd7ecd4077f48714c95b46a926ffc64db03dbe57e5a6c663ae14df62547f4": {"additionalProperties":false,"properties":{"approvalGrants":{"$ref":"#/schemas/58363c061d21"},"browserNetwork":{"$ref":"#/schemas/e209bad1e0eb"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"limits":{"$ref":"#/schemas/0c4ced159291"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["commandId","expectedRevision","limits","projectId","inputDigest","proof"],"type":"object"},
+    "sha256:8883c867742988fb3d8ebbb7ca29f25f8a6e33686694d3cc23318e5ee1d33d69": {"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"approvalGrants":{"$ref":"#/schemas/654babae6f01"},"browserNetwork":{"$ref":"#/schemas/e4b65e838a2b"},"commandId":{"$ref":"#/schemas/a760ada44865"},"current":{"$ref":"#/schemas/40dbd96c9404"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"expiresAt":{"$ref":"#/schemas/06004c4140bb"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"issuedAt":{"$ref":"#/schemas/06004c4140bb"},"limits":{"$ref":"#/schemas/0c4ced159291"},"method":{"enum":["project.guard.preview"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"proof":{"$ref":"#/schemas/6d78d0589bc2"}},"required":["inputDigest","proof","actorId","approvalGrants","browserNetwork","commandId","current","expectedRevision","expiresAt","issuedAt","limits","method","projectId"],"type":"object","x-maia-opaque":["a preview of the Project's current guard, before it expires"]},
+    "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825": {"additionalProperties":false,"properties":{"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["projectId"],"type":"object"},
+    "sha256:e50a90b43a17b444150fb9a54547deeaa4213cbc9623cf5cb212ebc87a13bbeb": {"additionalProperties":false,"properties":{"guard":{"$ref":"#/schemas/40dbd96c9404"},"method":{"enum":["project.guard.show"],"type":"string"}},"required":["guard","method"],"type":"object"},
+    "sha256:f26953689348691e020baee6d7c73a52d5413dae448987504dcf3499cf286e91": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"enum":["duplicate","new"],"type":"string"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"guard":{"$ref":"#/schemas/40dbd96c9404"},"inputDigest":{"$ref":"#/schemas/cc7f56dd2f42"},"method":{"enum":["project.guard.confirm"],"type":"string"},"receipt":{"additionalProperties":false,"properties":{"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"anyOf":[{"$ref":"#/schemas/a760ada44865"},{"type":"null"}]},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"additionalProperties":false,"properties":{"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},"required":["id","type"],"type":"object"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],"type":"object"}},"required":["commandId","delivery","expectedRevision","guard","inputDigest","method","receipt"],"type":"object","x-maia-opaque":["confirmed Project guards advanced by one revision and bound to their receipt"]},
+    "sha256:f9e0c946784fc126545cc10839047c6d66fcd435eb730828ede3ed9f163dfbc8": {"additionalProperties":false,"properties":{"approvalGrants":{"$ref":"#/schemas/58363c061d21"},"browserNetwork":{"$ref":"#/schemas/e209bad1e0eb"},"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"limits":{"$ref":"#/schemas/0c4ced159291"},"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedRevision","limits","projectId"],"type":"object"}
+  }
+}

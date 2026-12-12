@@ -1,0 +1,199 @@
+{
+  "domain": "run-ledger",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "run.ledger.create",
+      "input": "sha256:91b4d29e428f7895176d10c08eafc25e7909a83b9685699e7fe7f16c44a4d81a",
+      "output": "sha256:a1a4b7c0b651df69a06a4627d2ad658a425cd0d72fa15676912d9ea5ab3d586f",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "run.ledger.list",
+      "input": "sha256:b102077caf267703decfdc3b1d788f7c9d1bb9c76d34fb5ab2c1a83dcd41f1ce",
+      "output": "sha256:5d91485f093b5e1143011f0eb2758713f33e72fc04580eea6c532033ed080a17",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "run.ledger.task.list",
+      "input": "sha256:1bcb4287782c1fe89ab002254a377524b0d81131558aa4e70d24e18f3325a62c",
+      "output": "sha256:4e4ccbb1cfaa2d3af13de1a0c50cb6dbd876551880631e76634eb45233ea924f",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "run.ledger.task.show",
+      "input": "sha256:fd34a3d4fc6d2c5f2178a29baed5ee7974d000320e1e26d17dcb0d3d9839e369",
+      "output": "sha256:1ac66b77030e2d037360ddbae1d34fdd629c0672d88340d85e30c0b503e8fc9e",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "run.ledger.task.dispatch",
+      "input": "sha256:0a0f172ca9682db705e32ac12c85feef3ec809bdd626202d70c8678ceb3a0a9f",
+      "output": "sha256:88a5eeb6f26cf34862cba11439e1e70639b8f9750871acf2efcc1fdc9f4ff529",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "run.ledger.task.settle",
+      "input": "sha256:d8958cc09ea26cab6ca9e9e650a0173bb01ada65e06ba79911796083354c80fc",
+      "output": "sha256:8a4b2ea6aedeb6bc79e7c3611e4530c3b62bb39728801f83eef3db2c89eb5f4f",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "06004c4140bb": {"maxLength":64,"minLength":10,"pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$","type":"string","x-maia-opaque":["a valid UTC calendar timestamp"]},
+    "0ae7cb808123": [{"$ref":"#/schemas/4ba3930a51ef"},{"type":"null"}],
+    "0bd4107d7423": ["a Task objective encoded as 1 to 4096 UTF-8 bytes"],
+    "0c9040a8d5ea": ["image/gif","image/jpeg","image/png","image/svg+xml","image/webp","text/html"],
+    "0ed440c22517": {"clientKey":{"$ref":"#/schemas/82c44be6d1d3"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"dependencyTaskIds":{"$ref":"#/schemas/7e697d3f629d"},"dispatches":{"$ref":"#/schemas/d55408bea6b5"},"failedDispatches":{"$ref":"#/schemas/1eec41c01cab"},"id":{"$ref":"#/schemas/a760ada44865"},"revision":{"$ref":"#/schemas/db9972174813"},"runId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"$ref":"#/schemas/245b6622dd86"},"state":{"$ref":"#/schemas/b1f64bd6349d"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "1be442cf128d": {"code":{"$ref":"#/schemas/c4b32d753dc2"},"message":{"$ref":"#/schemas/22ccdeb48f62"}},
+    "1eec41c01cab": {"maximum":3,"minimum":0,"type":"integer"},
+    "1f18ff7b5251": {"enum":["duplicate","new"],"type":"string"},
+    "1f87a7a48bce": {"anyOf":{"$ref":"#/schemas/311c83d30fa8"}},
+    "22ccdeb48f62": {"maxLength":256,"minLength":1,"type":"string"},
+    "245b6622dd86": {"enum":["maia.run-ledger/v1"],"type":"string"},
+    "281e26477811": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/cb95a1bab22a"}},
+    "2b13fa0d28ff": {"additionalProperties":false,"properties":{"$ref":"#/schemas/3b1f3c4e42ad"},"required":{"$ref":"#/schemas/64ee3d96ca6f"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/cc3f84e08d7c"}},
+    "311c83d30fa8": [{"$ref":"#/schemas/a760ada44865"},{"type":"null"}],
+    "3b1f3c4e42ad": {"clientKey":{"$ref":"#/schemas/82c44be6d1d3"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"dependencyTaskIds":{"$ref":"#/schemas/7e697d3f629d"},"dispatches":{"$ref":"#/schemas/63f030a6994c"},"failedDispatches":{"$ref":"#/schemas/1eec41c01cab"},"id":{"$ref":"#/schemas/a760ada44865"},"objective":{"$ref":"#/schemas/c5239e984ecc"},"revision":{"$ref":"#/schemas/db9972174813"},"runId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"$ref":"#/schemas/245b6622dd86"},"state":{"$ref":"#/schemas/b1f64bd6349d"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "434e069a770a": {"enum":{"$ref":"#/schemas/0c9040a8d5ea"},"type":"string"},
+    "49de692b391a": ["turn input encoded as at most 16384 UTF-8 bytes"],
+    "4b964cdab640": ["clientKey","createdAt","dependencyTaskIds","failedDispatches","id","revision","runId","schemaVersion","state","updatedAt","dispatches"],
+    "4ba3930a51ef": {"items":{"$ref":"#/schemas/de7016a965e8"},"maxItems":4,"minItems":1,"type":"array"},
+    "513921ac7d37": {"additionalProperties":false,"properties":{"$ref":"#/schemas/0ed440c22517"},"required":{"$ref":"#/schemas/4b964cdab640"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/cc3f84e08d7c"}},
+    "5f6bfa20eda5": ["a settled dispatch with its turn and evidence"],
+    "61b6e54112a5": {"enum":["active","succeeded","failed"],"type":"string"},
+    "63f030a6994c": {"items":{"$ref":"#/schemas/da5258b9b5b7"},"maxItems":3,"type":"array"},
+    "64ee3d96ca6f": ["clientKey","createdAt","dependencyTaskIds","failedDispatches","id","revision","runId","schemaVersion","state","updatedAt","dispatches","objective"],
+    "65611e26a405": {"maximum":524288,"minimum":1,"type":"integer"},
+    "668540b8254f": {"anyOf":{"$ref":"#/schemas/a2e2c7d0b352"}},
+    "67f459c542f6": {"pattern":"^[0-9a-f]{64}$","type":"string"},
+    "6c01f13c9ae4": {"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "6dc1d7ec93f2": ["a settled dispatch that names its settled turn"],
+    "6f86d020e6f7": ["actorId","aggregateRevision","commandId","createdAt","eventCursor","method","receiptId","schemaVersion","state","target","updatedAt"],
+    "778f8608b3dc": ["byteLength","mediaType","name","sha256"],
+    "7d124dc5af39": ["active","blocked","ready","stopped","succeeded"],
+    "7e697d3f629d": {"items":{"$ref":"#/schemas/a760ada44865"},"maxItems":8,"type":"array"},
+    "82c44be6d1d3": {"maxLength":64,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9_-]*$","type":"string"},
+    "83f2ed678e45": [{"$ref":"#/schemas/97cc9ecfdea9"},{"type":"null"}],
+    "8efa67421e72": {"anyOf":{"$ref":"#/schemas/f0324bd44659"}},
+    "90ab5badee0c": {"maximum":32,"minimum":0,"type":"integer"},
+    "929fe752414a": {"additionalProperties":false,"properties":{"$ref":"#/schemas/a95433f2ca8c"},"required":{"$ref":"#/schemas/6f86d020e6f7"},"type":"object"},
+    "95a6542161fa": ["createdAt","id","input","revision","schemaVersion","sessionId","sessionRevision","updatedAt","failureReason","state"],
+    "97cc9ecfdea9": {"maximum":9007199254740991,"minimum":0,"type":"integer"},
+    "97dc5351f07c": {"enum":["open","blocked","succeeded"],"type":"string"},
+    "9afefa723601": ["createdAt","id","input","revision","schemaVersion","sessionId","sessionRevision","updatedAt","state"],
+    "9cbff23699e0": {"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"$ref":"#/schemas/245b6622dd86"},"state":{"$ref":"#/schemas/97dc5351f07c"},"taskCounts":{"$ref":"#/schemas/b75792d1d48d"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},
+    "a2e2c7d0b352": [{"$ref":"#/schemas/b05c4ec3c2b8"},{"type":"null"}],
+    "a75b0c83c3b2": {"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/49de692b391a"}},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "a95433f2ca8c": {"actorId":{"$ref":"#/schemas/a760ada44865"},"aggregateRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"commandId":{"$ref":"#/schemas/a760ada44865"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"eventCursor":{"$ref":"#/schemas/6c01f13c9ae4"},"method":{"$ref":"#/schemas/a760ada44865"},"proposedBy":{"$ref":"#/schemas/1f87a7a48bce"},"receiptId":{"$ref":"#/schemas/a760ada44865"},"schemaVersion":{"enum":[1],"type":"number"},"state":{"enum":["succeeded"],"type":"string"},"target":{"$ref":"#/schemas/e083ba0649b0"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "af786bc29f9b": ["a file name with no path separator or control character"],
+    "b05c4ec3c2b8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/1be442cf128d"},"required":["code","message"],"type":"object"},
+    "b1f64bd6349d": {"enum":{"$ref":"#/schemas/b639b39de0b6"},"type":"string"},
+    "b2ad392eb34b": {"maximum":3,"minimum":1,"type":"integer"},
+    "b4c9711c4a6d": {"additionalProperties":false,"properties":{"$ref":"#/schemas/9cbff23699e0"},"required":{"$ref":"#/schemas/e0247d04b018"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/e0efb4666d11"}},
+    "b639b39de0b6": ["blocked","ready","active","succeeded","stopped"],
+    "b75792d1d48d": {"additionalProperties":false,"properties":{"$ref":"#/schemas/d8185b372a0b"},"required":{"$ref":"#/schemas/7d124dc5af39"},"type":"object"},
+    "b7a630820d83": {"byteLength":{"$ref":"#/schemas/65611e26a405"},"mediaType":{"$ref":"#/schemas/434e069a770a"},"name":{"$ref":"#/schemas/c7beb9b5761f"},"sha256":{"$ref":"#/schemas/67f459c542f6"}},
+    "b8f03f1406d3": {"text":{"$ref":"#/schemas/a75b0c83c3b2"},"type":{"enum":["text"],"type":"string"}},
+    "c4b32d753dc2": {"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},
+    "c5239e984ecc": {"type":"string","x-maia-opaque":{"$ref":"#/schemas/0bd4107d7423"}},
+    "c648138a0918": {"anyOf":{"$ref":"#/schemas/83f2ed678e45"}},
+    "c7beb9b5761f": {"maxLength":128,"minLength":1,"type":"string","x-maia-opaque":{"$ref":"#/schemas/af786bc29f9b"}},
+    "cb95a1bab22a": ["evidence encoded as 1 to 8192 UTF-8 bytes without NUL"],
+    "cc3f84e08d7c": ["a Task whose state matches its dispatches"],
+    "cd7b944795f4": {"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"ordinal":{"$ref":"#/schemas/b2ad392eb34b"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"settledTurnId":{"$ref":"#/schemas/1f87a7a48bce"},"state":{"$ref":"#/schemas/61b6e54112a5"},"turnId":{"$ref":"#/schemas/a760ada44865"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "d55408bea6b5": {"items":{"$ref":"#/schemas/e325546af195"},"maxItems":3,"type":"array"},
+    "d8185b372a0b": {"active":{"$ref":"#/schemas/90ab5badee0c"},"blocked":{"$ref":"#/schemas/90ab5badee0c"},"ready":{"$ref":"#/schemas/90ab5badee0c"},"stopped":{"$ref":"#/schemas/90ab5badee0c"},"succeeded":{"$ref":"#/schemas/90ab5badee0c"}},
+    "da5258b9b5b7": {"additionalProperties":false,"properties":{"$ref":"#/schemas/f1cba398c5a3"},"required":{"$ref":"#/schemas/e833e4fe1702"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/5f6bfa20eda5"}},
+    "db9972174813": {"allOf":[{"pattern":"^[1-9]\\d*$"}],"maxLength":19,"minLength":1,"pattern":"^(?:0|[1-9]\\d*)$","type":"string","x-maia-opaque":{"$ref":"#/schemas/ed97c9c77534"}},
+    "de7016a965e8": {"additionalProperties":false,"properties":{"$ref":"#/schemas/b7a630820d83"},"required":{"$ref":"#/schemas/778f8608b3dc"},"type":"object"},
+    "e0247d04b018": ["createdAt","id","schemaVersion","state","taskCounts","workspaceId"],
+    "e083ba0649b0": {"additionalProperties":false,"properties":{"$ref":"#/schemas/e857679c5189"},"required":["id","type"],"type":"object"},
+    "e0efb4666d11": ["a Run state that matches its Task counts"],
+    "e325546af195": {"additionalProperties":false,"properties":{"$ref":"#/schemas/cd7b944795f4"},"required":{"$ref":"#/schemas/e833e4fe1702"},"type":"object","x-maia-opaque":{"$ref":"#/schemas/6dc1d7ec93f2"}},
+    "e5a49d8460f7": {"anyOf":{"$ref":"#/schemas/0ae7cb808123"}},
+    "e833e4fe1702": ["createdAt","id","ordinal","sessionId","state","turnId","updatedAt"],
+    "e857679c5189": {"id":{"$ref":"#/schemas/a760ada44865"},"type":{"$ref":"#/schemas/a760ada44865"}},
+    "e876e22d193e": {"additionalProperties":false,"properties":{"$ref":"#/schemas/b8f03f1406d3"},"required":["text","type"],"type":"object"},
+    "ed97c9c77534": ["a signed 64-bit non-negative revision"],
+    "f0324bd44659": [{"$ref":"#/schemas/281e26477811"},{"type":"null"}],
+    "f1cba398c5a3": {"createdAt":{"$ref":"#/schemas/06004c4140bb"},"evidence":{"$ref":"#/schemas/8efa67421e72"},"id":{"$ref":"#/schemas/a760ada44865"},"ordinal":{"$ref":"#/schemas/b2ad392eb34b"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"settledTurnId":{"$ref":"#/schemas/1f87a7a48bce"},"state":{"$ref":"#/schemas/61b6e54112a5"},"turnId":{"$ref":"#/schemas/a760ada44865"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},
+    "sha256:0a0f172ca9682db705e32ac12c85feef3ec809bdd626202d70c8678ceb3a0a9f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"expectedSessionRevision":{"$ref":"#/schemas/db9972174813"},"expectedTaskRevision":{"$ref":"#/schemas/db9972174813"},"runId":{"$ref":"#/schemas/a760ada44865"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","expectedSessionRevision","expectedTaskRevision","runId","sessionId","taskId"],"type":"object"},
+    "sha256:1ac66b77030e2d037360ddbae1d34fdd629c0672d88340d85e30c0b503e8fc9e": {"additionalProperties":false,"properties":{"method":{"enum":["run.ledger.task.show"],"type":"string"},"task":{"$ref":"#/schemas/2b13fa0d28ff"}},"required":["method","task"],"type":"object"},
+    "sha256:1bcb4287782c1fe89ab002254a377524b0d81131558aa4e70d24e18f3325a62c": {"additionalProperties":false,"properties":{"ready":{"anyOf":[{"enum":[true],"type":"boolean"},{"type":"null"}]},"runId":{"$ref":"#/schemas/a760ada44865"}},"required":["runId"],"type":"object"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"$ref":"#/schemas/c4b32d753dc2"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:4e4ccbb1cfaa2d3af13de1a0c50cb6dbd876551880631e76634eb45233ea924f": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/513921ac7d37"},"maxItems":32,"type":"array"},"method":{"enum":["run.ledger.task.list"],"type":"string"},"run":{"$ref":"#/schemas/b4c9711c4a6d"}},"required":["items","method","run"],"type":"object","x-maia-opaque":["Tasks of the listed Run"]},
+    "sha256:5d91485f093b5e1143011f0eb2758713f33e72fc04580eea6c532033ed080a17": {"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/schemas/b4c9711c4a6d"},"maxItems":100,"type":"array"},"method":{"enum":["run.ledger.list"],"type":"string"},"nextCursor":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["items","method"],"type":"object","x-maia-opaque":["Runs of one Workspace and a cursor only after items"]},
+    "sha256:88a5eeb6f26cf34862cba11439e1e70639b8f9750871acf2efcc1fdc9f4ff529": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"dispatch":{"$ref":"#/schemas/e325546af195"},"method":{"enum":["run.ledger.task.dispatch"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/513921ac7d37"},"turn":{"anyOf":[{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["queued"],"type":"string"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":{"$ref":"#/schemas/9afefa723601"},"type":"object"},{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["dispatching"],"type":"string"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":{"$ref":"#/schemas/9afefa723601"},"type":"object"},{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["running"],"type":"string"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":{"$ref":"#/schemas/9afefa723601"},"type":"object"},{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"harness":{"anyOf":[{"pattern":"^[a-z][a-z0-9-]{0,62}$","type":"string"},{"type":"null"}]},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"model":{"anyOf":[{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:/@-]*$","type":"string"},{"type":"null"}]},"reportedCostUsd":{"anyOf":[{"minimum":0,"type":"number"},{"type":"null"}]},"responseText":{"type":"string","x-maia-opaque":["turn response encoded as at most 32768 UTF-8 bytes"]},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["completed"],"type":"string"},"tokenUsage":{"anyOf":[{"additionalProperties":false,"properties":{"cacheWriteTokens":{"$ref":"#/schemas/c648138a0918"},"cachedInputTokens":{"$ref":"#/schemas/97cc9ecfdea9"},"contextTokens":{"$ref":"#/schemas/c648138a0918"},"contextWindow":{"anyOf":[{"maximum":9007199254740991,"minimum":1,"type":"integer"},{"type":"null"}]},"inputTokens":{"$ref":"#/schemas/97cc9ecfdea9"},"modelCallCount":{"$ref":"#/schemas/c648138a0918"},"outputTokens":{"$ref":"#/schemas/97cc9ecfdea9"},"reasoningOutputTokens":{"$ref":"#/schemas/97cc9ecfdea9"},"totalTokens":{"$ref":"#/schemas/97cc9ecfdea9"}},"required":["cachedInputTokens","inputTokens","outputTokens","reasoningOutputTokens","totalTokens"],"type":"object"},{"type":"null"}]},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":["createdAt","id","input","revision","schemaVersion","sessionId","sessionRevision","updatedAt","responseText","state"],"type":"object"},{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"failure":{"$ref":"#/schemas/668540b8254f"},"failureReason":{"enum":["approval_required","repository_changed","runtime_failed","turn_rejected"],"type":"string"},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["failed"],"type":"string"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":{"$ref":"#/schemas/95a6542161fa"},"type":"object"},{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"failure":{"$ref":"#/schemas/668540b8254f"},"failureReason":{"enum":["output_limit_exceeded","protocol_invalid","runtime_exited","turn_deadline_exceeded"],"type":"string"},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["outcome-unknown"],"type":"string"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":{"$ref":"#/schemas/95a6542161fa"},"type":"object"},{"additionalProperties":false,"properties":{"attachments":{"$ref":"#/schemas/e5a49d8460f7"},"createdAt":{"$ref":"#/schemas/06004c4140bb"},"id":{"$ref":"#/schemas/a760ada44865"},"input":{"$ref":"#/schemas/e876e22d193e"},"revision":{"$ref":"#/schemas/6c01f13c9ae4"},"schemaVersion":{"enum":[1],"type":"number"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"sessionRevision":{"$ref":"#/schemas/6c01f13c9ae4"},"state":{"enum":["interrupted"],"type":"string"},"updatedAt":{"$ref":"#/schemas/06004c4140bb"}},"required":{"$ref":"#/schemas/9afefa723601"},"type":"object"}]}},"required":["commandId","delivery","receipt","dispatch","method","task","turn"],"type":"object","x-maia-opaque":["an active dispatch whose turn and receipt match its Task"]},
+    "sha256:8a4b2ea6aedeb6bc79e7c3611e4530c3b62bb39728801f83eef3db2c89eb5f4f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["run.ledger.task.settle"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"task":{"$ref":"#/schemas/2b13fa0d28ff"}},"required":["commandId","delivery","receipt","method","task"],"type":"object","x-maia-opaque":["a settled dispatch bound to its Task receipt"]},
+    "sha256:91b4d29e428f7895176d10c08eafc25e7909a83b9685699e7fe7f16c44a4d81a": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"tasks":{"items":{"additionalProperties":false,"properties":{"clientKey":{"$ref":"#/schemas/82c44be6d1d3"},"dependsOn":{"items":{"$ref":"#/schemas/82c44be6d1d3"},"maxItems":8,"type":"array"},"objective":{"$ref":"#/schemas/c5239e984ecc"}},"required":["clientKey","dependsOn","objective"],"type":"object"},"maxItems":32,"minItems":1,"type":"array","x-maia-opaque":["an acyclic Task graph of unique keys within the orchestration bounds"]},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["commandId","tasks","workspaceId"],"type":"object"},
+    "sha256:a1a4b7c0b651df69a06a4627d2ad658a425cd0d72fa15676912d9ea5ab3d586f": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"delivery":{"$ref":"#/schemas/1f18ff7b5251"},"method":{"enum":["run.ledger.create"],"type":"string"},"receipt":{"$ref":"#/schemas/929fe752414a"},"run":{"$ref":"#/schemas/b4c9711c4a6d"},"tasks":{"items":{"$ref":"#/schemas/513921ac7d37"},"maxItems":32,"minItems":1,"type":"array"}},"required":["commandId","delivery","receipt","method","run","tasks"],"type":"object","x-maia-opaque":["a new Run with undispatched Tasks bound to its receipt"]},
+    "sha256:b102077caf267703decfdc3b1d788f7c9d1bb9c76d34fb5ab2c1a83dcd41f1ce": {"additionalProperties":false,"properties":{"afterCursor":{"$ref":"#/schemas/1f87a7a48bce"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"workspaceId":{"$ref":"#/schemas/a760ada44865"}},"required":["limit","workspaceId"],"type":"object"},
+    "sha256:d8958cc09ea26cab6ca9e9e650a0173bb01ada65e06ba79911796083354c80fc": {"additionalProperties":false,"properties":{"commandId":{"$ref":"#/schemas/a760ada44865"},"evidence":{"$ref":"#/schemas/281e26477811"},"expectedTaskRevision":{"$ref":"#/schemas/db9972174813"},"outcome":{"enum":["succeeded","failed"],"type":"string"},"runId":{"$ref":"#/schemas/a760ada44865"},"sessionId":{"$ref":"#/schemas/a760ada44865"},"taskId":{"$ref":"#/schemas/a760ada44865"},"turnId":{"$ref":"#/schemas/1f87a7a48bce"}},"required":["commandId","evidence","expectedTaskRevision","outcome","runId","sessionId","taskId"],"type":"object"},
+    "sha256:fd34a3d4fc6d2c5f2178a29baed5ee7974d000320e1e26d17dcb0d3d9839e369": {"additionalProperties":false,"properties":{"runId":{"$ref":"#/schemas/a760ada44865"},"taskId":{"$ref":"#/schemas/a760ada44865"}},"required":["runId","taskId"],"type":"object"}
+  }
+}

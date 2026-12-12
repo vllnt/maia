@@ -15,5 +15,7 @@ node_modules/
 playwright-report/
 pnpm-lock.yaml
 test-results/
+# Written by scripts/quality/catalog-lock.mjs --write; --check reads it as data.
+packages/protocol/catalog/
 # Written by scripts/quality/dependency-graph.mjs --prune, one cycle member per line.
 scripts/quality/dependency-graph-baseline.json
