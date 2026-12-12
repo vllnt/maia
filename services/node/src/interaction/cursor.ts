@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type { InteractionListParameters } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -9,27 +9,6 @@ import { statementWithBigInts } from "../session/storage/record/index.js";
 
 import { type InteractionStoreContext, nullValue } from "./contract.js";
 
-const secretKey = "interaction_cursor_secret_v1";
-const secretSchema = Schema.Struct({
-  value: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
-});
-const decodeSecret = Schema.decodeUnknownSync(secretSchema);
-const secretRow = (context: InteractionStoreContext) =>
-  context.database
-    .prepare("SELECT value FROM storage_metadata WHERE key = ?")
-    .get(secretKey);
-export const initializeInteractionCursorSecret = (
-  context: InteractionStoreContext,
-): void => {
-  const row = secretRow(context);
-  if (row !== undefined) {
-    decodeSecret(row);
-    return;
-  }
-  context.database
-    .prepare("INSERT INTO storage_metadata(key,value) VALUES(?,?)")
-    .run(secretKey, randomBytes(32).toString("hex"));
-};
 const snapshotSchema = Schema.Struct({
   count: Schema.BigInt,
   expired: Schema.BigInt,
@@ -98,7 +77,7 @@ export const interactionCursorCodec = (
   input: InteractionListParameters,
   snapshot: typeof snapshotSchema.Type,
 ) => {
-  const { value } = decodeSecret(secretRow(context));
+  const value = context.cursorSecret;
   const binding = cursorBinding(context, input, snapshot);
   const sign = (sequence: bigint): string =>
     `interaction_page_${sequence.toString()}_${createHmac(

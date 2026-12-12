@@ -7,7 +7,6 @@ import {
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import { type InteractionStoreContext, nullValue } from "./contract.js";
-import { initializeInteractionCursorSecret } from "./cursor.js";
 import { frozenAnswerSchemaDigest } from "./identity.js";
 import { requireInteractionCapacity } from "./policy.js";
 import { requireInteractionScope } from "./records.js";
@@ -61,7 +60,6 @@ const insertCreation = (
   context: InteractionStoreContext,
   record: Interaction,
 ): void => {
-  initializeInteractionCursorSecret(context);
   context.database
     .prepare(
       `INSERT INTO interactions(interaction_id,project_id,session_id,actor_id,created_at,expires_at,record_json)
