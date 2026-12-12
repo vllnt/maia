@@ -2194,6 +2194,7 @@ void test("G1: names a missing or personal owner", () => {
 });
 
 void test("G1: a structural kind names its decision and no review day", () => {
+  /** @type {Pick<GapKindPolicy, "kind" | "review">} */
   const structural = { kind: "node-internal", review: false };
   assert.deepEqual(kindFindings({ ...structural, decision: "D-031" }), []);
   assert.deepEqual(
