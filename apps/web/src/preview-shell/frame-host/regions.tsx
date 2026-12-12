@@ -4,6 +4,7 @@ import { type ReactNode, Suspense } from "react";
 
 import { cn } from "@vllnt/ui";
 
+import { ShellSlot } from "../../slots";
 import { useRailCustom } from "../customize";
 import {
   DockArea,
@@ -49,7 +50,7 @@ import {
   routineHrefOf,
   routinesInProject,
 } from "../routines";
-import { SessionPane, sessionShip } from "../session-tab";
+import { sessionShip } from "../session-tab";
 import { SessionsGroups } from "../sessions-panel";
 import { MachineHealthCard } from "../settings/machines";
 import { formatShortcut, newSessionKeysOf } from "../topbar";
@@ -317,7 +318,10 @@ export const FrameDock = ({
       agentHref={links.agent}
       dock={dock}
       session={
-        <SessionPane {...(sessionId === undefined ? {} : { sessionId })} />
+        <ShellSlot
+          id="panel.session"
+          props={sessionId === undefined ? {} : { sessionId }}
+        />
       }
       sessions={<DockSessions store={store} />}
       {...(project === undefined ? {} : { agents: project.agents ?? [] })}

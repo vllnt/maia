@@ -2,6 +2,7 @@
 
 import { type ReactNode, Suspense, useMemo } from "react";
 
+import { ShellSlot } from "../../slots";
 import { useFitFrame } from "../../viewport";
 import { useAgentList, withAgentList } from "../agents";
 import {
@@ -52,7 +53,6 @@ import {
   SignInPrompt,
   skeletonShapeOf,
 } from "../frame-pages";
-import { Launcher } from "../launcher";
 import { useAddressChange, useShellSegments } from "../navigation";
 import { PageNode } from "../node-switch";
 import { AboutDialog, newSessionKeysOf } from "../topbar";
@@ -443,21 +443,24 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
   return (
     <>
       <Drawers frame={frame} />
-      <Launcher
-        isMac={isMac}
-        items={actions.launcherItems}
-        mode={launcher.mode}
-        onBack={() => {
-          launcher.openLauncher("all");
+      <ShellSlot
+        id="palette.command"
+        props={{
+          isMac,
+          items: actions.launcherItems,
+          mode: launcher.mode,
+          onBack: () => {
+            launcher.openLauncher("all");
+          },
+          onCloseAutoFocus: restoreFocus(launcher.returnFocus),
+          onOpenChange: (open) => {
+            launcher.setOpen(open);
+          },
+          onPick: actions.handlePick,
+          open: launcher.open,
+          projectIds: store.data.projects.map(({ id }) => id),
+          recents: launcher.recents,
         }}
-        onCloseAutoFocus={restoreFocus(launcher.returnFocus)}
-        onOpenChange={(open) => {
-          launcher.setOpen(open);
-        }}
-        onPick={actions.handlePick}
-        open={launcher.open}
-        projectIds={store.data.projects.map(({ id }) => id)}
-        recents={launcher.recents}
       />
       <ShortcutsSheet
         isMac={isMac}

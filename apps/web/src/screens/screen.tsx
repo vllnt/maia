@@ -16,7 +16,7 @@ import {
   NotFoundPanel,
   ProjectRoutinesRedirect,
 } from "../preview-shell/frame-pages";
-import { GoalDetailPanel, GoalPage } from "../preview-shell/goals";
+import { GoalPage } from "../preview-shell/goals";
 import { inboxFilterOf, InboxView } from "../preview-shell/inbox";
 import { shellSegmentsOf, useAddress } from "../preview-shell/navigation";
 import {
@@ -24,6 +24,7 @@ import {
   LinkButton,
   SETTINGS_HREF,
   SettingsFrame,
+  type SettingsScreen,
 } from "../preview-shell/settings";
 import {
   LiveSectionView,
@@ -33,15 +34,11 @@ import { EmptyState, ErrorState } from "../preview-shell/settings/states";
 import { WorkspaceHome } from "../preview-shell/workspace-home";
 import { MachineLive, MachinesLive } from "../shell-data/machines";
 import { OnboardingLive } from "../shell-data/onboarding";
+import { ShellSlot } from "../slots";
 
 import { ScreenBoundary } from "./boundary";
 import { nextShown, type Shown } from "./goal-backdrop";
-import {
-  documentTitleOf,
-  type Screen,
-  screenOf,
-  type SettingsScreen,
-} from "./screen-of";
+import { documentTitleOf, type Screen, screenOf } from "./screen-of";
 
 const HOME = "/preview";
 
@@ -55,7 +52,8 @@ const SettingsMissing = () => (
   </EmptyState>
 );
 
-const SettingsPage = ({ page }: { readonly page: SettingsScreen }) => {
+/** The Settings frame's section pane: the page the address names. */
+export const SettingsPage = ({ page }: { readonly page: SettingsScreen }) => {
   switch (page.kind) {
     case "default":
       return <LiveSectionView id={DEFAULT_SECTION} />;
@@ -172,7 +170,7 @@ const ScreenBody = ({
         />
       );
     case "settings":
-      return <SettingsPage page={screen.page} />;
+      return <ShellSlot id="settings.page" props={{ page: screen.page }} />;
     case "route":
       return <RouteScreen query={query} route={screen.route} />;
   }
@@ -248,9 +246,9 @@ const ShownScreen = () => {
       <AddressScreen address={shown.backdrop ?? address} />
       {goal === undefined ? null : (
         <GoalDrawer title="Task">
-          <GoalDetailPanel
-            goalId={goal.goalId}
-            workspaceId={goal.workspaceId}
+          <ShellSlot
+            id="panel.task"
+            props={{ goalId: goal.goalId, workspaceId: goal.workspaceId }}
           />
         </GoalDrawer>
       )}
