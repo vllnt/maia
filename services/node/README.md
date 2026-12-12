@@ -72,10 +72,24 @@ nothing else, answers 401 without the Session's bearer token, reaches the
 upstream's host over HTTPS and no other, resolves that host itself and
 refuses loopback, private, link-local and reserved addresses, checks every
 redirect target the same way, streams responses chunk by chunk and keeps no
-state between requests. It reads the Connection's key from the profile's
-owner-private key files on each request and sends it as the bearer token;
-the key never reaches its output, logs or errors. Profiles on the managed
-secret store are not supported yet.
+state between requests. It reads the Connection's key on each request and
+sends it as the bearer token; the key never reaches its output, logs or
+errors. It only reads a profile and never changes it:
+
+- `--accounts-directory` alone reads the profile's owner-private key files.
+- Adding `--state-directory <profile state directory>` also follows the
+  profile's `secret-store.json`: the macOS Keychain on macOS or systemd-creds
+  on Linux, through `security -i` or `systemd-creds decrypt` alone. A
+  profile with no marker keeps its key files. A marker for another host
+  fails closed before the proxy listens.
+- `--key-env MAIA_GATEWAY_API_KEY[_SUFFIX]` instead reads a key the
+  Connection references in the environment. It cannot be combined with the
+  directories.
+
+`--allow-loopback-upstream` admits a gateway on this host's loopback, such as
+`http://127.0.0.1:8080`: requests go to that exact origin and to loopback
+addresses alone, and a redirect anywhere else is refused. The proxy refuses
+the flag with any other upstream.
 
 ## Status
 

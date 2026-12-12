@@ -95,6 +95,13 @@ export class LoopbackListener extends Context.Service<
 >()("@maiaos/node/model-proxy/LoopbackListener") {}
 
 export type ModelProxyConfig = {
+  /**
+   * Admits an upstream on this host's loopback (`localhost`, `127.0.0.0/8` or
+   * `[::1]`, over http or https): a gateway the Node reaches locally (D-356).
+   * Requests then go to that exact origin and loopback addresses alone. Off
+   * by default, and a remote upstream never turns it on.
+   */
+  readonly allowLoopbackUpstream?: boolean;
   /** The upstream key, read from the secret store on every request. */
   readonly keyRef: SecretRef;
   readonly listenHost: string;
@@ -175,9 +182,33 @@ export const isBlockedAddress = (address: NetAddress.IpAddress): boolean => {
 
 const bareHost = (url: URL) => url.hostname.replaceAll(/^\[|\]$/gu, "");
 
-/** Resolves the host itself and admits it when every address is public; answers the first. */
+/** `localhost` or a loopback IP literal. */
+const isLoopbackUrl = (url: URL): boolean => {
+  const literal = NetAddress.ipFromString(bareHost(url));
+  return Result.isSuccess(literal)
+    ? NetAddress.isLoopback(literal.success)
+    : url.hostname === "localhost";
+};
+
+/**
+ * Where a request may go: the upstream's host, and loopback addresses when
+ * the configuration admits a loopback upstream and the upstream is one.
+ */
+type Destination = { readonly loopback: boolean; readonly upstream: URL };
+
+const destinationOf = (config: ModelProxyConfig): Destination => ({
+  loopback:
+    config.allowLoopbackUpstream === true && isLoopbackUrl(config.upstream),
+  upstream: config.upstream,
+});
+
+/**
+ * Resolves the host itself and admits it when every address is public, or,
+ * for a loopback destination, when every address is loopback; answers the first.
+ */
 const checkedAddress = Effect.fn("ModelProxy.checkedAddress")(function* (
   url: URL,
+  loopback: boolean,
 ) {
   const literal = NetAddress.ipFromString(bareHost(url));
   const addresses = Result.isSuccess(literal)
@@ -188,16 +219,19 @@ const checkedAddress = Effect.fn("ModelProxy.checkedAddress")(function* (
       );
   const [first] = addresses;
   if (first === undefined) return yield* refuse("unresolvable");
-  if (addresses.some(isBlockedAddress)) return yield* refuse("blocked_address");
+  const admitted = loopback
+    ? NetAddress.isLoopback
+    : (address: NetAddress.IpAddress) => !isBlockedAddress(address);
+  if (!addresses.every(admitted)) return yield* refuse("blocked_address");
   return first;
 });
 
-/** The allow-listed origin over HTTPS, and nothing else. */
+/** The allow-listed host over HTTPS, or a loopback destination's exact origin, and nothing else. */
 const requireAllowed = (
   url: URL,
-  upstream: URL,
+  { loopback, upstream }: Destination,
 ): Effect.Effect<URL, ModelProxyError> =>
-  url.protocol === "https:" &&
+  url.protocol === (loopback ? upstream.protocol : "https:") &&
   url.host === upstream.host &&
   url.username === "" &&
   url.password === ""
@@ -205,7 +239,8 @@ const requireAllowed = (
     : refuse("foreign_host");
 
 /** The upstream URL of a request target: a path under the base, or an absolute URL on the allowed host. */
-const targetUrl = (target: string, upstream: URL) => {
+const targetUrl = (target: string, destination: Destination) => {
+  const { upstream } = destination;
   const base = upstream.pathname.replace(/\/+$/u, "");
   const url = Result.try(() =>
     target.startsWith("/")
@@ -213,7 +248,7 @@ const targetUrl = (target: string, upstream: URL) => {
       : new URL(target),
   );
   return Result.isSuccess(url)
-    ? requireAllowed(url.success, upstream)
+    ? requireAllowed(url.success, destination)
     : refuse("foreign_host");
 };
 
@@ -248,7 +283,11 @@ const forwardedHeaders = (headers: ProxyHeaders): ProxyHeaders =>
 type Hop = Omit<UpstreamRequest, "address">;
 
 /** The next hop of a redirect on the allowed host; fetch's rule turns a 303, or a 301 or 302 after a POST, into a GET without a body. */
-const nextHop = (hop: Hop, response: ProxyResponse, upstream: URL) => {
+const nextHop = (
+  hop: Hop,
+  response: ProxyResponse,
+  destination: Destination,
+) => {
   const next = Result.try(
     () => new URL(response.headers.location ?? "", hop.url),
   );
@@ -257,7 +296,7 @@ const nextHop = (hop: Hop, response: ProxyResponse, upstream: URL) => {
     response.status === 303 ||
     ((response.status === 301 || response.status === 302) &&
       hop.method === "POST");
-  return requireAllowed(next.success, upstream).pipe(
+  return requireAllowed(next.success, destination).pipe(
     Effect.map((url): Hop =>
       asGet
         ? { ...hop, body: new Uint8Array(), method: "GET", url }
@@ -267,8 +306,11 @@ const nextHop = (hop: Hop, response: ProxyResponse, upstream: URL) => {
 };
 
 /** Sends one hop to its checked address in a scope of its own. */
-const sendHop = Effect.fn("ModelProxy.sendHop")(function* (hop: Hop) {
-  const address = yield* checkedAddress(hop.url);
+const sendHop = Effect.fn("ModelProxy.sendHop")(function* (
+  hop: Hop,
+  loopback: boolean,
+) {
+  const address = yield* checkedAddress(hop.url, loopback);
   const scope = yield* Scope.fork(yield* Effect.scope);
   const response = yield* UpstreamTransport.use((transport) =>
     transport.send({ ...hop, address }),
@@ -283,14 +325,14 @@ const sendHop = Effect.fn("ModelProxy.sendHop")(function* (hop: Hop) {
  */
 const follow = (
   hop: Hop,
-  upstream: URL,
+  destination: Destination,
   left: number,
 ): Effect.Effect<
   ProxyResponse,
   ModelProxyError,
   Dns.Dns | Scope.Scope | UpstreamTransport
 > =>
-  sendHop(hop).pipe(
+  sendHop(hop, destination.loopback).pipe(
     Effect.flatMap(({ response, scope }) => {
       if (
         !REDIRECTS.has(response.status) ||
@@ -301,9 +343,9 @@ const follow = (
         Effect.andThen(
           left === 0
             ? refuse("too_many_redirects")
-            : nextHop(hop, response, upstream),
+            : nextHop(hop, response, destination),
         ),
-        Effect.flatMap((next) => follow(next, upstream, left - 1)),
+        Effect.flatMap((next) => follow(next, destination, left - 1)),
       );
     }),
   );
@@ -342,7 +384,8 @@ const forward = Effect.fn("ModelProxy.forward")(function* (
     .pipe(
       Effect.mapError(() => new ModelProxyError({ reason: "key_unavailable" })),
     );
-  const url = yield* targetUrl(request.target, config.upstream);
+  const destination = destinationOf(config);
+  const url = yield* targetUrl(request.target, destination);
   const hop: Hop = {
     body: request.body,
     headers: forwardedHeaders(request.headers),
@@ -350,7 +393,7 @@ const forward = Effect.fn("ModelProxy.forward")(function* (
     method: request.method,
     url,
   };
-  const response = yield* follow(hop, config.upstream, MAXIMUM_REDIRECTS);
+  const response = yield* follow(hop, destination, MAXIMUM_REDIRECTS);
   return { ...response, headers: forwardedHeaders(response.headers) };
 });
 
@@ -373,7 +416,21 @@ export const makeHandler = (
   );
 
 /**
- * Starts the proxy on a loopback IP literal and an HTTPS upstream, or fails
+ * An upstream without credentials over HTTPS, or, when the configuration
+ * admits one, a loopback upstream over http or https.
+ */
+const isValidUpstream = (config: ModelProxyConfig): boolean => {
+  const { allowLoopbackUpstream, upstream } = config;
+  if (upstream.username !== "" || upstream.password !== "") return false;
+  return allowLoopbackUpstream === true
+    ? isLoopbackUrl(upstream) &&
+        (upstream.protocol === "http:" || upstream.protocol === "https:")
+    : upstream.protocol === "https:";
+};
+
+/**
+ * Starts the proxy on a loopback IP literal and an HTTPS upstream, or a
+ * loopback upstream when the configuration admits one, or fails
  * with a typed refusal before anything listens. Answers the bound port; the
  * listener stops when the scope closes.
  */
@@ -385,12 +442,7 @@ export const serveModelProxy = Effect.fn("ModelProxy.serve")(function* (
   );
   if (Result.isFailure(host) || !NetAddress.isLoopback(host.success))
     return yield* refuse("non_loopback_bind");
-  if (
-    config.upstream.protocol !== "https:" ||
-    config.upstream.username !== "" ||
-    config.upstream.password !== ""
-  )
-    return yield* refuse("invalid_upstream");
+  if (!isValidUpstream(config)) return yield* refuse("invalid_upstream");
   const handle = yield* makeHandler(config);
   const listener = yield* LoopbackListener;
   return yield* listener.serve(host.success, config.listenPort, handle);

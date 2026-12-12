@@ -54,10 +54,17 @@ const config = (upstream = "https://api.example.com/v1"): ModelProxyConfig => ({
   upstream: new URL(upstream),
 });
 
+/** A gateway on this host's loopback, admitted by the explicit flag. */
+const loopbackConfig = (upstream: string): ModelProxyConfig => ({
+  ...config(upstream),
+  allowLoopbackUpstream: true,
+});
+
 const staticDns = Dns.layerStatic({
   hosts: {
     ["api.example.com"]: ["93.184.216.34"],
     ["internal.example.com"]: ["10.0.0.5"],
+    localhost: ["127.0.0.1", "::1"],
     ["mixed.example.com"]: ["93.184.216.35", "192.168.1.9"],
   },
 }).pipe(Layer.orDie);
@@ -455,6 +462,175 @@ describe("model proxy", () => {
         ["content-type"]: "text/event-stream",
       });
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "forwards to an admitted loopback gateway's exact origin over a loopback address",
+    () =>
+      Effect.gen(function* () {
+        const upstreams = [
+          "http://127.0.0.1:8080",
+          "http://localhost:8080/gateway",
+          "https://[::1]:8443",
+        ];
+        const sent = yield* Effect.forEach(upstreams, (upstream) => {
+          const fake = fakeUpstream((hop) =>
+            hop.url.pathname.endsWith("/chat/completions")
+              ? answer(307, { location: `${hop.url.pathname}/next` })
+              : answer(200),
+          );
+          return handleWith(fake.layer, request(), {
+            config: loopbackConfig(upstream),
+          }).pipe(Effect.as(fake.sent));
+        });
+
+        expect(
+          sent.map((hops) =>
+            hops.map(
+              ({ address, url }) =>
+                `${url.href} ${NetAddress.formatIp(address)}`,
+            ),
+          ),
+        ).toEqual([
+          [
+            "http://127.0.0.1:8080/chat/completions 127.0.0.1",
+            "http://127.0.0.1:8080/chat/completions/next 127.0.0.1",
+          ],
+          [
+            "http://localhost:8080/gateway/chat/completions 127.0.0.1",
+            "http://localhost:8080/gateway/chat/completions/next 127.0.0.1",
+          ],
+          [
+            "https://[::1]:8443/chat/completions ::1",
+            "https://[::1]:8443/chat/completions/next ::1",
+          ],
+        ]);
+        expect(sent.flat().map(({ key }) => Redacted.value(key))).toEqual(
+          Array.from({ length: 6 }, () => KEY),
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps a loopback gateway to its origin and loopback addresses alone",
+    () =>
+      Effect.gen(function* () {
+        const redirectTo = (location: string) =>
+          handleWith(
+            fakeUpstream(() => answer(302, { location })).layer,
+            request(),
+            { config: loopbackConfig("http://127.0.0.1:8080") },
+          ).pipe(Effect.map(({ body }) => body));
+        const redirects = yield* Effect.forEach(
+          [
+            "http://169.254.169.254/latest",
+            "http://10.0.0.1:8080/x",
+            "http://127.0.0.1:9999/x",
+            "https://127.0.0.1:8080/x",
+            "http://127.0.0.2:8080/x",
+            "http://[::ffff:127.0.0.1]:8080/x",
+            "https://api.example.com/v1/x",
+          ],
+          redirectTo,
+        );
+        const targets = yield* Effect.forEach(
+          ["http://127.0.0.1:9999/x", "https://127.0.0.1:8080/x"],
+          (target) =>
+            handleWith(fakeUpstream().layer, request({ target }), {
+              config: loopbackConfig("http://127.0.0.1:8080"),
+            }).pipe(Effect.map(({ body }) => body)),
+        );
+        const rebound = yield* handleWith(fakeUpstream().layer, request(), {
+          config: loopbackConfig("http://localhost:8080"),
+          dns: Dns.layerStatic({
+            hosts: { localhost: ["127.0.0.1", "10.0.0.5"] },
+          }).pipe(Layer.orDie),
+        });
+
+        expect(redirects).toEqual(
+          Array.from({ length: 7 }, () => '{"error":"foreign_host"}'),
+        );
+        expect(targets).toEqual([
+          '{"error":"foreign_host"}',
+          '{"error":"foreign_host"}',
+        ]);
+        expect(rebound.body).toBe('{"error":"blocked_address"}');
+      }),
+  );
+
+  it.effect(
+    "never lets the loopback flag open a remote upstream to private addresses",
+    () =>
+      Effect.gen(function* () {
+        const upstream = fakeUpstream(() =>
+          answer(307, { location: "http://127.0.0.1/v1/x" }),
+        );
+        const internal = yield* handleWith(upstream.layer, request(), {
+          config: loopbackConfig("https://internal.example.com/v1"),
+        });
+        const redirected = yield* handleWith(upstream.layer, request(), {
+          config: loopbackConfig("https://api.example.com/v1"),
+        });
+        const loopbackLiteral = yield* handleWith(
+          fakeUpstream().layer,
+          request(),
+          { config: config("https://127.0.0.1/v1") },
+        );
+
+        expect(internal.body).toBe('{"error":"blocked_address"}');
+        expect(redirected.body).toBe('{"error":"foreign_host"}');
+        expect(loopbackLiteral.body).toBe('{"error":"blocked_address"}');
+        expect(upstream.sent).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "starts on a loopback upstream only when the configuration admits one",
+    () =>
+      Effect.gen(function* () {
+        const listener = Layer.succeed(LoopbackListener, {
+          serve: () => Effect.succeed(4242),
+        });
+        const serveWith = (proxyConfig: ModelProxyConfig) =>
+          serveModelProxy(proxyConfig).pipe(
+            Effect.scoped,
+            Effect.provide(
+              Layer.mergeAll(listener, fakeUpstream().layer, staticDns),
+            ),
+            Effect.match({
+              onFailure: ({ reason }) => reason,
+              onSuccess: String,
+            }),
+          );
+        const outcomes = yield* Effect.forEach(
+          [
+            config("http://127.0.0.1:8080"),
+            config("http://api.example.com/v1"),
+            loopbackConfig("https://api.example.com/v1"),
+            loopbackConfig("http://10.0.0.1:8080"),
+            loopbackConfig("http://user@127.0.0.1:8080"),
+            loopbackConfig("ftp://127.0.0.1:8080"),
+            loopbackConfig("http://127.0.0.1:8080"),
+            loopbackConfig("http://localhost:8080"),
+            loopbackConfig("https://[::1]:8443"),
+            config(),
+          ],
+          serveWith,
+        );
+
+        expect(outcomes).toEqual([
+          "invalid_upstream",
+          "invalid_upstream",
+          "invalid_upstream",
+          "invalid_upstream",
+          "invalid_upstream",
+          "invalid_upstream",
+          "4242",
+          "4242",
+          "4242",
+          "4242",
+        ]);
+      }),
   );
 
   it.effect("refuses to listen anywhere but a loopback IP literal", () =>
