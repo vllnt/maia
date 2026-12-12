@@ -54,44 +54,62 @@ export const makeSessionMailboxOperations = <TError>(
     ),
 });
 
-type MarkCommand = { readonly commandId: string; readonly sessionId: string };
+type Named = { readonly commandId: string; readonly sessionId: string };
+type Parser<TResult> = { readonly parse: (value: unknown) => TResult };
 
-/**
- * The result schema of a Session mark, checked further: its receipt echoes
- * the command ID sent and targets the Session the request named. The schema
- * already ties the receipt to the Session the result carries.
- */
-const markReceipt = <TResult extends { readonly receipt: CommandReceipt }>(
-  schema: { readonly parse: (value: unknown) => TResult },
-  { commandId, sessionId }: MarkCommand,
-) => ({
-  parse: (value: unknown): TResult => {
+/** A result schema that also requires the answer to match the request; otherwise `invalid_response`. */
+const matching = <TResult>(
+  method: string,
+  schema: Parser<TResult>,
+  matches: (result: TResult) => boolean,
+): Parser<TResult> => ({
+  parse: (value) => {
     const result = schema.parse(value);
-    if (
-      result.receipt.commandId !== commandId ||
-      result.receipt.target.id !== sessionId
-    )
+    if (!matches(result))
       throw new MaiaClientError(
         "invalid_response",
-        `The ${result.receipt.method} response did not match the request.`,
+        `The ${method} response did not match the request.`,
       );
     return result;
   },
 });
 
-/** One mark as a verified mutation: an unconfirmed answer reports `outcome_unknown`. */
+/** A command as a verified mutation: an answer that does not match its request reports `outcome_unknown`. */
+const verifiedWith =
+  <TError>(
+    request: LocalNodeEffectRequester<TError>,
+    options: LocalNodeRequestOptions,
+  ) =>
+  <TResult>(
+    payload: LocalNodeRequestPayload & { readonly parameters: Named },
+    schema: Parser<TResult>,
+    matches: (result: TResult) => boolean,
+  ) =>
+    verifiedMutation(
+      request(payload, matching(payload.method, schema, matches), options),
+      options,
+    );
+
+/**
+ * One Session mark: its receipt echoes the command ID sent and targets the
+ * Session the request named. The schema already ties the receipt to the
+ * Session the result carries.
+ */
 const markWith =
   <TError>(
     request: LocalNodeEffectRequester<TError>,
     options: LocalNodeRequestOptions,
   ) =>
   <TResult extends { readonly receipt: CommandReceipt }>(
-    payload: LocalNodeRequestPayload & { readonly parameters: MarkCommand },
-    schema: { readonly parse: (value: unknown) => TResult },
+    payload: LocalNodeRequestPayload & { readonly parameters: Named },
+    schema: Parser<TResult>,
   ) =>
-    verifiedMutation(
-      request(payload, markReceipt(schema, payload.parameters), options),
-      options,
+    verifiedWith(request, options)(
+      payload,
+      schema,
+      ({ receipt }) =>
+        receipt.commandId === payload.parameters.commandId &&
+        receipt.target.id === payload.parameters.sessionId,
     );
 
 type SessionMarkOperations<TError> = EffectClient<
@@ -159,23 +177,6 @@ export const makeSessionMarksOperations = <TError>(
   ...makeSessionTriageMarks(request),
 });
 
-/** A result schema that also requires the answer to match the request; otherwise `invalid_response`. */
-const matching = <TResult>(
-  method: string,
-  schema: { readonly parse: (value: unknown) => TResult },
-  matches: (result: TResult) => boolean,
-) => ({
-  parse: (value: unknown): TResult => {
-    const result = schema.parse(value);
-    if (!matches(result))
-      throw new MaiaClientError(
-        "invalid_response",
-        `The ${method} response did not match the request.`,
-      );
-    return result;
-  },
-});
-
 /** A receipt of this command and method that targets this Session. */
 const receiptNames = (
   receipt: CommandReceipt,
@@ -196,8 +197,6 @@ type SuccessorResult = {
   readonly session: { readonly id: string };
   readonly sourceSessionId: string;
 };
-
-type Named = { readonly commandId: string; readonly sessionId: string };
 
 /**
  * A confirmation's result for the Session it named: a successor (a fork, or
@@ -234,30 +233,6 @@ const previews = (parameters: Named, result: Named): boolean =>
   result.commandId === parameters.commandId &&
   result.sessionId === parameters.sessionId;
 
-/** A confirmation as a verified mutation: an answer that does not match reports `outcome_unknown`. */
-const confirmWith =
-  <TError>(
-    request: LocalNodeEffectRequester<TError>,
-    options: LocalNodeRequestOptions,
-  ) =>
-  <TResult extends SuccessorResult>(
-    payload: LocalNodeRequestPayload & { readonly parameters: Named },
-    schema: { readonly parse: (value: unknown) => TResult },
-    inPlace: boolean,
-  ) =>
-    verifiedMutation(
-      request(
-        payload,
-        matching(
-          payload.method,
-          schema,
-          confirmsFor(payload.parameters, inPlace),
-        ),
-        options,
-      ),
-      options,
-    );
-
 type SessionBranchingOperations<TError> = EffectClient<
   SessionBranchingClient,
   MaiaClientError | TError
@@ -270,10 +245,10 @@ const makeSessionForkOperations = <TError>(
   "confirmSessionFork" | "previewSessionFork"
 > => ({
   confirmSessionFork: (parameters, options) =>
-    confirmWith(request, options)(
+    verifiedWith(request, options)(
       { method: "session.fork.confirm", parameters },
       sessionForkConfirmResultSchema,
-      false,
+      confirmsFor(parameters, false),
     ),
   previewSessionFork: (parameters, options) =>
     request(
@@ -297,10 +272,10 @@ const makeSessionSwitchOperations = <TError>(
   "confirmSessionSwitch" | "previewSessionSwitch"
 > => ({
   confirmSessionSwitch: (parameters, options) =>
-    confirmWith(request, options)(
+    verifiedWith(request, options)(
       { method: "session.switch.confirm", parameters },
       sessionSwitchConfirmResultSchema,
-      parameters.mode === "in-place",
+      confirmsFor(parameters, parameters.mode === "in-place"),
     ),
   previewSessionSwitch: (parameters, options) =>
     request(
