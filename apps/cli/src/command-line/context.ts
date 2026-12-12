@@ -168,6 +168,7 @@ import type {
   StartSessionInput,
 } from "../session/index.js";
 import type { InteractionCliDependencies } from "../session/interaction/index.js";
+import type { SessionMarks } from "../session/marks/index.js";
 import type {
   CancelTurnInput,
   EditTurnInput,
@@ -224,6 +225,7 @@ export type CliDependencies = Partial<
     RoutineCliDependencies &
     RunLedgerCliDependencies &
     SecretCliDependencies &
+    SessionMarks &
     SkillsSyncCliDependencies &
     TriggerCliDependencies &
     McpServersCliDependencies &
@@ -272,7 +274,6 @@ export type CliDependencies = Partial<
   readonly checkRunInbox: (
     input: Parameters<OrchestrationClient["checkRunInbox"]>[0],
   ) => CliNodeEffect<OrchestrationInboxCheckResult>;
-  readonly clearSessionSnooze?: SessionClient["clearSessionSnooze"];
   readonly closeTerminal: (
     input: Parameters<TerminalClient["closeTerminal"]>[0],
   ) => CliNodeEffect<LiveTerminalCloseResult>;
@@ -363,7 +364,6 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly projectId: string;
   }) => CliNodeEffect<WorkspaceListResult>;
-  readonly markSessionRead?: SessionClient["markSessionRead"];
   readonly observeSessions?: (input: {
     readonly sessionIds?: readonly string[];
     readonly stallAfterSeconds?: number;
@@ -371,7 +371,6 @@ export type CliDependencies = Partial<
   readonly openRunQuestion: (
     input: Parameters<OrchestrationClient["openRunQuestion"]>[0],
   ) => CliNodeEffect<OrchestrationQuestionOpenResult>;
-  readonly pinSession?: SessionClient["pinSession"];
   readonly planExecutionRelocation?: (
     input: PlanExecutionRelocationInput,
   ) => CliNodeEffect<ExecutionRelocationPlanResult>;
@@ -420,7 +419,6 @@ export type CliDependencies = Partial<
   readonly removeExecutionWorktree?: (
     input: RemoveExecutionWorktreeInput,
   ) => CliNodeEffect<ExecutionWorktreeRemoveApplyResult>;
-  readonly renameSession?: SessionClient["renameSession"];
   readonly replyRunQuestion: (
     input: Parameters<OrchestrationClient["replyRunQuestion"]>[0],
   ) => CliNodeEffect<OrchestrationQuestionReplyResult>;
@@ -449,8 +447,6 @@ export type CliDependencies = Partial<
     input: Parameters<SessionClient["sendAttachedSessionMessage"]>[0],
   ) => CliNodeEffect<SessionMessageSendResult>;
   readonly sendTurn: (input: SendTurnInput) => CliNodeEffect<TurnSendResult>;
-  readonly setSessionSettings?: SessionClient["setSessionSettings"];
-  readonly setSessionSnooze?: SessionClient["setSessionSnooze"];
   readonly setSessionUsageLimit?: SessionClient["setSessionUsageLimit"];
   readonly settleRunDispatchTerminal: (
     input: Parameters<OrchestrationClient["settleRunDispatchTerminal"]>[0],
@@ -519,7 +515,6 @@ export type CliDependencies = Partial<
   readonly stopSession?: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStopResult>;
-  readonly unarchiveSession?: SessionClient["unarchiveSession"];
   readonly waitSession?: SessionClient["waitSession"];
   readonly waitTerminal?: TerminalClient["waitTerminal"];
   readonly waitTurns?: (input: WaitTurnsInput) => CliNodeEffect<TurnWaitResult>;

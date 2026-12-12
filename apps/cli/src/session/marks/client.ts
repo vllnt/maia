@@ -1,12 +1,19 @@
 import type {
   LocalNodeRequestOptions,
   SessionPinParameters,
+  SessionPinResult,
   SessionReadMarkParameters,
+  SessionReadMarkResult,
   SessionRenameParameters,
+  SessionRenameResult,
   SessionSettingsSetParameters,
+  SessionSettingsSetResult,
   SessionSnoozeClearParameters,
+  SessionSnoozeClearResult,
   SessionSnoozeSetParameters,
+  SessionSnoozeSetResult,
   SessionUnarchiveParameters,
+  SessionUnarchiveResult,
 } from "@maiaos/sdk";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import type * as Effect from "effect/Effect";
@@ -15,6 +22,38 @@ import type {
   CliNodeEffect,
   CliNodeOperations,
 } from "../../local-node/index.js";
+
+/** The marks on the Session itself: title, pin, model and effort, archive. */
+type SessionRecordMarks = {
+  readonly pinSession: (
+    parameters: SessionPinParameters,
+  ) => CliNodeEffect<SessionPinResult>;
+  readonly renameSession: (
+    parameters: SessionRenameParameters,
+  ) => CliNodeEffect<SessionRenameResult>;
+  readonly setSessionSettings: (
+    parameters: SessionSettingsSetParameters,
+  ) => CliNodeEffect<SessionSettingsSetResult>;
+  readonly unarchiveSession: (
+    parameters: SessionUnarchiveParameters,
+  ) => CliNodeEffect<SessionUnarchiveResult>;
+};
+
+/** The acting person's own read mark and snooze of the Session. */
+type SessionTriageMarks = {
+  readonly clearSessionSnooze: (
+    parameters: SessionSnoozeClearParameters,
+  ) => CliNodeEffect<SessionSnoozeClearResult>;
+  readonly markSessionRead: (
+    parameters: SessionReadMarkParameters,
+  ) => CliNodeEffect<SessionReadMarkResult>;
+  readonly setSessionSnooze: (
+    parameters: SessionSnoozeSetParameters,
+  ) => CliNodeEffect<SessionSnoozeSetResult>;
+};
+
+/** The Session mark operations a command takes from the CLI's context. */
+export type SessionMarks = SessionRecordMarks & SessionTriageMarks;
 
 /**
  * One Session mark through this command's Node: the SDK checks the request
@@ -35,8 +74,9 @@ const mark =
       { commandId: parameters.commandId },
     );
 
-/** The marks on the Session itself: title, pin, model and effort, archive. */
-const makeSessionRecordMarks = (node: CliNodeOperations) => ({
+const makeSessionRecordMarks = (
+  node: CliNodeOperations,
+): SessionRecordMarks => ({
   pinSession: mark(node, (client, parameters: SessionPinParameters, options) =>
     client.pinSession(parameters, options),
   ),
@@ -57,8 +97,9 @@ const makeSessionRecordMarks = (node: CliNodeOperations) => ({
   ),
 });
 
-/** The acting person's own read mark and snooze of the Session. */
-const makeSessionTriageMarks = (node: CliNodeOperations) => ({
+const makeSessionTriageMarks = (
+  node: CliNodeOperations,
+): SessionTriageMarks => ({
   clearSessionSnooze: mark(
     node,
     (client, parameters: SessionSnoozeClearParameters, options) =>
@@ -77,10 +118,9 @@ const makeSessionTriageMarks = (node: CliNodeOperations) => ({
 });
 
 /** The marks a person puts on one Session. */
-export const makeSessionMarksClient = (node: CliNodeOperations) => ({
+export const makeSessionMarksClient = (
+  node: CliNodeOperations,
+): SessionMarks => ({
   ...makeSessionRecordMarks(node),
   ...makeSessionTriageMarks(node),
 });
-
-/** The Session mark operations a command takes from the CLI's context. */
-export type SessionMarks = ReturnType<typeof makeSessionMarksClient>;
