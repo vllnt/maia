@@ -105,12 +105,14 @@ one exposure record for the CLI, MCP, Desktop, mobile, voice and Agent
 definitions; a method with no descriptor fails the registry test and the
 parity check. Each MCP tool and its SDK call are generated from the
 descriptor (`projections.coordinator` and `sdk`), and the protocol and CLI
-tests fail and name any tool that lacks a definition or a call. The SDK
-build generates the typed call's table of operations and idempotency,
-`packages/sdk/src/call/bound-operations.ts`, from the built registry, so a
-client bundle carries the table and not the descriptors; a build that finds
-the committed table missing or stale rewrites it and fails until the
-rewritten file is committed. Assert
+tests fail and name any tool that lacks a definition or a call. The typed
+call's table of operations and idempotency,
+`packages/sdk/src/call/bound-operations.ts`, is generated from the built
+registry, so a client bundle carries the table and not the descriptors. The
+SDK build checks the committed table and writes nothing: it fails on a
+missing or stale table until `pnpm pins:write` regenerates it and the file is
+committed, and every SDK compile rejects a table that lacks an operation.
+Assert
 outcomes (values, rows, receipts, events, bytes); keep call assertions for
 "must not happen" guards.
 
@@ -308,7 +310,8 @@ entries sorted, one per line. Two changes that add different entries touch
 different lines, so they merge without a conflict, where a count or a digest
 made every change edit the same line. After a change to one of those lists,
 run `pnpm pins:write`: it reruns only the pinning tests, which rewrite their
-files, rewrites the catalog lock, and the diff shows what changed. A test
+files, rewrites the catalog lock and the SDK's typed call table, and the diff
+shows what changed. A test
 whose list no longer matches its file fails with a message that names that
 command.
 
