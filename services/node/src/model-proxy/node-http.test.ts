@@ -258,9 +258,13 @@ type CountingUpstream = {
 /**
  * Trusts the test authority for the scope, then serves `/v1/redirect` as a
  * 307 with a body, `/v1/hold` as one SSE chunk left open, and anything else
- * as its path and bearer token.
+ * as its path and bearer token, on `host` and `port` (any free port by
+ * default).
  */
-const countingUpstream = Effect.gen(function* () {
+const listenCounting = Effect.fn("listenCounting")(function* (
+  host: string,
+  port: number,
+) {
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       const before = getCACertificates("default");
@@ -304,9 +308,9 @@ const countingUpstream = Effect.gen(function* () {
     state.connections.push(socket);
     socket.once("close", () => Queue.offerUnsafe(closed, true));
   });
-  const port = yield* Effect.acquireRelease(
+  const bound = yield* Effect.acquireRelease(
     Effect.callback<number>((resume) => {
-      server.listen(0, "127.0.0.1", () => {
+      server.listen(port, host, () => {
         const bound = server.address();
         resume(
           Effect.succeed(
@@ -323,20 +327,28 @@ const countingUpstream = Effect.gen(function* () {
         });
       }),
   );
-  return { ...state, closed, port } satisfies CountingUpstream;
+  return { ...state, closed, port: bound } satisfies CountingUpstream;
 });
 
+const countingUpstream = listenCounting("127.0.0.1", 0);
+
 /** One request to the upstream over the transport, its body read to the end. */
-const fetchText = (port: number, path: string, host = "api.example.com") =>
+const fetchText = (
+  port: number,
+  path: string,
+  target: { address?: NetAddress.IpAddress; host?: string } = {},
+) =>
   Effect.gen(function* () {
     const transport = yield* UpstreamTransport;
     const response = yield* transport.send({
-      address: loopback,
+      address: target.address ?? loopback,
       body: new Uint8Array(),
       headers: {},
       key: Redacted.make(KEY),
       method: "GET",
-      url: new URL(`https://${host}:${String(port)}${path}`),
+      url: new URL(
+        `https://${target.host ?? "api.example.com"}:${String(port)}${path}`,
+      ),
     });
     return yield* response.body.pipe(Stream.decodeText(), Stream.mkString);
   }).pipe(Effect.scoped);
@@ -421,17 +433,65 @@ describe("upstream connections kept alive", () => {
     }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
   );
 
-  it.effect("never shares a connection between two checked addresses", () =>
-    Effect.gen(function* () {
-      const first = yield* countingUpstream;
-      const second = yield* countingUpstream;
-      yield* fetchText(first.port, "/v1/a");
-      yield* fetchText(second.port, "/v1/a");
-      yield* fetchText(first.port, "/v1/b");
-      yield* fetchText(second.port, "/v1/b");
+  it.effect(
+    "keeps one connection per checked address for the same name and port",
+    () =>
+      Effect.gen(function* () {
+        const ipv4 = yield* countingUpstream;
+        const ipv6 = yield* listenCounting("::1", ipv4.port);
+        yield* fetchText(ipv4.port, "/v1/a", {
+          address: NetAddress.ipv4Loopback,
+        });
+        yield* fetchText(ipv4.port, "/v1/a", {
+          address: NetAddress.ipv6Loopback,
+        });
+        yield* fetchText(ipv4.port, "/v1/b", {
+          address: NetAddress.ipv4Loopback,
+        });
+        yield* fetchText(ipv4.port, "/v1/b", {
+          address: NetAddress.ipv6Loopback,
+        });
 
-      expect(first.connections).toHaveLength(1);
-      expect(second.connections).toHaveLength(1);
+        expect(ipv4.connections).toHaveLength(1);
+        expect(ipv4.authorizations).toHaveLength(2);
+        expect(ipv6.connections).toHaveLength(1);
+        expect(ipv6.authorizations).toHaveLength(2);
+      }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
+  );
+
+  it.effect("keeps at most four idle connections and reuses a kept one", () =>
+    Effect.gen(function* () {
+      const upstream = yield* countingUpstream;
+      const transport = yield* UpstreamTransport;
+      const responses = yield* Effect.forEach(
+        [1, 2, 3, 4, 5, 6],
+        () =>
+          transport.send({
+            address: loopback,
+            body: new Uint8Array(),
+            headers: {},
+            key: Redacted.make(KEY),
+            method: "GET",
+            url: new URL(
+              `https://api.example.com:${String(upstream.port)}/v1/hold`,
+            ),
+          }),
+        { concurrency: "unbounded" },
+      );
+      expect(upstream.connections).toHaveLength(6);
+      expect(upstream.held).toHaveLength(6);
+
+      upstream.held.forEach((held) => held.end());
+      yield* Effect.forEach(responses, (response) =>
+        Stream.runDrain(response.body),
+      );
+      expect(yield* Queue.take(upstream.closed)).toBe(true);
+      expect(yield* Queue.take(upstream.closed)).toBe(true);
+      expect(yield* fetchText(upstream.port, "/v1/after")).toBe(
+        `/v1/after Bearer ${KEY}`,
+      );
+      expect(upstream.connections).toHaveLength(6);
+      expect(yield* Queue.size(upstream.closed)).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(nodeUpstreamTransport)),
   );
 
@@ -475,11 +535,9 @@ describe("upstream connections kept alive", () => {
       Effect.gen(function* () {
         const upstream = yield* countingUpstream;
         yield* fetchText(upstream.port, "/v1/a");
-        const refused = yield* fetchText(
-          upstream.port,
-          "/v1/a",
-          "other.example.com",
-        ).pipe(Effect.flip);
+        const refused = yield* fetchText(upstream.port, "/v1/a", {
+          host: "other.example.com",
+        }).pipe(Effect.flip);
         yield* fetchText(upstream.port, "/v1/b");
 
         expect(refused.reason).toBe("upstream_failed");
