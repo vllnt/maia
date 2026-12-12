@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import {
+  boardTaskAssignParametersSchema,
   boardTaskCancelParametersSchema,
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
   INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW,
@@ -44,16 +45,26 @@ const ATTACHED = invocationContextShowResultSchema.parse({
 /** A store that records the callers it served and answers nothing useful. */
 const recordingStore = () => {
   const callers: BoardCaller[] = [];
+  const routes: string[] = [];
   const answer = (caller: BoardCaller) =>
     Effect.sync(() => {
       callers.push(caller);
+      routes.push("store");
     }).pipe(Effect.andThen(Effect.die("served")));
+  const authorize = (method: string) => (caller: BoardCaller) =>
+    Effect.sync(() => {
+      callers.push(caller);
+      routes.push(method);
+    });
   const store: BoardStore = {
+    assign: {
+      authorize: authorize("board.task.assign"),
+      method: "board.task.assign",
+      parameters: boardTaskAssignParametersSchema,
+      transact: () => Effect.die("served"),
+    },
     cancel: {
-      authorize: (caller) =>
-        Effect.sync(() => {
-          callers.push(caller);
-        }),
+      authorize: authorize("board.task.cancel"),
       method: "board.task.cancel",
       parameters: boardTaskCancelParametersSchema,
       transact: () => Effect.die("served"),
@@ -67,7 +78,7 @@ const recordingStore = () => {
     read: answer,
     thread: answer,
   };
-  return { callers, store };
+  return { callers, routes, store };
 };
 
 describe("the operator's board route", () => {
@@ -109,6 +120,38 @@ describe("the operator's board route", () => {
         );
         expect(refused.code).toBe("authentication_failed");
         expect(callers).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "runs an operator assign through the kernel, and refuses an Invocation attachment credential before it",
+    () =>
+      Effect.gen(function* () {
+        const request = {
+          method: "board.task.assign",
+          parameters: {
+            commandId: "command_01",
+            expectedRevision: "1",
+            pool: true,
+            taskId: "task_01",
+          },
+        } as const;
+        const attached = recordingStore();
+        const refused = yield* Effect.flip(
+          executeBoardRequest(
+            { board: attached.store, profile: "test" },
+            request,
+            new Uint8Array([1]),
+          ),
+        );
+        expect(refused.code).toBe("authentication_failed");
+        expect(attached.callers).toEqual([]);
+        const { callers, routes, store } = recordingStore();
+        yield* Effect.exit(
+          executeBoardRequest({ board: store, profile: "test" }, request),
+        );
+        expect(routes).toEqual(["board.task.assign"]);
+        expect(callers).toEqual([yield* operatorCaller(CLIENT)]);
       }),
   );
 

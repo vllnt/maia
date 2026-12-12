@@ -881,7 +881,7 @@ const cancelOrReopen = (
   });
 };
 
-/** Every task change but a cancel, which goes through the kernel. */
+/** Every task change but a cancel, which goes through the kernel; `manage.ts` holds an assign. */
 export type BoardLegacyMutationRequest = Exclude<
   BoardMutationRequest,
   Request<"board.task.cancel">

@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
 
-import { boardTaskCancelParametersSchema } from "@maiaos/protocol";
+import {
+  boardTaskAssignParametersSchema,
+  boardTaskCancelParametersSchema,
+  type RuntimeSchema,
+} from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
 import { kernelCall, type KernelOperation } from "../kernel/index.js";
@@ -16,6 +20,7 @@ import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type {
   BoardCaller,
+  BoardKernelRequest,
   BoardManageRequest,
   BoardMutationRequest,
   BoardPlanRequest,
@@ -23,8 +28,12 @@ import type {
   BoardResult,
   BoardThreadRequest,
 } from "./contract.js";
-import { isBoardManageRequest, isBoardThreadReadRequest } from "./contract.js";
-import { manageBoard } from "./manage.js";
+import {
+  isBoardKernelRequest,
+  isBoardManageRequest,
+  isBoardThreadReadRequest,
+} from "./contract.js";
+import { assignTask, manageBoard } from "./manage.js";
 import {
   type BoardMint,
   cancelTask,
@@ -44,20 +53,32 @@ import type { BoardSource } from "./records.js";
 import { mutateThread } from "./thread-mutations.js";
 import { readBoardThreads } from "./thread-reads.js";
 
-type CancelRequest = Extract<
-  BoardMutationRequest,
-  { readonly method: "board.task.cancel" }
+type KernelRequest<TMethod extends BoardKernelRequest["method"]> = Extract<
+  BoardKernelRequest,
+  { readonly method: TMethod }
+>;
+
+/** A board task change as the kernel runs it. */
+type BoardTaskOperation<TRequest extends BoardKernelRequest> = KernelOperation<
+  BoardCaller,
+  TRequest["parameters"],
+  BoardResult
 >;
 
 /** `board.task.cancel` as the kernel runs it. */
-export type BoardCancelOperation = KernelOperation<
-  BoardCaller,
-  CancelRequest["parameters"],
-  BoardResult
+export type BoardCancelOperation = BoardTaskOperation<
+  KernelRequest<"board.task.cancel">
+>;
+
+/** `board.task.assign` as the kernel runs it. */
+export type BoardAssignOperation = BoardTaskOperation<
+  KernelRequest<"board.task.assign">
 >;
 
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
 export type BoardStore = {
+  /** The one assign path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly assign: BoardAssignOperation;
   /** The one cancel path: the Node's routes and `mutate` both run it through the kernel. */
   readonly cancel: BoardCancelOperation;
   /** The board at `now` for a write inside a transaction another owner holds, as the Session create a delegation joins. */
@@ -152,41 +173,84 @@ const threadWith =
           ),
         );
 
-/** No Session role reaches `board.task.cancel` (`SESSION_ROLE_OPERATIONS`); a person cancels. */
-const authorizeCancel = (caller: BoardCaller) =>
+/** Refuses a Session's caller with `message`: a person makes the change. */
+const personOnly = (message: string) => (caller: BoardCaller) =>
   caller.session === undefined
     ? Effect.void
-    : Effect.fail(
-        makeNodeRuntimeError(
-          "role_denied",
-          "A Session never cancels a task; a person does.",
-        ),
-      );
+    : Effect.fail(makeNodeRuntimeError("role_denied", message));
 
-const cancelRequest = (
-  parameters: CancelRequest["parameters"],
-): CancelRequest => ({ method: "board.task.cancel", parameters });
+/** One board task change for the kernel: who may make it, its strict schema and its change inside the transaction. */
+type TaskChange<TRequest extends BoardKernelRequest> = {
+  readonly authorize: (
+    caller: BoardCaller,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly change: (context: Context, request: TRequest) => BoardResult;
+  readonly method: TRequest["method"];
+  readonly parameters: RuntimeSchema<TRequest["parameters"]>;
+  readonly request: (parameters: TRequest["parameters"]) => TRequest;
+};
 
 /** The lookup and the change share one immediate transaction, whose clock reads after the writer lock. */
-const cancelWith = (
+const taskOperationWith = <TRequest extends BoardKernelRequest>(
   input: BoardStoreInput,
   base: ReturnType<typeof baseWith>,
-): BoardCancelOperation => ({
-  authorize: authorizeCancel,
-  method: "board.task.cancel",
-  parameters: boardTaskCancelParametersSchema,
+  { authorize, change, method, parameters, request }: TaskChange<TRequest>,
+): BoardTaskOperation<TRequest> => ({
+  authorize,
+  method,
+  parameters,
   transact: (caller, body) =>
     wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
       inImmediateTransaction(input.database, () => {
         const context = { ...base(caller), now: sampleNow() };
         return body({
-          apply: (parameters) => cancelTask(context, cancelRequest(parameters)),
-          replay: (parameters) =>
-            replayTaskCommand(context, cancelRequest(parameters)),
+          apply: (decoded) => change(context, request(decoded)),
+          replay: (decoded) => replayTaskCommand(context, request(decoded)),
         });
       }),
     ),
 });
+
+/** No Session role reaches `board.task.cancel` (`SESSION_ROLE_OPERATIONS`); a person cancels. */
+const cancelWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardCancelOperation =>
+  taskOperationWith(input, base, {
+    authorize: personOnly("A Session never cancels a task; a person does."),
+    change: cancelTask,
+    method: "board.task.cancel",
+    parameters: boardTaskCancelParametersSchema,
+    request: (parameters) => ({ method: "board.task.cancel", parameters }),
+  });
+
+/** The board's owner assigns; a Session's credential never does (BRD-1n). */
+const assignWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardAssignOperation =>
+  taskOperationWith(input, base, {
+    authorize: personOnly(
+      "A Session cannot assign a task; the board's owner does.",
+    ),
+    change: assignTask,
+    method: "board.task.assign",
+    parameters: boardTaskAssignParametersSchema,
+    request: (parameters) => ({ method: "board.task.assign", parameters }),
+  });
+
+/**
+ * Runs a kernel task change for the caller `authenticate` yields: the
+ * Node's routes authenticate inside the kernel, `mutate` passes its caller.
+ */
+export const callBoardKernel = (
+  store: Pick<BoardStore, "assign" | "cancel">,
+  authenticate: Effect.Effect<BoardCaller, NodeRuntimeError>,
+  request: BoardKernelRequest,
+): Effect.Effect<BoardResult, NodeRuntimeError> =>
+  request.method === "board.task.cancel"
+    ? kernelCall(store.cancel, { authenticate, input: request.parameters })
+    : kernelCall(store.assign, { authenticate, input: request.parameters });
 
 /** A caller's context without its clock. */
 const baseWith = (input: BoardStoreInput) => (caller: BoardCaller) => ({
@@ -206,19 +270,16 @@ const inspectWith =
       ),
     );
 
-/** A cancel runs through the kernel; every other change takes the writer lock here. */
+/** An assign or a cancel runs through the kernel; every other change takes the writer lock here. */
 const mutateWith =
   (
     input: BoardStoreInput,
     base: ReturnType<typeof baseWith>,
-    cancel: BoardCancelOperation,
+    kernel: Pick<BoardStore, "assign" | "cancel">,
   ): BoardStore["mutate"] =>
   (caller, request, binding) =>
-    request.method === "board.task.cancel"
-      ? kernelCall(cancel, {
-          authenticate: Effect.succeed(caller),
-          input: request.parameters,
-        })
+    isBoardKernelRequest(request)
+      ? callBoardKernel(kernel, Effect.succeed(caller), request)
       : wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) => {
           const context = { ...base(caller), sampleNow };
           if (request.method === "board.task.plan")
@@ -235,9 +296,12 @@ const mutateWith =
 export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
   const base = baseWith(input);
   const inspect = inspectWith(base);
-  const cancel = cancelWith(input, base);
+  const kernel = {
+    assign: assignWith(input, base),
+    cancel: cancelWith(input, base),
+  };
   return {
-    cancel,
+    ...kernel,
     contextAt: (caller, now) => ({ ...base(caller), now }),
     heldTasks: (sessionIds) =>
       Effect.flatMap(DateTime.now, (now) =>
@@ -246,7 +310,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
         ),
       ),
     inspect,
-    mutate: mutateWith(input, base, cancel),
+    mutate: mutateWith(input, base, kernel),
     read: (caller, request) =>
       inspect(caller, ({ now }) => readWith(input, now)(caller, request)),
     thread: threadWith(input),

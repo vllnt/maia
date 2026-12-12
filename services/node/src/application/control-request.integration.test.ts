@@ -33,6 +33,8 @@ import {
   setGuards,
   startedChild,
 } from "./testing/orchestrator.js";
+import { post } from "./testing/session-fixture-http.js";
+import { bearer, callOverHttp, serve } from "./testing/session-http.js";
 import {
   registerOtherProject,
   registerOtherWorkspace,
@@ -1513,5 +1515,71 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
           ),
         ).toBe("role_denied");
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("board changes over the Node's HTTP door", () => {
+  it.effect(
+    "answers a stale cancel and a stale assign with 409 and writes nothing, then assigns through the kernel",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { fixture, origin } = yield* serve;
+          const task = yield* createBoardTask(fixture, "command_http_create");
+          const answered = (call: {
+            readonly method: string;
+            readonly parameters: object;
+          }) =>
+            quiet(
+              fixture,
+              Effect.all([
+                post(origin, [bearer], call),
+                Effect.map(callOverHttp(origin, [bearer], call), (payload) =>
+                  payload.ok ? payload.result.method : payload.error.code,
+                ),
+              ]),
+            );
+          const stale = { expectedRevision: "2", taskId: task.id };
+          expect(
+            yield* answered({
+              method: "board.task.cancel",
+              parameters: { ...stale, commandId: "command_http_cancel" },
+            }),
+          ).toEqual([409, "board_revision_conflict"]);
+          expect(
+            yield* answered({
+              method: "board.task.assign",
+              parameters: {
+                ...stale,
+                commandId: "command_http_assign",
+                pool: true,
+              },
+            }),
+          ).toEqual([409, "board_revision_conflict"]);
+          const [assigned, records] = yield* observed(
+            fixture,
+            callOverHttp(origin, [bearer], {
+              method: "board.task.assign",
+              parameters: {
+                commandId: "command_http_assign_person",
+                expectedRevision: task.revision,
+                personAssignee: "person_01",
+                taskId: task.id,
+              },
+            }),
+          );
+          expect(assigned).toMatchObject({
+            ok: true,
+            result: {
+              delivery: "new",
+              method: "board.task.assign",
+              task: { personAssignee: "person_01", revision: "2" },
+            },
+          });
+          expect(records).toEqual([
+            signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 2),
+          ]);
+        }),
+      ),
   );
 });

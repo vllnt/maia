@@ -1,23 +1,32 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import {
+  type BoardTaskAssignParameters,
+  MAIA_PROTOCOL_VERSION,
+} from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
-import { kernelCall } from "../kernel/index.js";
+import { kernelCall, type KernelOperation } from "../kernel/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { admitRequest, statusCode } from "../runtime/node-api/request/index.js";
 import { onBeforeCommit } from "../storage/transaction/index.js";
 
-import type { BoardCaller } from "./contract.js";
-import type { BoardCancelOperation, BoardStore } from "./store.js";
+import type { BoardCaller, BoardResult } from "./contract.js";
+import type {
+  BoardAssignOperation,
+  BoardCancelOperation,
+  BoardStore,
+} from "./store.js";
 import {
   boardDatabase,
   boardStore,
   codeOf,
   expectMethod,
   OPERATOR,
+  refusalOf,
+  send,
   sessionCaller,
 } from "./testing/store.js";
 import { claimTask, createTask } from "./testing/task.js";
@@ -50,15 +59,17 @@ type Parameters = {
   readonly taskId: string;
 };
 
-/** The store's cancel with a count of the transactions it opened. */
-const counted = (store: BoardStore) => {
+/** A board operation of the kernel with a count of the transactions it opened. */
+const counted = <TInput>(
+  source: KernelOperation<BoardCaller, TInput, BoardResult>,
+) => {
   let transactions = 0;
-  const operation: BoardCancelOperation = {
-    ...store.cancel,
+  const operation: KernelOperation<BoardCaller, TInput, BoardResult> = {
+    ...source,
     transact: (caller, body) =>
       Effect.suspend(() => {
         transactions += 1;
-        return store.cancel.transact(caller, body);
+        return source.transact(caller, body);
       }),
   };
   return { operation, transactions: () => transactions };
@@ -189,7 +200,7 @@ describe("board.task.cancel through the kernel", () => {
         const parameters = yield* openTask(store);
         yield* cancel(store.cancel, parameters);
         const after = snapshot(database, parameters.taskId);
-        const { operation, transactions } = counted(store);
+        const { operation, transactions } = counted(store.cancel);
         const code = yield* codeOf(
           cancel(operation, { ...parameters, extra: 1 }),
         );
@@ -288,7 +299,7 @@ describe("board.task.cancel through the kernel", () => {
         const { store } = setup();
         const parameters = yield* openTask(store);
         yield* cancel(store.cancel, parameters);
-        const { operation, transactions } = counted(store);
+        const { operation, transactions } = counted(store.cancel);
         const denied = yield* codeOf(
           cancel(operation, parameters, sessionCaller("session_01")),
         );
@@ -311,6 +322,177 @@ describe("board.task.cancel through the kernel", () => {
         );
         expect(failedAuthentication).toBe("authentication_failed");
         expect(transactions()).toBe(0);
+      }),
+  );
+});
+
+/** An owner's assign on the store's change path, which runs it through the kernel. */
+const assign = (
+  store: BoardStore,
+  parameters: BoardTaskAssignParameters,
+  caller: BoardCaller = OPERATOR,
+) =>
+  Effect.map(
+    send(store, caller, { method: "board.task.assign", parameters }),
+    (result) => expectMethod(result, "board.task.assign"),
+  );
+
+const PERSON = { personAssignee: "person_01" } as const;
+
+describe("board.task.assign through the kernel", () => {
+  it.effect(
+    "refuses a Session before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = { ...(yield* openTask(store)), ...PERSON };
+        const first = yield* assign(store, parameters);
+        expect(first.task).toMatchObject({
+          personAssignee: "person_01",
+          revision: "2",
+        });
+        const after = snapshot(database, parameters.taskId);
+        const denied = yield* refusalOf(
+          assign(store, parameters, sessionCaller("session_01")),
+        );
+        expect(denied).toEqual({
+          code: "role_denied",
+          message: "A Session cannot assign a task; the board's owner does.",
+        });
+        const { operation, transactions } = counted(store.assign);
+        expect(
+          yield* codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(sessionCaller("session_01")),
+              input: parameters,
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(transactions()).toBe(0);
+        expect(snapshot(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "decodes strictly before the lookup: an excess field or not exactly one target writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = { ...(yield* openTask(store)), pool: true as const };
+        yield* assign(store, parameters);
+        const after = snapshot(database, parameters.taskId);
+        const excess = { ...parameters, extra: 1 };
+        const none = {
+          commandId: command(),
+          expectedRevision: "2",
+          taskId: parameters.taskId,
+        };
+        const invalid: readonly BoardTaskAssignParameters[] = [
+          excess,
+          { ...none, ...PERSON, pool: true },
+          none,
+        ];
+        const codes = yield* Effect.forEach(invalid, (input) =>
+          codeOf(assign(store, input)),
+        );
+        expect(codes).toEqual(invalid.map(() => "frame_invalid"));
+        const { operation, transactions } = counted(store.assign);
+        yield* Effect.forEach(invalid, (input) =>
+          codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(OPERATOR),
+              input,
+            }),
+          ),
+        );
+        expect(transactions()).toBe(0);
+        expect(snapshot(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "replays a lost reply, refuses the command id for another target or actor, and refuses a stale revision with 409",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = { ...(yield* openTask(store)), ...PERSON };
+        const first = yield* assign(store, parameters);
+        expect(first.delivery).toBe("new");
+        const after = snapshot(database, parameters.taskId);
+        const retry = yield* assign(store, parameters);
+        expect(retry.delivery).toBe("duplicate");
+        expect(retry.receipt).toEqual(first.receipt);
+        const conflicts = yield* Effect.forEach(
+          [
+            assign(store, { ...parameters, personAssignee: "person_02" }),
+            assign(store, parameters, {
+              actorId: "actor_person_02",
+              principal: { id: "actor_person_02", kind: "person" },
+            }),
+          ],
+          codeOf,
+        );
+        expect(conflicts).toEqual(["storage_conflict", "storage_conflict"]);
+        const stale = yield* codeOf(
+          assign(store, { ...parameters, commandId: command() }),
+        );
+        expect(stale).toBe("board_revision_conflict");
+        expect(statusCode("board_revision_conflict")).toBe(409);
+        expect(snapshot(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "commits ten synchronized duplicates once, and rolls back a fault so a retry commits",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = { ...(yield* openTask(store)), pool: true as const };
+        const before = snapshot(database, parameters.taskId);
+        database.exec(
+          `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
+           BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
+        );
+        expect(yield* codeOf(assign(store, parameters))).toBe("storage_failed");
+        expect(database.isTransaction).toBe(false);
+        expect(snapshot(database, parameters.taskId)).toEqual(before);
+        database.exec("DROP TRIGGER kernel_fault");
+
+        const latch = yield* Deferred.make<true>();
+        const racing: BoardAssignOperation = {
+          ...store.assign,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(store.assign.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(
+            kernelCall(racing, {
+              authenticate: Effect.succeed(OPERATOR),
+              input: parameters,
+            }).pipe(
+              Effect.map((result) => expectMethod(result, "board.task.assign")),
+            ),
+          ),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(answers.map((answer) => answer.delivery).sort()).toEqual([
+          ...Array.from({ length: 9 }, () => "duplicate"),
+          "new",
+        ]);
+        expect(
+          new Set(answers.map((answer) => answer.receipt.receiptId)).size,
+        ).toBe(1);
+        const after = snapshot(database, parameters.taskId);
+        expect(after.task).toMatchObject({ revision: 2, state: "ready" });
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
       }),
   );
 });
