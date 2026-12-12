@@ -157,7 +157,7 @@ const run = <TValue, TError>(
     ),
   );
 
-const opened = (intent: "create" | "existing" = "create") =>
+const opened = (intent: "create" | "open" | "read" = "create") =>
   openCredentialDirectory(directory(), intent);
 
 const problemOf = async (
@@ -195,7 +195,7 @@ describe("the credentials directory", () => {
   });
 
   it("never makes the directory for a profile that already started, so a vanished one stays failed", async () => {
-    expect(await problemOf(opened("existing"))).toBe("missing");
+    expect(await problemOf(opened("open"))).toBe("missing");
     expect(await readdir(root)).toEqual([]);
   });
 
@@ -204,7 +204,7 @@ describe("the credentials directory", () => {
     await chmod(directory(), 0o755);
 
     expect(await problemOf(opened())).toBe("unsafe");
-    expect(await problemOf(opened("existing"))).toBe("unsafe");
+    expect(await problemOf(opened("open"))).toBe("unsafe");
     expect(await modeOf(directory())).toBe(0o755);
   });
 
@@ -511,7 +511,7 @@ describe("what a crash leaves behind", () => {
     const { nlink } = await stat(published);
     expect(nlink).toBe(2);
 
-    const files = await run(opened("existing"));
+    const files = await run(opened("open"));
 
     expect(await readdir(directory())).toEqual([NAME]);
     expect(await run(files.read(NAME))).toEqual(Option.some(BYTES));
@@ -538,7 +538,7 @@ describe("what a crash leaves behind", () => {
     ];
     await Promise.all(names.map((name) => place(name, BYTES)));
 
-    await run(opened("existing"));
+    await run(opened("open"));
 
     const remaining = await readdir(directory());
     expect(remaining.sort()).toEqual([...names].sort());
@@ -548,7 +548,7 @@ describe("what a crash leaves behind", () => {
     await run(opened());
 
     const problem = await Effect.runPromise(
-      Effect.flip(opened("existing")).pipe(
+      Effect.flip(opened("open")).pipe(
         Effect.provide(
           Layer.provideMerge(
             faultyFileSystem({
@@ -562,5 +562,43 @@ describe("what a crash leaves behind", () => {
     );
 
     expect(problem.problem).toBe("io");
+  });
+});
+
+describe("a read-only open beside a writer", () => {
+  const temporary = `${NAME}.${SUFFIX}.tmp`;
+  const pending = Buffer.from("cGVuZGluZw==\n");
+
+  it("keeps a writer's temporary file and its contents, syncs nothing and refuses to publish", async () => {
+    await run(opened());
+    await place(NAME, BYTES);
+    await place(temporary, pending);
+    let syncs = 0;
+    hooks.directory = Effect.sync(() => {
+      syncs += 1;
+    });
+
+    const files = await run(opened("read"));
+    const read = await run(files.read(NAME));
+    const refused = await problemOf(
+      files.publish({ bytes: REPLACEMENT, fileName: OTHER_NAME }),
+    );
+
+    expect(read).toEqual(Option.some(BYTES));
+    expect(refused).toBe("unsafe");
+    expect(syncs).toBe(0);
+    const remaining = await readdir(directory());
+    expect(remaining.toSorted()).toEqual([NAME, temporary].toSorted());
+    expect(await readFile(join(directory(), temporary))).toEqual(pending);
+  });
+
+  it("never makes a missing directory and refuses one other users can enter", async () => {
+    expect(await problemOf(opened("read"))).toBe("missing");
+    expect(await readdir(root)).toEqual([]);
+    await run(opened());
+    await chmod(directory(), 0o755);
+
+    expect(await problemOf(opened("read"))).toBe("unsafe");
+    expect(await modeOf(directory())).toBe(0o755);
   });
 });
