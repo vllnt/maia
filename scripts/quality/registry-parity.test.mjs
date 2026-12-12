@@ -28,6 +28,7 @@ import {
   inspectTreeFragment,
   joinTreeUsages,
   legacyUsage,
+  listOperationSourcePaths,
   listTreeSourcePaths,
   MAXIMUM_FLAG_BYTES,
   MAXIMUM_SCAN_FILE_BYTES,
@@ -470,9 +471,10 @@ const readSource = (/** @type {string} */ path) =>
   readFileSync(join(repositoryRoot, path), "utf8");
 
 const currentFeatureOperations = () =>
-  FEATURE_SOURCE_PATHS.flatMap((path) =>
-    parseFeatureOperations(readSource(path)),
-  );
+  [
+    ...FEATURE_SOURCE_PATHS,
+    ...listOperationSourcePaths(repositoryRoot),
+  ].flatMap((path) => parseFeatureOperations(readSource(path)));
 
 const SURFACE_GAPS_SOURCE =
   "packages/protocol/src/feature/testing/surface-gaps.ts";
@@ -697,6 +699,49 @@ const featureOperationFixture = `
     },
   ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 `;
+
+void test("reads a one-file-per-operation descriptor as its list entry", () => {
+  const entry = /\{\s*method:[\s\S]*\n {4}\},/u.exec(featureOperationFixture);
+  assert.ok(entry);
+  const file = `
+    import type { MaiaFeatureOperationDescriptor } from "../../../feature/descriptor/index.js";
+    /** A doc that names the \`method\` it describes. */
+    export const VOICE_ORCHESTRATOR_TOOL_CALL_OPERATION = ${entry[0].slice(0, -1)} as const satisfies MaiaFeatureOperationDescriptor;
+  `;
+  assert.deepEqual(
+    parseFeatureOperations(file),
+    parseFeatureOperations(featureOperationFixture),
+  );
+  assert.deepEqual(
+    parseFeatureOperations(file.replace("as const satisfies", "satisfies")),
+    [],
+  );
+});
+
+void test("lists each operation file under a protocol scope's operations folder", () => {
+  withTemporary((root) => {
+    const scope = join(root, "packages/protocol/src/scope");
+    mkdirSync(join(scope, "operations/item"), { recursive: true });
+    [
+      "feature.ts",
+      "operations/item/create.ts",
+      "operations/item/create.test.ts",
+      "operations/item/index.ts",
+      "operations/item/show.ts",
+    ].forEach((path) => {
+      writeFileSync(join(scope, path), "export {};\n");
+    });
+    assert.deepEqual(listOperationSourcePaths(root), [
+      "packages/protocol/src/scope/operations/item/create.ts",
+      "packages/protocol/src/scope/operations/item/show.ts",
+    ]);
+  });
+  assert.ok(
+    listOperationSourcePaths(repositoryRoot).includes(
+      "packages/protocol/src/board/operations/task/create.ts",
+    ),
+  );
+});
 
 void test("parses compile-time feature operations", () => {
   assert.deepEqual(parseFeatureOperations(featureOperationFixture), [

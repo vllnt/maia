@@ -7,7 +7,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
@@ -18,6 +18,8 @@ import {
   checkProgram,
   countNames,
   fixedRuns,
+  islandsReport,
+  islandsReportFlags,
   nextProgramBaseline,
   ratchetFindings,
 } from "./native-outcome.mjs";
@@ -45,7 +47,17 @@ export const scriptcFlags = [
   "--explain-dynamic",
 ];
 
+/**
+ * The probes the islands report takes besides workspace packages: a program
+ * of the root catalog's Effect alone, which no package's code obscures.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const islandProbes = {
+  "effect-probe": "scripts/fixtures/native-islands/effect-probe.ts",
+};
+
 const usage = `Usage: pnpm native:gate <package> [--entry <file>] [--write]
+       pnpm native:gate <package|effect-probe> [--entry <file>] --islands-report
        pnpm native:gate --all
        pnpm native:gate --help
 
@@ -70,6 +82,11 @@ only shrink, each fence named by a test file, and no scriptc-allow comment.
                  seeds a package that has none, locks in a shrink, or
                  re-seeds every count after a scriptc upgrade; it refuses
                  growth and any failure above.
+  --islands-report
+                 gate nothing: print as JSON the Node island reasons, by
+                 package, of scriptc coverage ${islandsReportFlags.join(" ")}.
+                 Run it on a scriptc or Effect bump, not on every change; it
+                 exits 1 when scriptc gives no report it can read.
 
 The first run installs scriptc into ${toolsPath} from its frozen lockfile, a
 one-time download of about 0.8 GB; no other command installs it.`;
@@ -775,6 +792,86 @@ export const gatePackage = ({ entry, name, root, scriptc, write = false }) => {
 };
 
 /**
+ * The folder, name and default entry of a workspace package (its
+ * baseline's entry, else src/index.ts) or of an islands probe.
+ * @param {string} root @param {string} name
+ * @returns {Readonly<{ directory: string; entry: string; name: string }> | undefined}
+ */
+const islandsTarget = (root, name) => {
+  const probe = islandProbes[name];
+  if (probe !== undefined)
+    return {
+      directory: join(root, dirname(probe)),
+      entry: basename(probe),
+      name,
+    };
+  const found = findPackage(root, name);
+  if (found === undefined) return;
+  const { packages, programs } = readBaselines(root);
+  const entry = programs?.[found.name]?.entry ?? packages[found.name]?.entry;
+  return { ...found, entry: entry ?? "src/index.ts" };
+};
+
+/** @param {string} name @returns {string} */
+const unknownTarget = (name) =>
+  `${name} is not a workspace package or an islands probe (${Object.keys(islandProbes).join(", ")})`;
+
+/**
+ * The islands report of one package or probe, as the JSON it prints, or
+ * why scriptc gave no counts. It reads the baselines for the entry and
+ * writes nothing.
+ * @param {Readonly<{ entry?: string | undefined; name: string; root: string; run?: import("./native-outcome.mjs").Run; scriptc: string }>} input
+ * @returns {Readonly<{ error: string } | { json: string }>}
+ */
+export const islandsJson = ({ entry, name, root, run, scriptc }) => {
+  const found = islandsTarget(root, name);
+  if (found === undefined) return { error: unknownTarget(name) };
+  const chosen = entry ?? found.entry;
+  const report = islandsReport({
+    directory: found.directory,
+    entry: chosen,
+    run,
+    scriptc,
+  });
+  if (typeof report === "string")
+    return { error: `Node island reasons unavailable: ${report}` };
+  const { islands, scriptc: version, total } = report;
+  const printed = {
+    entry: chosen,
+    islands,
+    package: found.name,
+    scriptc: version,
+    total,
+  };
+  return { json: JSON.stringify(printed, undefined, 2) };
+};
+
+/**
+ * Prints the islands report of one package or probe after installing
+ * scriptc; returns the exit code.
+ * @param {string} name @param {string | undefined} entry @returns {number}
+ */
+const runIslandsReport = (name, entry) => {
+  if (islandsTarget(repositoryRoot, name) === undefined) {
+    console.error(`FAIL native:gate: ${unknownTarget(name)}`);
+    return 1;
+  }
+  const { pinned, scriptc } = installedScriptc(repositoryRoot);
+  const found =
+    scriptc === undefined
+      ? {
+          error: `pnpm --dir ${toolsPath} install --frozen-lockfile left no scriptc ${pinned}`,
+        }
+      : islandsJson({ entry, name, root: repositoryRoot, scriptc });
+  if ("error" in found) {
+    console.error(`FAIL ${name}: ${found.error}`);
+    return 1;
+  }
+  console.log(found.json);
+  return 0;
+};
+
+/**
  * Whether any package has a baseline; until one does, check:architecture
  * does not run the gate.
  * @param {string} root @returns {boolean}
@@ -884,15 +981,19 @@ if (isDirectRun(import.meta.url)) {
       all: { default: false, type: "boolean" },
       entry: { type: "string" },
       help: { default: false, short: "h", type: "boolean" },
+      "islands-report": { default: false, type: "boolean" },
       write: { default: false, type: "boolean" },
     },
   });
   const misuse =
     positionals.length !== (values.all ? 0 : 1) ||
-    (values.all && values.entry !== undefined);
+    (values.all && values.entry !== undefined) ||
+    (values["islands-report"] && (values.all || values.write));
   if (values.help || misuse) {
     console.info(usage);
     if (!values.help) process.exitCode = 2;
+  } else if (values["islands-report"]) {
+    process.exitCode = runIslandsReport(positionals[0] ?? "", values.entry);
   } else {
     const names = values.all
       ? Object.keys(readBaselines(repositoryRoot).packages)

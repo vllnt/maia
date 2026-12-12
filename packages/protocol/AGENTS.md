@@ -38,12 +38,12 @@ public schema.
 - Public export names are locked in `public-exports.json`; regenerate it with
   `node scripts/quality/protocol-public-exports.mjs --write` only for a
   reviewed public change.
-- Describe every request method in a feature descriptor (`<scope>/feature.ts`).
-  Its `projections` field is the one per-surface exposure record: CLI, MCP
-  tools, Desktop, mobile, voice and `agent`. An `agent` value other than
-  `eligible` carries a one-line reason. A method with no descriptor fails the
-  registry test, `scripts/quality/registry-parity.mjs` and a type check; do
-  not keep an exposure table beside the registry.
+- Describe every request method in a feature descriptor (`<scope>/feature.ts`,
+  or one file per operation under `<scope>/operations/` that it lists). Its
+  `projections` field is the one per-surface exposure record: CLI, MCP tools,
+  Desktop, mobile, voice and `agent`; an `agent` value other than `eligible`
+  carries a one-line reason. A method with no descriptor fails the registry
+  test, `registry-parity.mjs` and a type check; keep no exposure table aside.
 - An operation with `cli: false` or `paired: false` has one row in
   `MAIA_SURFACE_GAPS` (`feature/testing/surface-gaps.ts`): one reason from
   the fixed list there and, for a pending one, the ask that closes it

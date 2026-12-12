@@ -655,6 +655,63 @@ reviews it, Dependabot proposes its updates, and a version installs 7 days
 after its release, except scriptc and its `@scriptc/*` packages, which the
 operator takes without the wait (approved 11 Dec 2026).
 
+#### Islands report
+
+`--islands-report` measures how far each dependency is from running
+without a Node island. It gates nothing and writes no baseline:
+
+```sh
+pnpm native:gate @maiaos/cli --entry src/bin/maia.ts --islands-report
+pnpm native:gate @maiaos/model-proxy-prototype --islands-report
+pnpm native:gate effect-probe --islands-report
+```
+
+It runs `scriptc coverage <entry> --node-islands=auto --print diagnostics`
+in the package folder, where scriptc lists every reason for each island,
+and prints JSON on standard output: the entry, the package, the scriptc
+version, the total and, sorted by package name and version, each island's
+package, version and reason count. With islands off, scriptc names only
+the first reason per package. The entry is `--entry`, else the baseline's,
+else `src/index.ts`. `effect-probe` is
+`scripts/fixtures/native-islands/effect-probe.ts`, the smallest program of
+the root catalog's Effect core (a service, a layer, a generator and a
+synchronous run), so its count is Effect's own. The CLI's workspace
+dependencies resolve to their build output, so build them first
+(`pnpm exec turbo run build --filter="@maiaos/cli^..."`).
+
+Run it in the pull request that bumps scriptc or Effect, and compare it
+with the numbers below. No CI job or `check:changed` step runs it. It
+exits 1 and prints no counts when scriptc is missing, crashes, is
+stopped (a time limit or an out-of-memory kill), exits above 1, stops
+before compiling, or prints a report it cannot read. It also exits 1 on an
+island without a package, a version or a reasons list: it never guesses a
+count. The outcome gate's island total counts such an island as one
+reason; on every other report the two totals are equal. A test reads a
+recorded model-proxy report,
+`scripts/fixtures/native-islands/model-proxy-prototype.report.json`
+(paths cut to the package, diagnostics left out), and checks both.
+
+Measured on 12 Dec 2026 (scriptc 0.5.2, Linux x64, a 12-core host under
+load):
+
+- `@maiaos/model-proxy-prototype` (Effect 4.0.0): 43 reasons, 40 in
+  `effect` and 3 in `@effect/platform-node-shared`, the outcome
+  baseline's `islandReasons`. 90 s and 1.1 GiB.
+- `effect-probe` (Effect 4.2.1): 30 reasons, all in `effect`. 46 s and
+  1 GiB.
+- `@maiaos/cli`, `src/bin/maia.ts` (Effect 4.2.1): no counts yet. The
+  coverage pass did not finish within the 1,150 s that a heavy command may
+  hold the shared host. `src/index.ts`, which leaves out the bootstrap and
+  the agent's dynamic import, measures less than the executable does and
+  did not finish within 1,000 s either, at 5.6 GB. The CLI's count stays
+  open until a run of the executable entry finishes.
+- `--coverage=reached`, which skips code the entry never reaches, is no
+  substitute: on the model proxy it reports 41 reasons, not 43, and takes
+  nearly as long.
+
+The native exits stay blocked until the CLI and the model proxy report no
+island.
+
 ### Confirmation flags
 
 Every two-phase command, in `maia` and in `maia-node`, takes the same three

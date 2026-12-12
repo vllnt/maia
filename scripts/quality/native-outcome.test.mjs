@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
+import { URL } from "node:url";
 
 import {
   checkProgram,
   inspectBinary,
+  islandReasonsByPackage,
+  islandsReport,
   libnodePacks,
   nextProgramBaseline,
   ratchetFindings,
@@ -431,4 +440,162 @@ void test("a coverage report from before compiling leaves the counts unknown, an
   assert.match(findings[0] ?? "", /scriptc stopped in phase preflight/u);
   assert.match(measured.join("\n"), /island reasons: unavailable/u);
   assert.ok(ran.includes("scriptc build"));
+});
+
+/**
+ * A `--node-islands=auto` report with these islands.
+ * @param {ReadonlyArray<Readonly<Record<string, unknown>>>} islands
+ * @returns {string}
+ */
+const islandsJson = (islands) =>
+  JSON.stringify({
+    ...JSON.parse(report()),
+    nodeIslands: { islands, violations: [] },
+  });
+
+/** @param {string} name @param {string} release @param {number} reasons */
+const island = (name, release, reasons) => ({
+  package: name,
+  reasons: Array.from({ length: reasons }, () => ({ class: "gap" })),
+  version: release,
+});
+
+void test("the islands report counts reasons by package and version, sorted", () => {
+  assert.deepEqual(
+    islandReasonsByPackage(
+      islandsJson([
+        island("ws", "8.23.1", 3),
+        island("effect", "4.2.1", 5),
+        island("@effect/platform-node-shared", "4.2.1", 2),
+      ]),
+    ),
+    {
+      islands: [
+        {
+          package: "@effect/platform-node-shared",
+          reasons: 2,
+          version: "4.2.1",
+        },
+        { package: "effect", reasons: 5, version: "4.2.1" },
+        { package: "ws", reasons: 3, version: "8.23.1" },
+      ],
+      scriptc: version,
+      total: 10,
+    },
+  );
+  const none = { ...JSON.parse(report()), nodeIslands: undefined };
+  assert.deepEqual(islandReasonsByPackage(JSON.stringify(none)), {
+    islands: [],
+    scriptc: version,
+    total: 0,
+  });
+});
+
+void test("the islands report refuses what it cannot attribute instead of guessing a count", () => {
+  /** @type {ReadonlyArray<readonly [string, RegExp]>} */
+  const cases = [
+    ["{}", /not a scriptc-diagnostics report/u],
+    [
+      JSON.stringify({ ...JSON.parse(report()), phase: "preflight" }),
+      /scriptc stopped in phase preflight/u,
+    ],
+    [
+      JSON.stringify({ ...JSON.parse(report()), nodeIslands: { islands: 3 } }),
+      /nodeIslands has no islands list/u,
+    ],
+    [islandsJson([{ package: "effect", version: "4.2.1" }]), /reasons list/u],
+    [islandsJson([{ reasons: [], version: "4.2.1" }]), /without a package/u],
+    [islandsJson([{ package: "effect", reasons: [] }]), /a version/u],
+  ];
+  cases.forEach(([json, message]) => {
+    assert.throws(() => islandReasonsByPackage(json), message);
+  });
+});
+
+/** @type {Array<Readonly<{ arguments_: ReadonlyArray<string>; cwd: string | undefined }>>} */
+const coverageRuns = [];
+
+/**
+ * A fake run that records its arguments and answers `answer`.
+ * @param {Partial<import("./native-outcome.mjs").RunResult>} answer
+ * @returns {import("./native-outcome.mjs").Run}
+ */
+const answering = (answer) => (_command, arguments_, options) => {
+  coverageRuns.push({ arguments_, cwd: options?.cwd });
+  return result(answer);
+};
+
+const coverageInput = {
+  directory: "/program",
+  entry: "src/bin/main.ts",
+  scriptc: "/scriptc",
+};
+
+void test("the islands report runs scriptc coverage with every reason", () => {
+  const json = islandsJson([island("effect", "4.0.0", 4)]);
+  assert.deepEqual(
+    islandsReport({
+      ...coverageInput,
+      run: answering({ stdout: Buffer.from(json) }),
+    }),
+    {
+      islands: [{ package: "effect", reasons: 4, version: "4.0.0" }],
+      scriptc: version,
+      total: 4,
+    },
+  );
+  assert.deepEqual(coverageRuns.at(-1), {
+    arguments_: [
+      "coverage",
+      "src/bin/main.ts",
+      "--node-islands=auto",
+      "--print",
+      "diagnostics",
+    ],
+    cwd: "/program",
+  });
+});
+
+void test("the islands report says why scriptc gave no counts", () => {
+  /** @type {ReadonlyArray<readonly [Partial<import("./native-outcome.mjs").RunResult>, RegExp]>} */
+  const cases = [
+    [{ missing: true, status: 1 }, /^scriptc is not at \/scriptc$/u],
+    [
+      { signal: "SIGKILL", stderr: "out of memory" },
+      /^scriptc coverage ended with signal SIGKILL: out of memory$/u,
+    ],
+    [
+      { status: 101, stderr: "panicked" },
+      /^scriptc coverage ended with exit 101: panicked$/u,
+    ],
+    [
+      { status: 1, stdout: Buffer.from("not json") },
+      /^scriptc coverage exit 1 with no report the gate reads/u,
+    ],
+  ];
+  cases.forEach(([answer, message]) => {
+    assert.match(
+      String(islandsReport({ ...coverageInput, run: answering(answer) })),
+      message,
+    );
+  });
+});
+
+void test("the recorded model-proxy report gives its exact reasons by package, as the ratchet totals them", () => {
+  const recorded = readFileSync(
+    new URL(
+      "../fixtures/native-islands/model-proxy-prototype.report.json",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.deepEqual(islandReasonsByPackage(recorded), {
+    islands: [
+      { package: "@effect/platform-node-shared", reasons: 3, version: "4.0.0" },
+      { package: "effect", reasons: 40, version: "4.0.0" },
+    ],
+    scriptc: "0.5.2",
+    total: 43,
+  });
+  assert.equal(reportCounts(recorded, tmpdir()).islandReasons, 43);
 });

@@ -111,6 +111,9 @@ const LOCAL_TREE_SOURCE = "apps/cli/src/command-tree/local.ts";
 export const WEB_PLACEMENTS_SOURCE =
   "apps/web/src/surface/placements.generated.json";
 
+/** The protocol source root, whose scopes may keep one file per operation. */
+const PROTOCOL_SOURCE_DIRECTORY = "packages/protocol/src";
+
 /** Every compile-time feature descriptor source of the protocol registry. */
 export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/voice/feature.ts",
@@ -166,6 +169,40 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/source-control/feature.ts",
   "packages/protocol/src/trigger/feature.ts",
 ];
+
+/**
+ * Every one-file-per-operation descriptor source: each module under a
+ * protocol scope's `operations/` folder but its indexes and tests, read
+ * from the folder so that the check reads a new operation file too. The
+ * scope's `feature.ts` lists them in registry order.
+ * @param {string} root
+ * @returns {ReadonlyArray<string>}
+ */
+export const listOperationSourcePaths = (root) => {
+  /** @param {string} relative @param {boolean} inside @param {number} depth @returns {ReadonlyArray<string>} */
+  const walk = (relative, inside, depth) => {
+    if (depth > 4) return [];
+    try {
+      return readdirSync(absolutePath(root, relative), {
+        withFileTypes: true,
+      }).flatMap((entry) => {
+        const child = `${relative}/${entry.name}`;
+        if (entry.isDirectory())
+          return walk(child, inside || entry.name === "operations", depth + 1);
+        return inside &&
+          entry.isFile() &&
+          entry.name.endsWith(".ts") &&
+          entry.name !== "index.ts" &&
+          !entry.name.endsWith(".test.ts")
+          ? [child]
+          : [];
+      });
+    } catch {
+      return [];
+    }
+  };
+  return walk(PROTOCOL_SOURCE_DIRECTORY, false, 0).toSorted();
+};
 
 const EXPECTED_COMPACT_FILES = [
   SOURCE_PATHS.compactReceipt,
@@ -984,9 +1021,13 @@ const withSharedAgentExposures = (source) => {
  * @returns {ReadonlyArray<FeatureOperation>}
  */
 export const parseFeatureOperations = (source) => {
+  const text = withSharedAgentExposures(stripSourceComments(source));
   const block =
     /export const [A-Z][A-Z_]*_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
-      withSharedAgentExposures(stripSourceComments(source)),
+      text,
+    ) ??
+    /export const [A-Z][A-Z_]*_OPERATION = (\{[\s\S]*?\}) as const satisfies MaiaFeatureOperationDescriptor;/u.exec(
+      text,
     );
   if (block === null) return [];
   const body = block[1] ?? "";
@@ -2505,7 +2546,9 @@ const loadRegistrySources = (root) => {
     ...loadSdkSources(read),
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
-    features: FEATURE_SOURCE_PATHS.map(read),
+    features: [...FEATURE_SOURCE_PATHS, ...listOperationSourcePaths(root)].map(
+      read,
+    ),
     githubContract: read(SOURCE_PATHS.githubContract),
     inventory: read(SOURCE_PATHS.inventory),
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
