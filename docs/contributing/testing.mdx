@@ -105,7 +105,12 @@ one exposure record for the CLI, MCP, Desktop, mobile, voice and Agent
 definitions; a method with no descriptor fails the registry test and the
 parity check. Each MCP tool and its SDK call are generated from the
 descriptor (`projections.coordinator` and `sdk`), and the protocol and CLI
-tests fail and name any tool that lacks a definition or a call. Assert
+tests fail and name any tool that lacks a definition or a call. The SDK
+build generates the typed call's table of operations and idempotency,
+`packages/sdk/src/call/bound-operations.ts`, from the built registry, so a
+client bundle carries the table and not the descriptors; a build that finds
+the committed table missing or stale rewrites it and fails until the
+rewritten file is committed. Assert
 outcomes (values, rows, receipts, events, bytes); keep call assertions for
 "must not happen" guards.
 
