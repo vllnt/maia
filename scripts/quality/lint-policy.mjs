@@ -57,6 +57,14 @@ const immutableContainerActionPattern =
   /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/u;
 const immutableContainerImagePattern = /^[^@\s]+@sha256:[0-9a-f]{64}$/u;
 const zodPackageAliasPattern = /^npm:zod(?:@|$)/u;
+/**
+ * The one exception to the Zod ban: the web app's UI spec adapter hands
+ * json-render the Zod schemas it generates from Effect Schema. The
+ * adapter's own files may import Zod, and the web manifest alone may
+ * declare it, at this exact version, in `dependencies`.
+ */
+const zodAdapterSourcePattern = /^apps\/web\/src\/spec\/[^/]+\.tsx?$/u;
+const zodAdapterManifest = { path: "apps/web/package.json", version: "4.6.7" };
 const tscCommandPattern = /(?:^|[\s&;|(/])tsc(?=$|[\s&;|)])/u;
 const typeScriptPackageNames = ["typescript", "@typescript/native"];
 const typeScriptApiAliasPrefix = "npm:@typescript/typescript6@";
@@ -292,7 +300,8 @@ const inspectWorkspaceSourceDependencies = ({ content, path }) => {
     ];
   }
   try {
-    return inspectModuleSource(content, path).zodReference
+    return inspectModuleSource(content, path).zodReference &&
+      !zodAdapterSourcePattern.test(path)
       ? [finding(path, "Zod imports are forbidden; use Effect Schema")]
       : [];
   } catch {
@@ -548,8 +557,12 @@ const inspectLintScript = (path, script) => {
 
 /** @param {string} path @param {PackageManifest} manifest */
 const inspectZodDependency = (path, manifest) => {
+  const adapter =
+    path === zodAdapterManifest.path &&
+    manifest.dependencies?.zod === zodAdapterManifest.version;
+  const { zod: _adapterZod, ...dependencies } = manifest.dependencies ?? {};
   const sections = [
-    manifest.dependencies,
+    adapter ? dependencies : manifest.dependencies,
     manifest.devDependencies,
     manifest.optionalDependencies,
     manifest.peerDependencies,
