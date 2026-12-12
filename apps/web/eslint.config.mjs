@@ -6,6 +6,7 @@ import { sourceOrganization } from "../../scripts/eslint/source-organization/ind
 import { testQuality } from "../../scripts/eslint/test-quality/index.mjs";
 
 import { productCopy } from "./scripts/product-copy.ts";
+import { specBoundary } from "./scripts/spec-boundary.ts";
 
 export default [
   {
@@ -29,4 +30,5 @@ export default [
   testQuality,
   projectServiceOnly,
   ...productCopy,
+  specBoundary,
 ];

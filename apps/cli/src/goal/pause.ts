@@ -1,5 +1,5 @@
 import {
-  type LocalNodeCallResult,
+  type LocalNodeClient,
   sessionPauseConfirmParametersSchema,
 } from "@maiaos/sdk";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,7 +27,6 @@ import {
 } from "../command-line/two-phase/index.js";
 import {
   changeAtRevision,
-  type CliNodeCall,
   type CliNodeEffect,
   commandIdentifier,
 } from "../local-node/index.js";
@@ -35,19 +34,17 @@ import {
 import type { GoalCliDependencies } from "./client.js";
 import { NO_GOAL } from "./commands.js";
 
-type Previewed = LocalNodeCallResult<"session.pause.preview">;
-type Confirmed = LocalNodeCallResult<"session.pause.confirm">;
+type PauseNode = Pick<
+  GoalCliDependencies,
+  "confirmSessionPause" | "previewSessionPause" | "showGoal"
+>;
+type Previewed = Awaited<ReturnType<LocalNodeClient["previewSessionPause"]>>;
+type Confirmed = Awaited<ReturnType<LocalNodeClient["confirmSessionPause"]>>;
 
 /** The part of the CLI's context the pause leaf reads: where it writes and the Node it addresses. */
 export type PauseContext = OutputContext & {
-  readonly dependencies: {
-    readonly call?: CliNodeCall;
-    readonly showGoal?: ShowGoal;
-  };
+  readonly dependencies: Partial<PauseNode>;
 };
-
-type ShowGoal = GoalCliDependencies["showGoal"];
-type PauseNode = { readonly call: CliNodeCall; readonly showGoal: ShowGoal };
 
 const OPTIONS: OptionSpec = {
   allowed: new Set(["--command-id", "--expected-revision"]),
@@ -56,10 +53,15 @@ const OPTIONS: OptionSpec = {
 };
 
 const nodeOf = (context: PauseContext): PauseNode => {
-  const { call, showGoal } = context.dependencies;
-  if (call === undefined || showGoal === undefined)
+  const { confirmSessionPause, previewSessionPause, showGoal } =
+    context.dependencies;
+  if (
+    confirmSessionPause === undefined ||
+    previewSessionPause === undefined ||
+    showGoal === undefined
+  )
     throw new CliArgumentError("Session pause is unavailable.");
-  return { call, showGoal };
+  return { confirmSessionPause, previewSessionPause, showGoal };
 };
 
 const turnsText = (turns: Previewed["turns"]): string =>
@@ -108,7 +110,7 @@ const confirmed: NodeResultPresenter<
  * one, read before the preview so the person confirms what the Node compared.
  */
 const previewPause = (
-  { call, showGoal }: PauseNode,
+  { previewSessionPause, showGoal }: PauseNode,
   parsed: ParsedOptions,
 ): CliNodeEffect<Previewed> => {
   requirePositionals(parsed.positionals, 1);
@@ -119,7 +121,7 @@ const previewPause = (
     (commandId) =>
       changeAtRevision(named, {
         change: (expectedRevision) =>
-          call("session.pause.preview", {
+          previewSessionPause({
             commandId,
             expectedRevision,
             sessionId,
@@ -167,7 +169,7 @@ export const runSessionPause = (
           "goal",
           "turns",
         ]),
-        (confirmation) => node.call("session.pause.confirm", confirmation),
+        node.confirmSessionPause,
       ),
     context,
     mode,

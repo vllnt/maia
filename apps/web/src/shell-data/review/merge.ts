@@ -8,7 +8,10 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type {
+  PrMergeConfirmResult,
+  PrMergePreviewResult,
+} from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
 import { type WriteFailure, writeNode } from "../../connection";
@@ -28,8 +31,8 @@ import {
 import { formatExactInstant } from "../../preview-shell/settings";
 import type { Review } from "../../preview-shell/skills";
 
-export type MergePreview = LocalNodeCallResult<"pr.merge.preview">;
-export type MergeResult = LocalNodeCallResult<"pr.merge.confirm">;
+export type MergePreview = PrMergePreviewResult;
+export type MergeResult = PrMergeConfirmResult;
 
 export type PendingMergeStore = {
   readonly delete: (key: string) => void;
@@ -74,8 +77,7 @@ export const PENDING_MERGE_CONTEXT = createContext<
 
 export const previewPullRequestMerge = (request: MergeRequest) =>
   writeNode((client, { commandId, options }) =>
-    client.call(
-      "pr.merge.preview",
+    client.previewPullRequestMerge(
       {
         commandId,
         ...(request.expectedHeadRevision
@@ -92,8 +94,7 @@ export const previewPullRequestMerge = (request: MergeRequest) =>
 export const confirmPullRequestMerge = (preview: MergePreview) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "pr.merge.confirm",
+      client.confirmPullRequestMerge(
         {
           commandId,
           headRevision: preview.headRevision,

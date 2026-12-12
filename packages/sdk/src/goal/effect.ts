@@ -13,6 +13,10 @@ import {
   goalTransitionResultSchema,
   type GoalUpdateParameters,
   goalUpdateResultSchema,
+  type SessionPauseConfirmParameters,
+  sessionPauseConfirmResultSchema,
+  type SessionPausePreviewParameters,
+  sessionPausePreviewResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -114,6 +118,36 @@ const parseClear = (value: unknown, input: GoalClearParameters) => {
   return result;
 };
 
+/** A pause preview echoes the command, the Session and the goal revision it read. */
+const parsePausePreview = (
+  value: unknown,
+  input: SessionPausePreviewParameters,
+) => {
+  const result = sessionPausePreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.sessionId === input.sessionId,
+  );
+  return result;
+};
+
+/** A pause's receipt echoes its command ID and targets the goal of the Session the confirmation named. */
+const parsePauseConfirm = (
+  value: unknown,
+  input: SessionPauseConfirmParameters,
+) => {
+  const result = sessionPauseConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.receipt.commandId === input.commandId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.goal.sessionId === input.sessionId &&
+      result.receipt.target.id === input.sessionId,
+  );
+  return result;
+};
+
 type GoalOperations<TError> = EffectClient<
   GoalClient,
   MaiaClientError | TError
@@ -161,6 +195,20 @@ const transitionGoal =
       options,
     );
 
+const confirmSessionPause =
+  <TError>(
+    request: LocalNodeEffectRequester<TError>,
+  ): GoalOperations<TError>["confirmSessionPause"] =>
+  (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "session.pause.confirm", parameters },
+        { parse: (value) => parsePauseConfirm(value, parameters) },
+        options,
+      ),
+      options,
+    );
+
 const setGoal =
   <TError>(
     request: LocalNodeEffectRequester<TError>,
@@ -200,6 +248,7 @@ export const makeGoalOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): GoalOperations<TError> => ({
   clearGoal: clearGoal(request),
+  confirmSessionPause: confirmSessionPause(request),
   listGoals: (parameters, options) =>
     request(
       { method: "goal.list", parameters },
@@ -207,6 +256,12 @@ export const makeGoalOperations = <TError>(
       options,
     ),
   markGoal: markGoal(request),
+  previewSessionPause: (parameters, options) =>
+    request(
+      { method: "session.pause.preview", parameters },
+      { parse: (value) => parsePausePreview(value, parameters) },
+      options,
+    ),
   setGoal: setGoal(request),
   showGoal: (parameters, options) =>
     request(
