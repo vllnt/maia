@@ -26,12 +26,12 @@ export type GoalClient = {
     parameters: GoalClearParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<GoalClearResult>;
-  /** The goals of a Project the caller may read: a person every one, a Session its own and its children's. */
   /** Pauses the goal a preview sealed and interrupts its open turns; a person confirms it, never an agent (D-364). */
   readonly confirmSessionPause: (
     parameters: SessionPauseConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<SessionPauseConfirmResult>;
+  /** The goals of a Project the caller may read: a person every one, a Session its own and its children's. */
   readonly listGoals: (
     parameters: GoalListParameters,
     options: LocalNodeRequestOptions,

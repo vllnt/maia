@@ -513,6 +513,29 @@ void test("a merge whose receipt names another command or pull request is an unk
   ]);
 });
 
+void test("a merge whose receipt belongs to another method, or whose result used another merge method, is an unknown outcome", async () => {
+  const otherMethod = {
+    ...merged,
+    receipt: { ...merged.receipt, method: "pr.link" },
+  };
+  await Promise.all([
+    assert.rejects(
+      clientFor(otherMethod).confirmPullRequestMerge(
+        mergeConfirmation,
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor({ ...merged, mergeMethod: "rebase" }).confirmPullRequestMerge(
+        mergeConfirmation,
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+  ]);
+});
+
 void test("a merge confirmation without its sealed proof never leaves the client", async () => {
   const seen: unknown[] = [];
   await assert.rejects(

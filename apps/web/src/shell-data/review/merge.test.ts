@@ -92,7 +92,15 @@ describe("pull request merge flow", () => {
   });
 
   it("sends pr.merge.preview with expectedHeadRevision when observed", async () => {
-    const page = fakePage((sent) => succeeded(sent, PREVIEW));
+    const page = fakePage((sent) =>
+      succeeded(sent, {
+        ...PREVIEW,
+        commandId: Reflect.get(
+          new Object(payloadOf(sent).parameters),
+          "commandId",
+        ),
+      }),
+    );
     await Effect.runPromise(
       previewPullRequestMerge({
         expectedHeadRevision: PREVIEW.headRevision,

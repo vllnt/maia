@@ -178,16 +178,18 @@ const parseMergePreview = (value: unknown, input: PrMergePreviewParameters) => {
   return result;
 };
 
-/** A merge's receipt echoes its command ID and targets the pull request the confirmation named. */
+/** A merge's receipt is the confirmation's own: its command ID and method, and the pull request, head and method the confirmation named. */
 const parseMergeConfirm = (value: unknown, input: PrMergeConfirmParameters) => {
   const result = prMergeConfirmResultSchema.parse(value);
-  const { commandId, target } = result.receipt;
+  const { commandId, method, target } = result.receipt;
   requireMatch(
     result.commandId === input.commandId &&
       commandId === input.commandId &&
+      method === result.method &&
       result.repository === input.repository &&
       result.number === input.number &&
       result.headRevision === input.headRevision &&
+      result.mergeMethod === input.mergeMethod &&
       target.type === PULL_REQUEST_TARGET_TYPE &&
       target.id === pullRequestTargetId(input.repository, input.number),
   );
