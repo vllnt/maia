@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import {
+  boardTaskCancelParametersSchema,
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
   INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW,
   INVOCATION_CONTEXT_CLIENT_PRINCIPAL_ID,
@@ -48,6 +49,15 @@ const recordingStore = () => {
       callers.push(caller);
     }).pipe(Effect.andThen(Effect.die("served")));
   const store: BoardStore = {
+    cancel: {
+      authorize: (caller) =>
+        Effect.sync(() => {
+          callers.push(caller);
+        }),
+      method: "board.task.cancel",
+      parameters: boardTaskCancelParametersSchema,
+      transact: () => Effect.die("served"),
+    },
     contextAt: () => {
       throw new Error("served");
     },
@@ -70,6 +80,30 @@ describe("the operator's board route", () => {
           executeBoardRequest(
             { board: store, profile: "test" },
             SHOW,
+            new Uint8Array([1]),
+          ),
+        );
+        expect(refused.code).toBe("authentication_failed");
+        expect(callers).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses an Invocation attachment credential on a cancel before the kernel decodes or writes",
+    () =>
+      Effect.gen(function* () {
+        const { callers, store } = recordingStore();
+        const refused = yield* Effect.flip(
+          executeBoardRequest(
+            { board: store, profile: "test" },
+            {
+              method: "board.task.cancel",
+              parameters: {
+                commandId: "command_01",
+                expectedRevision: "1",
+                taskId: "task_01",
+              },
+            },
             new Uint8Array([1]),
           ),
         );

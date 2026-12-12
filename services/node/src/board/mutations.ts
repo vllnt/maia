@@ -881,15 +881,20 @@ const cancelOrReopen = (
   });
 };
 
+/** Every task change but a cancel, which goes through the kernel. */
+export type BoardLegacyMutationRequest = Exclude<
+  BoardMutationRequest,
+  Request<"board.task.cancel">
+>;
+
 const apply =
   (binding: ClaimBinding) =>
-  (context: Context, request: BoardMutationRequest): BoardResult => {
+  (context: Context, request: BoardLegacyMutationRequest): BoardResult => {
     switch (request.method) {
       case "board.task.create":
         return createTask(context, request);
       case "board.task.claim":
         return claimTask(context, request, binding);
-      case "board.task.cancel":
       case "board.task.reopen":
         return cancelOrReopen(context, request);
       case "board.task.complete":
@@ -914,17 +919,31 @@ export const runTaskCommand = <TRequest extends BoardTaskChangeRequest>(
 ): BoardResult =>
   inImmediateTransaction(context.database, () => {
     const atLock = { ...context, now: context.sampleNow() };
-    const recorded = findPersistedCommand(
-      context.database,
-      boardCommandIdentity(context.caller, request),
-    );
-    return recorded === undefined
-      ? change(atLock, request)
-      : resultFromCommand(atLock, request, { persisted: recorded });
+    return replayTaskCommand(atLock, request) ?? change(atLock, request);
   });
+
+/** The recorded answer of a command id already used, inside the open transaction; `undefined` for a new command. */
+export const replayTaskCommand = (
+  context: Context,
+  request: BoardTaskChangeRequest,
+): BoardResult | undefined => {
+  const recorded = findPersistedCommand(
+    context.database,
+    boardCommandIdentity(context.caller, request),
+  );
+  return recorded === undefined
+    ? undefined
+    : resultFromCommand(context, request, { persisted: recorded });
+};
+
+/** `board.task.cancel`'s change inside the open transaction, which the kernel runs. */
+export const cancelTask = (
+  context: Context,
+  request: Request<"board.task.cancel">,
+): BoardResult => cancelOrReopen(context, request);
 
 export const mutateBoard = (
   context: Omit<Context, "now"> & { readonly sampleNow: () => string },
-  request: BoardMutationRequest,
+  request: BoardLegacyMutationRequest,
   binding: ClaimBinding = "lease",
 ): BoardResult => runTaskCommand(context, request, apply(binding));
