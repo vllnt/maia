@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   boardTaskAssignParametersSchema,
   boardTaskCancelParametersSchema,
+  boardTaskCreateParametersSchema,
   boardTaskReopenParametersSchema,
   type RuntimeSchema,
 } from "@maiaos/protocol";
@@ -40,6 +41,7 @@ import {
   cancelOrReopen,
   type ClaimBinding,
   type Context,
+  createTask,
   mutateBoard,
   replayTaskCommand,
 } from "./mutations.js";
@@ -76,6 +78,11 @@ export type BoardAssignOperation = BoardTaskOperation<
   KernelRequest<"board.task.assign">
 >;
 
+/** `board.task.create` as the kernel runs it. */
+export type BoardCreateOperation = BoardTaskOperation<
+  KernelRequest<"board.task.create">
+>;
+
 /** `board.task.reopen` as the kernel runs it. */
 export type BoardReopenOperation = BoardTaskOperation<
   KernelRequest<"board.task.reopen">
@@ -89,6 +96,8 @@ export type BoardStore = {
   readonly cancel: BoardCancelOperation;
   /** The board at `now` for a write inside a transaction another owner holds, as the Session create a delegation joins. */
   readonly contextAt: (caller: BoardCaller, now: string) => Context;
+  /** The one create path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly create: BoardCreateOperation;
   /** The board tasks each Session holds at the clock's now, in one query; a Session holding none holds 0. */
   readonly heldTasks: (
     sessionIds: readonly string[],
@@ -181,16 +190,18 @@ const threadWith =
           ),
         );
 
+const sessionDenied = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("role_denied", message));
+
 /** Refuses a Session's caller with `message`: a person makes the change. */
 const personOnly = (message: string) => (caller: BoardCaller) =>
-  caller.session === undefined
-    ? Effect.void
-    : Effect.fail(makeNodeRuntimeError("role_denied", message));
+  caller.session === undefined ? Effect.void : sessionDenied(message);
 
 /** One board task change for the kernel: who may make it, its strict schema and its change inside the transaction. */
 type TaskChange<TRequest extends BoardKernelRequest> = {
   readonly authorize: (
     caller: BoardCaller,
+    parameters: TRequest["parameters"],
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly change: (context: Context, request: TRequest) => BoardResult;
   readonly method: TRequest["method"];
@@ -245,6 +256,33 @@ const reopenWith = (
     request: (parameters) => ({ method: "board.task.reopen", parameters }),
   });
 
+/** A person creates anywhere; a Session creates on its own Workspace's board alone, and sets no priority: people set the order. */
+const authorizeCreate = (
+  { session }: BoardCaller,
+  { priority, workspaceId }: KernelRequest<"board.task.create">["parameters"],
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (session === undefined) return Effect.void;
+  if (priority !== undefined)
+    return sessionDenied(
+      "A Session cannot set a task's priority; a person does.",
+    );
+  return session.workspaceId === workspaceId
+    ? Effect.void
+    : sessionDenied("A Session reaches its own Workspace's board only.");
+};
+
+const createWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardCreateOperation =>
+  taskOperationWith(input, base, {
+    authorize: authorizeCreate,
+    change: createTask,
+    method: "board.task.create",
+    parameters: boardTaskCreateParametersSchema,
+    request: (parameters) => ({ method: "board.task.create", parameters }),
+  });
+
 /** The board's owner assigns; a Session's credential never does (BRD-1n). */
 const assignWith = (
   input: BoardStoreInput,
@@ -261,7 +299,7 @@ const assignWith = (
   });
 
 /** The task changes the kernel runs. */
-type BoardKernel = Pick<BoardStore, "assign" | "cancel" | "reopen">;
+type BoardKernel = Pick<BoardStore, "assign" | "cancel" | "create" | "reopen">;
 
 /**
  * Runs a kernel task change for the caller `authenticate` yields: the
@@ -278,6 +316,8 @@ export const callBoardKernel = (
       return kernelCall(store.assign, call);
     case "board.task.cancel":
       return kernelCall(store.cancel, call);
+    case "board.task.create":
+      return kernelCall(store.create, call);
     case "board.task.reopen":
       return kernelCall(store.reopen, call);
   }
@@ -301,7 +341,7 @@ const inspectWith =
       ),
     );
 
-/** An assign, a cancel or a reopen runs through the kernel; every other change takes the writer lock here. */
+/** An assign, a cancel, a create or a reopen runs through the kernel; every other change takes the writer lock here. */
 const mutateWith =
   (
     input: BoardStoreInput,
@@ -330,6 +370,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
   const kernel = {
     assign: assignWith(input, base),
     cancel: cancelWith(input, base),
+    create: createWith(input, base),
     reopen: reopenWith(input, base),
   };
   return {

@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import {
   boardTaskAssignParametersSchema,
   boardTaskCancelParametersSchema,
+  boardTaskCreateParametersSchema,
   boardTaskReopenParametersSchema,
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
   INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW,
@@ -72,6 +73,12 @@ const recordingStore = () => {
     },
     contextAt: () => {
       throw new Error("served");
+    },
+    create: {
+      authorize: authorize("board.task.create"),
+      method: "board.task.create",
+      parameters: boardTaskCreateParametersSchema,
+      transact: () => Effect.die("served"),
     },
     heldTasks: () => Effect.die("served"),
     inspect: answer,
@@ -158,6 +165,38 @@ describe("the operator's board route", () => {
           executeBoardRequest({ board: store, profile: "test" }, request),
         );
         expect(routes).toEqual(["board.task.assign"]);
+        expect(callers).toEqual([yield* operatorCaller(CLIENT)]);
+      }),
+  );
+
+  it.effect(
+    "runs an operator create through the kernel, and refuses an Invocation attachment credential before it",
+    () =>
+      Effect.gen(function* () {
+        const request = {
+          method: "board.task.create",
+          parameters: {
+            commandId: "command_01",
+            path: "dev",
+            text: "Ship it.",
+            workspaceId: "workspace_01",
+          },
+        } as const;
+        const attached = recordingStore();
+        const refused = yield* Effect.flip(
+          executeBoardRequest(
+            { board: attached.store, profile: "test" },
+            request,
+            new Uint8Array([1]),
+          ),
+        );
+        expect(refused.code).toBe("authentication_failed");
+        expect(attached.callers).toEqual([]);
+        const { callers, routes, store } = recordingStore();
+        yield* Effect.exit(
+          executeBoardRequest({ board: store, profile: "test" }, request),
+        );
+        expect(routes).toEqual(["board.task.create"]);
         expect(callers).toEqual([yield* operatorCaller(CLIENT)]);
       }),
   );
