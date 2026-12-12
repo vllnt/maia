@@ -13,6 +13,7 @@ import {
   goalTransitionParametersSchema,
   type GoalUpdateParameters,
   goalUpdateParametersSchema,
+  type LocalNodeClient,
 } from "@maiaos/sdk";
 
 import type { CliNodeOperations } from "../local-node/index.js";
@@ -66,9 +67,28 @@ const makeGoalReadClient = (node: CliNodeOperations) => ({
     ),
 });
 
+type PauseParameters<
+  TName extends "confirmSessionPause" | "previewSessionPause",
+> = Parameters<LocalNodeClient[TName]>[0];
+
+/** A person's pause of a Session's goal: a preview at the revision read, then a confirmation. */
+const makeGoalPauseClient = (node: CliNodeOperations) => ({
+  confirmSessionPause: (input: PauseParameters<"confirmSessionPause">) =>
+    node.runNodeClientOperation(
+      (client, options) => client.confirmSessionPause(input, options),
+      { commandId: input.commandId },
+    ),
+  previewSessionPause: (input: PauseParameters<"previewSessionPause">) =>
+    node.runNodeClientOperation(
+      (client, options) => client.previewSessionPause(input, options),
+      { commandId: input.commandId },
+    ),
+});
+
 export const makeGoalCliClient = (node: CliNodeOperations) => ({
   ...makeGoalProgressClient(node),
   ...makeGoalReadClient(node),
+  ...makeGoalPauseClient(node),
   clearGoal: (input: GoalClearParameters) =>
     node.runValidatedNodeOperation(
       input,

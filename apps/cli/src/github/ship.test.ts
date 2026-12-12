@@ -392,6 +392,8 @@ void test("pr merge reports a head that moved since the preview, and merges noth
       "pr",
       "merge",
       "https://github.com/acme/app/pull/7",
+      "--command-id",
+      "command_merge",
       "--yes",
     ]),
     0,

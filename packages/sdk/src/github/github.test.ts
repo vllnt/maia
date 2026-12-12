@@ -395,3 +395,132 @@ void test("a response that carries key material is refused", async () => {
     failsWith("outcome_unknown"),
   );
 });
+
+const HEAD = "a".repeat(40);
+const mergeConfirmation = {
+  commandId: "command_01",
+  headRevision: HEAD,
+  inputDigest: "d".repeat(64),
+  mergeMethod: "squash",
+  number: 12,
+  proof: "B".repeat(43),
+  repository: "example-org/example-repo",
+  validUntil: AT,
+} as const;
+const mergePreview = {
+  ...mergeConfirmation,
+  allowedMethods: ["squash"],
+  base: "main",
+  head: "maia/fix",
+  mergeState: "clean",
+  method: "pr.merge.preview",
+  title: "Fix the build",
+  url: "https://github.com/example-org/example-repo/pull/12",
+} as const;
+const merged = {
+  commandId: "command_01",
+  delivery: "new",
+  headRevision: HEAD,
+  mergeMethod: "squash",
+  mergeRevision: "c".repeat(40),
+  method: "pr.merge.confirm",
+  number: 12,
+  outcome: "merged",
+  receipt: receiptOf(
+    "pr.merge.confirm",
+    { id: "example-org:example-repo:12", type: "pull-request" },
+    "1",
+  ),
+  repository: "example-org/example-repo",
+  url: "https://github.com/example-org/example-repo/pull/12",
+} as const;
+
+void test("a merge previews the pull request, then confirms it under a receipt for that pull request", async () => {
+  const seen: unknown[] = [];
+  const preview = {
+    commandId: "command_01",
+    number: 12,
+    repository: "example-org/example-repo",
+  } as const;
+  assert.deepEqual(
+    await clientFor(mergePreview, seen).previewPullRequestMerge(
+      preview,
+      options,
+    ),
+    mergePreview,
+  );
+  assert.deepEqual(
+    await clientFor(merged, seen).confirmPullRequestMerge(
+      mergeConfirmation,
+      options,
+    ),
+    merged,
+  );
+  assert.deepEqual(seen, [
+    { method: "pr.merge.preview", parameters: preview },
+    { method: "pr.merge.confirm", parameters: mergeConfirmation },
+  ]);
+  await assert.rejects(
+    clientFor(mergePreview).previewPullRequestMerge(
+      { ...preview, number: 13 },
+      options,
+    ),
+    failsWith("invalid_response"),
+  );
+});
+
+void test("a merge whose receipt names another command or pull request is an unknown outcome", async () => {
+  const otherTarget = {
+    ...merged,
+    receipt: {
+      ...merged.receipt,
+      target: { id: "example-org:example-repo:13", type: "pull-request" },
+    },
+  };
+  const otherType = {
+    ...merged,
+    receipt: {
+      ...merged.receipt,
+      target: { id: "example-org:example-repo:12", type: "session" },
+    },
+  };
+  await Promise.all([
+    assert.rejects(
+      clientFor(merged).confirmPullRequestMerge(
+        { ...mergeConfirmation, number: 13 },
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor(merged).confirmPullRequestMerge(
+        { ...mergeConfirmation, commandId: "command_02" },
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor(otherTarget).confirmPullRequestMerge(
+        mergeConfirmation,
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor(otherType).confirmPullRequestMerge(mergeConfirmation, options),
+      failsWith("outcome_unknown"),
+    ),
+  ]);
+});
+
+void test("a merge confirmation without its sealed proof never leaves the client", async () => {
+  const seen: unknown[] = [];
+  await assert.rejects(
+    clientFor(merged, seen).confirmPullRequestMerge(
+      { ...mergeConfirmation, proof: "short" },
+      options,
+    ),
+    failsWith("invalid_request"),
+  );
+  assert.deepEqual(seen, []);
+});

@@ -13,13 +13,19 @@ import {
   prChecksRerunPreviewResultSchema,
   type PrLinkParameters,
   prLinkResultSchema,
+  type PrMergeConfirmParameters,
+  prMergeConfirmResultSchema,
+  type PrMergePreviewParameters,
+  prMergePreviewResultSchema,
   type PrStatusParameters,
   prStatusResultSchema,
   type PrUnlinkParameters,
   prUnlinkResultSchema,
   type PrWatchParameters,
   prWatchResultSchema,
+  PULL_REQUEST_TARGET_TYPE,
   pullRequestOfUrl,
+  pullRequestTargetId,
 } from "@maiaos/protocol";
 
 import {
@@ -161,6 +167,33 @@ const parseRerunConfirm = (
   return result;
 };
 
+/** A merge preview echoes the command and the pull request it read. */
+const parseMergePreview = (value: unknown, input: PrMergePreviewParameters) => {
+  const result = prMergePreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.repository === input.repository &&
+      result.number === input.number,
+  );
+  return result;
+};
+
+/** A merge's receipt echoes its command ID and targets the pull request the confirmation named. */
+const parseMergeConfirm = (value: unknown, input: PrMergeConfirmParameters) => {
+  const result = prMergeConfirmResultSchema.parse(value);
+  const { commandId, target } = result.receipt;
+  requireMatch(
+    result.commandId === input.commandId &&
+      commandId === input.commandId &&
+      result.repository === input.repository &&
+      result.number === input.number &&
+      result.headRevision === input.headRevision &&
+      target.type === PULL_REQUEST_TARGET_TYPE &&
+      target.id === pullRequestTargetId(input.repository, input.number),
+  );
+  return result;
+};
+
 type Operations<TError, TKey extends keyof GithubClient> = Pick<
   EffectClient<GithubClient, MaiaClientError | TError>,
   TKey
@@ -267,6 +300,30 @@ const makeCheckOperations = <TError>(
     ),
 });
 
+/** An open pull request's merge: preview it, then a person confirms that head. */
+const makeMergeOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Operations<
+  TError,
+  "confirmPullRequestMerge" | "previewPullRequestMerge"
+> => ({
+  confirmPullRequestMerge: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "pr.merge.confirm", parameters },
+        { parse: (value) => parseMergeConfirm(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  previewPullRequestMerge: (parameters, options) =>
+    request(
+      { method: "pr.merge.preview", parameters },
+      { parse: (value) => parseMergePreview(value, parameters) },
+      options,
+    ),
+});
+
 /**
  * GitHub pull requests through a GitHub App Connection. A mutation with an
  * unknown outcome reports `outcome_unknown`; the App's private key travels in
@@ -279,6 +336,7 @@ export const makeGithubOperations = <TError>(
   ...makeLinkOperations(request),
   ...makeLinkChanges(request),
   ...makeCheckOperations(request),
+  ...makeMergeOperations(request),
   showGithubConnections: (parameters, options) =>
     request(
       { method: "connection.github.show", parameters },

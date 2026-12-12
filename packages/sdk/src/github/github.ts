@@ -13,6 +13,10 @@ import type {
   PrChecksRerunPreviewResult,
   PrLinkParameters,
   PrLinkResult,
+  PrMergeConfirmParameters,
+  PrMergeConfirmResult,
+  PrMergePreviewParameters,
+  PrMergePreviewResult,
   PrStatusParameters,
   PrStatusResult,
   PrUnlinkParameters,
@@ -29,6 +33,11 @@ export type GithubClient = {
     parameters: PrChecksRerunConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<PrChecksRerunConfirmResult>;
+  /** Merges the open pull request a preview sealed, at the head it read; a person confirms it, never an agent. */
+  readonly confirmPullRequestMerge: (
+    parameters: PrMergeConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<PrMergeConfirmResult>;
   readonly createGithubConnection: (
     parameters: ConnectionGithubCreateParameters,
     options: LocalNodeRequestOptions,
@@ -42,6 +51,11 @@ export type GithubClient = {
     parameters: PrChecksRerunPreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<PrChecksRerunPreviewResult>;
+  /** Previews merging an open pull request: its head, base and the methods its repository allows. It changes nothing. */
+  readonly previewPullRequestMerge: (
+    parameters: PrMergePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<PrMergePreviewResult>;
   /** The end of a linked pull request's failed check runs' logs, as untrusted text. */
   readonly readPullRequestCheckLogs: (
     parameters: PrChecksLogReadParameters,

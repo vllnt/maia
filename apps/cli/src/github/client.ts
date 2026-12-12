@@ -5,6 +5,7 @@ import {
   connectionGithubRevokeParametersSchema,
   type ConnectionGithubShowParameters,
   connectionGithubShowParametersSchema,
+  type LocalNodeClient,
   type PrChecksLogReadParameters,
   prChecksLogReadParametersSchema,
   type PrChecksRerunConfirmParameters,
@@ -121,6 +122,28 @@ const checksClient = (node: CliNodeOperations) => ({
     ),
 });
 
+type MergeParameters<
+  TName extends "confirmPullRequestMerge" | "previewPullRequestMerge",
+> = Parameters<LocalNodeClient[TName]>[0];
+
+/** An open pull request's merge: a preview, then a person's confirmation of the head it read. */
+const mergeClient = (node: CliNodeOperations) => ({
+  confirmPullRequestMerge: (
+    input: MergeParameters<"confirmPullRequestMerge">,
+  ) =>
+    node.runNodeClientOperation(
+      (client, options) => client.confirmPullRequestMerge(input, options),
+      { commandId: input.commandId },
+    ),
+  previewPullRequestMerge: (
+    input: MergeParameters<"previewPullRequestMerge">,
+  ) =>
+    node.runNodeClientOperation(
+      (client, options) => client.previewPullRequestMerge(input, options),
+      { commandId: input.commandId },
+    ),
+});
+
 /**
  * GitHub through the public SDK: a Connection the operator creates, shows and
  * revokes, and a Session's pull request linked, read, watched and unlinked. A change
@@ -131,6 +154,7 @@ export const makeGithubCliClient = (node: CliNodeOperations) => ({
   ...pullRequestClient(node),
   ...linkChangeClient(node),
   ...checksClient(node),
+  ...mergeClient(node),
 });
 
 export type GithubCliDependencies = ReturnType<typeof makeGithubCliClient>;

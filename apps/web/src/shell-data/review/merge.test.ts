@@ -1,4 +1,7 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type {
+  PrMergeConfirmResult,
+  PrMergePreviewResult,
+} from "@maiaos/protocol";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
@@ -16,7 +19,7 @@ import {
   trackPendingMerge,
 } from "./merge";
 
-const PREVIEW: LocalNodeCallResult<"pr.merge.preview"> = {
+const PREVIEW: PrMergePreviewResult = {
   allowedMethods: ["squash", "merge", "rebase"],
   base: "main",
   commandId: "command_merge_sealed",
@@ -34,7 +37,7 @@ const PREVIEW: LocalNodeCallResult<"pr.merge.preview"> = {
   validUntil: "2026-12-07T10:00:30.000Z",
 };
 
-const CONFIRMED: LocalNodeCallResult<"pr.merge.confirm"> = {
+const CONFIRMED: PrMergeConfirmResult = {
   commandId: "command_merge_sealed",
   delivery: "new",
   headRevision: PREVIEW.headRevision,

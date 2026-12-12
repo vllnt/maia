@@ -283,7 +283,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "previewSessionPause" },
   },
   {
     method: "session.pause.confirm",
@@ -308,7 +308,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "confirmSessionPause" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
