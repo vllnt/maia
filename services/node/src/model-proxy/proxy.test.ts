@@ -1,13 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   type Cause,
+  Deferred,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
   Queue,
   Redacted,
   Ref,
+  Scope,
   Stream,
 } from "effect";
 import * as Dns from "effect/net/Dns";
@@ -24,6 +27,8 @@ import {
   LoopbackListener,
   makeHandler,
   type ModelProxyConfig,
+  ModelProxyError,
+  type ProxyHandler,
   type ProxyResponse,
   serveModelProxy,
   type UpstreamRequest,
@@ -155,6 +160,34 @@ const handleWith = (
 
 const isBlocked = (value: string) =>
   isBlockedAddress(NetAddress.ipFromStringUnsafe(value));
+
+/**
+ * The proxy served in a scope of its own, with a listener that hands its
+ * handler to the test. The test then plays the listener: each request runs
+ * in a scope of its own that closes once its body ends, fails or is
+ * interrupted, while the proxy's scope stays open until the test closes it.
+ */
+const servedProxy = (upstream: Layer.Layer<UpstreamTransport>) =>
+  Effect.gen(function* () {
+    const handler = yield* Deferred.make<ProxyHandler>();
+    const listener = Layer.succeed(LoopbackListener, {
+      serve: (_address, _port, handle) =>
+        Deferred.succeed(handler, handle).pipe(Effect.as(4242)),
+    });
+    const proxyScope = yield* Scope.make();
+    yield* serveModelProxy(config()).pipe(
+      Scope.provide(proxyScope),
+      Effect.provide(Layer.mergeAll(listener, upstream, staticDns)),
+    );
+    return { handle: yield* Deferred.await(handler), proxyScope };
+  });
+
+/** One request as the listener runs it: in its own scope, its body read to the end. */
+const servedRequest = (handle: ProxyHandler, target: string) =>
+  handle(request({ target })).pipe(
+    Effect.flatMap((response) => Stream.runDrain(response.body)),
+    Effect.scoped,
+  );
 
 describe("model proxy", () => {
   it.effect(
@@ -630,6 +663,121 @@ describe("model proxy", () => {
           "4242",
           "4242",
         ]);
+      }),
+  );
+
+  it.effect(
+    "releases each request's upstream when that request ends, while the proxy stays up",
+    () =>
+      Effect.gen(function* () {
+        const upstream = releasingUpstream(() => answer(200));
+        const proxy = yield* servedProxy(upstream.layer);
+
+        yield* servedRequest(proxy.handle, "/a");
+        expect(upstream.events).toEqual(["open /v1/a", "release /v1/a"]);
+        yield* servedRequest(proxy.handle, "/b");
+        expect(upstream.events).toEqual([
+          "open /v1/a",
+          "release /v1/a",
+          "open /v1/b",
+          "release /v1/b",
+        ]);
+
+        yield* Scope.close(proxy.proxyScope, Exit.void);
+        expect(upstream.events).toHaveLength(4);
+      }),
+  );
+
+  it.effect("releases the upstream once when a request's body fails", () =>
+    Effect.gen(function* () {
+      const failing = new ModelProxyError({ reason: "upstream_failed" });
+      const upstream = releasingUpstream(() => ({
+        body: Stream.make(text("a")).pipe(Stream.concat(Stream.fail(failing))),
+        headers: {},
+        status: 200,
+      }));
+      const proxy = yield* servedProxy(upstream.layer);
+
+      const failed = yield* servedRequest(proxy.handle, "/fail").pipe(
+        Effect.exit,
+      );
+      expect(Exit.isFailure(failed)).toBe(true);
+      expect(upstream.events).toEqual(["open /v1/fail", "release /v1/fail"]);
+
+      yield* Scope.close(proxy.proxyScope, Exit.void);
+      expect(upstream.events).toHaveLength(2);
+    }),
+  );
+
+  it.effect("releases the upstream once when a request is interrupted", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<boolean>();
+      const upstream = releasingUpstream(() =>
+        answer(
+          200,
+          {},
+          Stream.fromEffect(Deferred.succeed(started, true)).pipe(
+            Stream.as(text("a")),
+            Stream.concat(Stream.never),
+          ),
+        ),
+      );
+      const proxy = yield* servedProxy(upstream.layer);
+
+      const streaming = yield* servedRequest(proxy.handle, "/hold").pipe(
+        Effect.forkChild,
+      );
+      yield* Deferred.await(started);
+      expect(upstream.events).toEqual(["open /v1/hold"]);
+      yield* Fiber.interrupt(streaming);
+      expect(upstream.events).toEqual(["open /v1/hold", "release /v1/hold"]);
+
+      yield* Scope.close(proxy.proxyScope, Exit.void);
+      expect(upstream.events).toHaveLength(2);
+    }),
+  );
+
+  it.effect(
+    "keeps a streaming request's upstream open while another request ends",
+    () =>
+      Effect.gen(function* () {
+        const chunks = yield* Queue.make<Uint8Array, Cause.Done>();
+        const upstream = releasingUpstream((hop) =>
+          hop.url.pathname === "/v1/stream"
+            ? answer(200, {}, Stream.fromQueue(chunks))
+            : answer(200),
+        );
+        const proxy = yield* servedProxy(upstream.layer);
+        const received = yield* Queue.unbounded<string>();
+        const streaming = yield* proxy
+          .handle(request({ target: "/stream" }))
+          .pipe(
+            Effect.flatMap((response) =>
+              response.body.pipe(
+                Stream.decodeText(),
+                Stream.runForEach((chunk) => Queue.offer(received, chunk)),
+              ),
+            ),
+            Effect.scoped,
+            Effect.forkChild,
+          );
+        yield* Queue.offer(chunks, text("data: 1\n\n"));
+        expect(yield* Queue.take(received)).toBe("data: 1\n\n");
+
+        yield* servedRequest(proxy.handle, "/other");
+        expect(upstream.events).toEqual([
+          "open /v1/stream",
+          "open /v1/other",
+          "release /v1/other",
+        ]);
+        yield* Queue.offer(chunks, text("data: 2\n\n"));
+        expect(yield* Queue.take(received)).toBe("data: 2\n\n");
+        yield* Queue.end(chunks);
+        yield* Fiber.join(streaming);
+        expect(upstream.events.at(-1)).toBe("release /v1/stream");
+
+        yield* Scope.close(proxy.proxyScope, Exit.void);
+        expect(upstream.events).toHaveLength(4);
       }),
   );
 
