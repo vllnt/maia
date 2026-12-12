@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import {
   chmodSync,
   copyFileSync,
@@ -22,6 +23,8 @@ import {
   baselinePath,
   findings,
   gatePackage,
+  islandProbes,
+  islandsJson,
   nextBaseline,
   parseReport,
   readBaselines,
@@ -1066,4 +1069,153 @@ void test("pnpm native:gate --help prints the usage and exits 0", () => {
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^Usage: pnpm native:gate <package>/u);
+});
+
+/**
+ * A fake scriptc run that records where it ran and prints `stdout`.
+ * @param {Array<string>} ran @param {string} stdout
+ * @returns {import("./native-outcome.mjs").Run}
+ */
+const coverageRun = (ran, stdout) => (_command, arguments_, options) => {
+  ran.push(`${options?.cwd ?? ""} ${arguments_.join(" ")}`);
+  return {
+    milliseconds: 1,
+    missing: false,
+    signal: undefined,
+    status: 0,
+    stderr: "",
+    stdout: Buffer.from(stdout),
+  };
+};
+
+const islandsReportJson = JSON.stringify({
+  command: "coverage",
+  compilerVersion: version,
+  diagnostics: [],
+  nodeIslands: {
+    islands: [
+      { package: "ws", reasons: [{}, {}], version: "8.23.1" },
+      { package: "effect", reasons: [{}, {}, {}], version: "4.2.1" },
+    ],
+  },
+  phase: "complete",
+  schema: "scriptc-diagnostics",
+  schemaVersion: 1,
+});
+
+/**
+ * Runs `check` against a scratch repository, then removes it.
+ * @param {(root: string) => void} check
+ */
+const inIslandsScratch = (check) => {
+  const root = mkdtempSync(join(tmpdir(), "native-gate-islands-"));
+  try {
+    writeScratch(root, "exit 9", {});
+    check(root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+const demoIslands = JSON.stringify(
+  {
+    entry: "src/index.ts",
+    islands: [
+      { package: "effect", reasons: 3, version: "4.2.1" },
+      { package: "ws", reasons: 2, version: "8.23.1" },
+    ],
+    package: "@maiaos/demo",
+    scriptc: version,
+    total: 5,
+  },
+  undefined,
+  2,
+);
+
+void test("--islands-report prints the reasons by package as JSON from the baseline's entry", () => {
+  inIslandsScratch((root) => {
+    /** @type {string[]} */
+    const ran = [];
+    const run = coverageRun(ran, islandsReportJson);
+    assert.deepEqual(islandsJson({ name: "demo", root, run, scriptc: "s" }), {
+      json: demoIslands,
+    });
+    assert.deepEqual(ran, [
+      `${join(root, "packages/demo")} coverage src/index.ts --node-islands=auto --print diagnostics`,
+    ]);
+  });
+});
+
+void test("--islands-report runs the Effect probe from its folder and refuses an unknown name", () => {
+  inIslandsScratch((root) => {
+    /** @type {string[]} */
+    const ran = [];
+    const run = coverageRun(ran, islandsReportJson);
+    const probe = islandProbes["effect-probe"] ?? "";
+    const input = { root, run, scriptc: "s" };
+    assert.ok("json" in islandsJson({ ...input, name: "effect-probe" }));
+    assert.deepEqual(ran, [
+      `${join(root, dirname(probe))} coverage effect-probe.ts --node-islands=auto --print diagnostics`,
+    ]);
+    assert.ok(existsSync(join(repositoryRoot, probe)), probe);
+    assert.deepEqual(islandsJson({ ...input, name: "nope" }), {
+      error:
+        "nope is not a workspace package or an islands probe (effect-probe)",
+    });
+    assert.equal(ran.length, 1);
+  });
+});
+
+void test("--islands-report prints no counts when scriptc gives no report", () => {
+  const unreadable = cliScratch(["demo", "--islands-report"], {
+    manifest: manifestOf(version),
+  });
+  assert.equal(unreadable.status, 1, unreadable.output);
+  assert.match(
+    unreadable.output,
+    /^FAIL demo: Node island reasons unavailable: scriptc coverage ended with exit 9/mu,
+  );
+  assert.doesNotMatch(unreadable.output, /"total"/u);
+  const unknown = cliScratch(["nope", "--islands-report"]);
+  assert.equal(unknown.status, 1, unknown.output);
+  assert.equal(unknown.installed, false);
+  [
+    ["demo", "--islands-report", "--write"],
+    ["--all", "--islands-report"],
+  ].forEach((options) => {
+    assert.equal(cliScratch(options).status, 2, options.join(" "));
+  });
+});
+
+void test("--islands-report runs the CLI's executable entry and gives no counts when scriptc is stopped", () => {
+  /** @type {string[]} */
+  const ran = [];
+  /** @type {import("./native-outcome.mjs").Run} */
+  const stopped = (command, arguments_, options) => {
+    ran.push(`${options?.cwd ?? ""} ${command} ${arguments_.join(" ")}`);
+    return {
+      milliseconds: 1_150_000,
+      missing: false,
+      signal: "SIGTERM",
+      status: 1,
+      stderr: "",
+      stdout: Buffer.from(""),
+    };
+  };
+  assert.deepEqual(
+    islandsJson({
+      entry: "src/bin/maia.ts",
+      name: "cli",
+      root: repositoryRoot,
+      run: stopped,
+      scriptc: "/scriptc",
+    }),
+    {
+      error:
+        "Node island reasons unavailable: scriptc coverage ended with signal SIGTERM",
+    },
+  );
+  assert.deepEqual(ran, [
+    `${join(repositoryRoot, "apps/cli")} /scriptc coverage src/bin/maia.ts --node-islands=auto --print diagnostics`,
+  ]);
 });
