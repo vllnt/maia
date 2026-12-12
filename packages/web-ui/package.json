@@ -52,19 +52,19 @@
     "effect": "catalog:"
   },
   "peerDependencies": {
-    "react": "19.2.3"
+    "react": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@typescript/native": "catalog:",
     "@vllnt/eslint-config": "catalog:",
     "@vllnt/typescript": "catalog:",
     "eslint": "catalog:",
     "prettier": "catalog:",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
