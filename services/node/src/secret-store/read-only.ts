@@ -23,11 +23,7 @@ import {
   type SecretStoreMarker,
   type SystemdCredsMarker,
 } from "./marker.js";
-import {
-  gatewayKeyRef,
-  type SecretRef,
-  type SecretStoreService,
-} from "./service.js";
+import { gatewayKeyRef, type SecretStoreService } from "./service.js";
 import { makeSystemdCredsSecretStore } from "./systemd-creds.js";
 import {
   ToolFailure,
@@ -36,10 +32,7 @@ import {
   type ToolRun,
 } from "./tool-runner.js";
 
-/**
- * The same bounds the Node's runner sets: a deadline, and stdout and stderr
- * together under a cap. Neither output ever reaches an error.
- */
+/** The Node runner's bounds: a deadline and an output cap. No output reaches an error. */
 const DEADLINE_MILLISECONDS = 10_000;
 const MAXIMUM_OUTPUT_BYTES = 16 * 1024;
 
@@ -68,50 +61,30 @@ const invalid = (message: string): NodeRuntimeError =>
 const fail = (problem: ToolProblem): ToolFailure =>
   new ToolFailure({ problem });
 
-type Collected = { readonly stdout: Uint8Array[]; readonly totalBytes: number };
-type Chunk = { readonly bytes: Uint8Array; readonly retain: boolean };
-
-/** Adds one chunk, keeping stdout and dropping stderr, and fails past the cap. */
-const addChunk = (
-  collected: Collected,
-  { bytes, retain }: Chunk,
-): Effect.Effect<Collected, ToolFailure> => {
-  const totalBytes = collected.totalBytes + bytes.byteLength;
-  if (totalBytes > MAXIMUM_OUTPUT_BYTES)
-    return Effect.fail(fail("output_limit"));
-  return Effect.succeed({
-    stdout: retain ? [...collected.stdout, bytes] : collected.stdout,
-    totalBytes,
-  });
-};
-
-/** Keeps stdout, drops stderr, and fails once both together pass the cap. */
-const collectOutput = (handle: {
-  readonly stderr: Stream.Stream<Uint8Array, unknown>;
-  readonly stdout: Stream.Stream<Uint8Array, unknown>;
-}): Effect.Effect<Buffer, ToolFailure> =>
-  Stream.merge(
-    handle.stdout.pipe(Stream.map((bytes) => ({ bytes, retain: true }))),
-    handle.stderr.pipe(Stream.map((bytes) => ({ bytes, retain: false }))),
-  ).pipe(
+/** Keeps stdout and fails once it passes the cap. */
+const collectStdout = (stdout: Stream.Stream<Uint8Array, unknown>) =>
+  stdout.pipe(
     Stream.mapError(() => fail("host_failed")),
     Stream.runFoldEffect(
-      (): Collected => ({ stdout: [], totalBytes: 0 }),
-      addChunk,
+      (): Uint8Array[] => [],
+      (chunks, bytes) =>
+        Buffer.concat([...chunks, bytes]).byteLength > MAXIMUM_OUTPUT_BYTES
+          ? Effect.fail(fail("output_limit"))
+          : Effect.succeed([...chunks, bytes]),
     ),
-    Effect.map(({ stdout }) => Buffer.concat(stdout)),
+    Effect.map((chunks) => Buffer.concat(chunks)),
   );
 
 type Tool = typeof DECRYPT | typeof SECURITY;
 
-/** The tool's process: no shell, an empty environment and working directory `/`. */
+/** The tool's process: no shell, an empty environment, working directory `/` and stderr discarded unread. */
 const spawnTool = (tool: Tool, input: Uint8Array) =>
   ChildProcess.make(tool.executable, [...tool.arguments_], {
     cwd: "/",
     env: {},
     extendEnv: false,
     forceKillAfter: "1 second",
-    stderr: "pipe",
+    stderr: "ignore",
     stdin: Stream.make(input),
     stdout: "pipe",
   }).pipe(Effect.mapError(() => fail("tool_unavailable")));
@@ -128,12 +101,9 @@ const runTool = (
   Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawnTool(tool, input);
-      const [stdout, status] = yield* Effect.all(
-        [
-          collectOutput(handle),
-          handle.exitStatus.pipe(Effect.mapError(() => fail("host_failed"))),
-        ],
-        { concurrency: "unbounded" },
+      const stdout = yield* collectStdout(handle.stdout);
+      const status = yield* handle.exitStatus.pipe(
+        Effect.mapError(() => fail("host_failed")),
       );
       return status._tag === "Exited"
         ? { exitCode: Number(status.code), stdout }
@@ -194,14 +164,7 @@ const openCredentials = (marker: SystemdCredsMarker, run: Runner) => {
 };
 
 /** The managed store a marker names, opened for reads on the host it needs. */
-const openManaged = (
-  marker: SecretStoreMarker,
-  platform: NodeJS.Platform,
-): Effect.Effect<
-  SecretStoreService,
-  NodeRuntimeError,
-  ChildProcessSpawner | FileSystem.FileSystem | SecureRandom.SecureRandom
-> =>
+const openManaged = (marker: SecretStoreMarker, platform: NodeJS.Platform) =>
   Effect.gen(function* () {
     const host = HOST_OF[marker.backend];
     if (platform !== host.platform)
@@ -260,11 +223,6 @@ const readEnvironmentKey = (environment: string) =>
     }),
   );
 
-const sameRef = (left: SecretRef, right: SecretRef): boolean =>
-  left.scope === right.scope &&
-  left.id === right.id &&
-  left.name === right.name;
-
 /**
  * A gateway Connection's key referenced by an environment variable
  * (`gateway.keyEnv`), read for reads alone. The name must be one Maia
@@ -281,11 +239,11 @@ export const makeGatewayEnvironmentSecretStore = (
         "A gateway key variable is MAIA_GATEWAY_API_KEY or MAIA_GATEWAY_API_KEY_<SUFFIX> in upper-case letters and digits.",
       ),
     );
-  const expected = gatewayKeyRef(connectionId);
+  const { id, name, scope } = gatewayKeyRef(connectionId);
   return Effect.succeed(
     readOnly({
       get: (ref) =>
-        sameRef(ref, expected)
+        ref.id === id && ref.name === name && ref.scope === scope
           ? readEnvironmentKey(environment)
           : Effect.fail(
               invalid("This store holds one gateway Connection's key."),
