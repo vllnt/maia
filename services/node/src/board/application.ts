@@ -5,7 +5,6 @@ import {
 import { Effect } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
-import { kernelCall } from "../kernel/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -17,10 +16,11 @@ import {
   type BoardRequest,
   type BoardResult,
   isBoardDelegateRequest,
+  isBoardKernelRequest,
   isBoardReadRequest,
   isBoardThreadRequest,
 } from "./contract.js";
-import type { BoardStore } from "./store.js";
+import { type BoardStore, callBoardKernel } from "./store.js";
 
 const operatorRequired = () =>
   makeNodeRuntimeError(
@@ -86,8 +86,8 @@ const authenticateOperator = (
 /**
  * The operator's request: the principal claims, or an agent it names with
  * `as` (`<agent> via <principal>`), which adds no access. The board refuses
- * an Invocation attachment, as the Run ledger does. A cancel runs through
- * the kernel, which authenticates first.
+ * an Invocation attachment, as the Run ledger does. An assign or a cancel
+ * runs through the kernel, which authenticates first.
  */
 export const executeBoardRequest = Effect.fn("Board.executeRequest")(function* (
   services: BoardServices & { readonly profile: string },
@@ -98,11 +98,8 @@ export const executeBoardRequest = Effect.fn("Board.executeRequest")(function* (
     services.profile,
     invocationCredential,
   );
-  if (request.method === "board.task.cancel")
-    return yield* kernelCall(services.board.cancel, {
-      authenticate,
-      input: request.parameters,
-    });
+  if (isBoardKernelRequest(request))
+    return yield* callBoardKernel(services.board, authenticate, request);
   return yield* run(services, yield* authenticate, request);
 });
 

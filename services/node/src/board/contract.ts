@@ -85,6 +85,18 @@ export const isBoardManageRequest = (
   request.method === "board.task.promote" ||
   request.method === "board.task.update";
 
+/** The task changes the kernel runs: the lookup and the write share one transaction after authentication, strict decoding and authorization. */
+export type BoardKernelRequest = Extract<
+  BoardTaskChangeRequest,
+  { readonly method: "board.task.assign" | "board.task.cancel" }
+>;
+
+export const isBoardKernelRequest = (
+  request: BoardRequest,
+): request is BoardKernelRequest =>
+  request.method === "board.task.assign" ||
+  request.method === "board.task.cancel";
+
 export const isBoardDelegateRequest = (
   request: BoardRequest,
 ): request is BoardDelegateRequest =>
