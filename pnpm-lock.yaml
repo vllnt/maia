@@ -313,8 +313,8 @@ importers:
         specifier: 2.13.0
         version: 2.13.0
       '@vllnt/ui':
-        specifier: 0.5.0
-        version: 0.5.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(next-themes@0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@playwright/test@1.65.2)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(tailwindcss@3.4.19(yaml@2.9.1))
+        specifier: 0.4.0
+        version: 0.4.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(next-themes@0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@playwright/test@1.65.2)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(tailwindcss@3.4.19(yaml@2.9.1))
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -338,8 +338,8 @@ importers:
         version: 3.4.19(yaml@2.9.1)
     devDependencies:
       '@axe-core/playwright':
-        specifier: 4.14.1
-        version: 4.14.1(playwright-core@1.65.2)
+        specifier: 4.12.1
+        version: 4.12.1(playwright-core@1.65.2)
       '@playwright/test':
         specifier: 1.65.2
         version: 1.65.2
@@ -784,6 +784,11 @@ packages:
   '@aws/lambda-invoke-store@0.3.0':
     resolution: {integrity: sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==}
     engines: {node: '>=18.0.0'}
+
+  '@axe-core/playwright@4.12.1':
+    resolution: {integrity: sha512-rMd7xriptqKpP+w5265i4Hdkv2X5kbu6uiBi/B2I7uf3hieRBM3qDCfaKPtxfiYb2mKXfF+yLODJwIx+Jv1GDw==}
+    peerDependencies:
+      playwright-core: '>= 1.0.0'
 
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
@@ -2679,14 +2684,14 @@ packages:
     resolution: {integrity: sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==}
     hasBin: true
 
-  '@ui-sdk/core@0.1.0-beta.23':
-    resolution: {integrity: sha512-lf+hlu/5gijnjXsPL/VtTPTSzzoL18lSt4WJ9jfUg7xdU3QN4WH/AjXs/z6Vdp6+Ctg2gqpliAqidlJkYg8omg==}
+  '@ui-sdk/core@0.1.0-beta.7':
+    resolution: {integrity: sha512-f6Dotk5kwwiH2BRT6THRrn/Lv7eoG6Y+TWboCl9rQ4fHw4h3OliOSHF4kl4PzJEgaLyWSQFczRMvGm+YCpn77Q==}
 
-  '@ui-sdk/react@0.1.0-beta.23':
-    resolution: {integrity: sha512-3ahRPFjaN5TgVV/lucbZ8mZ8G/vqmaEVPFS2EGAY0u5SsvvhW9BMTr5Mx5iiRcOvF5e/qd1WNmnj7wQs2o1ekQ==}
+  '@ui-sdk/react@0.1.0-beta.7':
+    resolution: {integrity: sha512-zC+0EvV4wj0VpowK56yqGJqZzKa4PbHogTlmsnzbsl19FTRovhLstuJEN2/RCUZwC/vpkDvTGOmFAych+wD5NA==}
     peerDependencies:
       '@types/react': '>=19.2.10'
-      '@ui-sdk/core': ^0.1.0-beta.23
+      '@ui-sdk/core': ^0.1.0-beta.7
       react: '>=19'
       react-dom: '>=19'
     peerDependenciesMeta:
@@ -2747,8 +2752,8 @@ packages:
   '@vllnt/ui-core@0.1.0-canary.82.shaa49b9bebb928':
     resolution: {integrity: sha512-1ERMXtrxVToYDDx/2N5mED8FUsfd1PohPr7P5cFi/NGRwdd0Q3vGWIBAzuSpUEe1ci/sk4cYCsLAkFJ19hjqNA==}
 
-  '@vllnt/ui@0.5.0':
-    resolution: {integrity: sha512-90EgUIP7n+o+wDTIcJwEofk8DQRHUC3QodTZ5G1dWmzkhdOtVwXHitIHcX/bBclJ0DBu8DQwcxiMr+tlzpMVIA==}
+  '@vllnt/ui@0.4.0':
+    resolution: {integrity: sha512-QgbyaXNRa6DBgLk/VfXfgyXsdmvXuysE8xY1OgrkWrGZ/aAQwaZRLed1MGdLRQhPt7f0Gbh1Dqvm09WOGbiBgQ==}
     peerDependencies:
       next: '>=15.0.0'
       next-themes: '>=0.4.0'
@@ -2921,6 +2926,10 @@ packages:
   available-typed-arrays@1.0.7:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
+
+  axe-core@4.12.1:
+    resolution: {integrity: sha512-s7iGf5GaVMxEG0ENN9x+xTr7GFZCb1ZP/1uATUpCEK2X78nDB3RwbtFCo9pGAf9ru+VwoQ464DkaLEeRM08wJA==}
+    engines: {node: '>=4'}
 
   axe-core@4.14.1:
     resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
@@ -6415,6 +6424,11 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.3.0': {}
 
+  '@axe-core/playwright@4.12.1(playwright-core@1.65.2)':
+    dependencies:
+      axe-core: 4.12.1
+      playwright-core: 1.65.2
+
   '@axe-core/playwright@4.14.1(playwright-core@1.65.2)':
     dependencies:
       axe-core: 4.14.1
@@ -8452,11 +8466,11 @@ snapshots:
     dependencies:
       '@typescript/old': typescript@6.0.3
 
-  '@ui-sdk/core@0.1.0-beta.23': {}
+  '@ui-sdk/core@0.1.0-beta.7': {}
 
-  '@ui-sdk/react@0.1.0-beta.23(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@ui-sdk/react@0.1.0-beta.7(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.23
+      '@ui-sdk/core': 0.1.0-beta.7
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     optionalDependencies:
@@ -8533,12 +8547,12 @@ snapshots:
 
   '@vllnt/ui-core@0.1.0-canary.82.shaa49b9bebb928': {}
 
-  '@vllnt/ui@0.5.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(next-themes@0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@playwright/test@1.65.2)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(tailwindcss@3.4.19(yaml@2.9.1))':
+  '@vllnt/ui@0.4.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(next-themes@0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@playwright/test@1.65.2)(@types/node@24.13.3)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(tailwindcss@3.4.19(yaml@2.9.1))':
     dependencies:
       '@mdx-js/mdx': 3.1.1(supports-color@8.1.1)
       '@tanstack/react-table': 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@ui-sdk/core': 0.1.0-beta.23
-      '@ui-sdk/react': 0.1.0-beta.23(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@ui-sdk/core': 0.1.0-beta.7
+      '@ui-sdk/react': 0.1.0-beta.7(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@xyflow/react': 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       html-to-image: 1.11.13
       lucide-react: 0.468.0(react@19.3.1)
@@ -8732,6 +8746,8 @@ snapshots:
   available-typed-arrays@1.0.7:
     dependencies:
       possible-typed-array-names: 1.1.0
+
+  axe-core@4.12.1: {}
 
   axe-core@4.14.1: {}
 
