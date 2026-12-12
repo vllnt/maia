@@ -462,16 +462,17 @@ const requestFor = (connection: Connection) => ({
 
 describe("the Node's own model proxy file", () => {
   it.live(
-    "runs a proxy file only its owner can change",
+    "runs a proxy file only its owner can change, reached through its owner's link",
     () =>
       Effect.gen(function* () {
         const profile = yield* profileWithKey;
         const gateway = yield* loopbackGateway;
-        const { copy } = yield* ownCopy();
+        const { folder } = yield* ownCopy();
+        yield* Effect.promise(() => symlink(folder, join(folder, "via")));
         const endpoint = yield* nodeGatewayProxy(
           profile.state,
           profile.accounts,
-          copy,
+          join(folder, "via", "maia-model-proxy.mjs"),
         )(requestFor(gatewayConnection(gateway.baseUrl)));
 
         expect(yield* send(endpoint, Redacted.value(endpoint.token))).toBe(200);
@@ -480,7 +481,7 @@ describe("the Node's own model proxy file", () => {
   );
 
   it.live(
-    "refuses a link, a file others can write and a file in a folder others can write, starting nothing",
+    "refuses a link, a file others can write, a file in a folder others can write and a path through a link there, starting nothing",
     () =>
       Effect.gen(function* () {
         const profile = yield* profileWithKey;
@@ -491,11 +492,20 @@ describe("the Node's own model proxy file", () => {
         yield* Effect.promise(() => chmod(writable.copy, 0o666));
         const shared = yield* ownCopy();
         yield* Effect.promise(() => chmod(shared.folder, 0o777));
+        const reached = yield* ownCopy();
+        const open = yield* temporary;
+        yield* Effect.promise(() => chmod(open, 0o777));
+        yield* Effect.promise(() => symlink(reached.folder, join(open, "via")));
         const request = requestFor(
           gatewayConnection("https://gateway.example.com"),
         );
 
-        const entries = [link, writable.copy, shared.copy];
+        const entries = [
+          link,
+          writable.copy,
+          shared.copy,
+          join(open, "via", "maia-model-proxy.mjs"),
+        ];
         const refusals = yield* Effect.forEach(entries, (entry) =>
           Effect.flip(
             nodeGatewayProxy(profile.state, profile.accounts, entry)(request),

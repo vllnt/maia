@@ -230,33 +230,57 @@ const untrusted = (entry: string) =>
     `The Node does not run the model proxy at ${entry}: it must be a regular file that only its owner or root, and nobody else, can change, in directories the same holds for. Reinstall Maia in a directory only its owner can write.`,
   );
 
-/** No one but this user or root can change it; a root-owned sticky directory such as /tmp passes. */
-const ownerOnly = (info: FileSystem.File.Info): boolean => {
+/** This user or root owns it; an owner the platform does not report fails closed. */
+const ownedHere = (info: FileSystem.File.Info): boolean => {
   if (process.platform === "win32") return true;
   const owner = Option.getOrUndefined(info.uid);
-  const root = owner === 0;
-  if (!root && owner !== process.geteuid?.()) return false;
-  return (info.mode & 0o022) === 0 || (root && (info.mode & 0o1000) !== 0);
+  const self = process.geteuid?.();
+  return (
+    owner !== undefined && self !== undefined && (owner === self || owner === 0)
+  );
 };
+const unshared = (info: FileSystem.File.Info) =>
+  process.platform === "win32" || (info.mode & 0o022) === 0;
+/** A folder no one else can change, or root's sticky one such as /tmp, where no one renames another's entry. */
+const safeFolder = (info: FileSystem.File.Info) =>
+  info.type === "Directory" &&
+  ownedHere(info) &&
+  (unshared(info) ||
+    (Option.contains(info.uid, 0) && (info.mode & 0o1000) !== 0));
+/** On the path as given, a link counts when its owner does; the walk checks the folder holding it. */
+const safeHop = (info: FileSystem.File.Info) =>
+  safeFolder(info) || (info.type === "SymbolicLink" && ownedHere(info));
 
 const ancestors = (directory: string): readonly string[] =>
   dirname(directory) === directory
     ? [directory]
     : [directory, ...ancestors(dirname(directory))];
 
-/** The proxy file, refused as a link or when someone else could replace it or a directory above it. */
-const trustedEntry = (entry: string) =>
+/**
+ * The proxy file's canonical path, refused as a link, a file others can write,
+ * or when someone else could replace a folder or link on the path as given or
+ * a folder on the canonical one, as the terminal screen sidecar's check does.
+ */
+export const trustedProxyEntry = (
+  entry: string,
+): Effect.Effect<string, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
     const leaf = yield* files.lstat(entry);
+    const given = yield* Effect.forEach(ancestors(dirname(entry)), (path) =>
+      files.lstat(path),
+    );
     const canonical = yield* files.realPath(entry);
-    const above = yield* Effect.forEach(ancestors(dirname(canonical)), (path) =>
-      files.stat(path),
+    const resolved = yield* Effect.forEach(
+      ancestors(dirname(canonical)),
+      (path) => files.lstat(path),
     );
     const trusted =
       leaf.type === "File" &&
-      ownerOnly(leaf) &&
-      above.every((info) => info.type === "Directory" && ownerOnly(info));
+      ownedHere(leaf) &&
+      unshared(leaf) &&
+      given.every(safeHop) &&
+      resolved.every(safeFolder);
     return trusted ? canonical : yield* Effect.fail(untrusted(entry));
   }).pipe(
     Effect.catchTag("PlatformError", () => Effect.fail(untrusted(entry))),
@@ -277,7 +301,7 @@ export const nodeGatewayProxy =
     ),
   ): GatewayProxy =>
   (request) =>
-    trustedEntry(entry).pipe(
+    trustedProxyEntry(entry).pipe(
       Effect.flatMap((checked) =>
         makeGatewayProxySupervisor({
           accountsDirectory,
