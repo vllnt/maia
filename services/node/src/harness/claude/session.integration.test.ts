@@ -97,6 +97,7 @@ const linuxHost = (managed?: string) =>
 const gatewaySandbox = async (
   fake: FakeGateway,
   hostFiles: FileSystem.FileSystem,
+  upstream = fake.baseUrl,
 ) => {
   const context = await setup({ driver: gatewayDriverPath });
   const secrets = makeMemorySecretStore();
@@ -110,7 +111,7 @@ const gatewaySandbox = async (
     ...connection(context.root),
     connectionId: "connection_gateway",
     executor: "gateway",
-    gateway: { baseUrl: fake.baseUrl },
+    gateway: { baseUrl: upstream },
     state: "enabled",
   };
   const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
@@ -174,6 +175,17 @@ describe("Claude Code coding worker on a gateway Connection and its host's files
     );
     expect(conflicting).not.toHaveProperty("enableWeakerNestedSandbox");
     expect(JSON.stringify(conflicting?.filesystem)).not.toContain("/environ");
+  });
+
+  it("judges the gateway behind the proxy, so a first-party upstream still withholds them", async () => {
+    fake ??= await startFakeGateway();
+    const firstParty = await gatewaySandbox(
+      fake,
+      linuxHost(),
+      "https://api.anthropic.com",
+    );
+    expect(firstParty).not.toHaveProperty("enableWeakerNestedSandbox");
+    expect(JSON.stringify(firstParty?.filesystem)).not.toContain("/environ");
   });
 });
 

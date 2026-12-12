@@ -186,6 +186,7 @@ describe("a proxied gateway launch", () => {
       recording.proxy,
     );
     expect(resolved?.baseUrl).toBe(PROXY_URL);
+    expect(resolved?.upstream).toBe(launch.baseUrl);
     expect(resolved?.model).toBe("openai/gpt-5");
     expect(resolved === undefined ? "" : Redacted.value(resolved.key)).toBe(
       TOKEN,

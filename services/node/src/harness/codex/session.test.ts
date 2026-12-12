@@ -1658,6 +1658,22 @@ describe("Codex Session on a gateway Connection", () => {
     expect(context.proxy.requests).toEqual([]);
   });
 
+  it("refuses a gateway Session on a Node without a proxy, starting nothing", async () => {
+    fake ??= await startFakeGateway();
+    const context = await gatewaySetup(fake, "enabled");
+    const { gatewayProxy: _proxy, ...dependencies } = context.dependencies;
+    const opened = openCodexConversation({
+      activation: context.activation,
+      dependencies,
+    });
+    await expect(
+      Effect.runPromise(Effect.scoped(opened)),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
+    await expect(
+      readFile(`${context.harness.log}.launch`, "utf8"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("ends the Session when its proxy is lost for good", async () => {
     fake ??= await startFakeGateway();
     const context = await gatewaySetup(fake, "enabled");

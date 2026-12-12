@@ -27,6 +27,8 @@ export type GatewayLaunch = {
   /** Fails once a proxied Session's proxy stopped for good; absent for a direct launch. */
   readonly lost?: Effect.Effect<never, NodeRuntimeError>;
   readonly model?: string;
+  /** A proxied Session's gateway, which the executor never reaches itself. */
+  readonly upstream?: string;
 };
 
 type EnvironmentEntries = readonly (readonly [string, string])[];
@@ -89,7 +91,13 @@ export const resolveProxiedGatewayLaunch = (
       const { sessionId } = activation;
       return Effect.map(
         dependencies.gatewayProxy({ access: direct, connection, sessionId }),
-        ({ baseUrl, lost, token: key }) => ({ ...direct, baseUrl, key, lost }),
+        ({ baseUrl, lost, token: key }) => ({
+          ...direct,
+          baseUrl,
+          key,
+          lost,
+          upstream: direct.baseUrl,
+        }),
       );
     }),
   );

@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,6 +38,7 @@ import {
 } from "effect/process/ChildProcessSpawner";
 
 import { makeGatewayFileSecretStore } from "../../connection/index.js";
+import { isTransientRuntimeFailure } from "../../runtime/errors/index.js";
 import {
   BUBBLEWRAP_PATH,
   BUBBLEWRAP_SANDBOX_FLAGS,
@@ -44,6 +54,7 @@ import {
   type GatewayProxyEndpoint,
   type GatewayProxySupervisorOptions,
   makeGatewayProxySupervisor,
+  nodeGatewayProxy,
 } from "./proxy.js";
 
 const BIN = new URL("../../../dist/bin/maia-model-proxy.mjs", import.meta.url)
@@ -240,6 +251,7 @@ describe("a gateway Session's supervised model proxy", () => {
         ]);
         expect(options.env).toEqual({});
         expect(options.extendEnv).toBe(false);
+        expect(options.stderr).toBe("ignore");
         expect(JSON.stringify(args)).not.toContain(token);
         expect(yield* Effect.promise(() => readdir(profile.root))).toEqual([
           "accounts",
@@ -366,7 +378,9 @@ describe("a gateway Session's supervised model proxy", () => {
         expect(loss).toMatchObject({
           code: "transport_failed",
           message: expect.stringContaining("could not restart on its port"),
+          processExit: true,
         });
+        expect(isTransientRuntimeFailure(loss)).toBe(true);
         expect(spawned).toHaveLength(1 + GATEWAY_PROXY_RESTARTS);
         const port = new URL(endpoint.baseUrl).port;
         expect(
@@ -398,6 +412,103 @@ describe("a gateway Session's supervised model proxy", () => {
           message: expect.stringContaining("did not start"),
         });
         expect(failed.message).not.toContain(KEY);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    30_000,
+  );
+
+  it.live(
+    "fails the launch when the proxy names a port that is not a TCP port",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* profileWithKey;
+        const stub = join(profile.root, "bad-port.mjs");
+        yield* Effect.promise(() =>
+          writeFile(
+            stub,
+            "process.stdout.write('{\"port\":70000}\\n'); setTimeout(() => {}, 5000);",
+          ),
+        );
+        const failed = yield* Effect.flip(
+          startProxy(
+            proxyOptions(profile, stub),
+            gatewayConnection("https://gateway.example.com"),
+          ),
+        );
+
+        expect(failed).toMatchObject({ code: "transport_failed" });
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    30_000,
+  );
+});
+
+/** The built proxy, copied as `name` into a fresh private folder. */
+const ownCopy = (name = "maia-model-proxy.mjs") =>
+  Effect.gen(function* () {
+    const folder = yield* temporary;
+    const copy = join(folder, name);
+    yield* Effect.promise(() => copyFile(BIN, copy));
+    yield* Effect.promise(() => chmod(copy, 0o644));
+    return { copy, folder };
+  });
+
+const requestFor = (connection: Connection) => ({
+  access: {
+    baseUrl: connection.gateway?.baseUrl ?? "",
+    key: Redacted.make(KEY),
+  },
+  connection,
+  sessionId: SESSION,
+});
+
+describe("the Node's own model proxy file", () => {
+  it.live(
+    "runs a proxy file only its owner can change",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* profileWithKey;
+        const gateway = yield* loopbackGateway;
+        const { copy } = yield* ownCopy();
+        const endpoint = yield* nodeGatewayProxy(
+          profile.state,
+          profile.accounts,
+          copy,
+        )(requestFor(gatewayConnection(gateway.baseUrl)));
+
+        expect(yield* send(endpoint, Redacted.value(endpoint.token))).toBe(200);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    30_000,
+  );
+
+  it.live(
+    "refuses a link, a file others can write and a file in a folder others can write, starting nothing",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* profileWithKey;
+        const { copy, folder } = yield* ownCopy();
+        const link = join(folder, "linked.mjs");
+        yield* Effect.promise(() => symlink(copy, link));
+        const writable = yield* ownCopy();
+        yield* Effect.promise(() => chmod(writable.copy, 0o666));
+        const shared = yield* ownCopy();
+        yield* Effect.promise(() => chmod(shared.folder, 0o777));
+        const request = requestFor(
+          gatewayConnection("https://gateway.example.com"),
+        );
+
+        const entries = [link, writable.copy, shared.copy];
+        const refusals = yield* Effect.forEach(entries, (entry) =>
+          Effect.flip(
+            nodeGatewayProxy(profile.state, profile.accounts, entry)(request),
+          ),
+        );
+        expect(refusals.map(({ code }) => code)).toEqual(
+          entries.map(() => "configuration_invalid"),
+        );
+        expect(
+          refusals.filter(
+            ({ message }, index) => !message.includes(entries[index] ?? "?"),
+          ),
+        ).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(platform)),
     30_000,
   );

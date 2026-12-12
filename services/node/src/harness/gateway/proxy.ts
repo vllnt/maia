@@ -9,6 +9,7 @@ import { type Connection, isLoopbackGatewayBaseUrl } from "@maiaos/protocol";
 import {
   Deferred,
   Effect,
+  FileSystem,
   Layer,
   Option,
   Redacted,
@@ -22,6 +23,7 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import type { GatewayAccess } from "../../connection/gateway/index.js";
 import {
   makeNodeRuntimeError,
+  makeProcessExitError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
@@ -55,17 +57,19 @@ export type GatewayProxySupervisorOptions = {
   readonly stateDirectory: string;
 };
 
-/** The restarts a Session's proxy gets on its own port before the Session ends. */
+/** The restarts a Session's proxy gets on its own port before its conversation ends. */
 export const GATEWAY_PROXY_RESTARTS = 3;
 
 const START_FAILED = makeNodeRuntimeError(
   "transport_failed",
   "The gateway's model proxy did not start for this Session; check that the gateway Connection's key is readable and run 'maia status'.",
 );
-const LOST = makeNodeRuntimeError(
-  "transport_failed",
-  "The gateway's model proxy for this Session stopped and could not restart on its port, so the Session ended. Start the Session again.",
+/** A process exit: the Session recovers as for any runtime that stopped, and a stopping Node keeps it. */
+const LOST = makeProcessExitError(
+  "The gateway's model proxy for this Session stopped and could not restart on its port.",
 );
+const isPort = (port: number) =>
+  Number.isInteger(port) && port >= 1 && port <= 65_535;
 
 const decodeReady = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ port: Schema.Number })),
@@ -119,7 +123,7 @@ const proxyCommand = (life: Incarnation) => {
     env: keyEnvironment === undefined ? {} : { [keyEnvironment]: key },
     extendEnv: false,
     forceKillAfter: "2 seconds",
-    stderr: "inherit",
+    stderr: "ignore",
     stdin: Stream.make(
       new TextEncoder().encode(`${Redacted.value(life.token)}\n`),
     ),
@@ -146,7 +150,7 @@ const incarnation = (
       Effect.flatMap(decodeReady),
       Effect.timeout("15 seconds"),
       Effect.filterOrFail(
-        ({ port }) => life.port === 0 || port === life.port,
+        ({ port }) => isPort(port) && (life.port === 0 || port === life.port),
         () => START_FAILED,
       ),
     );
@@ -178,7 +182,7 @@ const restart = (
  * Starts the Session's proxy on a fresh loopback port with a fresh token. An
  * exit brings it back on that port, the address the executor holds, with the
  * same token, at most `GATEWAY_PROXY_RESTARTS` times; then `lost` fails, so
- * the Session ends rather than reaching a stopped proxy.
+ * the conversation ends rather than reaching a stopped proxy.
  */
 const superviseProxy = Effect.fn("GatewayProxy.supervise")(function* (
   spawner: ChildProcessSpawner["Service"],
@@ -217,25 +221,71 @@ export const makeGatewayProxySupervisor = (
   });
 
 const nodeSpawner = NodeChildProcessSpawner.layer.pipe(
-  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+  Layer.provideMerge(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
 );
+
+const untrusted = (entry: string) =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    `The Node does not run the model proxy at ${entry}: it must be a regular file that only its owner or root, and nobody else, can change, in directories the same holds for. Reinstall Maia in a directory only its owner can write.`,
+  );
+
+/** No one but this user or root can change it; a root-owned sticky directory such as /tmp passes. */
+const ownerOnly = (info: FileSystem.File.Info): boolean => {
+  if (process.platform === "win32") return true;
+  const owner = Option.getOrUndefined(info.uid);
+  const root = owner === 0;
+  if (!root && owner !== process.geteuid?.()) return false;
+  return (info.mode & 0o022) === 0 || (root && (info.mode & 0o1000) !== 0);
+};
+
+const ancestors = (directory: string): readonly string[] =>
+  dirname(directory) === directory
+    ? [directory]
+    : [directory, ...ancestors(dirname(directory))];
+
+/** The proxy file, refused as a link or when someone else could replace it or a directory above it. */
+const trustedEntry = (entry: string) =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    const leaf = yield* files.lstat(entry);
+    const canonical = yield* files.realPath(entry);
+    const above = yield* Effect.forEach(ancestors(dirname(canonical)), (path) =>
+      files.stat(path),
+    );
+    const trusted =
+      leaf.type === "File" &&
+      ownerOnly(leaf) &&
+      above.every((info) => info.type === "Directory" && ownerOnly(info));
+    return trusted ? canonical : yield* Effect.fail(untrusted(entry));
+  }).pipe(
+    Effect.catchTag("PlatformError", () => Effect.fail(untrusted(entry))),
+  );
 
 /**
  * The production supervisor: this Node's own runtime runs the model proxy the
- * build places beside its bundle, which reads the profile's key stores itself.
+ * build places beside its bundle, after checking that file at each launch.
+ * The proxy reads the profile's key stores itself.
  */
 export const nodeGatewayProxy =
-  (stateDirectory: string, accountsDirectory: string): GatewayProxy =>
+  (
+    stateDirectory: string,
+    accountsDirectory: string,
+    entry = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "maia-model-proxy.mjs",
+    ),
+  ): GatewayProxy =>
   (request) =>
-    makeGatewayProxySupervisor({
-      accountsDirectory,
-      entry: join(
-        dirname(fileURLToPath(import.meta.url)),
-        "maia-model-proxy.mjs",
+    trustedEntry(entry).pipe(
+      Effect.flatMap((checked) =>
+        makeGatewayProxySupervisor({
+          accountsDirectory,
+          entry: checked,
+          node: process.execPath,
+          stateDirectory,
+        }),
       ),
-      node: process.execPath,
-      stateDirectory,
-    }).pipe(
       Effect.flatMap((proxy) => proxy(request)),
       Effect.provide(nodeSpawner),
     );

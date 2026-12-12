@@ -795,7 +795,9 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
           executable,
           files: hostFiles ?? files,
           platform: platform ?? process.platform,
-          ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
+          ...(gateway === undefined
+            ? {}
+            : { gatewayBaseUrl: gateway.upstream ?? gateway.baseUrl }),
           ...(executableSha256 === undefined ? {} : { executableSha256 }),
           ...(executableVersion === undefined ? {} : { executableVersion }),
         })

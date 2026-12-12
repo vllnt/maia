@@ -70,6 +70,10 @@ export const makeInProcessGatewayProxy = (
   return { proxy, requests, tokens };
 };
 
+/** A proxy no Session of the test may start: a vendor or host Session fails if it does. */
+export const forbiddenGatewayProxy: GatewayProxy = () =>
+  Effect.die("A Session without a gateway Connection started a model proxy.");
+
 /** The gateway itself, as a launch made before the proxy: the replay fixtures hold such launches. */
 export const directGatewayProxy: GatewayProxy = ({ access }) =>
   Effect.succeed({
