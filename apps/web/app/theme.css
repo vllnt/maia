@@ -222,7 +222,7 @@
   :root {
     --shell-chat-pad-x: 0.875rem; /* 14px */
     --shell-composer-inset-x: 0.75rem; /* 12px */
-    --shell-chat-foot-pad-b: 0.5rem; /* 8px: the footer keeps the safe area under it. */
+    --shell-chat-foot-pad-b: 0.75rem; /* 12px, as the side inset: the composer's border stays clear of the window's bottom edge; the footer keeps the safe area under it. */
     --shell-turn-gap: 1.25rem; /* 20px */
     --shell-turn-gap-user: 0.75rem; /* 12px */
     --shell-bubble-pad-x: 0.75rem; /* 12px */
