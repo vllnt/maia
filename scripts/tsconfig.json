@@ -9,5 +9,5 @@
     "rootDir": "..",
     "types": ["node"]
   },
-  "include": ["**/*.mjs"]
+  "include": ["**/*.mjs", "fixtures/native-islands/*.ts"]
 }

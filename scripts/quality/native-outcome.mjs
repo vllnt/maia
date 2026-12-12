@@ -43,6 +43,11 @@ import { fileURLToPath, URL } from "node:url";
  * @typedef {OutcomeCounts & Readonly<{ entry: string; scriptc: string }>} ProgramBaseline
  * @typedef {Readonly<{ arguments: ReadonlyArray<string>; stdin: string }>} FixedRun
  * @typedef {Readonly<{ counts?: MeasuredCounts; findings: ReadonlyArray<string>; measured: ReadonlyArray<string> }>} ProgramOutcome
+ * @typedef {Readonly<{
+ *   islands: ReadonlyArray<Readonly<{ package: string; reasons: number; version: string }>>;
+ *   scriptc: string;
+ *   total: number;
+ * }>} IslandsReport
  */
 
 /** The counts the ratchet holds, in the order the gate reports them. */
@@ -342,16 +347,12 @@ const site = (value, directory) => {
 };
 
 /**
- * The counts a scriptc coverage report gives: blockers (any finding but a
- * fence or a dynamic site, SC61xx) anywhere, fences (distinct groups of
- * deferred sites) in the program's own files, and the island reasons.
- * @param {string} json @param {string} directory the program's real folder
- * @returns {MeasuredCounts}
+ * A scriptc coverage report of a compiled program; throws on anything else.
+ * @param {string} json
  */
-export const reportCounts = (json, directory) => {
-  const { compilerVersion, diagnostics, nodeIslands, phase, schema } = fields(
-    /** @type {unknown} */ (JSON.parse(json)),
-  );
+const compiledReport = (json) => {
+  const report = fields(/** @type {unknown} */ (JSON.parse(json)));
+  const { compilerVersion, diagnostics, nodeIslands, phase, schema } = report;
   if (
     schema !== "scriptc-diagnostics" ||
     typeof compilerVersion !== "string" ||
@@ -362,6 +363,22 @@ export const reportCounts = (json, directory) => {
   // no counts to compare.
   if (phase !== "compile" && phase !== "complete")
     throw new Error(`scriptc stopped in phase ${String(phase)}`);
+  return {
+    diagnostics: /** @type {ReadonlyArray<unknown>} */ (diagnostics),
+    nodeIslands,
+    version: compilerVersion,
+  };
+};
+
+/**
+ * The counts a scriptc coverage report gives: blockers (any finding but a
+ * fence or a dynamic site, SC61xx) anywhere, fences (distinct groups of
+ * deferred sites) in the program's own files, and the island reasons.
+ * @param {string} json @param {string} directory the program's real folder
+ * @returns {MeasuredCounts}
+ */
+export const reportCounts = (json, directory) => {
+  const { diagnostics, nodeIslands, version } = compiledReport(json);
   const sites = diagnostics.map((value) => site(value, directory));
   const own = sites.filter(
     ({ file }) =>
@@ -376,8 +393,90 @@ export const reportCounts = (json, directory) => {
       own.filter(({ scope }) => scope === "deferred").map(({ group }) => group),
     ).size,
     islandReasons: islandReasons(nodeIslands),
-    version: compilerVersion,
+    version,
   };
+};
+
+/**
+ * One island's package, version and reason count; throws when it lacks one.
+ * @param {unknown} island
+ * @returns {IslandsReport["islands"][number]}
+ */
+const attributed = (island) => {
+  const { package: name, reasons, version } = fields(island);
+  if (
+    typeof name !== "string" ||
+    name === "" ||
+    typeof version !== "string" ||
+    !Array.isArray(reasons)
+  )
+    throw new Error(
+      `a Node island without a package, a version or a reasons list: ${JSON.stringify(island).slice(0, 200)}`,
+    );
+  return { package: name, reasons: reasons.length, version };
+};
+
+/**
+ * The Node island reasons of a `--node-islands=auto` report, by package
+ * and version, sorted. Unlike the ratchet's total, it counts nothing it
+ * cannot attribute: an island without a package, a version or a reasons
+ * list throws.
+ * @param {string} json
+ * @returns {IslandsReport}
+ */
+export const islandReasonsByPackage = (json) => {
+  const { nodeIslands, version } = compiledReport(json);
+  // scriptc leaves nodeIslands out when the program loads no npm package.
+  const { islands, violations } = fields(nodeIslands);
+  if (
+    nodeIslands !== undefined &&
+    (!Array.isArray(islands) ||
+      (violations !== undefined && !Array.isArray(violations)))
+  )
+    throw new Error("the report's nodeIslands has no islands list");
+  const packages = [...list(islands), ...list(violations)].map(attributed);
+  const sorted = packages.toSorted(
+    (left, right) =>
+      left.package.localeCompare(right.package, "en") ||
+      left.version.localeCompare(right.version, "en"),
+  );
+  return {
+    islands: sorted,
+    scriptc: version,
+    total: sorted.reduce((all, { reasons }) => all + reasons, 0),
+  };
+};
+
+/** The flags of the islands report: every reason, in scriptc's own report. */
+export const islandsReportFlags = [
+  "--node-islands=auto",
+  "--print",
+  "diagnostics",
+];
+
+/**
+ * Runs `scriptc coverage --node-islands=auto --print diagnostics` on the
+ * entry and returns its island reasons by package, or why they are
+ * unavailable: a crash, a timeout or a report it cannot read is never a
+ * count.
+ * @param {Readonly<{ directory: string; entry: string; run?: Run; scriptc: string }>} input
+ * @returns {IslandsReport | string}
+ */
+export const islandsReport = ({ directory, entry, run = runTool, scriptc }) => {
+  const covered = run(scriptc, ["coverage", entry, ...islandsReportFlags], {
+    cwd: directory,
+    timeoutMilliseconds: 30 * 60 * 1000,
+  });
+  const tail = covered.stderr.trim().slice(-2000);
+  const stderr = tail === "" ? "" : `: ${tail}`;
+  if (covered.missing) return `scriptc is not at ${scriptc}`;
+  if (covered.signal !== undefined || covered.status > 1)
+    return `scriptc coverage ended with ${ending(covered)}${stderr}`;
+  try {
+    return islandReasonsByPackage(covered.stdout.toString());
+  } catch (error) {
+    return `scriptc coverage ${ending(covered)} with no report the gate reads (${error instanceof Error ? error.message : String(error)})${stderr}`;
+  }
 };
 
 /**

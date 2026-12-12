@@ -1,0 +1,590 @@
+{
+  "command": "coverage",
+  "compilerVersion": "0.5.2",
+  "diagnostics": [],
+  "entry": "src/bin/main.ts",
+  "nodeIslands": {
+    "islands": [
+      {
+        "class": "gap",
+        "package": "@effect/platform-node-shared",
+        "reasons": [
+          {
+            "at": {
+              "column": 41,
+              "file": "@effect/platform-node-shared/dist/NodeFileSystem.js",
+              "line": 291
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'fs.promises.readdir with a non-literal options argument' is part of the standard library types but has no scriptc lowering yet (instantiating 'readDirectory' with (unknown, unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 103,
+              "file": "@effect/platform-node-shared/dist/NodeFileSystem.js",
+              "line": 367
+            },
+            "class": "gap",
+            "code": "SC1101",
+            "message": "passing '() => FSWatcher' function values into 'unknown' slots (a parameter or result type has no dynamic representation — only JSON-safe data, Uint8Array, undefined-armed unions of those, 'unknown', and functions over the same set cross) are not supported yet (instantiating 'watchNode' with (unknown, unknown, unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 22,
+              "file": "@effect/platform-node-shared/dist/NodeStream.js",
+              "line": 288
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'destroy with a 'unknown' argument' is part of the standard library types but has no scriptc lowering yet",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          }
+        ],
+        "version": "4.0.0"
+      },
+      {
+        "class": "runtime",
+        "package": "effect",
+        "reasons": [
+          {
+            "at": {
+              "column": 23,
+              "file": "effect/dist/Schema.js",
+              "line": 6117
+            },
+            "class": "runtime",
+            "code": "SC2020",
+            "message": "'FormData' is a Node global that native code does not provide",
+            "reason": "host-global",
+            "rule": "R1.6",
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 21,
+              "file": "effect/dist/SchemaGetter.js",
+              "line": 1505
+            },
+            "class": "runtime",
+            "code": "SC2020",
+            "message": "'FormData' is a Node global that native code does not provide",
+            "reason": "host-global",
+            "rule": "R1.6",
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 3,
+              "file": "effect/dist/Context.js",
+              "line": 69
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "prototype mutation: 'Object.setPrototypeOf()'",
+            "reason": "prototype-write",
+            "rule": "R2.2",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 33,
+              "file": "effect/dist/Data.js",
+              "line": 147
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "builtin and global patching: new Proxy()",
+            "reason": "proxy",
+            "rule": "R2.5",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 3,
+              "file": "effect/dist/Effectable.js",
+              "line": 96
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "shape mutation outside the checker's view: 'Object.defineProperties()'",
+            "reason": "define-property",
+            "rule": "R2.3",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 53,
+              "file": "effect/dist/Equal.js",
+              "line": 315
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "builtin and global patching: new Proxy()",
+            "reason": "proxy",
+            "rule": "R2.5",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 64,
+              "file": "effect/dist/Layer.js",
+              "line": 1592
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "builtin and global patching: new Proxy()",
+            "reason": "proxy",
+            "rule": "R2.5",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 3,
+              "file": "effect/dist/Layer.js",
+              "line": 1626
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "prototype mutation: 'Object.setPrototypeOf()'",
+            "reason": "prototype-write",
+            "rule": "R2.2",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 33,
+              "file": "effect/dist/Request.js",
+              "line": 93
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "prototype mutation: 'Object.setPrototypeOf()'",
+            "reason": "prototype-write",
+            "rule": "R2.2",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 10,
+              "file": "effect/dist/Request.js",
+              "line": 138
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "prototype mutation: 'Object.setPrototypeOf()'",
+            "reason": "prototype-write",
+            "rule": "R2.2",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 42,
+              "file": "effect/dist/http/Headers.js",
+              "line": 133
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "prototype mutation: 'Object.setPrototypeOf()'",
+            "reason": "prototype-write",
+            "rule": "R2.2",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 3,
+              "file": "effect/dist/internal/core.js",
+              "line": 397
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "shape mutation outside the checker's view: a write of the class prototype 'Base.prototype.name'",
+            "reason": "define-property",
+            "rule": "R2.3",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 5,
+              "file": "effect/dist/internal/effect.js",
+              "line": 443
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "builtin and global patching: a write of the builtin 'globalThis[…]'",
+            "reason": "builtin-write",
+            "rule": "R2.5",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 7,
+              "file": "effect/dist/internal/effect.js",
+              "line": 485
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "builtin and global patching: a write of the builtin 'globalThis[…]'",
+            "reason": "builtin-write",
+            "rule": "R2.5",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 16,
+              "file": "effect/dist/internal/schema/make.js",
+              "line": 52
+            },
+            "class": "object-model",
+            "code": null,
+            "message": "prototype mutation: 'Object.setPrototypeOf()'",
+            "reason": "prototype-write",
+            "rule": "R2.2",
+            "source": "pre-scan"
+          },
+          {
+            "at": {
+              "column": 3,
+              "file": "effect/dist/Metric.js",
+              "line": 422
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "fields shadowing the inherited generic member 'valueUnsafe' (generic members dispatch statically and would never reach this field's value) is not supported yet",
+            "reason": "gap",
+            "rule": null,
+            "source": "refusal"
+          },
+          {
+            "at": {
+              "column": 15,
+              "file": "effect/dist/Duration.js",
+              "line": 254
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "'bigint' values where 'number' is expected is not supported yet (instantiating 'make' with (bigint))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 7,
+              "file": "effect/dist/Formatter.js",
+              "line": 250
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "object spread of 'Error' sources (only known record shapes spread — narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) are not supported yet (instantiating 'formatJson' with (unknown, unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 7,
+              "file": "effect/dist/Formatter.js",
+              "line": 250
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "object spread of 'Error' sources (only known record shapes spread — narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) are not supported yet (instantiating 'formatJson' with (Error, unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 7,
+              "file": "effect/dist/Formatter.js",
+              "line": 250
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "object spread of 'Error' sources (only known record shapes spread — narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) are not supported yet (instantiating 'formatJson' with (unknown, { space: number }))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 21,
+              "file": "effect/dist/Hash.js",
+              "line": 72
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'string.toString' is part of the standard library types but has no scriptc lowering yet (instantiating 'hash' with (string))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 28,
+              "file": "effect/dist/Hash.js",
+              "line": 81
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'string.getTime' is part of the standard library types but has no scriptc lowering yet (instantiating 'hash' with (string))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 28,
+              "file": "effect/dist/Hash.js",
+              "line": 81
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'bigint.getTime' is part of the standard library types but has no scriptc lowering yet (instantiating 'hash' with (bigint))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 25,
+              "file": "effect/dist/Hash.js",
+              "line": 84
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'string.toISOString' is part of the standard library types but has no scriptc lowering yet (instantiating 'hash' with (string))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 25,
+              "file": "effect/dist/Hash.js",
+              "line": 84
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'bigint.toISOString' is part of the standard library types but has no scriptc lowering yet (instantiating 'hash' with (bigint))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 19,
+              "file": "effect/dist/Hash.js",
+              "line": 104
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "element access on non-array values are not supported yet (instantiating 'hash' with (bigint))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 13,
+              "file": "effect/dist/Hash.js",
+              "line": 290
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "'bigint' values where 'number' is expected is not supported yet (instantiating 'number' with (bigint))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 34,
+              "file": "effect/dist/Hash.js",
+              "line": 370
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "string indexing with this index/result shape (expected a number index and a string or string | undefined result) is not supported yet (instantiating 'structureKeys' with (string, Set<string | symbol>))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 34,
+              "file": "effect/dist/Hash.js",
+              "line": 370
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "element access on non-array values are not supported yet (instantiating 'structureKeys' with (bigint, Set<string | symbol>))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 25,
+              "file": "effect/dist/Hash.js",
+              "line": 448
+            },
+            "class": "gap",
+            "code": "SC2001",
+            "message": "values of type 'bigint' cannot be compiled yet (supported: number, string, boolean, arrays, Maps, Sets, RegExp, Dates, functions, classes, records, unions of those, and 'unknown') (instantiating 'array' with (bigint))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 22,
+              "file": "effect/dist/Result.js",
+              "line": 193
+            },
+            "class": "gap",
+            "code": "SC2001",
+            "message": "values of type '{ try: () => URL; catch: (cause: any) => UrlError; }' cannot be compiled yet (supported: number, string, boolean, arrays, Maps, Sets, RegExp, Dates, functions, classes, records, unions of those, and 'unknown') (instantiating 'try_' with ({ catch: (unknown) => m727255227.UrlError; try: () => URL }))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 14,
+              "file": "effect/dist/Schema.js",
+              "line": 1524
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "the binding 'out' captured through a plain nested function (the declaration has no static storage a capture can thread — bind the value through a typed const, or read it in the declaring scope) is not supported yet (instantiating 'Literal' with (unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 9,
+              "file": "effect/dist/Schema.js",
+              "line": 6119
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'FormData.append' is typed by @types/node but has no scriptc lowering yet",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 42,
+              "file": "effect/dist/SchemaAST.js",
+              "line": 838
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'Symbol.keyFor of a 'unknown' value' is part of the standard library types but has no scriptc lowering yet",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 40,
+              "file": "effect/dist/SchemaAST.js",
+              "line": 2878
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'Symbol.keyFor of a 'unknown' value' is part of the standard library types but has no scriptc lowering yet",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 9,
+              "file": "effect/dist/SchemaGetter.js",
+              "line": 1509
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'FormData.append' is typed by @types/node but has no scriptc lowering yet",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 26,
+              "file": "effect/dist/http/UrlParams.js",
+              "line": 95
+            },
+            "class": "gap",
+            "code": "SC1090",
+            "message": "symbol-keyed property access outside class fields keyed by a stable module-level literal Symbol()/Symbol.for() (other static shapes have no symbol-keyed storage) is not supported yet (instantiating 'fromInputNested' with (URLSearchParams))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 18,
+              "file": "effect/dist/internal/dateTime.js",
+              "line": 278
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'Intl.DateTimeFormat.prototype.resolvedOptions' is part of the standard library types but has no scriptc lowering yet (instantiating 'zoneMakeIntl' with (unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 23,
+              "file": "effect/dist/internal/effect.js",
+              "line": 232
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'Object.keys' is part of the standard library types but has no scriptc lowering yet (instantiating 'causePrettyError' with (Error, unknown, unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          },
+          {
+            "at": {
+              "column": 5,
+              "file": "effect/dist/internal/record.js",
+              "line": 4
+            },
+            "class": "gap",
+            "code": "SC2020",
+            "message": "'Object.defineProperty' is part of the standard library types but has no scriptc lowering yet (instantiating 'assignProperty' with (m1109269674.%cxe18b59da6c20.Base, unknown, unknown))",
+            "reason": "gap",
+            "rule": null,
+            "source": "fence"
+          }
+        ],
+        "version": "4.0.0"
+      }
+    ],
+    "mode": "would-be",
+    "policy": "auto",
+    "violations": []
+  },
+  "phase": "complete",
+  "schema": "scriptc-diagnostics",
+  "schemaVersion": 1,
+  "success": true
+}
