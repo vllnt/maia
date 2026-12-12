@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { calmHost, layNodeStatus } from "../faked.ts";
 import { AGENTS, CONTAINERS, PROJECTS } from "../fixture.ts";
 import { sizeOf } from "../page.ts";
 import { idOf } from "../seed.ts";
@@ -55,6 +56,37 @@ const agentsOf = (page: Page) =>
   sidebar(page)
     .getByRole("group", { name: `${WEB} Agents` })
     .getByRole("treeitem");
+
+/**
+ * Opens the docs Workspace's Inbox once the seeded question waits there,
+ * and reads the count its All tab shows.
+ */
+const openInboxWithQuestion = async (page: Page) => {
+  await openQuestion();
+  await openIn(page, await inProject("docs", "/inbox"));
+  await expect(
+    page
+      .getByRole("region", { name: "Inbox" })
+      .getByText(/asked you a question/u)
+      .first(),
+  ).toBeVisible();
+  const all = page
+    .getByRole("navigation", { name: "Inbox filters" })
+    .getByRole("button", { name: /^All/u });
+  const listed = Number(/\d+/u.exec((await all.textContent()) ?? "")?.[0]);
+  expect(listed, "the Inbox lists what waits on the person").toBeGreaterThan(0);
+  return listed;
+};
+
+/** The top bar's bell as it reads with `unread` items. */
+const bellOf = (page: Page, unread: number) =>
+  page
+    .getByRole("banner")
+    .getByRole("button", { name: `Inbox, ${String(unread)} unread` });
+
+/** The count in front of the tab's title, `(3) Maia`; none reads 0. */
+const tabCountOf = (title: string) =>
+  Number(/^\((\d+)\) /u.exec(title)?.[1] ?? 0);
 
 /**
  * Every long border on a window edge, or within 12 px of one: a line that
@@ -274,26 +306,48 @@ test.describe(
       { tag: "@flow:inbox" },
       async ({ page }) => {
         const watched = watchPage(page);
-        await openQuestion();
-        await openIn(page, await inProject("docs", "/inbox"));
-        const inbox = page.getByRole("region", { name: "Inbox" });
-        await expect(
-          inbox.getByText(/asked you a question/u).first(),
-        ).toBeVisible();
-        const all = page
-          .getByRole("navigation", { name: "Inbox filters" })
-          .getByRole("button", { name: /^All/u });
-        const listed = Number(
-          /\d+/u.exec((await all.textContent()) ?? "")?.[0],
+        // The bell also rings for the machine (`node.status`): a calm one keeps the host's load out.
+        await layNodeStatus(page, { hostHealth: calmHost() });
+        const listed = await openInboxWithQuestion(page);
+        await expect(bellOf(page, listed)).toBeVisible();
+        expectQuiet(watched);
+      },
+    );
+
+    test(
+      "a machine's warning adds one to the bell and the tab, and the Inbox lists only what waits on the person",
+      { tag: "@flow:inbox" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        await layNodeStatus(page, { hostHealth: calmHost() });
+        const listed = await openInboxWithQuestion(page);
+        await expect(bellOf(page, listed)).toBeVisible();
+        // The question's Node item counts in the tab first: read the count once it shows.
+        await expect(page).toHaveTitle(/^\(\d+\) /u);
+        const before = tabCountOf(await page.title());
+        // The later route answers first: the next 5-second read finds the disk almost full.
+        await layNodeStatus(page, {
+          hostHealth: {
+            ...calmHost(),
+            diskFreeGib: 4,
+            diskFreePercent: 4,
+            diskPressure: "warn",
+            pressure: { level: "warn", resources: ["disk"] },
+          },
+        });
+        const bell = bellOf(page, listed + 1);
+        await expect(bell).toBeVisible();
+        await expect(page).toHaveTitle(
+          new RegExp(`^\\(${String(before + 1)}\\) `, "u"),
         );
-        expect(
-          listed,
-          "the Inbox lists what waits on the person",
-        ).toBeGreaterThan(0);
+        await expect(
+          page.getByRole("navigation", { name: "Inbox filters" }),
+        ).toContainText(`All${String(listed)}`);
+        await bell.click();
         await expect(
           page
-            .getByRole("banner")
-            .getByRole("button", { name: `Inbox, ${String(listed)} unread` }),
+            .getByRole("dialog", { name: "Inbox" })
+            .getByText(/is almost out of disk space/u),
         ).toBeVisible();
         expectQuiet(watched);
       },

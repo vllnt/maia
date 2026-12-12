@@ -586,6 +586,24 @@ export const layNodeStatus = (page: Page, fields: Json) =>
   });
 
 /**
+ * A machine with room to spare, which reports no incident: laid as the
+ * test Node's `hostHealth`, it keeps the bell's machine rows out of a test,
+ * whatever the host that runs the suite holds.
+ */
+export const calmHost = () => ({
+  cpuCores: 8,
+  diskFreeGib: 80,
+  diskFreePercent: 80,
+  diskTotalGib: 100,
+  loadPerCpu: 0.25,
+  memoryAvailableGib: 20,
+  memoryAvailablePercent: 62.5,
+  memoryTotalGib: 32,
+  observedAt: new Date().toISOString(),
+  pressure: { level: "ok", resources: [] },
+});
+
+/**
  * Keeps one Session's items alone in each `inbox.list` answer, so a test
  * counts that Session's items on the shared Node, whatever other tests left
  * open. Every other request reaches the Node unchanged.
