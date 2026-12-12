@@ -7,6 +7,8 @@ import type * as Effect from "effect/Effect";
 
 import type { LocalNodeRequestOptions } from "../request/index.js";
 
+import { CALL_BOUND_OPERATIONS } from "./bound-operations.js";
+
 type CallBoundOperation = Extract<
   MaiaRegisteredFeatureOperation,
   { readonly sdk: { readonly operation: "call" } }
@@ -26,78 +28,13 @@ type LocalNodeCallEntry = {
 }[LocalNodeCallMethod];
 
 /**
- * Each call-bound operation and its idempotency, in registry order. A static
- * table keeps the feature descriptors out of client bundles; TypeScript reads
- * its entry type from them and rejects an extra or different entry; its test
- * rejects a missing one.
+ * Each call-bound operation and its idempotency, in registry order. The SDK
+ * build generates the table from the feature registry, so a client bundles it
+ * and not the descriptors; TypeScript rejects an extra or different entry and
+ * the build rejects a missing or stale one.
  */
-export const LOCAL_NODE_CALL_ENTRIES = [
-  ["session.fork.preview", "none"],
-  ["session.fork.confirm", "command-id"],
-  ["session.switch.preview", "none"],
-  ["session.switch.confirm", "command-id"],
-  ["session.placement.show", "none"],
-  ["session.defaults.show", "none"],
-  ["session.search", "none"],
-  ["session.setup.preview", "none"],
-  ["session.setup.confirm", "command-id"],
-  ["session.rename", "command-id"],
-  ["session.tools.set.preview", "command-id"],
-  ["session.tools.set.confirm", "command-id"],
-  ["session.settings.set", "command-id"],
-  ["session.pin", "command-id"],
-  ["session.unarchive", "command-id"],
-  ["session.read.mark", "command-id"],
-  ["session.snooze.set", "command-id"],
-  ["session.snooze.clear", "command-id"],
-  ["session.git.status", "none"],
-  ["session.git.ship.preview", "none"],
-  ["session.git.ship.confirm", "command-id"],
-  ["session.background.list", "none"],
-  ["session.background.mark", "command-id"],
-  ["session.background.cancel.preview", "none"],
-  ["session.background.cancel.confirm", "command-id"],
-  ["turn.steer.preview", "none"],
-  ["turn.steer.confirm", "command-id"],
-  ["session.spawn.preview", "none"],
-  ["session.spawn.confirm", "command-id"],
-  ["session.spawn.record", "command-id"],
-  ["session.spawn-caps.show", "none"],
-  ["session.spawn-caps.preview", "none"],
-  ["session.spawn-caps.confirm", "command-id"],
-  ["project.discover", "none"],
-  ["workspace.branches.list", "none"],
-  ["workspace.code-host.show", "none"],
-  ["workspace.code-host.access.show", "none"],
-  ["workspace.code-host.pull-requests.list", "none"],
-  ["workspace.code-host.issues.list", "none"],
-  ["connection.executors.list", "none"],
-  ["connection.executors.show", "none"],
-  ["session.detach.preview", "none"],
-  ["session.detach.confirm", "command-id"],
-  ["reference.resolve", "none"],
-  ["migration.plan.check", "none"],
-  ["events.read", "none"],
-  ["pr.merge.preview", "none"],
-  ["pr.merge.confirm", "command-id"],
-  ["session.pause.preview", "none"],
-  ["session.pause.confirm", "command-id"],
-  ["session.command.list", "none"],
-  ["session.command.send", "command-id"],
-  ["session.command.preview", "none"],
-  ["session.command.confirm", "command-id"],
-  ["session.tools.show", "none"],
-  ["browser.open", "command-id"],
-  ["browser.navigate", "command-id"],
-  ["browser.snapshot", "none"],
-  ["browser.act", "command-id"],
-  ["browser.screenshot", "command-id"],
-  ["browser.close", "command-id"],
-  ["source-control.status", "none"],
-  ["source-control.repositories.list", "none"],
-  ["editor.list", "none"],
-  ["editor.open", "command-id"],
-] as const satisfies readonly LocalNodeCallEntry[];
+export const LOCAL_NODE_CALL_ENTRIES =
+  CALL_BOUND_OPERATIONS satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */
 export const LOCAL_NODE_CALL_METHODS: readonly LocalNodeCallMethod[] =
