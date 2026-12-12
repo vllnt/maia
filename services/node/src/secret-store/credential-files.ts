@@ -405,7 +405,7 @@ const prepareDirectory = (
 
 /**
  * Makes the directory ready to hold credentials. `create` makes it with mode
- * 0700 when missing; `existing` never makes one, so a profile whose
+ * 0700 when missing; `open` never makes one, so a profile whose
  * directory vanished stays failed instead of starting empty. Either way the
  * directory must be a real directory of this user that no other user can
  * enter. The directory gets a sync before anything reads from it. One lock
@@ -417,7 +417,7 @@ const prepareDirectory = (
  */
 export const openCredentialDirectory = (
   directory: string,
-  intent: "create" | "existing" | "read",
+  intent: "create" | "open" | "read",
 ): Effect.Effect<
   CredentialDirectory,
   CredentialFileFailure,

@@ -97,10 +97,7 @@ const spawnTool = (tool: Tool, input: Uint8Array) =>
  * then closed, under a deadline and an output cap. Closing the scope ends
  * the process on success, failure and interruption alike.
  */
-const runTool = (
-  tool: Tool,
-  input: Uint8Array,
-): Effect.Effect<ToolReply, ToolFailure, ChildProcessSpawner> =>
+const runTool = (tool: Tool, input: Uint8Array) =>
   Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawnTool(tool, input);

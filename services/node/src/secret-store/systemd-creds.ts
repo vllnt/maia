@@ -303,12 +303,6 @@ const validDirectory = (path: string): boolean =>
   Buffer.byteLength(path) <= MAXIMUM_DIRECTORY_BYTES &&
   !DIRECTORY_FORBIDDEN.test(path);
 
-const DIRECTORY_INTENT = {
-  activate: "create",
-  open: "existing",
-  read: "read",
-} as const;
-
 export type SystemdCredsStoreInput = {
   /** The directory that holds the profile's credential files. */
   readonly directory: string;
@@ -364,7 +358,7 @@ export const makeSystemdCredsSecretStore = (
       );
     const files = yield* openCredentialDirectory(
       input.directory,
-      DIRECTORY_INTENT[input.intent],
+      input.intent === "activate" ? "create" : input.intent,
     ).pipe(Effect.mapError(({ problem }) => credsError(problem)));
     const store = { files, run: input.run, storeId: input.storeId };
     if (input.intent === "activate") yield* activate(store);

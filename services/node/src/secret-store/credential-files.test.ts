@@ -157,7 +157,7 @@ const run = <TValue, TError>(
     ),
   );
 
-const opened = (intent: "create" | "existing" | "read" = "create") =>
+const opened = (intent: "create" | "open" | "read" = "create") =>
   openCredentialDirectory(directory(), intent);
 
 const problemOf = async (
@@ -195,7 +195,7 @@ describe("the credentials directory", () => {
   });
 
   it("never makes the directory for a profile that already started, so a vanished one stays failed", async () => {
-    expect(await problemOf(opened("existing"))).toBe("missing");
+    expect(await problemOf(opened("open"))).toBe("missing");
     expect(await readdir(root)).toEqual([]);
   });
 
@@ -204,7 +204,7 @@ describe("the credentials directory", () => {
     await chmod(directory(), 0o755);
 
     expect(await problemOf(opened())).toBe("unsafe");
-    expect(await problemOf(opened("existing"))).toBe("unsafe");
+    expect(await problemOf(opened("open"))).toBe("unsafe");
     expect(await modeOf(directory())).toBe(0o755);
   });
 
@@ -511,7 +511,7 @@ describe("what a crash leaves behind", () => {
     const { nlink } = await stat(published);
     expect(nlink).toBe(2);
 
-    const files = await run(opened("existing"));
+    const files = await run(opened("open"));
 
     expect(await readdir(directory())).toEqual([NAME]);
     expect(await run(files.read(NAME))).toEqual(Option.some(BYTES));
@@ -538,7 +538,7 @@ describe("what a crash leaves behind", () => {
     ];
     await Promise.all(names.map((name) => place(name, BYTES)));
 
-    await run(opened("existing"));
+    await run(opened("open"));
 
     const remaining = await readdir(directory());
     expect(remaining.sort()).toEqual([...names].sort());
@@ -548,7 +548,7 @@ describe("what a crash leaves behind", () => {
     await run(opened());
 
     const problem = await Effect.runPromise(
-      Effect.flip(opened("existing")).pipe(
+      Effect.flip(opened("open")).pipe(
         Effect.provide(
           Layer.provideMerge(
             faultyFileSystem({

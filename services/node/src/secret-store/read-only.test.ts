@@ -260,7 +260,7 @@ const fakeKeychain = () => {
 };
 
 type Spawned = {
-  readonly args: readonly string[];
+  readonly args: unknown;
   readonly command: string;
   readonly cwd: unknown;
   readonly environment: unknown;

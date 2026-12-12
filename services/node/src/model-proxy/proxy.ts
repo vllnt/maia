@@ -283,11 +283,7 @@ const forwardedHeaders = (headers: ProxyHeaders): ProxyHeaders =>
 type Hop = Omit<UpstreamRequest, "address">;
 
 /** The next hop of a redirect on the allowed host; fetch's rule turns a 303, or a 301 or 302 after a POST, into a GET without a body. */
-const nextHop = (
-  hop: Hop,
-  response: ProxyResponse,
-  destination: Destination,
-) => {
+const nextHop = (hop: Hop, response: ProxyResponse, allowed: Destination) => {
   const next = Result.try(
     () => new URL(response.headers.location ?? "", hop.url),
   );
@@ -296,7 +292,7 @@ const nextHop = (
     response.status === 303 ||
     ((response.status === 301 || response.status === 302) &&
       hop.method === "POST");
-  return requireAllowed(next.success, destination).pipe(
+  return requireAllowed(next.success, allowed).pipe(
     Effect.map((url): Hop =>
       asGet
         ? { ...hop, body: new Uint8Array(), method: "GET", url }
