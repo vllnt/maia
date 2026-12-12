@@ -40,9 +40,9 @@ const rootManifest =
     JSON.parse(readFileSync(`${repositoryRoot}/package.json`, "utf8"))
   );
 const restoreCacheAction =
-  "actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809";
+  "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 const saveCacheAction =
-  "actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809";
+  "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
 const scopeScript = "node scripts/quality/change-scope.mjs";

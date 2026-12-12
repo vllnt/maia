@@ -363,6 +363,97 @@ node apps/web/e2e/sync/latency.ts --remote --state hidden --gap 60 \
   --runs 6 --deadline 60 --budget 5000 --out remote.json
 ```
 
+### Model proxy latency
+
+Source candidate. `services/node/scripts/model-proxy-latency.mjs` measures
+what the model proxy adds to one streamed model request, with a budget of
+2 ms at p99. It runs the built library, so build the Node first:
+
+```sh
+pnpm --filter @maiaos/node... build
+node services/node/scripts/model-proxy-latency.mjs [--samples 2000] [--warmup 200] \
+  [--budget-ms 2] [--inject-delay-ms 0]
+```
+
+- **Upstream:** a synthetic SSE server over HTTPS on loopback. The run makes
+  a certificate authority and a certificate for the upstream's name with
+  `src/testing/x509.ts`, keeps both keys in memory, and trusts the authority
+  in its own process alone, as `network.ca_file` does, until it ends. No
+  provider, network, real key, CA store or host setting is touched. It
+  answers 400 unless the request is the exact one the client sent: method,
+  path, `Host`, body, and the key in place of the Session token.
+- **Direct path:** a keep-alive HTTPS client of one socket, as a vendor CLI
+  holds its connection, verifying the upstream's certificate for its name.
+- **Proxied path:** a keep-alive HTTP client of one socket to the proxy's
+  loopback listener, then the library as the `maia-model-proxy` bin
+  composes it: `serveModelProxy`, `nodeLoopbackListener`,
+  `nodeUpstreamTransport` and the owner-only file key store, which holds a
+  fake key in a directory made for the run and removed with it, and is read
+  on every request. The transport opens its own TLS connection and verifies
+  the certificate as in production. The run changes two things: a static
+  DNS answer gives the upstream's name a public address, so the address
+  check runs and passes, and the transport then dials loopback instead of
+  that address. Both paths send an 89-byte JSON body and get 8 events of 424
+  bytes in all.
+- **Streaming:** the upstream sends its first event at once and holds the
+  rest until the client has read it. A proxy that buffers the response
+  never delivers that event, and the request fails at its 5-second
+  deadline; a response that closes early fails at once.
+- **Sampling:** `--warmup` rounds, then `--samples` rounds, one request at a
+  time; even rounds go direct first and odd rounds proxied first, so drift
+  falls on both paths. A sample is request start to last byte, timed in the
+  socket callbacks; the first byte is reported too.
+- **Verdict:** it prints p50, p99 and max per path, the added p99 and one
+  JSON line, `{"metric":"model_proxy.added.p99.ms","value":…}`. It exits 1
+  when the added p99 passes `--budget-ms`, or when any request fails,
+  answers other than 200 with every event, or stalls. Every listener,
+  socket, client, key file and the trusted authority go away before it
+  exits, also on failure. The flags are bounded: 100 to 100,000 samples,
+  0 to 10,000 warm-up rounds, budget and delay up to 1,000 ms.
+- **Proving the gate:** `--inject-delay-ms <n>` adds `n` ms before each
+  proxied upstream send. The script's tests show the delay lands on every
+  proxied sample and a run past the budget fails; they also fail a proxy
+  that buffers the stream, breaks off, changes the request or answers an
+  error. A transport that holds a resource in its layer's scope stays open
+  through every round and is released once, after the run or its failure.
+  They run a few samples and do not gate on wall time.
+- **What it leaves out:**
+  - DNS: the shipped bin resolves the name on every request
+    (`NodeDns`, `getaddrinfo`); the static answer costs nothing.
+  - The network: loopback has no round trip, so each new TLS connection
+    costs only its CPU here. Against a provider, every connection the proxy
+    opens adds the round trips of a TCP and TLS handshake.
+  - One process: client, upstream and proxy share one event loop and heap,
+    where the bin runs the proxy alone; the proxy's CPU adds directly to
+    its path, and the bin's start, standard-input token and logging are not
+    measured.
+  - HTTP/2 and the provider's certificate chain.
+- **Native build:** the run loads the library into its own process and points
+  the transport at loopback; a native `maia-model-proxy` needs a harness
+  that can do the same from outside, which this script does not have.
+- **Who runs it:** a person, after a change to the proxy. `pnpm metrics`
+  does not collect it and CI does not run it: wall time on a shared runner
+  is noisy (see the regression policy below). The run warns when the load
+  average passes 70% of the CPUs.
+
+**Measured: the budget is missed.** Two default runs (2,000 samples, 200
+warm-up rounds, 2 ms budget) on one 12-CPU Linux host, Node 24.22.1, with
+no load warning; both exit 1:
+
+| Run                                  | Direct p50 / p99 | Proxied p50 / p99 | Added first-byte p99 | Added p99 |
+| ------------------------------------ | ---------------- | ----------------- | -------------------- | --------- |
+| First baseline, before the scope fix | 0.710 / 1.242 ms | 7.213 / 16.153 ms | 13.980 ms            | 14.911 ms |
+| This revision                        | 0.711 / 1.327 ms | 7.095 / 16.775 ms | 14.050 ms            | 15.448 ms |
+
+The first baseline ran a revision that built the transport layer around
+the proxy's start alone; with the shipped transport, which holds no
+resource, that does not change the result. With `--inject-delay-ms 3`,
+this revision reports 21.876 ms and exits 1. Almost all of the added time
+comes before the first byte: the shipped transport opens a new TLS
+connection for every request (`agent: false`), while the direct client
+keeps its own. The 2 ms exit check of the model proxy stays open until a
+change to the proxy brings this run within the budget.
+
 ### Suite `agent`
 
 Planned (CE1, [D-173](https://maia-os.vllnt.com/en/docs/decisions#d-173)). Two kinds of number:
