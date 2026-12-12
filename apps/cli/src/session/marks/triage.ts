@@ -1,4 +1,8 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type {
+  SessionReadMarkResult,
+  SessionSnoozeClearResult,
+  SessionSnoozeSetResult,
+} from "@maiaos/sdk";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -13,18 +17,27 @@ import {
   requirePositionals,
 } from "../../command-line/input/index.js";
 import {
-  type CliNodeCall,
   type CliNodeEffect,
   commandIdentifier,
 } from "../../local-node/index.js";
 
+import type { SessionMarks } from "./client.js";
+
+type TriageOperations = Pick<
+  SessionMarks,
+  "clearSessionSnooze" | "markSessionRead" | "setSessionSnooze"
+>;
+
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<TriageOperations>;
 };
 
 type TriageMethod =
   "session.read.mark" | "session.snooze.clear" | "session.snooze.set";
+
+type TriageAnswer =
+  SessionReadMarkResult | SessionSnoozeClearResult | SessionSnoozeSetResult;
 
 type TriageResult = {
   readonly delivery: string;
@@ -39,7 +52,7 @@ const presenterOf = (command: TriageMethod) => ({
     delivery,
     receipt,
     triage,
-  }: LocalNodeCallResult<TriageMethod>): {
+  }: TriageAnswer): {
     readonly command: TriageMethod;
     readonly result: TriageResult;
   } => ({ command, result: { delivery, receipt, ...triage } }),
@@ -91,17 +104,20 @@ const readTriage = (
   };
 };
 
-/** The Node call of one triage operation; a snooze first resolves its time. */
+/** The Node operation of one triage request; a snooze first resolves its time. */
 const send = (
-  call: CliNodeCall,
+  operations: TriageOperations,
   { method, sessionId, until }: TriageRequest,
   commandId: string,
-): CliNodeEffect<LocalNodeCallResult<TriageMethod>> =>
-  method === "session.snooze.set"
-    ? Effect.flatMap(until, (at) =>
-        call(method, { commandId, sessionId, until: at }),
-      )
-    : call(method, { commandId, sessionId });
+): CliNodeEffect<TriageAnswer> => {
+  if (method === "session.read.mark")
+    return operations.markSessionRead({ commandId, sessionId });
+  if (method === "session.snooze.clear")
+    return operations.clearSessionSnooze({ commandId, sessionId });
+  return Effect.flatMap(until, (at) =>
+    operations.setSessionSnooze({ commandId, sessionId, until: at }),
+  );
+};
 
 /** Sends one triage operation on the Session the tokens name, then prints its triage. */
 const runTriage = (
@@ -110,11 +126,17 @@ const runTriage = (
   context: CommandContext,
 ) => {
   const request = readTriage(method, tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.die(new Error("Missing the typed Node call."));
+  const { clearSessionSnooze, markSessionRead, setSessionSnooze } =
+    context.dependencies;
+  if (
+    clearSessionSnooze === undefined ||
+    markSessionRead === undefined ||
+    setSessionSnooze === undefined
+  )
+    return Effect.die(new Error("Missing the Session triage operations."));
+  const operations = { clearSessionSnooze, markSessionRead, setSessionSnooze };
   return commandIdentifier(request.commandId).pipe(
-    Effect.flatMap((commandId) => send(call, request, commandId)),
+    Effect.flatMap((commandId) => send(operations, request, commandId)),
     Effect.map((result) =>
       writeNodeResult(result, context, presenterOf(method)),
     ),

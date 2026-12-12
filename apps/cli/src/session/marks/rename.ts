@@ -1,4 +1,4 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { SessionRenameResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -12,11 +12,13 @@ import {
   readExpectedRevision,
   requirePositionals,
 } from "../../command-line/input/index.js";
-import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
+
+import type { SessionMarks } from "./client.js";
 
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<Pick<SessionMarks, "renameSession">>;
 };
 
 const readRename = (tokens: readonly string[]) => {
@@ -39,7 +41,7 @@ const readRename = (tokens: readonly string[]) => {
 };
 
 const presenter = {
-  toResult: (value: LocalNodeCallResult<"session.rename">) => ({
+  toResult: (value: SessionRenameResult) => ({
     command: "session.rename",
     result: {
       delivery: value.delivery,
@@ -70,12 +72,12 @@ export const runSessionRename = (
   context: CommandContext,
 ) => {
   const { commandId, ...rename } = readRename(tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.die(new Error("Missing the typed Node call."));
+  const { renameSession } = context.dependencies;
+  if (renameSession === undefined)
+    return Effect.die(new Error("Missing the Session rename operation."));
   return Effect.flatMap(commandIdentifier(commandId), (exactCommandId) =>
     Effect.map(
-      call("session.rename", { ...rename, commandId: exactCommandId }),
+      renameSession({ ...rename, commandId: exactCommandId }),
       (result) => writeNodeResult(result, context, presenter),
     ),
   );

@@ -168,6 +168,7 @@ import type {
   StartSessionInput,
 } from "../session/index.js";
 import type { InteractionCliDependencies } from "../session/interaction/index.js";
+import type { SessionMarks } from "../session/marks/index.js";
 import type {
   CancelTurnInput,
   EditTurnInput,
@@ -224,6 +225,7 @@ export type CliDependencies = Partial<
     RoutineCliDependencies &
     RunLedgerCliDependencies &
     SecretCliDependencies &
+    SessionMarks &
     SkillsSyncCliDependencies &
     TriggerCliDependencies &
     McpServersCliDependencies &

@@ -36,11 +36,18 @@ import {
   startAndHandOff,
   wireSuccessor,
 } from "../fork/index.js";
+import type { SessionMarks } from "../marks/index.js";
 
 type Preview = LocalNodeCallResult<"session.switch.preview">;
 type Confirmed = LocalNodeCallResult<"session.switch.confirm">;
 type Target = LocalNodeCallParameters<"session.switch.preview">["target"];
-type Wired = ReturnType<typeof wireSuccessor>;
+type Wired = ReturnType<typeof wireSuccessor> &
+  Pick<SessionMarks, "setSessionSettings">;
+
+/** What a switch needs of the CLI's context: a fork's, and the settings edit an in-place model change takes. */
+type SwitchContext = ForkContext & {
+  readonly dependencies: Partial<Pick<SessionMarks, "setSessionSettings">>;
+};
 
 /** What a switch reports: what a fork reports, the Session's binding, mode and whether a Goal carried over. */
 type Switched = Forked & {
@@ -134,7 +141,7 @@ const trySettingsEdit = (
   if (input.target.executor || input.target.connectionId || !input.target.model)
     return Effect.succeed({ ok: true, value: undefined });
   return wired
-    .call("session.settings.set", {
+    .setSessionSettings({
       commandId: input.commandId,
       expectedRevision: input.expectedRevision,
       model: input.target.model,
@@ -273,6 +280,15 @@ const confirmed: NodeResultPresenter<
   toText: ({ result }) => switchedText(result),
 };
 
+/** What a switch runs on: a successor's dependencies and the settings edit, or the usage error that names the unavailable command. */
+const wireSwitch = (context: SwitchContext): Wired => {
+  const successor = wireSuccessor(context.dependencies, "Session switch");
+  const { setSessionSettings } = context.dependencies;
+  if (setSessionSettings === undefined)
+    throw new CliArgumentError("Session switch is unavailable.");
+  return { ...successor, setSessionSettings };
+};
+
 /**
  * `maia session switch <session-id> [--harness <id>] [--connection <id>]
  * [--model <id>] [--new-session]`: switches the Session in place by default
@@ -281,13 +297,13 @@ const confirmed: NodeResultPresenter<
  */
 export const runSessionSwitch = (
   tokens: readonly string[],
-  context: ForkContext,
+  context: SwitchContext,
 ): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, SWITCH_OPTIONS);
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin")
     requirePipedAlone(parsed, "Session, target and command ID");
-  const dependencies = wireSuccessor(context.dependencies, "Session switch");
+  const dependencies = wireSwitch(context);
   return runTwoPhase({
     confirm: (preview) =>
       Effect.flatMap(
