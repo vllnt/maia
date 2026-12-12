@@ -1,4 +1,12 @@
-import { constants, type Stats } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  type Stats,
+} from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -63,7 +71,15 @@ const keyPattern = /^[!-~]{8,4096}$/u;
 const noFollow = process.platform === "win32" ? 0 : constants.O_NOFOLLOW;
 const createFlags =
   constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow;
-const readFlags = constants.O_RDONLY | noFollow;
+/**
+ * `O_NOFOLLOW` refuses a link in the key's place and `O_NONBLOCK` keeps a FIFO
+ * swapped in after the path check from blocking the open.
+ */
+const readFlags =
+  constants.O_RDONLY |
+  noFollow |
+  (process.platform === "win32" ? 0 : constants.O_NONBLOCK);
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 const unsafeKey = (name: KeyFileName) => (): NodeRuntimeError =>
   makeNodeRuntimeError(
@@ -122,50 +138,75 @@ const writeKey = (
     Effect.andThen(promised(name, () => handle.sync())),
   );
 
-const readVerified = (name: KeyFileName, handle: FileHandle, linked: Stats) =>
-  Effect.tryPromise({ catch: unsafeKey(name), try: () => handle.stat() }).pipe(
-    Effect.filterOrFail(
-      (opened) => isPrivateKeyFile(opened) && sameFile(opened, linked),
-      unsafeKey(name),
-    ),
-    Effect.andThen(
-      Effect.tryPromise({
-        catch: unsafeKey(name),
-        try: () => handle.readFile(),
-      }),
-    ),
-  );
+/**
+ * Fills the buffer from the start of the file until end of file or the
+ * buffer is full. The buffer is one byte over the bound, so a file that grew
+ * past its checked size reads long and fails.
+ */
+const readBounded = (descriptor: number): Uint8Array => {
+  const buffer = new Uint8Array(MAXIMUM_KEY_FILE_BYTES + 1);
+  const fill = (filled: number): number => {
+    const count = readSync(
+      descriptor,
+      buffer,
+      filled,
+      buffer.length - filled,
+      filled,
+    );
+    return count === 0 || filled + count === buffer.length
+      ? filled + count
+      : fill(filled + count);
+  };
+  return buffer.subarray(0, fill(0));
+};
 
-const decodeKey = (name: KeyFileName, bytes: Uint8Array) =>
-  Effect.try({
-    catch: unsafeKey(name),
-    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-  }).pipe(
-    Effect.map((text) => (text.endsWith("\n") ? text.slice(0, -1) : text)),
-    Effect.filterOrFail((text) => keyPattern.test(text), unsafeKey(name)),
-    Effect.map((text) => Redacted.make(text)),
-  );
+/** The key an open descriptor holds, or none when the file is not the one checked. */
+const readOpenKey = (descriptor: number, linked: Stats): string | undefined => {
+  const opened = fstatSync(descriptor);
+  if (!isPrivateKeyFile(opened) || !sameFile(opened, linked)) return undefined;
+  const bytes = readBounded(descriptor);
+  if (bytes.length !== opened.size) return undefined;
+  const text = utf8.decode(bytes);
+  return text.endsWith("\n") ? text.slice(0, -1) : text;
+};
 
-/** Reads the key back with the same checks; anything unexpected fails closed. */
+const isKeyText = (text: string | undefined): text is string =>
+  text !== undefined && keyPattern.test(text);
+
+/**
+ * Reads the key file under the custody rules: a private root, a private
+ * regular file with one link, the same file after the open, a bounded read
+ * and a printable key. Each check fails closed with `unsafeKey`.
+ */
+const readKeySync = (root: string, path: string): string | undefined => {
+  if (!isPrivateDirectory(lstatSync(root))) return undefined;
+  const linked = lstatSync(path);
+  if (!isPrivateKeyFile(linked)) return undefined;
+  const descriptor = openSync(path, readFlags);
+  try {
+    return readOpenKey(descriptor, linked);
+  } finally {
+    closeSync(descriptor);
+  }
+};
+
+/**
+ * Reads the key fresh on every call with the same checks as the store;
+ * anything unexpected fails closed. The read is synchronous: a bounded read
+ * of one small local file costs less than the thread-pool round trips of
+ * asynchronous calls, which the proxy pays on every request. It blocks the
+ * event loop for as long as the file system takes to answer, so the key's
+ * root belongs on a local disk.
+ */
 const readKeyFile = Effect.fn("KeyFile.read")(function* (
   root: string,
   name: KeyFileName,
 ) {
-  yield* requirePrivateRoot(root, unsafeKey(name));
-  const path = join(root, name);
-  const linked = yield* Effect.tryPromise({
+  const text = yield* Effect.try({
     catch: unsafeKey(name),
-    try: () => lstat(path),
-  }).pipe(Effect.filterOrFail(isPrivateKeyFile, unsafeKey(name)));
-  const bytes = yield* Effect.acquireUseRelease(
-    Effect.tryPromise({
-      catch: unsafeKey(name),
-      try: () => open(path, readFlags),
-    }),
-    (handle) => readVerified(name, handle, linked),
-    (handle) => closeHandle(name, handle),
-  );
-  return yield* decodeKey(name, bytes);
+    try: () => readKeySync(root, join(root, name)),
+  }).pipe(Effect.filterOrFail(isKeyText, unsafeKey(name)));
+  return Redacted.make(text);
 });
 
 export const readGatewayKey = (root: string) =>
