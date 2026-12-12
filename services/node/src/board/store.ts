@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 
+import { boardTaskCancelParametersSchema } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
+import { kernelCall, type KernelOperation } from "../kernel/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -10,6 +12,7 @@ import {
   wrapStoreRead,
   wrapStoreWriteAtLock,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type {
   BoardCaller,
@@ -24,9 +27,11 @@ import { isBoardManageRequest, isBoardThreadReadRequest } from "./contract.js";
 import { manageBoard } from "./manage.js";
 import {
   type BoardMint,
+  cancelTask,
   type ClaimBinding,
   type Context,
   mutateBoard,
+  replayTaskCommand,
 } from "./mutations.js";
 import { planBoardTasks } from "./plan.js";
 import {
@@ -39,8 +44,22 @@ import type { BoardSource } from "./records.js";
 import { mutateThread } from "./thread-mutations.js";
 import { readBoardThreads } from "./thread-reads.js";
 
+type CancelRequest = Extract<
+  BoardMutationRequest,
+  { readonly method: "board.task.cancel" }
+>;
+
+/** `board.task.cancel` as the kernel runs it. */
+export type BoardCancelOperation = KernelOperation<
+  BoardCaller,
+  CancelRequest["parameters"],
+  BoardResult
+>;
+
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
 export type BoardStore = {
+  /** The one cancel path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly cancel: BoardCancelOperation;
   /** The board at `now` for a write inside a transaction another owner holds, as the Session create a delegation joins. */
   readonly contextAt: (caller: BoardCaller, now: string) => Context;
   /** The board tasks each Session holds at the clock's now, in one query; a Session holding none holds 0. */
@@ -133,6 +152,42 @@ const threadWith =
           ),
         );
 
+/** No Session role reaches `board.task.cancel` (`SESSION_ROLE_OPERATIONS`); a person cancels. */
+const authorizeCancel = (caller: BoardCaller) =>
+  caller.session === undefined
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "role_denied",
+          "A Session never cancels a task; a person does.",
+        ),
+      );
+
+const cancelRequest = (
+  parameters: CancelRequest["parameters"],
+): CancelRequest => ({ method: "board.task.cancel", parameters });
+
+/** The lookup and the change share one immediate transaction, whose clock reads after the writer lock. */
+const cancelWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardCancelOperation => ({
+  authorize: authorizeCancel,
+  method: "board.task.cancel",
+  parameters: boardTaskCancelParametersSchema,
+  transact: (caller, body) =>
+    wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
+      inImmediateTransaction(input.database, () => {
+        const context = { ...base(caller), now: sampleNow() };
+        return body({
+          apply: (parameters) => cancelTask(context, cancelRequest(parameters)),
+          replay: (parameters) =>
+            replayTaskCommand(context, cancelRequest(parameters)),
+        });
+      }),
+    ),
+});
+
 /** A caller's context without its clock. */
 const baseWith = (input: BoardStoreInput) => (caller: BoardCaller) => ({
   caller,
@@ -151,6 +206,28 @@ const inspectWith =
       ),
     );
 
+/** A cancel runs through the kernel; every other change takes the writer lock here. */
+const mutateWith =
+  (
+    input: BoardStoreInput,
+    base: ReturnType<typeof baseWith>,
+    cancel: BoardCancelOperation,
+  ): BoardStore["mutate"] =>
+  (caller, request, binding) =>
+    request.method === "board.task.cancel"
+      ? kernelCall(cancel, {
+          authenticate: Effect.succeed(caller),
+          input: request.parameters,
+        })
+      : wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) => {
+          const context = { ...base(caller), sampleNow };
+          if (request.method === "board.task.plan")
+            return planBoardTasks(context, request);
+          return isBoardManageRequest(request)
+            ? manageBoard(context, request)
+            : mutateBoard(context, request, binding);
+        });
+
 /**
  * `mint` is for tests that need fixed ids and tokens. The clock is Effect's,
  * so a lease runs on `TestClock` in tests.
@@ -158,7 +235,9 @@ const inspectWith =
 export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
   const base = baseWith(input);
   const inspect = inspectWith(base);
+  const cancel = cancelWith(input, base);
   return {
+    cancel,
     contextAt: (caller, now) => ({ ...base(caller), now }),
     heldTasks: (sessionIds) =>
       Effect.flatMap(DateTime.now, (now) =>
@@ -167,15 +246,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
         ),
       ),
     inspect,
-    mutate: (caller, request, binding) =>
-      wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) => {
-        const context = { ...base(caller), sampleNow };
-        if (request.method === "board.task.plan")
-          return planBoardTasks(context, request);
-        return isBoardManageRequest(request)
-          ? manageBoard(context, request)
-          : mutateBoard(context, request, binding);
-      }),
+    mutate: mutateWith(input, base, cancel),
     read: (caller, request) =>
       inspect(caller, ({ now }) => readWith(input, now)(caller, request)),
     thread: threadWith(input),

@@ -5,6 +5,7 @@ import {
 import { Effect } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { kernelCall } from "../kernel/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -73,20 +74,36 @@ export const operatorCaller = (
     ? Effect.fail(operatorRequired())
     : Effect.succeed({ actorId: client.actorId, principal: OPERATOR });
 
+/** The operator's caller; the board refuses an Invocation attachment credential. */
+const authenticateOperator = (
+  profile: string,
+  invocationCredential: Uint8Array | undefined,
+): Effect.Effect<BoardCaller, NodeRuntimeError> =>
+  invocationCredential === undefined
+    ? Effect.flatMap(showAuthenticatedClientContext(profile), operatorCaller)
+    : Effect.fail(operatorRequired());
+
 /**
  * The operator's request: the principal claims, or an agent it names with
  * `as` (`<agent> via <principal>`), which adds no access. The board refuses
- * an Invocation attachment, as the Run ledger does.
+ * an Invocation attachment, as the Run ledger does. A cancel runs through
+ * the kernel, which authenticates first.
  */
 export const executeBoardRequest = Effect.fn("Board.executeRequest")(function* (
   services: BoardServices & { readonly profile: string },
   request: BoardRequest,
   invocationCredential?: Uint8Array,
 ): Effect.fn.Return<BoardResult, NodeRuntimeError> {
-  if (invocationCredential !== undefined)
-    return yield* Effect.fail(operatorRequired());
-  const client = yield* showAuthenticatedClientContext(services.profile);
-  return yield* run(services, yield* operatorCaller(client), request);
+  const authenticate = authenticateOperator(
+    services.profile,
+    invocationCredential,
+  );
+  if (request.method === "board.task.cancel")
+    return yield* kernelCall(services.board.cancel, {
+      authenticate,
+      input: request.parameters,
+    });
+  return yield* run(services, yield* authenticate, request);
 });
 
 /**
