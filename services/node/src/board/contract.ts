@@ -90,7 +90,10 @@ export type BoardKernelRequest = Extract<
   BoardTaskChangeRequest,
   {
     readonly method:
-      "board.task.assign" | "board.task.cancel" | "board.task.reopen";
+      | "board.task.assign"
+      | "board.task.cancel"
+      | "board.task.create"
+      | "board.task.reopen";
   }
 >;
 
@@ -99,6 +102,7 @@ export const isBoardKernelRequest = (
 ): request is BoardKernelRequest =>
   request.method === "board.task.assign" ||
   request.method === "board.task.cancel" ||
+  request.method === "board.task.create" ||
   request.method === "board.task.reopen";
 
 export const isBoardDelegateRequest = (
