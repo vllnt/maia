@@ -388,6 +388,21 @@ export type CredentialDirectory = {
   ) => Effect.Effect<Option.Option<Buffer>, CredentialFileFailure>;
 };
 
+/** Checks the directory is the one opened; a writer also removes leftovers and syncs it. */
+const prepareDirectory = (
+  fileSystem: FileSystem.FileSystem,
+  directory: string,
+  reader: boolean,
+) =>
+  withDirectory(directory, (held) =>
+    reader
+      ? requireSameDirectory(held, directory)
+      : requireSameDirectory(held, directory).pipe(
+          Effect.andThen(removeLeftovers(fileSystem, directory)),
+          Effect.andThen(held.sync),
+        ),
+  );
+
 /**
  * Makes the directory ready to hold credentials. `create` makes it with mode
  * 0700 when missing; `existing` never makes one, so a profile whose
@@ -396,11 +411,13 @@ export type CredentialDirectory = {
  * enter. The directory gets a sync before anything reads from it. One lock
  * serializes the publications and reads of the returned directory: between
  * the link and the removal of the temporary name a file has two names, and a
- * read in that window would refuse it.
+ * read in that window would refuse it. `read` checks the directory and
+ * nothing more, for a process beside the writer: it removes and syncs
+ * nothing and refuses to publish.
  */
 export const openCredentialDirectory = (
   directory: string,
-  intent: "create" | "existing",
+  intent: "create" | "existing" | "read",
 ): Effect.Effect<
   CredentialDirectory,
   CredentialFileFailure,
@@ -410,17 +427,16 @@ export const openCredentialDirectory = (
     const fileSystem = yield* FileSystem.FileSystem;
     const crypto = yield* SecureRandom.SecureRandom;
     if (intent === "create") yield* createDirectory(fileSystem, directory);
-    yield* withDirectory(directory, (held) =>
-      requireSameDirectory(held, directory).pipe(
-        Effect.andThen(removeLeftovers(fileSystem, directory)),
-        Effect.andThen(held.sync),
-      ),
-    );
+    yield* prepareDirectory(fileSystem, directory, intent === "read");
     const lock = yield* Semaphore.make(1);
     const exclusive = lock.withPermits(1);
     return {
       publish: (input) =>
-        exclusive(publishCredential({ crypto, fileSystem }, directory, input)),
+        intent === "read"
+          ? Effect.fail(fail("unsafe"))
+          : exclusive(
+              publishCredential({ crypto, fileSystem }, directory, input),
+            ),
       read: (fileName) => exclusive(readCredential(directory, fileName)),
     };
   });

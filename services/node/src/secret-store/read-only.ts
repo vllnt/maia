@@ -16,9 +16,12 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import { KeychainFailure, makeKeychainSecretStore } from "./keychain.js";
 import {
-  type KeychainMarker,
+  KeychainFailure,
+  type KeychainRun,
+  makeKeychainSecretStore,
+} from "./keychain.js";
+import {
   readSecretStoreMarker,
   type SecretStoreMarker,
   type SystemdCredsMarker,
@@ -134,20 +137,19 @@ type Runner = (
   input: Uint8Array,
 ) => Effect.Effect<ToolReply, ToolFailure>;
 
-/** The Keychain store a marker names, sending each command to `security -i`. */
-const openKeychain = (marker: KeychainMarker, run: Runner) =>
-  makeKeychainSecretStore({
-    keychainPath: marker.keychainPath,
-    run: (command) =>
-      run(SECURITY, Buffer.from(command, "utf8")).pipe(
-        Effect.map(({ exitCode, stdout }) => ({
-          exitCode,
-          stdout: stdout.toString("utf8"),
-        })),
-        Effect.mapError(({ problem }) => new KeychainFailure({ problem })),
-      ),
-    storeId: marker.storeId,
-  });
+/** Sends a Keychain read to `security -i` and refuses every other command before it runs. */
+export const keychainReadRun =
+  (run: Runner): KeychainRun =>
+  (command) =>
+    command.startsWith("find-generic-password ")
+      ? run(SECURITY, Buffer.from(command, "utf8")).pipe(
+          Effect.map(({ exitCode, stdout }) => ({
+            exitCode,
+            stdout: stdout.toString("utf8"),
+          })),
+          Effect.mapError(({ problem }) => new KeychainFailure({ problem })),
+        )
+      : Effect.fail(new KeychainFailure({ problem: "tool_unavailable" }));
 
 /** The systemd-creds store a marker names, opened as is and allowed to decrypt alone. */
 const openCredentials = (marker: SystemdCredsMarker, run: Runner) => {
@@ -157,7 +159,7 @@ const openCredentials = (marker: SystemdCredsMarker, run: Runner) => {
       : Effect.fail(fail("tool_unavailable"));
   return makeSystemdCredsSecretStore({
     directory: marker.directory,
-    intent: "open",
+    intent: "read",
     run: decryptOnly,
     storeId: marker.storeId,
   });
@@ -179,7 +181,11 @@ const openManaged = (marker: SecretStoreMarker, platform: NodeJS.Platform) =>
         Effect.provideService(ChildProcessSpawner, spawner),
       );
     return marker.backend === "keychain"
-      ? yield* openKeychain(marker, run)
+      ? yield* makeKeychainSecretStore({
+          keychainPath: marker.keychainPath,
+          run: keychainReadRun(run),
+          storeId: marker.storeId,
+        })
       : yield* openCredentials(marker, run);
   });
 

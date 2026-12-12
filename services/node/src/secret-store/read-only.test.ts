@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,18 +15,31 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
-import { ConfigProvider, Effect, Layer, Redacted, Stream } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Redacted,
+  Sink,
+  Stream,
+} from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
+import * as Spawner from "effect/process/ChildProcessSpawner";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
+import { makeKeychainSecretStore } from "./keychain.js";
 import {
   createSecretStoreMarker,
   SECRET_STORE_MARKER_FILE,
   type SecretStoreMarker,
 } from "./marker.js";
 import {
+  keychainReadRun,
   makeGatewayEnvironmentSecretStore,
   openReadOnlyProfileSecretStore,
 } from "./read-only.js";
@@ -184,6 +205,23 @@ describe("a read-only profile secret store", () => {
     expect(await readdir(directory)).toEqual([SECRET_STORE_MARKER_FILE]);
   });
 
+  it("opens a systemd-creds profile without touching a writer's temporary file", async () => {
+    const credentials = join(directory, "secret-store");
+    const temporary = `${"0".repeat(64)}.cred.0f8b2c64-5d1e-4a37-9c02-6b7e8d9a1c35.tmp`;
+    await mkdir(credentials, { mode: 0o700 });
+    await writeFile(join(credentials, temporary), "cGVuZGluZw==\n", {
+      mode: 0o600,
+    });
+    await writeMarker(credsMarker(credentials));
+
+    await open(localStore().store, "linux");
+
+    expect(await readdir(credentials)).toEqual([temporary]);
+    expect(await readFile(join(credentials, temporary), "utf8")).toBe(
+      "cGVuZGluZw==\n",
+    );
+  });
+
   it.skipIf(process.platform === "darwin")(
     "fails a Keychain read closed where the security tool is absent",
     async () => {
@@ -197,6 +235,228 @@ describe("a read-only profile secret store", () => {
       expect(await readdir(directory)).toEqual([SECRET_STORE_MARKER_FILE]);
     },
   );
+});
+
+/** What one synthetic `security -i` answers: exit code and standard output. */
+type SecurityReply = { readonly exitCode: number; readonly stdout: string };
+
+/** A synthetic keychain: items by account, answering the commands `security -i` reads from stdin. */
+const fakeKeychain = () => {
+  const items = new Map<string, string>();
+  const answer = (command: string): SecurityReply => {
+    const account = /-a (\S+)/u.exec(command)?.[1] ?? "";
+    if (command.startsWith("add-generic-password ")) {
+      items.set(account, /-w (\S+)/u.exec(command)?.[1] ?? "");
+      return { exitCode: 0, stdout: "" };
+    }
+    const item = items.get(account);
+    if (!command.startsWith("find-generic-password "))
+      return { exitCode: 0, stdout: "" };
+    return item === undefined
+      ? { exitCode: 44, stdout: "" }
+      : { exitCode: 0, stdout: `${item}\n` };
+  };
+  return { answer, items };
+};
+
+type Spawned = {
+  readonly args: readonly string[];
+  readonly command: string;
+  readonly cwd: unknown;
+  readonly environment: unknown;
+  readonly extendEnvironment: unknown;
+  readonly input: string;
+};
+
+type FakeProcess = {
+  readonly exitStatus: Effect.Effect<Spawner.ExitStatus>;
+  readonly stdout: Stream.Stream<Uint8Array>;
+};
+
+const exited = (stdout: Stream.Stream<Uint8Array>, code = 0): FakeProcess => ({
+  exitStatus: Effect.succeed<Spawner.ExitStatus>({
+    _tag: "Exited",
+    code: Spawner.ExitCode(code),
+  }),
+  stdout,
+});
+
+/** A process spawner that records each launch and answers it without starting a process. */
+const fakeSpawner = (reply: (input: string) => FakeProcess) => {
+  const spawned: Spawned[] = [];
+  const layer = Layer.succeed(
+    Spawner.ChildProcessSpawner,
+    Spawner.make((command) =>
+      Effect.gen(function* () {
+        if (command._tag !== "StandardCommand")
+          return yield* Effect.die(
+            "The store runs one command, never a pipeline.",
+          );
+        const { cwd, env, extendEnv, stdin } = command.options;
+        const input = Stream.isStream(stdin)
+          ? yield* stdin.pipe(
+              Stream.decodeText(),
+              Stream.mkString,
+              Effect.orDie,
+            )
+          : "";
+        spawned.push({
+          args: command.args,
+          command: command.command,
+          cwd,
+          environment: env,
+          extendEnvironment: extendEnv,
+          input,
+        });
+        const { exitStatus, stdout } = reply(input);
+        return Spawner.makeHandle({
+          all: Stream.empty,
+          exitCode: Effect.succeed(Spawner.ExitCode(0)),
+          exitStatus,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          pid: Spawner.ProcessId(1),
+          stderr: Stream.empty,
+          stdin: Sink.drain,
+          stdout,
+          unref: Effect.succeed(Effect.void),
+        });
+      }),
+    ),
+  );
+  return { layer, spawned };
+};
+
+const text = (value: string) => Stream.make(new TextEncoder().encode(value));
+
+/** Opens the profile's Keychain store for reads on a macOS host, over the given spawner. */
+const openKeychainStore = (spawner: Layer.Layer<Spawner.ChildProcessSpawner>) =>
+  Effect.runPromise(
+    openReadOnlyProfileSecretStore({
+      local: localStore().store,
+      platform: "darwin",
+      stateDirectory: directory,
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeCrypto.layer, NodeFileSystem.layer, spawner),
+      ),
+    ),
+  );
+
+describe("a read-only Keychain profile over a synthetic security tool", () => {
+  it("reads an item through `security -i` alone, with an empty environment", async () => {
+    const keychain = fakeKeychain();
+    const writer = await Effect.runPromise(
+      makeKeychainSecretStore({
+        keychainPath: KEYCHAIN.keychainPath,
+        run: (command) => Effect.succeed(keychain.answer(command)),
+        storeId: STORE_ID,
+      }),
+    );
+    await Effect.runPromise(writer.put(REF, Redacted.make(KEY)));
+    await writeMarker(KEYCHAIN);
+    const tool = fakeSpawner((input) => {
+      const { exitCode, stdout } = keychain.answer(input);
+      return exited(text(stdout), exitCode);
+    });
+
+    const store = await openKeychainStore(tool.layer);
+    const read = await Effect.runPromise(store.get(REF));
+    const missing = await failureOf(store.get(gatewayKeyRef("conn_other")));
+
+    expect(Redacted.value(read)).toBe(KEY);
+    expect(missing.message).toContain("not in the Maia keychain");
+    expect(tool.spawned.map(({ input, ...launch }) => launch)).toEqual(
+      Array.from({ length: 2 }, () => ({
+        args: ["-i"],
+        command: "/usr/bin/security",
+        cwd: "/",
+        environment: {},
+        extendEnvironment: false,
+      })),
+    );
+    expect(
+      tool.spawned.every(({ input }) =>
+        input.startsWith("find-generic-password "),
+      ),
+    ).toBe(true);
+    expect(await readdir(directory)).toEqual([SECRET_STORE_MARKER_FILE]);
+  });
+
+  it("refuses every command but a read before the tool runs", async () => {
+    const sent: string[] = [];
+    const run = keychainReadRun((_tool, input) => {
+      sent.push(new TextDecoder().decode(input));
+      return Effect.succeed({ exitCode: 0, stdout: Buffer.from("") });
+    });
+    const commands = [
+      'add-generic-password -s maia -a item -w value "/k"\n',
+      'delete-generic-password -s maia -a item "/k"\n',
+      'show-keychain-info "/k"\n',
+      'find-generic-password -s maia -a item -w "/k"\n',
+    ];
+
+    const outcomes = await Promise.all(
+      commands.map((command) =>
+        Effect.runPromise(
+          run(command).pipe(
+            Effect.match({
+              onFailure: ({ problem }) => problem,
+              onSuccess: () => "ran",
+            }),
+          ),
+        ),
+      ),
+    );
+
+    expect(outcomes).toEqual([
+      "tool_unavailable",
+      "tool_unavailable",
+      "tool_unavailable",
+      "ran",
+    ]);
+    expect(sent).toEqual([commands[3]]);
+  });
+
+  it("fails a read closed past the output cap", async () => {
+    await writeMarker(KEYCHAIN);
+    const tool = fakeSpawner(() =>
+      exited(Stream.make(new Uint8Array(16 * 1024 + 1))),
+    );
+
+    const store = await openKeychainStore(tool.layer);
+    const refused = await failureOf(store.get(REF));
+
+    expect(refused.code).toBe("storage_failed");
+    expect(refused.message).toContain("more than its output limit");
+  });
+
+  it("fails a read closed when the tool never answers", async () => {
+    await writeMarker(KEYCHAIN);
+    const started = Effect.runSync(Deferred.make<boolean>());
+    const tool = fakeSpawner(() => ({
+      exitStatus: Effect.never,
+      stdout: Stream.fromEffectDrain(Deferred.succeed(started, true)).pipe(
+        Stream.concat(Stream.never),
+      ),
+    }));
+
+    const store = await openKeychainStore(tool.layer);
+    const refused = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(Effect.flip(store.get(REF)));
+        yield* Deferred.await(started);
+        yield* TestClock.adjust(10_000);
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
+    expect(refused.code).toBe("storage_failed");
+    expect(refused.message).toContain("did not answer in time");
+    expect(refused.retryable).toBe(true);
+  });
 });
 
 /** Whether this host can seal systemd-creds credentials as this user. */

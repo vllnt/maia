@@ -303,6 +303,12 @@ const validDirectory = (path: string): boolean =>
   Buffer.byteLength(path) <= MAXIMUM_DIRECTORY_BYTES &&
   !DIRECTORY_FORBIDDEN.test(path);
 
+const DIRECTORY_INTENT = {
+  activate: "create",
+  open: "existing",
+  read: "read",
+} as const;
+
 export type SystemdCredsStoreInput = {
   /** The directory that holds the profile's credential files. */
   readonly directory: string;
@@ -310,9 +316,10 @@ export type SystemdCredsStoreInput = {
    * `activate` is the first use of a profile: it creates the directory and
    * probes the tool. `open` is every later start: it needs the directory to
    * exist and runs no tool, so a stopped credentials service cannot stop the
-   * Node; the launches that need a secret fail alone.
+   * Node; the launches that need a secret fail alone. `read` opens like `open`
+   * for a process beside the Node, and changes nothing on disk.
    */
-  readonly intent: "activate" | "open";
+  readonly intent: "activate" | "open" | "read";
   readonly run: ToolRun;
   /** Tells this profile's items from every other profile's. */
   readonly storeId: string;
@@ -357,7 +364,7 @@ export const makeSystemdCredsSecretStore = (
       );
     const files = yield* openCredentialDirectory(
       input.directory,
-      input.intent === "activate" ? "create" : "existing",
+      DIRECTORY_INTENT[input.intent],
     ).pipe(Effect.mapError(({ problem }) => credsError(problem)));
     const store = { files, run: input.run, storeId: input.storeId };
     if (input.intent === "activate") yield* activate(store);
