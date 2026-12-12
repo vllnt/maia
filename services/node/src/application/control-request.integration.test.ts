@@ -24,7 +24,7 @@ import {
 } from "../runtime/node-api/request/index.js";
 import { seedTestAgent } from "../testing/agent.js";
 
-import { createBoardTask } from "./testing/board-session.js";
+import { createBoardTask, workerWithTask } from "./testing/board-session.js";
 import {
   driver,
   errorOf,
@@ -1518,9 +1518,15 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
   );
 });
 
+/** A create's result over HTTP, or `undefined` for any other answer. */
+const createdOf = (payload: Effect.Success<ReturnType<typeof callOverHttp>>) =>
+  payload.ok && payload.result.method === "board.task.create"
+    ? payload.result
+    : undefined;
+
 describe("board changes over the Node's HTTP door", () => {
   it.effect(
-    "answers a stale cancel and a stale assign with 409 and writes nothing, then assigns through the kernel",
+    "answers a stale cancel, assign and reopen with 409 and writes nothing, then assigns, cancels and reopens through the kernel",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1556,6 +1562,12 @@ describe("board changes over the Node's HTTP door", () => {
               },
             }),
           ).toEqual([409, "board_revision_conflict"]);
+          expect(
+            yield* answered({
+              method: "board.task.reopen",
+              parameters: { ...stale, commandId: "command_http_reopen" },
+            }),
+          ).toEqual([409, "board_revision_conflict"]);
           const [assigned, records] = yield* observed(
             fixture,
             callOverHttp(origin, [bearer], {
@@ -1579,7 +1591,146 @@ describe("board changes over the Node's HTTP door", () => {
           expect(records).toEqual([
             signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 2),
           ]);
+          yield* callOverHttp(origin, [bearer], {
+            method: "board.task.cancel",
+            parameters: {
+              commandId: "command_http_cancel_person",
+              expectedRevision: "2",
+              taskId: task.id,
+            },
+          });
+          const [reopened, reopenRecords] = yield* observed(
+            fixture,
+            callOverHttp(origin, [bearer], {
+              method: "board.task.reopen",
+              parameters: {
+                commandId: "command_http_reopen_person",
+                expectedRevision: "3",
+                taskId: task.id,
+              },
+            }),
+          );
+          expect(reopened).toMatchObject({
+            ok: true,
+            result: {
+              delivery: "new",
+              method: "board.task.reopen",
+              task: { revision: "4", state: "ready" },
+            },
+          });
+          expect(reopenRecords).toEqual([
+            signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 4),
+          ]);
         }),
       ),
+  );
+
+  it.effect(
+    "creates a task once through the kernel, replays a lost reply without a second task and refuses an excess field with 400",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { fixture, origin } = yield* serve;
+          const create = {
+            method: "board.task.create",
+            parameters: {
+              commandId: "command_http_create_once",
+              path: "dev",
+              text: "Write the changelog.",
+              workspaceId: fixture.workspaceId,
+            },
+          };
+          const [created, records] = yield* observed(
+            fixture,
+            callOverHttp(origin, [bearer], create),
+          );
+          expect(created).toMatchObject({
+            ok: true,
+            result: {
+              delivery: "new",
+              method: "board.task.create",
+              task: { revision: "1", state: "ready" },
+            },
+          });
+          const taskId = createdOf(created)?.task.id ?? "";
+          expect(records).toEqual([
+            signal(BOARD_TASK_AGGREGATE_TYPE, taskId, 1),
+          ]);
+          const replayed = yield* quiet(
+            fixture,
+            callOverHttp(origin, [bearer], create),
+          );
+          expect(replayed).toMatchObject({
+            ok: true,
+            result: { delivery: "duplicate", task: { id: taskId } },
+          });
+          expect(createdOf(created)?.receipt).toBeDefined();
+          expect(createdOf(replayed)?.receipt).toEqual(
+            createdOf(created)?.receipt,
+          );
+          const excess = {
+            ...create,
+            parameters: { ...create.parameters, extra: 1 },
+          };
+          expect(
+            yield* quiet(
+              fixture,
+              Effect.all([
+                post(origin, [bearer], excess),
+                Effect.map(callOverHttp(origin, [bearer], excess), (payload) =>
+                  payload.ok ? payload.result.method : payload.error.code,
+                ),
+              ]),
+            ),
+          ).toEqual([400, "frame_invalid"]);
+          const tasks = fixture.raw
+            .prepare("SELECT COUNT(*) AS n FROM board_tasks")
+            .get();
+          expect(tasks).toEqual({ n: 1 });
+        }),
+      ),
+  );
+});
+
+describe("board create through a Session's own credential", () => {
+  it.effect(
+    "lets a worker create on its own Workspace's board once per command id, and refuses its priority or another Workspace's board before the command id's answer",
+    () =>
+      Effect.gen(function* () {
+        const { fixture, worker } = yield* workerWithTask;
+        const create = (extra: object = {}) =>
+          fixture.asSession(worker.credential, {
+            method: "board.task.create",
+            parameters: {
+              commandId: "command_session_create",
+              path: "dev",
+              text: "Follow up on the review.",
+              workspaceId: fixture.workspaceId,
+              ...extra,
+            },
+          });
+        const created = yield* create();
+        expect(created).toMatchObject({
+          ok: true,
+          result: {
+            delivery: "new",
+            method: "board.task.create",
+            task: { priority: "normal", revision: "1", state: "ready" },
+          },
+        });
+        expect(yield* create()).toMatchObject({
+          ok: true,
+          result: { delivery: "duplicate" },
+        });
+        expect(
+          yield* Effect.forEach(
+            [{ priority: "high" }, { workspaceId: "workspace_elsewhere" }],
+            (extra) => errorOf(create(extra)),
+          ),
+        ).toEqual(["role_denied", "role_denied"]);
+        expect(
+          fixture.raw.prepare("SELECT COUNT(*) AS n FROM board_tasks").get(),
+        ).toEqual({ n: 2 });
+      }).pipe(Effect.scoped),
   );
 });

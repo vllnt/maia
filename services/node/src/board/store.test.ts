@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { it } from "@effect/vitest";
 import {
   type BoardTaskAssignParameters,
+  type BoardTaskCreateParameters,
   MAIA_PROTOCOL_VERSION,
 } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
@@ -17,6 +18,8 @@ import type { BoardCaller, BoardResult } from "./contract.js";
 import type {
   BoardAssignOperation,
   BoardCancelOperation,
+  BoardCreateOperation,
+  BoardReopenOperation,
   BoardStore,
 } from "./store.js";
 import {
@@ -25,11 +28,18 @@ import {
   codeOf,
   expectMethod,
   OPERATOR,
+  OTHER_WORKSPACE,
   refusalOf,
   send,
   sessionCaller,
+  WORKSPACE,
 } from "./testing/store.js";
-import { claimTask, createTask } from "./testing/task.js";
+import {
+  changeTask,
+  claimTask,
+  createTask,
+  finishTask,
+} from "./testing/task.js";
 import { command } from "./testing/thread.js";
 
 /**
@@ -493,6 +503,449 @@ describe("board.task.assign through the kernel", () => {
           before.events + 1,
           before.receipts + 1,
         ]);
+      }),
+  );
+});
+
+/** A reopen on the store's change path, which runs it through the kernel. */
+const reopen = (
+  store: BoardStore,
+  parameters: Parameters,
+  caller: BoardCaller = OPERATOR,
+) =>
+  Effect.map(
+    send(store, caller, { method: "board.task.reopen", parameters }),
+    (result) => expectMethod(result, "board.task.reopen"),
+  );
+
+/** A cancelled task and the parameters of its reopen. */
+const cancelledTask = (store: BoardStore, needs: readonly string[] = []) =>
+  Effect.gen(function* () {
+    const task = yield* createTask(store, { needs });
+    const cancelled = yield* changeTask(store, task, "board.task.cancel");
+    return {
+      commandId: command(),
+      expectedRevision: cancelled.revision,
+      taskId: task.id,
+    } satisfies Parameters;
+  });
+
+const outcomeOf = (database: DatabaseSync, taskId: string) =>
+  database
+    .prepare("SELECT outcome FROM board_tasks WHERE thread_id = ?")
+    .get(taskId)?.outcome;
+
+describe("board.task.reopen through the kernel", () => {
+  it.effect(
+    "refuses a Session before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = yield* cancelledTask(store);
+        expect((yield* reopen(store, parameters)).delivery).toBe("new");
+        const after = snapshot(database, parameters.taskId);
+        const denied = yield* refusalOf(
+          reopen(store, parameters, sessionCaller("session_01")),
+        );
+        expect(denied).toEqual({
+          code: "role_denied",
+          message: "A Session never reopens a task; a person does.",
+        });
+        expect(statusCode("role_denied")).toBe(403);
+        const { operation, transactions } = counted(store.reopen);
+        expect(
+          yield* codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(sessionCaller("session_01")),
+              input: parameters,
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(transactions()).toBe(0);
+        expect(snapshot(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "refuses an excess field before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = yield* cancelledTask(store);
+        yield* reopen(store, parameters);
+        const after = snapshot(database, parameters.taskId);
+        const excess = { ...parameters, extra: 1 };
+        expect(yield* codeOf(reopen(store, excess))).toBe("frame_invalid");
+        const { operation, transactions } = counted(store.reopen);
+        expect(
+          yield* codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(OPERATOR),
+              input: excess,
+            }),
+          ),
+        ).toBe("frame_invalid");
+        expect(transactions()).toBe(0);
+        expect(snapshot(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "readies by needs and clears the claim and reason, replays a lost reply, refuses the command id for other input or actor and a stale revision with 409",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const prerequisite = yield* createTask(store);
+        const parameters = yield* cancelledTask(store, [prerequisite.id]);
+        const before = snapshot(database, parameters.taskId);
+        const first = yield* reopen(store, parameters);
+        expect(first.delivery).toBe("new");
+        expect(first.task).toMatchObject({ revision: "3", state: "waiting" });
+        const after = snapshot(database, parameters.taskId);
+        expect(after.task).toMatchObject({ revision: 3, state: "waiting" });
+        expect(after.task?.claimant).toBeNull();
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+        const retry = yield* reopen(store, parameters);
+        expect(retry.delivery).toBe("duplicate");
+        expect(retry.receipt).toEqual(first.receipt);
+        const conflicts = yield* Effect.forEach(
+          [
+            reopen(store, { ...parameters, as: "reviewer" }),
+            reopen(store, { ...parameters, taskId: prerequisite.id }),
+            reopen(store, parameters, {
+              actorId: "actor_person_02",
+              principal: { id: "actor_person_02", kind: "person" },
+            }),
+          ],
+          codeOf,
+        );
+        expect(conflicts).toEqual(
+          Array.from({ length: 3 }, () => "storage_conflict"),
+        );
+        const stale = yield* codeOf(
+          reopen(store, { ...parameters, commandId: command() }),
+        );
+        expect(stale).toBe("board_revision_conflict");
+        expect(statusCode("board_revision_conflict")).toBe(409);
+        expect(snapshot(database, parameters.taskId)).toEqual(after);
+
+        const failed = yield* finishTask(
+          store,
+          yield* createTask(store),
+          "board.task.fail",
+        );
+        expect(outcomeOf(database, failed.id)).toBe("It broke.");
+        const reopened = yield* reopen(store, {
+          commandId: command(),
+          expectedRevision: failed.revision,
+          taskId: failed.id,
+        });
+        expect(reopened.task.state).toBe("ready");
+        expect(reopened.task.reason).toBeUndefined();
+        expect(outcomeOf(database, failed.id)).toBeNull();
+        const settled = snapshot(database, failed.id).task;
+        expect(settled).toMatchObject({ state: "ready" });
+        expect(settled?.claimant).toBeNull();
+      }),
+  );
+
+  it.effect(
+    "commits ten synchronized duplicates once, and rolls back faults during the write and before commit so a retry commits",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = yield* cancelledTask(store);
+        const before = snapshot(database, parameters.taskId);
+        database.exec(
+          `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
+           BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
+        );
+        expect(yield* codeOf(reopen(store, parameters))).toBe("storage_failed");
+        expect(database.isTransaction).toBe(false);
+        expect(snapshot(database, parameters.taskId)).toEqual(before);
+        database.exec("DROP TRIGGER kernel_fault");
+        let armed = true;
+        onBeforeCommit(database, () => {
+          if (armed) throw new Error("injected before-commit fault");
+        });
+        expect(yield* codeOf(reopen(store, parameters))).toBe("storage_failed");
+        expect(database.isTransaction).toBe(false);
+        expect(snapshot(database, parameters.taskId)).toEqual(before);
+        armed = false;
+
+        const latch = yield* Deferred.make<true>();
+        const racing: BoardReopenOperation = {
+          ...store.reopen,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(store.reopen.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(
+            kernelCall(racing, {
+              authenticate: Effect.succeed(OPERATOR),
+              input: parameters,
+            }).pipe(
+              Effect.map((result) => expectMethod(result, "board.task.reopen")),
+            ),
+          ),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(answers.map((answer) => answer.delivery).sort()).toEqual([
+          ...Array.from({ length: 9 }, () => "duplicate"),
+          "new",
+        ]);
+        expect(
+          new Set(answers.map((answer) => answer.receipt.receiptId)).size,
+        ).toBe(1);
+        const after = snapshot(database, parameters.taskId);
+        expect(after.task).toMatchObject({ revision: 3, state: "ready" });
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+      }),
+  );
+});
+
+/** A create on the store's change path, which runs it through the kernel. */
+const create = (
+  store: BoardStore,
+  parameters: BoardTaskCreateParameters,
+  caller: BoardCaller = OPERATOR,
+) =>
+  Effect.map(
+    send(store, caller, { method: "board.task.create", parameters }),
+    (result) => expectMethod(result, "board.task.create"),
+  );
+
+/** A create through the kernel with the operation itself, as a racing or counted test runs it. */
+const createThrough = (
+  operation: BoardCreateOperation,
+  input: unknown,
+  caller: BoardCaller = OPERATOR,
+) =>
+  Effect.map(
+    kernelCall(operation, { authenticate: Effect.succeed(caller), input }),
+    (result) => expectMethod(result, "board.task.create"),
+  );
+
+const creation = (
+  extra: Partial<BoardTaskCreateParameters> = {},
+): BoardTaskCreateParameters => ({
+  commandId: command(),
+  path: "dev",
+  text: "Ship the release notes.",
+  workspaceId: WORKSPACE,
+  ...extra,
+});
+
+/** Every row a create writes: its thread, root message, task, needs, activity, event, revision and receipt. */
+const boardRows = (database: DatabaseSync) =>
+  [
+    "board_threads",
+    "board_messages",
+    "board_tasks",
+    "board_task_needs",
+    "board_task_activity",
+    "domain_events",
+    "aggregate_revisions",
+    "command_receipts",
+  ].map((table) => count(database, table));
+
+/** One more row in each table a create writes but the needs one. */
+const createdOnce = (before: readonly number[], needs = 0) =>
+  before.map((rows, index) => rows + (index === 3 ? needs : 1));
+
+describe("board.task.create through the kernel", () => {
+  it.effect(
+    "refuses a Session's priority and another Workspace before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = creation();
+        expect((yield* create(store, parameters)).delivery).toBe("new");
+        const after = boardRows(database);
+        const worker = sessionCaller("session_01");
+        const refusals = yield* Effect.forEach(
+          [
+            { ...parameters, priority: "urgent" as const },
+            { ...parameters, workspaceId: OTHER_WORKSPACE },
+          ],
+          (changed) => refusalOf(create(store, changed, worker)),
+        );
+        expect(refusals).toEqual([
+          {
+            code: "role_denied",
+            message: "A Session cannot set a task's priority; a person does.",
+          },
+          {
+            code: "role_denied",
+            message: "A Session reaches its own Workspace's board only.",
+          },
+        ]);
+        expect(statusCode("role_denied")).toBe(403);
+        const { operation, transactions } = counted(store.create);
+        expect(
+          yield* codeOf(
+            createThrough(
+              operation,
+              { ...parameters, priority: "low" },
+              worker,
+            ),
+          ),
+        ).toBe("role_denied");
+        expect(transactions()).toBe(0);
+        expect(boardRows(database)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "refuses an excess field before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = creation();
+        yield* create(store, parameters);
+        const after = boardRows(database);
+        const excess = { ...parameters, extra: 1 };
+        expect(yield* codeOf(create(store, excess))).toBe("frame_invalid");
+        const { operation, transactions } = counted(store.create);
+        expect(yield* codeOf(createThrough(operation, excess))).toBe(
+          "frame_invalid",
+        );
+        expect(transactions()).toBe(0);
+        expect(boardRows(database)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "creates once for a person or its own Session, replays a lost reply without a second task, refuses the command id for other input or actor, and keeps limits and needs",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const prerequisite = yield* createTask(store);
+        const before = boardRows(database);
+        const parameters = creation({
+          labels: [{ key: "area", value: "docs" }],
+          needs: [prerequisite.id],
+          priority: "high",
+        });
+        const first = yield* create(store, parameters);
+        expect(first.delivery).toBe("new");
+        expect(first.task).toMatchObject({
+          id: "task_k000003",
+          priority: "high",
+          revision: "1",
+          state: "waiting",
+        });
+        expect(boardRows(database)).toEqual(createdOnce(before, 1));
+        const after = boardRows(database);
+        const retry = yield* create(store, parameters);
+        expect(retry.delivery).toBe("duplicate");
+        expect(retry.receipt).toEqual(first.receipt);
+        expect(retry.task.id).toBe(first.task.id);
+        expect(boardRows(database)).toEqual(after);
+        const conflicts = yield* Effect.forEach(
+          [
+            create(store, { ...parameters, text: "Another task." }),
+            create(store, { ...parameters, path: "ops" }),
+            create(store, parameters, {
+              actorId: "actor_person_02",
+              principal: { id: "actor_person_02", kind: "person" },
+            }),
+          ],
+          codeOf,
+        );
+        expect(conflicts).toEqual(
+          Array.from({ length: 3 }, () => "storage_conflict"),
+        );
+        expect(statusCode("storage_conflict")).toBe(409);
+        const refused = yield* Effect.forEach(
+          [
+            creation({ text: "x".repeat(20_000) }),
+            creation({ needs: ["task_missing"] }),
+            creation({ workspaceId: "workspace_missing" }),
+          ],
+          (changed) => codeOf(create(store, changed)),
+        );
+        expect(refused).toEqual([
+          "board_limit_exceeded",
+          "resource_not_found",
+          "resource_not_found",
+        ]);
+        expect(boardRows(database)).toEqual(after);
+
+        const worker = sessionCaller("session_01");
+        const own = creation();
+        const made = yield* create(store, own, worker);
+        expect(made.delivery).toBe("new");
+        expect(made.task).toMatchObject({ priority: "normal", state: "ready" });
+        expect((yield* create(store, own, worker)).receipt.receiptId).toBe(
+          made.receipt.receiptId,
+        );
+        expect(
+          yield* codeOf(create(store, own, sessionCaller("session_02"))),
+        ).toBe("storage_conflict");
+        expect(boardRows(database)).toEqual(createdOnce(after));
+      }),
+  );
+
+  it.effect(
+    "commits ten synchronized duplicates once, and rolls back faults during the write and before commit so a retry commits",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = creation();
+        const before = boardRows(database);
+        database.exec(
+          `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
+           BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
+        );
+        expect(yield* codeOf(create(store, parameters))).toBe("storage_failed");
+        expect(database.isTransaction).toBe(false);
+        expect(boardRows(database)).toEqual(before);
+        database.exec("DROP TRIGGER kernel_fault");
+        let armed = true;
+        onBeforeCommit(database, () => {
+          if (armed) throw new Error("injected before-commit fault");
+        });
+        expect(yield* codeOf(create(store, parameters))).toBe("storage_failed");
+        expect(database.isTransaction).toBe(false);
+        expect(boardRows(database)).toEqual(before);
+        armed = false;
+
+        const latch = yield* Deferred.make<true>();
+        const racing: BoardCreateOperation = {
+          ...store.create,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(store.create.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(createThrough(racing, parameters)),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(answers.map((answer) => answer.delivery).sort()).toEqual([
+          ...Array.from({ length: 9 }, () => "duplicate"),
+          "new",
+        ]);
+        expect(
+          new Set(answers.map((answer) => answer.receipt.receiptId)).size,
+        ).toBe(1);
+        expect(new Set(answers.map((answer) => answer.task.id)).size).toBe(1);
+        expect(boardRows(database)).toEqual(createdOnce(before));
       }),
   );
 });
