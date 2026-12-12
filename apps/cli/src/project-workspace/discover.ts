@@ -1,4 +1,3 @@
-import type { LocalNodeClient } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -9,7 +8,10 @@ import {
 } from "../command-line/emit/index.js";
 import { CliArgumentError, parseOptions } from "../command-line/input/index.js";
 
-import type { ProjectLookupCliDependencies } from "./lookup-client.js";
+import type {
+  ProjectLookupCliDependencies,
+  ProjectLookupResult,
+} from "./lookup-client.js";
 
 /** What discovery needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
@@ -18,7 +20,7 @@ type CommandContext = OutputContext & {
   >;
 };
 
-type Discovered = Awaited<ReturnType<LocalNodeClient["discoverProjects"]>>;
+type Discovered = ProjectLookupResult<"discoverProjects">;
 type Repository = Discovered["repositories"][number];
 
 const MAX_ROOTS = 8;
@@ -74,7 +76,7 @@ export const runProjectDiscover = (
   const input = readRoots(tokens);
   const { discoverProjects } = context.dependencies;
   if (discoverProjects === undefined)
-    return Effect.die(new Error("Missing the Node's project discovery."));
+    return Effect.die(new Error("Missing the typed Node call."));
   return Effect.map(discoverProjects(input), (result) =>
     writeNodeResult(result, context, {
       toResult: (value: Discovered) => ({

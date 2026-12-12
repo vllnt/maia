@@ -1,4 +1,3 @@
-import type { LocalNodeClient } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -15,7 +14,10 @@ import {
   requirePositionals,
 } from "../command-line/input/index.js";
 
-import type { ProjectLookupCliDependencies } from "./lookup-client.js";
+import type {
+  ProjectLookupCliDependencies,
+  ProjectLookupResult,
+} from "./lookup-client.js";
 
 /** What the code host reads need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
@@ -29,12 +31,9 @@ type CommandContext = OutputContext & {
   >;
 };
 
-type ResultOf<TName extends keyof LocalNodeClient> = Awaited<
-  ReturnType<LocalNodeClient[TName]>
->;
-type Access = ResultOf<"showWorkspaceCodeHostAccess">;
-type PullRequests = ResultOf<"listWorkspaceCodeHostPullRequests">;
-type Issues = ResultOf<"listWorkspaceCodeHostIssues">;
+type Access = ProjectLookupResult<"showWorkspaceCodeHostAccess">;
+type PullRequests = ProjectLookupResult<"listWorkspaceCodeHostPullRequests">;
+type Issues = ProjectLookupResult<"listWorkspaceCodeHostIssues">;
 type Fresh = Pick<Access, "access" | "observedAt" | "refreshError">;
 
 /** The access line: connected with the permission, or the state, why, and the command that fixes it. */
@@ -94,8 +93,7 @@ const readListInput = (tokens: readonly string[], draft: boolean) => {
 /** The most items one page holds, the protocol's bound; the Node refuses a larger page. */
 const MAX_PAGE = 50;
 
-const missingRead = () =>
-  Effect.die(new Error("Missing the Node's code host read."));
+const missingCall = () => Effect.die(new Error("Missing the typed Node call."));
 
 /**
  * `maia workspace code-host access show <workspace-id>`: whether Maia may
@@ -109,7 +107,7 @@ export const runWorkspaceCodeHostAccessShow = (
   const parsed = parseOptions(tokens, new Set(), new Set(["--refresh"]));
   requirePositionals(parsed.positionals, 1);
   const { showWorkspaceCodeHostAccess } = context.dependencies;
-  if (showWorkspaceCodeHostAccess === undefined) return missingRead();
+  if (showWorkspaceCodeHostAccess === undefined) return missingCall();
   return Effect.map(
     showWorkspaceCodeHostAccess({
       ...(parsed.flags.has("--refresh") ? { refresh: true } : {}),
@@ -203,7 +201,7 @@ export const runWorkspaceCodeHostPullRequestsList = (
 ) => {
   const input = readListInput(tokens, true);
   const { listWorkspaceCodeHostPullRequests } = context.dependencies;
-  if (listWorkspaceCodeHostPullRequests === undefined) return missingRead();
+  if (listWorkspaceCodeHostPullRequests === undefined) return missingCall();
   return Effect.map(listWorkspaceCodeHostPullRequests(input), (result) =>
     writeNodeResult(result, context, {
       toResult: (value: PullRequests) => ({
@@ -225,7 +223,7 @@ export const runWorkspaceCodeHostIssuesList = (
 ) => {
   const input = readListInput(tokens, false);
   const { listWorkspaceCodeHostIssues } = context.dependencies;
-  if (listWorkspaceCodeHostIssues === undefined) return missingRead();
+  if (listWorkspaceCodeHostIssues === undefined) return missingCall();
   return Effect.map(listWorkspaceCodeHostIssues(input), (result) =>
     writeNodeResult(result, context, {
       toResult: (value: Issues) => ({

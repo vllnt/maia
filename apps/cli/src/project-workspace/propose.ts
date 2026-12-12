@@ -1,6 +1,5 @@
 import {
   type LocalNodeCallResult,
-  type LocalNodeClient,
   sourceControlCheckoutKey,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
@@ -18,7 +17,10 @@ import {
 } from "../command-line/input/index.js";
 import type { CliNodeCall, CliNodeResult } from "../local-node/index.js";
 
-import type { ProjectLookupCliDependencies } from "./lookup-client.js";
+import type {
+  ProjectLookupCliDependencies,
+  ProjectLookupResult,
+} from "./lookup-client.js";
 
 /** What proposals need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
@@ -27,7 +29,7 @@ type CommandContext = OutputContext & {
   >;
 };
 
-type Discovered = Awaited<ReturnType<LocalNodeClient["discoverProjects"]>>;
+type Discovered = ProjectLookupResult<"discoverProjects">;
 type Folder = Discovered["repositories"][number];
 type Listed = LocalNodeCallResult<"source-control.repositories.list">;
 
