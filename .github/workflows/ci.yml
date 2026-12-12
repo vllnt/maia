@@ -65,6 +65,7 @@ jobs:
       pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.base }}
+      cli: ${{ steps.scope.outputs.cli }}
       journey: ${{ steps.scope.outputs.journey }}
       native: ${{ steps.scope.outputs.native }}
       node: ${{ steps.scope.outputs.node }}
@@ -115,6 +116,7 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan
+          node scripts/quality/change-scope.mjs --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan
           node scripts/quality/change-scope.mjs --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -940,6 +942,55 @@ jobs:
       - name: Run process-resource, ACP Seatbelt and Keychain secret-store tests
         run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
 
+  # The differential suite (docs/contributing/testing.mdx#differential-suite)
+  # against the JavaScript Node and CLI build, the build that ships, on macOS
+  # on Apple silicon. Linux x64 runs it in the primitives part of the web E2E
+  # job. arm64 Linux is not covered yet because no linux-arm64 process host
+  # ships. The macOS process host contains no tree in the kernel, so it needs
+  # no delegated cgroup: no step uses sudo, and a pull request from a fork
+  # runs it too. It runs when the CLI, the suite's runner, goldens, probe or
+  # tooling, or this file change. The daily canary workflow runs the same
+  # steps whatever changed (a test keeps them equal).
+  cli-diff:
+    name: CLI differential suite (${{ matrix.target }})
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.cli != 'false' && needs.scope.outputs.tested != 'true')) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      # The root, for Turborepo and the suite's formatter, and the two builds.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/node..." --filter "@maiaos/cli..."
+      - name: Build the Node and the CLI
+        run: pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli
+      - name: Run the differential suite against the Node build
+        run: |
+          umask 022
+          node scripts/quality/test-diff.mjs --target node
+
   # The publish workflow's build job builds the npm tarballs with every test
   # hook compiled out and scans them for a test switch, but only after a
   # merge, so a switch could reach main and fail every release. This job runs
@@ -1151,6 +1202,7 @@ jobs:
       - web-e2e
       - native-host-linux
       - native-host-macos
+      - cli-diff
       - release-tarballs
       - metrics
     if: ${{ always() }}
@@ -1321,6 +1373,21 @@ jobs:
     name: Cancel the run if macOS process host fails
     needs: native-host-macos
     if: ${{ failure() && needs.native-host-macos.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-cli-diff:
+    name: Cancel the run if CLI differential suite fails
+    needs: cli-diff
+    if: ${{ failure() && needs.cli-diff.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

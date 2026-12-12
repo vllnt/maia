@@ -233,15 +233,46 @@ const eventsOf = (on) => {
   return Array.isArray(on) ? on.map(String) : Object.keys(record(on));
 };
 
+/** The one matrix value a runner may read: `${{ matrix.<key> }}`. */
+const matrixRunner = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/u;
+
+/**
+ * The labels a `${{ matrix.<key> }}` runner takes: the key's value in each
+ * entry of a matrix that is a literal `include` list and nothing else, or
+ * none when an entry lacks it or the matrix is anything else.
+ * @param {Readonly<Record<string, unknown>>} job @param {string} key
+ * @returns {ReadonlyArray<unknown>}
+ */
+const matrixLabels = (job, key) => {
+  const matrix = record(record(job.strategy).matrix);
+  const { include } = matrix;
+  if (Object.keys(matrix).join(",") !== "include" || !Array.isArray(include)) {
+    return [];
+  }
+  return include.map((entry) => record(entry)[key]);
+};
+
 /**
  * Whether a job runs on a runner GitHub hosts for a fork's event: one hosted
- * label, written out or the value of an expression for that event.
- * @param {unknown} runsOn @param {Readonly<Record<string, Value>>} context
+ * label, written out, the value of an expression for that event, or every
+ * label of the job's literal matrix.
+ * @param {Readonly<Record<string, unknown>>} job @param {Readonly<Record<string, Value>>} context
  */
-const isHosted = (runsOn, context) => {
+const isHosted = (job, context) => {
+  const runsOn = job["runs-on"];
   const labels = Array.isArray(runsOn) ? runsOn : [runsOn];
   const [label] = labels;
   if (labels.length !== 1 || typeof label !== "string") return false;
+  const key = matrixRunner.exec(label)?.[1];
+  if (key !== undefined) {
+    const values = matrixLabels(job, key);
+    return (
+      values.length > 0 &&
+      values.every(
+        (value) => typeof value === "string" && hostedLabel.test(value),
+      )
+    );
+  }
   const value = /^\s*\$\{\{[\s\S]*\}\}\s*$/u.test(label)
     ? evaluateCondition(label, context)
     : label;
@@ -326,8 +357,7 @@ export const forkJobs = (workflow, source) => {
       return Object.keys(jobs)
         .filter((name) => {
           const job = record(jobs[name]);
-          const ours =
-            job.uses !== undefined || !isHosted(job["runs-on"], context);
+          const ours = job.uses !== undefined || !isHosted(job, context);
           return ours && mayRun(name, new Set());
         })
         .map((name) => ({

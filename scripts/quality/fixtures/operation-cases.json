@@ -103,6 +103,7 @@
         "payload.result.version",
         "payload.result.build"
       ],
+      "presentOn": { "payload.result.executorHost": ["linux"] },
       "vary": { "payload.result.startedAt": "time" },
       "expected": {
         "contentType": "application/json",
