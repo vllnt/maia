@@ -87,11 +87,7 @@ export const readPlacementRefusals = (executors: readonly string[]) =>
 /** Asks the Node what forking a Session at `point`, or at its newest turn, would do (`session.fork.preview`). Nothing changes yet. */
 export const previewFork = (sessionId: string, point?: ForkPoint) =>
   writeNode((client, { commandId, options }) =>
-    client.call(
-      "session.fork.preview",
-      { commandId, sessionId, ...point },
-      options,
-    ),
+    client.previewSessionFork({ commandId, sessionId, ...point }, options),
   );
 
 /** How long one request of a handoff waits for the Node, as `writeNode` waits. */
@@ -174,8 +170,7 @@ const handedOff =
 export const confirmFork = (preview: ForkPreview) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "session.fork.confirm",
+      client.confirmSessionFork(
         {
           ...(preview.checkpoint === undefined
             ? {}
@@ -197,11 +192,7 @@ export const confirmFork = (preview: ForkPreview) =>
 /** Asks the Node what moving a Session to another executor or model would do (`session.switch.preview`). Nothing changes yet. */
 export const previewSwitch = (sessionId: string, target: SwitchTarget) =>
   writeNode((client, { commandId, options }) =>
-    client.call(
-      "session.switch.preview",
-      { commandId, sessionId, target },
-      options,
-    ),
+    client.previewSessionSwitch({ commandId, sessionId, target }, options),
   );
 
 /**
@@ -213,8 +204,7 @@ export const previewSwitch = (sessionId: string, target: SwitchTarget) =>
 export const confirmSwitch = (preview: SwitchPreview) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "session.switch.confirm",
+      client.confirmSessionSwitch(
         {
           commandId,
           expectedRevision: preview.expectedRevision,

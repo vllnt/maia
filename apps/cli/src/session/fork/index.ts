@@ -1,3 +1,4 @@
+export { makeSessionBranchingClient, type SessionBranching } from "./client.js";
 export {
   type ForkContext,
   type ForkDependencies,

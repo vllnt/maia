@@ -1,6 +1,8 @@
 import {
   type CommandReceipt,
   type LocalNodeRequestPayload,
+  sessionForkConfirmResultSchema,
+  sessionForkPreviewResultSchema,
   sessionInboxAckResultSchema,
   sessionInboxCheckResultSchema,
   sessionMessageSendResultSchema,
@@ -10,6 +12,8 @@ import {
   sessionSettingsSetResultSchema,
   sessionSnoozeClearResultSchema,
   sessionSnoozeSetResultSchema,
+  sessionSwitchConfirmResultSchema,
+  sessionSwitchPreviewResultSchema,
   sessionUnarchiveResultSchema,
 } from "@maiaos/protocol";
 
@@ -23,6 +27,7 @@ import {
   MaiaClientError,
 } from "../request/index.js";
 
+import type { SessionBranchingClient } from "./branching.js";
 import type { SessionMailboxClient } from "./mailbox.js";
 import type { SessionMarksClient } from "./marks.js";
 
@@ -152,4 +157,168 @@ export const makeSessionMarksOperations = <TError>(
 ): SessionMarkOperations<TError> => ({
   ...makeSessionRecordMarks(request),
   ...makeSessionTriageMarks(request),
+});
+
+/** A result schema that also requires the answer to match the request; otherwise `invalid_response`. */
+const matching = <TResult>(
+  method: string,
+  schema: { readonly parse: (value: unknown) => TResult },
+  matches: (result: TResult) => boolean,
+) => ({
+  parse: (value: unknown): TResult => {
+    const result = schema.parse(value);
+    if (!matches(result))
+      throw new MaiaClientError(
+        "invalid_response",
+        `The ${method} response did not match the request.`,
+      );
+    return result;
+  },
+});
+
+/** A receipt of this command and method that targets this Session. */
+const receiptNames = (
+  receipt: CommandReceipt,
+  expected: {
+    readonly commandId: string;
+    readonly method: string;
+    readonly sessionId: string;
+  },
+): boolean =>
+  receipt.commandId === expected.commandId &&
+  receipt.method === expected.method &&
+  receipt.target.type === "session" &&
+  receipt.target.id === expected.sessionId;
+
+type SuccessorResult = {
+  readonly mode?: string;
+  readonly receipt: CommandReceipt;
+  readonly session: { readonly id: string };
+  readonly sourceSessionId: string;
+};
+
+type Named = { readonly commandId: string; readonly sessionId: string };
+
+/**
+ * A confirmation's result for the Session it named: a successor (a fork, or
+ * a switch to a new Session) under the `session.create` receipt of the
+ * Session it returns; an in-place switch under its own receipt, keeping the
+ * Session it named.
+ */
+const confirmsFor =
+  ({ commandId, sessionId }: Named, inPlace: boolean) =>
+  (result: SuccessorResult): boolean => {
+    if (result.sourceSessionId !== sessionId) return false;
+    if (!inPlace)
+      return (
+        result.mode !== "in-place" &&
+        receiptNames(result.receipt, {
+          commandId,
+          method: "session.create",
+          sessionId: result.session.id,
+        })
+      );
+    return (
+      result.mode === "in-place" &&
+      result.session.id === sessionId &&
+      receiptNames(result.receipt, {
+        commandId,
+        method: "session.switch.confirm",
+        sessionId,
+      })
+    );
+  };
+
+/** A preview of the command and Session the request named. */
+const previews = (parameters: Named, result: Named): boolean =>
+  result.commandId === parameters.commandId &&
+  result.sessionId === parameters.sessionId;
+
+/** A confirmation as a verified mutation: an answer that does not match reports `outcome_unknown`. */
+const confirmWith =
+  <TError>(
+    request: LocalNodeEffectRequester<TError>,
+    options: LocalNodeRequestOptions,
+  ) =>
+  <TResult extends SuccessorResult>(
+    payload: LocalNodeRequestPayload & { readonly parameters: Named },
+    schema: { readonly parse: (value: unknown) => TResult },
+    inPlace: boolean,
+  ) =>
+    verifiedMutation(
+      request(
+        payload,
+        matching(
+          payload.method,
+          schema,
+          confirmsFor(payload.parameters, inPlace),
+        ),
+        options,
+      ),
+      options,
+    );
+
+type SessionBranchingOperations<TError> = EffectClient<
+  SessionBranchingClient,
+  MaiaClientError | TError
+>;
+
+const makeSessionForkOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  SessionBranchingOperations<TError>,
+  "confirmSessionFork" | "previewSessionFork"
+> => ({
+  confirmSessionFork: (parameters, options) =>
+    confirmWith(request, options)(
+      { method: "session.fork.confirm", parameters },
+      sessionForkConfirmResultSchema,
+      false,
+    ),
+  previewSessionFork: (parameters, options) =>
+    request(
+      { method: "session.fork.preview", parameters },
+      matching(
+        "session.fork.preview",
+        sessionForkPreviewResultSchema,
+        (result) =>
+          previews(parameters, result) &&
+          (parameters.turnId === undefined ||
+            result.turnId === parameters.turnId),
+      ),
+      options,
+    ),
+});
+
+const makeSessionSwitchOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  SessionBranchingOperations<TError>,
+  "confirmSessionSwitch" | "previewSessionSwitch"
+> => ({
+  confirmSessionSwitch: (parameters, options) =>
+    confirmWith(request, options)(
+      { method: "session.switch.confirm", parameters },
+      sessionSwitchConfirmResultSchema,
+      parameters.mode === "in-place",
+    ),
+  previewSessionSwitch: (parameters, options) =>
+    request(
+      { method: "session.switch.preview", parameters },
+      matching(
+        "session.switch.preview",
+        sessionSwitchPreviewResultSchema,
+        (result) =>
+          previews(parameters, result) && result.mode === parameters.mode,
+      ),
+      options,
+    ),
+});
+
+/** Fork and switch: each preview bound to its request, each confirmation a verified mutation. */
+export const makeSessionBranchingOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): SessionBranchingOperations<TError> => ({
+  ...makeSessionForkOperations(request),
+  ...makeSessionSwitchOperations(request),
 });

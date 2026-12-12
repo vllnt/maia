@@ -13,7 +13,7 @@ import {
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedDependencies,
-  scriptedSessionMarks,
+  scriptedSessionBranching,
 } from "../../testing/scripted-node.js";
 
 const at = "2026-11-19T10:00:00.000Z";
@@ -161,7 +161,7 @@ const run = async (argv: readonly string[], script: Script = {}) => {
           },
         };
       }),
-    ...scriptedSessionMarks((payload): ScriptedAnswer => {
+    ...scriptedSessionBranching((payload): ScriptedAnswer => {
       const exact = exactReference(payload);
       if (exact !== undefined) return exact;
       const method = String(field(payload, "method"));

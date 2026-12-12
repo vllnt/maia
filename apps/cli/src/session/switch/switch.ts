@@ -1,7 +1,9 @@
 import {
-  type LocalNodeCallParameters,
-  type LocalNodeCallResult,
+  type SessionSwitchConfirmParameters,
   sessionSwitchConfirmParametersSchema,
+  type SessionSwitchConfirmResult,
+  type SessionSwitchPreviewParameters,
+  type SessionSwitchPreviewResult,
 } from "@maiaos/sdk";
 import { SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS } from "@maiaos/sdk/node/effect";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -33,20 +35,25 @@ import {
   type ForkContext,
   type Forked,
   requirePipedAlone,
+  type SessionBranching,
   startAndHandOff,
   wireSuccessor,
 } from "../fork/index.js";
 import type { SessionMarks } from "../marks/index.js";
 
-type Preview = LocalNodeCallResult<"session.switch.preview">;
-type Confirmed = LocalNodeCallResult<"session.switch.confirm">;
-type Target = LocalNodeCallParameters<"session.switch.preview">["target"];
-type Wired = ReturnType<typeof wireSuccessor> &
+type Preview = SessionSwitchPreviewResult;
+type Confirmed = SessionSwitchConfirmResult;
+type Target = SessionSwitchPreviewParameters["target"];
+type SwitchOperations = Pick<
+  SessionBranching,
+  "confirmSessionSwitch" | "previewSessionSwitch"
+> &
   Pick<SessionMarks, "setSessionSettings">;
+type Wired = ReturnType<typeof wireSuccessor> & SwitchOperations;
 
 /** What a switch needs of the CLI's context: a fork's, and the settings edit an in-place model change takes. */
 type SwitchContext = ForkContext & {
-  readonly dependencies: Partial<Pick<SessionMarks, "setSessionSettings">>;
+  readonly dependencies: Partial<SwitchOperations>;
 };
 
 /** What a switch reports: what a fork reports, the Session's binding, mode and whether a Goal carried over. */
@@ -94,7 +101,7 @@ const previewSwitch = (
   return Effect.flatMap(
     commandIdentifier(options.get("--command-id")),
     (commandId) =>
-      dependencies.call("session.switch.preview", {
+      dependencies.previewSessionSwitch({
         commandId,
         ...(newSession ? {} : { mode: "in-place" as const }),
         sessionId: positionals[0] ?? "",
@@ -136,7 +143,7 @@ const inPlaceValue = (
 
 const trySettingsEdit = (
   wired: Wired,
-  input: LocalNodeCallParameters<"session.switch.confirm">,
+  input: SessionSwitchConfirmParameters,
 ): CliNodeEffect<Switched | undefined> => {
   if (input.target.executor || input.target.connectionId || !input.target.model)
     return Effect.succeed({ ok: true, value: undefined });
@@ -196,28 +203,25 @@ const finishInPlace = (
 
 const confirmInPlace = (
   wired: Wired,
-  input: LocalNodeCallParameters<"session.switch.confirm">,
+  input: SessionSwitchConfirmParameters,
 ): CliNodeEffect<Switched> =>
   Effect.gen(function* () {
     const edited = yield* trySettingsEdit(wired, input);
     if (!edited.ok || edited.value !== undefined)
       return edited as { readonly ok: true; readonly value: Switched };
-    const switched = yield* wired.call("session.switch.confirm", input);
+    const switched = yield* wired.confirmSessionSwitch(input);
     return switched.ok ? yield* finishInPlace(wired, switched.value) : switched;
   });
 
 /** Switches in place (routing same-account model edits through `session.settings.set`) or creates a successor with `--new-session`. */
 const confirmSwitch = (
   dependencies: Wired,
-  confirmation: LocalNodeCallParameters<"session.switch.confirm">,
+  confirmation: SessionSwitchConfirmParameters,
 ): CliNodeEffect<Switched> =>
   confirmation.mode === "in-place"
     ? confirmInPlace(dependencies, confirmation)
     : Effect.gen(function* () {
-        const switched = yield* dependencies.call(
-          "session.switch.confirm",
-          confirmation,
-        );
+        const switched = yield* dependencies.confirmSessionSwitch(confirmation);
         if (!switched.ok) return switched;
         const handedOff = yield* startAndHandOff(
           dependencies,
@@ -280,13 +284,23 @@ const confirmed: NodeResultPresenter<
   toText: ({ result }) => switchedText(result),
 };
 
-/** What a switch runs on: a successor's dependencies and the settings edit, or the usage error that names the unavailable command. */
+/** What a switch runs on: a successor's dependencies, the switch and the settings edit, or the usage error that names the unavailable command. */
 const wireSwitch = (context: SwitchContext): Wired => {
   const successor = wireSuccessor(context.dependencies, "Session switch");
-  const { setSessionSettings } = context.dependencies;
-  if (setSessionSettings === undefined)
+  const { confirmSessionSwitch, previewSessionSwitch, setSessionSettings } =
+    context.dependencies;
+  if (
+    confirmSessionSwitch === undefined ||
+    previewSessionSwitch === undefined ||
+    setSessionSettings === undefined
+  )
     throw new CliArgumentError("Session switch is unavailable.");
-  return { ...successor, setSessionSettings };
+  return {
+    ...successor,
+    confirmSessionSwitch,
+    previewSessionSwitch,
+    setSessionSettings,
+  };
 };
 
 /**

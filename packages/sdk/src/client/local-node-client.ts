@@ -237,6 +237,7 @@ import type { RoutineClient } from "../routine/index.js";
 import type { RunLedgerClient } from "../run-ledger/index.js";
 import type { SecretClient } from "../secret/index.js";
 import type {
+  SessionBranchingClient,
   SessionMailboxClient,
   SessionMarksClient,
 } from "../session/index.js";
@@ -286,6 +287,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProjectGuardClient &
   ProjectKnowledgeClient &
   ProjectPageClient &
+  SessionBranchingClient &
   SessionMailboxClient &
   SessionMarksClient &
   TeamWorkspaceClient &
