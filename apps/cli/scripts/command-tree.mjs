@@ -5,12 +5,12 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 /**
- * Generates command-tree rows from the protocol catalog lock: for each row
- * in `GENERATED_ROWS`, the usage line comes from the operation's input
+ * Generates command-tree usage lines from the protocol catalog lock: for
+ * each row in `GENERATED_ROWS`, the usage comes from the operation's input
  * schema in `packages/protocol/catalog/*.lock.json` and the CLI settings
- * below, and the availability from the descriptor's `releaseQualified`
- * (`1` while that is false). Every other line of the fragment stays as
- * written. It reads committed files alone, so it runs before any build.
+ * below. Every other line stays as written, availability included: the
+ * node operation registry owns it and `src/command-tree/tree.test.ts`
+ * checks it. It reads committed files alone, so it runs before any build.
  *
  * Usage: command-tree.mjs --check | --write
  *
@@ -69,7 +69,6 @@ export const GENERATED_ROWS = [
 /** @typedef {Readonly<Record<string, unknown>>} JsonNode */
 
 const CATALOG = "packages/protocol/catalog";
-const PROTOCOL_SOURCE = "packages/protocol/src";
 const SCHEMA_REFERENCE = "#/schemas/";
 
 /** @param {unknown} value @returns {value is JsonNode} */
@@ -77,73 +76,97 @@ const isNode = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * A lock schema with every `#/schemas/` reference replaced by its target.
- * @param {Readonly<Record<string, unknown>>} schemas @param {unknown} node
+ * A lock schema with every `$ref` replaced by its target. A reference that
+ * is not `#/schemas/<key>`, names no schema, or leads back to itself fails.
+ * @param {{ readonly node: unknown, readonly schemas: Readonly<Record<string, unknown>>, readonly seen: ReadonlySet<string> }} input
  * @returns {unknown}
  */
-const expand = (schemas, node) => {
-  if (Array.isArray(node)) return node.map((each) => expand(schemas, each));
+const expand = ({ node, schemas, seen }) => {
+  if (Array.isArray(node))
+    return node.map((each) => expand({ node: each, schemas, seen }));
   if (!isNode(node)) return node;
   const reference = node.$ref;
-  if (typeof reference === "string" && reference.startsWith(SCHEMA_REFERENCE))
-    return expand(schemas, schemas[reference.slice(SCHEMA_REFERENCE.length)]);
+  if (reference !== undefined) {
+    const key =
+      typeof reference === "string" && reference.startsWith(SCHEMA_REFERENCE)
+        ? reference.slice(SCHEMA_REFERENCE.length)
+        : "";
+    if (!Object.hasOwn(schemas, key))
+      throw new Error(`${String(reference)} names no schema in the lock`);
+    if (seen.has(key))
+      throw new Error(`${String(reference)} refers back to itself`);
+    return expand({
+      node: schemas[key],
+      schemas,
+      seen: new Set([...seen, key]),
+    });
+  }
   return Object.fromEntries(
-    Object.entries(node).map(([key, value]) => [key, expand(schemas, value)]),
+    Object.entries(node).map(([key, value]) => [
+      key,
+      expand({ node: value, schemas, seen }),
+    ]),
   );
 };
 
 /**
- * The expanded input schema of each operation in the catalog lock.
- * @param {string} root @returns {ReadonlyMap<string, JsonNode>}
+ * An operation's expanded input schema; it fails without an object of
+ * properties.
+ * @param {{ readonly id: string, readonly input: string, readonly schemas: Readonly<Record<string, unknown>> }} entry
+ * @returns {JsonNode}
  */
-export const readCatalogInputs = (root) =>
-  new Map(
-    readdirSync(join(root, CATALOG))
-      .filter((name) => name.endsWith(".lock.json"))
-      .sort()
-      .flatMap((name) => {
-        /** @type {{ operations: ReadonlyArray<{ id: string, input: string }>, schemas: Readonly<Record<string, unknown>> }} */
-        const shard = JSON.parse(
-          readFileSync(join(root, CATALOG, name), "utf8"),
-        );
-        return shard.operations.map(({ id, input }) => {
-          const schema = expand(shard.schemas, shard.schemas[input]);
-          return /** @type {const} */ ([id, isNode(schema) ? schema : {}]);
-        });
-      }),
-  );
-
-/** @param {string} directory @returns {ReadonlyArray<string>} */
-const sourceFiles = (directory) =>
-  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")
-      ? [path]
-      : [];
-  });
+const inputSchema = ({ id, input, schemas }) => {
+  /** @type {unknown} */
+  let schema;
+  try {
+    schema = expand({
+      node: { $ref: `${SCHEMA_REFERENCE}${input}` },
+      schemas,
+      seen: new Set(),
+    });
+  } catch (error) {
+    throw new Error(
+      `${id}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (!isNode(schema) || !isNode(schema.properties))
+    throw new Error(`${id}: the input schema has no properties`);
+  return schema;
+};
 
 /**
- * `releaseQualified` of an operation's descriptor, read from protocol
- * source: the one descriptor whose `method` names it.
- * @param {string} root @param {string} operation @returns {boolean}
+ * The expanded input schema of each named operation in the catalog lock.
+ * An operation found in no shard or in two, or an input schema without an
+ * object of properties, fails.
+ * @param {string} root @param {ReadonlyArray<string>} operations
+ * @returns {ReadonlyMap<string, JsonNode>}
  */
-export const readReleaseQualified = (root, operation) => {
-  const marker = `method: ${JSON.stringify(operation)},`;
-  const found = sourceFiles(join(root, PROTOCOL_SOURCE)).flatMap((path) => {
-    const source = readFileSync(path, "utf8");
-    const start = source.indexOf(marker);
-    if (start === -1) return [];
-    const next = source.indexOf("method: ", start + marker.length);
-    const body = source.slice(start, next === -1 ? source.length : next);
-    const value = /\breleaseQualified: (true|false),/u.exec(body)?.[1];
-    return value === undefined ? [] : [value === "true"];
+export const readCatalogInputs = (root, operations) => {
+  const found = readdirSync(join(root, CATALOG))
+    .filter((name) => name.endsWith(".lock.json"))
+    .sort()
+    .flatMap((name) => {
+      /** @type {{ operations: ReadonlyArray<{ id: string, input: string }>, schemas: Readonly<Record<string, unknown>> }} */
+      const shard = JSON.parse(readFileSync(join(root, CATALOG, name), "utf8"));
+      return shard.operations
+        .filter(({ id }) => operations.includes(id))
+        .map(
+          ({ id, input }) =>
+            /** @type {const} */ ([
+              id,
+              inputSchema({ id, input, schemas: shard.schemas }),
+            ]),
+        );
+    });
+  operations.forEach((operation) => {
+    const count = found.filter(([id]) => id === operation).length;
+    if (count !== 1)
+      throw new Error(
+        `${operation}: expected one catalog lock entry, found ${String(count)}`,
+      );
   });
-  if (found.length !== 1)
-    throw new Error(
-      `${operation}: expected one protocol descriptor with releaseQualified, found ${String(found.length)}`,
-    );
-  return found[0] === true;
+  return new Map(found);
 };
 
 /** @param {string} text */
@@ -212,16 +235,14 @@ const positionalToken = (field) =>
     : `<${kebab(field)}>`;
 
 /**
- * A row's usage from its operation's input schema and its settings. A field
- * the settings leave out, or a setting the schema lacks, is an error.
- * @param {JsonNode} input @param {RowSetting} setting @returns {string}
+ * Fails when a setting does not fit the catalog input: a field the settings
+ * leave out, a setting the schema lacks, an optional field read as a
+ * positional, or a value for no option.
+ * @param {{ readonly fields: ReadonlyArray<string>, readonly required: ReadonlySet<unknown>, readonly setting: RowSetting }} input
  */
-export const renderUsage = (input, setting) => {
-  const properties = isNode(input.properties) ? input.properties : {};
-  const required = new Set(Array.isArray(input.required) ? input.required : []);
+const checkSetting = ({ fields, required, setting }) => {
   const positionals = setting.positionals ?? [];
   const named = [...positionals, ...setting.options];
-  const fields = Object.keys(properties);
   const missing = fields.filter((field) => !named.includes(field));
   const unknown = named.filter((field) => !fields.includes(field));
   if (
@@ -232,6 +253,29 @@ export const renderUsage = (input, setting) => {
     throw new Error(
       `${setting.operation}: the CLI settings name ${JSON.stringify(named)} but the catalog input has ${JSON.stringify(fields)}; give every input field one setting in apps/cli/scripts/command-tree.mjs`,
     );
+  const optional = positionals.filter((field) => !required.has(field));
+  if (optional.length > 0)
+    throw new Error(
+      `${setting.operation}: the catalog makes ${JSON.stringify(optional)} optional, so it cannot be a positional; make it an option in apps/cli/scripts/command-tree.mjs`,
+    );
+  const stale = Object.keys(setting.values ?? {}).filter(
+    (field) => !setting.options.includes(field),
+  );
+  if (stale.length > 0)
+    throw new Error(
+      `${setting.operation}: the values ${JSON.stringify(stale)} name no option; remove them from apps/cli/scripts/command-tree.mjs`,
+    );
+};
+
+/**
+ * A row's usage from its operation's input schema and its settings.
+ * @param {JsonNode} input @param {RowSetting} setting @returns {string}
+ */
+export const renderUsage = (input, setting) => {
+  const properties = isNode(input.properties) ? input.properties : {};
+  const required = new Set(Array.isArray(input.required) ? input.required : []);
+  checkSetting({ fields: Object.keys(properties), required, setting });
+  const positionals = setting.positionals ?? [];
   return [
     setting.path,
     ...positionals.map(positionalToken),
@@ -248,14 +292,15 @@ export const renderUsage = (input, setting) => {
 };
 
 /**
- * The fragment with each named row's usage and availability lines replaced.
- * A row is the one leaf whose operation line is the operation alone.
+ * The fragment with each named row's usage line replaced. A row is the one
+ * leaf whose operation line is the operation alone, after its usage and
+ * availability lines; the availability line stays as written.
  * @param {string} source
- * @param {ReadonlyArray<{ readonly availability: 0 | 1, readonly operation: string, readonly usage: string }>} rows
+ * @param {ReadonlyArray<{ readonly operation: string, readonly usage: string }>} rows
  * @returns {string}
  */
 export const renderFragment = (source, rows) =>
-  rows.reduce((text, { availability, operation, usage }) => {
+  rows.reduce((text, { operation, usage }) => {
     const anchor = `\n      ${JSON.stringify(operation)},\n`;
     const at = text.indexOf(anchor);
     if (at === -1 || text.slice(at + 1).includes(anchor))
@@ -264,16 +309,18 @@ export const renderFragment = (source, rows) =>
       );
     const head = text.lastIndexOf('\n    [\n      "', at);
     const lines = text.slice(head + 1, at).split("\n");
-    if (head === -1 || lines.length !== 3)
+    const availability = lines[2];
+    if (
+      head === -1 ||
+      lines.length !== 3 ||
+      availability === undefined ||
+      !/^ {6}[01],$/u.test(availability)
+    )
       throw new Error(
         `${operation}: the row does not start with a usage and an availability`,
       );
-    const row = [
-      "    [",
-      `      ${JSON.stringify(usage)},`,
-      `      ${String(availability)},`,
-    ].join("\n");
-    return `${text.slice(0, head + 1)}${row}${text.slice(at)}`;
+    const row = ["    [", `      ${JSON.stringify(usage)},`, availability];
+    return `${text.slice(0, head + 1)}${row.join("\n")}${text.slice(at)}`;
   }, source);
 
 /**
@@ -282,7 +329,15 @@ export const renderFragment = (source, rows) =>
  * @returns {ReadonlyArray<{ readonly current: string, readonly expected: string, readonly file: string }>}
  */
 export const planCommandTree = (root, settings) => {
-  const inputs = readCatalogInputs(root);
+  const operations = settings.map(({ operation }) => operation);
+  const repeated = operations.filter(
+    (operation, index) => operations.indexOf(operation) !== index,
+  );
+  if (repeated.length > 0)
+    throw new Error(
+      `the CLI settings name ${JSON.stringify([...new Set(repeated)])} more than once; keep one setting per operation`,
+    );
+  const inputs = readCatalogInputs(root, operations);
   const files = [...new Set(settings.map(({ file }) => file))];
   return files.map((file) => {
     const current = readFileSync(join(root, file), "utf8");
@@ -293,9 +348,6 @@ export const planCommandTree = (root, settings) => {
         if (input === undefined)
           throw new Error(`${setting.operation}: not in the catalog lock`);
         return {
-          availability: readReleaseQualified(root, setting.operation)
-            ? /** @type {const} */ (0)
-            : /** @type {const} */ (1),
           operation: setting.operation,
           usage: renderUsage(input, setting),
         };

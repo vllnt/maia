@@ -24,14 +24,12 @@ import {
 } from "./command-tree.mjs";
 
 /** @typedef {import("./command-tree.mjs").RowSetting} RowSetting */
-/** @typedef {{ operations: Array<{ id: string, input: string }>, schemas: Record<string, { properties: Record<string, unknown> }> }} Shard */
+/** @typedef {{ operations: Array<{ id: string, input: string }>, schemas: Record<string, { properties: Record<string, unknown>, required?: Array<string> }> }} Shard */
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
 const script = fileURLToPath(new URL("command-tree.mjs", import.meta.url));
 const TREE = "apps/cli/src/board/tree/tree.ts";
 const LOCK = "packages/protocol/catalog/board.lock.json";
-const LIST = "packages/protocol/src/board/operations/task/list.ts";
-const SHOW = "packages/protocol/src/board/operations/task/show.ts";
 
 const LIST_USAGE =
   "board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--in-project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]";
@@ -43,7 +41,7 @@ const STALE = `${TREE}: a generated command-tree row does not match the catalog 
 const inFixture = (body) => {
   const root = mkdtempSync(join(tmpdir(), "cli-command-tree-"));
   try {
-    [TREE, LOCK, LIST, SHOW].forEach((path) => {
+    [TREE, LOCK].forEach((path) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       cpSync(join(repository, path), join(root, path));
     });
@@ -82,26 +80,47 @@ const sync = (input) => {
   }
 };
 
-/** @param {string} root @param {string} id @param {(properties: Record<string, unknown>) => void} change */
-const editInput = (root, id, change) => {
+/** @param {string} root @param {(shard: Shard) => void} change */
+const editShard = (root, change) => {
   /** @type {Shard} */
   const shard = JSON.parse(read(root, LOCK));
+  change(shard);
+  writeFileSync(join(root, LOCK), JSON.stringify(shard));
+};
+
+/** @param {Shard} shard @param {string} id */
+const inputOf = (shard, id) => {
   const operation = shard.operations.find((each) => each.id === id);
   assert.ok(operation !== undefined, id);
   const schema = shard.schemas[operation.input];
   assert.ok(schema !== undefined, id);
-  change(schema.properties);
-  writeFileSync(join(root, LOCK), JSON.stringify(shard));
+  return { operation, schema };
 };
+
+/** @param {string} root @param {string} id @param {(properties: Record<string, unknown>) => void} change */
+const editInput = (root, id, change) => {
+  editShard(root, (shard) => {
+    change(inputOf(shard, id).schema.properties);
+  });
+};
+
+/** @param {string} id @param {(setting: RowSetting) => RowSetting} change @returns {ReadonlyArray<RowSetting>} */
+const withSetting = (id, change) =>
+  GENERATED_ROWS.map((setting) =>
+    setting.operation === id ? change(setting) : setting,
+  );
 
 /** @param {string} usage @param {0 | 1} availability @param {string} operation */
 const rowHead = (usage, availability, operation) =>
   `      ${JSON.stringify(usage)},\n      ${String(availability)},\n      ${JSON.stringify(operation)},\n`;
 
 void test("renders the exact usage of board tasks list and show from the catalog", () => {
-  const inputs = readCatalogInputs(repository);
   const [list, show] = GENERATED_ROWS;
   assert.ok(list !== undefined && show !== undefined);
+  const inputs = readCatalogInputs(repository, [
+    list.operation,
+    show.operation,
+  ]);
   const listInput = inputs.get(list.operation);
   const showInput = inputs.get(show.operation);
   assert.ok(listInput !== undefined && showInput !== undefined);
@@ -230,12 +249,10 @@ void test("a reordered row fails --check, and --write restores the order of the 
 void test("a reordered setting makes the committed row stale", () => {
   inFixture((root) => {
     const original = read(root, TREE);
-    /** @type {ReadonlyArray<RowSetting>} */
-    const reordered = GENERATED_ROWS.map((setting) =>
-      setting.operation === "board.task.show"
-        ? { ...setting, options: ["afterCursor", "limit"] }
-        : setting,
-    );
+    const reordered = withSetting("board.task.show", (setting) => ({
+      ...setting,
+      options: ["afterCursor", "limit"],
+    }));
     assert.deepEqual(sync({ mode: "--check", root, settings: reordered }), {
       code: 1,
       stderr: [STALE],
@@ -244,19 +261,141 @@ void test("a reordered setting makes the committed row stale", () => {
   });
 });
 
-void test("availability follows releaseQualified in the operation's descriptor", () => {
+void test("the availability line stays as written: the generator owns only the usage", () => {
   inFixture((root) => {
-    edit(root, LIST, (text) =>
-      text.replace("releaseQualified: false,", "releaseQualified: true,"),
+    edit(root, TREE, (text) =>
+      text.replace(
+        rowHead(LIST_USAGE, 1, "board.task.list"),
+        rowHead(LIST_USAGE, 0, "board.task.list"),
+      ),
     );
+    const edited = read(root, TREE);
+    editInput(root, "board.task.list", (properties) => {
+      properties.limit = {
+        anyOf: [{ maximum: 50, minimum: 1, type: "integer" }, { type: "null" }],
+      };
+    });
     assert.deepEqual(sync({ mode: "--check", root }), {
       code: 1,
       stderr: [STALE],
     });
     assert.deepEqual(sync({ mode: "--write", root }), { code: 0, stderr: [] });
-    assert.ok(
-      read(root, TREE).includes(rowHead(LIST_USAGE, 0, "board.task.list")),
+    assert.equal(
+      read(root, TREE),
+      edited.replace(
+        JSON.stringify(LIST_USAGE),
+        JSON.stringify(LIST_USAGE.replace("<1..100>", "<1..50>")),
+      ),
     );
+  });
+});
+
+/**
+ * Inputs the generator must refuse: each fails --check and --write with
+ * one exact message and leaves the tree unchanged.
+ * @type {ReadonlyArray<{ readonly change?: (root: string) => void, readonly message: string, readonly name: string, readonly settings?: ReadonlyArray<RowSetting> }>}
+ */
+const REFUSED = [
+  {
+    message:
+      'board.task.list: the values ["states"] name no option; remove them from apps/cli/scripts/command-tree.mjs',
+    name: "a value setting that names no option",
+    settings: withSetting("board.task.list", (setting) => ({
+      ...setting,
+      values: { states: "<state>" },
+    })),
+  },
+  {
+    change: (root) => {
+      editShard(root, (shard) => {
+        const { schema } = inputOf(shard, "board.task.show");
+        schema.required = (schema.required ?? []).filter(
+          (field) => field !== "taskId",
+        );
+      });
+    },
+    message:
+      'board.task.show: the catalog makes ["taskId"] optional, so it cannot be a positional; make it an option in apps/cli/scripts/command-tree.mjs',
+    name: "a positional the catalog makes optional",
+  },
+  {
+    message:
+      'the CLI settings name ["board.task.show"] more than once; keep one setting per operation',
+    name: "two settings for one operation",
+    settings: [...GENERATED_ROWS, ...GENERATED_ROWS.slice(1)],
+  },
+  {
+    change: (root) => {
+      editInput(root, "board.task.list", (properties) => {
+        properties.limit = { $ref: "#/schemas/Missing" };
+      });
+    },
+    message: "board.task.list: #/schemas/Missing names no schema in the lock",
+    name: "a dangling schema reference",
+  },
+  {
+    change: (root) => {
+      editShard(root, (shard) => {
+        shard.schemas.Loop = /** @type {never} */ ({ $ref: "#/schemas/Loop" });
+        inputOf(shard, "board.task.list").schema.properties.limit = {
+          $ref: "#/schemas/Loop",
+        };
+      });
+    },
+    message: "board.task.list: #/schemas/Loop refers back to itself",
+    name: "a cyclic schema reference",
+  },
+  {
+    change: (root) => {
+      editShard(root, (shard) => {
+        inputOf(shard, "board.task.show").operation.input = "Gone";
+      });
+    },
+    message: "board.task.show: #/schemas/Gone names no schema in the lock",
+    name: "a missing input schema",
+  },
+  {
+    change: (root) => {
+      editShard(root, (shard) => {
+        const { operation } = inputOf(shard, "board.task.show");
+        shard.schemas[operation.input] = /** @type {never} */ ({
+          type: "object",
+        });
+      });
+    },
+    message: "board.task.show: the input schema has no properties",
+    name: "an input schema without properties",
+  },
+  {
+    change: (root) => {
+      editShard(root, (shard) => {
+        shard.operations = shard.operations.filter(
+          ({ id }) => id !== "board.task.list",
+        );
+      });
+    },
+    message: "board.task.list: expected one catalog lock entry, found 0",
+    name: "an operation missing from the catalog lock",
+  },
+];
+
+REFUSED.forEach(({ change, message, name, settings }) => {
+  void test(`${name} fails both modes and writes nothing`, () => {
+    inFixture((root) => {
+      change?.(root);
+      const original = read(root, TREE);
+      ["--check", "--write"].forEach((mode) => {
+        assert.deepEqual(
+          sync({
+            mode: /** @type {"--check" | "--write"} */ (mode),
+            root,
+            settings,
+          }),
+          { code: 1, stderr: [`command-tree: ${message}`] },
+        );
+      });
+      assert.equal(read(root, TREE), original);
+    });
   });
 });
 
