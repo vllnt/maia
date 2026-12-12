@@ -84,6 +84,21 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
+/** Like the Node, a pause preview answers with the command ID of its request. */
+const echoCommand = (
+  payload: unknown,
+  scripted: ScriptedAnswer | undefined,
+): ScriptedAnswer | undefined =>
+  scripted?.ok === true && field(payload, "method") === "session.pause.preview"
+    ? {
+        ok: true,
+        result: {
+          ...previewed,
+          commandId: field(field(payload, "parameters"), "commandId"),
+        },
+      }
+    : scripted;
+
 /**
  * The CLI over one scripted Node that resolves each reference as given, answers
  * the rest by method and records each request but the lookups; stdin is `input`
@@ -116,7 +131,7 @@ const fixture = (
   };
   const answer = (payload: unknown): ScriptedAnswer =>
     exactReference(payload) ??
-    scripted.get(String(field(payload, "method"))) ?? {
+    echoCommand(payload, scripted.get(String(field(payload, "method")))) ?? {
       error: {
         code: "command_not_implemented",
         message: "Not scripted.",

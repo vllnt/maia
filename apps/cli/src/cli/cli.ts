@@ -1215,9 +1215,11 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "confirmPullRequestChecksRerun",
+        "confirmPullRequestMerge",
         "createGithubConnection",
         "linkPullRequest",
         "previewPullRequestChecksRerun",
+        "previewPullRequestMerge",
         "readPullRequestCheckLogs",
         "revokeGithubConnection",
         "showGithubConnections",
@@ -1235,8 +1237,10 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "clearGoal",
+        "confirmSessionPause",
         "listGoals",
         "markGoal",
+        "previewSessionPause",
         "setGoal",
         "showGoal",
         "transitionGoal",
