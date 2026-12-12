@@ -492,7 +492,8 @@ void test("the islands report counts reasons by package and version, sorted", ()
 });
 
 void test("the islands report refuses what it cannot attribute instead of guessing a count", () => {
-  [
+  /** @type {ReadonlyArray<readonly [string, RegExp]>} */
+  const cases = [
     ["{}", /not a scriptc-diagnostics report/u],
     [
       JSON.stringify({ ...JSON.parse(report()), phase: "preflight" }),
@@ -505,8 +506,9 @@ void test("the islands report refuses what it cannot attribute instead of guessi
     [islandsJson([{ package: "effect", version: "4.2.1" }]), /reasons list/u],
     [islandsJson([{ reasons: [], version: "4.2.1" }]), /without a package/u],
     [islandsJson([{ package: "effect", reasons: [] }]), /a version/u],
-  ].forEach(([json, message]) => {
-    assert.throws(() => islandReasonsByPackage(String(json)), message);
+  ];
+  cases.forEach(([json, message]) => {
+    assert.throws(() => islandReasonsByPackage(json), message);
   });
 });
 
