@@ -26,19 +26,13 @@ const session = {
   workspaceId: "workspace_01",
   workspaceRevision: "1",
 } as const;
-const rename = {
-  commandId: "command_rename",
-  expectedRevision: "1",
-  sessionId: "session_01",
-  title: "Fix the build",
-} as const;
 const renamed = {
   delivery: "new",
   method: "session.rename",
   receipt: {
     actorId: "actor_local_user",
     aggregateRevision: "2",
-    commandId: rename.commandId,
+    commandId: "command_rename",
     createdAt: at,
     eventCursor: "7",
     method: "session.rename",
@@ -144,29 +138,6 @@ void test("the typed call sends session.search and rejects an answer with markup
   await assert.rejects(
     clientFor(searched).call("session.search", { query: " deploy" }, options),
     hasCode("invalid_request"),
-  );
-});
-
-void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
-  assert.deepEqual(
-    await clientFor(renamed).call("session.rename", rename, options),
-    renamed,
-  );
-  await assert.rejects(
-    clientFor(renamed).call(
-      "session.rename",
-      { ...rename, commandId: "command_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
-  );
-  await assert.rejects(
-    clientFor(renamed).call(
-      "session.rename",
-      { ...rename, sessionId: "session_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
   );
 });
 
@@ -437,82 +408,7 @@ void test("the typed call shows, previews and confirms a Node's spawn caps, and 
   );
 });
 
-void test("the typed call previews and confirms a pause, and refuses a receipt for another Session's goal", async () => {
-  const change = {
-    commandId: "command_pause",
-    expectedRevision: "3",
-    sessionId: "session_01",
-  } as const;
-  const goal = {
-    budget: JSON.parse("null") as unknown,
-    digest: `sha256:${"a".repeat(64)}`,
-    dod: [],
-    revision: "3",
-    sessionId: "session_01",
-    setAt: at,
-    state: "active",
-    text: "Ship the slice.",
-    version: 1,
-  } as const;
-  const turns = [{ sessionId: "session_02", turnId: "turn_01" }] as const;
-  const previewed = {
-    ...change,
-    goal,
-    inputDigest: "a".repeat(64),
-    method: "session.pause.preview",
-    proof: "B".repeat(43),
-    turns,
-    validUntil: at,
-  } as const;
-  assert.deepEqual(
-    await clientFor(previewed).call("session.pause.preview", change, options),
-    previewed,
-  );
-  const {
-    goal: _goal,
-    method: _method,
-    turns: _turns,
-    ...confirmation
-  } = previewed;
-  const confirmed = {
-    commandId: change.commandId,
-    delivery: "new",
-    expectedRevision: "3",
-    goal: {
-      ...goal,
-      pausedBy: change.commandId,
-      revision: "4",
-      state: "paused",
-    },
-    interrupted: turns,
-    method: "session.pause.confirm",
-    receipt: {
-      ...renamed.receipt,
-      aggregateRevision: "4",
-      commandId: change.commandId,
-      method: "session.pause.confirm",
-      target: { id: "session_01", type: "session-goal" },
-    },
-  } as const;
-  assert.deepEqual(
-    await clientFor(confirmed).call(
-      "session.pause.confirm",
-      confirmation,
-      options,
-    ),
-    confirmed,
-  );
-  await assert.rejects(
-    clientFor(confirmed).call(
-      "session.pause.confirm",
-      { ...confirmation, sessionId: "session_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
-  );
-});
-
-void test("the typed call previews and confirms a ship and a merge, and refuses a receipt for another target", async () => {
+void test("the typed call previews and confirms a ship, and refuses a receipt for another target", async () => {
   const head = "a".repeat(40);
   const sealed = {
     body: "",
@@ -573,46 +469,6 @@ void test("the typed call previews and confirms a ship and a merge, and refuses 
     clientFor(shipped).call(
       "session.git.ship.confirm",
       { ...sealed, sessionId: "session_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
-  );
-  const merge = {
-    commandId: "command_merge",
-    headRevision: head,
-    inputDigest: "d".repeat(64),
-    mergeMethod: "squash",
-    number: 7,
-    proof: "B".repeat(43),
-    repository: "o/r",
-    validUntil: at,
-  } as const;
-  const merged = {
-    commandId: "command_merge",
-    delivery: "new",
-    headRevision: head,
-    mergeMethod: "squash",
-    mergeRevision: "c".repeat(40),
-    method: "pr.merge.confirm",
-    number: 7,
-    outcome: "merged",
-    receipt: {
-      ...renamed.receipt,
-      commandId: "command_merge",
-      method: "pr.merge.confirm",
-      target: { id: "o:r:7", type: "pull-request" },
-    },
-    repository: "o/r",
-    url: "https://github.com/o/r/pull/7",
-  } as const;
-  assert.deepEqual(
-    await clientFor(merged).call("pr.merge.confirm", merge, options),
-    merged,
-  );
-  await assert.rejects(
-    clientFor(merged).call(
-      "pr.merge.confirm",
-      { ...merge, number: 8 },
       options,
     ),
     hasCode("outcome_unknown"),
@@ -1077,36 +933,4 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     LOCAL_NODE_CALL_METHODS,
     bound.map(({ method }) => method),
   );
-});
-
-void test("settings set transports an explicit default effort with the model atomically", async () => {
-  const parameters = {
-    commandId: "command_default",
-    effort: JSON.parse("null") as null,
-    expectedRevision: "1",
-    model: "plain",
-    sessionId: "session_01",
-  };
-  const result = {
-    ...renamed,
-    method: "session.settings.set",
-    receipt: {
-      ...renamed.receipt,
-      commandId: parameters.commandId,
-      method: "session.settings.set",
-    },
-    session: {
-      ...session,
-      executor: {
-        connectionId: "connection_01",
-        kind: "codex-cli",
-        model: "plain",
-      },
-    },
-  };
-  const seen: unknown[] = [];
-  await clientFor(result, seen).call("session.settings.set", parameters, {
-    messageId: "request_default",
-  });
-  assert.deepEqual(seen, [{ method: "session.settings.set", parameters }]);
 });

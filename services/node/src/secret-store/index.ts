@@ -1,4 +1,8 @@
 export { keychainStoreFor } from "./keychain-runner.js";
+export {
+  makeGatewayEnvironmentSecretStore,
+  openReadOnlyProfileSecretStore,
+} from "./read-only.js";
 export { loginKeychainPath, secretStoreLayer } from "./select.js";
 export {
   gatewayKeyRef,

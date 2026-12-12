@@ -331,7 +331,7 @@ customization points. Status: `apps/web` as the one UI is a **Source
 candidate**, and so are the Desktop and the phone and tablet shells.
 
 The spec contract is a **Source candidate** in `@maiaos/protocol`
-(`ui-spec`); no client renders it yet:
+(`ui-spec`), and so is its web renderer; no screen shows a spec yet:
 
 - `UI_SPEC_CATALOG` (`maia.ui-spec.catalog/v1`) is the static list of shell
   slots (navigation pages, page sections, Session and task panels, home
@@ -357,6 +357,17 @@ The spec contract is a **Source candidate** in `@maiaos/protocol`
   and a spec over a bound fail decode with a message naming the element; a
   malformed key is refused without being echoed. No component takes HTML
   or text to show, and confirmations stay in the shell, never in a spec.
+- `apps/web/src/spec` renders a spec with json-render. It reads each
+  component's props from the catalog as an Effect Schema, writes that as
+  JSON Schema and generates the Zod schema json-render validates with; a
+  test holds the generated props to what `uiSpecSchema` decodes. A spec is
+  decoded by the protocol first, then checked against the web catalog, and
+  is refused whole with the reason. Every component has a React component
+  and a text projection (one indented line each), and a test fails when
+  the catalog gains a component without both. Zod and json-render stay in
+  that folder: an ESLint rule refuses them anywhere else in the web app,
+  and the repository's Zod ban allows only the adapter's files and the
+  exact `zod` version in the web app's dependencies.
 
 The `apps/web` shell takes its slots from that list (**Source
 candidate**): it places every protocol slot, renders each one through a
@@ -367,7 +378,8 @@ fill six slots: the screen in `navigation.page`, the Settings section in
 `settings.page`, the Session pane in `panel.session`, the Task drawer in
 `panel.task`, the launcher in `palette.command` and the goal chip in
 `composer.chip`. The other four stay empty until a feature or a spec
-fills them. The renderers and the layout operations are **Planned**.
+fills them. The terminal renderer, binding a spec's query and actions to
+the Node, and the layout operations are **Planned**.
 
 ## Terminals
 

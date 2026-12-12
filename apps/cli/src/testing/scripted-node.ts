@@ -27,6 +27,10 @@ import {
   makeProjectLookupClient,
   type ProjectLookupCliDependencies,
 } from "../project-workspace/index.js";
+import {
+  makeSessionMarksClient,
+  type SessionMarks,
+} from "../session/marks/index.js";
 
 import { NODE_STATUS } from "./node-status.js";
 
@@ -231,6 +235,18 @@ export const scriptedCall = (
   answer: (payload: unknown) => ScriptedAnswer,
   requests: unknown[] = [],
 ): CliNodeCall => makeCallClient(scriptedOperations(answer, requests)).call;
+
+/**
+ * The typed call, which resolves references, and the Session marks, both
+ * through the real SDK client over one scripted transport.
+ */
+export const scriptedSessionMarks = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[] = [],
+): Pick<CliDependencies, "call"> & SessionMarks => {
+  const node = scriptedOperations(answer, requests);
+  return { ...makeCallClient(node), ...makeSessionMarksClient(node) };
+};
 
 /**
  * The typed call, which resolves references, and the Project lookups, both

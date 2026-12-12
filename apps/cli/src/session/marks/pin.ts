@@ -1,4 +1,4 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { SessionPinResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -10,11 +10,13 @@ import {
   readExpectedRevision,
   requirePositionals,
 } from "../../command-line/input/index.js";
-import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
+
+import type { SessionMarks } from "./client.js";
 
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<Pick<SessionMarks, "pinSession">>;
 };
 
 const readPin = (tokens: readonly string[]) => {
@@ -35,7 +37,7 @@ const readPin = (tokens: readonly string[]) => {
 };
 
 const presenter = {
-  toResult: (value: LocalNodeCallResult<"session.pin">) => ({
+  toResult: (value: SessionPinResult) => ({
     command: "session.pin",
     result: {
       delivery: value.delivery,
@@ -67,13 +69,12 @@ export const runSessionPin = (
   context: CommandContext,
 ) => {
   const { commandId, ...pin } = readPin(tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.die(new Error("Missing the typed Node call."));
+  const { pinSession } = context.dependencies;
+  if (pinSession === undefined)
+    return Effect.die(new Error("Missing the Session pin operation."));
   return Effect.flatMap(commandIdentifier(commandId), (exactCommandId) =>
-    Effect.map(
-      call("session.pin", { ...pin, commandId: exactCommandId }),
-      (result) => writeNodeResult(result, context, presenter),
+    Effect.map(pinSession({ ...pin, commandId: exactCommandId }), (result) =>
+      writeNodeResult(result, context, presenter),
     ),
   );
 };

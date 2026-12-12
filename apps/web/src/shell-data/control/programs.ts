@@ -100,8 +100,7 @@ export const previewPause = (
       goal === undefined || goal.state === "paused"
         ? Effect.fail(NO_GOAL)
         : writeNode((client, { commandId, options }) =>
-            client.call(
-              "session.pause.preview",
+            client.previewSessionPause(
               { commandId, expectedRevision: goal.revision, sessionId },
               options,
             ),
@@ -117,8 +116,7 @@ export const previewPause = (
 export const confirmPause = (sealed: SealedPause) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "session.pause.confirm",
+      client.confirmSessionPause(
         {
           commandId,
           expectedRevision: sealed.expectedRevision,

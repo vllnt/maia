@@ -32,7 +32,8 @@ import { readTaskBody, type TaskRow } from "./records.js";
 
 /**
  * The owner's changes to a board task (BRD-1n): assign, promote a thread and
- * replace needs, and a person's update (TASK-MODEL-1). Each one checks
+ * replace needs, and a person's update (TASK-MODEL-1). An assign runs
+ * through the kernel; the others run here. Each one checks
  * everything before its first write, so a refusal changes nothing, and each
  * records the task's receipt, event and activity entry.
  */
@@ -54,8 +55,12 @@ const requireOwner = (context: Context, change: string): void => {
     );
 };
 
-/** Keeps the task for one Agent of the Workspace's Project or for a person, or with `pool` returns it to anyone who can claim it. */
-const assignTask = (
+/**
+ * Keeps the task for one Agent of the Workspace's Project or for a person,
+ * or with `pool` returns it to anyone who can claim it. The kernel runs it
+ * inside the open transaction, after it refused a Session.
+ */
+export const assignTask = (
   context: Context,
   request: Request<"board.task.assign">,
 ) => {
@@ -253,11 +258,17 @@ const replaceNeeds = (
   });
 };
 
-const apply = (context: Context, request: BoardManageRequest): BoardResult => {
+/** Every owner's change but an assign, which goes through the kernel. */
+export type BoardLegacyManageRequest = Exclude<
+  BoardManageRequest,
+  Request<"board.task.assign">
+>;
+
+const apply = (
+  context: Context,
+  request: BoardLegacyManageRequest,
+): BoardResult => {
   switch (request.method) {
-    case "board.task.assign":
-      requireOwner(context, "assign a task");
-      return assignTask(context, request);
     case "board.task.needs.replace":
       requireOwner(context, "replace a task's needs");
       return replaceNeeds(context, request);
@@ -273,5 +284,5 @@ const apply = (context: Context, request: BoardManageRequest): BoardResult => {
 /** One immediate transaction per command, as every task change: a recorded command id answers as before. */
 export const manageBoard = (
   context: Omit<Context, "now"> & { readonly sampleNow: () => string },
-  request: BoardManageRequest,
+  request: BoardLegacyManageRequest,
 ): BoardResult => runTaskCommand(context, request, apply);

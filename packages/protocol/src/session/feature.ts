@@ -495,7 +495,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "renameSession" },
   },
   {
     method: "session.tools.set.preview",
@@ -587,7 +587,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "setSessionSettings" },
   },
   {
     method: "session.pin",
@@ -615,7 +615,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "pinSession" },
   },
   {
     method: "session.usage-limit.set",
@@ -671,7 +671,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "unarchiveSession" },
   },
   {
     method: "session.read.mark",
@@ -699,7 +699,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "markSessionRead" },
   },
   {
     method: "session.snooze.set",
@@ -727,7 +727,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "setSessionSnooze" },
   },
   {
     method: "session.snooze.clear",
@@ -755,7 +755,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "clearSessionSnooze" },
   },
   {
     method: "session.diff",

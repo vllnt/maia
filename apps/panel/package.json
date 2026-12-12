@@ -37,15 +37,15 @@
     "@maiaos/sdk": "workspace:*",
     "@maiaos/web-ui": "workspace:*",
     "effect": "catalog:",
-    "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",
-    "@playwright/test": "1.62.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "catalog:",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@typescript/native": "catalog:",
     "@vllnt/eslint-config": "catalog:",
     "@vllnt/typescript": "catalog:",

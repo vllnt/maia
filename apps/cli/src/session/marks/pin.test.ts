@@ -6,7 +6,7 @@ import { makeTestCli } from "../../testing/cli.js";
 import {
   exactReference,
   type ScriptedAnswer,
-  scriptedCall,
+  scriptedSessionMarks,
 } from "../../testing/scripted-node.js";
 
 const at = "2026-12-04T12:00:00.000Z";
@@ -44,13 +44,13 @@ const result = (pinned: boolean) => ({
 const run = async (argv: readonly string[], answer: ScriptedAnswer) => {
   const seen: unknown[] = [];
   const stdout: string[] = [];
-  const call = scriptedCall((payload) => {
+  const node = scriptedSessionMarks((payload) => {
     const exact = exactReference(payload);
     if (exact !== undefined) return exact;
     seen.push(payload);
     return answer;
   });
-  const code = await makeTestCli({ call } as CliDependencies)(argv, "0.0.0", {
+  const code = await makeTestCli(node as CliDependencies)(argv, "0.0.0", {
     stderr: (text) => stdout.push(text),
     stdout: (text) => stdout.push(text),
   });

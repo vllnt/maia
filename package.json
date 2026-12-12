@@ -83,7 +83,7 @@
     "@vllnt/eslint-config": "catalog:",
     "@vllnt/typescript": "catalog:",
     "effect": "catalog:",
-    "esbuild": "0.28.1",
+    "esbuild": "0.28.2",
     "eslint": "catalog:",
     "prettier": "catalog:",
     "turbo": "catalog:",

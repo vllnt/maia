@@ -1,6 +1,6 @@
 import {
-  type LocalNodeCallParameters,
   type LocalNodeCallResult,
+  type LocalNodeClient,
   prMergeConfirmParametersSchema,
   sessionGitShipConfirmParametersSchema,
 } from "@maiaos/sdk";
@@ -34,17 +34,23 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
+import type { GithubCliDependencies } from "./client.js";
+
 type ShipPreview = LocalNodeCallResult<"session.git.ship.preview">;
 type Shipped = LocalNodeCallResult<"session.git.ship.confirm">;
-type MergePreview = LocalNodeCallResult<"pr.merge.preview">;
-type Merged = LocalNodeCallResult<"pr.merge.confirm">;
-type MergeMethod = NonNullable<
-  LocalNodeCallParameters<"pr.merge.preview">["mergeMethod"]
+type MergeNode = Pick<
+  GithubCliDependencies,
+  "confirmPullRequestMerge" | "previewPullRequestMerge"
 >;
+type MergePreview = Awaited<
+  ReturnType<LocalNodeClient["previewPullRequestMerge"]>
+>;
+type Merged = Awaited<ReturnType<LocalNodeClient["confirmPullRequestMerge"]>>;
+type MergeMethod = MergePreview["mergeMethod"];
 
 /** The part of the CLI's context these leaves read: where they write and the Node they call. */
 export type ShipContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: { readonly call?: CliNodeCall } & Partial<MergeNode>;
 };
 
 const SHIP_OPTIONS: OptionSpec = {
@@ -292,8 +298,19 @@ const readPull = ({ options, positionals }: ParsedOptions) => {
   return { number: Number(number), repository };
 };
 
+const mergeNodeOf = (context: ShipContext): MergeNode => {
+  const { confirmPullRequestMerge, previewPullRequestMerge } =
+    context.dependencies;
+  if (
+    confirmPullRequestMerge === undefined ||
+    previewPullRequestMerge === undefined
+  )
+    throw new CliArgumentError("Pull request merge is unavailable.");
+  return { confirmPullRequestMerge, previewPullRequestMerge };
+};
+
 const previewMerge = (
-  call: CliNodeCall,
+  node: MergeNode,
   parsed: ParsedOptions,
 ): CliNodeEffect<MergePreview> => {
   const pull = readPull(parsed);
@@ -301,7 +318,7 @@ const previewMerge = (
   return Effect.flatMap(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) =>
-      call("pr.merge.preview", {
+      node.previewPullRequestMerge({
         ...pull,
         commandId,
         ...(mergeMethod === undefined ? {} : { mergeMethod }),
@@ -361,7 +378,7 @@ export const runPrMerge = (
 ): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, MERGE_OPTIONS);
   const mode = readMode(parsed, context);
-  const call = callOf(context, "Pull request merge");
+  const node = mergeNodeOf(context);
   return runTwoPhase({
     confirm: (preview) =>
       Effect.flatMap(
@@ -370,11 +387,11 @@ export const runPrMerge = (
           preview,
           MERGE_PREVIEW_ONLY,
         ),
-        (confirmation) => call("pr.merge.confirm", confirmation),
+        node.confirmPullRequestMerge,
       ),
     context,
     mode,
-    preview: () => previewMerge(call, parsed),
+    preview: () => previewMerge(node, parsed),
     prompt: {
       describe: mergeText,
       question: "Merge this pull request at this head?",
