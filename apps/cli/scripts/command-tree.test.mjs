@@ -320,7 +320,7 @@ const REFUSED = [
   },
   {
     message:
-      'the CLI settings name ["board.task.show"] more than once; keep one setting per operation',
+      "board.task.show: expected one setting and one catalog lock entry, found 2 and 1",
     name: "two settings for one operation",
     settings: [...GENERATED_ROWS, ...GENERATED_ROWS.slice(1)],
   },
@@ -374,7 +374,8 @@ const REFUSED = [
         );
       });
     },
-    message: "board.task.list: expected one catalog lock entry, found 0",
+    message:
+      "board.task.list: expected one setting and one catalog lock entry, found 1 and 0",
     name: "an operation missing from the catalog lock",
   },
 ];

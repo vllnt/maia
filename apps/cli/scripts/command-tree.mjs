@@ -76,37 +76,34 @@ const isNode = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * A lock schema with every `$ref` replaced by its target. A reference that
- * is not `#/schemas/<key>`, names no schema, or leads back to itself fails.
- * @param {{ readonly node: unknown, readonly schemas: Readonly<Record<string, unknown>>, readonly seen: ReadonlySet<string> }} input
+ * A schema of operation `id` with every `$ref` replaced by its target. A
+ * reference that is not `#/schemas/<key>`, names no schema, or leads back
+ * to itself fails.
+ * @param {{ readonly id: string, readonly node: unknown, readonly schemas: Readonly<Record<string, unknown>>, readonly seen: ReadonlySet<string> }} input
  * @returns {unknown}
  */
-const expand = ({ node, schemas, seen }) => {
+const expand = ({ id, node, schemas, seen }) => {
   if (Array.isArray(node))
-    return node.map((each) => expand({ node: each, schemas, seen }));
+    return node.map((each) => expand({ id, node: each, schemas, seen }));
   if (!isNode(node)) return node;
   const reference = node.$ref;
-  if (reference !== undefined) {
-    const key =
-      typeof reference === "string" && reference.startsWith(SCHEMA_REFERENCE)
-        ? reference.slice(SCHEMA_REFERENCE.length)
-        : "";
-    if (!Object.hasOwn(schemas, key))
-      throw new Error(`${String(reference)} names no schema in the lock`);
-    if (seen.has(key))
-      throw new Error(`${String(reference)} refers back to itself`);
-    return expand({
-      node: schemas[key],
-      schemas,
-      seen: new Set([...seen, key]),
-    });
-  }
-  return Object.fromEntries(
-    Object.entries(node).map(([key, value]) => [
-      key,
-      expand({ node: value, schemas, seen }),
-    ]),
-  );
+  if (reference === undefined)
+    return Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [
+        key,
+        expand({ id, node: value, schemas, seen }),
+      ]),
+    );
+  const key =
+    typeof reference === "string" && reference.startsWith(SCHEMA_REFERENCE)
+      ? reference.slice(SCHEMA_REFERENCE.length)
+      : "";
+  if (!Object.hasOwn(schemas, key))
+    throw new Error(`${id}: ${String(reference)} names no schema in the lock`);
+  if (seen.has(key))
+    throw new Error(`${id}: ${String(reference)} refers back to itself`);
+  const next = new Set([...seen, key]);
+  return expand({ id, node: schemas[key], schemas, seen: next });
 };
 
 /**
@@ -116,20 +113,8 @@ const expand = ({ node, schemas, seen }) => {
  * @returns {JsonNode}
  */
 const inputSchema = ({ id, input, schemas }) => {
-  /** @type {unknown} */
-  let schema;
-  try {
-    schema = expand({
-      node: { $ref: `${SCHEMA_REFERENCE}${input}` },
-      schemas,
-      seen: new Set(),
-    });
-  } catch (error) {
-    throw new Error(
-      `${id}: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
-  }
+  const node = { $ref: `${SCHEMA_REFERENCE}${input}` };
+  const schema = expand({ id, node, schemas, seen: new Set() });
   if (!isNode(schema) || !isNode(schema.properties))
     throw new Error(`${id}: the input schema has no properties`);
   return schema;
@@ -137,8 +122,8 @@ const inputSchema = ({ id, input, schemas }) => {
 
 /**
  * The expanded input schema of each named operation in the catalog lock.
- * An operation found in no shard or in two, or an input schema without an
- * object of properties, fails.
+ * An operation named twice, found in no shard or in two, or an input schema
+ * without an object of properties, fails.
  * @param {string} root @param {ReadonlyArray<string>} operations
  * @returns {ReadonlyMap<string, JsonNode>}
  */
@@ -160,10 +145,12 @@ export const readCatalogInputs = (root, operations) => {
         );
     });
   operations.forEach((operation) => {
-    const count = found.filter(([id]) => id === operation).length;
-    if (count !== 1)
+    const counts = [operations, found.map(([id]) => id)].map(
+      (ids) => ids.filter((id) => id === operation).length,
+    );
+    if (counts.join(",") !== "1,1")
       throw new Error(
-        `${operation}: expected one catalog lock entry, found ${String(count)}`,
+        `${operation}: expected one setting and one catalog lock entry, found ${counts.join(" and ")}`,
       );
   });
   return new Map(found);
@@ -203,36 +190,32 @@ const placeholderOf = (node, name) => {
 };
 
 /**
- * One option token: `xCursor` reads `--x <cursor>`, `xId` reads
- * `--x <entity-id>` with the last word as the entity, an array repeats a
+ * A field's value placeholder: `xCursor` reads `<cursor>`, `xId` reads
+ * `<entity-id>` with the last word as the entity, any other the schema's.
+ * @param {{ readonly field: string, readonly name: string, readonly node: JsonNode }} input
+ */
+const valueOf = ({ field, name, node }) => {
+  if (field.endsWith("Cursor")) return "<cursor>";
+  if (field.endsWith("Id"))
+    return `<${kebab(field).split("-").at(-2) ?? name}-id>`;
+  return placeholderOf(node, name);
+};
+
+/**
+ * One option token: `xCursor` and `xId` read `--x`, an array repeats a
  * singular option, and a field the schema does not require is optional.
  * @param {{ readonly field: string, readonly required: boolean, readonly schema: unknown, readonly value: string | undefined }} input
  */
 const optionToken = ({ field, required, schema, value }) => {
   const node = present(schema);
-  let name = kebab(field);
-  let placeholder = placeholderOf(node, field);
-  let repeat = "";
-  if (field.endsWith("Cursor")) {
-    name = kebab(field.slice(0, -"Cursor".length));
-    placeholder = "<cursor>";
-  } else if (field.endsWith("Id")) {
-    name = kebab(field.slice(0, -"Id".length));
-    placeholder = `<${name.split("-").at(-1) ?? name}-id>`;
-  } else if (node.type === "array") {
-    name = name.replace(/s$/u, "");
-    placeholder = placeholderOf(present(node.items), name);
-    repeat = "...";
-  }
-  const body = `--${name} ${value ?? placeholder}${repeat}`;
+  const name = kebab(field.replace(/(Cursor|Id)$/u, ""));
+  const many = node.type === "array" && !/(Cursor|Id)$/u.test(field);
+  const option = many ? name.replace(/s$/u, "") : name;
+  const items = many ? present(node.items) : node;
+  const placeholder = value ?? valueOf({ field, name: option, node: items });
+  const body = `--${option} ${placeholder}${many ? "..." : ""}`;
   return required ? body : `[${body}]`;
 };
-
-/** @param {string} field */
-const positionalToken = (field) =>
-  field.endsWith("Id")
-    ? `<${kebab(field.slice(0, -"Id".length)).split("-").at(-1) ?? field}-id>`
-    : `<${kebab(field)}>`;
 
 /**
  * Fails when a setting does not fit the catalog input: a field the settings
@@ -278,7 +261,9 @@ export const renderUsage = (input, setting) => {
   const positionals = setting.positionals ?? [];
   return [
     setting.path,
-    ...positionals.map(positionalToken),
+    ...positionals.map((field) =>
+      valueOf({ field, name: kebab(field), node: {} }),
+    ),
     ...setting.options.map((field) =>
       optionToken({
         field,
@@ -329,15 +314,10 @@ export const renderFragment = (source, rows) =>
  * @returns {ReadonlyArray<{ readonly current: string, readonly expected: string, readonly file: string }>}
  */
 export const planCommandTree = (root, settings) => {
-  const operations = settings.map(({ operation }) => operation);
-  const repeated = operations.filter(
-    (operation, index) => operations.indexOf(operation) !== index,
+  const inputs = readCatalogInputs(
+    root,
+    settings.map(({ operation }) => operation),
   );
-  if (repeated.length > 0)
-    throw new Error(
-      `the CLI settings name ${JSON.stringify([...new Set(repeated)])} more than once; keep one setting per operation`,
-    );
-  const inputs = readCatalogInputs(root, operations);
   const files = [...new Set(settings.map(({ file }) => file))];
   return files.map((file) => {
     const current = readFileSync(join(root, file), "utf8");
