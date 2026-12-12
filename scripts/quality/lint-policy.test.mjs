@@ -218,6 +218,59 @@ void test("rejects Zod imports across workspace source", () => {
   assert.deepEqual(inspectLintPolicy(zodSourceEntries), zodSourceFindings);
 });
 
+const zodImport = 'import { z } from "zod";\nexport const schema = z.string();';
+
+/** @param {Record<string, unknown>} manifest */
+const webManifest = (manifest) => ({
+  content: JSON.stringify({
+    ...manifest,
+    scripts: { lint: "eslint . --max-warnings 0" },
+  }),
+  path: "apps/web/package.json",
+});
+
+void test("allows Zod in the web UI spec adapter and its exact web dependency", () => {
+  assert.deepEqual(
+    inspectLintPolicy([
+      { content: zodImport, path: "apps/web/src/spec/catalog.ts" },
+      { content: zodImport, path: "apps/web/src/spec/renderer.tsx" },
+      webManifest({ dependencies: { zod: "4.6.7" } }),
+    ]),
+    [],
+  );
+});
+
+void test("refuses Zod outside the adapter's files and the exact web dependency", () => {
+  const sources = [
+    "apps/web/src/threads/schema.ts",
+    "apps/web/src/spec/nested/schema.ts",
+    "apps/client/src/spec/schema.ts",
+  ];
+  const manifests = [
+    webManifest({ dependencies: { zod: "^4.6.7" } }),
+    webManifest({ devDependencies: { zod: "4.6.7" } }),
+    webManifest({ dependencies: { validator: "npm:zod@4.6.7", zod: "4.6.7" } }),
+    {
+      ...webManifest({ dependencies: { zod: "4.6.7" } }),
+      path: "apps/cli/package.json",
+    },
+  ];
+  assert.deepEqual(
+    inspectLintPolicy([
+      ...sources.map((path) => ({ content: zodImport, path })),
+      ...manifests,
+    ]),
+    [
+      ...sources.map(
+        (path) => `${path}: Zod imports are forbidden; use Effect Schema`,
+      ),
+      ...manifests.map(
+        ({ path }) => `${path}: must not declare Zod; use Effect Schema`,
+      ),
+    ],
+  );
+});
+
 void test("requires a static protocol runtime schema graph", () => {
   const findings = inspectLintPolicy([
     {
