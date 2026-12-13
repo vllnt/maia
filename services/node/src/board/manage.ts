@@ -32,8 +32,8 @@ import { readTaskBody, type TaskRow } from "./records.js";
 
 /**
  * The owner's changes to a board task (BRD-1n): assign, promote a thread and
- * replace needs, and a person's update (TASK-MODEL-1). An assign runs
- * through the kernel; the others run here. Each one checks
+ * replace needs, and a person's update (TASK-MODEL-1). An assign and an
+ * update run through the kernel; the others run here. Each one checks
  * everything before its first write, so a refusal changes nothing, and each
  * records the task's receipt, event and activity entry.
  */
@@ -143,9 +143,10 @@ const writeContent = (
  * A person's change to a task's text, labels, path or priority, or a move
  * of its state, under its revision. The root message and the thread change
  * in place; the activity entry names each field, and the text it replaced
- * is not kept.
+ * is not kept. The kernel runs it inside the open transaction, after it
+ * refused a Session.
  */
-const updateTask = (
+export const updateTask = (
   context: Context,
   request: Request<"board.task.update">,
 ) => {
@@ -258,10 +259,10 @@ const replaceNeeds = (
   });
 };
 
-/** Every owner's change but an assign, which goes through the kernel. */
+/** Every owner's change but an assign or an update, which go through the kernel. */
 export type BoardLegacyManageRequest = Exclude<
   BoardManageRequest,
-  Request<"board.task.assign">
+  Request<"board.task.assign" | "board.task.update">
 >;
 
 const apply = (
@@ -275,9 +276,6 @@ const apply = (
     case "board.task.promote":
       requireOwner(context, "turn a thread into a task");
       return promoteThread(context, request);
-    case "board.task.update":
-      requireOwner(context, "update a task");
-      return updateTask(context, request);
   }
 };
 
