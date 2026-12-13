@@ -33,6 +33,7 @@ import type {
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { forbiddenGatewayProxy } from "../testing/gateway-proxy.js";
 
 import {
   claudeCodeRegistration,
@@ -285,6 +286,7 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
   );
   const dependencies: ClaudeExecutorDependencies = {
     environment: nodeEnvironment,
+    gatewayProxy: forbiddenGatewayProxy,
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
     query: quietQuery(input.arguments_ ?? [], input.initialization),

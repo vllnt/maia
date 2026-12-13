@@ -33,6 +33,7 @@ import {
   makeMaiaAgentExecutorRegistration,
   makePiExecutorRegistration,
 } from "../../pi-executor/index.js";
+import { directGatewayProxy } from "../../testing/gateway-proxy.js";
 import { nativeRealpath } from "../../worker-folders/index.js";
 import type { WorkerCli } from "../../worker-mcp/index.js";
 
@@ -427,6 +428,8 @@ const dependenciesOf = ({ manager, rig, stage }: Adapter) =>
     return {
       approvals: rig.approvals,
       environment: stage.environment,
+      /* The fixtures hold the launch a Session made straight to the scripted model. */
+      gatewayProxy: directGatewayProxy,
       maiaVersion: "0.0.0",
       manager,
       /* A recording runs on Linux, and a replay launches as the recording did wherever it runs. */

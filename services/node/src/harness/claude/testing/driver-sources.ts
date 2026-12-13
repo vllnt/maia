@@ -11,13 +11,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 });
 `;
 
-// A stand-in that, like Claude Code, sends each turn to ANTHROPIC_BASE_URL.
+// A stand-in that, like Claude Code, sends each turn to ANTHROPIC_BASE_URL; it logs its bearer token as a digest alone.
 export const GATEWAY_DRIVER_SOURCE = `
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const [log] = process.argv.slice(2);
 const { __CF_USER_TEXT_ENCODING: _darwin, ...env } = process.env;
-writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), env: { ...env, ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN === undefined ? undefined : "<redacted>" } }));
+writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), env: { ...env, ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN === undefined ? undefined : "sha256:" + createHash("sha256").update(env.ANTHROPIC_AUTH_TOKEN).digest("hex") } }));
 createInterface({ input: process.stdin }).on("line", async (line) => {
   await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
     body: JSON.stringify({ messages: [{ content: line, role: "user" }], model: process.env.ANTHROPIC_MODEL }),
