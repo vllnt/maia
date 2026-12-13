@@ -135,8 +135,7 @@ test.describe(
       );
 
       await expect(
-        client.call(
-          "session.settings.set",
+        client.setSessionSettings(
           {
             commandId: `command_web_models_unlisted_${sessionId}`,
             effort: defaultEffort,
@@ -150,8 +149,7 @@ test.describe(
 
       await pickerOf(page).click();
       const title = ownWords("Retitled while the picker is open");
-      const renamed = await client.call(
-        "session.rename",
+      const renamed = await client.renameSession(
         {
           commandId: `command_web_models_rename_${sessionId}`,
           expectedRevision: session.revision,
@@ -171,8 +169,7 @@ test.describe(
         point.y + point.height / 2,
       );
       await page.mouse.down();
-      const external = await client.call(
-        "session.settings.set",
+      const external = await client.setSessionSettings(
         {
           commandId: `command_web_models_refresh_${sessionId}`,
           effort: "low",
@@ -190,8 +187,7 @@ test.describe(
       await expect(pickerOf(page)).toHaveAccessibleName(
         new RegExp(`^${SMALL_NAME} · Low`, "u"),
       );
-      await client.call(
-        "session.settings.set",
+      await client.setSessionSettings(
         {
           commandId: `command_web_models_external_${sessionId}`,
           effort: "medium",

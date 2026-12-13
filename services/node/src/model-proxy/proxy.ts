@@ -393,13 +393,18 @@ const forward = Effect.fn("ModelProxy.forward")(function* (
   return { ...response, headers: forwardedHeaders(response.headers) };
 });
 
-/** The handler the listener runs per request; it holds no state between requests. */
+/**
+ * The handler the listener runs per request; it holds no state between
+ * requests. It provides the services of its maker but not the maker's
+ * scope, so each request's own scope owns its upstream connections and
+ * releases them when that request ends.
+ */
 export const makeHandler = (
   config: ModelProxyConfig,
 ): Effect.Effect<ProxyHandler, never, Dns.Dns | UpstreamTransport> =>
-  Effect.map(
-    Effect.context<Dns.Dns | UpstreamTransport>(),
-    (context) => (request) =>
+  Effect.map(Effect.context<Dns.Dns | UpstreamTransport>(), (context) => {
+    const services = Context.omit(Scope.Scope)(context);
+    return (request) =>
       forward(config, request).pipe(
         Effect.catchTag("ModelProxyError", ({ reason }) =>
           Effect.logWarning("model proxy refused a request").pipe(
@@ -407,9 +412,9 @@ export const makeHandler = (
             Effect.as(refusalResponse(reason)),
           ),
         ),
-        Effect.provideContext(context),
-      ),
-  );
+        Effect.provideContext(services),
+      );
+  });
 
 /**
  * An upstream without credentials over HTTPS, or, when the configuration

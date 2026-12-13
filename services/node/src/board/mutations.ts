@@ -503,7 +503,6 @@ const requireCreatable = (
   },
 ): boolean => {
   const { labels = [], needs = [], text, workspaceId } = parameters;
-  requireWorkspaceScope(context, workspaceId);
   requireWorkspace(context.database, workspaceId);
   requireWithinLimits({ labels, text });
   return requireNeededTasks(context.database, {
@@ -512,22 +511,6 @@ const requireCreatable = (
     taskId,
     workspaceId,
   });
-};
-
-/**
- * A task starts `waiting` until every task it needs has completed, or in
- * `triage` when asked. People set the order: a Session's create sets no
- * priority.
- */
-const requirePriorityAllowed = (
-  context: Context,
-  priority: BoardTask["priority"] | undefined,
-): void => {
-  if (context.caller.session !== undefined && priority !== undefined)
-    throw makeNodeRuntimeError(
-      "role_denied",
-      "A Session cannot set a task's priority; a person does.",
-    );
 };
 
 /** A created task's thread, its row in `triage`, `ready` or `waiting`, and what it needs. */
@@ -560,13 +543,18 @@ const insertCreated = (
   insertNeeds(context.database, taskId, needs);
 };
 
-const createTask = (
+/**
+ * A task starts `waiting` until every task it needs has completed, or in
+ * `triage` when asked. The kernel runs a create inside its open
+ * transaction, once it has kept a Session to its own Workspace and to no
+ * priority: people set the order.
+ */
+export const createTask = (
   context: Context,
   request: Request<"board.task.create">,
-) => {
+): BoardResult => {
   const { parameters } = request;
-  const { path, priority } = parameters;
-  requirePriorityAllowed(context, priority);
+  const { path } = parameters;
   const taskId = context.mint.id("task");
   const ready = requireCreatable(context, { parameters, taskId });
   insertCreated(context, { parameters, ready, taskId });
@@ -854,11 +842,15 @@ const CANCELLABLE = [
 ] as const;
 const FINISHED = ["completed", "failed", "cancelled"] as const;
 
-/** Cancel ends a task that has not finished; reopen readies a finished one, or leaves it waiting while a task it needs has not completed. */
-const cancelOrReopen = (
+/**
+ * Cancel ends a task that has not finished; reopen readies a finished one,
+ * or leaves it waiting while a task it needs has not completed. The kernel
+ * runs either inside its open transaction.
+ */
+export const cancelOrReopen = (
   context: Context,
   request: Request<"board.task.cancel" | "board.task.reopen">,
-) => {
+): BoardResult => {
   const { expectedRevision, taskId } = request.parameters;
   const row = requireBoardTask(context, taskId);
   requireRevision(row, expectedRevision);
@@ -881,22 +873,18 @@ const cancelOrReopen = (
   });
 };
 
-/** Every task change but a cancel, which goes through the kernel; `manage.ts` holds an assign. */
+/** Every task change but a create, a cancel or a reopen, which go through the kernel; `manage.ts` holds an assign. */
 export type BoardLegacyMutationRequest = Exclude<
   BoardMutationRequest,
-  Request<"board.task.cancel">
+  Request<"board.task.cancel" | "board.task.create" | "board.task.reopen">
 >;
 
 const apply =
   (binding: ClaimBinding) =>
   (context: Context, request: BoardLegacyMutationRequest): BoardResult => {
     switch (request.method) {
-      case "board.task.create":
-        return createTask(context, request);
       case "board.task.claim":
         return claimTask(context, request, binding);
-      case "board.task.reopen":
-        return cancelOrReopen(context, request);
       case "board.task.complete":
       case "board.task.fail":
       case "board.task.release":
@@ -935,12 +923,6 @@ export const replayTaskCommand = (
     ? undefined
     : resultFromCommand(context, request, { persisted: recorded });
 };
-
-/** `board.task.cancel`'s change inside the open transaction, which the kernel runs. */
-export const cancelTask = (
-  context: Context,
-  request: Request<"board.task.cancel">,
-): BoardResult => cancelOrReopen(context, request);
 
 export const mutateBoard = (
   context: Omit<Context, "now"> & { readonly sampleNow: () => string },

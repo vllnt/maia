@@ -1,8 +1,8 @@
 import {
   EXECUTOR_IDS,
-  type LocalNodeCallResult,
   SESSION_EFFORT_LEVELS,
   type SessionCreateParameters,
+  type SessionSettingsSetResult,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -18,14 +18,16 @@ import {
   readExpectedRevision,
   requirePositionals,
 } from "../../command-line/input/index.js";
-import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
+
+import type { SessionMarks } from "./client.js";
 
 /** The wire value that restores the model default. */
 const defaultEffort = Option.getOrNull(Option.none());
 
 /** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<Pick<SessionMarks, "setSessionSettings">>;
 };
 
 const EFFORT_LEVELS = SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex];
@@ -66,11 +68,7 @@ const readSettings = (tokens: readonly string[]) => {
 };
 
 const presenter = {
-  toResult: ({
-    delivery,
-    receipt,
-    session,
-  }: LocalNodeCallResult<"session.settings.set">) => ({
+  toResult: ({ delivery, receipt, session }: SessionSettingsSetResult) => ({
     command: "session.settings.set",
     result: {
       delivery,
@@ -106,12 +104,12 @@ export const runSessionSettings = (
   context: CommandContext,
 ) => {
   const { commandId, ...settings } = readSettings(tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.die(new Error("Missing the typed Node call."));
+  const { setSessionSettings } = context.dependencies;
+  if (setSessionSettings === undefined)
+    return Effect.die(new Error("Missing the Session settings operation."));
   return Effect.flatMap(commandIdentifier(commandId), (exactCommandId) =>
     Effect.map(
-      call("session.settings.set", { ...settings, commandId: exactCommandId }),
+      setSessionSettings({ ...settings, commandId: exactCommandId }),
       (result) => writeNodeResult(result, context, presenter),
     ),
   );

@@ -502,8 +502,7 @@ test.describe("the panel served by the Node itself", () => {
         const trial = index + 1;
         await page.waitForTimeout(wait);
         const title = `Live ${stamp} ${String(trial)}`;
-        const renamed = await client.call(
-          "session.rename",
+        const renamed = await client.renameSession(
           {
             commandId: `command_live_${stamp}_${String(trial)}`,
             expectedRevision: revision,

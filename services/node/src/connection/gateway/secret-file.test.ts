@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import type * as NodeFs from "node:fs";
+import { appendFileSync, readdirSync, renameSync, truncateSync } from "node:fs";
 import {
   chmod,
   link,
@@ -5,6 +8,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   symlink,
@@ -26,7 +30,7 @@ import {
   PlatformError,
   Redacted,
 } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   gatewayKeyRef,
@@ -47,6 +51,54 @@ import {
   storeGatewayKey,
 } from "./secret-file.js";
 
+type FileCall = "fstatSync" | "lstatSync";
+type Interleaving = {
+  armed?: { readonly call: FileCall; readonly change: () => void };
+  bytesRead: number;
+  fire(call: FileCall): void;
+};
+
+/**
+ * Runs one armed change right after the read path's `lstatSync` of the key
+ * or its `fstatSync`, so a test swaps or grows the file inside the window a
+ * real race would hit. It also counts the bytes each read returns.
+ */
+const interleaving = vi.hoisted(() => {
+  const state: Interleaving = {
+    bytesRead: 0,
+    fire(call) {
+      const armed = state.armed;
+      if (armed?.call !== call) return;
+      state.armed = undefined;
+      armed.change();
+    },
+  };
+  return state;
+});
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeFs>();
+  return {
+    ...actual,
+    fstatSync: (...input: Parameters<typeof actual.fstatSync>) => {
+      const found = actual.fstatSync(...input);
+      interleaving.fire("fstatSync");
+      return found;
+    },
+    lstatSync: (...input: Parameters<typeof actual.lstatSync>) => {
+      const found = actual.lstatSync(...input);
+      if (String(input[0]).endsWith("gateway-key"))
+        interleaving.fire("lstatSync");
+      return found;
+    },
+    readSync: (...input: Parameters<typeof actual.readSync>) => {
+      const count = actual.readSync(...input);
+      interleaving.bytesRead += count;
+      return count;
+    },
+  };
+});
+
 const KEY = "gw_test_key_0123456789";
 let directory = "";
 let root = "";
@@ -58,6 +110,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  interleaving.armed = undefined;
+  interleaving.bytesRead = 0;
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -189,6 +243,141 @@ describe("gateway key custody", () => {
     await chmod(root, 0o755);
     await expect(store(KEY)).rejects.toMatchObject({ code: "storage_failed" });
   });
+});
+
+const keyPath = () => join(root, GATEWAY_KEY_FILE_NAME);
+const refused = () =>
+  expect(read()).rejects.toMatchObject({ code: "configuration_invalid" });
+const armAfter = (call: FileCall, change: () => void): void => {
+  interleaving.armed = { call, change };
+};
+const openDescriptors = (): number => readdirSync("/proc/self/fd").length;
+
+describe("fresh key read", () => {
+  it("reads a rotated key at once and fails closed as soon as it is revoked", async () => {
+    await store(KEY);
+    await expect(read()).resolves.toBe(KEY);
+    await rm(keyPath());
+    await refused();
+    await writeFile(keyPath(), "gw_rotated_key_0123456789\n", { mode: 0o600 });
+    await expect(read()).resolves.toBe("gw_rotated_key_0123456789");
+  });
+
+  it("fails closed when the root is widened or replaced by a link", async () => {
+    await store(KEY);
+    await chmod(root, 0o750);
+    await refused();
+    await chmod(root, 0o700);
+    await expect(read()).resolves.toBe(KEY);
+    await rename(root, `${root}-real`);
+    await symlink(`${root}-real`, root);
+    await refused();
+  });
+
+  it("reads a key at the size bounds and refuses one past them", async () => {
+    const longest = "k".repeat(4096);
+    await writeFile(keyPath(), `${longest}\n`, { mode: 0o600 });
+    await expect(read()).resolves.toBe(longest);
+    await rm(keyPath());
+    await writeFile(keyPath(), KEY, { mode: 0o600 });
+    await expect(read()).resolves.toBe(KEY);
+    await rm(keyPath());
+    await writeFile(keyPath(), `${longest}k\n`, { mode: 0o600 });
+    await refused();
+    await rm(keyPath());
+    await writeFile(keyPath(), "k".repeat(8 * 1024 + 1), { mode: 0o600 });
+    await refused();
+    await rm(keyPath());
+    await writeFile(
+      keyPath(),
+      Buffer.concat([
+        Buffer.from("gw_"),
+        Buffer.from([255, 254]),
+        Buffer.from("_key01"),
+      ]),
+      {
+        mode: 0o600,
+      },
+    );
+    await refused();
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "fails closed on a FIFO in the key's place without opening it",
+    async () => {
+      execFileSync("mkfifo", ["-m", "600", keyPath()]);
+      await refused();
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "fails closed without blocking when a FIFO replaces the key after its check",
+    async () => {
+      await store(KEY);
+      const fifo = join(root, "swapped-fifo");
+      execFileSync("mkfifo", ["-m", "600", fifo]);
+      armAfter("lstatSync", () => {
+        renameSync(fifo, keyPath());
+      });
+      await refused();
+      expect(interleaving.armed).toBeUndefined();
+    },
+  );
+
+  it("fails closed when another private file replaces the key after its check", async () => {
+    await store(KEY);
+    const other = join(root, "swapped-file");
+    await writeFile(other, "gw_swapped_key_0123456789\n", { mode: 0o600 });
+    armAfter("lstatSync", () => {
+      renameSync(other, keyPath());
+    });
+    await refused();
+    expect(interleaving.armed).toBeUndefined();
+    await expect(read()).resolves.toBe("gw_swapped_key_0123456789");
+  });
+
+  it("fails closed when the opened key grows or shrinks to another valid key before its read", async () => {
+    await writeFile(keyPath(), KEY, { mode: 0o600 });
+    armAfter("fstatSync", () => {
+      appendFileSync(keyPath(), "extra");
+    });
+    await refused();
+    await expect(read()).resolves.toBe(`${KEY}extra`);
+    await rm(keyPath());
+    await store(KEY);
+    armAfter("fstatSync", () => {
+      truncateSync(keyPath(), KEY.length);
+    });
+    await refused();
+    await expect(read()).resolves.toBe(KEY);
+  });
+
+  it("reads no more than one byte past the bound when the key grows large after its check", async () => {
+    await store(KEY);
+    armAfter("fstatSync", () => {
+      appendFileSync(keyPath(), Buffer.alloc(1024 * 1024, "k"));
+    });
+    interleaving.bytesRead = 0;
+    await refused();
+    expect(interleaving.bytesRead).toBe(8 * 1024 + 1);
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "closes the key file on every path",
+    async () => {
+      await store(KEY);
+      const before = openDescriptors();
+      await expect(read()).resolves.toBe(KEY);
+      armAfter("fstatSync", () => {
+        appendFileSync(keyPath(), "extra");
+      });
+      await refused();
+      await rm(keyPath());
+      await writeFile(keyPath(), "two words\n", { mode: 0o600 });
+      await refused();
+      expect(openDescriptors()).toBe(before);
+    },
+  );
 });
 
 const contractAccounts = Effect.acquireRelease(
