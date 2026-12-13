@@ -951,7 +951,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   their source runs none of them and names the build to run
   (`pnpm --filter <package> build`). Integration tests, tests that name
   `../dist/`, and the packages that compile their tests first (agent,
-  client-core, sdk, cli) run in CI. Without a merge base with the base
+  client-core, sdk, cli) run in CI; the CLI's script tests (the command
+  tree's `--check`) run in the quick checks. Without a merge base with the base
   branch (a shallow clone), the change is unknown and no test runs; CI runs
   them all. The tests run with two Vitest workers and take no host lock, so
   two pushes at once on a loaded host each take longer, not one after the
