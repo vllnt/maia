@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import {
   type BoardTaskAssignParameters,
   type BoardTaskCreateParameters,
+  type BoardTaskUpdateParameters,
   MAIA_PROTOCOL_VERSION,
 } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
@@ -21,6 +22,7 @@ import type {
   BoardCreateOperation,
   BoardReopenOperation,
   BoardStore,
+  BoardUpdateOperation,
 } from "./store.js";
 import {
   boardDatabase,
@@ -946,6 +948,270 @@ describe("board.task.create through the kernel", () => {
         ).toBe(1);
         expect(new Set(answers.map((answer) => answer.task.id)).size).toBe(1);
         expect(boardRows(database)).toEqual(createdOnce(before));
+      }),
+  );
+});
+
+/** An owner's update on the store's change path, which runs it through the kernel. */
+const update = (
+  store: BoardStore,
+  parameters: BoardTaskUpdateParameters,
+  caller: BoardCaller = OPERATOR,
+) =>
+  Effect.map(
+    send(store, caller, { method: "board.task.update", parameters }),
+    (result) => expectMethod(result, "board.task.update"),
+  );
+
+/** Every row an update writes: the task's, its root message and thread path, activity, event, revision and receipt. */
+const updated = (database: DatabaseSync, taskId: string) => ({
+  ...snapshot(database, taskId),
+  message: database
+    .prepare("SELECT body, labels FROM board_messages WHERE message_id = ?")
+    .get(taskId),
+  thread: database
+    .prepare("SELECT path FROM board_threads WHERE thread_id = ?")
+    .get(taskId),
+  ticket: database
+    .prepare(
+      "SELECT priority, lease_expires_at FROM board_tasks WHERE thread_id = ?",
+    )
+    .get(taskId),
+});
+
+const CONTENT = {
+  labels: [{ key: "area", value: "auth" }],
+  path: "dev/auth",
+  priority: "high",
+  text: "Fix the login flow.\nKeep sessions.",
+} as const;
+
+describe("board.task.update through the kernel", () => {
+  it.effect(
+    "refuses a Session before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = {
+          ...(yield* openTask(store)),
+          priority: "high" as const,
+        };
+        expect((yield* update(store, parameters)).delivery).toBe("new");
+        const after = updated(database, parameters.taskId);
+        const denied = yield* refusalOf(
+          update(store, parameters, sessionCaller("session_01")),
+        );
+        expect(denied).toEqual({
+          code: "role_denied",
+          message: "A Session cannot update a task; the board's owner does.",
+        });
+        expect(statusCode("role_denied")).toBe(403);
+        const { operation, transactions } = counted(store.update);
+        expect(
+          yield* codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(sessionCaller("session_01")),
+              input: parameters,
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(transactions()).toBe(0);
+        expect(updated(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "decodes strictly before the lookup: an excess field, no field to change or an invalid path writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = {
+          ...(yield* openTask(store)),
+          priority: "low" as const,
+        };
+        yield* update(store, parameters);
+        const after = updated(database, parameters.taskId);
+        const none = {
+          commandId: command(),
+          expectedRevision: "2",
+          taskId: parameters.taskId,
+        };
+        const excess = { ...parameters, extra: 1 };
+        const invalid: readonly BoardTaskUpdateParameters[] = [
+          excess,
+          none,
+          { ...none, path: "Not A Path" },
+        ];
+        const codes = yield* Effect.forEach(invalid, (input) =>
+          codeOf(update(store, input)),
+        );
+        expect(codes).toEqual(invalid.map(() => "frame_invalid"));
+        expect(statusCode("frame_invalid")).toBe(400);
+        const { operation, transactions } = counted(store.update);
+        yield* Effect.forEach(invalid, (input) =>
+          codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(OPERATOR),
+              input,
+            }),
+          ),
+        );
+        expect(transactions()).toBe(0);
+        expect(updated(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "rewrites the message, thread and task once, replays a lost reply, and refuses reuse, a stale revision, a wrong state and a limit without a write",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = { ...(yield* openTask(store)), ...CONTENT };
+        const before = updated(database, parameters.taskId);
+        const first = yield* update(store, parameters);
+        expect(first.delivery).toBe("new");
+        expect(first.task).toMatchObject({
+          ...CONTENT,
+          revision: "2",
+          state: "ready",
+          title: "Fix the login flow.",
+        });
+        const after = updated(database, parameters.taskId);
+        expect(after.message).toEqual({
+          body: CONTENT.text,
+          labels: JSON.stringify(CONTENT.labels),
+        });
+        expect(after.thread).toEqual({ path: CONTENT.path });
+        expect(after.ticket).toMatchObject({ priority: "high" });
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+        const retry = yield* update(store, parameters);
+        expect(retry.delivery).toBe("duplicate");
+        expect(retry.receipt).toEqual(first.receipt);
+        expect(retry.task.revision).toBe("2");
+        const conflicts = yield* Effect.forEach(
+          [
+            update(store, { ...parameters, priority: "low" }),
+            update(store, { ...parameters, as: "reviewer" }),
+            update(store, parameters, {
+              actorId: "actor_person_02",
+              principal: { id: "actor_person_02", kind: "person" },
+            }),
+          ],
+          codeOf,
+        );
+        expect(conflicts).toEqual(
+          Array.from({ length: 3 }, () => "storage_conflict"),
+        );
+        const fresh = { commandId: command(), taskId: parameters.taskId };
+        const refusals = yield* Effect.forEach(
+          [
+            { ...fresh, expectedRevision: "1", priority: "low" },
+            { ...fresh, expectedRevision: "2", state: "in_review" },
+            {
+              ...fresh,
+              expectedRevision: "2",
+              text: "a".repeat(16 * 1024 + 1),
+            },
+          ] satisfies readonly BoardTaskUpdateParameters[],
+          (input) => codeOf(update(store, input)),
+        );
+        expect(refusals).toEqual([
+          "board_revision_conflict",
+          "board_state_conflict",
+          "board_limit_exceeded",
+        ]);
+        expect(statusCode("board_revision_conflict")).toBe(409);
+        expect(updated(database, parameters.taskId)).toEqual(after);
+        const { activity } = expectMethod(
+          yield* send(store, OPERATOR, {
+            method: "board.task.show",
+            parameters: { taskId: parameters.taskId },
+          }),
+          "board.task.show",
+        );
+        expect(activity.map(({ fields, kind }) => ({ fields, kind }))).toEqual([
+          { fields: undefined, kind: "created" },
+          { fields: ["labels", "path", "priority", "text"], kind: "updated" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "rolls back every table on a fault during the write and one before commit so a retry commits, and commits ten synchronized duplicates once",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const parameters = { ...(yield* openTask(store)), ...CONTENT };
+        const before = updated(database, parameters.taskId);
+        database.exec(
+          `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
+           BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
+        );
+        expect(yield* codeOf(update(store, parameters))).toBe("storage_failed");
+        expect(database.isTransaction).toBe(false);
+        expect(updated(database, parameters.taskId)).toEqual(before);
+        database.exec("DROP TRIGGER kernel_fault");
+        let armed = true;
+        const seen: number[] = [];
+        onBeforeCommit(database, (connection) => {
+          if (!armed) return;
+          seen.push(
+            Number(
+              connection
+                .prepare(
+                  "SELECT COUNT(*) AS n FROM command_receipts WHERE command_id = ?",
+                )
+                .get(parameters.commandId)?.n,
+            ),
+          );
+          throw new Error("injected before-commit fault");
+        });
+        expect(yield* codeOf(update(store, parameters))).toBe("storage_failed");
+        expect(seen).toEqual([1]);
+        expect(database.isTransaction).toBe(false);
+        expect(updated(database, parameters.taskId)).toEqual(before);
+        armed = false;
+
+        const latch = yield* Deferred.make<true>();
+        const racing: BoardUpdateOperation = {
+          ...store.update,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(store.update.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(
+            kernelCall(racing, {
+              authenticate: Effect.succeed(OPERATOR),
+              input: parameters,
+            }).pipe(
+              Effect.map((result) => expectMethod(result, "board.task.update")),
+            ),
+          ),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(answers.map((answer) => answer.delivery).sort()).toEqual([
+          ...Array.from({ length: 9 }, () => "duplicate"),
+          "new",
+        ]);
+        expect(
+          new Set(answers.map((answer) => answer.receipt.receiptId)).size,
+        ).toBe(1);
+        const after = updated(database, parameters.taskId);
+        expect(after.task).toMatchObject({ revision: 2, state: "ready" });
+        expect(after.thread).toEqual({ path: CONTENT.path });
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
       }),
   );
 });

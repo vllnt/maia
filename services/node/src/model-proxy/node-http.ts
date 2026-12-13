@@ -80,15 +80,53 @@ const writeChunk = (response: ServerResponse, chunk: Uint8Array) =>
       });
   });
 
+/**
+ * The upstream response behind each body this transport answers, so the
+ * listener can relay it without a stream step per chunk. Any other body, such
+ * as a refusal, streams through Effect.
+ */
+const upstreamBodies = new WeakMap<ProxyResponse["body"], IncomingMessage>();
+
+/**
+ * Relays an upstream body as it arrives and ends the response with it. The
+ * pipe writes each chunk at once and pauses the upstream while the client's
+ * socket is full; an upstream that fails or closes before its end fails typed.
+ * Interruption, such as the client leaving, closes the upstream response at
+ * once, as the Effect stream does.
+ */
+const relay = (incoming: IncomingMessage, response: ServerResponse) =>
+  Effect.callback<boolean, ModelProxyError>((resume) => {
+    const cut = () => {
+      resume(Effect.fail(upstreamFailed()));
+    };
+    incoming.pipe(response);
+    incoming.once("end", () => {
+      resume(Effect.succeed(true));
+    });
+    incoming.on("error", cut);
+    incoming.once("close", () => {
+      if (!incoming.readableEnded) cut();
+    });
+    return Effect.sync(() => {
+      incoming.destroy();
+    });
+  });
+
+/** Writes each chunk of an Effect body, then ends the response. */
+const streamBody = (response: ServerResponse, body: ProxyResponse["body"]) =>
+  Stream.runForEach(body, (chunk) => writeChunk(response, chunk)).pipe(
+    Effect.andThen(Effect.sync(() => response.end())),
+  );
+
 /** Sends the headers at once, then each chunk as it arrives, holding none back. */
 const respond = (response: ServerResponse, answer: ProxyResponse) =>
   Effect.gen(function* () {
     response.writeHead(answer.status, answer.headers);
     response.flushHeaders();
-    yield* Stream.runForEach(answer.body, (chunk) =>
-      writeChunk(response, chunk),
-    );
-    response.end();
+    const incoming = upstreamBodies.get(answer.body);
+    yield* incoming === undefined
+      ? streamBody(response, answer.body)
+      : relay(incoming, response);
   }).pipe(Effect.catch(() => Effect.sync(() => response.destroy())));
 
 const serveOne = (
@@ -269,14 +307,18 @@ const sendOver =
             interruptible: true,
           }),
     ).pipe(
-      Effect.map((incoming) => ({
-        body: NodeStream.fromReadable({
+      Effect.map((incoming) => {
+        const body = NodeStream.fromReadable({
           evaluate: () => incoming,
           onError: upstreamFailed,
-        }),
-        headers: plainHeaders(incoming.headers),
-        status: incoming.statusCode ?? 502,
-      })),
+        });
+        upstreamBodies.set(body, incoming);
+        return {
+          body,
+          headers: plainHeaders(incoming.headers),
+          status: incoming.statusCode ?? 502,
+        };
+      }),
     );
 
 /**

@@ -248,6 +248,8 @@ type CountingUpstream = {
   readonly closed: Queue.Queue<boolean>;
   /** Every connection accepted, in order. */
   readonly connections: Socket[];
+  /** Bytes `/v1/flood` has handed to its socket so far. */
+  readonly flooded: { bytes: number };
   /** Streams left open for the test to finish. */
   readonly held: ServerResponse[];
   readonly port: number;
@@ -255,10 +257,29 @@ type CountingUpstream = {
   readonly requests: string[];
 };
 
+/** How much `/v1/flood` offers: far more than the sockets between can hold. */
+const FLOOD_BYTES = 64 * 1024 * 1024;
+const FLOOD_CHUNK = new Uint8Array(64 * 1024);
+
+/** Writes `/v1/flood` chunk by chunk, waiting whenever the socket is full. */
+const flood = (response: ServerResponse, flooded: { bytes: number }) => {
+  if (flooded.bytes >= FLOOD_BYTES) {
+    response.end();
+    return;
+  }
+  flooded.bytes += FLOOD_CHUNK.length;
+  if (response.write(FLOOD_CHUNK)) flood(response, flooded);
+  else
+    response.once("drain", () => {
+      flood(response, flooded);
+    });
+};
+
 /**
  * Trusts the test authority for the scope, then serves `/v1/redirect` as a
- * 307 with a body, `/v1/hold` as one SSE chunk left open, and anything else
- * as a fixed `ok`, on `host` and `port` (any free port by default). It
+ * 307 with a body, `/v1/hold` as one SSE chunk left open, `/v1/flood` as
+ * {@link FLOOD_BYTES} written as fast as the socket takes them, and anything
+ * else as a fixed `ok`, on `host` and `port` (any free port by default). It
  * records each request's path and bearer token on its own side.
  */
 const listenCounting = Effect.fn("listenCounting")(function* (
@@ -279,6 +300,7 @@ const listenCounting = Effect.fn("listenCounting")(function* (
   const closed = yield* Queue.unbounded<boolean>();
   const state = {
     connections: new Array<Socket>(),
+    flooded: { bytes: 0 },
     held: new Array<ServerResponse>(),
     requests: new Array<string>(),
   };
@@ -292,15 +314,24 @@ const listenCounting = Effect.fn("listenCounting")(function* (
         `${request.url ?? ""} ${request.headers.authorization ?? ""}`,
       );
       request.resume();
-      if (request.url === "/v1/redirect") {
-        response.writeHead(307, { location: "/v1/final" });
-        response.end("moved to final");
-      } else if (request.url === "/v1/hold") {
-        response.writeHead(200, { ["content-type"]: "text/event-stream" });
-        response.write("data: 1\n\n");
-        state.held.push(response);
-      } else {
-        response.end("ok");
+      switch (request.url ?? "") {
+        case "/v1/redirect":
+          response.writeHead(307, { location: "/v1/final" });
+          response.end("moved to final");
+          break;
+        case "/v1/hold":
+          response.writeHead(200, { ["content-type"]: "text/event-stream" });
+          response.write("data: 1\n\n");
+          state.held.push(response);
+          break;
+        case "/v1/flood":
+          response.writeHead(200, {
+            ["content-type"]: "application/octet-stream",
+          });
+          flood(response, state.flooded);
+          break;
+        default:
+          response.end("ok");
       }
     },
   );
@@ -413,6 +444,36 @@ const readThrough = (handle: ProxyHandler, target: string) =>
   handle(proxyRequest(target)).pipe(
     Effect.flatMap((response) =>
       response.body.pipe(Stream.decodeText(), Stream.mkString),
+    ),
+    Effect.scoped,
+  );
+
+/** The real listener and transport, the upstream on loopback, and a client. */
+const relayLayers = Layer.mergeAll(
+  nodeLoopbackListener,
+  loopbackUpstream,
+  publicDns,
+  FetchHttpClient.layer,
+);
+
+const proxyPost = (port: number, path: string) =>
+  HttpClientRequest.post(`http://127.0.0.1:${String(port)}${path}`).pipe(
+    HttpClientRequest.bearerToken(TOKEN),
+  );
+
+/** Reads a response from the proxy, offering each decoded chunk as it lands. */
+const readFromProxy = (
+  port: number,
+  path: string,
+  received: Queue.Queue<string>,
+) =>
+  HttpClient.HttpClient.pipe(
+    Effect.flatMap((client) => client.execute(proxyPost(port, path))),
+    Effect.flatMap((response) =>
+      response.stream.pipe(
+        Stream.decodeText(),
+        Stream.runForEach((chunk) => Queue.offer(received, chunk)),
+      ),
     ),
     Effect.scoped,
   );
@@ -681,16 +742,58 @@ describe("upstream connections kept alive", () => {
         expect(yield* Queue.take(received)).toBe("data: 2\n\n");
         yield* Fiber.join(reader);
         expect(response.headers["content-type"]).toBe("text/event-stream");
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            nodeLoopbackListener,
-            loopbackUpstream,
-            publicDns,
-            FetchHttpClient.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(relayLayers)),
+  );
+
+  it.effect(
+    "closes the upstream connection when the client leaves mid-stream",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const port = yield* serveModelProxy(proxyConfig(upstream.port));
+        const received = yield* Queue.unbounded<string>();
+        const reader = yield* readFromProxy(port, "/hold", received).pipe(
+          Effect.forkChild,
+        );
+        expect(yield* Queue.take(received)).toBe("data: 1\n\n");
+
+        yield* Fiber.interrupt(reader);
+        expect(yield* Queue.take(upstream.closed)).toBe(true);
+        expect(upstream.connections).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(relayLayers)),
+  );
+
+  it.effect(
+    "cuts the client's response when the upstream connection drops mid-stream",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const port = yield* serveModelProxy(proxyConfig(upstream.port));
+        const received = yield* Queue.unbounded<string>();
+        const reader = yield* readFromProxy(port, "/hold", received).pipe(
+          Effect.forkChild,
+        );
+        expect(yield* Queue.take(received)).toBe("data: 1\n\n");
+
+        upstream.held.forEach((held) => held.destroy());
+        expect(Exit.isFailure(yield* Fiber.await(reader))).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(relayLayers)),
+  );
+
+  it.live(
+    "holds the upstream back while the client reads nothing",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* countingUpstream;
+        const port = yield* serveModelProxy(proxyConfig(upstream.port));
+        const client = yield* HttpClient.HttpClient;
+        const response = yield* client.execute(proxyPost(port, "/flood"));
+        expect(response.status).toBe(200);
+
+        yield* Effect.sleep("2 seconds");
+        expect(upstream.flooded.bytes).toBeGreaterThan(0);
+        expect(upstream.flooded.bytes).toBeLessThan(FLOOD_BYTES);
+      }).pipe(Effect.scoped, Effect.provide(relayLayers)),
+    10_000,
   );
 });
