@@ -35,6 +35,9 @@ const LIST_USAGE =
   "board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--in-project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]";
 const SHOW_USAGE =
   "board tasks show <task-id> [--limit <1..100>] [--after <cursor>] [--as <agent>]";
+/** @param {string} verb */
+const changeUsage = (verb) =>
+  `board tasks ${verb} <task-id> --expected-revision <revision> [--as <agent>] [--command-id <id>]`;
 const STALE = `${TREE}: a generated command-tree row does not match the catalog lock: run \`pnpm pins:write\` and commit the file.`;
 
 /** @param {(root: string) => void} body */
@@ -129,6 +132,86 @@ void test("renders the exact usage of board tasks list and show from the catalog
   const tree = readFileSync(join(repository, TREE), "utf8");
   assert.ok(tree.includes(rowHead(LIST_USAGE, 1, "board.task.list")));
   assert.ok(tree.includes(rowHead(SHOW_USAGE, 1, "board.task.show")));
+});
+
+void test("renders the exact usage of board tasks cancel and reopen from the catalog", () => {
+  const settings = GENERATED_ROWS.filter(({ operation }) =>
+    /^board\.task\.(cancel|reopen)$/u.test(operation),
+  );
+  const inputs = readCatalogInputs(
+    repository,
+    settings.map(({ operation }) => operation),
+  );
+  const tree = readFileSync(join(repository, TREE), "utf8");
+  assert.deepEqual(
+    settings.map((setting) => {
+      const input = inputs.get(setting.operation);
+      assert.ok(input !== undefined, setting.operation);
+      const usage = renderUsage(input, setting);
+      assert.ok(tree.includes(rowHead(usage, 1, setting.operation)));
+      return usage;
+    }),
+    ["cancel", "reopen"].map(changeUsage),
+  );
+});
+
+void test("a catalog field made required re-renders cancel and reopen, and a second --write changes nothing", () => {
+  inFixture((root) => {
+    const original = read(root, TREE);
+    editShard(root, (shard) => {
+      inputOf(shard, "board.task.cancel").schema.required = [
+        "as",
+        "commandId",
+        "expectedRevision",
+        "taskId",
+      ];
+    });
+    assert.deepEqual(sync({ mode: "--check", root }), {
+      code: 1,
+      stderr: [STALE],
+    });
+    assert.equal(read(root, TREE), original);
+    assert.deepEqual(sync({ mode: "--write", root }), { code: 0, stderr: [] });
+    const written = read(root, TREE);
+    assert.equal(
+      written,
+      ["cancel", "reopen"].reduce(
+        (text, verb) =>
+          text.replace(
+            JSON.stringify(changeUsage(verb)),
+            JSON.stringify(
+              changeUsage(verb).replace("[--as <agent>]", "--as <agent>"),
+            ),
+          ),
+        original,
+      ),
+    );
+    const modified = statSync(join(root, TREE)).mtimeMs;
+    assert.deepEqual(sync({ mode: "--write", root }), { code: 0, stderr: [] });
+    assert.deepEqual(sync({ mode: "--check", root }), { code: 0, stderr: [] });
+    assert.equal(read(root, TREE), written);
+    assert.equal(statSync(join(root, TREE)).mtimeMs, modified);
+  });
+});
+
+void test("a hand-edited cancel usage fails --check, and --write restores it", () => {
+  inFixture((root) => {
+    const original = read(root, TREE);
+    edit(root, TREE, (text) =>
+      text.replace(
+        JSON.stringify(changeUsage("cancel")),
+        JSON.stringify(
+          changeUsage("cancel").replace(" [--command-id <id>]", ""),
+        ),
+      ),
+    );
+    assert.deepEqual(sync({ mode: "--check", root }), {
+      code: 1,
+      stderr: [STALE],
+    });
+    assert.deepEqual(sync({ mode: "--write", root }), { code: 0, stderr: [] });
+    assert.equal(read(root, TREE), original);
+  });
 });
 
 void test("--check passes on the repository and writes nothing", () => {
@@ -377,6 +460,59 @@ const REFUSED = [
     message:
       "board.task.list: expected one setting and one catalog lock entry, found 1 and 0",
     name: "an operation missing from the catalog lock",
+  },
+  {
+    message:
+      'board.task.cancel: the CLI fills ["commandId"] but no optional local option reads it; add one in apps/cli/scripts/command-tree.mjs',
+    name: "a filled field without an optional local option",
+    settings: withSetting("board.task.cancel", (setting) => ({
+      ...setting,
+      local: ["--command-id <id>"],
+    })),
+  },
+  {
+    message:
+      'board.task.reopen: the CLI settings name ["taskId","expectedRevision","as","commandId","commandId"] but the catalog input has ["as","commandId","expectedRevision","taskId"]; give every input field one setting in apps/cli/scripts/command-tree.mjs',
+    name: "a filled field that is also an option",
+    settings: withSetting("board.task.reopen", (setting) => ({
+      ...setting,
+      options: [...setting.options, "commandId"],
+    })),
+  },
+  {
+    change: (root) => {
+      editInput(root, "board.task.cancel", (properties) => {
+        delete properties.commandId;
+      });
+    },
+    message:
+      'board.task.cancel: the CLI settings name ["taskId","expectedRevision","as","commandId"] but the catalog input has ["as","expectedRevision","taskId"]; give every input field one setting in apps/cli/scripts/command-tree.mjs',
+    name: "a filled field the catalog drops",
+  },
+  {
+    change: (root) => {
+      edit(root, TREE, (text) =>
+        text.replace(
+          rowHead(changeUsage("cancel"), 1, "board.task.cancel"),
+          `      ${JSON.stringify(changeUsage("cancel"))},\n      true,\n      "board.task.cancel",\n`,
+        ),
+      );
+    },
+    message:
+      "board.task.cancel: the row does not start with a usage and an availability",
+    name: "a corrupt availability line",
+  },
+  {
+    change: (root) => {
+      edit(root, TREE, (text) =>
+        text.replace(
+          '      "board.task.renew",\n',
+          '      "board.task.reopen",\n',
+        ),
+      );
+    },
+    message: "board.task.reopen: expected one tree row with that operation",
+    name: "two tree rows for one operation",
   },
 ];
 

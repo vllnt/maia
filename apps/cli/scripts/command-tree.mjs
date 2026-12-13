@@ -23,10 +23,13 @@ import { fileURLToPath, URL } from "node:url";
 /**
  * What the catalog does not say about a row: its command path, which input
  * fields are positionals, the order of its options, a value placeholder
- * that replaces the schema's, and options the CLI reads itself. Every input
- * field is one positional or one option.
+ * that replaces the schema's, options the CLI reads itself, and fields the
+ * CLI fills in when the caller leaves them out, each read through an
+ * optional local option of its own name. Every input field is one
+ * positional, one option or one filled field.
  * @typedef {{
  *   readonly file: string,
+ *   readonly filled?: ReadonlyArray<string>,
  *   readonly local?: ReadonlyArray<string>,
  *   readonly operation: string,
  *   readonly options: ReadonlyArray<string>,
@@ -64,6 +67,16 @@ export const GENERATED_ROWS = [
     path: "board tasks show",
     positionals: ["taskId"],
   },
+  ...["cancel", "reopen"].map((verb) => ({
+    file: "apps/cli/src/board/tree/tree.ts",
+    filled: ["commandId"],
+    local: ["[--command-id <id>]"],
+    operation: `board.task.${verb}`,
+    options: ["expectedRevision", "as"],
+    path: `board tasks ${verb}`,
+    positionals: ["taskId"],
+    values: { as: "<agent>", expectedRevision: "<revision>" },
+  })),
 ];
 
 /** @typedef {Readonly<Record<string, unknown>>} JsonNode */
@@ -220,12 +233,14 @@ const optionToken = ({ field, required, schema, value }) => {
 /**
  * Fails when a setting does not fit the catalog input: a field the settings
  * leave out, a setting the schema lacks, an optional field read as a
- * positional, or a value for no option.
+ * positional, a filled field no optional local option reads, or a value for
+ * no option.
  * @param {{ readonly fields: ReadonlyArray<string>, readonly required: ReadonlySet<unknown>, readonly setting: RowSetting }} input
  */
 const checkSetting = ({ fields, required, setting }) => {
   const positionals = setting.positionals ?? [];
-  const named = [...positionals, ...setting.options];
+  const filled = setting.filled ?? [];
+  const named = [...positionals, ...setting.options, ...filled];
   const missing = fields.filter((field) => !named.includes(field));
   const unknown = named.filter((field) => !fields.includes(field));
   if (
@@ -240,6 +255,16 @@ const checkSetting = ({ fields, required, setting }) => {
   if (optional.length > 0)
     throw new Error(
       `${setting.operation}: the catalog makes ${JSON.stringify(optional)} optional, so it cannot be a positional; make it an option in apps/cli/scripts/command-tree.mjs`,
+    );
+  const unread = filled.filter(
+    (field) =>
+      !(setting.local ?? []).some((token) =>
+        token.startsWith(`[--${kebab(field)} `),
+      ),
+  );
+  if (unread.length > 0)
+    throw new Error(
+      `${setting.operation}: the CLI fills ${JSON.stringify(unread)} but no optional local option reads it; add one in apps/cli/scripts/command-tree.mjs`,
     );
   const stale = Object.keys(setting.values ?? {}).filter(
     (field) => !setting.options.includes(field),
