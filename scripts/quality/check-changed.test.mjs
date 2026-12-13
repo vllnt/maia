@@ -19,11 +19,15 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import {
+  compareSnapshots,
+  failingRows,
+  parseAcceptances,
+} from "../metrics/verdict/index.mjs";
 
 import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
   defaultBase,
-  exactMetricsStep,
   isFormatCheckedPath,
   isHeavyRun,
   ownChangedPaths,
@@ -31,7 +35,6 @@ import {
   planChange,
   planGate,
   requiredQuickCoverage,
-  requiredSizeMetrics,
   runGate,
   toolingTestConcurrency,
   toolingTestStep,
@@ -914,59 +917,149 @@ void test("a dry run runs no check, so the memory floor does not refuse it", () 
   assert.equal(status, 0);
 });
 
-/** @param {import("./change-scope.mjs").ChangeScope} scope @param {boolean} [quick] */
-const exactMetrics = (scope, quick = false) =>
-  planGate({
-    base: "origin/main",
+/** CI's Metrics job's `SIZE_METRICS`: the CLI size that always needs a verdict. */
+const ciSizeMetrics =
+  "cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
+
+/** @typedef {import("./change-scope.mjs").ChangeScope} Scope */
+/** @typedef {import("../metrics/snapshot/index.mjs").Snapshot} Snapshot */
+
+/**
+ * The gate's exact metrics step for a scope, or none.
+ * @param {Scope} scope
+ * @param {Readonly<{ base?: string; quick?: boolean; root?: string }>} [options]
+ */
+const exactMetrics = (
+  scope,
+  { base = "origin/main", quick = false, root = repositoryRoot } = {},
+) => {
+  const steps = planGate({
+    base,
     changedPaths: ["services/node/src/a.ts"],
     environment,
     quick,
-    root: repositoryRoot,
+    root,
     scope,
   }).filter(({ name }) => name === "exact metrics");
+  assert.ok(steps.length < 2);
+  return steps[0];
+};
 
-void test("the gate runs CI's exact metrics for a Node size change and a web dependency change", () => {
-  [
-    { kind: "packages", names: ["@maiaos/node"], reason: "node" },
-    { kind: "packages", names: ["@maiaos/web"], reason: "web" },
-    { kind: "tooling", reason: "scripts" },
-    { kind: "all", reason: "turbo.json" },
-  ].forEach((scope) => {
-    const [step, ...more] = exactMetrics(
-      /** @type {import("./change-scope.mjs").ChangeScope} */ (scope),
-    );
-    assert.equal(more.length, 0);
-    assert.deepEqual(step?.arguments.slice(1), [
-      "--base",
-      "origin/main",
-      "--accepted-since",
-      "origin/main",
-      "--suite",
-      "size,health",
-      "--require",
-      requiredSizeMetrics,
-    ]);
-    assert.match(
-      step?.arguments[0] ?? "",
-      /scripts\/metrics\/compare\/compare\.mjs$/u,
-    );
-  });
+/** @param {string} digit @param {Snapshot["measurements"]} measurements @returns {Snapshot} */
+const measured = (digit, measurements) => ({
+  createdAt: "2026-12-13T00:00:00.000Z",
+  environment: {
+    arch: "x64",
+    ci: false,
+    cpuCount: 12,
+    cpuModel: "m",
+    loadAverage: [1, 1, 1],
+    memoryBytes: 1,
+    node: "v24.22.1",
+    platform: "linux",
+  },
+  measurements,
+  schema: "maia.metrics/v1",
+  source: { dirty: false, revision: digit.repeat(40) },
+  suites: ["size", "health"],
+});
+
+/**
+ * The metrics that fail the full gate for a change of `scope` from `base` to
+ * `head`, given the change's own trailers: the gate must plan CI's exact
+ * suites, with the CLI size CI requires, against the merge base.
+ * @param {Scope} scope
+ * @param {Readonly<{ base: Snapshot; head: Snapshot; trailers?: string }>} change
+ */
+const gateFailures = (scope, { base, head, trailers = "" }) => {
+  const step = exactMetrics(scope);
+  assert.ok(step, "the full gate runs CI's exact metrics");
+  /** @param {string} name */
+  const option = (name) => step.arguments[step.arguments.indexOf(name) + 1];
+  assert.equal(option("--suite"), "size,health");
+  assert.equal(option("--require"), ciSizeMetrics);
+  assert.equal(option("--base"), option("--accepted-since"));
+  const acceptances = parseAcceptances(trailers);
+  const rows = compareSnapshots({ acceptances, base, head, mode: "stored" });
+  return failingRows(rows).map(({ key }) => key);
+};
+
+/** @type {Scope} */
+const nodeChange = {
+  kind: "packages",
+  names: ["@maiaos/node"],
+  reason: "services/node",
+};
+
+/** @param {string} digit @param {number} grown */
+const nodePack = (digit, grown) =>
+  measured(digit, [
+    {
+      metric: "package.pack.bytes",
+      subject: "@maiaos/node",
+      value: 90_000 + grown,
+    },
+    {
+      metric: "package.pack.unpacked_bytes",
+      subject: "@maiaos/node",
+      value: 400_000 + grown * 4,
+    },
+  ]);
+
+const packKeys = [
+  "package.pack.bytes[@maiaos/node]",
+  "package.pack.unpacked_bytes[@maiaos/node]",
+];
+const packChange = { base: nodePack("a", 0), head: nodePack("b", 5199) };
+
+/** The change's own trailer values accepting `keys`. @param {ReadonlyArray<string>} keys */
+const accepting = (keys) => ({
+  ...packChange,
+  trailers: keys.map((key) => `${key} The Node ships the proxy`).join("\n"),
+});
+
+/** @param {string} digit @param {number} value */
+const webDependencies = (digit, value) =>
+  measured(digit, [
+    { metric: "dependencies.production", subject: "@maiaos/web", value },
+  ]);
+
+void test("a Node pack growth the size of #485 fails the full gate", () => {
+  assert.deepEqual(gateFailures(nodeChange, packChange).toSorted(), packKeys);
+});
+
+void test("a trailer accepts the one metric key it names, and a key without its subject accepts none", () => {
+  const [packed = "", unpacked = ""] = packKeys;
+  assert.deepEqual(gateFailures(nodeChange, accepting([packed])), [unpacked]);
+  assert.deepEqual(
+    gateFailures(nodeChange, accepting(["package.pack.bytes"])).toSorted(),
+    packKeys,
+  );
+  assert.deepEqual(gateFailures(nodeChange, accepting(packKeys)), []);
+});
+
+void test("a web dependency the size of #477 fails the full gate's health suite", () => {
+  /** @type {Scope} */
+  const web = { kind: "packages", names: ["@maiaos/web"], reason: "apps/web" };
+  const change = {
+    base: webDependencies("a", 9),
+    head: webDependencies("b", 12),
+  };
+  assert.deepEqual(gateFailures(web, change), [
+    "dependencies.production[@maiaos/web]",
+  ]);
 });
 
 void test("the quick checks and a documentation change never run the metrics", () => {
-  assert.deepEqual(exactMetrics({ kind: "none", reason: "docs" }), []);
-  [
-    { kind: "packages", names: ["@maiaos/node"], reason: "node" },
+  assert.equal(exactMetrics({ kind: "none", reason: "docs" }), undefined);
+  /** @type {ReadonlyArray<Scope>} */
+  const scopes = [
+    nodeChange,
     { kind: "tooling", reason: "scripts" },
     { kind: "all", reason: "turbo.json" },
-  ].forEach((scope) => {
-    assert.deepEqual(
-      exactMetrics(
-        /** @type {import("./change-scope.mjs").ChangeScope} */ (scope),
-        true,
-      ),
-      [],
-    );
+  ];
+  scopes.forEach((scope) => {
+    assert.equal(exactMetrics(scope, { quick: true }), undefined);
   });
 });
 
@@ -1002,7 +1095,8 @@ const forkedClone = (context) => {
 
 void test("the exact metrics compare with the merge base and count the change's own trailers", (context) => {
   const { fork, root } = forkedClone(context);
-  const step = exactMetricsStep(root, "upstream");
+  const step = exactMetrics(nodeChange, { base: "upstream", root });
+  assert.ok(step, "the full gate runs CI's exact metrics");
   assert.deepEqual(step.arguments.slice(1, 5), [
     "--base",
     "upstream",

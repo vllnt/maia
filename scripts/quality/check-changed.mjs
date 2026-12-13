@@ -287,11 +287,8 @@ const policySteps = (input) => [
   },
 ];
 
-/**
- * The CLI size metrics CI's Metrics job requires a verdict for
- * (`SIZE_METRICS` in ci.yml; guardrails.test.mjs keeps them equal).
- */
-export const requiredSizeMetrics =
+/** The CLI size CI's Metrics job requires a verdict for (`SIZE_METRICS`; guardrails.test.mjs keeps them equal). */
+const requiredSizeMetrics =
   "cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
 
 /**
@@ -300,7 +297,7 @@ export const requiredSizeMetrics =
  * commits after it. Startup wall time stays out: CI trends it, never judges it.
  * @param {string} root @param {string} base @returns {GateStep}
  */
-export const exactMetricsStep = (root, base) => {
+const exactMetricsStep = (root, base) => {
   /** @param {string} from @returns {GateStep} */
   const against = (from) => ({
     arguments: [
@@ -466,11 +463,7 @@ const plannedTests = (input) => {
   return input.scope.kind === "none" ? [] : testSteps(input);
 };
 
-/**
- * The exact metrics run in the full gate for every change but one to the
- * documentation alone, as CI's Metrics job does; never in the quick checks.
- * @param {GateInput} input @returns {ReadonlyArray<GateStep>}
- */
+/** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
 export const planGate = (input) => {
   const { base, quick = false, root, scope } = input;
   return [

@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { planGate, requiredSizeMetrics } from "./check-changed.mjs";
+import { planGate } from "./check-changed.mjs";
 
 /**
  * The guardrail map (docs/contributing/development.mdx#guardrail-map): CI is
@@ -138,8 +138,10 @@ void test("CI runs every check the local gate runs", () => {
   const metrics = steps(false).find(({ name }) => name === "exact metrics");
   assert.ok(metrics, "the local gate runs the exact metrics");
   assert.match(runs("metrics"), /--suite size,health,startup /u);
+  const required =
+    metrics.arguments[metrics.arguments.indexOf("--require") + 1];
   assert.ok(
-    runs("metrics").includes(`SIZE_METRICS='${requiredSizeMetrics}'`),
+    runs("metrics").includes(`SIZE_METRICS='${required ?? ""}'`),
     "the gate requires the size metrics CI's Metrics job requires",
   );
   // The gate's package step also tests; CI tests in its own jobs.

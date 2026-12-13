@@ -290,32 +290,23 @@ const measureBoth = ({ baseCommit, runs, suites, worktree, ...acceptance }) => {
 };
 
 /**
- * Prepares the base worktree (no install for health alone) and measures it
- * against this checkout.
- * @param {Acceptance & Readonly<{ baseCommit: string; build: boolean; runs?: number; suites: ReadonlyArray<Suite>; worktree: string }>} input
- * @returns {Comparison}
- */
-const measureInWorktree = ({ build, ...input }) => {
-  console.info(`Base ${input.baseCommit.slice(0, 12)} in ${input.worktree}`);
-  if (input.suites.some((suite) => suite !== "health")) {
-    const cacheDirectory = join(repositoryRoot, ".cache/turbo");
-    prepareBaseWorktree(input.worktree, { build, cacheDirectory });
-  }
-  return measureBoth(input);
-};
-
-/**
- * The base cache entry for these suites: size and health alone, in a clone
- * whose `scripts/` match HEAD.
+ * The base cache's snapshot of this base and a way to keep a new one: size
+ * and health alone, in a clone whose `scripts/` match HEAD.
  * @param {string} commit @param {ReadonlyArray<Suite>} suites
+ * @returns {Readonly<{ cached?: Snapshot; keep: (base: Snapshot) => boolean }>}
  */
 const baseCacheFor = (commit, suites) => {
-  if (!suites.every((suite) => cachedSuites.has(suite))) return;
   const directory = baseCacheDirectory(repositoryRoot);
-  const key = baseCacheKey(repositoryRoot, commit, suites);
-  return directory === undefined || key === undefined
-    ? undefined
-    : { directory, key };
+  const key = suites.every((suite) => cachedSuites.has(suite))
+    ? baseCacheKey(repositoryRoot, commit, suites)
+    : undefined;
+  if (directory === undefined || key === undefined)
+    return { keep: () => false };
+  const cached = readCachedBase(directory, key);
+  return {
+    ...(cached === undefined ? {} : { cached }),
+    keep: (base) => writeCachedBase(directory, key, base),
+  };
 };
 
 /**
@@ -330,23 +321,23 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
       : resolveCommit(repositoryRoot, base);
   const build = suites.some((suite) => builtSuites.has(suite));
   if (build) buildCheckout(repositoryRoot);
-  const cache = baseCacheFor(baseCommit, suites);
-  const cached =
-    cache === undefined
-      ? undefined
-      : readCachedBase(cache.directory, cache.key);
+  const { cached, keep } = baseCacheFor(baseCommit, suites);
   if (cached !== undefined) {
     console.info(`Base ${baseCommit.slice(0, 12)} from the base cache`);
     return compareWithStored(cached, measurement);
   }
   const comparison = withBaseWorktree(
     { commit: baseCommit, keep: keepWorktree, root: repositoryRoot },
-    (worktree) =>
-      measureInWorktree({ ...measurement, baseCommit, build, worktree }),
+    (worktree) => {
+      console.info(`Base ${baseCommit.slice(0, 12)} in ${worktree}`);
+      if (suites.some((suite) => suite !== "health")) {
+        const cacheDirectory = join(repositoryRoot, ".cache/turbo");
+        prepareBaseWorktree(worktree, { build, cacheDirectory });
+      }
+      return measureBoth({ ...measurement, baseCommit, worktree });
+    },
   );
-  if (cache !== undefined) {
-    writeCachedBase(cache.directory, cache.key, comparison.base);
-  }
+  keep(comparison.base);
   return comparison;
 };
 

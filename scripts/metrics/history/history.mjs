@@ -147,8 +147,8 @@ export const baseCacheKey = (root, commit, suites) => {
     arguments: ["status", "--porcelain", "--", "scripts"],
     cwd: root,
   });
-  if (tooling.status !== 0 || changes.status !== 0) return;
-  if (changes.stdout.trim() !== "" || !commitPattern.test(commit)) return;
+  const clean = changes.status === 0 && changes.stdout === "";
+  if (tooling.status !== 0 || !clean || !commitPattern.test(commit)) return;
   const [node, tree] = [process.version, tooling.stdout.trim()];
   return {
     arch: arch(),
