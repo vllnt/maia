@@ -20,9 +20,11 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import {
   discoverSdkOperations,
   FEATURE_SOURCE_PATHS,
+  inspectAgentToolGapKinds,
   inspectAgentToolGaps,
   inspectCliCoverage,
   inspectFeatureCoverage,
+  inspectGapKindPolicies,
   inspectOperationRegistration,
   inspectRegistryParity,
   inspectResumeClaim,
@@ -45,6 +47,7 @@ import {
   parseDesktopConfirmationExemptions,
   parseDesktopReviewedMethods,
   parseFeatureOperations,
+  parseGapKindPolicies,
   parseNodeFeatureHandlers,
   parseProtocolMethods,
   parseRegistryParityArgv,
@@ -495,6 +498,7 @@ const currentCliCoverage = () => ({
 /**
  * @typedef {import("./registry-parity.mjs").FeatureOperation} FeatureOperation
  * @typedef {import("./registry-parity.mjs").SurfaceGap} SurfaceGap
+ * @typedef {import("./registry-parity.mjs").GapKindPolicy} GapKindPolicy
  * @typedef {import("./registry-parity.mjs").InventoryRow} InventoryRow
  * @typedef {import("./registry-parity.mjs").TreeLeafRow} TreeLeafRow
  */
@@ -2049,4 +2053,265 @@ void test("inspects oversized area READMEs instead of skipping them", () => {
       false,
     );
   });
+});
+
+const GAPS_FILE = "packages/protocol/src/feature/testing/surface-gaps.ts";
+const SURFACE_KINDS = "MAIA_SURFACE_GAP_KINDS";
+
+/**
+ * The G1 findings for one kind of the surface gap table on this UTC day.
+ * @param {Partial<GapKindPolicy>} fields
+ * @param {string} [today]
+ */
+const kindFindings = (fields, today = "2026-12-12") =>
+  inspectGapKindPolicies(
+    [
+      {
+        decision: false,
+        kind: "pending-ask",
+        owner: "Node maintainers",
+        review: "2027-01-11",
+        ...fields,
+      },
+    ],
+    SURFACE_KINDS,
+    today,
+  );
+
+/** A kind table with a quoted, a commented, an unquoted and a wrapped kind, and another table. */
+const KIND_TABLE_SOURCE = [
+  "export const MAIA_SURFACE_GAP_KINDS = {",
+  '  "access-setup": { decision: "D-230, D-340", owner: "Node maintainers" },',
+  '  // "later": { owner: "nobody", review: "2099-01-01" },',
+  '  pending: { owner: "Node maintainers", review: "2027-01-11" },',
+  '  "release-disabled": {',
+  '    owner: "release maintainers",',
+  '    review: "2027-01-11",',
+  "  },",
+  "} as const satisfies MaiaGapKindPolicies;",
+  'const OTHER = { "node-internal": { owner: "x" } };',
+].join("\n");
+
+void test("G1: parses the owner and the decision or review day of each gap kind", () => {
+  const source = KIND_TABLE_SOURCE;
+  assert.deepEqual(parseGapKindPolicies(source, SURFACE_KINDS), [
+    {
+      decision: "D-230, D-340",
+      kind: "access-setup",
+      owner: "Node maintainers",
+      review: false,
+    },
+    {
+      decision: false,
+      kind: "pending",
+      owner: "Node maintainers",
+      review: "2027-01-11",
+    },
+    {
+      decision: false,
+      kind: "release-disabled",
+      owner: "release maintainers",
+      review: "2027-01-11",
+    },
+  ]);
+  assert.deepEqual(
+    parseGapKindPolicies(source, "MAIA_AGENT_TOOL_GAP_KINDS"),
+    [],
+  );
+});
+
+void test("G1: every current gap kind names an owner and its decision or review day", () => {
+  const source = readSource(GAPS_FILE);
+  const surface = parseGapKindPolicies(source, SURFACE_KINDS);
+  const agent = parseGapKindPolicies(source, "MAIA_AGENT_TOOL_GAP_KINDS");
+  assert.deepEqual(
+    surface.map((policy) => policy.kind),
+    parseSurfaceGapReasons(source),
+  );
+  assert.deepEqual(
+    agent.map((policy) => policy.kind),
+    ["access-setup", "pending", "person-surface"],
+  );
+  assert.deepEqual(
+    [...surface, ...agent]
+      .filter((policy) => policy.review !== false)
+      .map((policy) => policy.kind),
+    ["pending-ask", "release-disabled", "pending"],
+  );
+  // Each kind on its own review day, so renewing a day keeps this test.
+  [
+    /** @type {const} */ ([SURFACE_KINDS, surface]),
+    /** @type {const} */ (["MAIA_AGENT_TOOL_GAP_KINDS", agent]),
+  ].forEach(([table, policies]) => {
+    policies.forEach((policy) => {
+      const today = policy.review === false ? "2026-12-12" : policy.review;
+      assert.deepEqual(inspectGapKindPolicies([policy], table, today), []);
+    });
+  });
+});
+
+void test("G1: a temporary kind passes through its review day and fails the day after", () => {
+  assert.deepEqual(kindFindings({}, "2027-01-11"), []);
+  assert.deepEqual(kindFindings({}, "2027-01-12"), [
+    `Gap review: MAIA_SURFACE_GAP_KINDS kind "pending-ask" was due for review on 2027-01-11 (today is 2027-01-12 UTC): its owner, Node maintainers, closes its rows or sets the next review day, at most 90 days ahead, in ${GAPS_FILE}`,
+  ]);
+});
+
+void test("G1: a review day lies at most 90 days ahead", () => {
+  assert.deepEqual(kindFindings({ review: "2027-03-12" }), []);
+  assert.deepEqual(kindFindings({ review: "2027-03-13" }), [
+    `Gap review: MAIA_SURFACE_GAP_KINDS kind "pending-ask" names the review day 2027-03-13, more than 90 days after today (2026-12-12 UTC): set one at most 90 days ahead in ${GAPS_FILE}`,
+  ]);
+});
+
+void test("G1: names a malformed or missing review day of a temporary kind", () => {
+  ["2027-02-30", "2027-1-11", "2027-01-11T00:00:00Z", ""].forEach((review) => {
+    assert.deepEqual(kindFindings({ review }), [
+      `Gap review: MAIA_SURFACE_GAP_KINDS kind "pending-ask" names the review day "${review}", which is not a real UTC day: write it as YYYY-MM-DD in ${GAPS_FILE}`,
+    ]);
+  });
+  ["pending", "release-disabled"].forEach((kind) => {
+    assert.deepEqual(kindFindings({ kind, review: false }), [
+      `Gap review: MAIA_SURFACE_GAP_KINDS kind "${kind}" is temporary and names no review day: give it review: "YYYY-MM-DD" (UTC, at most 90 days ahead) in ${GAPS_FILE}`,
+    ]);
+  });
+  assert.deepEqual(kindFindings({ decision: "D-354", review: false }), [
+    `Gap review: MAIA_SURFACE_GAP_KINDS kind "pending-ask" is temporary and names a decision: remove it; a decision keeps only a structural boundary in ${GAPS_FILE}`,
+    `Gap review: MAIA_SURFACE_GAP_KINDS kind "pending-ask" is temporary and names no review day: give it review: "YYYY-MM-DD" (UTC, at most 90 days ahead) in ${GAPS_FILE}`,
+  ]);
+});
+
+void test("G1: fails closed on a malformed injected day", () => {
+  assert.deepEqual(kindFindings({}, "2026-13-01"), [
+    'Gap review: today "2026-13-01" is not a real UTC day',
+  ]);
+});
+
+void test("G1: names a missing or personal owner", () => {
+  [
+    "",
+    "  ",
+    "user@example.com",
+    "Maintainers",
+    "user@example.com maintainers",
+    "@handle maintainers",
+    "123 maintainers",
+    "Node  maintainers",
+  ].forEach((owner) => {
+    assert.deepEqual(kindFindings({ owner }), [
+      `Gap review: MAIA_SURFACE_GAP_KINDS kind "pending-ask" names the owner "${owner}": name the maintainers role that owns it, such as "Node maintainers", in ${GAPS_FILE}`,
+    ]);
+  });
+  assert.deepEqual(kindFindings({ owner: "release maintainers" }), []);
+});
+
+void test("G1: a structural kind names its decision and no review day", () => {
+  /** @type {Pick<GapKindPolicy, "kind" | "review">} */
+  const structural = { kind: "node-internal", review: false };
+  assert.deepEqual(kindFindings({ ...structural, decision: "D-031" }), []);
+  assert.deepEqual(
+    kindFindings({ ...structural, decision: "D-230, D-340" }),
+    [],
+  );
+  assert.deepEqual(kindFindings({ ...structural, decision: false }), [
+    `Gap review: MAIA_SURFACE_GAP_KINDS kind "node-internal" is a structural boundary and names no decision: give it decision: "D-<n>" in ${GAPS_FILE}`,
+  ]);
+  assert.deepEqual(kindFindings({ ...structural, decision: "D354" }), [
+    `Gap review: MAIA_SURFACE_GAP_KINDS kind "node-internal" names the decision "D354": write it as "D-<n>" or "D-<n>, D-<n>" in ${GAPS_FILE}`,
+  ]);
+  assert.deepEqual(
+    kindFindings({ ...structural, decision: "D-031", review: "2027-01-11" }),
+    [
+      `Gap review: MAIA_SURFACE_GAP_KINDS kind "node-internal" is a structural boundary and names a review day: remove it; the boundary stays while its decision stands, in ${GAPS_FILE}`,
+    ],
+  );
+});
+
+/** Sets every review day of the copied gap kinds to one fixed day. @param {string} root @param {string} day */
+const fixReviewDays = (root, day) => {
+  const path = join(root, GAPS_FILE);
+  writeFileSync(
+    path,
+    readFileSync(path, "utf8").replaceAll(
+      /(review: )"\d{4}-\d{2}-\d{2}"/gu,
+      `$1"${day}"`,
+    ),
+  );
+};
+
+/** The table and kind of each G1 finding on this day. @param {string} root @param {string} today */
+const overdueKinds = (root, today) =>
+  inspectRegistryParity({ placements: "absent", root, today }).findings.map(
+    (finding) =>
+      /^Gap review: (\w+) kind "([a-z-]+)"/u
+        .exec(finding)
+        ?.slice(1, 3)
+        .join(" "),
+  );
+
+void test("G1: the check and its CLI fail a temporary kind the day after its review", () => {
+  withParityCopy((root) => {
+    fixReviewDays(root, "2027-01-11");
+    assert.deepEqual(overdueKinds(root, "2027-01-11"), []);
+    assert.deepEqual(overdueKinds(root, "2027-01-12"), [
+      "MAIA_AGENT_TOOL_GAP_KINDS pending",
+      "MAIA_SURFACE_GAP_KINDS pending-ask",
+      "MAIA_SURFACE_GAP_KINDS release-disabled",
+    ]);
+    fixReviewDays(root, "2026-01-01");
+    const copied = runCopiedParity(root);
+    assert.equal(copied.status, 1);
+    assert.equal(copied.report.ok, false);
+    assert.equal(
+      copied.report.findings.filter((finding) =>
+        finding.startsWith(
+          'Gap review: MAIA_SURFACE_GAP_KINDS kind "release-disabled" was due for review on 2026-01-01',
+        ),
+      ).length,
+      1,
+    );
+  });
+});
+
+void test("G1: fails a kind that is neither temporary nor structural, and table text no entry reads", () => {
+  const source = [
+    "export const MAIA_AGENT_TOOL_GAP_KINDS = {",
+    '  deferred: { decision: "D-354", owner: "Node maintainers" },',
+    '  "phase_2": { owner: "Node maintainers", review: "2027-01-11" },',
+    "  pending: PENDING_POLICY,",
+    "} as const satisfies MaiaGapKindPolicies;",
+  ].join("\n");
+  const policies = parseGapKindPolicies(source, "MAIA_AGENT_TOOL_GAP_KINDS");
+  assert.deepEqual(
+    policies.map((policy) => policy.kind),
+    ["deferred", "phase_2", "pending:PENDING_POLICY"],
+  );
+  const neither =
+    "is neither temporary (pending, pending-ask, release-disabled) nor structural (access-setup, desktop-app, node-internal, person-surface, secret-entry): use one of them, or add the kind to one of the two lists in scripts/quality/registry-parity.mjs and in";
+  assert.deepEqual(
+    inspectGapKindPolicies(policies, "MAIA_AGENT_TOOL_GAP_KINDS", "2026-12-12"),
+    [
+      `Gap review: MAIA_AGENT_TOOL_GAP_KINDS kind "deferred" ${neither} ${GAPS_FILE}`,
+      `Gap review: MAIA_AGENT_TOOL_GAP_KINDS kind "phase_2" ${neither} ${GAPS_FILE}`,
+      `Gap review: MAIA_AGENT_TOOL_GAP_KINDS kind "pending:PENDING_POLICY" names the owner "": name the maintainers role that owns it, such as "Node maintainers", in ${GAPS_FILE}`,
+      `Gap review: MAIA_AGENT_TOOL_GAP_KINDS kind "pending:PENDING_POLICY" ${neither} ${GAPS_FILE}`,
+    ],
+  );
+});
+
+void test("G1: an agent tool gap row names a kind of its kind table", () => {
+  const kinds = parseGapKindPolicies(
+    readSource(GAPS_FILE),
+    "MAIA_AGENT_TOOL_GAP_KINDS",
+  );
+  assert.deepEqual(
+    inspectAgentToolGapKinds([{ kind: "pending", method: "hold.list" }], kinds),
+    [],
+  );
+  assert.deepEqual(
+    inspectAgentToolGapKinds([{ kind: "phase-2", method: "hold.list" }], kinds),
+    [
+      `Agent tool parity: hold.list names the kind "phase-2", which is not in MAIA_AGENT_TOOL_GAP_KINDS: use one of access-setup, pending, person-surface in its ${AGENT_GAPS_ROW}`,
+    ],
+  );
 });
