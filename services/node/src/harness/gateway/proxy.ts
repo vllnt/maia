@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, parse, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
@@ -12,6 +12,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  type PlatformError,
   Redacted,
   Schema,
   type Scope,
@@ -227,7 +228,7 @@ const nodeSpawner = NodeChildProcessSpawner.layer.pipe(
 const untrusted = (entry: string) =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    `The Node does not run the model proxy at ${entry}: it must be a regular file that only its owner or root, and nobody else, can change, in directories the same holds for. Reinstall Maia in a directory only its owner can write.`,
+    `The Node does not run the model proxy at ${entry}: it must be a regular file that only its owner or root, and nobody else, can change, reached through no folder or link anyone else can change. Reinstall Maia in a directory only its owner can write.`,
   );
 
 /** This user or root owns it; an owner the platform does not report fails closed. */
@@ -247,41 +248,88 @@ const safeFolder = (info: FileSystem.File.Info) =>
   ownedHere(info) &&
   (unshared(info) ||
     (Option.contains(info.uid, 0) && (info.mode & 0o1000) !== 0));
-/** On the path as given, a link counts when its owner does; the walk checks the folder holding it. */
+/** On the way to the file, a link counts when its owner does; the walk checks the folder holding it. */
 const safeHop = (info: FileSystem.File.Info) =>
   safeFolder(info) || (info.type === "SymbolicLink" && ownedHere(info));
 
-const ancestors = (directory: string): readonly string[] =>
-  dirname(directory) === directory
-    ? [directory]
-    : [directory, ...ancestors(dirname(directory))];
+/** More links than this refuses the path, as the operating system's own lookup gives up. */
+const MAX_LINKS = 40;
+
+type Walk = {
+  /** The canonical folder reached so far, whose every hop passed. */
+  readonly current: string;
+  readonly entry: string;
+  readonly links: number;
+  readonly pending: readonly string[];
+};
+
+const names = (path: string) => path.split(sep);
+
+/** A link's text continues the walk from the link's own folder, or from the root when absolute. */
+const follow = (
+  step: Walk,
+  link: { readonly rest: readonly string[]; readonly target: string },
+): Walk => ({
+  ...step,
+  current: isAbsolute(link.target) ? parse(link.target).root : step.current,
+  links: step.links + 1,
+  pending: [...names(link.target), ...link.rest],
+});
 
 /**
- * The proxy file's canonical path, refused as a link, a file others can write,
- * or when someone else could replace a folder or link on the path as given or
- * a folder on the canonical one, as the terminal screen sidecar's check does.
+ * One name at a time from `current`, as the operating system resolves a path:
+ * a folder must be safe, a link must be its owner's and its text continues
+ * the walk, and the last name must be a file no one else can change.
+ */
+const walk = (
+  files: FileSystem.FileSystem,
+  step: Walk,
+): Effect.Effect<string, NodeRuntimeError | PlatformError.PlatformError> => {
+  const [name, ...rest] = step.pending;
+  if (name === undefined) return Effect.fail(untrusted(step.entry));
+  if (name === "" || name === "." || name === "..")
+    return walk(files, {
+      ...step,
+      current: name === ".." ? dirname(step.current) : step.current,
+      pending: rest,
+    });
+  const candidate = join(step.current, name);
+  return Effect.flatMap(files.lstat(candidate), (info) => {
+    if (rest.length === 0)
+      return info.type === "File" && ownedHere(info) && unshared(info)
+        ? Effect.succeed(candidate)
+        : Effect.fail(untrusted(step.entry));
+    if (safeFolder(info))
+      return walk(files, { ...step, current: candidate, pending: rest });
+    if (!safeHop(info) || step.links >= MAX_LINKS)
+      return Effect.fail(untrusted(step.entry));
+    return Effect.flatMap(files.readLink(candidate), (target) =>
+      walk(files, follow(step, { rest, target })),
+    );
+  });
+};
+
+/**
+ * The proxy file's canonical path, walked name by name through every link,
+ * including links inside a link's target. It refuses a relative path, a link
+ * as the file itself, a file others can write, a folder someone else could
+ * change, a link another user owns, and more than `MAX_LINKS` links.
  */
 export const trustedProxyEntry = (
   entry: string,
 ): Effect.Effect<string, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
+    if (!isAbsolute(entry)) return yield* Effect.fail(untrusted(entry));
     const files = yield* FileSystem.FileSystem;
-    const leaf = yield* files.lstat(entry);
-    const given = yield* Effect.forEach(ancestors(dirname(entry)), (path) =>
-      files.lstat(path),
-    );
-    const canonical = yield* files.realPath(entry);
-    const resolved = yield* Effect.forEach(
-      ancestors(dirname(canonical)),
-      (path) => files.lstat(path),
-    );
-    const trusted =
-      leaf.type === "File" &&
-      ownedHere(leaf) &&
-      unshared(leaf) &&
-      given.every(safeHop) &&
-      resolved.every(safeFolder);
-    return trusted ? canonical : yield* Effect.fail(untrusted(entry));
+    const { root } = parse(entry);
+    if (!safeFolder(yield* files.lstat(root)))
+      return yield* Effect.fail(untrusted(entry));
+    return yield* walk(files, {
+      current: root,
+      entry,
+      links: 0,
+      pending: names(entry.slice(root.length)),
+    });
   }).pipe(
     Effect.catchTag("PlatformError", () => Effect.fail(untrusted(entry))),
   );
