@@ -22,6 +22,7 @@ import {
 
 import {
   judgeRuns,
+  plannedRelatedTestFiles,
   relatedTests,
   runRelatedTests,
   staleDependencies,
@@ -468,4 +469,28 @@ void test("runRelatedTests preserves exit statuses across empty, missing-base, e
     writeFileSync(join(root, "scripts/bad.mjs"), "export const bad = 2;\n");
     assert.equal(runRelatedTests({ base: "main", root }), 1);
   });
+});
+
+void test("a change to a file the CLI's generator names runs the CLI script tests, so a stale generated row blocks", () => {
+  withRepository(
+    {
+      ...exitStatusFixture(),
+      "apps/cli/scripts/tree.mjs":
+        'export const tree = "apps/cli/src/tree.ts";\n',
+      "apps/cli/scripts/tree.test.mjs":
+        'import { readFileSync } from "node:fs"; import test from "node:test"; import { tree } from "./tree.mjs"; test("current", () => { if (readFileSync(tree, "utf8") !== "fresh\\n") throw new Error("stale"); });\n',
+      "apps/cli/src/tree.ts": "fresh\n",
+    },
+    (root) => {
+      initializeFixtureRepository(root);
+      runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
+      runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+      runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+      writeFileSync(join(root, "apps/cli/src/tree.ts"), "stale\n");
+      assert.deepEqual(plannedRelatedTestFiles({ base: "main", root }), [
+        "apps/cli/scripts/tree.test.mjs",
+      ]);
+      assert.equal(runRelatedTests({ base: "main", root }), 1);
+    },
+  );
 });
