@@ -4,8 +4,10 @@ import { it } from "@effect/vitest";
 import {
   type BoardTaskAssignParameters,
   type BoardTaskCreateParameters,
+  type BoardTaskNeedsReplaceParameters,
   type BoardTaskUpdateParameters,
   MAIA_PROTOCOL_VERSION,
+  MAX_BOARD_TASK_NEEDS,
 } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, describe, expect } from "vitest";
@@ -20,6 +22,7 @@ import type {
   BoardAssignOperation,
   BoardCancelOperation,
   BoardCreateOperation,
+  BoardNeedsReplaceOperation,
   BoardReopenOperation,
   BoardStore,
   BoardUpdateOperation,
@@ -1207,6 +1210,307 @@ describe("board.task.update through the kernel", () => {
         const after = updated(database, parameters.taskId);
         expect(after.task).toMatchObject({ revision: 2, state: "ready" });
         expect(after.thread).toEqual({ path: CONTENT.path });
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+      }),
+  );
+});
+
+/** An owner's needs replace on the store's change path, which runs it through the kernel. */
+const replaceNeeds = (
+  store: BoardStore,
+  parameters: BoardTaskNeedsReplaceParameters,
+  caller: BoardCaller = OPERATOR,
+) =>
+  Effect.map(
+    send(store, caller, { method: "board.task.needs.replace", parameters }),
+    (result) => expectMethod(result, "board.task.needs.replace"),
+  );
+
+/** Every row a needs replace writes: the task's, the board's graph, activity, event, revision and receipt. */
+const needed = (database: DatabaseSync, taskId: string) => ({
+  ...snapshot(database, taskId),
+  graph: database
+    .prepare(
+      "SELECT task_id AS taskId, needed_task_id AS need FROM board_task_needs ORDER BY 1, 2",
+    )
+    .all(),
+});
+
+describe("board.task.needs.replace through the kernel", () => {
+  it.effect(
+    "refuses a Session before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const open = yield* createTask(store);
+        const parameters = { ...(yield* openTask(store)), needs: [open.id] };
+        expect((yield* replaceNeeds(store, parameters)).delivery).toBe("new");
+        const after = needed(database, parameters.taskId);
+        const denied = yield* refusalOf(
+          replaceNeeds(store, parameters, sessionCaller("session_01")),
+        );
+        expect(denied).toEqual({
+          code: "role_denied",
+          message:
+            "A Session cannot replace a task's needs; the board's owner does.",
+        });
+        expect(statusCode("role_denied")).toBe(403);
+        const { operation, transactions } = counted(store.needsReplace);
+        expect(
+          yield* codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(sessionCaller("session_01")),
+              input: parameters,
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(transactions()).toBe(0);
+        expect(needed(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "decodes strictly before the lookup: an excess field, a need named twice or too many needs writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const open = yield* createTask(store);
+        const parameters = { ...(yield* openTask(store)), needs: [open.id] };
+        yield* replaceNeeds(store, parameters);
+        const after = needed(database, parameters.taskId);
+        const fresh = {
+          commandId: command(),
+          expectedRevision: "2",
+          taskId: parameters.taskId,
+        };
+        const excess = { ...parameters, extra: 1 };
+        const invalid: readonly BoardTaskNeedsReplaceParameters[] = [
+          excess,
+          { ...fresh, needs: [open.id, open.id] },
+          {
+            ...fresh,
+            needs: Array.from(
+              { length: MAX_BOARD_TASK_NEEDS + 1 },
+              (_, index) => `task_${String(index)}`,
+            ),
+          },
+        ];
+        const codes = yield* Effect.forEach(invalid, (input) =>
+          codeOf(replaceNeeds(store, input)),
+        );
+        expect(codes).toEqual(invalid.map(() => "frame_invalid"));
+        expect(statusCode("frame_invalid")).toBe(400);
+        const { operation, transactions } = counted(store.needsReplace);
+        yield* Effect.forEach(invalid, (input) =>
+          codeOf(
+            kernelCall(operation, {
+              authenticate: Effect.succeed(OPERATOR),
+              input,
+            }),
+          ),
+        );
+        expect(transactions()).toBe(0);
+        expect(needed(database, parameters.taskId)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "replaces the needs once, replays a lost reply, and refuses reuse, a cycle, a self need, an unknown or other board's need, a stale revision and a held task without a write",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const first = yield* createTask(store, { path: "dev" });
+        const second = yield* createTask(store, {
+          needs: [first.id],
+          path: "docs",
+        });
+        const done = yield* finishTask(store, yield* createTask(store));
+        const held = (yield* claimTask(store, yield* createTask(store))).task;
+        const elsewhere = expectMethod(
+          yield* send(store, OPERATOR, {
+            method: "board.task.create",
+            parameters: {
+              commandId: command(),
+              path: "dev",
+              text: "Elsewhere.",
+              workspaceId: OTHER_WORKSPACE,
+            },
+          }),
+          "board.task.create",
+        ).task;
+        const parameters = {
+          commandId: command(),
+          expectedRevision: first.revision,
+          needs: [done.id],
+          taskId: first.id,
+        };
+        const before = needed(database, first.id);
+        const replaced = yield* replaceNeeds(store, parameters);
+        expect(replaced.delivery).toBe("new");
+        expect(replaced.task).toMatchObject({
+          needs: [done.id],
+          revision: "2",
+          state: "ready",
+        });
+        const after = needed(database, first.id);
+        expect(before.graph).toEqual([{ need: first.id, taskId: second.id }]);
+        expect(after.graph).toEqual([
+          { need: done.id, taskId: first.id },
+          { need: first.id, taskId: second.id },
+        ]);
+        expect([after.activity, after.events, after.receipts]).toEqual([
+          before.activity + 1,
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+        const retry = yield* replaceNeeds(store, parameters);
+        expect(retry.delivery).toBe("duplicate");
+        expect(retry.receipt).toEqual(replaced.receipt);
+        expect(retry.task.revision).toBe("2");
+        const conflicts = yield* Effect.forEach(
+          [
+            replaceNeeds(store, { ...parameters, needs: [] }),
+            replaceNeeds(store, { ...parameters, as: "reviewer" }),
+            replaceNeeds(store, parameters, {
+              actorId: "actor_person_02",
+              principal: { id: "actor_person_02", kind: "person" },
+            }),
+          ],
+          codeOf,
+        );
+        expect(conflicts).toEqual(
+          Array.from({ length: 3 }, () => "storage_conflict"),
+        );
+        const on = (needs: readonly string[], revision = "2") => ({
+          commandId: command(),
+          expectedRevision: revision,
+          needs,
+          taskId: first.id,
+        });
+        const refusals = yield* Effect.forEach(
+          [
+            on([done.id, second.id]),
+            on([first.id]),
+            on(["task_unknown"]),
+            on([elsewhere.id]),
+            on([], "1"),
+            {
+              commandId: command(),
+              expectedRevision: held.revision,
+              needs: [],
+              taskId: held.id,
+            },
+          ],
+          (input) => refusalOf(replaceNeeds(store, input)),
+        );
+        expect(refusals.map(({ code }) => code)).toEqual([
+          "board_needs_invalid",
+          "board_needs_invalid",
+          "resource_not_found",
+          "resource_not_found",
+          "board_revision_conflict",
+          "board_state_conflict",
+        ]);
+        expect(refusals.slice(0, 2).map(({ message }) => message)).toEqual([
+          `The board's task graph contains a cycle through \`${first.id}\`.`,
+          `The board's task graph contains a self dependency: \`${first.id}\`.`,
+        ]);
+        expect(statusCode("board_needs_invalid")).toBe(422);
+        expect(needed(database, first.id)).toEqual(after);
+        const { activity } = expectMethod(
+          yield* send(store, OPERATOR, {
+            method: "board.task.show",
+            parameters: { taskId: first.id },
+          }),
+          "board.task.show",
+        );
+        expect(activity.map(({ kind }) => kind)).toEqual([
+          "created",
+          "needs.replaced",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "rolls back the graph and every other table on a fault during the write and one before commit so a retry commits, and commits ten synchronized duplicates once",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const open = yield* createTask(store);
+        const parameters = { ...(yield* openTask(store)), needs: [open.id] };
+        const before = needed(database, parameters.taskId);
+        database.exec(
+          `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
+           BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
+        );
+        expect(yield* codeOf(replaceNeeds(store, parameters))).toBe(
+          "storage_failed",
+        );
+        expect(database.isTransaction).toBe(false);
+        expect(needed(database, parameters.taskId)).toEqual(before);
+        database.exec("DROP TRIGGER kernel_fault");
+        let armed = true;
+        const seen: number[] = [];
+        onBeforeCommit(database, (connection) => {
+          if (!armed) return;
+          seen.push(
+            Number(
+              connection
+                .prepare(
+                  "SELECT COUNT(*) AS n FROM board_task_needs WHERE task_id = ?",
+                )
+                .get(parameters.taskId)?.n,
+            ),
+          );
+          throw new Error("injected before-commit fault");
+        });
+        expect(yield* codeOf(replaceNeeds(store, parameters))).toBe(
+          "storage_failed",
+        );
+        expect(seen).toEqual([1]);
+        expect(database.isTransaction).toBe(false);
+        expect(needed(database, parameters.taskId)).toEqual(before);
+        armed = false;
+
+        const latch = yield* Deferred.make<true>();
+        const racing: BoardNeedsReplaceOperation = {
+          ...store.needsReplace,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(store.needsReplace.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(
+            kernelCall(racing, {
+              authenticate: Effect.succeed(OPERATOR),
+              input: parameters,
+            }).pipe(
+              Effect.map((result) =>
+                expectMethod(result, "board.task.needs.replace"),
+              ),
+            ),
+          ),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(answers.map((answer) => answer.delivery).sort()).toEqual([
+          ...Array.from({ length: 9 }, () => "duplicate"),
+          "new",
+        ]);
+        expect(
+          new Set(answers.map((answer) => answer.receipt.receiptId)).size,
+        ).toBe(1);
+        const after = needed(database, parameters.taskId);
+        expect(after.task).toMatchObject({ revision: 2, state: "waiting" });
+        expect(after.graph).toEqual([
+          { need: open.id, taskId: parameters.taskId },
+        ]);
         expect([after.activity, after.events, after.receipts]).toEqual([
           before.activity + 1,
           before.events + 1,

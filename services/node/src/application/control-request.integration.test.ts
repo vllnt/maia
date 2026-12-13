@@ -1526,7 +1526,7 @@ const createdOf = (payload: Effect.Success<ReturnType<typeof callOverHttp>>) =>
 
 describe("board changes over the Node's HTTP door", () => {
   it.effect(
-    "answers a stale cancel, assign, reopen and update with 409 and writes nothing, then assigns, cancels, reopens and updates through the kernel",
+    "answers a stale cancel, assign, reopen, update and needs replace with 409 and a self need with 422, writing nothing, then assigns, cancels, reopens, updates and replaces needs through the kernel",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1578,6 +1578,27 @@ describe("board changes over the Node's HTTP door", () => {
               },
             }),
           ).toEqual([409, "board_revision_conflict"]);
+          expect(
+            yield* answered({
+              method: "board.task.needs.replace",
+              parameters: {
+                ...stale,
+                commandId: "command_http_needs",
+                needs: [],
+              },
+            }),
+          ).toEqual([409, "board_revision_conflict"]);
+          expect(
+            yield* answered({
+              method: "board.task.needs.replace",
+              parameters: {
+                commandId: "command_http_needs_self",
+                expectedRevision: "1",
+                needs: [task.id],
+                taskId: task.id,
+              },
+            }),
+          ).toEqual([422, "board_needs_invalid"]);
           const [assigned, records] = yield* observed(
             fixture,
             callOverHttp(origin, [bearer], {
@@ -1654,6 +1675,33 @@ describe("board changes over the Node's HTTP door", () => {
           });
           expect(updateRecords).toEqual([
             signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 5),
+          ]);
+          const other = yield* createBoardTask(
+            fixture,
+            "command_http_create_need",
+          );
+          const [waiting, needsRecords] = yield* observed(
+            fixture,
+            callOverHttp(origin, [bearer], {
+              method: "board.task.needs.replace",
+              parameters: {
+                commandId: "command_http_needs_person",
+                expectedRevision: "5",
+                needs: [other.id],
+                taskId: task.id,
+              },
+            }),
+          );
+          expect(waiting).toMatchObject({
+            ok: true,
+            result: {
+              delivery: "new",
+              method: "board.task.needs.replace",
+              task: { needs: [other.id], revision: "6", state: "waiting" },
+            },
+          });
+          expect(needsRecords).toEqual([
+            signal(BOARD_TASK_AGGREGATE_TYPE, task.id, 6),
           ]);
         }),
       ),
