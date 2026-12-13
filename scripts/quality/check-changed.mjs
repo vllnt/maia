@@ -30,7 +30,10 @@ export { ownChangedPaths } from "./change-scope.mjs";
  * lint, typecheck, build and test for the affected packages and their
  * dependents. A change to scripts that no package task reaches runs the
  * tooling lint, typecheck and tests, and no package task; a script a package
- * reaches adds the packages that reach it. Root changes run every check.
+ * reaches adds the packages that reach it. Every change CI's Metrics job
+ * measures adds its exact metrics (size and health) against the merge base,
+ * with the CLI size it requires and the change's own Metrics-Accepted
+ * trailers. Root changes run every check.
  * Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full gate,
  * and a push to main tests every package after a change to the tooling
  * alone. A pass on a clean tree leaves a stamp (gate-stamp.mjs) that lets a
@@ -284,6 +287,45 @@ const policySteps = (input) => [
   },
 ];
 
+/**
+ * The CLI size metrics CI's Metrics job requires a verdict for
+ * (`SIZE_METRICS` in ci.yml; guardrails.test.mjs keeps them equal).
+ */
+export const requiredSizeMetrics =
+  "cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
+
+/**
+ * CI's Metrics job for the exact suites: this checkout against the merge
+ * base, which the step reads as it starts, counting the trailers of the
+ * commits after it. Startup wall time stays out: CI trends it, never judges it.
+ * @param {string} root @param {string} base @returns {GateStep}
+ */
+export const exactMetricsStep = (root, base) => {
+  /** @param {string} from @returns {GateStep} */
+  const against = (from) => ({
+    arguments: [
+      join(root, "scripts/metrics/compare/compare.mjs"),
+      "--base",
+      from,
+      "--accepted-since",
+      from,
+      "--suite",
+      "size,health",
+      "--require",
+      requiredSizeMetrics,
+    ],
+    command: process.execPath,
+    name: "exact metrics",
+  });
+  return {
+    ...against(base),
+    atStart: () => {
+      const mergeBase = runGit(root, ["merge-base", "HEAD", base]);
+      return against(mergeBase.status === 0 ? mergeBase.stdout.trim() : base);
+    },
+  };
+};
+
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */
 const growthStep = (root, base) => ({
   arguments: [join(root, "scripts/quality/growth.mjs"), "--base", base],
@@ -424,15 +466,20 @@ const plannedTests = (input) => {
   return input.scope.kind === "none" ? [] : testSteps(input);
 };
 
-/** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
+/**
+ * The exact metrics run in the full gate for every change but one to the
+ * documentation alone, as CI's Metrics job does; never in the quick checks.
+ * @param {GateInput} input @returns {ReadonlyArray<GateStep>}
+ */
 export const planGate = (input) => {
-  const { base, root, scope } = input;
+  const { base, quick = false, root, scope } = input;
   return [
     ...policySteps(input),
     ...(scope.kind === "none" || !touchesTooling(scope)
       ? []
       : toolingSteps(input)),
     ...plannedTests(input),
+    ...(quick || scope.kind === "none" ? [] : [exactMetricsStep(root, base)]),
     growthStep(root, base),
   ];
 };

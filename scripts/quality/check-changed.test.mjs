@@ -23,6 +23,7 @@ import {
 import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
   defaultBase,
+  exactMetricsStep,
   isFormatCheckedPath,
   isHeavyRun,
   ownChangedPaths,
@@ -30,6 +31,7 @@ import {
   planChange,
   planGate,
   requiredQuickCoverage,
+  requiredSizeMetrics,
   runGate,
   toolingTestConcurrency,
   toolingTestStep,
@@ -104,10 +106,11 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     names: ["@maiaos/cli", "@maiaos/node"],
     reason: "cli",
   });
-  const packages = steps.at(-2);
+  const packages = steps.at(-3);
   assert.deepEqual(steps.map(({ name }) => name).slice(13), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "exact metrics",
     "growth budget",
   ]);
   assert.deepEqual(packages?.arguments.slice(-2), [
@@ -229,6 +232,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "tooling lint",
       "tooling typecheck",
       "tooling tests",
+      "exact metrics",
       "growth budget",
     ],
   );
@@ -246,9 +250,10 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     "tooling typecheck",
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "exact metrics",
     "growth budget",
   ]);
-  assert.deepEqual(steps.at(-2)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
+  assert.deepEqual(steps.at(-3)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
 });
 
 void test("a quality script and a Markdown file plan the tooling checks and no package step", () => {
@@ -298,7 +303,7 @@ void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
     root: repositoryRoot,
     scope: { kind: "all", reason: "turbo.json" },
   });
-  const turbo = steps.at(-2)?.arguments ?? [];
+  const turbo = steps.at(-3)?.arguments ?? [];
   assert.ok(turbo.includes("--concurrency=2"));
 });
 
@@ -385,10 +390,11 @@ void test("root changes run every check without package filters", () => {
     "tooling typecheck",
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "exact metrics",
     "growth budget",
   ]);
   assert.equal(
-    steps.at(-2)?.arguments.some((argument) => argument.startsWith("--filter")),
+    steps.at(-3)?.arguments.some((argument) => argument.startsWith("--filter")),
     false,
   );
 });
@@ -906,4 +912,107 @@ void test("a dry run runs no check, so the memory floor does not refuse it", () 
     unreachableFloor,
   );
   assert.equal(status, 0);
+});
+
+/** @param {import("./change-scope.mjs").ChangeScope} scope @param {boolean} [quick] */
+const exactMetrics = (scope, quick = false) =>
+  planGate({
+    base: "origin/main",
+    changedPaths: ["services/node/src/a.ts"],
+    environment,
+    quick,
+    root: repositoryRoot,
+    scope,
+  }).filter(({ name }) => name === "exact metrics");
+
+void test("the gate runs CI's exact metrics for a Node size change and a web dependency change", () => {
+  [
+    { kind: "packages", names: ["@maiaos/node"], reason: "node" },
+    { kind: "packages", names: ["@maiaos/web"], reason: "web" },
+    { kind: "tooling", reason: "scripts" },
+    { kind: "all", reason: "turbo.json" },
+  ].forEach((scope) => {
+    const [step, ...more] = exactMetrics(
+      /** @type {import("./change-scope.mjs").ChangeScope} */ (scope),
+    );
+    assert.equal(more.length, 0);
+    assert.deepEqual(step?.arguments.slice(1), [
+      "--base",
+      "origin/main",
+      "--accepted-since",
+      "origin/main",
+      "--suite",
+      "size,health",
+      "--require",
+      requiredSizeMetrics,
+    ]);
+    assert.match(
+      step?.arguments[0] ?? "",
+      /scripts\/metrics\/compare\/compare\.mjs$/u,
+    );
+  });
+});
+
+void test("the quick checks and a documentation change never run the metrics", () => {
+  assert.deepEqual(exactMetrics({ kind: "none", reason: "docs" }), []);
+  [
+    { kind: "packages", names: ["@maiaos/node"], reason: "node" },
+    { kind: "tooling", reason: "scripts" },
+    { kind: "all", reason: "turbo.json" },
+  ].forEach((scope) => {
+    assert.deepEqual(
+      exactMetrics(
+        /** @type {import("./change-scope.mjs").ChangeScope} */ (scope),
+        true,
+      ),
+      [],
+    );
+  });
+});
+
+/**
+ * A fixture clone whose HEAD and the `upstream` branch each added a commit
+ * after the commit it returns, their merge base.
+ * @param {import("node:test").TestContext} context
+ */
+const forkedClone = (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-exact-metrics-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: root });
+  /** @param {string} name */
+  const commit = (name) => {
+    writeFileSync(join(root, name), name);
+    git(["add", name]);
+    git(["commit", "--quiet", "-m", name]);
+    return git(["rev-parse", "HEAD"]).trim();
+  };
+  const fork = commit("a");
+  git(["branch", "upstream"]);
+  commit("b");
+  git(["switch", "--quiet", "upstream"]);
+  commit("c");
+  git(["switch", "--quiet", "-"]);
+  return { fork, root };
+};
+
+void test("the exact metrics compare with the merge base and count the change's own trailers", (context) => {
+  const { fork, root } = forkedClone(context);
+  const step = exactMetricsStep(root, "upstream");
+  assert.deepEqual(step.arguments.slice(1, 5), [
+    "--base",
+    "upstream",
+    "--accepted-since",
+    "upstream",
+  ]);
+  assert.deepEqual(step.atStart?.().arguments.slice(1, 5), [
+    "--base",
+    fork,
+    "--accepted-since",
+    fork,
+  ]);
 });

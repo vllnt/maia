@@ -2,10 +2,13 @@ import console from "node:console";
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
+import { arch, platform } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 
@@ -106,6 +109,107 @@ export const recordSnapshot = (root, snapshot) => {
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The base cache: a clean base snapshot of exact suites, kept in the Git
+ * common directory so every worktree of a clone reuses it instead of
+ * building the base again. The key names everything an exact value depends
+ * on besides the base commit: the platform, the Node version, the suites and
+ * the tree of `scripts/` that measured it. A checkout whose `scripts/` has
+ * local changes gets no key, and an entry that differs from its key in any
+ * field is no entry: both measure the base again.
+ * @typedef {Readonly<{ arch: string; commit: string; node: string; platform: string; suites: ReadonlyArray<string>; tooling: string }>} BaseCacheKey
+ */
+
+const baseCacheSchema = "maia.metrics-base-cache/v1";
+
+/** @param {string} root @returns {string | undefined} */
+export const baseCacheDirectory = (root) => {
+  const result = runRepositoryGit({
+    arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    cwd: root,
+  });
+  return result.status === 0
+    ? join(result.stdout.trim(), "maia-metrics-cache")
+    : undefined;
+};
+
+/**
+ * @param {string} root @param {string} commit @param {ReadonlyArray<string>} suites
+ * @returns {BaseCacheKey | undefined}
+ */
+export const baseCacheKey = (root, commit, suites) => {
+  const tooling = runRepositoryGit({
+    arguments: ["rev-parse", "HEAD:scripts"],
+    cwd: root,
+  });
+  const changes = runRepositoryGit({
+    arguments: ["status", "--porcelain", "--", "scripts"],
+    cwd: root,
+  });
+  if (tooling.status !== 0 || changes.status !== 0) return;
+  if (changes.stdout.trim() !== "" || !commitPattern.test(commit)) return;
+  const [node, tree] = [process.version, tooling.stdout.trim()];
+  return {
+    arch: arch(),
+    commit,
+    node,
+    platform: platform(),
+    suites,
+    tooling: tree,
+  };
+};
+
+/** @param {string} directory @param {BaseCacheKey} key */
+export const baseCachePath = (directory, key) =>
+  join(directory, `${key.commit}-${key.tooling.slice(0, 12)}.json`);
+
+/** @param {Snapshot} snapshot @param {BaseCacheKey} key */
+const describesKey = ({ environment, source, suites: measured }, key) =>
+  source.revision === key.commit &&
+  !source.dirty &&
+  environment.arch === key.arch &&
+  environment.node === key.node &&
+  environment.platform === key.platform &&
+  JSON.stringify(measured) === JSON.stringify(key.suites);
+
+/**
+ * The cached base snapshot for `key`, or undefined: no file, a file that is
+ * not a regular one, or an entry that fails to decode or match the key.
+ * @param {string} directory @param {BaseCacheKey} key
+ * @returns {Snapshot | undefined}
+ */
+export const readCachedBase = (directory, key) => {
+  const path = baseCachePath(directory, key);
+  try {
+    if (!lstatSync(path).isFile()) return;
+    /** @type {unknown} */
+    const entry = JSON.parse(readFileSync(path, "utf8"));
+    if (!isRecord(entry) || entry.schema !== baseCacheSchema) return;
+    if (JSON.stringify(entry.key) !== JSON.stringify(key)) return;
+    const snapshot = decodeSnapshot(entry.snapshot);
+    return describesKey(snapshot, key) ? snapshot : undefined;
+  } catch {
+    return;
+  }
+};
+
+/**
+ * Keeps a base snapshot that matches `key`, written whole or not at all, so a
+ * reader in another worktree never reads half a file.
+ * @param {string} directory @param {BaseCacheKey} key @param {Snapshot} snapshot
+ * @returns {boolean} whether the cache keeps it
+ */
+export const writeCachedBase = (directory, key, snapshot) => {
+  if (!describesKey(snapshot, key)) return false;
+  const path = baseCachePath(directory, key);
+  const partial = `${path}.${String(process.pid)}.partial`;
+  mkdirSync(directory, { mode: 0o700, recursive: true });
+  const entry = { key, schema: baseCacheSchema, snapshot };
+  writeFileSync(partial, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+  renameSync(partial, path);
+  return true;
+};
 
 /**
  * @typedef {Readonly<{ createdAt: string; runId: string; sha: string }>} BaselineCandidate

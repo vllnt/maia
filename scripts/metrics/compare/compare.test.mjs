@@ -6,6 +6,7 @@ import test from "node:test";
 
 import {
   assertSnapshotMatchesName,
+  cachedSuites,
   comparisonSchemaVersion,
   reportComparison,
   selectRows,
@@ -165,4 +166,8 @@ void test("a snapshot named for a commit holds that commit, clean", () => {
       source: { dirty: true, revision: "a".repeat(40) },
     });
   }, /dirty/u);
+});
+
+void test("only the size and health suites may take their base from the cache", () => {
+  assert.deepEqual([...cachedSuites].toSorted(), ["health", "size"]);
 });

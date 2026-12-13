@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { planGate } from "./check-changed.mjs";
+import { planGate, requiredSizeMetrics } from "./check-changed.mjs";
 
 /**
  * The guardrail map (docs/contributing/development.mdx#guardrail-map): CI is
@@ -89,6 +89,9 @@ const evidence = ({ arguments: arguments_, command, name }) => {
   if (command === process.execPath) {
     const script = `scripts/quality/${basename(arguments_[0] ?? "")}`;
     if (name === "related tests") return relatedTestEvidence;
+    if (name === "exact metrics") {
+      return [["metrics", "scripts/metrics/compare/compare.mjs"]];
+    }
     return [[name === "growth budget" ? "growth" : "static", script]];
   }
   const tool =
@@ -131,6 +134,14 @@ void test("CI runs every check the local gate runs", () => {
       );
     });
   });
+  // The exact metrics judge what CI's Metrics job does, with its required size.
+  const metrics = steps(false).find(({ name }) => name === "exact metrics");
+  assert.ok(metrics, "the local gate runs the exact metrics");
+  assert.match(runs("metrics"), /--suite size,health,startup /u);
+  assert.ok(
+    runs("metrics").includes(`SIZE_METRICS='${requiredSizeMetrics}'`),
+    "the gate requires the size metrics CI's Metrics job requires",
+  );
   // The gate's package step also tests; CI tests in its own jobs.
   assert.match(runs("test"), /turbo run test/u);
   assert.match(runs("test-node"), /--include @maiaos\/node turbo run test/u);
