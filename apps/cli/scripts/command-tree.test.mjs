@@ -38,6 +38,18 @@ const SHOW_USAGE =
 /** @param {string} verb */
 const changeUsage = (verb) =>
   `board tasks ${verb} <task-id> --expected-revision <revision> [--as <agent>] [--command-id <id>]`;
+/** @param {string} tree The tree with `--as` required in cancel and reopen. */
+const withRequiredAs = (tree) =>
+  ["cancel", "reopen"].reduce(
+    (text, verb) =>
+      text.replace(
+        JSON.stringify(changeUsage(verb)),
+        JSON.stringify(
+          changeUsage(verb).replace("[--as <agent>]", "--as <agent>"),
+        ),
+      ),
+    tree,
+  );
 const STALE = `${TREE}: a generated command-tree row does not match the catalog lock: run \`pnpm pins:write\` and commit the file.`;
 
 /** @param {(root: string) => void} body */
@@ -173,19 +185,7 @@ void test("a catalog field made required re-renders cancel and reopen, and a sec
     assert.equal(read(root, TREE), original);
     assert.deepEqual(sync({ mode: "--write", root }), { code: 0, stderr: [] });
     const written = read(root, TREE);
-    assert.equal(
-      written,
-      ["cancel", "reopen"].reduce(
-        (text, verb) =>
-          text.replace(
-            JSON.stringify(changeUsage(verb)),
-            JSON.stringify(
-              changeUsage(verb).replace("[--as <agent>]", "--as <agent>"),
-            ),
-          ),
-        original,
-      ),
-    );
+    assert.equal(written, withRequiredAs(original));
     const modified = statSync(join(root, TREE)).mtimeMs;
     assert.deepEqual(sync({ mode: "--write", root }), { code: 0, stderr: [] });
     assert.deepEqual(sync({ mode: "--check", root }), { code: 0, stderr: [] });

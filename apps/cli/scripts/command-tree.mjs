@@ -231,6 +231,24 @@ const optionToken = ({ field, required, schema, value }) => {
 };
 
 /**
+ * Fails when a field the CLI fills has no optional local option of its own
+ * name to read it.
+ * @param {RowSetting} setting
+ */
+const checkFilled = (setting) => {
+  const unread = (setting.filled ?? []).filter(
+    (field) =>
+      !(setting.local ?? []).some((token) =>
+        token.startsWith(`[--${kebab(field)} `),
+      ),
+  );
+  if (unread.length > 0)
+    throw new Error(
+      `${setting.operation}: the CLI fills ${JSON.stringify(unread)} but no optional local option reads it; add one in apps/cli/scripts/command-tree.mjs`,
+    );
+};
+
+/**
  * Fails when a setting does not fit the catalog input: a field the settings
  * leave out, a setting the schema lacks, an optional field read as a
  * positional, a filled field no optional local option reads, or a value for
@@ -239,8 +257,7 @@ const optionToken = ({ field, required, schema, value }) => {
  */
 const checkSetting = ({ fields, required, setting }) => {
   const positionals = setting.positionals ?? [];
-  const filled = setting.filled ?? [];
-  const named = [...positionals, ...setting.options, ...filled];
+  const named = [...positionals, ...setting.options, ...(setting.filled ?? [])];
   const missing = fields.filter((field) => !named.includes(field));
   const unknown = named.filter((field) => !fields.includes(field));
   if (
@@ -256,16 +273,7 @@ const checkSetting = ({ fields, required, setting }) => {
     throw new Error(
       `${setting.operation}: the catalog makes ${JSON.stringify(optional)} optional, so it cannot be a positional; make it an option in apps/cli/scripts/command-tree.mjs`,
     );
-  const unread = filled.filter(
-    (field) =>
-      !(setting.local ?? []).some((token) =>
-        token.startsWith(`[--${kebab(field)} `),
-      ),
-  );
-  if (unread.length > 0)
-    throw new Error(
-      `${setting.operation}: the CLI fills ${JSON.stringify(unread)} but no optional local option reads it; add one in apps/cli/scripts/command-tree.mjs`,
-    );
+  checkFilled(setting);
   const stale = Object.keys(setting.values ?? {}).filter(
     (field) => !setting.options.includes(field),
   );
