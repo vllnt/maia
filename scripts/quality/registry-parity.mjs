@@ -1178,18 +1178,16 @@ export const parseGapKindPolicies = (source, table) => {
   // Text that no entry reads becomes a kind with no owner, so the check
   // fails it instead of skipping it.
   const unread = block.replaceAll(entry, "").replaceAll(/[\s,]+/gu, "");
+  /** @type {GapKindPolicy} */
+  const unreadKind = {
+    decision: false,
+    kind: unread.slice(0, 60),
+    owner: "",
+    review: false,
+  };
   return [
     ...Array.from(block.matchAll(entry), readGapKindEntry),
-    ...(unread === ""
-      ? []
-      : [
-          {
-            decision: false,
-            kind: unread.slice(0, 60),
-            owner: "",
-            review: false,
-          },
-        ]),
+    ...(unread === "" ? [] : [unreadKind]),
   ];
 };
 
