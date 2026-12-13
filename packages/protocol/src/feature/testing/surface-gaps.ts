@@ -16,20 +16,26 @@ type MaiaGapKindPolicies = Readonly<
     string,
     | {
         readonly decision: `D-${string}`;
-        readonly owner: `${string} maintainers`;
+        readonly owner: MaiaGapOwner;
+        readonly review?: never;
       }
     | {
-        readonly owner: `${string} maintainers`;
+        readonly decision?: never;
+        readonly owner: MaiaGapOwner;
         readonly review: `20${string}`;
       }
   >
 >;
 
+/** The maintainers roles that own a kind of gap. */
+type MaiaGapOwner =
+  "Desktop maintainers" | "Node maintainers" | "release maintainers";
+
 /**
  * Why an operation has no CLI command, or a paired client may not call it:
  * one kind from this fixed list.
  * - `access-setup`: it changes who reaches the Node (D-230, D-340).
- * - `desktop-app`: the Desktop app alone calls it, for voice and the Node's lifecycle (D-076).
+ * - `desktop-app`: the Desktop app alone calls it, for voice and the Node's lifecycle (D-051, D-076).
  * - `node-internal`: orchestration that a Session's own credential, a coordinator or a worker drives; no person's screen calls it (D-031).
  * - `pending-ask`: nobody has reviewed it for that surface yet; `ask` names the work, a runtime ask the Node takes first.
  * - `release-disabled`: no release enables it, so no surface offers it.
@@ -37,7 +43,7 @@ type MaiaGapKindPolicies = Readonly<
  */
 export const MAIA_SURFACE_GAP_KINDS = {
   "access-setup": { decision: "D-230, D-340", owner: "Node maintainers" },
-  "desktop-app": { decision: "D-076", owner: "Desktop maintainers" },
+  "desktop-app": { decision: "D-051, D-076", owner: "Desktop maintainers" },
   "node-internal": { decision: "D-031", owner: "Node maintainers" },
   "pending-ask": { owner: "Node maintainers", review: "2027-01-11" },
   "release-disabled": { owner: "release maintainers", review: "2027-01-11" },

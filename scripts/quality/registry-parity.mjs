@@ -1145,6 +1145,22 @@ export const inspectOperationRegistration = (operationFiles, featureSources) =>
       : [`${path}: ${name} is not registered in ${featurePath}`];
   });
 
+/** One `kind: { ... }` entry of a gap kind table. @param {RegExpMatchArray} match @returns {GapKindPolicy} */
+const readGapKindEntry = (match) => {
+  const fields = new Map(
+    Array.from(
+      (match[3] ?? "").matchAll(/\b(decision|owner|review):\s*"([^"\r\n]*)"/gu),
+      (field) => /** @type {const} */ ([field[1], field[2] ?? ""]),
+    ),
+  );
+  return {
+    decision: fields.get("decision") ?? false,
+    kind: match[1] ?? match[2] ?? "",
+    owner: fields.get("owner") ?? "",
+    review: fields.get("review") ?? false,
+  };
+};
+
 /**
  * The kinds a gap table may name, in order, each with its owner and the
  * decision or review day the table gives it.
@@ -1152,31 +1168,30 @@ export const inspectOperationRegistration = (operationFiles, featureSources) =>
  * @param {"MAIA_AGENT_TOOL_GAP_KINDS" | "MAIA_SURFACE_GAP_KINDS"} table
  * @returns {ReadonlyArray<GapKindPolicy>}
  */
-export const parseGapKindPolicies = (source, table) =>
-  Array.from(
-    (
-      new RegExp(
-        `\\bexport const ${table} = \\{([\\s\\S]*?)\\n\\} as const`,
-        "u",
-      ).exec(stripSourceComments(source))?.[1] ?? ""
-    ).matchAll(/"?([a-z][a-z-]*)"?:\s*\{([^{}]*)\}/gu),
-    (match) => {
-      const fields = new Map(
-        Array.from(
-          (match[2] ?? "").matchAll(
-            /\b(decision|owner|review):\s*"([^"\r\n]*)"/gu,
-          ),
-          (field) => /** @type {const} */ ([field[1], field[2] ?? ""]),
-        ),
-      );
-      return {
-        decision: fields.get("decision") ?? false,
-        kind: match[1] ?? "",
-        owner: fields.get("owner") ?? "",
-        review: fields.get("review") ?? false,
-      };
-    },
-  );
+export const parseGapKindPolicies = (source, table) => {
+  const block =
+    new RegExp(
+      `\\bexport const ${table} = \\{([\\s\\S]*?)\\n\\} as const`,
+      "u",
+    ).exec(stripSourceComments(source))?.[1] ?? "";
+  const entry = /(?:"([^"\r\n]*)"|([\w$-]+))\s*:\s*\{([^{}]*)\}/gu;
+  // Text that no entry reads becomes a kind with no owner, so the check
+  // fails it instead of skipping it.
+  const unread = block.replaceAll(entry, "").replaceAll(/[\s,]+/gu, "");
+  return [
+    ...Array.from(block.matchAll(entry), readGapKindEntry),
+    ...(unread === ""
+      ? []
+      : [
+          {
+            decision: false,
+            kind: unread.slice(0, 60),
+            owner: "",
+            review: false,
+          },
+        ]),
+  ];
+};
 
 /**
  * The fixed list of reasons a row of `MAIA_SURFACE_GAPS` may name, read from
@@ -1890,15 +1905,39 @@ export const inspectAgentToolGaps = (featureOperations, gaps) =>
       : [`${label} has ${String(rows)} rows: keep one ${AGENT_TOOL_GAPS_ROW}`];
   });
 
-/** The kinds of gap that close or come back for review; every other kind is a structural boundary its decision keeps. */
+/**
+ * Each `MAIA_AGENT_TOOL_GAPS` row names a kind of `MAIA_AGENT_TOOL_GAP_KINDS`.
+ * @param {ReadonlyArray<AgentToolGap>} gaps
+ * @param {ReadonlyArray<GapKindPolicy>} kinds
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectAgentToolGapKinds = (gaps, kinds) =>
+  gaps.flatMap((gap) =>
+    kinds.some((policy) => policy.kind === gap.kind)
+      ? []
+      : [
+          `Agent tool parity: ${gap.method} names the kind "${gap.kind}", which is not in MAIA_AGENT_TOOL_GAP_KINDS: use one of ${kinds.map((policy) => policy.kind).join(", ")} in its ${AGENT_TOOL_GAPS_ROW}`,
+        ],
+  );
+
+/** The kinds of gap that close or come back for review. */
 const TEMPORARY_GAP_KINDS = new Set([
   "pending",
   "pending-ask",
   "release-disabled",
 ]);
+/** The kinds of gap a decision keeps; any other kind fails. */
+const STRUCTURAL_GAP_KINDS = new Set([
+  "access-setup",
+  "desktop-app",
+  "node-internal",
+  "person-surface",
+  "secret-entry",
+]);
 const MAXIMUM_REVIEW_DAYS = 90;
 const MILLISECONDS_PER_DAY = 86_400_000;
-const MAINTAINERS_ROLE = /^\S(?:.*\S)? maintainers$/u;
+const MAINTAINERS_ROLE =
+  /^[A-Za-z][A-Za-z-]*(?: [A-Za-z][A-Za-z-]*)* maintainers$/u;
 const DECISION_IDS = /^D-\d+(?:, D-\d+)*$/u;
 
 /** The day number of a real `YYYY-MM-DD` UTC date, or NaN. @param {string} date */
@@ -1923,13 +1962,56 @@ const reviewDayFindings = ({ owner, review }, today) => {
     ];
   if (days < 0)
     return [
-      `was due for review on ${review} (today is ${today} UTC): its owner, ${owner}, closes its rows or sets the next review day, at most ${String(MAXIMUM_REVIEW_DAYS)} days ahead,`,
+      `was due for review on ${review} (today is ${today} UTC): its owner${owner === "" ? "" : `, ${owner},`} closes its rows or sets the next review day, at most ${String(MAXIMUM_REVIEW_DAYS)} days ahead,`,
     ];
   return days > MAXIMUM_REVIEW_DAYS
     ? [
         `names the review day ${review}, more than ${String(MAXIMUM_REVIEW_DAYS)} days after today (${today} UTC): set one at most ${String(MAXIMUM_REVIEW_DAYS)} days ahead`,
       ]
     : [];
+};
+
+/** @param {string | false} decision */
+const decisionFindings = (decision) => {
+  if (decision === false)
+    return [
+      'is a structural boundary and names no decision: give it decision: "D-<n>"',
+    ];
+  return DECISION_IDS.test(decision)
+    ? []
+    : [
+        `names the decision "${decision}": write it as "D-<n>" or "D-<n>, D-<n>"`,
+      ];
+};
+
+/** @param {GapKindPolicy} policy */
+const structuralFindings = ({ decision, review }) => [
+  ...decisionFindings(decision),
+  ...(review === false
+    ? []
+    : [
+        "is a structural boundary and names a review day: remove it; the boundary stays while its decision stands,",
+      ]),
+];
+
+/** @param {GapKindPolicy} policy @param {string} today */
+const temporaryFindings = (policy, today) => [
+  ...(policy.decision === false
+    ? []
+    : [
+        "is temporary and names a decision: remove it; a decision keeps only a structural boundary",
+      ]),
+  ...reviewDayFindings(policy, today),
+];
+
+/** @param {GapKindPolicy} policy @param {string} today */
+const kindRuleFindings = (policy, today) => {
+  if (TEMPORARY_GAP_KINDS.has(policy.kind))
+    return temporaryFindings(policy, today);
+  if (STRUCTURAL_GAP_KINDS.has(policy.kind)) return structuralFindings(policy);
+  return [
+    `is neither temporary (${[...TEMPORARY_GAP_KINDS].join(", ")}) nor structural (${[...STRUCTURAL_GAP_KINDS].join(", ")}): use one of them, or add the kind to one of the two lists in scripts/quality/registry-parity.mjs and`,
+  ];
 };
 
 /** @param {GapKindPolicy} policy @param {string} today */
@@ -1939,27 +2021,7 @@ const kindPolicyFindings = (policy, today) => [
     : [
         `names the owner "${policy.owner}": name the maintainers role that owns it, such as "Node maintainers",`,
       ]),
-  ...(TEMPORARY_GAP_KINDS.has(policy.kind)
-    ? [
-        ...(policy.decision === false
-          ? []
-          : [
-              "is temporary and names a decision: remove it; a decision keeps only a structural boundary",
-            ]),
-        ...reviewDayFindings(policy, today),
-      ]
-    : [
-        ...(policy.decision !== false && DECISION_IDS.test(policy.decision)
-          ? []
-          : [
-              'is a structural boundary and names no decision: give it decision: "D-<n>"',
-            ]),
-        ...(policy.review === false
-          ? []
-          : [
-              "is a structural boundary and names a review day: remove it; the boundary stays while its decision stands,",
-            ]),
-      ]),
+  ...kindRuleFindings(policy, today),
 ];
 
 /**
@@ -1967,6 +2029,7 @@ const kindPolicyFindings = (policy, today) => [
  * temporary kind (`pending`, `pending-ask`, `release-disabled`) names the
  * UTC day its rows are next reviewed, at most 90 days ahead, and fails the
  * day after; a structural kind names the decision that keeps it instead.
+ * Any other kind, and table text no entry reads, fails.
  * @param {ReadonlyArray<GapKindPolicy>} policies
  * @param {"MAIA_AGENT_TOOL_GAP_KINDS" | "MAIA_SURFACE_GAP_KINDS"} table
  * @param {string} today the current UTC day, `YYYY-MM-DD`
@@ -3056,6 +3119,7 @@ const inspectWebSurface = (parsed, placements) => {
 
 /** G1 on both gap tables. @param {ParsedSources} parsed @param {string} today */
 const gapReviewFindings = (parsed, today) => [
+  ...inspectAgentToolGapKinds(parsed.agentToolGaps, parsed.agentToolGapKinds),
   ...inspectGapKindPolicies(
     parsed.surfaceGapKinds,
     "MAIA_SURFACE_GAP_KINDS",
