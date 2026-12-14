@@ -7,8 +7,7 @@ import { listObservationRecords } from "../events/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
-import type { RoutineStoreContext } from "./proof.js";
-import { executeRoutineStoreRequest } from "./store.js";
+import { run as runRoutine } from "./testing/store-fixture.js";
 
 const actorId = "actor_local_user";
 const signingSecret = "Zq7-signing-secret-never-stored-in-sql";
@@ -24,10 +23,7 @@ const run = (
   database: DatabaseSync,
   request: RoutineRequest,
   now = tick(),
-): RoutineResult => {
-  const context: RoutineStoreContext = { actorId, database, now };
-  return executeRoutineStoreRequest(context, request);
-};
+): RoutineResult => runRoutine(database, request, now);
 
 const createRoutine = (database: DatabaseSync, commandId = "command_r1") => {
   const base = {

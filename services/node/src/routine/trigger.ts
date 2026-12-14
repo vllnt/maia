@@ -29,9 +29,8 @@ import {
   requireFreshProof,
   retainPreview,
   routineConflict,
-  type RoutineStoreContext,
 } from "./proof.js";
-import { readRoutine } from "./record.js";
+import { readRoutine, type RoutineStoreContext } from "./record.js";
 
 export const TRIGGER_AGGREGATE_TYPE = "routine_trigger";
 
@@ -405,32 +404,35 @@ const disabledTrigger = (
   });
 };
 
-/** A disable closes the ingress for good: the signing secret is never reused, so a new trigger takes its place. */
+/**
+ * A disable closes the ingress for good: the signing secret is never reused,
+ * so a new trigger takes its place. It runs inside the kernel's write
+ * transaction.
+ */
 export const commitTriggerDisable = (
   context: RoutineStoreContext,
   request: TriggerDisableRequest,
-): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
-    const { actorId, database, now } = context;
-    const { method, parameters } = request;
-    const trigger = disabledTrigger(
-      readTrigger(database, parameters.triggerId),
-      parameters.expectedRevision,
-      now,
-    );
-    updateTriggerState(database, trigger, parameters.expectedRevision);
-    const command: Omit<PersistedCommand, "expectedRevision"> = {
-      ...triggerDisableIdentity(actorId, request),
-      aggregateId: trigger.id,
-      aggregateType: TRIGGER_AGGREGATE_TYPE,
-      eventPayloadJson: JSON.stringify({
-        routineId: trigger.routineId,
-        triggerId: trigger.id,
-      }),
-      eventType: "routine.trigger.disabled",
-      resultJson: JSON.stringify({ method, trigger }),
-      targetId: trigger.id,
-      targetType: TRIGGER_AGGREGATE_TYPE,
-    };
-    return commitCommandInCurrentTransaction(database, command, now);
-  });
+): PersistedCommandResult => {
+  const { actorId, database, now } = context;
+  const { method, parameters } = request;
+  const trigger = disabledTrigger(
+    readTrigger(database, parameters.triggerId),
+    parameters.expectedRevision,
+    now,
+  );
+  updateTriggerState(database, trigger, parameters.expectedRevision);
+  const command: Omit<PersistedCommand, "expectedRevision"> = {
+    ...triggerDisableIdentity(actorId, request),
+    aggregateId: trigger.id,
+    aggregateType: TRIGGER_AGGREGATE_TYPE,
+    eventPayloadJson: JSON.stringify({
+      routineId: trigger.routineId,
+      triggerId: trigger.id,
+    }),
+    eventType: "routine.trigger.disabled",
+    resultJson: JSON.stringify({ method, trigger }),
+    targetId: trigger.id,
+    targetType: TRIGGER_AGGREGATE_TYPE,
+  };
+  return commitCommandInCurrentTransaction(database, command, now);
+};

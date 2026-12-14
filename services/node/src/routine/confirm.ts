@@ -35,13 +35,13 @@ import {
   requireFreshProof,
   retainPreview,
   routineConflict,
-  type RoutineStoreContext,
   spendProof,
 } from "./proof.js";
 import {
   insertRoutine,
   moveEventCursorToHead,
   readRoutine,
+  type RoutineStoreContext,
   updateRoutineState,
 } from "./record.js";
 import { admitSchedule } from "./schedule/index.js";
@@ -397,32 +397,33 @@ export const spendConfirmationProof = (
 
 /**
  * Pause, resume and a confirmed disable compare-and-set the revision the caller
- * read. A resume moves an event routine to the journal's head, so the events
- * of its pause never fire it, its own `routine.resumed` event included.
+ * read, inside the write transaction their caller holds: the kernel's for a
+ * pause or a resume, the store's for a disable. A resume moves an event
+ * routine to the journal's head, so the events of its pause never fire it,
+ * its own `routine.resumed` event included.
  */
 export const commitTransition = (
   context: RoutineStoreContext,
   request: TransitionRequest,
-): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
-    if (request.method === "routine.disable.confirm")
-      spendConfirmationProof(context, request);
-    const routine = transitioned(
-      context,
-      readRoutine(context.database, request.parameters.routineId),
-      request,
-    );
-    updateRoutineState(
-      context.database,
-      routine,
-      request.parameters.expectedRevision,
-    );
-    const committed = commitCommandInCurrentTransaction(
-      context.database,
-      transitionCommand(context, request, routine),
-      context.now,
-    );
-    if (request.method === "routine.resume")
-      moveEventCursorToHead(context.database, routine.id);
-    return committed;
-  });
+): PersistedCommandResult => {
+  if (request.method === "routine.disable.confirm")
+    spendConfirmationProof(context, request);
+  const routine = transitioned(
+    context,
+    readRoutine(context.database, request.parameters.routineId),
+    request,
+  );
+  updateRoutineState(
+    context.database,
+    routine,
+    request.parameters.expectedRevision,
+  );
+  const committed = commitCommandInCurrentTransaction(
+    context.database,
+    transitionCommand(context, request, routine),
+    context.now,
+  );
+  if (request.method === "routine.resume")
+    moveEventCursorToHead(context.database, routine.id);
+  return committed;
+};

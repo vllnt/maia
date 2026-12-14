@@ -14,6 +14,25 @@ export type RoutineResult = Extract<
   { method: `routine.${string}` }
 >;
 
+/** The routine changes the kernel runs: each writes a receipt and asks for no confirmation. */
+export type RoutineKernelRequest = Extract<
+  RoutineRequest,
+  {
+    readonly method:
+      "routine.pause" | "routine.resume" | "routine.trigger.disable";
+  }
+>;
+
+/** Who changes a routine: the operator, by actor id; no Session role reaches a routine operation. */
+export type RoutineCaller = { readonly actorId: string };
+
+export const isRoutineKernelRequest = (
+  request: RoutineRequest,
+): request is RoutineKernelRequest =>
+  request.method === "routine.pause" ||
+  request.method === "routine.resume" ||
+  request.method === "routine.trigger.disable";
+
 export const isRoutineRequest = (
   request: LocalNodeRequestPayload,
 ): request is RoutineRequest => request.method.startsWith("routine.");

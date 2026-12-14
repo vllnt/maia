@@ -1,11 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { RoutineSchedule } from "@maiaos/protocol";
+import { Cause, Clock, Effect, Exit, Semaphore } from "effect";
 import { expect } from "vitest";
 
-import type { RoutineRequest, RoutineResult } from "../contract.js";
+import {
+  isRoutineKernelRequest,
+  type RoutineRequest,
+  type RoutineResult,
+} from "../contract.js";
+import { makeRoutineDatabaseOperations } from "../database-operations.js";
 import { claimDueFires } from "../fires.js";
-import type { RoutineStoreContext } from "../proof.js";
+import type { RoutineStoreContext } from "../record.js";
 import { executeRoutineStoreRequest } from "../store.js";
 
 export const actorId = "actor_local_user";
@@ -25,11 +31,46 @@ export const tick = (): string =>
     Date.parse("2026-10-01T09:00:00.000Z") + ++clock * 1000,
   ).toISOString();
 
+/** A clock that always answers `now`. */
+export const fixedClock = (now: string): Clock.Clock => {
+  const millis = Date.parse(now);
+  return {
+    currentTimeMillis: Effect.succeed(millis),
+    currentTimeMillisUnsafe: () => millis,
+    currentTimeNanos: Effect.succeed(BigInt(millis) * 1_000_000n),
+    currentTimeNanosUnsafe: () => BigInt(millis) * 1_000_000n,
+    monotonicTimeNanos: Effect.succeed(0n),
+    monotonicTimeNanosUnsafe: () => 0n,
+    sleep: () => Effect.void,
+  };
+};
+
+/** Runs a routine Effect synchronously at `now`; a failure throws its typed error. */
+export const runAt = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError>,
+  now: string,
+): TValue => {
+  const exit = Effect.runSyncExit(
+    Effect.provideService(effect, Clock.Clock, fixedClock(now)),
+  );
+  if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
+  return exit.value;
+};
+
+/** A pause, a resume or a trigger disable runs through the kernel, as the Node runs it; every other request runs on the store. */
 export const run = (
   database: DatabaseSync,
   request: RoutineRequest,
   now = tick(),
 ): RoutineResult => {
+  if (isRoutineKernelRequest(request))
+    return runAt(
+      makeRoutineDatabaseOperations(
+        database,
+        Semaphore.makeUnsafe(1),
+      ).executeRoutineRequest(actorId, request),
+      now,
+    );
   const context: RoutineStoreContext = { actorId, database, now };
   return executeRoutineStoreRequest(context, request);
 };

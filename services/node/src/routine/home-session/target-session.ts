@@ -1,8 +1,7 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import type { RoutineTemplate } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { StoreConnection } from "../../storage/transaction/index.js";
 
 /** The Session with its Project; each check adds its condition, and takes the Session and the Project. */
 const TARGET_SQL = `SELECT 1 FROM sessions
@@ -28,7 +27,7 @@ const TARGET_CHECKS = [
 
 /** Why a routine cannot send to the Session it targets: missing, of another Project, or ended. */
 const targetProblem = (
-  database: DatabaseSync,
+  database: Pick<StoreConnection, "prepare">,
   sessionId: string,
   projectId: string,
 ): string | undefined =>
@@ -42,7 +41,7 @@ const targetProblem = (
  * nor failed. A missing Session is never replaced by another.
  */
 export const targetSessionOf = (
-  database: DatabaseSync,
+  database: Pick<StoreConnection, "prepare">,
   template: RoutineTemplate,
 ): { readonly problem?: string; readonly sessionId?: string } => {
   const { projectId, sessionId } = template;
@@ -53,7 +52,7 @@ export const targetSessionOf = (
 
 /** A routine that targets a Session needs that exact Session live in its Project: otherwise the create or update fails closed. */
 export const requireTargetSession = (
-  database: DatabaseSync,
+  database: Pick<StoreConnection, "prepare">,
   template: RoutineTemplate,
 ): void => {
   const { problem } = targetSessionOf(database, template);

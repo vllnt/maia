@@ -27,12 +27,12 @@ import {
   missing,
   retainPreview,
   routineConflict,
-  type RoutineStoreContext,
   spendProof,
 } from "./proof.js";
 import {
   moveEventCursorToHead,
   readRoutine,
+  type RoutineStoreContext,
   updateRoutineDefinition,
 } from "./record.js";
 import {

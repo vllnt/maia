@@ -1,16 +1,36 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type {
-  RoutineTemplate,
-  RoutineTrigger,
-  RoutineTriggerCallOutcome,
+import {
+  type RoutineTemplate,
+  routineTransitionParametersSchema,
+  type RoutineTrigger,
+  type RoutineTriggerCallOutcome,
+  routineTriggerDisableParametersSchema,
+  type RuntimeSchema,
 } from "@maiaos/protocol";
 import { Clock, Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
+import { kernelCall, type KernelOperation } from "../kernel/index.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+import {
+  wrapStoreRead,
+  wrapStoreWrite,
+  wrapStoreWriteAtLock,
+} from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
-import type { RoutineRequest, RoutineResult } from "./contract.js";
+import {
+  isRoutineKernelRequest,
+  parseRoutineRequest,
+  type RoutineCaller,
+  type RoutineKernelRequest,
+  type RoutineRequest,
+  type RoutineResult,
+} from "./contract.js";
 import {
   attachFireSession,
   claimDueFires,
@@ -27,13 +47,29 @@ import {
   settleFire,
 } from "./fires.js";
 import {
+  applyRoutineCommand,
   executeRoutineStoreRequest,
   fireExecutor,
+  replayRoutineCommand,
   requireRoutineCreate,
   templateExecutor,
 } from "./store.js";
 import { findTrigger } from "./trigger.js";
 import { type RecordedTriggerCall, recordTriggerCall } from "./trigger-call.js";
+
+type KernelRequest<TMethod extends RoutineKernelRequest["method"]> = Extract<
+  RoutineKernelRequest,
+  { readonly method: TMethod }
+>;
+
+/** A routine change as the kernel runs it. */
+export type RoutineKernelOperation<
+  TMethod extends RoutineKernelRequest["method"],
+> = KernelOperation<
+  RoutineCaller,
+  KernelRequest<TMethod>["parameters"],
+  RoutineResult
+>;
 
 export type RoutineDatabaseOperations = {
   /** Records the Session a launching fire created, before that Session starts. */
@@ -49,7 +85,9 @@ export type RoutineDatabaseOperations = {
   readonly claimDueRoutineFires: (
     limit: number,
   ) => Effect.Effect<DueClaims, NodeRuntimeError>;
-  /** `precheckDigest` is the digest of a create's precheck script files, read before the request. */
+  /** The one trigger disable path, through the kernel. */
+  readonly disableRoutineTrigger: RoutineKernelOperation<"routine.trigger.disable">;
+  /** `precheckDigest` is the digest of a create's precheck script files, read before the request; a pause, a resume or a trigger disable runs through the kernel. */
   readonly executeRoutineRequest: (
     actorId: string,
     request: RoutineRequest,
@@ -72,6 +110,8 @@ export type RoutineDatabaseOperations = {
   readonly judgeRoutineFire: (
     fire: ClaimedFire,
   ) => Effect.Effect<Judgement, NodeRuntimeError>;
+  /** The one pause path, through the kernel. */
+  readonly pauseRoutine: RoutineKernelOperation<"routine.pause">;
   /** The Workspace checkout a Project's routine precheck runs in. */
   readonly readPrecheckWorkspace: (
     projectId: string,
@@ -84,6 +124,8 @@ export type RoutineDatabaseOperations = {
   readonly recordRoutineTriggerCall: (
     call: RecordedTriggerCall,
   ) => Effect.Effect<RoutineTriggerCallOutcome, NodeRuntimeError>;
+  /** The one resume path, through the kernel. */
+  readonly resumeRoutine: RoutineKernelOperation<"routine.resume">;
   readonly settleRoutineFire: (
     fireId: string,
     settlement: FireSettlement,
@@ -134,11 +176,112 @@ const readOperations = (
     wrapStoreRead(() => templateExecutor(database, template)),
 });
 
-/** Routine writes share the Node's single writer, so the next claim reads each committed pause. */
-export const makeRoutineDatabaseOperations = (
+/**
+ * One routine change for the kernel. The operator alone reaches a routine
+ * operation, and the kernel's caller check adds nothing; the lookup and the
+ * change share one immediate transaction, whose clock reads after the
+ * writer lock.
+ */
+const kernelOperationWith = <TMethod extends RoutineKernelRequest["method"]>(
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-): RoutineDatabaseOperations => ({
+  change: {
+    readonly method: TMethod;
+    readonly parameters: RuntimeSchema<KernelRequest<TMethod>["parameters"]>;
+    readonly request: (
+      parameters: KernelRequest<TMethod>["parameters"],
+    ) => KernelRequest<TMethod>;
+  },
+): RoutineKernelOperation<TMethod> => ({
+  authorize: () => Effect.void,
+  method: change.method,
+  parameters: change.parameters,
+  transact: (caller, body) =>
+    wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
+      inImmediateTransaction(database, () => {
+        const context = { ...caller, database, now: sampleNow() };
+        return body({
+          apply: (decoded) =>
+            applyRoutineCommand(context, change.request(decoded)),
+          replay: (decoded) =>
+            replayRoutineCommand(context, change.request(decoded)),
+        });
+      }),
+    ),
+});
+
+const INVALID_REQUEST = "The routine request is invalid.";
+
+/** The whole kernel request decodes strictly, before the kernel and its writer lock. */
+const decodeKernelRequest = (request: RoutineKernelRequest) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(error, "frame_invalid", INVALID_REQUEST),
+    try: () => {
+      const parsed = parseRoutineRequest(request);
+      if (isRoutineKernelRequest(parsed)) return parsed;
+      throw makeNodeRuntimeError("frame_invalid", INVALID_REQUEST);
+    },
+  });
+
+type RoutineKernel = Pick<
+  RoutineDatabaseOperations,
+  "disableRoutineTrigger" | "pauseRoutine" | "resumeRoutine"
+>;
+
+/** Runs a kernel change for the operator `actorId`. */
+const callKernel = (
+  kernel: RoutineKernel,
+  actorId: string,
+  request: RoutineKernelRequest,
+): Effect.Effect<RoutineResult, NodeRuntimeError> => {
+  const call = {
+    authenticate: Effect.succeed({ actorId }),
+    input: request.parameters,
+  };
+  switch (request.method) {
+    case "routine.pause":
+      return kernelCall(kernel.pauseRoutine, call);
+    case "routine.resume":
+      return kernelCall(kernel.resumeRoutine, call);
+    case "routine.trigger.disable":
+      return kernelCall(kernel.disableRoutineTrigger, call);
+  }
+};
+
+/** A pause, a resume or a trigger disable runs through the kernel; every other request keeps the store path. */
+const executeWith =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+    kernel: RoutineKernel,
+  ): RoutineDatabaseOperations["executeRoutineRequest"] =>
+  (actorId, request, read) =>
+    isRoutineKernelRequest(request)
+      ? Effect.flatMap(decodeKernelRequest(request), (decoded) =>
+          callKernel(kernel, actorId, decoded),
+        )
+      : wrapStoreWrite(semaphore, Effect.void, (now) =>
+          executeRoutineStoreRequest(
+            { actorId, database, now, ...read },
+            request,
+          ),
+        );
+
+type WriteOperations = Pick<
+  RoutineDatabaseOperations,
+  | "attachRoutineFireSession"
+  | "claimDueRoutineFires"
+  | "failStaleRoutineLaunches"
+  | "recordRoutineTriggerCall"
+  | "settleRoutineFire"
+>;
+
+/** The Node's own routine writes: fire claims, launches and settlements, and signed trigger calls. */
+const writeOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): WriteOperations => ({
   attachRoutineFireSession: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       attachFireSession(database, input, now);
@@ -147,15 +290,10 @@ export const makeRoutineDatabaseOperations = (
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       claimDueFires(database, now, limit),
     ),
-  executeRoutineRequest: (actorId, request, read) =>
-    wrapStoreWrite(semaphore, Effect.void, (now) =>
-      executeRoutineStoreRequest({ actorId, database, now, ...read }, request),
-    ),
   failStaleRoutineLaunches: () =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       failStaleLaunches(database, now),
     ),
-  ...readOperations(database),
   recordRoutineTriggerCall: (call) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       recordTriggerCall({ database, now }, call),
@@ -165,3 +303,42 @@ export const makeRoutineDatabaseOperations = (
       settleFire(database, { fireId, now, settlement });
     }),
 });
+
+/** The pause, the resume and the trigger disable, each through the kernel. */
+const kernelWith = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): RoutineKernel => ({
+  disableRoutineTrigger: kernelOperationWith(database, semaphore, {
+    method: "routine.trigger.disable",
+    parameters: routineTriggerDisableParametersSchema,
+    request: (parameters) => ({
+      method: "routine.trigger.disable",
+      parameters,
+    }),
+  }),
+  pauseRoutine: kernelOperationWith(database, semaphore, {
+    method: "routine.pause",
+    parameters: routineTransitionParametersSchema,
+    request: (parameters) => ({ method: "routine.pause", parameters }),
+  }),
+  resumeRoutine: kernelOperationWith(database, semaphore, {
+    method: "routine.resume",
+    parameters: routineTransitionParametersSchema,
+    request: (parameters) => ({ method: "routine.resume", parameters }),
+  }),
+});
+
+/** Routine writes share the Node's single writer, so the next claim reads each committed pause. */
+export const makeRoutineDatabaseOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): RoutineDatabaseOperations => {
+  const kernel = kernelWith(database, semaphore);
+  return {
+    ...kernel,
+    ...writeOperations(database, semaphore),
+    executeRoutineRequest: executeWith(database, semaphore, kernel),
+    ...readOperations(database),
+  };
+};
