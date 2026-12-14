@@ -78,7 +78,7 @@ export type MetaToolContext = {
 const TOOLS: Readonly<
   Record<
     MetaToolName,
-    Pick<MetaToolDefinition, "description" | "readOnly"> & {
+    Pick<MetaToolDefinition, "description"> & {
       readonly input: Schema.Top;
     }
   >
@@ -87,43 +87,38 @@ const TOOLS: Readonly<
     description:
       "Ask a person to confirm an operation you may not run yourself; returns the ask's ID.",
     input: metaToolAskInputEffectSchema,
-    readOnly: false,
   },
   call: {
     description:
       "Run an R0 or R1 operation by ID with its parameters and a command ID; an R2 or R3 one answers ask-required.",
     input: metaToolInvocationEffectSchema,
-    readOnly: false,
   },
   describe: {
     description:
       "Read one operation by ID: its risk class, description and parameter schema.",
     input: metaToolDescribeInputEffectSchema,
-    readOnly: true,
   },
   preview: {
     description:
       "Show what an operation would change, without running it, and whether call or ask runs it.",
     input: metaToolInvocationEffectSchema,
-    readOnly: true,
   },
   search: {
     description:
       "Find the operations you may use by words in their ID, domain or description.",
     input: metaToolSearchInputEffectSchema,
-    readOnly: true,
   },
   wait: {
     description:
       "Wait up to timeoutMs for a run or task to settle; answers its terminal state or timed-out.",
     input: metaToolWaitInputEffectSchema,
-    readOnly: true,
   },
 };
 
 /**
- * The six tool definitions, in `META_TOOL_NAMES` order. `call` carries the
- * destructive hint unless every operation it may reach reads.
+ * The six tool definitions, in `META_TOOL_NAMES` order. `call` and `ask`
+ * change something; `call` carries the destructive hint unless every
+ * operation it may reach reads.
  */
 export const metaToolDefinitions = (
   callDestructive = true,
@@ -135,6 +130,7 @@ export const metaToolDefinitions = (
       destructive: name === "call" && callDestructive,
       inputSchema: inputSchemaFor(input),
       name,
+      readOnly: name !== "call" && name !== "ask",
     };
   });
 

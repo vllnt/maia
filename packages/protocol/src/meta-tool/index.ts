@@ -26,12 +26,6 @@ export {
   metaToolWaitResultSchema,
 } from "./contract.js";
 export {
-  META_TOOL_NAMES,
-  META_TOOL_RISK_CLASSES,
-  type MetaToolName,
-  type MetaToolRiskClass,
-} from "./policy.js";
-export {
   bindMetaToolInvocation,
   describeMetaToolContext,
   gateMetaToolCall,
@@ -41,6 +35,5 @@ export {
   metaToolContext,
   type MetaToolDefinition,
   metaToolDefinitions,
-  metaToolRiskClassOf,
   searchMetaToolContext,
 } from "./projection.js";
