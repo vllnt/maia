@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { arch, platform } from "node:os";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
@@ -686,4 +687,55 @@ void test("a cache entry that cannot be published is a miss and leaves no partia
     readdirSync(directory).filter((name) => name.endsWith(".partial")),
     [],
   );
+});
+
+void test("a cache root that is a file or cannot be entered is a miss, and the write never throws", (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  writeFileSync(directory, "not a directory");
+  assert.equal(writeCachedBase(directory, key, hostBase(commit)), false);
+  assert.equal(readCachedBase(directory, key), undefined);
+  rmSync(directory);
+  mkdirSync(directory, { mode: 0o700 });
+  chmodSync(directory, 0o000);
+  try {
+    if (process.getuid?.() !== 0) {
+      assert.equal(writeCachedBase(directory, key, hostBase(commit)), false);
+      assert.equal(readCachedBase(directory, key), undefined);
+    }
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+});
+
+/**
+ * A fixture npm first on PATH that prints `version`, or fails without one,
+ * for the rest of the test.
+ * @param {import("node:test").TestContext} context @param {string | undefined} version
+ */
+const fixtureNpm = (context, version) => {
+  const bin = mkdtempSync(join(tmpdir(), "maia-metrics-npm-"));
+  const saved = process.env.PATH;
+  context.after(() => {
+    process.env.PATH = saved;
+    rmSync(bin, { force: true, recursive: true });
+  });
+  const body = version === undefined ? "exit 1" : `echo ${version}`;
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\n${body}\n`);
+  chmodSync(join(bin, "npm"), 0o755);
+  process.env.PATH = `${bin}${delimiter}${saved ?? ""}`;
+};
+
+void test("the key follows the npm on PATH, and an npm that cannot report a version gives none", (context) => {
+  const { commit, root } = cachedClone(context);
+  /** @param {string} [version] */
+  const keyWith = (version) => {
+    fixtureNpm(context, version);
+    return baseCacheKey(root, commit, ["size", "health"]);
+  };
+  const older = keyWith("11.19.1");
+  const newer = keyWith("11.21.3");
+  assert.equal(older?.npm, "11.19.1");
+  assert.equal(newer?.npm, "11.21.3");
+  assert.notDeepEqual(older, newer);
+  assert.equal(keyWith(), undefined);
 });

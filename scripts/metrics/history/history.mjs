@@ -233,6 +233,15 @@ export const readCachedBase = (directory, key) => {
   }
 };
 
+/** Removes a partial entry where it can: a cache root that is a file or that nobody may enter holds none. @param {string} path */
+const removeQuietly = (path) => {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // The write left nothing there.
+  }
+};
+
 /**
  * Keeps a base snapshot that matches `key`, written whole or not at all, so a
  * reader in another worktree never reads half a file. A write that fails
@@ -252,7 +261,7 @@ export const writeCachedBase = (directory, key, snapshot) => {
     renameSync(partial, path);
     return true;
   } catch {
-    rmSync(partial, { force: true });
+    removeQuietly(partial);
     return false;
   }
 };

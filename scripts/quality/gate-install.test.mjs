@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -107,6 +109,35 @@ void test("never scans or names a path through a linked parent", () => {
       rmSync(join(root, "packages"), { recursive: true });
       symlinkSync(outside, join(root, "packages"));
       assert.equal(findWritableInstallPath(root, "linux"), undefined);
+    } finally {
+      rmSync(outside, { force: true, recursive: true });
+    }
+  });
+});
+
+void test("the suggested fix never passes through a linked parent", () => {
+  withInstall((root) => {
+    const outside = mkdtempSync(join(tmpdir(), "gate-install-outside-"));
+    try {
+      mkdirSync(join(outside, "agent"));
+      chmodSync(join(outside, "agent"), 0o775);
+      rmSync(join(root, "packages"), { recursive: true });
+      symlinkSync(outside, join(root, "packages"));
+      chmodSync(join(root, "node_modules"), 0o775);
+      const message = (() => {
+        try {
+          assertPrivateInstall(root, "linux");
+          return "";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      })();
+      assert.match(message, /^node_modules is writable by group or others/u);
+      const command = /run (chmod -R go-w [^,]+),/u.exec(message)?.[1];
+      assert.equal(command, "chmod -R go-w node_modules");
+      spawnSync("sh", ["-c", command], { cwd: root });
+      assert.equal(statSync(join(outside, "agent")).mode & 0o777, 0o775);
+      assert.equal(statSync(join(root, "node_modules")).mode & 0o777, 0o755);
     } finally {
       rmSync(outside, { force: true, recursive: true });
     }

@@ -24,22 +24,24 @@ const linkFree = (root, path) =>
       return stats !== undefined && !stats.isSymbolicLink();
     });
 
+/** The install roots the check reads and the fix names: there, and no link on the way. @param {string} root */
+const checkedRoots = (root) =>
+  installPaths.filter((path) => linkFree(root, path));
+
 /** @param {string} root @param {NodeJS.Platform} [platform] @returns {string | undefined} */
 export const findWritableInstallPath = (root, platform = process.platform) => {
   if (platform === "win32") return;
   const found = firstWritablePath(
-    installPaths
-      .filter((path) => linkFree(root, path))
-      .map((path) => join(root, path)),
+    checkedRoots(root).map((path) => join(root, path)),
   );
   return found === undefined ? undefined : relative(root, found);
 };
 
-/** Throws, naming the path and the fix, when the install is writable by group or others. @param {string} root @param {NodeJS.Platform} [platform] */
+/** Throws, naming the path and a fix that reaches no link, when the install is writable by group or others. @param {string} root @param {NodeJS.Platform} [platform] */
 export const assertPrivateInstall = (root, platform = process.platform) => {
   const path = findWritableInstallPath(root, platform);
   if (path === undefined) return;
   throw new Error(
-    `${path} is writable by group or others, and the Node build refuses such an install after minutes of work. In the checkout, run chmod -R go-w ${installPaths.join(" ")}, and install under umask 022.`,
+    `${path} is writable by group or others, and the Node build refuses such an install after minutes of work. In the checkout, run chmod -R go-w ${checkedRoots(root).join(" ")}, and install under umask 022.`,
   );
 };
