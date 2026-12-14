@@ -80,8 +80,8 @@ export const maskAddress = (address) => {
 };
 
 /**
- * A commit or tag object's identities, its trailers included, and its
- * message without the trailers.
+ * A commit or tag object's header block, its identities (trailers included,
+ * each with its message line), and its message with and without trailers.
  * @param {string} text
  */
 export const splitObject = (text) => {
@@ -90,11 +90,17 @@ export const splitObject = (text) => {
   const message = end === -1 ? "" : text.slice(end + 2);
   const own = [
     ...headers.matchAll(/^(author|committer|tagger) [^<\n]*<([^>\n]*)>/gmu),
-  ].map(([, role = "", address = ""]) => ({ address, role }));
+  ].map(([, role = "", address = ""]) => ({ address, line: 0, role }));
+  // A trailer keeps its 1-based message line; a header's line is 0.
   const trailers = [...message.matchAll(trailerPattern)].map(
-    ([, role = "", address = ""]) => ({ address, role: role.toLowerCase() }),
+    ({ 1: role = "", 2: address = "", index }) => ({
+      address,
+      line: message.slice(0, index).split("\n").length,
+      role: role.toLowerCase(),
+    }),
   );
   return {
+    headers,
     identities: [...own, ...trailers],
     message,
     untrailed: message.replaceAll(trailerPattern, ""),
@@ -139,35 +145,51 @@ export const identityFix = (base) =>
   `set your GitHub noreply address (GitHub settings, Emails: <id>+<login>@users.noreply.github.com) with git config user.email <address>, then rewrite the commits: git commit --amend --reset-author --no-edit for the last one, or git rebase --exec 'git commit --amend --reset-author --no-edit' ${base} for several (a Co-authored-by or Signed-off-by trailer needs the same address, and an address in the message comes out, both edited with git commit --amend); push the branch again`;
 
 /**
- * The commits of `git rev-list --header` output that name an address outside
- * the rules: their author, committer, `Co-authored-by` and `Signed-off-by`,
- * and any other address their message holds outside placeholder domains, as
- * the address check of `pnpm public:check` reads it (a trailer it does not
- * own, an indented or malformed one, body text).
- * Each record is the raw header block, then the message indented four spaces.
+ * The addresses outside the rules in one object (`splitObject` reads it, so
+ * a draft goes after a blank line): its identities, and any other address
+ * its message holds outside placeholder domains, as `pnpm public:check` reads
+ * it. Each finding starts with `label`.
+ * @param {string} label @param {string} text
+ * @returns {ReadonlyArray<string>}
+ */
+export const objectIdentityProblems = (label, text) => {
+  const { identities, untrailed } = splitObject(text);
+  return [
+    ...identities
+      .filter(
+        ({ address, role }) =>
+          identityClass(role, address, { anyAccount: true }) === "",
+      )
+      .map(
+        ({ address, line, role }) =>
+          `${label} ${role} ${maskAddress(address)} is not a GitHub noreply address${line > 0 ? ` (message line ${String(line)})` : ""}`,
+      ),
+    ...addressesIn(untrailed).map(
+      ({ address, line }) =>
+        `${label} message line ${String(line)} holds the address ${maskAddress(address)}`,
+    ),
+  ];
+};
+
+/**
+ * A `git rev-list --header` record's id and raw object (unindented message).
+ * @param {string} record
+ */
+export const recordObject = (record) => {
+  const sha = record.split("\n", 1)[0] ?? "";
+  return {
+    sha,
+    text: record.slice(sha.length + 1).replaceAll(/^ {4}/gmu, ""),
+  };
+};
+
+/**
+ * The problems of `git rev-list --header` output's commits.
  * @param {ReadonlyArray<string>} records
  * @returns {ReadonlyArray<string>}
  */
 export const changeIdentityProblems = (records) =>
   records.flatMap((record) => {
-    const sha = record.split("\n", 1)[0] ?? "";
-    const commit = sha.slice(0, 8);
-    const { identities, untrailed } = splitObject(
-      record.slice(sha.length + 1).replaceAll(/^ {4}/gmu, ""),
-    );
-    return [
-      ...identities
-        .filter(
-          ({ address, role }) =>
-            identityClass(role, address, { anyAccount: true }) === "",
-        )
-        .map(
-          ({ address, role }) =>
-            `${commit} ${role} ${maskAddress(address)} is not a GitHub noreply address`,
-        ),
-      ...addressesIn(untrailed).map(
-        ({ address, line }) =>
-          `${commit} message line ${String(line)} holds the address ${maskAddress(address)}`,
-      ),
-    ];
+    const { sha, text } = recordObject(record);
+    return objectIdentityProblems(sha.slice(0, 8), text);
   });
