@@ -291,10 +291,12 @@ CHANGED.forEach(({ argv, command, name, preview }) => {
       requests,
       { script: { preview } },
     );
-    // The SDK refuses the preview as invalid_response; the CLI reports any
-    // answer it cannot read as node_unavailable.
-    assert.equal(result.code, 69, result.stderr);
-    assert.equal(refusal(result.stderr).code, "node_unavailable");
+    assert.equal(result.code, 70, result.stderr);
+    assert.deepEqual(field(JSON.parse(result.stderr), "error"), {
+      code: "invalid_response",
+      message: "The Node's answer did not match the request.",
+      retryable: false,
+    });
     assert.deepEqual(methods(requests), [`session.${command}.preview`]);
   });
 });

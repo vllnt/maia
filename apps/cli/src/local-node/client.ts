@@ -279,6 +279,12 @@ const LOCAL_SATURATED_ERROR: ProtocolError = {
   message: "Local node saturated.",
   retryable: true,
 };
+/** The SDK refused the Node's answer: the same request gets the same answer, so a retry cannot help. */
+const LOCAL_INVALID_RESPONSE_ERROR: ProtocolError = {
+  code: "invalid_response",
+  message: "The Node's answer did not match the request.",
+  retryable: false,
+};
 
 const maiaClientErrorCode = (error: unknown): string | undefined => {
   if (
@@ -370,6 +376,7 @@ export const discoveryReason = (
 
 const localOperationError = (code: string): ProtocolError | undefined => {
   if (code === "deadline_exceeded") return LOCAL_DEADLINE_ERROR;
+  if (code === "invalid_response") return LOCAL_INVALID_RESPONSE_ERROR;
   if (code === "outcome_unknown") return LOCAL_OUTCOME_UNKNOWN_ERROR;
   if (code === "saturated") return LOCAL_SATURATED_ERROR;
   return undefined;
