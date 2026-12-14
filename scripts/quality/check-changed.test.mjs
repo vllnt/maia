@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import console from "node:console";
 import {
   chmodSync,
   existsSync,
@@ -19,6 +20,11 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import {
+  compareSnapshots,
+  failingRows,
+  parseAcceptances,
+} from "../metrics/verdict/index.mjs";
 
 import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
@@ -30,6 +36,7 @@ import {
   planChange,
   planGate,
   requiredQuickCoverage,
+  runCommandLine,
   runGate,
   toolingTestConcurrency,
   toolingTestStep,
@@ -104,10 +111,11 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     names: ["@maiaos/cli", "@maiaos/node"],
     reason: "cli",
   });
-  const packages = steps.at(-2);
+  const packages = steps.at(-3);
   assert.deepEqual(steps.map(({ name }) => name).slice(13), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "exact metrics",
     "growth budget",
   ]);
   assert.deepEqual(packages?.arguments.slice(-2), [
@@ -229,6 +237,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "tooling lint",
       "tooling typecheck",
       "tooling tests",
+      "exact metrics",
       "growth budget",
     ],
   );
@@ -246,9 +255,10 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     "tooling typecheck",
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "exact metrics",
     "growth budget",
   ]);
-  assert.deepEqual(steps.at(-2)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
+  assert.deepEqual(steps.at(-3)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
 });
 
 void test("a quality script and a Markdown file plan the tooling checks and no package step", () => {
@@ -298,7 +308,7 @@ void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
     root: repositoryRoot,
     scope: { kind: "all", reason: "turbo.json" },
   });
-  const turbo = steps.at(-2)?.arguments ?? [];
+  const turbo = steps.at(-3)?.arguments ?? [];
   assert.ok(turbo.includes("--concurrency=2"));
 });
 
@@ -385,10 +395,11 @@ void test("root changes run every check without package filters", () => {
     "tooling typecheck",
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "exact metrics",
     "growth budget",
   ]);
   assert.equal(
-    steps.at(-2)?.arguments.some((argument) => argument.startsWith("--filter")),
+    steps.at(-3)?.arguments.some((argument) => argument.startsWith("--filter")),
     false,
   );
 });
@@ -844,18 +855,55 @@ const runWithFakeFlock = (arguments_, extra = {}, flockStatus = 7) => {
 const lockRequest = (directory) =>
   `1|--timeout 900 --conflict-exit-code 75|${join(directory, "maia-gate.lock")}`;
 
-void test("a gate reruns under the host lock and exits with its code", () => {
-  const { directory, recorded, status } = runWithFakeFlock(["--since", "HEAD"]);
+/**
+ * Runs the command line here, with the real host-lock adapter and the fake
+ * flock first on PATH, against an empty fixture checkout whose change plans
+ * a build, so nothing this worktree holds can stop it before the lock.
+ * @param {import("node:test").TestContext} context
+ * @param {Readonly<{ extra?: Readonly<Record<string, string>>; flockStatus?: number }>} [options]
+ */
+const lockedCommandLine = (context, { extra = {}, flockStatus = 7 } = {}) => {
+  const { directory, record } = fakeFlock(flockStatus);
+  const root = mkdtempSync(join(tmpdir(), "maia-gate-root-"));
+  const names = ["PATH", "TMPDIR", ...Object.keys(extra)];
+  const saved = new Map(names.map((name) => [name, process.env[name]]));
+  context.after(() => {
+    saved.forEach((value, name) => {
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    });
+    rmSync(directory, { force: true, recursive: true });
+    rmSync(root, { force: true, recursive: true });
+  });
+  Object.assign(process.env, extra, {
+    ["PATH"]: `${directory}${delimiter}${saved.get("PATH") ?? ""}`,
+    ["TMPDIR"]: directory,
+  });
+  const errors = context.mock.method(console, "error", () => "");
+  const status = runCommandLine({
+    arguments_: ["--base", "origin/main"],
+    environment: {},
+    root,
+    run: () => assert.fail("the gate ran without the lock"),
+    scopeOf: () => ({ kind: "all", reason: "fixture" }),
+  });
+  const stderr = errors.mock.calls.map((call) => String(call.arguments[0]));
+  const recorded = existsSync(record) ? readFileSync(record, "utf8") : "";
+  return { directory, recorded, status, stderr: stderr.join("\n") };
+};
+
+void test("a gate reruns under the host lock and exits with its code", (context) => {
+  const { directory, recorded, status } = lockedCommandLine(context);
   assert.equal(status, 7);
   assert.equal(recorded, lockRequest(directory));
 });
 
-void test("a gate that waited 15 minutes for the host lock stops and says a push does not need it", () => {
-  const { status, stderr } = runWithFakeFlock(["--since", "HEAD"], {}, 75);
+void test("a gate that waited 15 minutes for the host lock stops and says a push does not need it", (context) => {
+  const { status, stderr } = lockedCommandLine(context, { flockStatus: 75 });
   assert.equal(status, 1);
   assert.match(
     stderr,
-    /^Another gate held the host lock for 15 minutes, .* pnpm check:changed --quick, and CI runs every check\.\n$/u,
+    /^Another gate held the host lock for 15 minutes, .* pnpm check:changed --quick, and CI runs every check\.$/u,
   );
 });
 
@@ -881,11 +929,10 @@ void test("a gate below the memory floor refuses before its first check", () => 
   assert.doesNotMatch(result.stdout, /Gate against|PASS|FAIL/u);
 });
 
-void test("the memory floor is checked under the host lock, not before it", () => {
-  const { directory, recorded, status } = runWithFakeFlock(
-    ["--since", "HEAD"],
-    unreachableFloor,
-  );
+void test("the memory floor is checked under the host lock, not before it", (context) => {
+  const { directory, recorded, status } = lockedCommandLine(context, {
+    extra: unreachableFloor,
+  });
   assert.equal(status, 7);
   assert.equal(recorded, lockRequest(directory));
 });
@@ -906,4 +953,270 @@ void test("a dry run runs no check, so the memory floor does not refuse it", () 
     unreachableFloor,
   );
   assert.equal(status, 0);
+});
+
+/**
+ * A fixture checkout whose install has one file group can write.
+ * @param {import("node:test").TestContext} context
+ */
+const writableInstall = (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-gate-install-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  mkdirSync(join(root, "node_modules"));
+  chmodSync(join(root, "node_modules"), 0o755);
+  writeFileSync(join(root, "node_modules/a.js"), "");
+  chmodSync(join(root, "node_modules/a.js"), 0o664);
+  return root;
+};
+
+/**
+ * The command line's steps for a fixture whose change has `kind` of scope:
+ * "lock" when it would take the host lock, "run" when it would run the gate
+ * here.
+ * @param {string} root @param {ReadonlyArray<string>} arguments_
+ * @param {Readonly<{ held?: Readonly<NodeJS.ProcessEnv>; kind: "all" | "none" }>} change
+ */
+const commandLine = (root, arguments_, { held = {}, kind }) => {
+  /** @type {Array<string>} */
+  const calls = [];
+  const code = runCommandLine({
+    arguments_: ["--base", "origin/main", ...arguments_],
+    environment: held,
+    rerun: () => {
+      calls.push("lock");
+      return { status: 0 };
+    },
+    root,
+    run: () => {
+      calls.push("run");
+      return 0;
+    },
+    scopeOf: () => ({ kind, reason: "fixture" }),
+  });
+  return { calls, code };
+};
+
+void test("a gate that plans a build refuses a group-writable install before it takes the lock", (context) => {
+  const root = writableInstall(context);
+  assert.throws(
+    () =>
+      runCommandLine({
+        arguments_: ["--base", "origin/main"],
+        environment: {},
+        rerun: () => assert.fail("the gate took the lock before the check"),
+        root,
+        run: () => assert.fail("the gate ran"),
+        scopeOf: () => ({ kind: "all", reason: "fixture" }),
+      }),
+    /^Error: node_modules\/a\.js is writable by group or others/u,
+  );
+});
+
+void test("the install check runs once, before the lock, and only for a planned build", (context) => {
+  const root = writableInstall(context);
+  assert.deepEqual(commandLine(root, [], { kind: "none" }).calls, ["lock"]);
+  assert.deepEqual(commandLine(root, ["--quick"], { kind: "all" }).calls, [
+    "run",
+  ]);
+  const underTheLock = commandLine(root, [], {
+    held: { ["MAIA_GATE_LOCKED"]: "1" },
+    kind: "all",
+  });
+  assert.deepEqual(underTheLock.calls, ["run"]);
+});
+
+/** CI's Metrics job's `SIZE_METRICS`: the CLI size that always needs a verdict. */
+const ciSizeMetrics =
+  "cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
+
+/** @typedef {import("./change-scope.mjs").ChangeScope} Scope */
+/** @typedef {import("../metrics/snapshot/index.mjs").Snapshot} Snapshot */
+
+/**
+ * The gate's exact metrics step for a scope, or none.
+ * @param {Scope} scope
+ * @param {Readonly<{ base?: string; quick?: boolean; root?: string }>} [options]
+ */
+const exactMetrics = (
+  scope,
+  { base = "origin/main", quick = false, root = repositoryRoot } = {},
+) => {
+  const steps = planGate({
+    base,
+    changedPaths: ["services/node/src/a.ts"],
+    environment,
+    quick,
+    root,
+    scope,
+  }).filter(({ name }) => name === "exact metrics");
+  assert.ok(steps.length < 2);
+  return steps[0];
+};
+
+/** @param {string} digit @param {Snapshot["measurements"]} measurements @returns {Snapshot} */
+const measured = (digit, measurements) => ({
+  createdAt: "2026-12-13T00:00:00.000Z",
+  environment: {
+    arch: "x64",
+    ci: false,
+    cpuCount: 12,
+    cpuModel: "m",
+    loadAverage: [1, 1, 1],
+    memoryBytes: 1,
+    node: "v24.22.1",
+    platform: "linux",
+  },
+  measurements,
+  schema: "maia.metrics/v1",
+  source: { dirty: false, revision: digit.repeat(40) },
+  suites: ["size", "health"],
+});
+
+/**
+ * The metrics that fail the full gate for a change of `scope` from `base` to
+ * `head`, given the change's own trailers: the gate must plan CI's exact
+ * suites, with the CLI size CI requires, against the merge base.
+ * @param {Scope} scope
+ * @param {Readonly<{ base: Snapshot; head: Snapshot; trailers?: string }>} change
+ */
+const gateFailures = (scope, { base, head, trailers = "" }) => {
+  const step = exactMetrics(scope);
+  assert.ok(step, "the full gate runs CI's exact metrics");
+  /** @param {string} name */
+  const option = (name) => step.arguments[step.arguments.indexOf(name) + 1];
+  assert.equal(option("--suite"), "size,health");
+  assert.equal(option("--require"), ciSizeMetrics);
+  assert.equal(option("--base"), option("--accepted-since"));
+  const acceptances = parseAcceptances(trailers);
+  const rows = compareSnapshots({ acceptances, base, head, mode: "stored" });
+  return failingRows(rows).map(({ key }) => key);
+};
+
+/** @type {Scope} */
+const nodeChange = {
+  kind: "packages",
+  names: ["@maiaos/node"],
+  reason: "services/node",
+};
+
+/** @param {string} digit @param {number} grown */
+const nodePack = (digit, grown) =>
+  measured(digit, [
+    {
+      metric: "package.pack.bytes",
+      subject: "@maiaos/node",
+      value: 90_000 + grown,
+    },
+    {
+      metric: "package.pack.unpacked_bytes",
+      subject: "@maiaos/node",
+      value: 400_000 + grown * 4,
+    },
+  ]);
+
+const packKeys = [
+  "package.pack.bytes[@maiaos/node]",
+  "package.pack.unpacked_bytes[@maiaos/node]",
+];
+const packChange = { base: nodePack("a", 0), head: nodePack("b", 5199) };
+
+/** The change's own trailer values accepting `keys`. @param {ReadonlyArray<string>} keys */
+const accepting = (keys) => ({
+  ...packChange,
+  trailers: keys.map((key) => `${key} The Node ships the proxy`).join("\n"),
+});
+
+/** @param {string} digit @param {number} value */
+const webDependencies = (digit, value) =>
+  measured(digit, [
+    { metric: "dependencies.production", subject: "@maiaos/web", value },
+  ]);
+
+void test("a Node pack growth the size of #485 fails the full gate", () => {
+  assert.deepEqual(gateFailures(nodeChange, packChange).toSorted(), packKeys);
+});
+
+void test("a trailer accepts the one metric key it names, and a key without its subject accepts none", () => {
+  const [packed = "", unpacked = ""] = packKeys;
+  assert.deepEqual(gateFailures(nodeChange, accepting([packed])), [unpacked]);
+  assert.deepEqual(
+    gateFailures(nodeChange, accepting(["package.pack.bytes"])).toSorted(),
+    packKeys,
+  );
+  assert.deepEqual(gateFailures(nodeChange, accepting(packKeys)), []);
+});
+
+void test("a web dependency the size of #477 fails the full gate's health suite", () => {
+  /** @type {Scope} */
+  const web = { kind: "packages", names: ["@maiaos/web"], reason: "apps/web" };
+  const change = {
+    base: webDependencies("a", 9),
+    head: webDependencies("b", 12),
+  };
+  assert.deepEqual(gateFailures(web, change), [
+    "dependencies.production[@maiaos/web]",
+  ]);
+});
+
+void test("the quick checks and a documentation change never run the metrics", () => {
+  assert.equal(exactMetrics({ kind: "none", reason: "docs" }), undefined);
+  /** @type {ReadonlyArray<Scope>} */
+  const scopes = [
+    nodeChange,
+    { kind: "tooling", reason: "scripts" },
+    { kind: "all", reason: "turbo.json" },
+  ];
+  scopes.forEach((scope) => {
+    assert.equal(exactMetrics(scope, { quick: true }), undefined);
+  });
+});
+
+/**
+ * A fixture clone whose HEAD and the `upstream` branch each added a commit
+ * after the commit it returns, their merge base.
+ * @param {import("node:test").TestContext} context
+ */
+const forkedClone = (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-exact-metrics-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: root });
+  /** @param {string} name */
+  const commit = (name) => {
+    writeFileSync(join(root, name), name);
+    git(["add", name]);
+    git(["commit", "--quiet", "-m", name]);
+    return git(["rev-parse", "HEAD"]).trim();
+  };
+  const fork = commit("a");
+  git(["branch", "upstream"]);
+  commit("b");
+  git(["switch", "--quiet", "upstream"]);
+  commit("c");
+  git(["switch", "--quiet", "-"]);
+  return { fork, root };
+};
+
+void test("the exact metrics compare with the merge base and count the change's own trailers", (context) => {
+  const { fork, root } = forkedClone(context);
+  const step = exactMetrics(nodeChange, { base: "upstream", root });
+  assert.ok(step, "the full gate runs CI's exact metrics");
+  assert.deepEqual(step.arguments.slice(1, 5), [
+    "--base",
+    "upstream",
+    "--accepted-since",
+    "upstream",
+  ]);
+  assert.deepEqual(step.atStart?.().arguments.slice(1, 5), [
+    "--base",
+    fork,
+    "--accepted-since",
+    fork,
+  ]);
 });

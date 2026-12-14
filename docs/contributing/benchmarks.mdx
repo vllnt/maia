@@ -25,6 +25,7 @@ pnpm metrics --suite terminal [--quick]     # the reference terminal multiplexer
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
 pnpm metrics:compare --snapshot <file>      # against a stored snapshot, as CI does
+pnpm metrics:compare --suite size,health    # the base from the base cache after one run
 ```
 
 `pnpm metrics` writes `.artifacts/metrics/<sha>.json` (`<sha>-dirty.json`
@@ -914,6 +915,26 @@ A new field or meaning needs `maia.metrics/v2`.
 ## History
 
 - **Locally:** `.artifacts/metrics/`, ignored by Git, one file per revision.
+- **Base cache:** `pnpm metrics:compare --base` with the `size` and `health`
+  suites alone (what `pnpm check:changed` runs) keeps the clean base
+  snapshot it measured in `maia-metrics-cache/` under the clone's Git common
+  directory, so every worktree of the clone shares it. A later run with the
+  same key compares with it as a stored snapshot, without a base worktree,
+  install or build; the head is still built and measured. The key is the base
+  commit, the platform, the architecture, the Node, npm and pnpm versions, the
+  suites, and the tree of `scripts/` and the lockfile of the checkout that
+  measured it. A checkout whose `scripts/` or lockfile has local changes, or
+  that cannot report a version, neither reads nor writes the cache. An entry
+  measures the base again when it is not a regular file, does not decode,
+  fails its SHA-256 over key and snapshot, is dirty, matches another key, or
+  lacks a value other than the client bundles the gate never builds; the cache
+  never keeps such a base either. A cache that cannot be written is skipped.
+  `--keep-worktree` always measures the base, so the worktree is there to
+  inspect. A base worktree is installed and built under umask 022, with group
+  and world write access removed after the install, whatever the caller's
+  umask. A run with any other suite never uses it: wall time compares
+  on one machine in one run only, and coverage runs tests, whose outcome can
+  depend on the host. Deleting the directory loses nothing.
 - **In CI:** each passing `metrics` job of a push to main uploads its
   snapshot as the `maia-metrics-baseline` artifact (kept 90 days); a pull
   request and a merge group upload none. A push asks the Actions API for the
@@ -982,6 +1003,7 @@ A new field or meaning needs `maia.metrics/v2`.
 | pre-commit, pre-push   | nothing new: hooks stay fast; the protocol declaration ceilings keep running in its build. The CLI's size has no lock in its tests: this job is its one gate (D-458) |                                                                       |                         |
 | CI, every event        | an exact metric past `fail`: a new dependency, a larger lint or source-organization baseline, an artifact past its fail size, 20 more lockfile packages              | an exact metric past `warn` (a GitHub annotation and the job summary) | wall time (CLI startup) |
 | `pnpm metrics:compare` | the same as CI and the Node's idle base more than 10% above its accepted value, and the command exits 1                                                              | the same, plus significant wall-time regressions on this machine      |                         |
+| `pnpm check:changed`   | CI's exact metrics (`size`, `health`) against the merge base, with the CLI size required and the trailers of the change's own commits; nothing is accepted for you   | the same as CI                                                        |                         |
 
 **Triage.** A failing `metrics` job fails the pull request, a merge group or
 a push to main (which turns main red) with an annotation per metric. The
@@ -992,7 +1014,9 @@ description, which the job reads from the GitHub API on each run: accepting
 a regression takes an edit of the description and a rerun of the job, no new
 commit. A merge group and a push count the trailers of the commit they add;
 the merge queue writes that squash commit from the description, so its last
-paragraph lands there too. The lines read the same in either place:
+paragraph lands there too. `pnpm check:changed` reads commit trailers
+alone, so a regression accepted only in the description fails it until a
+commit carries the trailer. The lines read the same in either place:
 
 ```text
 build(cli): bundle the coordinator MCP server

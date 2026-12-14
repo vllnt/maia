@@ -81,7 +81,14 @@ tasks reach the script ([CI](#ci)); a script that no package task reaches runs
 no package task, and neither does a repository file that no package task reads
 (the canary workflow, the issue forms, `.prettierignore`). Any other
 change outside the packages (root configuration, `ci.yml`, the lockfile) runs
-everything. The growth budget runs last.
+everything. Every change but one to the documentation alone then runs the
+exact metrics, CI's `metrics` job without its wall time: `size` and `health`
+of your checkout against its merge base, with the CLI size that job requires
+and the `Metrics-Accepted` trailers of your own commits
+([benchmarks](./benchmarks.mdx#regression-policy)). The first run on a base
+builds it in a temporary worktree; later runs from any worktree of the clone
+reuse its clean snapshot ([base cache](./benchmarks.mdx#history)). The growth
+budget runs last.
 `--base <ref>` picks another base, `--since <ref>` checks only what changed
 after a later commit (the growth budget still measures the whole change), and
 `--dry-run` prints the plan. With `--since`, the format check and the script
@@ -128,6 +135,17 @@ The gate and the root scripts keep memory low on a shared host:
   reading is refused too, with the same override. The check runs once the
   gate holds the host lock, so a gate that waited reads the memory the other
   gate freed; `--dry-run` and `--quick` skip it.
+- Before it waits for the lock, a gate that plans a build refuses an install
+  that group or others can write: the first such path under `packages/agent`
+  or `node_modules`, which a checkout or install under umask 0002 leaves. The
+  Node build refuses that install too, but only after minutes of work. The
+  refusal names the path and the fix, run in the checkout: usually
+  `chmod -R go-w packages/agent node_modules`, then install under umask 022.
+  The fix names only the roots the check read: neither touches a root behind
+  a linked parent directory. The check runs once per gate, never again under
+  the lock; Windows, a change to documentation alone, `--dry-run` and
+  `--quick` skip it, and so does a caller that already holds the lock
+  (`MAIA_GATE_LOCKED=1`).
 - ESLint and `tsc` keep caches in `node_modules/.cache`, so a rerun checks
   only what changed. A type-aware lint rule can miss a type change in another
   file; CI starts every run with no ESLint cache and catches it.
@@ -1385,12 +1403,12 @@ gains a check that no CI job runs, or when this table lacks one.
 | Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
 | Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
-| Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
+| Size, health and startup metrics; the CLI size always needs a verdict (`check:changed`: size, health)          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
 `pnpm check:changed` runs the pre-push column, with every tooling test in
 place of the related tests, plus the affected packages' lint, typecheck,
-build and tests, on demand. The `CI result`
+build and tests and the exact metrics, on demand. The `CI result`
 job is the one check to require on `main` ([CI](#ci)); the genericity workflow
 reports under its own name and is required with it. `pnpm audit` and a licence
 check run in no gate.
@@ -2177,6 +2195,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
 ```sh
 pnpm metrics                                # size, health and CLI startup of this checkout
 pnpm metrics:compare                        # this checkout against its merge base with origin/main
+pnpm metrics:compare --suite size,health    # exact metrics alone: a cached base skips the base build
 pnpm metrics:compare --base origin/main~3   # against any ref, built in a temporary worktree
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 ```
