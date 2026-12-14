@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { operationParametersJsonSchemas } from "../coordinator-tool/index.js";
+import {
+  coordinatorToolDefinitions,
+  coordinatorToolName,
+  operationParametersJsonSchemas,
+  workerToolDefinitions,
+} from "../coordinator-tool/index.js";
 import {
   MAIA_FEATURE_OPERATIONS,
   MAIA_FEATURE_REGISTRY,
@@ -11,12 +16,14 @@ import {
   metaToolDescribeResultSchema,
   metaToolSearchResultSchema,
 } from "./contract.js";
-import { MAX_META_TOOL_SEARCH_RESULTS, META_TOOL_NAMES } from "./policy.js";
+import { META_TOOL_NAMES } from "./policy.js";
 import {
+  bindMetaToolInvocation,
   describeMetaToolContext,
   gateMetaToolCall,
+  type MetaToolCallerTool,
   type MetaToolCatalogDomain,
-  type MetaToolCatalogOperation,
+  type MetaToolContext,
   metaToolContext,
   metaToolDefinitions,
   metaToolRiskClassOf,
@@ -24,96 +31,121 @@ import {
 } from "./projection.js";
 
 /**
- * The most bytes an agent's serialized tool list may take, whatever the
- * catalog holds: the six definitions measure 2,931 bytes, against 45,454 for
- * the 69 per-operation coordinator tools they replace. 4 KiB leaves about
- * 40% headroom for wording and one more field per tool, and stays under a
- * tenth of the list it replaces.
+ * The most bytes the six tools' names, descriptions and input schemas may
+ * take, whatever the catalog holds. They measure 2,713 bytes, against
+ * 45,454 for the 69 per-operation coordinator tools in the same shape. 4 KiB
+ * leaves headroom for wording without letting the list grow with the catalog.
  */
 const MAX_TOOL_LIST_BYTES = 4096;
 
-/** The most bytes one full search answer may take: 20 entries with a 160-character summary each. */
-const MAX_SEARCH_RESULT_BYTES = 6144;
-
 const RISKS = ["read", "reversible", "consequential", "destructive"] as const;
 
-const syntheticOperation = (index: number): MetaToolCatalogOperation => {
-  const risk = RISKS[index % RISKS.length] ?? "read";
-  return {
-    method: `domain${String(index % 40).padStart(2, "0")}.operation${String(index).padStart(4, "0")}.run`,
-    policy: {
-      confirmation:
-        risk === "read" || risk === "reversible"
-          ? "none"
-          : "trusted-client-required",
-      effectClass: "none",
-      idempotency: "command-id",
-      ownReceipt: false,
-      receipt: "none",
-      releaseQualified: false,
-      revisionGuard: false,
-      risk,
-    },
-    projections: {
-      agent: { access: "eligible" },
-      cli: false,
-      coordinator: {
-        description: `Operation ${String(index)} changes one synthetic resource and reports what it did. ${"More detail. ".repeat(12)}`,
-        destructive: risk === "destructive",
-        readOnly: risk === "read",
-      },
-      desktop: false,
-      mobile: false,
-      paired: false,
-      voice: false,
-    },
-  };
-};
-
-/** A synthetic operation with its own ID and description. */
-const named = (
-  method: string,
-  description: string,
-): MetaToolCatalogOperation => {
-  const base = syntheticOperation(0);
-  return {
-    ...base,
-    method,
-    projections: {
-      ...base.projections,
-      coordinator: { description, destructive: false, readOnly: true },
-    },
-  };
-};
+const methodOf = (index: number) =>
+  `domain${String(index % 40).padStart(2, "0")}.operation${String(index).padStart(4, "0")}.run`;
 
 /** `count` operations over 40 domains, listed in reverse to prove the context sorts them. */
 const syntheticCatalog = (count: number): readonly MetaToolCatalogDomain[] =>
   Array.from({ length: 40 }, (_, domain) => ({
     id: `domain${String(domain).padStart(2, "0")}`,
-    operations: Array.from({ length: count }, (_, index) =>
-      syntheticOperation(index),
-    )
+    operations: Array.from({ length: count }, (_, index) => {
+      const risk = RISKS[index % RISKS.length] ?? "read";
+      return {
+        method: methodOf(index),
+        policy: {
+          confirmation:
+            risk === "read" || risk === "reversible"
+              ? "none"
+              : "trusted-client-required",
+          effectClass: "none",
+          idempotency: "command-id",
+          ownReceipt: false,
+          receipt: "none",
+          releaseQualified: false,
+          revisionGuard: false,
+          risk,
+        },
+      } as const;
+    })
       .filter((_, index) => index % 40 === domain)
       .toReversed(),
   })).toReversed();
 
-const schemasOf = (catalog: readonly MetaToolCatalogDomain[]) =>
-  Object.fromEntries(
-    catalog.flatMap(({ operations }) =>
-      operations.map(({ method }) => [
-        method,
-        { additionalProperties: false, type: "object" },
-      ]),
-    ),
-  );
+const syntheticTools = (count: number): readonly MetaToolCallerTool[] =>
+  Array.from({ length: count }, (_, index) => ({
+    description: `Operation ${String(index)} changes one synthetic resource. ${"More detail. ".repeat(12)}`,
+    inputSchema: {
+      additionalProperties: false,
+      properties: { commandId: { type: "string" }, name: { type: "string" } },
+      required: ["commandId", "name"],
+      type: "object",
+    },
+    operation: methodOf(index),
+  }));
 
 const everything = (catalog: readonly MetaToolCatalogDomain[]) => ({
   domains: catalog.map(({ id }) => id),
   operations: [],
 });
 
-const bytes = (value: unknown): number =>
-  new TextEncoder().encode(JSON.stringify(value)).byteLength;
+const only = (operation: string) => ({ domains: [], operations: [operation] });
+
+const listBytes = (
+  tools: readonly {
+    readonly description: string;
+    readonly inputSchema: unknown;
+    readonly name: string;
+  }[],
+) =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      tools: tools.map(({ description, inputSchema, name }) => ({
+        description,
+        inputSchema,
+        name,
+      })),
+    }),
+  ).byteLength;
+
+const serialized = (context: MetaToolContext) =>
+  JSON.stringify({
+    ...context,
+    commandBound: [...context.commandBound],
+    descriptions: [...context.descriptions],
+  });
+
+/** Every other registry operation the serialized context names, by ID or tool name. */
+const disclosed = (context: MetaToolContext, operation: string) => {
+  const text = serialized(context);
+  return MAIA_FEATURE_OPERATIONS.flatMap(({ method }) => [
+    method,
+    coordinatorToolName(method),
+  ])
+    .filter(
+      (name) => name !== operation && name !== coordinatorToolName(operation),
+    )
+    .filter((name) =>
+      new RegExp(
+        `(?<![a-z0-9._-])${name.replaceAll(".", "\\.")}(?![a-z0-9-]|[._][a-z0-9])`,
+        "u",
+      ).test(text),
+    );
+};
+
+/** Every operation's own parameter schema, as a paired client's surface would carry it. */
+const parameterTools = (): readonly MetaToolCallerTool[] =>
+  Object.entries(operationParametersJsonSchemas()).map(
+    ([operation, inputSchema]) => ({
+      description: `Runs ${operation}.`,
+      inputSchema,
+      operation,
+    }),
+  );
+
+const callOf = (context: MetaToolContext) =>
+  context.tools.find(({ name }) => name === "call");
+
+const searchSynthetic = (context: MetaToolContext) =>
+  searchMetaToolContext(context, { limit: 20, query: "run synthetic" });
 
 describe("meta-tool definitions", () => {
   it("lists exactly the six tools, in order, with an object input schema each", () => {
@@ -129,37 +161,55 @@ describe("meta-tool definitions", () => {
   });
 
   it("keeps the tool list under a fixed byte bound for a 1,000-operation catalog", () => {
-    const large = syntheticCatalog(1000);
-    const small = syntheticCatalog(10);
-    const largeContext = metaToolContext(
-      large,
-      everything(large),
-      schemasOf(large),
+    const large = metaToolContext(
+      syntheticCatalog(1000),
+      syntheticTools(1000),
+      everything(syntheticCatalog(1000)),
     );
-    const smallContext = metaToolContext(
-      small,
-      everything(small),
-      schemasOf(small),
+    const small = metaToolContext(
+      syntheticCatalog(10),
+      syntheticTools(10),
+      everything(syntheticCatalog(10)),
     );
-    expect(largeContext.entries).toHaveLength(1000);
-    expect(largeContext.tools).toHaveLength(6);
-    const listed = bytes({ tools: largeContext.tools });
-    expect(listed).toBeLessThanOrEqual(MAX_TOOL_LIST_BYTES);
-    expect(listed).toBe(bytes({ tools: smallContext.tools }));
-    const search = searchMetaToolContext(largeContext, {
-      limit: MAX_META_TOOL_SEARCH_RESULTS,
-      query: "operation",
-    });
-    expect(search.matches).toHaveLength(MAX_META_TOOL_SEARCH_RESULTS);
-    expect(search.truncated).toBe(true);
-    expect(bytes(search)).toBeLessThanOrEqual(MAX_SEARCH_RESULT_BYTES);
-    expect(metaToolSearchResultSchema.safeParse(search).success).toBe(true);
+    expect(large.entries).toHaveLength(1000);
+    expect(large.tools).toHaveLength(6);
+    expect(listBytes(large.tools)).toBeLessThanOrEqual(MAX_TOOL_LIST_BYTES);
+    expect(listBytes(large.tools)).toBe(listBytes(small.tools));
+    expect(listBytes(large.tools) * 10).toBeLessThan(
+      listBytes(coordinatorToolDefinitions()),
+    );
+  });
+
+  it("marks call destructive unless every operation it may reach reads", () => {
+    const coordinator = coordinatorToolDefinitions();
+    const archive = metaToolContext(
+      MAIA_FEATURE_REGISTRY,
+      coordinator,
+      only("session.archive"),
+    );
+    const reads = metaToolContext(
+      MAIA_FEATURE_REGISTRY,
+      coordinator,
+      only("session.show"),
+    );
+    expect(callOf(archive)?.destructive).toBe(true);
+    expect(callOf(reads)?.destructive).toBe(false);
+    expect(
+      gateMetaToolCall(archive, {
+        commandId: "cmd_01",
+        input: {},
+        operation: "session.archive",
+      }),
+    ).toMatchObject({ outcome: "run", risk: "R1" });
+    expect(
+      metaToolDefinitions().find(({ name }) => name === "call")?.destructive,
+    ).toBe(true);
   });
 });
 
 describe("meta-tool context", () => {
   const catalog = syntheticCatalog(80);
-  const schemas = schemasOf(catalog);
+  const tools = syntheticTools(80);
 
   it("maps registry risk to a risk class, a confirmed reversible one to R2", () => {
     expect(
@@ -176,45 +226,38 @@ describe("meta-tool context", () => {
   });
 
   it("answers an R2 or R3 call with ask-required and runs only R0 and R1", () => {
-    const context = metaToolContext(catalog, everything(catalog), schemas);
-    const gate = (operation: string) =>
-      gateMetaToolCall(context, { commandId: "cmd_01", operation });
-    const consequential = gate("domain02.operation0002.run");
-    const destructive = gate("domain03.operation0003.run");
-    expect(consequential).toEqual({
+    const context = metaToolContext(catalog, tools, everything(catalog));
+    const gate = (index: number) =>
+      gateMetaToolCall(context, {
+        commandId: "cmd_01",
+        input: { name: "n" },
+        operation: methodOf(index),
+      });
+    expect(gate(2)).toEqual({
       commandId: "cmd_01",
-      operation: "domain02.operation0002.run",
+      operation: methodOf(2),
       outcome: "ask-required",
       risk: "R2",
       tool: "call",
     });
-    expect(destructive).toMatchObject({ outcome: "ask-required", risk: "R3" });
-    expect(metaToolCallResultSchema.safeParse(consequential).success).toBe(
-      true,
-    );
-    expect(gate("domain00.operation0000.run")).toEqual({
-      outcome: "run",
-      risk: "R0",
-    });
-    expect(gate("domain01.operation0001.run")).toEqual({
-      outcome: "run",
-      risk: "R1",
-    });
+    expect(gate(3)).toMatchObject({ outcome: "ask-required", risk: "R3" });
+    expect(metaToolCallResultSchema.safeParse(gate(2)).success).toBe(true);
+    expect(gate(0)).toMatchObject({ outcome: "run", risk: "R0" });
+    expect(gate(1)).toMatchObject({ outcome: "run", risk: "R1" });
   });
 
   it("hides every operation outside the grant from search, describe and call", () => {
-    const granted = "domain05.operation0005.run";
-    const context = metaToolContext(
-      catalog,
-      { domains: ["domain07"], operations: [granted] },
-      schemas,
-    );
+    const granted = methodOf(5);
+    const context = metaToolContext(catalog, tools, {
+      domains: ["domain07"],
+      operations: [granted],
+    });
     expect(context.entries.map(({ operation }) => operation)).toEqual([
-      "domain05.operation0005.run",
-      "domain07.operation0007.run",
-      "domain07.operation0047.run",
+      granted,
+      methodOf(7),
+      methodOf(47),
     ]);
-    const outside = "domain06.operation0006.run";
+    const outside = methodOf(6);
     expect(
       searchMetaToolContext(context, { query: "operation0006" }).matches,
     ).toEqual([]);
@@ -231,25 +274,179 @@ describe("meta-tool context", () => {
       true,
     );
     expect(
-      gateMetaToolCall(context, { commandId: "cmd_01", operation: outside }),
-    ).toEqual({
-      operation: outside,
-      outcome: "not-found",
-      tool: "call",
-    });
+      gateMetaToolCall(context, {
+        commandId: "cmd_01",
+        input: {},
+        operation: outside,
+      }),
+    ).toEqual({ operation: outside, outcome: "not-found", tool: "call" });
     expect(describeMetaToolContext(context, granted)).toMatchObject({
       domain: "domain05",
       outcome: "described",
       risk: "R1",
     });
     expect(
-      metaToolContext(catalog, { domains: [], operations: [] }, {}).entries,
+      metaToolContext(catalog, tools, { domains: [], operations: [] }).entries,
     ).toEqual([]);
+    expect(metaToolContext(catalog, [], everything(catalog)).entries).toEqual(
+      [],
+    );
+  });
+
+  it("names no other registry operation anywhere in a one-operation grant's context", () => {
+    const surfaces = [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions(),
+      parameterTools(),
+    ];
+    const leaks = surfaces.flatMap((surface) =>
+      surface.flatMap(({ operation }) => {
+        const names = disclosed(
+          metaToolContext(MAIA_FEATURE_REGISTRY, surface, only(operation)),
+          operation,
+        );
+        return names.length === 0
+          ? []
+          : [`${operation}: ${names.slice(0, 3).join(", ")}`];
+      }),
+    );
+    expect(leaks).toEqual([]);
+    const receipts = metaToolContext(
+      MAIA_FEATURE_REGISTRY,
+      parameterTools(),
+      only("receipt.list"),
+    );
+    expect(
+      JSON.stringify(receipts.descriptions.get("receipt.list")?.inputSchema),
+    ).not.toContain("session.create");
+    const commands = metaToolContext(
+      MAIA_FEATURE_REGISTRY,
+      coordinatorToolDefinitions(),
+      only("session.command.list"),
+    );
+    expect(
+      searchMetaToolContext(commands, { query: "session command" }).matches,
+    ).toEqual([
+      {
+        domain: "session-command",
+        operation: "session.command.list",
+        risk: "R0",
+      },
+    ]);
+  });
+
+  it("takes each surface's own description and parameters", () => {
+    const coordinator = coordinatorToolDefinitions();
+    const worker = workerToolDefinitions();
+    const shared = coordinator.filter(({ description, operation }) =>
+      worker.some(
+        (tool) =>
+          tool.operation === operation && tool.description !== description,
+      ),
+    );
+    const describedBy = (
+      surface: readonly MetaToolCallerTool[],
+      operation: string,
+    ) => [
+      metaToolContext(
+        MAIA_FEATURE_REGISTRY,
+        surface,
+        only(operation),
+      ).descriptions.get(operation)?.description,
+      surface.find((tool) => tool.operation === operation)?.description,
+    ];
+    const pairs = shared.map(({ operation }) => [
+      ...describedBy(coordinator, operation),
+      ...describedBy(worker, operation),
+    ]);
+    expect(
+      pairs.filter(([own, , theirs]) => own && theirs).length,
+    ).toBeGreaterThan(0);
+    expect(
+      pairs.filter(
+        ([coordinatorSaid, coordinatorOwn, workerSaid, workerOwn]) =>
+          (coordinatorSaid !== undefined &&
+            coordinatorSaid !== coordinatorOwn) ||
+          (workerSaid !== undefined && workerSaid !== workerOwn),
+      ),
+    ).toEqual([]);
+    const show = metaToolContext(
+      MAIA_FEATURE_REGISTRY,
+      coordinator,
+      only("session.show"),
+    );
+    expect(
+      Object.keys(
+        Reflect.get(
+          show.descriptions.get("session.show")?.inputSchema ?? {},
+          "properties",
+        ) ?? {},
+      ),
+    ).toEqual(["sessionId"]);
+  });
+
+  it("keys a command-ID operation's retries by the invocation's command ID alone", () => {
+    const coordinator = coordinatorToolDefinitions();
+    const context = metaToolContext(MAIA_FEATURE_REGISTRY, coordinator, {
+      domains: [],
+      operations: ["receipt.get", "session.rename"],
+    });
+    const rename = { commandId: "outer", operation: "session.rename" } as const;
+    const fields = {
+      expectedRevision: "1",
+      sessionId: "session_01",
+      title: "Example",
+    };
+    const schema = context.descriptions.get("session.rename")?.inputSchema;
+    expect(JSON.stringify(schema)).not.toContain("commandId");
+    expect(
+      gateMetaToolCall(context, {
+        ...rename,
+        input: { ...fields, commandId: "inner" },
+      }),
+    ).toEqual({
+      operation: "session.rename",
+      outcome: "command-id-conflict",
+      tool: "call",
+    });
+    expect(
+      metaToolCallResultSchema.safeParse(
+        gateMetaToolCall(context, {
+          ...rename,
+          input: { ...fields, commandId: "inner" },
+        }),
+      ).success,
+    ).toBe(true);
+    expect(
+      [fields, { ...fields, commandId: "outer" }].map((input) =>
+        bindMetaToolInvocation(context, { ...rename, input }),
+      ),
+    ).toEqual(
+      [1, 2].map(() => ({
+        outcome: "bound",
+        parameters: { ...fields, commandId: "outer" },
+        risk: "R1",
+      })),
+    );
+    expect(
+      bindMetaToolInvocation(context, {
+        commandId: "outer",
+        input: { commandId: "cmd_other" },
+        operation: "receipt.get",
+      }),
+    ).toEqual({
+      outcome: "bound",
+      parameters: { commandId: "cmd_other" },
+      risk: "R0",
+    });
+    expect(
+      JSON.stringify(context.descriptions.get("receipt.get")?.inputSchema),
+    ).toContain("commandId");
   });
 
   it("gives the same output for the same catalog and grant, in operation order", () => {
     const grant = everything(catalog);
-    const first = metaToolContext(catalog, grant, schemas);
+    const first = metaToolContext(catalog, tools, grant);
     const shuffled = metaToolContext(
       catalog
         .map((domain) => ({
@@ -257,72 +454,60 @@ describe("meta-tool context", () => {
           operations: domain.operations.toReversed(),
         }))
         .toReversed(),
+      tools.toReversed(),
       { ...grant, domains: grant.domains.toReversed() },
-      schemas,
     );
-    expect(JSON.stringify(shuffled)).toBe(JSON.stringify(first));
-    expect(JSON.stringify([...shuffled.descriptions])).toBe(
-      JSON.stringify([...first.descriptions]),
-    );
+    expect(serialized(shuffled)).toBe(serialized(first));
     const operations = first.entries.map(({ operation }) => operation);
     expect(operations).toEqual(operations.toSorted());
-    const search = (context: typeof first) =>
-      searchMetaToolContext(context, { limit: 20, query: "run synthetic" });
-    expect(search(shuffled)).toEqual(search(first));
-    expect(search(first).matches.map(({ operation }) => operation)).toEqual(
-      operations.slice(0, 20),
-    );
+    expect(searchSynthetic(shuffled)).toEqual(searchSynthetic(first));
+    expect(
+      searchSynthetic(first).matches.map(({ operation }) => operation),
+    ).toEqual(operations.slice(0, 20));
   });
 
   it("ranks matches in the operation ID before description-only matches", () => {
-    const small = [
-      {
-        id: "lists",
-        operations: [
-          named("aaa.beta.run", "Lists every gamma."),
-          named("zzz.gamma.list", "Reads one."),
-        ],
-      },
-    ];
-    const context = metaToolContext(small, everything(small), schemasOf(small));
-    expect(
-      searchMetaToolContext(context, { query: "Gamma" }).matches.map(
+    const domain = catalog.filter(({ id }) => id === "domain00");
+    const context = metaToolContext(
+      domain,
+      [
+        {
+          description: "Lists what operation0040 reads.",
+          inputSchema: {},
+          operation: methodOf(0),
+        },
+        {
+          description: "Reads one item.",
+          inputSchema: {},
+          operation: methodOf(40),
+        },
+      ],
+      { domains: ["domain00"], operations: [] },
+    );
+    const found = (query: string) =>
+      searchMetaToolContext(context, { query }).matches.map(
         ({ operation }) => operation,
-      ),
-    ).toEqual(["zzz.gamma.list", "aaa.beta.run"]);
-    expect(
-      searchMetaToolContext(context, { query: "gamma every" }).matches,
-    ).toEqual([
-      {
-        domain: "lists",
-        operation: "aaa.beta.run",
-        risk: "R0",
-        summary: "Lists every gamma.",
-      },
-    ]);
-    expect(searchMetaToolContext(context, { query: "--" }).matches).toEqual([]);
+      );
+    expect(found("Operation0040")).toEqual([methodOf(40), methodOf(0)]);
+    expect(found("reads")).toEqual([methodOf(0), methodOf(40)]);
+    expect(found("--")).toEqual([]);
   });
 
-  it("fails on a granted operation without a request schema, naming it", () => {
-    expect(() =>
-      metaToolContext(catalog, { domains: ["domain00"], operations: [] }, {}),
-    ).toThrow("No request schema for domain00.operation0040.run.");
-  });
-
-  it("projects the real registry into entries and descriptions its schemas accept", () => {
+  it("projects the real registry into results its schemas accept", () => {
     const context = metaToolContext(
       MAIA_FEATURE_REGISTRY,
+      coordinatorToolDefinitions(),
       everything(MAIA_FEATURE_REGISTRY),
-      operationParametersJsonSchemas(),
     );
-    expect(context.entries).toHaveLength(MAIA_FEATURE_OPERATIONS.length);
-    const rejected = context.entries.filter(
-      ({ operation }) =>
-        !metaToolDescribeResultSchema.safeParse(
-          describeMetaToolContext(context, operation),
-        ).success,
-    );
-    expect(rejected).toEqual([]);
+    expect(context.entries).toHaveLength(coordinatorToolDefinitions().length);
+    expect(
+      context.entries.filter(
+        ({ operation }) =>
+          !metaToolDescribeResultSchema.safeParse(
+            describeMetaToolContext(context, operation),
+          ).success,
+      ),
+    ).toEqual([]);
     const read = searchMetaToolContext(context, {
       limit: 20,
       query: "session",

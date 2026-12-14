@@ -191,10 +191,17 @@ Sessions of the supported coding executors.
 
 Status: one registry in `packages/protocol` with surface parity checks is
 **Implemented**; one file per operation and the lock are **Planned**. The
-six meta-tools' input and result schemas and the projection from a catalog
-and a grant to the context they expose are a **Source candidate** in
-`packages/protocol` (`meta-tool`): `call` answers an R2 or R3 operation
-with `ask-required`, never a success, and the tool list stays six
+six meta-tools' input and result schemas and the projection from a catalog,
+the caller's own surface tools and a grant to the context they expose are a
+**Source candidate** in `packages/protocol` (`meta-tool`), an additive part of
+`maia.protocol/v1alpha1`. Risk maps read to R0, reversible to R1,
+consequential to R2 and destructive to R3; a reversible operation that needs a
+trusted-client confirmation counts as R2. `call` runs R0 and R1 alone and
+answers R2 and R3 with `ask-required`; the agent then opens an Ask with `ask`
+for a person to answer. The context names no operation outside the
+grant, not even in another operation's schema or description, and the
+invocation's command ID is the one retry key: an operation keyed by command
+ID takes it, and an `input` naming another is refused. The tool list stays six
 definitions whatever the catalog holds. No MCP server serves them yet.
 
 ## Confirmation tiers

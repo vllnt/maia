@@ -43,6 +43,18 @@ export const MAX_META_TOOL_SUMMARY_LENGTH = 160;
 /** The longest description `describe` answers and reason `ask` carries. */
 export const MAX_META_TOOL_TEXT_LENGTH = 1024;
 
+/**
+ * The states a settled run or task reports. Each domain maps its own
+ * terminal state onto one: a completed board task and a succeeded run are
+ * `succeeded`, a stopped or cancelled one `cancelled`. Work still running
+ * when the timeout ends answers `timed-out`, never one of these.
+ */
+export const META_TOOL_SETTLED_STATES = [
+  "succeeded",
+  "failed",
+  "cancelled",
+] as const;
+
 /** The longest one `wait` blocks, in milliseconds; it answers `timed-out` after. */
 export const MAX_META_TOOL_WAIT_TIMEOUT_MS = 60_000;
 

@@ -14,6 +14,7 @@ import {
   META_TOOL_ASK_RISK_CLASSES,
   META_TOOL_DIRECT_RISK_CLASSES,
   META_TOOL_RISK_CLASSES,
+  META_TOOL_SETTLED_STATES,
 } from "./policy.js";
 
 /** Text with no control character, such as a line feed. */
@@ -60,31 +61,28 @@ export const metaToolGrantEffectSchema = Schema.Struct({
 });
 
 /** One search match: enough to choose an operation, never its schema. */
-export const metaToolSearchEntryEffectSchema = Schema.Struct({
+const searchEntry = Schema.Struct({
   domain,
   operation: operationIdEffectSchema,
   risk: riskClass,
   summary: Schema.optional(text(MAX_META_TOOL_SUMMARY_LENGTH)),
 });
 
-const describedFields = {
-  description: Schema.optional(text(MAX_META_TOOL_TEXT_LENGTH)),
-  domain,
-  /** The draft-07 JSON Schema of the operation's parameters. */
-  inputSchema: Schema.Record(Schema.String, Schema.Unknown),
-  operation: operationIdEffectSchema,
-  risk: riskClass,
-};
+const tool = <const TTool extends string>(name: TTool) => ({
+  tool: Schema.Literal(name),
+});
 
-/** What `describe` answers for one operation inside the grant. */
-export const metaToolDescriptionEffectSchema = Schema.Struct(describedFields);
-
-/** An operation outside the grant answers the same as a missing one. */
-const notFound = <const TTool extends string>(tool: TTool) =>
+/**
+ * Why an invocation did not reach its operation: `not-found` for an ID outside
+ * the grant, answered the same as a missing one; `command-id-conflict` when
+ * `input` names a command ID other than the invocation's own, which alone
+ * keys the operation's retries.
+ */
+const refusals = <const TTool extends string>(name: TTool) =>
   Schema.Struct({
     operation: operationIdEffectSchema,
-    outcome: Schema.Literal("not-found"),
-    tool: Schema.Literal(tool),
+    outcome: Schema.Literals(["command-id-conflict", "not-found"]),
+    ...tool(name),
   });
 
 export const metaToolSearchInputEffectSchema = Schema.Struct({
@@ -98,10 +96,10 @@ export const metaToolSearchInputEffectSchema = Schema.Struct({
 
 /** `truncated`: more operations matched than `limit` allowed. */
 export const metaToolSearchResultEffectSchema = Schema.Struct({
-  matches: Schema.Array(metaToolSearchEntryEffectSchema).check(
+  matches: Schema.Array(searchEntry).check(
     Schema.isMaxLength(MAX_META_TOOL_SEARCH_RESULTS),
   ),
-  tool: Schema.Literal("search"),
+  ...tool("search"),
   truncated: Schema.Boolean,
 });
 
@@ -109,13 +107,26 @@ export const metaToolDescribeInputEffectSchema = Schema.Struct({
   operation: operationIdEffectSchema,
 });
 
+/**
+ * One operation inside the grant, as the caller's own surface describes it.
+ * `inputSchema` is its draft-07 parameter schema, without the `commandId`
+ * the invocation supplies.
+ */
 export const metaToolDescribeResultEffectSchema = Schema.Union([
   Schema.Struct({
-    ...describedFields,
+    description: Schema.optional(text(MAX_META_TOOL_TEXT_LENGTH)),
+    domain,
+    inputSchema: Schema.Record(Schema.String, Schema.Unknown),
+    operation: operationIdEffectSchema,
     outcome: Schema.Literal("described"),
-    tool: Schema.Literal("describe"),
+    risk: riskClass,
+    ...tool("describe"),
   }),
-  notFound("describe"),
+  Schema.Struct({
+    operation: operationIdEffectSchema,
+    outcome: Schema.Literal("not-found"),
+    ...tool("describe"),
+  }),
 ]);
 
 const invocationFields = {
@@ -124,7 +135,16 @@ const invocationFields = {
   operation: operationIdEffectSchema,
 };
 
-export const metaToolPreviewInputEffectSchema = Schema.Struct(invocationFields);
+/** What `preview` and `call` take. */
+export const metaToolInvocationEffectSchema = Schema.Struct(invocationFields);
+
+const previewed = {
+  commandId,
+  operation: operationIdEffectSchema,
+  outcome: Schema.Literal("previewed"),
+  summary: text(MAX_META_TOOL_TEXT_LENGTH),
+  ...tool("preview"),
+};
 
 /**
  * `summary` says what a call would change. `next` is the tool that runs it:
@@ -132,30 +152,16 @@ export const metaToolPreviewInputEffectSchema = Schema.Struct(invocationFields);
  */
 export const metaToolPreviewResultEffectSchema = Schema.Union([
   Schema.Struct({
-    commandId,
+    ...previewed,
     next: Schema.Literal("call"),
-    operation: operationIdEffectSchema,
-    outcome: Schema.Literal("previewed"),
     risk: directRisk,
-    summary: text(MAX_META_TOOL_TEXT_LENGTH),
-    tool: Schema.Literal("preview"),
   }),
-  Schema.Struct({
-    commandId,
-    next: Schema.Literal("ask"),
-    operation: operationIdEffectSchema,
-    outcome: Schema.Literal("previewed"),
-    risk: askRisk,
-    summary: text(MAX_META_TOOL_TEXT_LENGTH),
-    tool: Schema.Literal("preview"),
-  }),
-  notFound("preview"),
+  Schema.Struct({ ...previewed, next: Schema.Literal("ask"), risk: askRisk }),
+  refusals("preview"),
 ]);
 
-export const metaToolCallInputEffectSchema = Schema.Struct(invocationFields);
-
 /** A run or task `wait` follows until it settles. */
-export const metaToolWaitTargetEffectSchema = Schema.Struct({
+const waitTarget = Schema.Struct({
   id: protocolIdentifierEffectSchema,
   kind: Schema.Literals(["run", "task"]),
 });
@@ -173,48 +179,45 @@ export const metaToolCallResultEffectSchema = Schema.Union([
     outcome: Schema.Literal("completed"),
     result: Schema.Unknown,
     risk: directRisk,
-    tool: Schema.Literal("call"),
+    ...tool("call"),
   }),
   Schema.Struct({
     commandId,
     operation: operationIdEffectSchema,
     outcome: Schema.Literal("accepted"),
     risk: directRisk,
-    tool: Schema.Literal("call"),
-    waitFor: metaToolWaitTargetEffectSchema,
+    ...tool("call"),
+    waitFor: waitTarget,
   }),
   Schema.Struct({
     commandId,
     operation: operationIdEffectSchema,
     outcome: Schema.Literal("ask-required"),
     risk: askRisk,
-    tool: Schema.Literal("call"),
+    ...tool("call"),
   }),
-  notFound("call"),
+  refusals("call"),
 ]);
 
 export const metaToolWaitInputEffectSchema = Schema.Struct({
-  target: metaToolWaitTargetEffectSchema,
+  target: waitTarget,
   timeoutMs: Schema.Int.check(
     Schema.isBetween({ maximum: MAX_META_TOOL_WAIT_TIMEOUT_MS, minimum: 1 }),
   ),
 });
 
-/** `state`: the terminal state the run or task settled in. */
+/** `settled` names a terminal state alone; work still running answers `timed-out`. */
 export const metaToolWaitResultEffectSchema = Schema.Union([
   Schema.Struct({
     outcome: Schema.Literal("settled"),
-    state: Schema.String.check(
-      Schema.isMaxLength(64),
-      Schema.isPattern(/^[a-z][a-z-]*$/u),
-    ),
-    target: metaToolWaitTargetEffectSchema,
-    tool: Schema.Literal("wait"),
+    state: Schema.Literals(META_TOOL_SETTLED_STATES),
+    target: waitTarget,
+    ...tool("wait"),
   }),
   Schema.Struct({
     outcome: Schema.Literal("timed-out"),
-    target: metaToolWaitTargetEffectSchema,
-    tool: Schema.Literal("wait"),
+    target: waitTarget,
+    ...tool("wait"),
   }),
 ]);
 
@@ -230,7 +233,7 @@ export const metaToolAskResultEffectSchema = Schema.Union([
     commandId,
     operation: operationIdEffectSchema,
     outcome: Schema.Literal("opened"),
-    tool: Schema.Literal("ask"),
+    ...tool("ask"),
   }),
-  notFound("ask"),
+  refusals("ask"),
 ]);
