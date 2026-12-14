@@ -196,8 +196,11 @@ candidate**; one file per operation is **Planned**. The six meta-tools' input
 and result schemas are a **Source candidate** in `packages/protocol`
 (`meta-tool`), an additive part of `maia.protocol/v1alpha1`. `call`
 answers R2 and R3 with `ask-required`, never a success; the agent then opens
-an Ask with `ask` for a person to answer. The invocation's command ID is the
-one retry key, and an `input` naming another answers `command-id-conflict`.
+an Ask with `ask` for a person to answer. For operations keyed by command
+ID, the invocation's command ID is the one retry key, and the planned
+projection answers an `input` naming another with `command-id-conflict`. A
+lookup ID, such as the command `receipt.get` reads, stays an operation
+parameter.
 The projection from a catalog and a grant to these tools is **Planned**: it
 maps registry risk read to R0, reversible to R1, consequential to R2 and
 destructive to R3, a reversible operation that needs a trusted-client

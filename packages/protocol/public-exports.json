@@ -1282,7 +1282,6 @@
     "metaToolDescribeInputSchema": "value",
     "MetaToolDescribeResult": "type",
     "metaToolDescribeResultSchema": "value",
-    "MetaToolDescription": "type",
     "MetaToolInvocation": "type",
     "metaToolInvocationSchema": "value",
     "MetaToolPreviewResult": "type",

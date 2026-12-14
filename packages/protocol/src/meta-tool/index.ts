@@ -8,7 +8,6 @@ export {
   metaToolDescribeInputSchema,
   type MetaToolDescribeResult,
   metaToolDescribeResultSchema,
-  type MetaToolDescription,
   type MetaToolInvocation,
   metaToolInvocationSchema,
   type MetaToolPreviewResult,

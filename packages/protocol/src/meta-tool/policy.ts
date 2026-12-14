@@ -5,8 +5,6 @@
  */
 export const META_TOOL_RISK_CLASSES = ["R0", "R1", "R2", "R3"] as const;
 
-export type MetaToolRiskClass = (typeof META_TOOL_RISK_CLASSES)[number];
-
 /** The classes an agent never confirms itself: `call` answers them with `ask-required`. */
 export const META_TOOL_ASK_RISK_CLASSES = ["R2", "R3"] as const;
 

@@ -15,11 +15,19 @@ import {
   META_TOOL_SETTLED_STATES,
 } from "./policy.js";
 
-/** Text with no control character, such as a line feed. */
+/**
+ * The JSON Schema pattern for one line of text, as clients receive it. It
+ * spells the C0 and C1 controls, delete and the line and paragraph
+ * separators as ranges, which a client compiling it without the Unicode
+ * flag reads as the parser does.
+ */
+const singleLine = "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]+$";
+
+/** One line of text, counted in code points as JSON Schema counts it. */
 const text = (maximum: number) =>
   Schema.String.check(
-    Schema.isBetweenLength(1, maximum),
-    Schema.isPattern(/^[^\p{Cc}]+$/u),
+    Schema.isBetweenCodePoints(1, maximum),
+    Schema.isPattern(new RegExp(singleLine, "u")),
   );
 
 /** A feature ID from the registry, the domain the catalog lock files an operation under. */
@@ -53,8 +61,8 @@ const tool = <const TTool extends string>(name: TTool) => ({
 /**
  * Why an invocation did not reach its operation: `not-found` for an ID the
  * caller may not reach, answered the same as a missing one; `command-id-conflict` when
- * `input` names a command ID other than the invocation's own, which alone
- * keys the operation's retries.
+ * an operation keyed by command ID gets an `input` naming a retry key other
+ * than the invocation's own. A lookup ID stays a parameter.
  */
 const refusals = <const TTool extends string>(name: TTool) =>
   Schema.Struct({
@@ -87,8 +95,8 @@ export const metaToolDescribeInputEffectSchema = Schema.Struct({
 
 /**
  * One operation the caller may reach, as the caller's own surface describes it.
- * `inputSchema` is its draft-07 parameter schema, without the `commandId`
- * the invocation supplies.
+ * `inputSchema` is its draft-07 parameter schema, without the retry key the
+ * invocation supplies; a lookup ID stays in it.
  */
 export const metaToolDescribeResultEffectSchema = Schema.Union([
   Schema.Struct({

@@ -38,10 +38,6 @@ export const metaToolDescribeResultSchema = makeEffectRuntimeSchema(
 export type MetaToolDescribeResult = InferRuntimeSchema<
   typeof metaToolDescribeResultSchema
 >;
-export type MetaToolDescription = Omit<
-  Extract<MetaToolDescribeResult, { readonly outcome: "described" }>,
-  "outcome" | "tool"
->;
 
 /** What `preview` and `call` take. */
 export const metaToolInvocationSchema = makeEffectRuntimeSchema(
