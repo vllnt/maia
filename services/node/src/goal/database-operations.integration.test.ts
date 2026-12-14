@@ -1,4 +1,7 @@
-import type { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
@@ -11,7 +14,12 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { admitRequest, statusCode } from "../runtime/node-api/request/index.js";
 import { makePreviewProofs } from "../session/preview-proof/index.js";
 import { onBeforeCommit } from "../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import {
+  makeMigratedTestDatabaseFile,
+  makeSessionTestDatabase,
+  seedSessionTestWorkspace,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
 
 import type { GoalCaller, GoalRequest, GoalResult } from "./contract.js";
 import {
@@ -41,41 +49,44 @@ const PARENT: GoalCaller = {
 };
 
 /** `session_01` runs `session_02` as its child, whose goal has two open lines at revision 1. */
-const seed = Effect.gen(function* () {
-  const database = makeSessionTestDatabase();
-  insertSession(database, "session_01");
-  insertSession(database, "session_02");
-  insertSession(database, "session_03");
-  database.exec("PRAGMA foreign_keys = OFF");
-  database.exec(`INSERT INTO session_lineage(session_id, role, parent_session_id, depth)
+const seedOn = (database: DatabaseSync) =>
+  Effect.gen(function* () {
+    insertSession(database, "session_01");
+    insertSession(database, "session_02");
+    insertSession(database, "session_03");
+    database.exec("PRAGMA foreign_keys = OFF");
+    database.exec(`INSERT INTO session_lineage(session_id, role, parent_session_id, depth)
     VALUES ('session_01', 'orchestrator', NULL, 1),
       ('session_02', 'worker', 'session_01', 2)`);
-  database.exec("PRAGMA foreign_keys = ON");
-  const semaphore = yield* Semaphore.make(1);
-  const operations = makeGoalDatabaseOperations({
-    database,
-    previewProofs: makePreviewProofs(),
-    semaphore,
+    database.exec("PRAGMA foreign_keys = ON");
+    const semaphore = yield* Semaphore.make(1);
+    const operations = makeGoalDatabaseOperations({
+      database,
+      previewProofs: makePreviewProofs(),
+      semaphore,
+    });
+    const run = (request: GoalRequest, caller: GoalCaller = PERSON) =>
+      operations.executeGoalRequest(
+        caller.actorId,
+        request,
+        caller.actingSessionId,
+      );
+    yield* run({
+      method: "goal.set",
+      parameters: {
+        commandId: "command_set",
+        dod: [{ text: "Tests pass." }, { text: "Docs updated." }],
+        sessionId: "session_02",
+        text: "Ship the slice.",
+      },
+    });
+    return { database, operations, run, semaphore };
   });
-  const run = (request: GoalRequest, caller: GoalCaller = PERSON) =>
-    operations.executeGoalRequest(
-      caller.actorId,
-      request,
-      caller.actingSessionId,
-    );
-  yield* run({
-    method: "goal.set",
-    parameters: {
-      commandId: "command_set",
-      dod: [{ text: "Tests pass." }, { text: "Docs updated." }],
-      sessionId: "session_02",
-      text: "Ship the slice.",
-    },
-  });
-  return { database, operations, run, semaphore };
-});
 
-const setup = Effect.andThen(TestClock.setTime(START), seed);
+const setup = Effect.andThen(
+  TestClock.setTime(START),
+  Effect.suspend(() => seedOn(makeSessionTestDatabase())),
+);
 
 const markOf = (line: number, revision = "1") =>
   markGoal({ expectedRevision: revision, line, sessionId: "session_02" })
@@ -759,5 +770,89 @@ describe("goal.set through the kernel under contention", () => {
           before.versions + 1,
         ]);
       }),
+  );
+});
+
+/**
+ * The seed on a database file, so a second connection can take SQLite's
+ * write lock. The Node's connection waits for no lock: a command lookup
+ * inside the immediate transaction then fails at once while the other
+ * connection holds it, and a lookup made before the transaction would
+ * still replay.
+ */
+const setupOnFile = Effect.gen(function* () {
+  const directory = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "maia-goal-kernel-"))),
+    (path) =>
+      Effect.sync(() => {
+        rmSync(path, { force: true, recursive: true });
+      }),
+  );
+  const path = join(directory, "maia.sqlite");
+  const database = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const opened = makeMigratedTestDatabaseFile(path, sessionTestRecordedAt);
+      seedSessionTestWorkspace(opened, {
+        projectId: "project_01",
+        revision: 2n,
+        workspaceId: "workspace_01",
+      });
+      return opened;
+    }),
+    (opened) =>
+      Effect.sync(() => {
+        opened.close();
+      }),
+  );
+  yield* TestClock.setTime(START);
+  const seeded = yield* seedOn(database);
+  database.exec("PRAGMA busy_timeout = 0");
+  return { ...seeded, path };
+});
+
+/** Runs `effect` while a second connection holds SQLite's write lock. */
+const whileOtherWriterHolds = <TValue, TError>(
+  path: string,
+  effect: Effect.Effect<TValue, TError>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const other = new DatabaseSync(path);
+      other.exec("BEGIN IMMEDIATE");
+      return other;
+    }),
+    () => effect,
+    (other) =>
+      Effect.sync(() => {
+        other.exec("ROLLBACK");
+        other.close();
+      }),
+  );
+
+describe.each([
+  ...CHANGES,
+  { method: "goal.mark" as const, parameters: markOf(1) },
+])("$method looks its command up inside the write transaction", (change) => {
+  it.effect(
+    "answers a retry storage_failed while another connection holds the write lock, then replays the first receipt",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, path, run } = yield* setupOnFile;
+          const first = yield* run(change);
+          expect(deliveryOf(first)).toBe("new");
+          const after = snapshot(database);
+          const blocked = yield* whileOtherWriterHolds(
+            path,
+            codeOf(run(change)),
+          );
+          expect(blocked).toBe("storage_failed");
+          expect(snapshot(database)).toEqual(after);
+          const retry = yield* run(change);
+          expect(deliveryOf(retry)).toBe("duplicate");
+          expect(receiptOf(retry)).toEqual(receiptOf(first));
+          expect(snapshot(database)).toEqual(after);
+        }),
+      ),
   );
 });
