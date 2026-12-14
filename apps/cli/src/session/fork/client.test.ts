@@ -24,11 +24,28 @@ const binding = {
 const field = (value: unknown, name: string): unknown =>
   Reflect.get(new Object(value), name);
 
-/** A Node that echoes each preview and answers each confirmation with a receipt of another command, which the SDK cannot verify. */
-const unverifiedNode = (requests: unknown[]) =>
+/** How a scripted Node answers: each preview as asked or changed, or with an error, and each confirmation's command and Session. */
+type Script = {
+  readonly confirmCommandId?: string;
+  readonly confirmSessionId?: string;
+  readonly preview?: (parameters: unknown) => object;
+  readonly previewError?: string;
+};
+
+/** A Node that echoes each preview and, by default, answers each confirmation with a receipt of another command, which the SDK cannot verify. */
+const scriptedNode = (requests: unknown[], script: Script = {}) =>
   scriptedTransport((payload): ScriptedAnswer => {
     const method = String(field(payload, "method"));
     const parameters = field(payload, "parameters");
+    if (method.endsWith(".preview") && script.previewError !== undefined)
+      return {
+        error: {
+          code: script.previewError,
+          message: "The preview's outcome is unknown.",
+          retryable: false,
+        },
+        ok: false,
+      };
     if (method.endsWith(".preview"))
       return {
         ok: true,
@@ -40,12 +57,17 @@ const unverifiedNode = (requests: unknown[]) =>
             ? {}
             : { mode: field(parameters, "mode") }),
           path: "context-handoff",
+          ...(field(parameters, "rerun") === undefined
+            ? {}
+            : { rerun: field(parameters, "rerun") }),
           sessionId: field(parameters, "sessionId"),
           ...(method === "session.fork.preview"
             ? { turnId: "turn_01" }
             : { target: field(parameters, "target") }),
+          ...script.preview?.(parameters),
         },
       };
+    const sessionId = script.confirmSessionId ?? "session_new";
     return {
       ok: true,
       result: {
@@ -55,19 +77,19 @@ const unverifiedNode = (requests: unknown[]) =>
         receipt: {
           actorId: "actor_local_user",
           aggregateRevision: "1",
-          commandId: "command_other",
+          commandId: script.confirmCommandId ?? "command_other",
           createdAt: at,
           eventCursor: "9",
           method: "session.create",
           receiptId: "receipt_other",
           schemaVersion: 1,
           state: "succeeded",
-          target: { id: "session_new", type: "session" },
+          target: { id: sessionId, type: "session" },
           updatedAt: at,
         },
         session: {
           createdAt: at,
-          id: "session_new",
+          id: sessionId,
           projectId: "project_1",
           revision: "1",
           schemaVersion: 4,
@@ -85,13 +107,16 @@ const unverifiedNode = (requests: unknown[]) =>
 const run = async (
   argv: readonly string[],
   requests: unknown[],
-  input = "",
+  {
+    input = "",
+    script = {},
+  }: { readonly input?: string; readonly script?: Script } = {},
 ) => {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const code = await makeTestCli(
     scriptedDependencies(
-      scriptedConnector(scriptedConnection(unverifiedNode(requests))),
+      scriptedConnector(scriptedConnection(scriptedNode(requests, script))),
       NO_REMOTE_NODES,
     ),
   )(argv, "0.0.0", {
@@ -102,16 +127,18 @@ const run = async (
   return { code, stderr: stderr.join(""), stdout: stdout.join("") };
 };
 
-/** Each command, the command ID it sends and the target a switch names. */
+/** Each command, the command ID it sends, the target a switch names and the flag that makes a successor (a switch is in place by default). */
 const CASES: readonly {
   readonly command: "fork" | "switch";
   readonly commandId: string;
+  readonly successor: readonly string[];
   readonly target: readonly string[];
 }[] = [
-  { command: "fork", commandId: "fork_1", target: [] },
+  { command: "fork", commandId: "fork_1", successor: [], target: [] },
   {
     command: "switch",
     commandId: "switch_1",
+    successor: ["--new-session"],
     target: ["--connection", "connection_02"],
   },
 ];
@@ -136,7 +163,7 @@ CASES.forEach(({ command, commandId, target }) => {
     const confirmed = await run(
       ["--json", "session", command, "--confirm-stdin"],
       requests,
-      previewed.stdout,
+      { input: previewed.stdout },
     );
     assert.equal(confirmed.code, 76, confirmed.stderr);
     const refused: unknown = JSON.parse(confirmed.stderr);
@@ -146,5 +173,128 @@ CASES.forEach(({ command, commandId, target }) => {
       requests.map((payload) => field(payload, "method")),
       [`session.${command}.preview`, `session.${command}.confirm`],
     );
+  });
+});
+
+const methods = (requests: readonly unknown[]) =>
+  requests.map((payload) => field(payload, "method"));
+
+/** The error and recovery a refused run reports on stderr. */
+const refusal = (stderr: string) => {
+  const refused: unknown = JSON.parse(stderr);
+  return {
+    code: field(field(refused, "error"), "code"),
+    recovery: field(refused, "recovery"),
+  };
+};
+
+CASES.forEach(({ command, commandId, successor, target }) => {
+  void test(`session ${command} --dry-run names its command ID to reconcile when the preview's outcome is unknown`, async () => {
+    const requests: unknown[] = [];
+    const previewed = await run(
+      [
+        "--json",
+        "session",
+        command,
+        "session_src",
+        ...target,
+        "--command-id",
+        commandId,
+        "--dry-run",
+      ],
+      requests,
+      { script: { previewError: "outcome_unknown" } },
+    );
+    assert.equal(previewed.code, 76, previewed.stderr);
+    assert.deepEqual(refusal(previewed.stderr), {
+      code: "outcome_unknown",
+      recovery: { commandId },
+    });
+    assert.deepEqual(methods(requests), [`session.${command}.preview`]);
+  });
+
+  void test(`session ${command} --yes never starts a successor that is its own source`, async () => {
+    const requests: unknown[] = [];
+    const confirmed = await run(
+      [
+        "--json",
+        "session",
+        command,
+        "session_src",
+        ...target,
+        ...successor,
+        "--command-id",
+        commandId,
+        "--yes",
+      ],
+      requests,
+      {
+        script: {
+          confirmCommandId: commandId,
+          confirmSessionId: "session_src",
+        },
+      },
+    );
+    assert.equal(confirmed.code, 76, confirmed.stderr);
+    assert.deepEqual(refusal(confirmed.stderr), {
+      code: "outcome_unknown",
+      recovery: { commandId },
+    });
+    assert.deepEqual(methods(requests), [
+      `session.${command}.preview`,
+      `session.${command}.confirm`,
+    ]);
+  });
+});
+
+/** Each preview that changes the request, and the command line that sent it. */
+const CHANGED: readonly {
+  readonly argv: readonly string[];
+  readonly command: "fork" | "switch";
+  readonly name: string;
+  readonly preview: () => object;
+}[] = [
+  {
+    argv: ["--turn", "turn_01", "--rerun", "--text", "first"],
+    command: "fork",
+    name: "edits the rerun's text",
+    preview: () => ({ rerun: { text: "second" } }),
+  },
+  {
+    argv: ["--turn", "turn_01"],
+    command: "fork",
+    name: "adds a rerun",
+    preview: () => ({ rerun: {} }),
+  },
+  {
+    argv: ["--connection", "connection_02"],
+    command: "switch",
+    name: "replaces the connection",
+    preview: () => ({ target: { connectionId: "connection_other" } }),
+  },
+];
+
+CHANGED.forEach(({ argv, command, name, preview }) => {
+  void test(`session ${command} --yes never confirms a preview that ${name}`, async () => {
+    const requests: unknown[] = [];
+    const result = await run(
+      [
+        "--json",
+        "session",
+        command,
+        "session_src",
+        ...argv,
+        "--command-id",
+        "changed_1",
+        "--yes",
+      ],
+      requests,
+      { script: { preview } },
+    );
+    // The SDK refuses the preview as invalid_response; the CLI reports any
+    // answer it cannot read as node_unavailable.
+    assert.equal(result.code, 69, result.stderr);
+    assert.equal(refusal(result.stderr).code, "node_unavailable");
+    assert.deepEqual(methods(requests), [`session.${command}.preview`]);
   });
 });

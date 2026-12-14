@@ -49,11 +49,13 @@ export const makeSessionBranchingClient = (
       { commandId: parameters.commandId },
     ),
   previewSessionFork: (parameters) =>
-    node.runNodeClientOperation((client, options) =>
-      client.previewSessionFork(parameters, options),
+    node.runNodeClientOperation(
+      (client, options) => client.previewSessionFork(parameters, options),
+      { commandId: parameters.commandId },
     ),
   previewSessionSwitch: (parameters) =>
-    node.runNodeClientOperation((client, options) =>
-      client.previewSessionSwitch(parameters, options),
+    node.runNodeClientOperation(
+      (client, options) => client.previewSessionSwitch(parameters, options),
+      { commandId: parameters.commandId },
     ),
 });

@@ -200,9 +200,9 @@ type SuccessorResult = {
 
 /**
  * A confirmation's result for the Session it named: a successor (a fork, or
- * a switch to a new Session) under the `session.create` receipt of the
- * Session it returns; an in-place switch under its own receipt, keeping the
- * Session it named.
+ * a switch to a new Session) is another Session, under the `session.create`
+ * receipt of the Session it returns; an in-place switch under its own
+ * receipt, keeping the Session it named.
  */
 const confirmsFor =
   ({ commandId, sessionId }: Named, inPlace: boolean) =>
@@ -211,6 +211,7 @@ const confirmsFor =
     if (!inPlace)
       return (
         result.mode !== "in-place" &&
+        result.session.id !== sessionId &&
         receiptNames(result.receipt, {
           commandId,
           method: "session.create",
@@ -232,6 +233,25 @@ const confirmsFor =
 const previews = (parameters: Named, result: Named): boolean =>
   result.commandId === parameters.commandId &&
   result.sessionId === parameters.sessionId;
+
+type Rerun = undefined | { readonly text?: string };
+
+/** The same rerun, or none: a preview never adds, drops or edits one. */
+const sameRerun = (asked: Rerun, answered: Rerun): boolean =>
+  (asked === undefined) === (answered === undefined) &&
+  asked?.text === answered?.text;
+
+type SwitchTarget = {
+  readonly connectionId?: string;
+  readonly executor?: string;
+  readonly model?: string;
+};
+
+/** The same switch target, field by field: a preview never adds, drops or replaces one. */
+const sameTarget = (asked: SwitchTarget, answered: SwitchTarget): boolean =>
+  asked.connectionId === answered.connectionId &&
+  asked.executor === answered.executor &&
+  asked.model === answered.model;
 
 type SessionBranchingOperations<TError> = EffectClient<
   SessionBranchingClient,
@@ -259,7 +279,8 @@ const makeSessionForkOperations = <TError>(
         (result) =>
           previews(parameters, result) &&
           (parameters.turnId === undefined ||
-            result.turnId === parameters.turnId),
+            result.turnId === parameters.turnId) &&
+          sameRerun(parameters.rerun, result.rerun),
       ),
       options,
     ),
@@ -284,7 +305,9 @@ const makeSessionSwitchOperations = <TError>(
         "session.switch.preview",
         sessionSwitchPreviewResultSchema,
         (result) =>
-          previews(parameters, result) && result.mode === parameters.mode,
+          previews(parameters, result) &&
+          result.mode === parameters.mode &&
+          sameTarget(parameters.target, result.target),
       ),
       options,
     ),
