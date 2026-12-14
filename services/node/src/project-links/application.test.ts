@@ -15,7 +15,7 @@ import {
   executeProjectLinksRequest,
   makeProjectLinksDatabaseOperations,
 } from "./application.js";
-import type { ProjectLinksRequest } from "./contract.js";
+import type { ProjectLinksRequest, ProjectLinksResult } from "./contract.js";
 
 /** A Project another Node holds: this Node has no row for it. */
 const scope = {
@@ -28,21 +28,30 @@ const setup = (client?: InvocationContextShowResult) =>
   Effect.gen(function* () {
     const database = makeSessionTestDatabase();
     const operator = yield* showAuthenticatedClientContext("fixture");
+    const semaphore = yield* Semaphore.make(1);
     const services = {
       client: Effect.succeed(client ?? operator),
-      database: makeProjectLinksDatabaseOperations(
-        database,
-        yield* Semaphore.make(1),
-      ),
+      database: makeProjectLinksDatabaseOperations(database, semaphore),
     };
     return {
       count: () =>
         database.prepare("SELECT COUNT(*) AS n FROM project_links").get(),
       operator,
+      /** Every row a list, preview or confirmation may write. */
+      rows: () =>
+        [
+          "command_receipts",
+          "domain_events",
+          "project_link_previews",
+          "project_links",
+        ].map((table) =>
+          database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(),
+        ),
       run: (request: ProjectLinksRequest, credential?: Uint8Array) =>
         executeProjectLinksRequest(services, request, credential).pipe(
           Effect.provide(NodeFileSystem.layer),
         ),
+      semaphore,
     };
   });
 
@@ -55,6 +64,89 @@ const linkFolder = (path: string, commandId: string) =>
       commandId,
     },
   }) as const;
+
+const linkRepo = (commandId: string) =>
+  ({
+    method: "project.links.change.preview",
+    parameters: {
+      ...scope,
+      change: {
+        kind: "link",
+        target: { host: "github.com", kind: "repo", repository: "o/app" },
+      },
+      commandId,
+    },
+  }) as const;
+
+/** The request with a key the protocol schema does not name, at the top level. */
+const withExtraKey = <TRequest extends ProjectLinksRequest>(
+  request: TRequest,
+): TRequest => ({ ...request, extra: true });
+
+/** The confirmation a preview's answer allows. */
+const confirmOf = (preview: ProjectLinksResult) => {
+  if (preview.method !== "project.links.change.preview")
+    throw new Error("Expected a preview.");
+  return {
+    method: "project.links.change.confirm",
+    parameters: {
+      ...scope,
+      change: preview.change,
+      commandId: preview.commandId,
+      inputDigest: preview.inputDigest,
+      proof: preview.proof,
+    },
+  } as const;
+};
+
+describe("Project link requests decode whole before the writer lock", () => {
+  // Each refusal answers while the test holds the writer lock; one that
+  // waited for it would hang on the test clock until Vitest's timeout.
+  it.effect(
+    "refuses an extra top-level key as frame_invalid with no write",
+    () =>
+      Effect.gen(function* () {
+        const { rows, run, semaphore } = yield* setup();
+        const confirm = confirmOf(yield* run(linkRepo("command_extra")));
+        const before = rows();
+        const codes = yield* semaphore.withPermit(
+          Effect.forEach(
+            [
+              { method: "project.links.list", parameters: scope } as const,
+              linkRepo("command_extra_preview"),
+              confirm,
+            ].map(withExtraKey),
+            (request) => Effect.map(Effect.flip(run(request)), (e) => e.code),
+          ),
+        );
+        expect(codes).toEqual([
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
+        ]);
+        expect(rows()).toEqual(before);
+      }),
+  );
+
+  it.effect(
+    "answers a valid confirmation new, then duplicate with the same receipt",
+    () =>
+      Effect.gen(function* () {
+        const { rows, run } = yield* setup();
+        const confirm = confirmOf(yield* run(linkRepo("command_valid")));
+        const first = yield* run(confirm);
+        const again = yield* run(confirm);
+        if (
+          first.method !== "project.links.change.confirm" ||
+          again.method !== "project.links.change.confirm"
+        )
+          return yield* Effect.die("Expected confirmations.");
+        expect([first.delivery, again.delivery]).toEqual(["new", "duplicate"]);
+        expect(again.receipt).toEqual(first.receipt);
+        expect(rows()).toEqual([{ n: 1 }, { n: 1 }, { n: 0 }, { n: 1 }]);
+      }),
+  );
+});
 
 describe("who may link, and what a Node checks", () => {
   it.effect(

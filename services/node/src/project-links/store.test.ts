@@ -5,15 +5,19 @@ import type {
   ProjectLinksChangeConfirmResult,
   ProjectLinksChangePreviewResult,
 } from "@maiaos/protocol";
-import { Schema } from "effect";
+import { Cause, Clock, Effect, Exit, Schema, Semaphore } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { listAggregateEvents } from "../events/index.js";
+import { kernelCall } from "../kernel/index.js";
 import { NodeRuntimeError } from "../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
+import {
+  makeProjectLinksDatabaseOperations,
+  type ProjectLinksDatabaseOperations,
+} from "./application.js";
 import type { ProjectLinksRequest } from "./contract.js";
-import { executeProjectLinksStoreRequest } from "./store.js";
 
 const actorId = "actor_local_user";
 const repo = {
@@ -33,31 +37,62 @@ const remote = {
 } as const;
 let clock = 0;
 let commands = 0;
-let links = 0;
 const tick = (): string =>
   new Date(
     Date.parse("2026-12-06T09:00:00.000Z") + ++clock * 1000,
   ).toISOString();
 const nextCommand = (): string => `command_link_${String(++commands)}`;
-const proofKey = new Uint8Array(32).fill(7);
 
 type Scope = { readonly containerId: string; readonly projectId: string };
 
+/** One wrapper per database, as one Node holds: its previews and confirmations share a proof key. */
+const operations = new WeakMap<DatabaseSync, ProjectLinksDatabaseOperations>();
+const operationsOf = (database: DatabaseSync) => {
+  const known = operations.get(database);
+  if (known !== undefined) return known;
+  const made = makeProjectLinksDatabaseOperations(
+    database,
+    Semaphore.makeUnsafe(1),
+  );
+  operations.set(database, made);
+  return made;
+};
+
+/** A clock that always answers `iso`. */
+const clockAt = (iso: string): Clock.Clock => {
+  const millis = Date.parse(iso);
+  return {
+    currentTimeMillis: Effect.succeed(millis),
+    currentTimeMillisUnsafe: () => millis,
+    currentTimeNanos: Effect.succeed(BigInt(millis) * 1_000_000n),
+    currentTimeNanosUnsafe: () => BigInt(millis) * 1_000_000n,
+    monotonicTimeNanos: Effect.succeed(0n),
+    monotonicTimeNanosUnsafe: () => 0n,
+    sleep: () => Effect.void,
+  };
+};
+
+/** A list or a preview through the store, a confirmation through the kernel, at `now` on a fixed clock. */
 const run = (
   database: DatabaseSync,
   request: ProjectLinksRequest,
   input: { readonly actor?: string; readonly now?: string } = {},
-) =>
-  executeProjectLinksStoreRequest(
-    {
-      actorId: input.actor ?? actorId,
-      database,
-      mintLinkId: () => `link_${String(++links).padStart(32, "0")}`,
-      proofKey,
-      sampleNow: () => input.now ?? tick(),
-    },
-    request,
+) => {
+  const actor = input.actor ?? actorId;
+  const store = operationsOf(database);
+  const call =
+    request.method === "project.links.change.confirm"
+      ? kernelCall(store.confirm, {
+          authenticate: Effect.succeed({ actorId: actor }),
+          input: request.parameters,
+        })
+      : store.executeProjectLinksRequest(actor, request);
+  const exit = Effect.runSyncExit(
+    Effect.provideService(call, Clock.Clock, clockAt(input.now ?? tick())),
   );
+  if (Exit.isSuccess(exit)) return exit.value;
+  throw Cause.squash(exit.cause);
+};
 
 const preview = (
   database: DatabaseSync,

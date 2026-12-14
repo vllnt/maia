@@ -15,7 +15,10 @@ import {
   hash,
 } from "../canonical-json/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import {
   parseProjectLinksResult,
@@ -23,6 +26,7 @@ import {
 } from "./contract.js";
 import {
   countActiveLinks,
+  type ProjectLinkRows,
   type ProjectLinkScope,
   readLink,
   readLinkForTarget,
@@ -42,10 +46,11 @@ export type ProjectLinksStoreContext = {
   readonly sampleNow: () => string;
 };
 
+/** A context inside one write transaction; its rows go through the store port. */
 export type ProjectLinksWriteContext = Omit<
   ProjectLinksStoreContext,
   "sampleNow"
-> & { readonly now: string };
+> & { readonly now: string; readonly store: StoreConnection };
 
 export type ChangePreviewRequest = Extract<
   ProjectLinksRequest,
@@ -97,8 +102,8 @@ const proofFor = (
  * Project on another Node has no row here, so its ID's form is all this
  * Node checks; the row then grants nothing beyond what the caller holds.
  */
-const requireScope = (database: DatabaseSync, scope: ProjectLinkScope) => {
-  const container = registeredContainerOf(database, scope.projectId);
+const requireScope = (store: ProjectLinkRows, scope: ProjectLinkScope) => {
+  const container = registeredContainerOf(store, scope.projectId);
   if (container !== undefined && container !== scope.containerId)
     throw makeNodeRuntimeError(
       "resource_not_found",
@@ -112,21 +117,21 @@ const requireScope = (database: DatabaseSync, scope: ProjectLinkScope) => {
  * Project. Confirm checks this again under the same lock.
  */
 export const requireApplicable = (
-  database: DatabaseSync,
+  store: ProjectLinkRows,
   input: ProjectLinkScope & { readonly change: ProjectLinkChange },
 ): ProjectLinkRecord | undefined => {
-  requireScope(database, input);
+  requireScope(store, input);
   const { change } = input;
   if (change.kind === "link") {
-    if (readLinkForTarget(database, input, change.target)?.state === "active")
+    if (readLinkForTarget(store, input, change.target)?.state === "active")
       throw projectLinksConflict("The Project already links that target.");
-    if (countActiveLinks(database, input) >= MAX_PROJECT_LINKS)
+    if (countActiveLinks(store, input) >= MAX_PROJECT_LINKS)
       throw projectLinksConflict(
         "The Project holds the most links this Node allows.",
       );
     return undefined;
   }
-  const current = readLink(database, input, change.linkId);
+  const current = readLink(store, input, change.linkId);
   if (
     current?.state !== "active" ||
     current.revision !== change.expectedRevision
@@ -155,7 +160,7 @@ const openPreview = (
   write: ProjectLinksWriteContext,
   commandId: string,
 ): OpenPreview | undefined => {
-  const row = write.database
+  const row = write.store
     .prepare(
       "SELECT preview_json AS previewJson FROM project_link_previews WHERE actor_id = ? AND command_id = ?",
     )
@@ -166,15 +171,15 @@ const openPreview = (
 };
 
 const requireRoom = (
-  database: DatabaseSync,
+  store: ProjectLinkRows,
   input: { readonly commandId: string; readonly isRetry: boolean },
 ): void => {
   if (
     (!input.isRetry &&
-      database
+      store
         .prepare("SELECT 1 FROM project_link_previews LIMIT ?")
         .all(maximumPreviews).length >= maximumPreviews) ||
-    database
+    store
       .prepare("SELECT 1 FROM command_receipts WHERE command_id = ?")
       .get(input.commandId) !== undefined
   )
@@ -184,11 +189,11 @@ const requireRoom = (
 };
 
 const retainPreview = (
-  database: DatabaseSync,
+  store: ProjectLinkRows,
   value: ProjectLinksChangePreviewResult,
 ): void => {
   const { proof, ...stored } = value;
-  database
+  store
     .prepare(
       `INSERT INTO project_link_previews(actor_id, command_id, proof_digest, preview_json, expires_at)
        VALUES (?, ?, ?, ?, ?)
@@ -212,8 +217,9 @@ export const inWriteTransaction = <TValue>(
   body: (write: ProjectLinksWriteContext) => TValue,
 ): TValue => {
   const { sampleNow, ...fixed } = context;
-  return inImmediateTransaction(fixed.database, () =>
-    body({ ...fixed, now: sampleNow() }),
+  const store = storeConnection(fixed.database);
+  return store.inImmediateTransaction(() =>
+    body({ ...fixed, now: sampleNow(), store }),
   );
 };
 
@@ -230,7 +236,7 @@ const makePreview = (
   input: ChangeInput,
   open: OpenPreview | undefined,
 ): ProjectLinksChangePreviewResult => {
-  const current = requireApplicable(write.database, input);
+  const current = requireApplicable(write.store, input);
   const inputDigest = digestOf(write.actorId, input);
   const expiresAt =
     open?.expiresAt ??
@@ -269,7 +275,7 @@ export const previewChange = (
 ): ProjectLinksChangePreviewResult =>
   inWriteTransaction(context, (write) => {
     const input = request.parameters;
-    write.database
+    write.store
       .prepare("DELETE FROM project_link_previews WHERE expires_at <= ?")
       .run(write.now);
     const open = openPreview(write, input.commandId);
@@ -277,21 +283,21 @@ export const previewChange = (
       throw projectLinksConflict(
         "The command ID was already used for a different Project link change.",
       );
-    requireRoom(write.database, {
+    requireRoom(write.store, {
       commandId: input.commandId,
       isRetry: open !== undefined,
     });
     const value = makePreview(write, input, open);
-    retainPreview(write.database, value);
+    retainPreview(write.store, value);
     return value;
   });
 
 /** Reads the stored preview a proof names, then deletes it; an unknown or reused proof fails closed. */
 export const takePreview = (
-  database: DatabaseSync,
+  store: ProjectLinkRows,
   proof: string,
 ): ProjectLinksChangePreviewResult => {
-  const row = database
+  const row = store
     .prepare(
       "SELECT preview_json AS previewJson FROM project_link_previews WHERE proof_digest = ?",
     )
@@ -300,7 +306,7 @@ export const takePreview = (
   const { previewJson } = Schema.decodeUnknownSync(
     Schema.Struct({ previewJson: Schema.String }),
   )(row);
-  database
+  store
     .prepare("DELETE FROM project_link_previews WHERE proof_digest = ?")
     .run(hash(proof));
   return asPreview({ ...decodeJsonObject(previewJson), proof });
