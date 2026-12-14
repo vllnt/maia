@@ -24,12 +24,13 @@ import { fileURLToPath, URL } from "node:url";
  * What the catalog does not say about a row: its command path, which input
  * fields are positionals, the order of its options, a value placeholder
  * that replaces the schema's, options the CLI reads itself, and fields the
- * CLI fills in when the caller leaves them out, each read through an
- * optional local option of its own name. Every input field is one
- * positional, one option or one filled field.
+ * CLI fills in when the caller leaves them out, each with the placeholder
+ * of the one optional option of its own name that the row then gets. Every
+ * input field is one positional, one option or one filled field, and no
+ * flag appears twice.
  * @typedef {{
  *   readonly file: string,
- *   readonly filled?: ReadonlyArray<string>,
+ *   readonly filled?: Readonly<Record<string, string>>,
  *   readonly local?: ReadonlyArray<string>,
  *   readonly operation: string,
  *   readonly options: ReadonlyArray<string>,
@@ -69,8 +70,7 @@ export const GENERATED_ROWS = [
   },
   ...["cancel", "reopen"].map((verb) => ({
     file: "apps/cli/src/board/tree/tree.ts",
-    filled: ["commandId"],
-    local: ["[--command-id <id>]"],
+    filled: { commandId: "<id>" },
     operation: `board.task.${verb}`,
     options: ["expectedRevision", "as"],
     path: `board tasks ${verb}`,
@@ -231,33 +231,47 @@ const optionToken = ({ field, required, schema, value }) => {
 };
 
 /**
- * Fails when a field the CLI fills has no optional local option of its own
- * name to read it.
+ * Fails when a filled field's placeholder is not one `<name>`: the option
+ * the row gets for it would take no value.
  * @param {RowSetting} setting
  */
 const checkFilled = (setting) => {
-  const unread = (setting.filled ?? []).filter(
-    (field) =>
-      !(setting.local ?? []).some((token) =>
-        token.startsWith(`[--${kebab(field)} `),
-      ),
-  );
-  if (unread.length > 0)
+  const valueless = Object.entries(setting.filled ?? {})
+    .filter(([, placeholder]) => !/^<[^\s<>]+>$/u.test(placeholder))
+    .map(([field]) => field);
+  if (valueless.length > 0)
     throw new Error(
-      `${setting.operation}: the CLI fills ${JSON.stringify(unread)} but no optional local option reads it; add one in apps/cli/scripts/command-tree.mjs`,
+      `${setting.operation}: the filled ${JSON.stringify(valueless)} need a placeholder of the form <name>; fix it in apps/cli/scripts/command-tree.mjs`,
+    );
+};
+
+/**
+ * Fails when a row's usage names one flag twice, as when a local option
+ * repeats a generated one.
+ * @param {string} operation @param {ReadonlyArray<string>} tokens
+ */
+const checkFlags = (operation, tokens) => {
+  const flags = tokens.flatMap((token) => token.match(/--[a-z0-9-]+/gu) ?? []);
+  const repeated = new Set(
+    flags.filter((flag, at) => flags.indexOf(flag) !== at),
+  );
+  if (repeated.size > 0)
+    throw new Error(
+      `${operation}: the usage spells ${JSON.stringify([...repeated])} twice; read each option from one setting in apps/cli/scripts/command-tree.mjs`,
     );
 };
 
 /**
  * Fails when a setting does not fit the catalog input: a field the settings
  * leave out, a setting the schema lacks, an optional field read as a
- * positional, a filled field no optional local option reads, or a value for
- * no option.
+ * positional, a filled field whose placeholder is not one value, or a value
+ * for no option.
  * @param {{ readonly fields: ReadonlyArray<string>, readonly required: ReadonlySet<unknown>, readonly setting: RowSetting }} input
  */
 const checkSetting = ({ fields, required, setting }) => {
   const positionals = setting.positionals ?? [];
-  const named = [...positionals, ...setting.options, ...(setting.filled ?? [])];
+  const filled = Object.keys(setting.filled ?? {});
+  const named = [...positionals, ...setting.options, ...filled];
   const missing = fields.filter((field) => !named.includes(field));
   const unknown = named.filter((field) => !fields.includes(field));
   if (
@@ -292,7 +306,7 @@ export const renderUsage = (input, setting) => {
   const required = new Set(Array.isArray(input.required) ? input.required : []);
   checkSetting({ fields: Object.keys(properties), required, setting });
   const positionals = setting.positionals ?? [];
-  return [
+  const tokens = [
     setting.path,
     ...positionals.map((field) =>
       valueOf({ field, name: kebab(field), node: {} }),
@@ -305,8 +319,13 @@ export const renderUsage = (input, setting) => {
         value: setting.values?.[field],
       }),
     ),
+    ...Object.entries(setting.filled ?? {}).map(
+      ([field, placeholder]) => `[--${kebab(field)} ${placeholder}]`,
+    ),
     ...(setting.local ?? []),
-  ].join(" ");
+  ];
+  checkFlags(setting.operation, tokens);
+  return tokens.join(" ");
 };
 
 /**

@@ -146,7 +146,8 @@ void test("renders the exact usage of board tasks list and show from the catalog
   assert.ok(tree.includes(rowHead(SHOW_USAGE, 1, "board.task.show")));
 });
 
-void test("renders the exact usage of board tasks cancel and reopen from the catalog", () => {
+/** The usage of board tasks cancel and reopen, rendered from the catalog. */
+const renderChangeRows = () => {
   const settings = GENERATED_ROWS.filter(({ operation }) =>
     /^board\.task\.(cancel|reopen)$/u.test(operation),
   );
@@ -154,17 +155,38 @@ void test("renders the exact usage of board tasks cancel and reopen from the cat
     repository,
     settings.map(({ operation }) => operation),
   );
+  return settings.map((setting) => {
+    const input = inputs.get(setting.operation);
+    assert.ok(input !== undefined, setting.operation);
+    return {
+      operation: setting.operation,
+      usage: renderUsage(input, setting),
+    };
+  });
+};
+
+void test("renders the exact usage of board tasks cancel and reopen from the catalog", () => {
   const tree = readFileSync(join(repository, TREE), "utf8");
   assert.deepEqual(
-    settings.map((setting) => {
-      const input = inputs.get(setting.operation);
-      assert.ok(input !== undefined, setting.operation);
-      const usage = renderUsage(input, setting);
-      assert.ok(tree.includes(rowHead(usage, 1, setting.operation)));
+    renderChangeRows().map(({ operation, usage }) => {
+      assert.ok(tree.includes(rowHead(usage, 1, operation)));
       return usage;
     }),
     ["cancel", "reopen"].map(changeUsage),
   );
+});
+
+void test("cancel and reopen each spell one optional --command-id that takes a value", () => {
+  const rows = renderChangeRows();
+  assert.equal(rows.length, 2);
+  rows.forEach(({ usage }) => {
+    assert.deepEqual(usage.match(/--command-id/gu), ["--command-id"], usage);
+    assert.deepEqual(
+      usage.match(/\[--command-id <[^\s<>]+>\]/gu),
+      ["[--command-id <id>]"],
+      usage,
+    );
+  });
 });
 
 void test("a catalog field made required re-renders cancel and reopen, and a second --write changes nothing", () => {
@@ -461,15 +483,27 @@ const REFUSED = [
       "board.task.list: expected one setting and one catalog lock entry, found 1 and 0",
     name: "an operation missing from the catalog lock",
   },
-  {
+  ...["", "<>"].map((placeholder) => ({
     message:
-      'board.task.cancel: the CLI fills ["commandId"] but no optional local option reads it; add one in apps/cli/scripts/command-tree.mjs',
-    name: "a filled field without an optional local option",
+      'board.task.cancel: the filled ["commandId"] need a placeholder of the form <name>; fix it in apps/cli/scripts/command-tree.mjs',
+    name: `a filled field with the valueless placeholder ${JSON.stringify(placeholder)}`,
     settings: withSetting("board.task.cancel", (setting) => ({
       ...setting,
-      local: ["--command-id <id>"],
+      filled: { commandId: placeholder },
     })),
-  },
+  })),
+  ...[
+    { flag: "--command-id", token: "[--command-id <id>]" },
+    { flag: "--command-id", token: "[--command-id ]" },
+    { flag: "--as", token: "[--as <agent>]" },
+  ].map(({ flag, token }) => ({
+    message: `board.task.cancel: the usage spells ["${flag}"] twice; read each option from one setting in apps/cli/scripts/command-tree.mjs`,
+    name: `a local option ${token} that repeats ${flag}`,
+    settings: withSetting("board.task.cancel", (setting) => ({
+      ...setting,
+      local: [token],
+    })),
+  })),
   {
     message:
       'board.task.reopen: the CLI settings name ["taskId","expectedRevision","as","commandId","commandId"] but the catalog input has ["as","commandId","expectedRevision","taskId"]; give every input field one setting in apps/cli/scripts/command-tree.mjs',
