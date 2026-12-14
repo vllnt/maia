@@ -14,16 +14,10 @@ import {
 } from "./identity.mjs";
 
 /**
- * The public-data rules for what leaves this machine, run before it does: on
- * the commits and annotated tags a push sends (the pre-push hook) and on a
- * pull request title, description or comment draft
- * (`pnpm public:check-text <file|->`). Each rule is the one CI and
- * `pnpm public:check` run, from its own module: the identity rules
- * (identity.mjs), a user-home path in a message (genericity.mjs), a planning
- * path any commit adds, an intermediate one included (planning-material.mjs),
- * and the private terms of the genericity check once a term list names them. A
- * finding names the rule, the commit or tag and a line or file number; it
- * never prints the text that matched.
+ * The public-data rules, each from its own module, on what a push sends (the
+ * pre-push hook) and on a pull request draft (`pnpm public:check-text`). A
+ * finding names the rule, the commit or tag and a line or file number, never
+ * the text that matched.
  */
 
 /**
@@ -33,22 +27,17 @@ import {
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 const gitText = (root, arguments_) => {
+  const maximumBufferBytes = 64 * 1024 * 1024;
   const run = runRepositoryGit({
     arguments: arguments_,
     cwd: root,
-    maximumBufferBytes: 64 * 1024 * 1024,
+    maximumBufferBytes,
   });
-  if (run.status !== 0) {
-    throw new Error(`git ${arguments_.join(" ")} failed: ${run.stderr.trim()}`);
-  }
-  return run.stdout;
+  if (run.status === 0) return run.stdout;
+  throw new Error(`git ${arguments_[0] ?? ""} failed: ${run.stderr.trim()}`);
 };
 
-/**
- * The annotated tags a pushed tip names, a tag of a tag included.
- * @param {string} root @param {string} sha
- * @returns {ReadonlyArray<OutgoingObject>}
- */
+/** A tip's annotated tags, nested ones included. @param {string} root @param {string} sha @returns {ReadonlyArray<OutgoingObject>} */
 const tagChain = (root, sha) => {
   if (gitText(root, ["cat-file", "-t", sha]).trim() !== "tag") return [];
   const text = gitText(root, ["cat-file", "tag", sha]);
@@ -87,27 +76,18 @@ const homePathProblems = (label, message) =>
     (line) => `${label} message line ${String(line)} holds a user-home path`,
   );
 
+const changedFiles =
+  "diff-tree -r -z --no-commit-id --name-only --root -m --first-parent --diff-filter=d --no-renames".split(
+    " ",
+  );
+
 /**
- * The files a commit adds or changes against its first parent, which stay
- * readable on the host after a squash merge drops the commit from `main`.
- * A path prints as its place in the list: a planning folder's file names can
- * hold private names.
+ * Planning files a commit adds against its first parent (the host keeps it
+ * after a squash), named by place: their names can be private.
  * @param {string} root @param {OutgoingObject} commit
  */
 const planningProblems = (root, { label, sha }) =>
-  gitText(root, [
-    "diff-tree",
-    "-r",
-    "-z",
-    "--no-commit-id",
-    "--name-only",
-    "--root",
-    "-m",
-    "--first-parent",
-    "--diff-filter=d",
-    "--no-renames",
-    sha,
-  ])
+  gitText(root, [...changedFiles, sha])
     .split("\0")
     .filter((path) => path !== "")
     .flatMap((path, index) =>
@@ -118,12 +98,7 @@ const planningProblems = (root, { label, sha }) =>
           ],
     );
 
-/**
- * The public-data problems of the objects a push sends. None needs a term
- * list.
- * @param {string} root @param {ReadonlyArray<OutgoingObject>} objects
- * @returns {ReadonlyArray<string>}
- */
+/** @param {string} root @param {ReadonlyArray<OutgoingObject>} objects @returns {ReadonlyArray<string>} */
 export const outgoingProblems = (root, objects) =>
   objects.flatMap((object) => [
     ...objectIdentityProblems(object.label, object.text),
@@ -132,8 +107,7 @@ export const outgoingProblems = (root, objects) =>
   ]);
 
 /**
- * The public-data problems of a draft, and the genericity scan's note when
- * no term list exists: the other rules run all the same.
+ * A draft's problems, and the term scan's note without a term list.
  * @param {string} text
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; root: string }>} context
  * @returns {Readonly<{ notes: ReadonlyArray<string>; problems: ReadonlyArray<string> }>}
@@ -169,11 +143,11 @@ if (isDirectRun(import.meta.url)) {
     if (problems.length === 0) {
       console.info("public:check-text: the draft may be published");
     } else {
+      problems.forEach((problem) => {
+        console.error(`  ${problem}`);
+      });
       console.error(
-        [
-          ...problems.map((problem) => `  ${problem}`),
-          "public:check-text: remove each finding above from the draft; the log never prints the text that matched",
-        ].join("\n"),
+        "public:check-text: remove each finding above from the draft",
       );
       process.exitCode = 1;
     }

@@ -51,23 +51,17 @@ class Unverified extends Error {}
 const result = (status, ...lines) => ({ lines, status });
 
 /**
- * An absolute path in a person's home folder, which names their account. A
- * template (`/home/<user>/`, `/Users/$USER/`), the hosted CI runner's
- * account and a URL path that merely holds `/home/` are none. It needs no
- * term list, so it runs on the text a push or a pull request publishes;
- * files keep the made-up home paths their tests use.
+ * A home folder path, which names an account; a template (`/home/<user>/`),
+ * the CI runner's and a URL's `/home/` are none. Messages and drafts use it.
  */
 export const homePathPattern =
   /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%]|runner\b)[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%])[^\\\r\n]+/iu;
 
-/** Unicode's last code point, U+10FFFF. */
 const maximumCodePoint = 1_114_111;
 
 /**
- * A line as a reader would see it: `%2F`, `\u002F` and `\x2F` escapes
- * decoded, invisible format characters dropped and compatibility forms
- * (a fullwidth solidus) folded, so an escaped path cannot slip past.
- * @param {string} line
+ * A line as read: `%2F`, `\x2F` and `\u002F` decoded, format characters
+ * dropped, fullwidth forms folded. @param {string} line
  */
 const readable = (line) =>
   line
@@ -323,9 +317,7 @@ const commitFileFindings = (root, sha, matches) =>
   );
 
 /**
- * Each commit's id and message. A range reads as one revision argument; a
- * list goes on standard input, and an empty one reads nothing (Git would
- * read HEAD).
+ * Each commit's id and message, of a range or a list (none for an empty one).
  * @param {string} root @param {string | ReadonlyArray<string>} commits
  */
 const commitLog = (root, commits) => {

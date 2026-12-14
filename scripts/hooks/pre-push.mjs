@@ -44,12 +44,10 @@ import { runHook, timeStep } from "./hook.mjs";
  * establish, or that number over 10,000, gets a "not checked" note and
  * GitHub enforces it. It then stops a pushed ref whose history reaches a root
  * commit other than the one `.github/history-root` names (a clone that cannot
- * tell gets a note, since CI checks it too). Then it runs the public-data
- * rules on every commit and annotated tag the push sends (identity,
- * user-home paths, planning paths; see outgoing.mjs), which need no term
- * list, then the genericity scan of the tracked files and those objects (a
- * match stops the push; a machine without terms gets a note, since CI fails
- * closed) and the
+ * tell gets a note, since CI checks it too). Then the public-data rules of
+ * outgoing.mjs and the genericity scan read every commit and annotated tag
+ * the push sends (a scan without terms gives a note, since CI fails
+ * closed), then the
  * quick checks (`pnpm check:changed --quick`): format of the changed files,
  * the lint, documentation and growth policies, and the tooling lint and
  * typecheck when a script changed. They build no package, run no test and
@@ -526,8 +524,7 @@ const growthStep = (root, base) =>
   });
 
 /**
- * What a push sends, as far as this clone can list it: the commits and
- * annotated tags of every pushed ref, and the refs it could not read.
+ * The commits and annotated tags a push sends, and the refs not listed.
  * @typedef {Readonly<{
  *   notChecked: ReadonlyArray<string>;
  *   objects: ReadonlyArray<import("../quality/public-check/outgoing.mjs").OutgoingObject>;
@@ -563,18 +560,14 @@ export const publicDataStep = (outgoing, root) =>
     ).map((reason) => `not listed, so refused: ${reason}`);
     const findings = outgoingProblems(root, outgoing?.objects ?? []);
     const fix = [
-      ...(unlisted.length === 0
-        ? []
-        : [
-            "fetch the destination (git fetch <remote>) so this clone can list what the push sends, and push at most 10,000 new commits at once",
-          ]),
-      ...(findings.length === 0
-        ? []
-        : [
-            `remove what each finding names (the log never prints it): an address or user-home path in a message, a planning file in any commit; for an identity, set git config user.email to your GitHub noreply address (<id>+<login>@users.noreply.github.com); then ${carryToNewBranch(root, ["HEAD"])}`,
-          ]),
+      unlisted.length > 0 &&
+        "fetch the destination (git fetch <remote>) so this clone can list what the push sends, and push at most 10,000 new commits at once",
+      findings.length > 0 &&
+        `remove what each finding names (the log never prints it): an address or user-home path in a message, a planning file in any commit; for an identity, set git config user.email to your GitHub noreply address (<id>+<login>@users.noreply.github.com); then ${carryToNewBranch(root, ["HEAD"])}`,
       "push again",
-    ].join("; ");
+    ]
+      .filter(Boolean)
+      .join("; ");
     const problems = [...unlisted, ...findings];
     return Promise.resolve(
       problems.length === 0 ? { problems } : { fix, problems },

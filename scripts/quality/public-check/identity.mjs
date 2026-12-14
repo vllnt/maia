@@ -145,12 +145,10 @@ export const identityFix = (base) =>
   `set your GitHub noreply address (GitHub settings, Emails: <id>+<login>@users.noreply.github.com) with git config user.email <address>, then rewrite the commits: git commit --amend --reset-author --no-edit for the last one, or git rebase --exec 'git commit --amend --reset-author --no-edit' ${base} for several (a Co-authored-by or Signed-off-by trailer needs the same address, and an address in the message comes out, both edited with git commit --amend); push the branch again`;
 
 /**
- * The addresses outside the rules in one object (`splitObject` reads it):
- * its author, committer or tagger, `Co-authored-by` and `Signed-off-by`, and
- * any other address its message holds outside placeholder domains, as the
- * address check of `pnpm public:check` reads it (a trailer it does not own,
- * an indented or malformed one, body text). Each finding starts with `label`.
- * A draft text has no header block: pass it after a blank line.
+ * The addresses outside the rules in one object (`splitObject` reads it, so
+ * a draft goes after a blank line): its identities, and any other address
+ * its message holds outside placeholder domains, as `pnpm public:check` reads
+ * it. Each finding starts with `label`.
  * @param {string} label @param {string} text
  * @returns {ReadonlyArray<string>}
  */
@@ -174,8 +172,7 @@ export const objectIdentityProblems = (label, text) => {
 };
 
 /**
- * One record of `git rev-list --header` output: the commit id, then the raw
- * header block and the message indented four spaces, which this undoes.
+ * A `git rev-list --header` record's id and raw object (unindented message).
  * @param {string} record
  */
 export const recordObject = (record) => {
