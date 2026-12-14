@@ -1,3 +1,4 @@
+export { type SessionBranchingClient } from "./branching.js";
 export {
   makeSessionMailboxClient,
   type SessionMailboxClient,

@@ -4,10 +4,6 @@
  * `scripts/bound-operations.mjs --write` (`pnpm pins:write`); do not edit it.
  */
 export const CALL_BOUND_OPERATIONS = [
-  ["session.fork.preview", "none"],
-  ["session.fork.confirm", "command-id"],
-  ["session.switch.preview", "none"],
-  ["session.switch.confirm", "command-id"],
   ["session.placement.show", "none"],
   ["session.defaults.show", "none"],
   ["session.search", "none"],

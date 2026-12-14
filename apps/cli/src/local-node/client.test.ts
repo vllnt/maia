@@ -786,3 +786,14 @@ void test("names a Node on another build when the SDK built a protocol_incompati
     /the Node sent no message of its own/u,
   );
 });
+
+void test("reports an answer the SDK refused as a non-retryable invalid_response, not an unavailable Node", () => {
+  const refused = operationError(
+    new MaiaClientError("invalid_response", "did not match"),
+  );
+  assert.deepEqual(refused, {
+    code: "invalid_response",
+    message: "The Node's answer did not match the request.",
+    retryable: false,
+  });
+});

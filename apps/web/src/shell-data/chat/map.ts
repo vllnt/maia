@@ -1,4 +1,9 @@
-import type { LocalNodeCallResult, SessionDiffResult } from "@maiaos/sdk";
+import type {
+  SessionDiffResult,
+  SessionForkConfirmResult,
+  SessionForkPreviewResult,
+  SessionSwitchPreviewResult,
+} from "@maiaos/sdk";
 
 import type { SwitchTarget } from "../../preview-shell";
 import type {
@@ -9,13 +14,13 @@ import type {
 import type { Placement } from "../machines";
 
 /** The Node's fork preview, which a confirmation repeats under its own command id. */
-export type ForkPreview = LocalNodeCallResult<"session.fork.preview">;
+export type ForkPreview = SessionForkPreviewResult;
 
 /** The Node's switch preview, confirmed the same way. */
-export type SwitchPreview = LocalNodeCallResult<"session.switch.preview">;
+export type SwitchPreview = SessionSwitchPreviewResult;
 
 /** The Node's answer to a confirmed fork: the new Session under its receipt. */
-export type ForkResult = LocalNodeCallResult<"session.fork.confirm">;
+export type ForkResult = SessionForkConfirmResult;
 
 /** The paths a Session changed, as file links name them: a renamed file under its new path. */
 export const changedPathsOf = (diff: Pick<SessionDiffResult, "files">) =>

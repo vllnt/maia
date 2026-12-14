@@ -832,7 +832,7 @@ void test("add --yes sends no confirmation for a preview that names other files 
         "--yes",
         ...FIXED,
       ]),
-      69,
+      70,
     );
     assert.deepEqual(output.methods(), [`${ADD}.preview`]);
   });

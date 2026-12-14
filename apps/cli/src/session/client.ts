@@ -55,6 +55,7 @@ import { makeAgentPermissionCliClient } from "./agent-permission.js";
 import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
 import { toWorktreeRequest } from "./creation/index.js";
+import { makeSessionBranchingClient } from "./fork/index.js";
 import { makeSessionMarksClient } from "./marks/index.js";
 
 export type WaitSessionInput = {
@@ -468,6 +469,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     ...makeAgentPermissionCliClient(node),
     ...makeCodingSessionClient(node),
     ...makeSessionMarksClient(node),
+    ...makeSessionBranchingClient(node),
     ...makeAttachClient(node),
   };
 };

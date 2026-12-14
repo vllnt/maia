@@ -1,10 +1,12 @@
 import {
-  type LocalNodeCallParameters,
-  type LocalNodeCallResult,
   type ReceiptGetResult,
   type Session,
+  type SessionForkConfirmParameters,
   sessionForkConfirmParametersSchema,
+  type SessionForkConfirmResult,
+  type SessionForkPreviewResult,
   type SessionStartResult,
+  type SessionSwitchConfirmResult,
   type TurnSendResult,
 } from "@maiaos/sdk";
 import {
@@ -36,11 +38,12 @@ import {
   TWO_PHASE_FLAGS,
 } from "../../command-line/two-phase/index.js";
 import {
-  type CliNodeCall,
   type CliNodeEffect,
   type CliNodeResult,
   commandIdentifier,
 } from "../../local-node/index.js";
+
+import type { SessionBranching } from "./client.js";
 
 type Step = {
   readonly commandId: string;
@@ -49,12 +52,11 @@ type Step = {
 };
 
 /** What `session fork` and `session switch` ask of the Node; naming it keeps the commands out of the command-tree cycle. */
-export type ForkDependencies = {
+export type ForkDependencies = Partial<SessionBranching> & {
   readonly awaitSessionRunning?: (input: {
     readonly deadlineMilliseconds: number;
     readonly sessionId: string;
   }) => CliNodeEffect<Session>;
-  readonly call?: CliNodeCall;
   readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
   readonly sendTurn: (
     input: Step & { readonly prompt: string },
@@ -65,22 +67,33 @@ export type ForkDependencies = {
 export type ForkContext = OutputContext & {
   readonly dependencies: ForkDependencies;
 };
-type Fork =
-  | LocalNodeCallResult<"session.fork.confirm">
-  | LocalNodeCallResult<"session.switch.confirm">;
-type Preview = LocalNodeCallResult<"session.fork.preview">;
+type Fork = SessionForkConfirmResult | SessionSwitchConfirmResult;
+type Preview = SessionForkPreviewResult;
 type Receipt = ReceiptGetResult["receipt"];
-type Wired = Required<ForkDependencies>;
+/** What starting a successor and handing the source's turns over takes. */
+type Successor = Required<Omit<ForkDependencies, keyof SessionBranching>>;
+type Wired = Successor &
+  Pick<SessionBranching, "confirmSessionFork" | "previewSessionFork">;
 
 /** The dependencies a successor Session needs, or the usage error that names the unavailable command. */
 export const wireSuccessor = (
   dependencies: ForkDependencies,
   command: string,
-): Wired => {
-  const { awaitSessionRunning, call } = dependencies;
-  if (awaitSessionRunning === undefined || call === undefined)
+): Successor => {
+  const { awaitSessionRunning, getReceipt, sendTurn, startSession } =
+    dependencies;
+  if (awaitSessionRunning === undefined)
     throw new CliArgumentError(`${command} is unavailable.`);
-  return { ...dependencies, awaitSessionRunning, call };
+  return { awaitSessionRunning, getReceipt, sendTurn, startSession };
+};
+
+/** A fork's dependencies, or the usage error that names the unavailable command. */
+const wireFork = (dependencies: ForkDependencies): Wired => {
+  const successor = wireSuccessor(dependencies, "Session fork");
+  const { confirmSessionFork, previewSessionFork } = dependencies;
+  if (confirmSessionFork === undefined || previewSessionFork === undefined)
+    throw new CliArgumentError("Session fork is unavailable.");
+  return { ...successor, confirmSessionFork, previewSessionFork };
 };
 
 /** What `session fork` and `session switch` report: the new Session, its path, the receipt of its creation, its branch when it has a worktree, and, for a rerun, the turn that carries the handoff. */
@@ -133,7 +146,7 @@ type Run = ReturnType<typeof failing>;
 
 /** The two writes of a handoff, the start and the send, on the CLI's dependencies. */
 const writesOf = (
-  dependencies: Wired,
+  dependencies: Successor,
   run: Run,
 ): Pick<SuccessorClient<Refused>, "sendTurn" | "startSession"> => ({
   sendTurn: ({ commandId, expectedRevision, input, sessionId }) =>
@@ -157,7 +170,7 @@ const writesOf = (
 
 /** The CLI's dependencies as the SDK's handoff client. */
 const successorClient = (
-  dependencies: Wired,
+  dependencies: Successor,
   crypto: SecureRandom.SecureRandom["Service"],
 ): SuccessorClient<Refused> => {
   const run = failing(crypto);
@@ -187,7 +200,7 @@ const notRunning = ({ message, session }: SuccessorNotRunning): Refused => ({
 
 /** Starts the new Session and, for a rerun, sends the handoff as its first turn: the SDK's `handOffToSuccessor`, the flow every app runs after a confirmation. */
 export const startAndHandOff = (
-  dependencies: Wired,
+  dependencies: Successor,
   commandId: string,
   forked: Fork,
 ): CliNodeEffect<Forked> =>
@@ -251,7 +264,7 @@ const previewFork = (
   return Effect.flatMap(
     commandIdentifier(options.get("--command-id")),
     (commandId) =>
-      dependencies.call("session.fork.preview", {
+      dependencies.previewSessionFork({
         commandId,
         ...rerun,
         sessionId: positionals[0] ?? "",
@@ -269,13 +282,10 @@ const rerunText = ({ rerun }: Preview): string | undefined => {
 /** Creates the new Session under its receipt, starts it and hands the source's turns over. */
 const confirmFork = (
   dependencies: Wired,
-  confirmation: LocalNodeCallParameters<"session.fork.confirm">,
+  confirmation: SessionForkConfirmParameters,
 ): CliNodeEffect<Forked> =>
   Effect.gen(function* () {
-    const forked = yield* dependencies.call(
-      "session.fork.confirm",
-      confirmation,
-    );
+    const forked = yield* dependencies.confirmSessionFork(confirmation);
     if (!forked.ok) return forked;
     return yield* startAndHandOff(
       dependencies,
@@ -329,7 +339,7 @@ export const runSessionFork = (
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin")
     requirePipedAlone(parsed, "Session, turn and command ID");
-  const dependencies = wireSuccessor(context.dependencies, "Session fork");
+  const dependencies = wireFork(context.dependencies);
   return runTwoPhase({
     confirm: (preview) =>
       Effect.flatMap(
