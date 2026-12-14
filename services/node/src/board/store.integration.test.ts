@@ -1,30 +1,37 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
+import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import { Effect, Semaphore } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
-import type {
-  BoardCaller,
-  BoardKernelRequest,
-  BoardResult,
+import {
+  executeBoardRequest,
+  executeSessionBoardRequest,
+} from "./application.js";
+import {
+  BOARD_KERNEL_METHODS,
+  type BoardKernelRequest,
+  type BoardResult,
 } from "./contract.js";
-import { type BoardStore, callBoardKernel } from "./store.js";
+import type { BoardStore } from "./store.js";
 import {
   boardDatabase,
   boardStore,
   codeOf,
   OPERATOR,
-  sessionCaller,
   WORKSPACE,
 } from "./testing/store.js";
 import { changeTask, createTask } from "./testing/task.js";
 import { command } from "./testing/thread.js";
 
 /**
- * Every board operation the kernel runs decodes its whole request with the
- * protocol payload schema before the kernel and its writer lock, on both
- * call paths: the store's change path and the Node's route.
+ * `callBoardKernel`, the helper both board entries share for the
+ * operations the kernel runs: the operator's route (`executeBoardRequest`)
+ * and a Session's request (`executeSessionBoardRequest`, through the
+ * store's `mutate`). It authenticates, then decodes the whole request with
+ * the protocol payload schema, and then reaches the kernel and its
+ * writer lock.
  */
 
 const opened: (() => void)[] = [];
@@ -38,23 +45,27 @@ const setup = () => {
   const fixture = boardDatabase();
   opened.push(fixture.close);
   const semaphore = Semaphore.makeUnsafe(1);
-  return {
-    database: fixture.database,
-    semaphore,
-    store: boardStore(fixture.database, "r", semaphore),
-  };
+  const store = boardStore(fixture.database, "r", semaphore);
+  return { database: fixture.database, semaphore, store };
 };
 
 const count = (database: DatabaseSync, table: string): number =>
   Number(database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n ?? -1);
 
-/** Every row a board change writes. */
+const BOARD_TABLES = [
+  "aggregate_revisions",
+  "board_messages",
+  "board_task_activity",
+  "board_task_needs",
+  "board_tasks",
+  "board_threads",
+  "command_receipts",
+  "domain_events",
+] as const;
+
+/** The row counts of every table a board kernel change writes, and each task's state. */
 const rows = (database: DatabaseSync) => ({
-  activity: count(database, "board_task_activity"),
-  events: count(database, "domain_events"),
-  needs: count(database, "board_task_needs"),
-  receipts: count(database, "command_receipts"),
-  revisions: count(database, "aggregate_revisions"),
+  counts: BOARD_TABLES.map((table) => [table, count(database, table)]),
   tasks: database
     .prepare(
       "SELECT thread_id, state, revision, priority FROM board_tasks ORDER BY 1",
@@ -70,7 +81,7 @@ const opening = (store: BoardStore) =>
     taskId: task.id,
   }));
 
-/** One valid request for each operation the kernel runs, each on its own task. */
+/** One valid request for each method in `BOARD_KERNEL_METHODS`, each on its own task. */
 const kernelRequests = (store: BoardStore) =>
   Effect.gen(function* () {
     const needed = yield* createTask(store);
@@ -111,6 +122,9 @@ const kernelRequests = (store: BoardStore) =>
         parameters: { ...(yield* opening(store)), priority: "high" },
       },
     ];
+    expect(requests.map(({ method }) => method)).toEqual([
+      ...BOARD_KERNEL_METHODS,
+    ]);
     return requests;
   });
 
@@ -119,6 +133,27 @@ const withExtraKey = <TRequest extends BoardKernelRequest>(
   request: TRequest,
 ): TRequest => ({ ...request, extra: true });
 
+/** The operator's route, as the Node runs it; `credential` is an Invocation attachment, which it refuses. */
+const route = (
+  store: BoardStore,
+  request: BoardKernelRequest,
+  credential?: Uint8Array,
+) =>
+  executeBoardRequest({ board: store, profile: "test" }, request, credential);
+
+/** A Session's request through its own credential, as the Node runs it. */
+const bySession = (store: BoardStore, request: BoardKernelRequest) =>
+  executeSessionBoardRequest(
+    store,
+    {
+      actorId: "actor_session_01",
+      role: "worker",
+      sessionId: "session_01",
+      workspaceId: WORKSPACE,
+    },
+    request,
+  );
+
 /** A change's delivery and receipt; every operation the kernel runs answers both. */
 const delivered = (result: BoardResult) => {
   if (!("delivery" in result) || !("receipt" in result))
@@ -126,72 +161,103 @@ const delivered = (result: BoardResult) => {
   return { delivery: result.delivery, receipt: result.receipt };
 };
 
-describe("board kernel requests decode whole before the writer lock", () => {
-  // Each refusal answers while the test holds the writer lock; one that
-  // waited for it would hang on the test clock until Vitest's timeout.
+describe("callBoardKernel through the operator's route and a Session's request", () => {
+  it("names exactly the board operations the store's kernel runs, each registered", () => {
+    const { store } = setup();
+    const kernel = [
+      store.assign,
+      store.cancel,
+      store.create,
+      store.needsReplace,
+      store.reopen,
+      store.update,
+    ].map(({ method }) => method);
+    expect(kernel).toEqual([...BOARD_KERNEL_METHODS]);
+    const registered = new Set(
+      MAIA_FEATURE_OPERATIONS.map(({ method }) => method),
+    );
+    expect(BOARD_KERNEL_METHODS.filter((m) => !registered.has(m))).toEqual([]);
+  });
+
+  // The refusals below answer while the test holds the writer lock; one
+  // that waited for it would hang on the test clock until Vitest's timeout.
   it.effect(
-    "refuses an extra top-level key as frame_invalid with no write, on both call paths",
+    "authenticates first: the route answers an unauthenticated request with an extra top-level key with the auth refusal, with no write",
     () =>
       Effect.gen(function* () {
         const { database, semaphore, store } = setup();
         const requests = (yield* kernelRequests(store)).map(withExtraKey);
-        expect(requests.map(({ method }) => method)).toEqual([
-          "board.task.assign",
-          "board.task.cancel",
-          "board.task.create",
-          "board.task.needs.replace",
-          "board.task.reopen",
-          "board.task.update",
-        ]);
         const before = rows(database);
-        const route = (request: BoardKernelRequest, caller: BoardCaller) =>
-          callBoardKernel(store, Effect.succeed(caller), request);
-        const bySession = requests
-          .filter(({ method }) => method === "board.task.create")
-          .map((request) => store.mutate(sessionCaller("session_01"), request));
         const codes = yield* semaphore.withPermit(
-          Effect.forEach(
-            [
-              ...requests.map((request) => store.mutate(OPERATOR, request)),
-              ...requests.map((request) => route(request, OPERATOR)),
-              ...bySession,
-            ],
-            codeOf,
+          Effect.forEach(requests, (request) =>
+            codeOf(route(store, request, new Uint8Array([1]))),
           ),
         );
-        expect(codes).toEqual(codes.map(() => "frame_invalid"));
-        expect(codes).toHaveLength(13);
+        expect(codes).toEqual(
+          BOARD_KERNEL_METHODS.map(() => "authentication_failed"),
+        );
         expect(rows(database)).toEqual(before);
       }),
   );
 
   it.effect(
-    "answers a valid request as before: one new receipt, then its duplicate",
+    "decodes the whole request before the writer lock: an extra top-level key is frame_invalid with no write, on the route, a Session's request and the store's change path",
+    () =>
+      Effect.gen(function* () {
+        const { database, semaphore, store } = setup();
+        const requests = (yield* kernelRequests(store)).map(withExtraKey);
+        const sessionCreate = requests.filter(
+          ({ method }) => method === "board.task.create",
+        );
+        const before = rows(database);
+        const codes = yield* semaphore.withPermit(
+          Effect.forEach(
+            [
+              ...requests.map((request) => route(store, request)),
+              ...sessionCreate.map((request) => bySession(store, request)),
+              ...requests.map((request) => store.mutate(OPERATOR, request)),
+            ],
+            codeOf,
+          ),
+        );
+        expect(codes).toEqual(
+          [...requests, ...sessionCreate, ...requests].map(
+            () => "frame_invalid",
+          ),
+        );
+        expect(rows(database)).toEqual(before);
+      }),
+  );
+
+  it.effect(
+    "writes a valid request once through the route, then replays it through the store as a duplicate that writes nothing",
     () =>
       Effect.gen(function* () {
         const { database, store } = setup();
         const requests = yield* kernelRequests(store);
-        const before = rows(database);
-        const answers = yield* Effect.forEach(requests, (request) =>
-          Effect.all([
-            Effect.map(store.mutate(OPERATOR, request), delivered),
-            Effect.map(
-              callBoardKernel(store, Effect.succeed(OPERATOR), request),
-              delivered,
-            ),
-          ]),
+        const before = count(database, "command_receipts");
+
+        const first = yield* Effect.forEach(requests, (request) =>
+          Effect.map(route(store, request), delivered),
         );
-        answers.forEach(([first, retry]) => {
-          expect([first.delivery, retry.delivery]).toEqual([
-            "new",
-            "duplicate",
-          ]);
-          expect(retry.receipt).toEqual(first.receipt);
-        });
-        expect(answers).toHaveLength(6);
+        expect(first.map(({ delivery }) => delivery)).toEqual(
+          requests.map(() => "new"),
+        );
         expect(count(database, "command_receipts")).toBe(
-          before.receipts + requests.length,
+          before + requests.length,
         );
+
+        const written = rows(database);
+        const replays = yield* Effect.forEach(requests, (request) =>
+          Effect.map(store.mutate(OPERATOR, request), delivered),
+        );
+        expect(replays.map(({ delivery }) => delivery)).toEqual(
+          requests.map(() => "duplicate"),
+        );
+        expect(replays.map(({ receipt }) => receipt)).toEqual(
+          first.map(({ receipt }) => receipt),
+        );
+        expect(rows(database)).toEqual(written);
       }),
   );
 });

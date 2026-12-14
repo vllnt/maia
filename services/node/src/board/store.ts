@@ -368,32 +368,37 @@ const decodeKernelRequest = (request: BoardKernelRequest) =>
   });
 
 /**
- * Decodes the whole request, then runs a kernel task change for the caller
- * `authenticate` yields: the Node's routes authenticate inside the kernel,
- * `mutate` passes its caller.
+ * Runs a kernel task change: authenticates the caller `authenticate`
+ * yields, decodes the whole request, then hands the kernel the caller and
+ * the parameters. The Node's route authenticates its operator here; `mutate`
+ * passes the caller it already has.
  */
-export const callBoardKernel = (
+export const callBoardKernel = Effect.fn("Board.callKernel")(function* (
   store: BoardKernel,
   authenticate: Effect.Effect<BoardCaller, NodeRuntimeError>,
   input: BoardKernelRequest,
-): Effect.Effect<BoardResult, NodeRuntimeError> =>
-  Effect.flatMap(decodeKernelRequest(input), (request) => {
-    const call = { authenticate, input: request.parameters };
-    switch (request.method) {
-      case "board.task.assign":
-        return kernelCall(store.assign, call);
-      case "board.task.cancel":
-        return kernelCall(store.cancel, call);
-      case "board.task.create":
-        return kernelCall(store.create, call);
-      case "board.task.needs.replace":
-        return kernelCall(store.needsReplace, call);
-      case "board.task.reopen":
-        return kernelCall(store.reopen, call);
-      case "board.task.update":
-        return kernelCall(store.update, call);
-    }
-  });
+): Effect.fn.Return<BoardResult, NodeRuntimeError> {
+  const caller = yield* authenticate;
+  const request = yield* decodeKernelRequest(input);
+  const call = {
+    authenticate: Effect.succeed(caller),
+    input: request.parameters,
+  };
+  switch (request.method) {
+    case "board.task.assign":
+      return yield* kernelCall(store.assign, call);
+    case "board.task.cancel":
+      return yield* kernelCall(store.cancel, call);
+    case "board.task.create":
+      return yield* kernelCall(store.create, call);
+    case "board.task.needs.replace":
+      return yield* kernelCall(store.needsReplace, call);
+    case "board.task.reopen":
+      return yield* kernelCall(store.reopen, call);
+    case "board.task.update":
+      return yield* kernelCall(store.update, call);
+  }
+});
 
 /** A caller's context without its clock. */
 const baseWith = (input: BoardStoreInput) => (caller: BoardCaller) => ({
