@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
@@ -133,4 +134,23 @@ void test("a base checkout made under umask 0002 is installed with no file group
     writablePaths(root).filter((path) => path !== root),
     [],
   );
+});
+
+void test("the base install and build run under umask 022, and the caller's umask comes back", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-base-mask-"));
+  const record = join(root, "masks");
+  const savedPath = process.env.PATH;
+  const callerMask = process.umask(0o002);
+  context.after(() => {
+    process.umask(callerMask);
+    process.env.PATH = savedPath;
+    rmSync(root, { force: true, recursive: true });
+  });
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin/pnpm"), `#!/bin/sh\numask >> '${record}'\n`);
+  chmodSync(join(root, "bin/pnpm"), 0o755);
+  process.env.PATH = `${join(root, "bin")}${delimiter}${savedPath ?? ""}`;
+  prepareBaseWorktree(root, { build: true, cacheDirectory: root });
+  assert.deepEqual(readFileSync(record, "utf8"), "0022\n0022\n");
+  assert.equal(process.umask(0o002), 0o002, "the caller's umask");
 });

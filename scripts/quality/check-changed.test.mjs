@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import console from "node:console";
 import {
   chmodSync,
   existsSync,
@@ -854,18 +855,55 @@ const runWithFakeFlock = (arguments_, extra = {}, flockStatus = 7) => {
 const lockRequest = (directory) =>
   `1|--timeout 900 --conflict-exit-code 75|${join(directory, "maia-gate.lock")}`;
 
-void test("a gate reruns under the host lock and exits with its code", () => {
-  const { directory, recorded, status } = runWithFakeFlock(["--since", "HEAD"]);
+/**
+ * Runs the command line here, with the real host-lock adapter and the fake
+ * flock first on PATH, against an empty fixture checkout whose change plans
+ * a build, so nothing this worktree holds can stop it before the lock.
+ * @param {import("node:test").TestContext} context
+ * @param {Readonly<{ extra?: Readonly<Record<string, string>>; flockStatus?: number }>} [options]
+ */
+const lockedCommandLine = (context, { extra = {}, flockStatus = 7 } = {}) => {
+  const { directory, record } = fakeFlock(flockStatus);
+  const root = mkdtempSync(join(tmpdir(), "maia-gate-root-"));
+  const names = ["PATH", "TMPDIR", ...Object.keys(extra)];
+  const saved = new Map(names.map((name) => [name, process.env[name]]));
+  context.after(() => {
+    saved.forEach((value, name) => {
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    });
+    rmSync(directory, { force: true, recursive: true });
+    rmSync(root, { force: true, recursive: true });
+  });
+  Object.assign(process.env, extra, {
+    ["PATH"]: `${directory}${delimiter}${saved.get("PATH") ?? ""}`,
+    ["TMPDIR"]: directory,
+  });
+  const errors = context.mock.method(console, "error", () => "");
+  const status = runCommandLine({
+    arguments_: ["--base", "origin/main"],
+    environment: {},
+    root,
+    run: () => assert.fail("the gate ran without the lock"),
+    scopeOf: () => ({ kind: "all", reason: "fixture" }),
+  });
+  const stderr = errors.mock.calls.map((call) => String(call.arguments[0]));
+  const recorded = existsSync(record) ? readFileSync(record, "utf8") : "";
+  return { directory, recorded, status, stderr: stderr.join("\n") };
+};
+
+void test("a gate reruns under the host lock and exits with its code", (context) => {
+  const { directory, recorded, status } = lockedCommandLine(context);
   assert.equal(status, 7);
   assert.equal(recorded, lockRequest(directory));
 });
 
-void test("a gate that waited 15 minutes for the host lock stops and says a push does not need it", () => {
-  const { status, stderr } = runWithFakeFlock(["--since", "HEAD"], {}, 75);
+void test("a gate that waited 15 minutes for the host lock stops and says a push does not need it", (context) => {
+  const { status, stderr } = lockedCommandLine(context, { flockStatus: 75 });
   assert.equal(status, 1);
   assert.match(
     stderr,
-    /^Another gate held the host lock for 15 minutes, .* pnpm check:changed --quick, and CI runs every check\.\n$/u,
+    /^Another gate held the host lock for 15 minutes, .* pnpm check:changed --quick, and CI runs every check\.$/u,
   );
 });
 
@@ -891,11 +929,10 @@ void test("a gate below the memory floor refuses before its first check", () => 
   assert.doesNotMatch(result.stdout, /Gate against|PASS|FAIL/u);
 });
 
-void test("the memory floor is checked under the host lock, not before it", () => {
-  const { directory, recorded, status } = runWithFakeFlock(
-    ["--since", "HEAD"],
-    unreachableFloor,
-  );
+void test("the memory floor is checked under the host lock, not before it", (context) => {
+  const { directory, recorded, status } = lockedCommandLine(context, {
+    extra: unreachableFloor,
+  });
   assert.equal(status, 7);
   assert.equal(recorded, lockRequest(directory));
 });
@@ -964,7 +1001,15 @@ const commandLine = (root, arguments_, { held = {}, kind }) => {
 void test("a gate that plans a build refuses a group-writable install before it takes the lock", (context) => {
   const root = writableInstall(context);
   assert.throws(
-    () => commandLine(root, [], { kind: "all" }),
+    () =>
+      runCommandLine({
+        arguments_: ["--base", "origin/main"],
+        environment: {},
+        rerun: () => assert.fail("the gate took the lock before the check"),
+        root,
+        run: () => assert.fail("the gate ran"),
+        scopeOf: () => ({ kind: "all", reason: "fixture" }),
+      }),
     /^Error: node_modules\/a\.js is writable by group or others/u,
   );
 });
