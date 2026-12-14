@@ -1,4 +1,7 @@
-import type { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Semaphore } from "effect";
@@ -7,18 +10,23 @@ import { describe, expect } from "vitest";
 
 import { kernelCall } from "../kernel/index.js";
 import { onBeforeCommit } from "../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import {
+  makeMigratedTestDatabaseFile,
+  makeSessionTestDatabase,
+  seedSessionTestWorkspace,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
 
 import type {
   RoutineCaller,
-  RoutineRequest,
+  RoutineKernelRequest,
   RoutineResult,
 } from "./contract.js";
 import {
   makeRoutineDatabaseOperations,
   type RoutineKernelOperation,
 } from "./database-operations.js";
-import { actorId, create } from "./testing/store-fixture.js";
+import { actorId, create, run } from "./testing/store-fixture.js";
 
 /**
  * A pause, a resume and a trigger disable through the kernel: the command
@@ -74,27 +82,13 @@ const snapshot = (database: DatabaseSync) => ({
     .get(),
 });
 
-/** A pause operation with a count of the transactions it opened. */
-const counted = (source: RoutineKernelOperation<"routine.pause">) => {
-  let transactions = 0;
-  const operation: RoutineKernelOperation<"routine.pause"> = {
-    ...source,
-    transact: (caller, body) =>
-      Effect.suspend(() => {
-        transactions += 1;
-        return source.transact(caller, body);
-      }),
-  };
-  return { operation, transactions: () => transactions };
-};
-
 describe("routine changes through the kernel", () => {
   it.effect(
     "replays a lost reply's receipt and refuses the command id for other input or another actor",
     () =>
       Effect.gen(function* () {
         const { database, operations, routineId } = yield* setup;
-        const { operation, transactions } = counted(operations.pauseRoutine);
+        const operation = operations.pauseRoutine;
         const first = yield* call(operation, transitionOf(routineId));
         if (first.method !== "routine.pause") throw new Error(first.method);
         expect(first.delivery).toBe("new");
@@ -108,7 +102,6 @@ describe("routine changes through the kernel", () => {
 
         const replay = yield* call(operation, transitionOf(routineId));
         expect(replay).toEqual({ ...first, delivery: "duplicate" });
-        expect(transactions()).toBe(2);
         expect(
           yield* codeOf(
             call(operation, transitionOf(routineId, "command_pause", "2")),
@@ -212,39 +205,6 @@ describe("routine changes through the kernel", () => {
   );
 
   it.effect(
-    "refuses a malformed request or an extra key before the writer lock, with no write",
-    () =>
-      Effect.gen(function* () {
-        const { database, operations, routineId, semaphore } = yield* setup;
-        const before = snapshot(database);
-        const malformed: RoutineRequest = {
-          method: "routine.pause",
-          parameters: transitionOf("not a routine id"),
-        };
-        const extra = {
-          extra: true,
-          method: "routine.pause" as const,
-          parameters: transitionOf(routineId),
-        };
-        const codes = yield* semaphore.withPermit(
-          Effect.forEach([malformed, extra], (request) =>
-            codeOf(operations.executeRoutineRequest(actorId, request)),
-          ),
-        );
-        expect(codes).toEqual(["frame_invalid", "frame_invalid"]);
-        expect(
-          yield* codeOf(
-            call(operations.pauseRoutine, {
-              ...transitionOf(routineId),
-              extra: true,
-            }),
-          ),
-        ).toBe("frame_invalid");
-        expect(snapshot(database)).toEqual(before);
-      }),
-  );
-
-  it.effect(
     "routes a pause and a resume from the request path through the kernel, and keeps the store path for the rest",
     () =>
       Effect.gen(function* () {
@@ -269,27 +229,315 @@ describe("routine changes through the kernel", () => {
         expect(shown.routine).toMatchObject({ revision: "3", state: "active" });
       }),
   );
+});
+
+/** A signing secret built from plainly fake parts, inside the protocol's bounds. */
+const FAKE_SIGNING_SECRET = [
+  "fake",
+  "signing",
+  "secret",
+  "for",
+  "tests",
+  "only",
+].join("-");
+
+/** One kernel change: what it needs seeded, its request for a command id, and the time its row last moved. */
+type KernelCase = {
+  readonly method: RoutineKernelRequest["method"];
+  readonly prepare: (
+    database: DatabaseSync,
+  ) => (commandId: string) => RoutineKernelRequest;
+  readonly updatedAt: (result: RoutineResult) => string;
+};
+
+const routineUpdatedAt = (result: RoutineResult): string => {
+  if (result.method !== "routine.pause" && result.method !== "routine.resume")
+    throw new Error(result.method);
+  return result.routine.updatedAt;
+};
+
+/** An active routine with one active trigger at revision 1. */
+const seedTrigger = (database: DatabaseSync): string => {
+  const { routine } = create(database, "command_create_trigger");
+  const previewed = run(database, {
+    method: "routine.trigger.create.preview",
+    parameters: {
+      commandId: "command_trigger",
+      filters: [{ equals: "opened", path: "action" }],
+      ratePerMinute: 6,
+      routineId: routine.id,
+    },
+  });
+  if (previewed.method !== "routine.trigger.create.preview")
+    throw new Error(previewed.method);
+  const created = run(database, {
+    method: "routine.trigger.create.confirm",
+    parameters: {
+      commandId: previewed.commandId,
+      filters: previewed.filters,
+      inputDigest: previewed.inputDigest,
+      proof: previewed.proof,
+      ratePerMinute: previewed.ratePerMinute,
+      routineId: previewed.routineId,
+      signingSecret: FAKE_SIGNING_SECRET,
+    },
+  });
+  if (created.method !== "routine.trigger.create.confirm")
+    throw new Error(created.method);
+  return created.trigger.id;
+};
+
+const KERNEL_CASES: readonly KernelCase[] = [
+  {
+    method: "routine.pause",
+    prepare: (database) => {
+      const { routine } = create(database, "command_create_pause");
+      return (commandId) => ({
+        method: "routine.pause",
+        parameters: transitionOf(routine.id, commandId),
+      });
+    },
+    updatedAt: routineUpdatedAt,
+  },
+  {
+    method: "routine.resume",
+    prepare: (database) => {
+      const { routine } = create(database, "command_create_resume", {
+        paused: true,
+      });
+      return (commandId) => ({
+        method: "routine.resume",
+        parameters: transitionOf(routine.id, commandId),
+      });
+    },
+    updatedAt: routineUpdatedAt,
+  },
+  {
+    method: "routine.trigger.disable",
+    prepare: (database) => {
+      const triggerId = seedTrigger(database);
+      return (commandId) => ({
+        method: "routine.trigger.disable",
+        parameters: { commandId, expectedRevision: "1", triggerId },
+      });
+    },
+    updatedAt: (result) => {
+      if (result.method !== "routine.trigger.disable")
+        throw new Error(result.method);
+      return result.trigger.updatedAt;
+    },
+  },
+];
+
+type ReceiptStatement = {
+  readonly kind: "lookup" | "write";
+  /** The order of the immediate transaction open at its preparation; absent outside one. */
+  readonly transaction?: number;
+};
+
+/**
+ * The connection as the operations see it, with the receipt statements it
+ * prepares and the immediate transaction open at each.
+ */
+const traced = (database: DatabaseSync) => {
+  let opened = 0;
+  const statements: ReceiptStatement[] = [];
+  const record = (kind: ReceiptStatement["kind"]) => {
+    statements.push(
+      database.isTransaction ? { kind, transaction: opened } : { kind },
+    );
+  };
+  const connection = new Proxy(database, {
+    get: (target, key) => {
+      if (key === "exec")
+        return (sql: string) => {
+          if (sql.startsWith("BEGIN IMMEDIATE")) opened += 1;
+          target.exec(sql);
+        };
+      if (key === "prepare")
+        return (sql: string) => {
+          if (sql.includes("FROM command_receipts WHERE command_id"))
+            record("lookup");
+          if (sql.includes("INSERT INTO command_receipts")) record("write");
+          return target.prepare(sql);
+        };
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      const bound: unknown = value.bind(target);
+      return bound;
+    },
+  });
+  return { connection, statements };
+};
+
+/** A migrated database file with the session test Workspace, closed and removed with the test's scope. */
+const databaseFile = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "maia-routine-kernel-"))),
+    (path) =>
+      Effect.sync(() => {
+        rmSync(path, { force: true, recursive: true });
+      }),
+  );
+  const path = join(root, "node.sqlite");
+  const database = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      makeMigratedTestDatabaseFile(path, sessionTestRecordedAt),
+    ),
+    (opened) =>
+      Effect.sync(() => {
+        if (opened.isOpen) opened.close();
+      }),
+  );
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 2n,
+    workspaceId: "workspace_01",
+  });
+  return { database, path };
+});
+
+/** A second connection to `path` that holds SQLite's write lock until the scope closes. */
+const competingWriter = (path: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const other = new DatabaseSync(path);
+      other.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE");
+      return other;
+    }),
+    (other) =>
+      Effect.sync(() => {
+        if (other.isTransaction) other.exec("ROLLBACK");
+        other.close();
+      }),
+  );
+
+/** Every row a change writes. */
+const written = (database: DatabaseSync) => ({
+  events: count(database, "domain_events"),
+  receipts: count(database, "command_receipts"),
+});
+
+describe.each(KERNEL_CASES)("$method through the kernel", (testCase) => {
+  it.effect(
+    "looks the command up inside the transaction that writes its receipt, and replays inside one",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const database = makeSessionTestDatabase();
+        const requestOf = testCase.prepare(database);
+        const { connection, statements } = traced(database);
+        const operations = makeRoutineDatabaseOperations(
+          connection,
+          yield* Semaphore.make(1),
+        );
+        const first = yield* operations.executeRoutineRequest(
+          actorId,
+          requestOf("command_kernel"),
+        );
+        expect(deliveryOf(first)).toBe("new");
+        const [lookup, ...rest] = statements;
+        expect(lookup).toEqual({ kind: "lookup", transaction: 1 });
+        expect(rest.filter(({ kind }) => kind === "write")).toEqual([
+          { kind: "write", transaction: 1 },
+        ]);
+
+        statements.length = 0;
+        const replay = yield* operations.executeRoutineRequest(
+          actorId,
+          requestOf("command_kernel"),
+        );
+        expect(replay).toEqual({ ...first, delivery: "duplicate" });
+        expect(statements).toEqual([{ kind: "lookup", transaction: 2 }]);
+      }),
+  );
+
+  it.effect(
+    "answers a replay storage_failed while another connection holds the write lock, then its first answer",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const { database, path } = yield* databaseFile;
+        const requestOf = testCase.prepare(database);
+        const operations = makeRoutineDatabaseOperations(
+          database,
+          yield* Semaphore.make(1),
+        );
+        const request = requestOf("command_kernel");
+        const first = yield* operations.executeRoutineRequest(actorId, request);
+        const after = written(database);
+        const held = yield* Effect.scoped(
+          Effect.andThen(
+            competingWriter(path),
+            codeOf(operations.executeRoutineRequest(actorId, request)),
+          ),
+        );
+        expect(held).toBe("storage_failed");
+        const replay = yield* operations.executeRoutineRequest(
+          actorId,
+          request,
+        );
+        expect(replay).toEqual({ ...first, delivery: "duplicate" });
+        expect(written(database)).toEqual(after);
+      }),
+  );
 
   it.effect("waits for the writer lock before it reads the clock", () =>
     Effect.gen(function* () {
-      const { operations, routineId, semaphore } = yield* setup;
-      const held = yield* Deferred.make<boolean>();
+      yield* TestClock.setTime(START);
+      const database = makeSessionTestDatabase();
+      const requestOf = testCase.prepare(database);
+      const semaphore = yield* Semaphore.make(1);
+      const operations = makeRoutineDatabaseOperations(database, semaphore);
+      const release = yield* Deferred.make<boolean>();
       const holder = yield* Effect.forkChild(
-        semaphore.withPermit(Deferred.await(held)),
+        semaphore.withPermit(Deferred.await(release)),
       );
       yield* Effect.yieldNow;
-      const pause = yield* Effect.forkChild(
-        call(operations.pauseRoutine, transitionOf(routineId)),
+      const change = yield* Effect.forkChild(
+        operations.executeRoutineRequest(actorId, requestOf("command_kernel")),
       );
       yield* Effect.yieldNow;
       yield* TestClock.adjust("1 minute");
-      yield* Deferred.succeed(held, true);
+      yield* Deferred.succeed(release, true);
       yield* Fiber.join(holder);
-      const result = yield* Fiber.join(pause);
-      if (result.method !== "routine.pause") throw new Error(result.method);
-      expect(result.routine.updatedAt).toBe(
+      const result = yield* Fiber.join(change);
+      expect(testCase.updatedAt(result)).toBe(
         new Date(START + 60_000).toISOString(),
       );
     }),
+  );
+
+  it.effect(
+    "refuses an extra top-level key or a malformed request before the writer lock, with no write",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const database = makeSessionTestDatabase();
+        const requestOf = testCase.prepare(database);
+        const semaphore = yield* Semaphore.make(1);
+        const operations = makeRoutineDatabaseOperations(database, semaphore);
+        const before = written(database);
+        const valid = requestOf("command_kernel");
+        const extra = { ...valid, extra: true };
+        const malformed = requestOf("");
+        const release = yield* Deferred.make<boolean>();
+        yield* Effect.forkChild(semaphore.withPermit(Deferred.await(release)));
+        yield* Effect.yieldNow;
+        const refusals = yield* Effect.forEach([extra, malformed], (request) =>
+          Effect.forkChild(
+            codeOf(operations.executeRoutineRequest(actorId, request)),
+          ),
+        );
+        yield* Effect.yieldNow;
+        const exits = refusals.map((fiber) => fiber.pollUnsafe());
+        yield* Deferred.succeed(release, true);
+        expect(exits.map((exit) => exit?._tag)).toEqual(["Success", "Success"]);
+        expect(yield* Fiber.joinAll(refusals)).toEqual([
+          "frame_invalid",
+          "frame_invalid",
+        ]);
+        expect(written(database)).toEqual(before);
+      }),
   );
 });
