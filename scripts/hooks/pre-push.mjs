@@ -30,18 +30,24 @@ import {
   prePublicCarry,
   readHistoryRoot,
 } from "../quality/history-root.mjs";
+import { splitObject } from "../quality/public-check/identity.mjs";
+import {
+  outgoingObjects,
+  outgoingProblems,
+} from "../quality/public-check/outgoing.mjs";
 
 import { runHook, timeStep } from "./hook.mjs";
 
 /**
  * Before a push, stops at once when a pushed commit has no signature (the
  * repository refuses them, D-135). A ref whose new commits this clone cannot
- * establish, or that number over 10,000, gets a "not checked" note and
- * GitHub enforces it. It then stops a pushed ref whose history reaches a root
+ * establish, or that number over 10,000, gets a "not checked" note
+ * (GitHub enforces signatures), and the public-data step refuses it. It then stops a pushed ref whose history reaches a root
  * commit other than the one `.github/history-root` names (a clone that cannot
- * tell gets a note, since CI checks it too). Then it runs the genericity scan
- * (a match stops the push; a machine without terms gets a note, since CI
- * fails closed) and the
+ * tell gets a note, since CI checks it too). Then the public-data rules of
+ * outgoing.mjs and the genericity scan read every commit and annotated tag
+ * the push sends (a scan without terms gives a note, since CI fails
+ * closed), then the
  * quick checks (`pnpm check:changed --quick`): format of the changed files,
  * the lint, documentation and growth policies, and the tooling lint and
  * typecheck when a script changed. They build no package, run no test and
@@ -140,8 +146,10 @@ export const pushedSince = (updates, root) => {
  */
 
 /**
+ * `records` are the raw `git rev-list --header` records of the new commits.
  * @typedef {Readonly<{
  *   notChecked: ReadonlyArray<string>;
+ *   records: ReadonlyArray<string>;
  *   unsigned: ReadonlyArray<UnsignedCommit>;
  * }>} SignatureScan
  */
@@ -243,7 +251,7 @@ const rangeRecords = (range, { bufferBytes, limit, root }) => {
 /**
  * Reads at most `limit` commits of one ref's range in a single walk.
  * @param {RefUpdate} push @param {ScanContext} context
- * @returns {Readonly<{ notChecked?: string; unsigned: ReadonlyArray<UnsignedCommit> }>}
+ * @returns {Readonly<{ notChecked?: string; records: ReadonlyArray<string>; unsigned: ReadonlyArray<UnsignedCommit> }>}
  */
 const scanRef = (push, context) => {
   const {
@@ -252,20 +260,27 @@ const scanRef = (push, context) => {
     root,
   } = context;
   const added = addedRange(push, context);
-  if ("reason" in added) return { notChecked: added.reason, unsigned: [] };
+  if ("reason" in added) {
+    return { notChecked: added.reason, records: [], unsigned: [] };
+  }
   const records = rangeRecords(added.range, { bufferBytes, limit, root });
   if (records === undefined) {
     return {
       notChecked: `${push.remoteRef}: its new commits overflow the read buffer`,
+      records: [],
       unsigned: [],
     };
   }
   return records.length > limit
     ? {
         notChecked: `${push.remoteRef}: more than ${String(limit)} new commits`,
+        records: [],
         unsigned: [],
       }
-    : { unsigned: records.flatMap((record) => unsignedCommit(record) ?? []) };
+    : {
+        records,
+        unsigned: records.flatMap((record) => unsignedCommit(record) ?? []),
+      };
 };
 
 /**
@@ -280,6 +295,13 @@ export const scanPush = (updates, context) => {
   const scans = commitPushes(updates).map((push) => scanRef(push, context));
   return {
     notChecked: scans.flatMap(({ notChecked }) => notChecked ?? []),
+    records: [
+      ...new Map(
+        scans
+          .flatMap(({ records }) => records)
+          .map((record) => [record.split("\n", 1)[0], record]),
+      ).values(),
+    ],
     unsigned: [
       ...new Map(
         scans
@@ -502,23 +524,103 @@ const growthStep = (root, base) =>
   });
 
 /**
- * The genericity scan of the tracked files and the commits since `base`.
- * @param {string} root @param {string} base
- * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * The commits and annotated tags a push sends, and the refs not listed.
+ * @typedef {Readonly<{
+ *   notChecked: ReadonlyArray<string>;
+ *   objects: ReadonlyArray<import("../quality/public-check/outgoing.mjs").OutgoingObject>;
+ * }>} Outgoing
  */
-export const genericityStep = (root, base, environment) =>
+
+/**
+ * @param {ReadonlyArray<RefUpdate>} updates @param {ScanContext} context
+ * @returns {Outgoing}
+ */
+export const readOutgoing = (updates, context) => {
+  const { notChecked, records } = scanPush(updates, context);
+  return {
+    notChecked,
+    objects: outgoingObjects(context.root, {
+      records,
+      tips: commitPushes(updates).map(({ localSha }) => localSha),
+    }),
+  };
+};
+
+/**
+ * The public-data step: the rules of outgoing.mjs on every commit and
+ * annotated tag the push sends. It fails closed: it refuses a ref whose
+ * new commits this clone cannot list, since no later check reads a planning
+ * path that a later commit removes.
+ * @param {Outgoing | undefined} outgoing @param {string} root
+ */
+export const publicDataStep = (outgoing, root) =>
+  timeStep("Public data", () => {
+    const unlisted = (
+      outgoing?.notChecked ?? ["Git's list of pushed refs could not be read"]
+    ).map((reason) => `not listed, so refused: ${reason}`);
+    const findings = outgoingProblems(root, outgoing?.objects ?? []);
+    const fix = [
+      unlisted.length > 0 &&
+        "when the remote's commit is missing or nothing tracks it, run git fetch <remote>; over 10,000 commits or 64 MiB, push an earlier commit first (git push <remote> <commit>:refs/heads/<branch>), then the rest",
+      findings.length > 0 &&
+        `remove what each finding names (the log never prints it): an address or user-home path in a message, a planning file in any commit; for an identity, set git config user.email to your GitHub noreply address (<id>+<login>@users.noreply.github.com); then ${carryToNewBranch(root, ["HEAD"])}`,
+      "push again",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    const problems = [...unlisted, ...findings];
+    return Promise.resolve(
+      problems.length === 0 ? { problems } : { fix, problems },
+    );
+  });
+
+/**
+ * What the genericity scan reads of a push: its commits, or the commits
+ * since `base` when this clone could not list them all, and each annotated
+ * tag's header and message apart, so a line counts within its message.
+ * @param {string} base @param {Outgoing | undefined} outgoing
+ */
+const genericityTargets = (base, outgoing) => {
+  const objects = outgoing?.objects ?? [];
+  return {
+    commits:
+      outgoing === undefined || outgoing.notChecked.length > 0
+        ? `${base}..HEAD`
+        : objects.filter(({ kind }) => kind === "commit").map(({ sha }) => sha),
+    texts: objects
+      .filter(({ kind }) => kind === "tag")
+      .flatMap(({ label, text }) => {
+        const { headers, message } = splitObject(text);
+        return [
+          { label: `${label} header`, text: headers },
+          { label: `${label} message`, text: message },
+        ];
+      }),
+  };
+};
+
+/**
+ * The genericity scan of the tracked files and what a push sends.
+ * @param {string} root @param {string} base
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; outgoing?: Outgoing | undefined }>} scan
+ */
+export const genericityStep = (root, base, { environment, outgoing }) =>
   timeStep("Genericity", () => {
-    const { lines, status } = runGenericity(
-      { commits: `${base}..HEAD` },
-      { environment, root },
+    const { lines, status } = runGenericity(genericityTargets(base, outgoing), {
+      environment,
+      root,
+    });
+    // Git needs full commit ids; a finding names the short one.
+    const shown = lines.map((line) =>
+      line.replaceAll(/\b(commit [\da-f]{8})[\da-f]{32,56}\b/gu, "$1"),
     );
     return Promise.resolve(
       status === "failed"
         ? {
             fix: `remove the term at each place named above: in a file, edit it and add a commit; in a commit message, write a <message> without it and ${carryToNewBranch(root, ["HEAD"])}; the log never prints a term, so look it up in your denylist; push again`,
-            problems: lines,
+            problems: shown,
           }
-        : { notes: status === "unverified" ? lines : [], problems: [] },
+        : { notes: status === "unverified" ? shown : [], problems: [] },
     );
   });
 
@@ -578,9 +680,10 @@ export const trailersStep = (
  * @typedef {Readonly<{
  *   base: string;
  *   gate: (since: string | undefined) => Promise<import("./hook.mjs").StepResult>;
- *   genericity?: (base: string) => Promise<import("./hook.mjs").StepResult>;
+ *   genericity?: (base: string, outgoing?: Outgoing) => Promise<import("./hook.mjs").StepResult>;
  *   historyRoot?: string;
  *   input: string | Error;
+ *   publicData?: (outgoing: Outgoing | undefined) => Promise<import("./hook.mjs").StepResult>;
  *   remote: string | undefined;
  *   root: string;
  *   trailers?: (base: string) => Promise<import("./hook.mjs").StepResult>;
@@ -650,11 +753,39 @@ const withTrailers = async ({ base, trailers }, outcome) =>
     ? outcome
     : { ...outcome, steps: [...outcome.steps, await trailers(base)] };
 
+/** @param {ReadonlyArray<import("./hook.mjs").StepResult>} steps */
+const refused = (steps) => steps.some(({ problems }) => problems.length > 0);
+
+/**
+ * The public-data and genericity steps on what the push sends, each when the
+ * context names it, and the summary of the one that refused.
+ * @param {PushContext} context
+ * @param {ReadonlyArray<RefUpdate> | undefined} updates
+ * @returns {Promise<Readonly<{ steps: ReadonlyArray<import("./hook.mjs").StepResult>; summary?: string }>>}
+ */
+const contentSteps = async (
+  { base, genericity, publicData, remote, root },
+  updates,
+) => {
+  const outgoing =
+    updates === undefined ? undefined : readOutgoing(updates, { remote, root });
+  const data = publicData === undefined ? [] : [await publicData(outgoing)];
+  if (refused(data)) {
+    return { steps: data, summary: "private data in what the push sends" };
+  }
+  const scans =
+    genericity === undefined ? [] : [await genericity(base, outgoing)];
+  return refused(scans)
+    ? { steps: [...data, ...scans], summary: "deployment-specific identifiers" }
+    : { steps: [...data, ...scans] };
+};
+
 /**
  * The hook's decisions apart from its inputs: signatures first, then the
  * history root when the context names it (an empty string when the clone
- * names no valid root: the step notes that), then the cheap genericity scan;
- * a refusal returns before the (slow) gate runs.
+ * names no valid root: the step notes that), then the public-data rules and
+ * the genericity scan when the context names them, both on what the push
+ * sends; a refusal returns before the (slow) gate runs.
  * `base` is the change's base ref. A push of branch deletions alone needs
  * nothing: the hook trusts neither a remote's name or URL nor a
  * remote-tracking ref to say CI judged the commits.
@@ -662,7 +793,7 @@ const withTrailers = async ({ base, trailers }, outcome) =>
  * @returns {Promise<import("./hook.mjs").HookOutcome>}
  */
 export const prePushOutcome = async (context) => {
-  const { base, genericity, historyRoot, input, remote, root } = context;
+  const { historyRoot, input, remote, root } = context;
   if (!gateNeeded(input)) {
     return { steps: [], summary: "nothing to check (deletions only)" };
   }
@@ -675,17 +806,14 @@ export const prePushOutcome = async (context) => {
     updates === undefined || historyRoot === undefined
       ? []
       : [await historyRootStep(updates, root, historyRoot)];
-  if (roots.some(({ problems }) => problems.length > 0)) {
+  if (refused(roots)) {
     return { steps: [signatures, ...roots], summary: "foreign history" };
   }
-  const scans = genericity === undefined ? [] : [await genericity(base)];
-  if (scans.some(({ problems }) => problems.length > 0)) {
-    return {
-      steps: [signatures, ...roots, ...scans],
-      summary: "deployment-specific identifiers",
-    };
+  const content = await contentSteps(context, updates);
+  const steps = [signatures, ...roots, ...content.steps];
+  if (content.summary !== undefined) {
+    return { steps, summary: content.summary };
   }
-  const steps = [signatures, ...roots, ...scans];
   return withTrailers(context, await gatedOutcome(context, updates, steps));
 };
 
@@ -695,9 +823,14 @@ export const runPrePush = ([remote]) =>
     prePushOutcome({
       base: defaultBase(repositoryRoot),
       gate: quickChecksStep,
-      genericity: (base) => genericityStep(repositoryRoot, base, process.env),
+      genericity: (base, outgoing) =>
+        genericityStep(repositoryRoot, base, {
+          environment: process.env,
+          outgoing,
+        }),
       historyRoot: readHistoryRoot(repositoryRoot) ?? "",
       input: readStandardInput(),
+      publicData: (outgoing) => publicDataStep(outgoing, repositoryRoot),
       remote,
       root: repositoryRoot,
       trailers: (base) => trailersStep(repositoryRoot, base),

@@ -300,7 +300,7 @@ void test("fails a committer or a trailer that names a personal address, and Git
     lines.slice(1, 4).toSorted(),
     [
       `  ${committer.slice(0, 8)} committer u***@e***.com is not a GitHub noreply address`,
-      `  ${trailer.slice(0, 8)} co-authored-by u***@e***.com is not a GitHub noreply address`,
+      `  ${trailer.slice(0, 8)} co-authored-by u***@e***.com is not a GitHub noreply address (message line 3)`,
       `  ${web.slice(0, 8)} author n***@g***.com is not a GitHub noreply address`,
     ].toSorted(),
   );
