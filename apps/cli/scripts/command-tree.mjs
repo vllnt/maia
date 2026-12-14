@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import { optionOccurrences } from "../../../scripts/quality/cli-grammar.mjs";
+
 /**
  * Generates command-tree usage lines from the protocol catalog lock: for
  * each row in `GENERATED_ROWS`, the usage comes from the operation's input
@@ -23,10 +25,14 @@ import { fileURLToPath, URL } from "node:url";
 /**
  * What the catalog does not say about a row: its command path, which input
  * fields are positionals, the order of its options, a value placeholder
- * that replaces the schema's, and options the CLI reads itself. Every input
- * field is one positional or one option.
+ * that replaces the schema's, options the CLI reads itself, and fields the
+ * CLI fills in when the caller leaves them out, each with the placeholder
+ * of the one optional option of its own name that the row then gets. Every
+ * input field is one positional, one option or one filled field, and no
+ * flag appears twice.
  * @typedef {{
  *   readonly file: string,
+ *   readonly filled?: Readonly<Record<string, string>>,
  *   readonly local?: ReadonlyArray<string>,
  *   readonly operation: string,
  *   readonly options: ReadonlyArray<string>,
@@ -64,6 +70,15 @@ export const GENERATED_ROWS = [
     path: "board tasks show",
     positionals: ["taskId"],
   },
+  ...["cancel", "reopen"].map((verb) => ({
+    file: "apps/cli/src/board/tree/tree.ts",
+    filled: { commandId: "<id>" },
+    operation: `board.task.${verb}`,
+    options: ["expectedRevision", "as"],
+    path: `board tasks ${verb}`,
+    positionals: ["taskId"],
+    values: { as: "<agent>", expectedRevision: "<revision>" },
+  })),
 ];
 
 /** @typedef {Readonly<Record<string, unknown>>} JsonNode */
@@ -218,14 +233,50 @@ const optionToken = ({ field, required, schema, value }) => {
 };
 
 /**
+ * Fails when a filled field's placeholder is not one `<name>`, with the
+ * name pattern of `src/command-tree/grammar.ts`: any other text would read
+ * as a choice, a list or part of the next option, and `--help --json` would
+ * type the option wrong.
+ * @param {RowSetting} setting
+ */
+const checkFilled = (setting) => {
+  const valueless = Object.entries(setting.filled ?? {})
+    .filter(([, placeholder]) => !/^<[a-z0-9.-]+>$/u.test(placeholder))
+    .map(([field]) => field);
+  if (valueless.length > 0)
+    throw new Error(
+      `${setting.operation}: the filled ${JSON.stringify(valueless)} need a placeholder of the form <name>; fix it in apps/cli/scripts/command-tree.mjs`,
+    );
+};
+
+/**
+ * Fails when a row's usage names one flag twice, short or long, as when a
+ * local option repeats a generated one. Text inside a value placeholder
+ * names no flag: the grammar check reads the usage the same way.
+ * @param {string} operation @param {string} usage
+ */
+const checkFlags = (operation, usage) => {
+  const flags = optionOccurrences(usage);
+  const repeated = new Set(
+    flags.filter((flag, at) => flags.indexOf(flag) !== at),
+  );
+  if (repeated.size > 0)
+    throw new Error(
+      `${operation}: the usage spells ${JSON.stringify([...repeated])} twice; read each option from one setting in apps/cli/scripts/command-tree.mjs`,
+    );
+};
+
+/**
  * Fails when a setting does not fit the catalog input: a field the settings
  * leave out, a setting the schema lacks, an optional field read as a
- * positional, or a value for no option.
+ * positional, a filled field whose placeholder is not one value, or a value
+ * for no option.
  * @param {{ readonly fields: ReadonlyArray<string>, readonly required: ReadonlySet<unknown>, readonly setting: RowSetting }} input
  */
 const checkSetting = ({ fields, required, setting }) => {
   const positionals = setting.positionals ?? [];
-  const named = [...positionals, ...setting.options];
+  const filled = Object.keys(setting.filled ?? {});
+  const named = [...positionals, ...setting.options, ...filled];
   const missing = fields.filter((field) => !named.includes(field));
   const unknown = named.filter((field) => !fields.includes(field));
   if (
@@ -241,6 +292,7 @@ const checkSetting = ({ fields, required, setting }) => {
     throw new Error(
       `${setting.operation}: the catalog makes ${JSON.stringify(optional)} optional, so it cannot be a positional; make it an option in apps/cli/scripts/command-tree.mjs`,
     );
+  checkFilled(setting);
   const stale = Object.keys(setting.values ?? {}).filter(
     (field) => !setting.options.includes(field),
   );
@@ -259,7 +311,7 @@ export const renderUsage = (input, setting) => {
   const required = new Set(Array.isArray(input.required) ? input.required : []);
   checkSetting({ fields: Object.keys(properties), required, setting });
   const positionals = setting.positionals ?? [];
-  return [
+  const tokens = [
     setting.path,
     ...positionals.map((field) =>
       valueOf({ field, name: kebab(field), node: {} }),
@@ -272,8 +324,14 @@ export const renderUsage = (input, setting) => {
         value: setting.values?.[field],
       }),
     ),
+    ...Object.entries(setting.filled ?? {}).map(
+      ([field, placeholder]) => `[--${kebab(field)} ${placeholder}]`,
+    ),
     ...(setting.local ?? []),
-  ].join(" ");
+  ];
+  const usage = tokens.join(" ");
+  checkFlags(setting.operation, usage);
+  return usage;
 };
 
 /**
