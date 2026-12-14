@@ -83,20 +83,23 @@ const changedFiles =
 
 /**
  * Planning files a commit adds against its first parent (the host keeps it
- * after a squash), named by place: their names can be private.
+ * after a squash), named by their place in the listing the finding names:
+ * the same read, so the number always matches. Names can be private.
  * @param {string} root @param {OutgoingObject} commit
  */
-const planningProblems = (root, { label, sha }) =>
-  gitText(root, [...changedFiles, sha])
+const planningProblems = (root, { label, sha }) => {
+  const listing = changedFiles.filter((option) => option !== "-z").join(" ");
+  return gitText(root, [...changedFiles, sha])
     .split("\0")
     .filter((path) => path !== "")
     .flatMap((path, index) =>
       planningMaterialFindings([path]).length === 0
         ? []
         : [
-            `${label} adds planning material: changed file ${String(index + 1)} (git show --stat ${label} lists them)`,
+            `${label} adds planning material: changed file ${String(index + 1)} (git ${listing} ${label} lists them)`,
           ],
     );
+};
 
 /** @param {string} root @param {ReadonlyArray<OutgoingObject>} objects @returns {ReadonlyArray<string>} */
 export const outgoingProblems = (root, objects) =>

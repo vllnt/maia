@@ -896,8 +896,9 @@ directory that predates the hand-over (for example a bare clone's leftover
   branch's as what the destination remote's tracking branches lack. A ref
   whose range this clone cannot establish (the remote's commit is missing, or
   nothing tracks the remote) or that adds over 10,000 commits or 64 MiB of
-  them gets a "not checked" note, and GitHub enforces it. `--no-verify` does not help: GitHub
-  rejects the push.
+  them gets a "not checked" note here, and GitHub enforces signatures; the
+  Public data step below then stops that push. `--no-verify` does not help:
+  GitHub rejects an unsigned push.
 - **History root:** every branch grows from the root commit that
   `.github/history-root` names. The public repository started over from a
   rewritten history on 2 December 2026, and an older clone still holds the
@@ -1000,7 +1001,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   the exact `pnpm check:changed --quick --since <commit>` command. Like the
   gate, the stamp covers each tip, not
   the commits below it. A push with a ref or commit range the hook cannot read
-  in full runs the quick checks. A variable that changes which tests run or what they
+  in full stops at the Public data step, before the quick checks. A variable that changes which tests run or what they
   do goes in `globalEnv` or the `env` of the `turbo.json` task that runs them.
   A test checks that list against the `MAIA_` switches `turbo.json` passes
   through, `NODE_OPTIONS` and `PATH`; it cannot see a variable it does not
@@ -1026,14 +1027,17 @@ directory that predates the hand-over (for example a bare clone's leftover
   intermediate one a later commit removes included. It
   needs no term list. A finding names the rule, the commit's short id and a
   message line or the changed file's number, never the text: an address
-  prints masked. It fails closed: a ref whose new commits this clone cannot
-  list (nothing tracks the remote, the remote's commit is missing, or over
-  10,000 commits) is refused until a `git fetch`, since no later check
-  reads a planning path that a later commit removes.
+  prints masked. It fails closed, since no later check reads a planning
+  path that a later commit removes: a ref whose new commits this clone
+  cannot list prints `not listed, so refused: <ref>: <reason>`, and the
+  push stops before the genericity scan and the quick checks. When nothing
+  tracks the remote or the remote's commit is missing, run
+  `git fetch <remote>` and push again. When the ref adds over 10,000
+  commits or 64 MiB of them, push it in smaller parts: an earlier commit
+  first (`git push <remote> <commit>:refs/heads/<branch>`), then the rest.
 - **Genericity:** next, pre-push runs the
   [genericity check](#genericity-check) on the tracked files and on those
-  commits and tag messages (the commits since `origin/main` when a ref could
-  not be listed). A machine without terms prints an `unverified` note
+  commits and tag messages. A machine without terms prints an `unverified` note
   and the push goes on, since CI fails closed; with terms, a match stops the
   push. It takes under a second, and the gate stamp does not skip it.
 - **Replacing a commit:** an unsigned commit or a term in a commit message

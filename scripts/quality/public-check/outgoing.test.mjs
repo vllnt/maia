@@ -39,6 +39,10 @@ const withTerms = (terms) => ({
   root: repositoryRoot,
 });
 
+/** The listing a planning finding names; the scan reads it with `-z`. */
+const listing =
+  "diff-tree -r --no-commit-id --name-only --root -m --first-parent --diff-filter=d --no-renames";
+
 /** A commit or tag id's short form, as findings print it. @param {string} sha */
 const short = (sha) => sha.slice(0, 8);
 
@@ -115,6 +119,7 @@ const fixture = (context) => {
     );
   return {
     commit: (/** @type {Change} */ change) => writeCommit(root, git, change),
+    git,
     /** @param {string} tip @param {string} [base] */
     problems: (tip, base) =>
       pushProblems(root, git, { tip, ...(base === undefined ? {} : { base }) }),
@@ -182,7 +187,7 @@ void test("refuses a planning path that only an intermediate commit holds", (con
   const removed = commit({ parent: added, remove: [".mission/ledger.md"] });
   const roadmap = commit({ add: { "ROADMAP.md": "x\n" }, parent: removed });
   assert.deepEqual(problems(removed, base), [
-    `${added.slice(0, 8)} adds planning material: changed file 1 (git show --stat ${added.slice(0, 8)} lists them)`,
+    `${added.slice(0, 8)} adds planning material: changed file 1 (git ${listing} ${added.slice(0, 8)} lists them)`,
   ]);
   assert.equal(problems(roadmap, removed).length, 1);
   assert.deepEqual(problems(roadmap, roadmap), [], "nothing new, nothing sent");
@@ -202,8 +207,26 @@ void test("refuses a planning path that a push renames in and back out", (contex
     remove: [".mission/ledger.md"],
   });
   assert.deepEqual(problems(back, base), [
-    `${short(renamed)} adds planning material: changed file 1 (git show --stat ${short(renamed)} lists them)`,
+    `${short(renamed)} adds planning material: changed file 1 (git ${listing} ${short(renamed)} lists them)`,
   ]);
+});
+
+void test("names a planning file by the number the suggested command lists it at", (context) => {
+  const { commit, git, problems } = fixture(context);
+  const base = commit({ add: { "README.md": "x\n" } });
+  const tip = commit({
+    add: { "docs/a.md": "a\n", "roadmap/example.md": "x\n" },
+    parent: base,
+    remove: ["README.md"],
+  });
+  const [finding = ""] = problems(tip, base);
+  const [, number = "0", command = ""] =
+    / changed file (\d+) \(git (.+) lists them\)$/u.exec(finding) ?? [];
+  assert.equal(
+    git(command.split(" ")).split("\n")[Number(number) - 1],
+    "roadmap/example.md",
+    "the suggested command lists the planning file at the number given",
+  );
 });
 
 void test("refuses a home path however a message spells it", (context) => {

@@ -41,8 +41,8 @@ import { runHook, timeStep } from "./hook.mjs";
 /**
  * Before a push, stops at once when a pushed commit has no signature (the
  * repository refuses them, D-135). A ref whose new commits this clone cannot
- * establish, or that number over 10,000, gets a "not checked" note and
- * GitHub enforces it. It then stops a pushed ref whose history reaches a root
+ * establish, or that number over 10,000, gets a "not checked" note
+ * (GitHub enforces signatures), and the public-data step refuses it. It then stops a pushed ref whose history reaches a root
  * commit other than the one `.github/history-root` names (a clone that cannot
  * tell gets a note, since CI checks it too). Then the public-data rules of
  * outgoing.mjs and the genericity scan read every commit and annotated tag
@@ -561,7 +561,7 @@ export const publicDataStep = (outgoing, root) =>
     const findings = outgoingProblems(root, outgoing?.objects ?? []);
     const fix = [
       unlisted.length > 0 &&
-        "fetch the destination (git fetch <remote>) so this clone can list what the push sends, and push at most 10,000 new commits at once",
+        "when the remote's commit is missing or nothing tracks it, run git fetch <remote>; over 10,000 commits or 64 MiB, push an earlier commit first (git push <remote> <commit>:refs/heads/<branch>), then the rest",
       findings.length > 0 &&
         `remove what each finding names (the log never prints it): an address or user-home path in a message, a planning file in any commit; for an identity, set git config user.email to your GitHub noreply address (<id>+<login>@users.noreply.github.com); then ${carryToNewBranch(root, ["HEAD"])}`,
       "push again",
