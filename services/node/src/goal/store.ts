@@ -10,19 +10,19 @@ import {
 } from "../runtime/errors/index.js";
 
 import {
-  type GoalKernelRequest,
+  type GoalMutationRequest,
   type GoalRequest,
   type GoalResult,
   type GoalStoreContext,
+  isGoalMutationRequest,
   isGoalRequest,
 } from "./contract.js";
 import { listGoals } from "./list.js";
-import { mutateGoal } from "./mutations.js";
 import { confirmPause, previewPause } from "./pause.js";
 import { showGoal } from "./reads.js";
 
-/** A goal request the kernel does not run. */
-type GoalStoreRequest = Exclude<GoalRequest, GoalKernelRequest>;
+/** A goal request the kernel does not run: a read or a pause. */
+type GoalStoreRequest = Exclude<GoalRequest, GoalMutationRequest>;
 
 /** The protocol schema owns every bound, the goal text's included; `accepts` names the methods the caller runs. */
 export const decodeGoalRequest = <TRequest extends GoalRequest>(
@@ -62,18 +62,16 @@ export const executeGoalStoreRequest = (
 ): GoalResult => {
   const request = decodeGoalRequest(
     input,
-    (parsed): parsed is GoalStoreRequest => parsed.method !== "goal.mark",
+    (parsed): parsed is GoalStoreRequest => !isGoalMutationRequest(parsed),
   );
   try {
     if (request.method === "goal.show")
       return showGoal(context, request.parameters);
     if (request.method === "goal.list")
       return listAsPerson(context, request.parameters);
-    if (request.method === "session.pause.preview")
-      return previewPause(context, request.parameters);
-    return request.method === "session.pause.confirm"
-      ? confirmPause(context, request.parameters)
-      : mutateGoal(context, request);
+    return request.method === "session.pause.preview"
+      ? previewPause(context, request.parameters)
+      : confirmPause(context, request.parameters);
   } catch (error) {
     throw asNodeRuntimeError(
       error,

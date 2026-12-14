@@ -6,7 +6,7 @@ import { Deferred, Effect, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { kernelCall } from "../kernel/index.js";
+import { kernelCall, type KernelOperation } from "../kernel/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { admitRequest, statusCode } from "../runtime/node-api/request/index.js";
 import { makePreviewProofs } from "../session/preview-proof/index.js";
@@ -15,7 +15,8 @@ import { makeSessionTestDatabase } from "../testing/database.js";
 
 import type { GoalCaller, GoalRequest, GoalResult } from "./contract.js";
 import {
-  type GoalMarkOperation,
+  type GoalDatabaseOperations,
+  type GoalKernelOperation,
   makeGoalDatabaseOperations,
 } from "./database-operations.js";
 import {
@@ -44,6 +45,7 @@ const seed = Effect.gen(function* () {
   const database = makeSessionTestDatabase();
   insertSession(database, "session_01");
   insertSession(database, "session_02");
+  insertSession(database, "session_03");
   database.exec("PRAGMA foreign_keys = OFF");
   database.exec(`INSERT INTO session_lineage(session_id, role, parent_session_id, depth)
     VALUES ('session_01', 'orchestrator', NULL, 1),
@@ -80,7 +82,7 @@ const markOf = (line: number, revision = "1") =>
     .parameters;
 
 const mark = (
-  operation: GoalMarkOperation,
+  operation: GoalKernelOperation<"goal.mark">,
   input: unknown,
   caller: GoalCaller = PERSON,
 ) => kernelCall(operation, { authenticate: Effect.succeed(caller), input });
@@ -90,9 +92,9 @@ const codeOf = <TValue>(
 ) => Effect.map(Effect.flip(effect), ({ code }) => code);
 
 /** A mark operation with a count of the transactions it opened. */
-const counted = (source: GoalMarkOperation) => {
+const counted = (source: GoalKernelOperation<"goal.mark">) => {
   let transactions = 0;
-  const operation: GoalMarkOperation = {
+  const operation: GoalKernelOperation<"goal.mark"> = {
     ...source,
     transact: (caller, body) =>
       Effect.suspend(() => {
@@ -119,7 +121,13 @@ const snapshot = (database: DatabaseSync) => ({
       "SELECT revision, state, dod_json FROM session_goals WHERE session_id = 'session_02'",
     )
     .get(),
+  goals: database
+    .prepare(
+      "SELECT session_id, revision, state, text FROM session_goals ORDER BY session_id",
+    )
+    .all(),
   receipts: count(database, "command_receipts"),
+  versions: count(database, "session_goal_versions"),
 });
 
 const marked = (result: GoalResult) => {
@@ -133,7 +141,9 @@ describe("goal.mark through the kernel", () => {
     () =>
       Effect.gen(function* () {
         const { database, operations } = yield* setup;
-        const first = marked(yield* mark(operations.mark, markOf(1)));
+        const first = marked(
+          yield* mark(operations.kernel["goal.mark"], markOf(1)),
+        );
         expect(first.delivery).toBe("new");
         expect(first.goal.revision).toBe("2");
         expect(first.goal.dod[0]?.done).toEqual({
@@ -142,7 +152,9 @@ describe("goal.mark through the kernel", () => {
           evidence: "commit 1111111",
         });
         const after = snapshot(database);
-        const retry = marked(yield* mark(operations.mark, markOf(1)));
+        const retry = marked(
+          yield* mark(operations.kernel["goal.mark"], markOf(1)),
+        );
         expect(retry.delivery).toBe("duplicate");
         expect(retry.receipt).toEqual(first.receipt);
         expect(retry.goal).toEqual(first.goal);
@@ -153,16 +165,18 @@ describe("goal.mark through the kernel", () => {
             { ...markOf(1), line: 2 },
             { ...markOf(1), expectedRevision: "2" },
           ],
-          (changed) => codeOf(mark(operations.mark, changed)),
+          (changed) => codeOf(mark(operations.kernel["goal.mark"], changed)),
         );
         expect(reused).toEqual([
           "storage_conflict",
           "storage_conflict",
           "storage_conflict",
         ]);
-        expect(yield* codeOf(mark(operations.mark, markOf(1), PARENT))).toBe(
-          "storage_conflict",
-        );
+        expect(
+          yield* codeOf(
+            mark(operations.kernel["goal.mark"], markOf(1), PARENT),
+          ),
+        ).toBe("storage_conflict");
         expect(statusCode("storage_conflict")).toBe(409);
         expect(snapshot(database)).toEqual(after);
       }),
@@ -175,12 +189,14 @@ describe("goal.mark through the kernel", () => {
         const { database, operations } = yield* setup;
         const before = snapshot(database);
         const latch = yield* Deferred.make<true>();
-        const racing: GoalMarkOperation = {
-          ...operations.mark,
+        const racing: GoalKernelOperation<"goal.mark"> = {
+          ...operations.kernel["goal.mark"],
           authorize: (caller, input) =>
             Deferred.await(latch).pipe(
               Effect.andThen(Effect.yieldNow),
-              Effect.andThen(operations.mark.authorize(caller, input)),
+              Effect.andThen(
+                operations.kernel["goal.mark"].authorize(caller, input),
+              ),
             ),
         };
         const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
@@ -219,7 +235,9 @@ describe("goal.mark through the kernel", () => {
               Effect.catch(() => Effect.succeed([])),
             ),
           );
-        const marking = yield* gated(mark(operations.mark, markOf(1)));
+        const marking = yield* gated(
+          mark(operations.kernel["goal.mark"], markOf(1)),
+        );
         const updating = yield* gated(
           run(updateGoal({ expectedRevision: "1", sessionId: "session_02" })),
         );
@@ -235,9 +253,11 @@ describe("goal.mark through the kernel", () => {
     () =>
       Effect.gen(function* () {
         const { database, operations } = yield* setup;
-        yield* mark(operations.mark, markOf(1));
+        yield* mark(operations.kernel["goal.mark"], markOf(1));
         const after = snapshot(database);
-        const { operation, transactions } = counted(operations.mark);
+        const { operation, transactions } = counted(
+          operations.kernel["goal.mark"],
+        );
         expect(yield* codeOf(mark(operation, { ...markOf(1), extra: 1 }))).toBe(
           "frame_invalid",
         );
@@ -270,7 +290,7 @@ describe("goal.mark through the kernel", () => {
     () =>
       Effect.gen(function* () {
         const { database, operations } = yield* setup;
-        yield* mark(operations.mark, markOf(1));
+        yield* mark(operations.kernel["goal.mark"], markOf(1));
         const before = snapshot(database);
         const refusals = yield* Effect.forEach(
           [
@@ -278,7 +298,7 @@ describe("goal.mark through the kernel", () => {
             { ...markOf(3, "2"), commandId: "command_missing" },
             { ...markOf(1, "2"), commandId: "command_done" },
           ],
-          (input) => codeOf(mark(operations.mark, input)),
+          (input) => codeOf(mark(operations.kernel["goal.mark"], input)),
         );
         expect(refusals).toEqual([
           "storage_conflict",
@@ -292,7 +312,7 @@ describe("goal.mark through the kernel", () => {
         const moved = snapshot(database);
         expect(
           yield* codeOf(
-            mark(operations.mark, {
+            mark(operations.kernel["goal.mark"], {
               ...markOf(2, "2"),
               commandId: "command_moved",
             }),
@@ -312,7 +332,9 @@ describe("goal.mark through the kernel", () => {
           `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
            BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
         );
-        const fault = yield* Effect.flip(mark(operations.mark, markOf(1)));
+        const fault = yield* Effect.flip(
+          mark(operations.kernel["goal.mark"], markOf(1)),
+        );
         expect(fault.code).toBe("storage_failed");
         expect(fault.message).toBe("The goal request could not be completed.");
         expect(database.isTransaction).toBe(false);
@@ -334,15 +356,17 @@ describe("goal.mark through the kernel", () => {
           );
           throw new Error("injected before-commit fault");
         });
-        expect(yield* codeOf(mark(operations.mark, markOf(1)))).toBe(
-          "storage_failed",
-        );
+        expect(
+          yield* codeOf(mark(operations.kernel["goal.mark"], markOf(1))),
+        ).toBe("storage_failed");
         expect(seen).toEqual([1]);
         expect(database.isTransaction).toBe(false);
         expect(snapshot(database)).toEqual(before);
         armed = false;
 
-        const retried = marked(yield* mark(operations.mark, markOf(1)));
+        const retried = marked(
+          yield* mark(operations.kernel["goal.mark"], markOf(1)),
+        );
         expect(retried.delivery).toBe("new");
         expect(retried.goal.revision).toBe("2");
       }),
@@ -353,7 +377,9 @@ describe("goal.mark through the kernel", () => {
     () =>
       Effect.gen(function* () {
         const { database, operations } = yield* setup;
-        const { operation, transactions } = counted(operations.mark);
+        const { operation, transactions } = counted(
+          operations.kernel["goal.mark"],
+        );
         const own = yield* codeOf(
           mark(operation, markOf(1), {
             actingSessionId: "session_02",
@@ -488,6 +514,250 @@ describe("goal.mark refusal precedence on the goal request path", () => {
           "resource_not_found",
         ]);
         expect(snapshot(database)).toEqual(before);
+      }),
+  );
+});
+
+/**
+ * The other four goal changes take the same kernel path as a mark: one
+ * immediate transaction for the command lookup and the change, after
+ * strict decoding and the own-goal check.
+ */
+const CHANGES = [
+  {
+    method: "goal.set",
+    parameters: {
+      commandId: "command_set_03",
+      dod: [{ text: "Docs written." }],
+      sessionId: "session_03",
+      text: "Write the docs.",
+    },
+  },
+  {
+    method: "goal.update",
+    parameters: {
+      commandId: "command_update",
+      expectedRevision: "1",
+      sessionId: "session_02",
+      text: "Ship the slice and its docs.",
+    },
+  },
+  {
+    method: "goal.transition",
+    parameters: {
+      commandId: "command_block",
+      expectedRevision: "1",
+      sessionId: "session_02",
+      state: "blocked",
+    },
+  },
+  {
+    method: "goal.clear",
+    parameters: {
+      commandId: "command_clear",
+      expectedRevision: "1",
+      sessionId: "session_02",
+    },
+  },
+] as const satisfies readonly GoalRequest[];
+
+type KernelChange = (typeof CHANGES)[number];
+
+/** The change with a key its parameters schema does not define. */
+const withExtraParameter = <TChange extends KernelChange>(change: TChange) => ({
+  ...change,
+  parameters: { ...change.parameters, extra: 1 },
+});
+
+/** The credential of the Session whose goal the change targets. */
+const selfOf = ({ parameters }: KernelChange): GoalCaller => ({
+  actingSessionId: parameters.sessionId,
+  actorId: `actor_${parameters.sessionId}`,
+});
+
+/** The kernel operation of one change, with its parameters, so a test runs it as `kernelCall` does. */
+const kernelCase = <TInput>(
+  operation: KernelOperation<GoalCaller, TInput, GoalResult>,
+  parameters: TInput,
+) => {
+  let transactions = 0;
+  const counting: KernelOperation<GoalCaller, TInput, GoalResult> = {
+    ...operation,
+    transact: (caller, body) =>
+      Effect.suspend(() => {
+        transactions += 1;
+        return operation.transact(caller, body);
+      }),
+  };
+  const call = (input: unknown, caller: GoalCaller = PERSON) =>
+    kernelCall(counting, { authenticate: Effect.succeed(caller), input });
+  return { call, parameters, transactions: () => transactions };
+};
+
+const kernelCaseOf = (
+  operations: GoalDatabaseOperations,
+  change: KernelChange,
+) => {
+  switch (change.method) {
+    case "goal.clear":
+      return kernelCase(operations.kernel["goal.clear"], change.parameters);
+    case "goal.set":
+      return kernelCase(operations.kernel["goal.set"], change.parameters);
+    case "goal.transition":
+      return kernelCase(
+        operations.kernel["goal.transition"],
+        change.parameters,
+      );
+    case "goal.update":
+      return kernelCase(operations.kernel["goal.update"], change.parameters);
+  }
+};
+
+const deliveryOf = (result: GoalResult) =>
+  "delivery" in result ? result.delivery : result.method;
+
+const receiptOf = (result: GoalResult) =>
+  "receipt" in result ? result.receipt : result.method;
+
+describe.each(CHANGES)("$method through the kernel", (change) => {
+  it.effect(
+    "writes once, replays the retry's receipt and refuses the command id for another actor",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const { call, parameters, transactions } = kernelCaseOf(
+          operations,
+          change,
+        );
+        const before = snapshot(database);
+        const first = yield* call(parameters);
+        expect(first.method).toBe(change.method);
+        expect(deliveryOf(first)).toBe("new");
+        const after = snapshot(database);
+        expect([after.events, after.receipts]).toEqual([
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+        const retry = yield* call(parameters);
+        expect(deliveryOf(retry)).toBe("duplicate");
+        expect(receiptOf(retry)).toEqual(receiptOf(first));
+        expect(yield* codeOf(call(parameters, PARENT))).toBe(
+          "storage_conflict",
+        );
+        expect(snapshot(database)).toEqual(after);
+        expect(transactions()).toBe(3);
+      }),
+  );
+
+  it.effect(
+    "refuses an extra key and a Session's own goal before any transaction, and writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const { call, parameters, transactions } = kernelCaseOf(
+          operations,
+          change,
+        );
+        const before = snapshot(database);
+        const codes = yield* Effect.forEach(
+          [call({ ...parameters, extra: 1 }), call(parameters, selfOf(change))],
+          codeOf,
+        );
+        expect(codes).toEqual(["frame_invalid", "role_denied"]);
+        expect(transactions()).toBe(0);
+        expect(snapshot(database)).toEqual(before);
+      }),
+  );
+});
+
+describe.each(CHANGES)("$method on the goal request path", (change) => {
+  // Each refusal answers while the test holds the writer lock; one that
+  // waited for it would hang, and Vitest's timeout fails the test.
+  it.effect(
+    "decodes the whole request first: an extra key or a Session's own goal answers without the writer lock and writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, run, semaphore } = yield* setup;
+        const before = snapshot(database);
+        const extraKey = { ...change, extra: true };
+        const codes = yield* semaphore.withPermit(
+          Effect.forEach(
+            [
+              run(extraKey),
+              run(extraKey, SELF),
+              run(withExtraParameter(change)),
+              run(change, selfOf(change)),
+            ],
+            codeOf,
+          ),
+        );
+        expect(codes).toEqual([
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
+          "role_denied",
+        ]);
+        expect(snapshot(database)).toEqual(before);
+      }),
+  );
+
+  it.effect("writes once through the request path and replays the retry", () =>
+    Effect.gen(function* () {
+      const { database, run } = yield* setup;
+      const first = yield* run(change);
+      const after = snapshot(database);
+      const retry = yield* run(change);
+      expect([deliveryOf(first), deliveryOf(retry)]).toEqual([
+        "new",
+        "duplicate",
+      ]);
+      expect(receiptOf(retry)).toEqual(receiptOf(first));
+      expect(snapshot(database)).toEqual(after);
+    }),
+  );
+});
+
+describe("goal.set through the kernel under contention", () => {
+  it.effect(
+    "commits ten synchronized duplicates once and answers nine with the same receipt",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const [set] = CHANGES;
+        const before = snapshot(database);
+        const latch = yield* Deferred.make<true>();
+        const source = operations.kernel["goal.set"];
+        const racing: typeof source = {
+          ...source,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(source.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(
+            kernelCall(racing, {
+              authenticate: Effect.succeed(PERSON),
+              input: set.parameters,
+            }),
+          ),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(
+          answers.filter((answer) => deliveryOf(answer) === "new"),
+        ).toHaveLength(1);
+        expect(
+          new Set(answers.map((answer) => JSON.stringify(receiptOf(answer))))
+            .size,
+        ).toBe(1);
+        const after = snapshot(database);
+        expect([after.events, after.receipts, after.versions]).toEqual([
+          before.events + 1,
+          before.receipts + 1,
+          before.versions + 1,
+        ]);
       }),
   );
 });

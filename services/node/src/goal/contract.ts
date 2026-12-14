@@ -27,14 +27,10 @@ export type GoalPauseRequest = Extract<
   GoalRequest,
   { readonly method: `session.pause.${string}` }
 >;
+/** A goal change, which the kernel runs; the reads and the pause keep the store path. */
 export type GoalMutationRequest = Exclude<
   GoalRequest,
   GoalPauseRequest | { readonly method: "goal.list" | "goal.show" }
->;
-/** `goal.mark`, which the kernel runs; every other goal request keeps its own path. */
-export type GoalKernelRequest = Extract<
-  GoalRequest,
-  { readonly method: "goal.mark" }
 >;
 export type GoalResult = Extract<
   LocalNodeSuccessResult,
@@ -62,6 +58,14 @@ const GOAL_METHOD_SET: ReadonlySet<string> = new Set(GOAL_METHODS);
 export const isGoalRequest = (
   request: LocalNodeRequestPayload,
 ): request is GoalRequest => GOAL_METHOD_SET.has(request.method);
+
+const GOAL_MUTATION_METHODS: ReadonlySet<string> = new Set<
+  GoalMutationRequest["method"]
+>(["goal.clear", "goal.mark", "goal.set", "goal.transition", "goal.update"]);
+
+export const isGoalMutationRequest = (
+  request: GoalRequest,
+): request is GoalMutationRequest => GOAL_MUTATION_METHODS.has(request.method);
 
 /** Each Session's goal keeps its own journal stream, named by the Session. */
 export const SESSION_GOAL_AGGREGATE = "session-goal";

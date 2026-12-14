@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
 
 import {
   goalBudgetWithin,
@@ -16,15 +15,17 @@ import { reconcileBoardOf } from "../github/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
-  commitCommandWithMutation,
   findPersistedCommand,
   getAggregateRevision,
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import {
-  type GoalKernelRequest,
   type GoalMutationRequest,
   type GoalResult,
   type GoalStoreContext,
@@ -53,12 +54,6 @@ type Prepared = {
   /** The digest and revision. The journal caps a result at 64 KiB and a goal may be longer. */
   readonly result: Readonly<Record<string, string>>;
 };
-
-/** The changes that keep their own path; `goal.mark` runs through the kernel. */
-type GoalLegacyMutationRequest = Exclude<
-  GoalMutationRequest,
-  GoalKernelRequest
->;
 
 type Input<TMethod extends GoalMutationRequest["method"]> = Extract<
   GoalMutationRequest,
@@ -116,6 +111,10 @@ const stale = () =>
 
 const noGoal = () =>
   makeNodeRuntimeError("resource_not_found", "The Session has no goal.");
+
+/** The store port of the context's connection, which writes the goal's rows. */
+const storeOf = (context: GoalWriteContext): StoreConnection =>
+  storeConnection(context.database);
 
 const nextRevision = (record?: GoalRecord): string =>
   (BigInt(record?.revision ?? "0") + 1n).toString();
@@ -178,20 +177,20 @@ export const remarkDod = (
  * an insert starts at 1 and each later set or update moves it by one.
  */
 const keepVersion = (
-  database: DatabaseSync,
+  store: StoreConnection,
   values: Omit<GoalVersion, "version"> & { readonly sessionId: string },
 ): void => {
-  const row = database
+  const row = store
     .prepare("SELECT version FROM session_goals WHERE session_id = ?")
     .get(values.sessionId);
-  insertGoalVersion(database, { ...values, version: Number(row?.version) });
+  insertGoalVersion(store, { ...values, version: Number(row?.version) });
 };
 
 const entriesOf = (dod: SessionGoal["dod"]): readonly DodEntry[] =>
   dod.map(({ run, text }) => (run === undefined ? { text } : { run, text }));
 
-const insertGoal = (database: DatabaseSync, values: SetValues): void => {
-  database
+const insertGoal = (store: StoreConnection, values: SetValues): void => {
+  store
     .prepare(
       `INSERT INTO session_goals(session_id, revision, text, digest, set_at, updated_at,
          state, dod_json, budget_unit, budget_limit, budget_used)
@@ -210,7 +209,7 @@ const insertGoal = (database: DatabaseSync, values: SetValues): void => {
 };
 
 const requireChanged = (changed: { readonly changes: bigint | number }) => {
-  if (changed.changes !== 1) throw stale();
+  if (Number(changed.changes) !== 1) throw stale();
 };
 
 type UpdateValues = {
@@ -227,9 +226,9 @@ type UpdateValues = {
  * One compare-and-set on the revision, at the next version, which it keeps; a
  * row another change moved matches nothing.
  */
-const replaceGoal = (database: DatabaseSync, values: UpdateValues): void => {
+const replaceGoal = (store: StoreConnection, values: UpdateValues): void => {
   requireChanged(
-    database
+    store
       .prepare(
         `UPDATE session_goals SET revision = revision + 1, version = version + 1,
            text = ?, digest = ?, dod_json = ?, set_at = ?, updated_at = ?
@@ -245,7 +244,7 @@ const replaceGoal = (database: DatabaseSync, values: UpdateValues): void => {
         Number(values.expectedRevision),
       ),
   );
-  keepVersion(database, {
+  keepVersion(store, {
     ...values,
     dod: entriesOf(values.dod),
     setAt: values.now,
@@ -254,11 +253,11 @@ const replaceGoal = (database: DatabaseSync, values: UpdateValues): void => {
 
 /** A set after a clear: a new goal, active, with its own lines and budget, at the next revision. */
 const resetGoal = (
-  database: DatabaseSync,
+  store: StoreConnection,
   values: SetValues & { readonly expectedRevision: string },
 ): void => {
   requireChanged(
-    database
+    store
       .prepare(
         `UPDATE session_goals SET revision = revision + 1, version = version + 1,
            text = ?, digest = ?,
@@ -282,7 +281,7 @@ const resetGoal = (
 
 /** One compare-and-set of the goal's state and lines; the text and the budget stay. */
 const reviseGoal = (
-  database: DatabaseSync,
+  store: StoreConnection,
   values: {
     readonly dod: SessionGoal["dod"];
     readonly expectedRevision: string;
@@ -292,7 +291,7 @@ const reviseGoal = (
   },
 ): void => {
   requireChanged(
-    database
+    store
       .prepare(
         `UPDATE session_goals SET revision = revision + 1, state = ?1, dod_json = ?2,
            updated_at = ?3,
@@ -311,7 +310,7 @@ const reviseGoal = (
 
 /** The same compare-and-set, leaving the row with no text and the revision moved on. */
 const emptyGoal = (
-  database: DatabaseSync,
+  store: StoreConnection,
   values: {
     readonly expectedRevision: string;
     readonly now: string;
@@ -319,7 +318,7 @@ const emptyGoal = (
   },
 ): void => {
   requireChanged(
-    database
+    store
       .prepare(
         `UPDATE session_goals SET revision = revision + 1, text = NULL, digest = NULL,
            set_at = NULL, paused_by = NULL, updated_at = ?
@@ -369,13 +368,13 @@ const prepared = (input: {
 
 /** The first goal inserts the row; a goal set after a clear reuses it at its revision and its next version. */
 const writeSet = (
-  database: DatabaseSync,
+  store: StoreConnection,
   values: SetValues & { readonly setBy: string },
   record: GoalRecord | undefined,
 ): void => {
-  if (record === undefined) insertGoal(database, values);
-  else resetGoal(database, { ...values, expectedRevision: record.revision });
-  keepVersion(database, {
+  if (record === undefined) insertGoal(store, values);
+  else resetGoal(store, { ...values, expectedRevision: record.revision });
+  keepVersion(store, {
     digest: values.digest,
     dod: values.dod,
     sessionId: values.sessionId,
@@ -428,7 +427,7 @@ const prepareSet = (
   };
   return prepared({
     apply: () => {
-      writeSet(context.database, values, record);
+      writeSet(storeOf(context), values, record);
     },
     change: "set",
     digest,
@@ -487,7 +486,7 @@ const prepareUpdate = (
   const values = updatedValues(context, input, current.goal);
   return prepared({
     apply: () => {
-      replaceGoal(context.database, values);
+      replaceGoal(storeOf(context), values);
     },
     change: "updated",
     digest: values.digest,
@@ -522,7 +521,7 @@ const reviseTo =
     next: Pick<SessionGoal, "dod" | "state">,
   ) =>
   (): void => {
-    reviseGoal(context.database, {
+    reviseGoal(storeOf(context), {
       ...next,
       expectedRevision: current.revision,
       now: context.now,
@@ -634,7 +633,7 @@ const prepareClear = (
   requirePersonForMarkedPause(context, current.goal);
   return prepared({
     apply: () => {
-      emptyGoal(context.database, {
+      emptyGoal(storeOf(context), {
         expectedRevision: current.revision,
         now: context.now,
         sessionId: input.sessionId,
@@ -648,11 +647,13 @@ const prepareClear = (
 
 const prepare = (
   context: GoalWriteContext,
-  request: GoalLegacyMutationRequest,
+  request: GoalMutationRequest,
 ): Prepared => {
   switch (request.method) {
     case "goal.clear":
       return prepareClear(context, request.parameters);
+    case "goal.mark":
+      return prepareMark(context, request.parameters);
     case "goal.set":
       return prepareSet(context, request.parameters);
     case "goal.transition":
@@ -738,8 +739,8 @@ const resultFromCommand = (
 
 /**
  * A Session never changes its own goal: a person or its parent does
- * (D-334). The principal path refuses it first; the store, or the kernel's
- * authorization of a mark, refuses it again.
+ * (D-334). The principal path refuses it first; the kernel's authorization
+ * of a change, or a Session create, refuses it again.
  */
 export const ownGoalDenied = () =>
   makeNodeRuntimeError(
@@ -755,41 +756,10 @@ const requireNotOwnGoal = (
     throw ownGoalDenied();
 };
 
-/**
- * Journals one goal change with its receipt and its `goal.changed` event in a
- * single transaction, at the revision the caller expects. It never touches
- * the Session row, its turns or its history. A command id already used
- * returns its first receipt.
- */
-export const mutateGoal = (
-  context: GoalWriteContext,
-  request: GoalLegacyMutationRequest,
-): GoalResult => {
-  requireNotOwnGoal(context, request);
-  const identity = goalCommandIdentity(context.actorId, request);
-  const existing = findPersistedCommand(context.database, identity);
-  if (existing !== undefined)
-    return resultFromCommand(context, request, existing);
-  const prepared = prepare(context, request);
-  return resultFromCommand(
-    context,
-    request,
-    commitCommandWithMutation({
-      database: context.database,
-      input: journalInput(identity, request.parameters.sessionId, prepared),
-      mutate: () => {
-        prepared.apply();
-        reconcileBoardOf(context.database, { at: context.now });
-      },
-      recordedAt: context.now,
-    }),
-  );
-};
-
 /** A command id already used: its first answer, or a conflict when the actor, operation or input differ; `undefined` for a new one. */
 export const replayGoalCommand = (
   context: GoalWriteContext,
-  request: GoalKernelRequest,
+  request: GoalMutationRequest,
 ): GoalResult | undefined => {
   const existing = findPersistedCommand(
     context.database,
@@ -801,17 +771,18 @@ export const replayGoalCommand = (
 };
 
 /**
- * A new mark inside the transaction the kernel holds: the checks, the
- * compare-and-set of the line, the board it settles, then its receipt and
- * `goal.changed` event at the goal stream's next revision. The stream must
- * still be at the revision the goal had, as the legacy commit required.
+ * A new goal change inside the transaction the kernel holds: its checks, the
+ * compare-and-set of the goal's row, the board it settles, then its receipt
+ * and `goal.changed` event at the goal stream's next revision. It never
+ * touches the Session row, its turns or its history. The stream must still be
+ * at the revision the goal had.
  */
-export const markGoal = (
+export const applyGoalCommand = (
   context: GoalWriteContext,
-  request: GoalKernelRequest,
+  request: GoalMutationRequest,
 ): GoalResult => {
   const { sessionId } = request.parameters;
-  const prepared = prepareMark(context, request.parameters);
+  const prepared = prepare(context, request);
   const stream = getAggregateRevision(context.database, {
     aggregateId: sessionId,
     aggregateType: SESSION_GOAL_AGGREGATE,
