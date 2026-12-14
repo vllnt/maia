@@ -32,6 +32,7 @@ import {
   parseRefUpdates,
   passedStamps,
   prePushOutcome,
+  publicDataStep,
   pushedSince,
   pushesCommits,
   quickChecksArguments,
@@ -361,6 +362,7 @@ void test("reads a bounded number of commits and lists each once", (context) => 
   assert.equal(scan(4).unsigned.length, 2, "four new commits fit a bound of 4");
   assert.deepEqual(scan(3), {
     notChecked: ["refs/heads/x: more than 3 new commits"],
+    records: [],
     unsigned: [],
   });
   const twice = input + `HEAD ${tip} refs/heads/y ${legacy}\n`;
@@ -376,6 +378,7 @@ void test("does not check new commits that overflow the read buffer", (context) 
   });
   assert.deepEqual(scan, {
     notChecked: ["refs/heads/x: its new commits overflow the read buffer"],
+    records: [],
     unsigned: [],
   });
 });
@@ -800,7 +803,9 @@ void test("does not scan a push the signature check refused", async (context) =>
 void test("scans the files and the new commits, and fails only on a match", async (context) => {
   const { initial, root } = pushRepository(context);
   const step = (/** @type {string} */ denylist) =>
-    genericityStep(root, initial, { ["MAIA_GEN_DENYLIST"]: denylist });
+    genericityStep(root, initial, {
+      environment: { ["MAIA_GEN_DENYLIST"]: denylist },
+    });
   const unset = await step("");
   assert.deepEqual(unset.problems, []);
   assert.match(unset.notes?.[0] ?? "", /^GEN unverified: /u);
@@ -817,6 +822,138 @@ void test("scans the files and the new commits, and fails only on a match", asyn
     "a squash pre-fills the old messages, which may hold the term",
   );
   assert.doesNotMatch(found.fix ?? "", rewritesHistory);
+});
+
+/** A made-up account's noreply identity, which the identity rules accept. */
+const noreplyPerson =
+  "Tooling <1+tooling@users.noreply.github.com> 1790000000 +0000";
+
+/**
+ * The hook's decisions with the real public-data and genericity steps, a
+ * term list of `terms` (the synthetic term is `example.com`) and a gate
+ * that records its calls.
+ * @param {string} root @param {string} base
+ * @param {Readonly<{ input: string; terms: string }>} push
+ */
+const decidePublic = async (root, base, { input, terms }) => {
+  /** @type {Array<string | undefined>} */
+  const gateCalls = [];
+  const outcome = await prePushOutcome({
+    base,
+    gate: (since) => {
+      gateCalls.push(since);
+      return Promise.resolve({ name: "gate", problems: [], seconds: 0 });
+    },
+    genericity: (scanned, outgoing) =>
+      genericityStep(root, scanned, {
+        environment: { ["MAIA_GEN_DENYLIST"]: terms },
+        outgoing,
+      }),
+    input,
+    publicData: (outgoing) => publicDataStep(outgoing, root),
+    remote: "origin",
+    root,
+  });
+  return { gateCalls, outcome };
+};
+
+/**
+ * `pushRepository` with `origin/main` at `second`, then `added` on it, which
+ * adds ROADMAP.md, and `removed`, which removes it again.
+ * @param {import("node:test").TestContext} context
+ */
+const planningPush = (context) => {
+  const { initial, root, second } = pushRepository(context);
+  track(root, "origin/main", second);
+  const added = signedCommit(root, second, {
+    files: { ["ROADMAP.md"]: "x" },
+    identity: noreplyPerson,
+  });
+  runIsolatedGit({
+    arguments: ["rm", "--quiet", "--cached", "ROADMAP.md"],
+    cwd: root,
+  });
+  const removed = signedCommit(root, added, { identity: noreplyPerson });
+  return { added, initial, removed, root };
+};
+
+void test("stops a push whose intermediate commit adds a planning path before the gate, without a term list", async (context) => {
+  const { added, initial, removed, root } = planningPush(context);
+  const push = { input: update(removed, zero), terms: "" };
+  const { gateCalls, outcome } = await decidePublic(root, initial, push);
+  assert.deepEqual(gateCalls, [], "nothing reaches the transport");
+  assert.deepEqual(
+    outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["Public data", 1],
+    ],
+  );
+  assert.ok(
+    outcome.steps[1]?.problems[0]?.startsWith(
+      `${added.slice(0, 8)} adds planning material: changed file 1 `,
+    ),
+  );
+  assert.equal(outcome.summary, "private data in what the push sends");
+  assert.doesNotMatch(outcome.steps[1]?.fix ?? "", rewritesHistory);
+  const passed = await decidePublic(root, initial, {
+    input: update(removed, added),
+    terms: "",
+  });
+  assert.equal(passed.gateCalls.length, 1, "the commit removing it passes");
+});
+
+/**
+ * `pushRepository` with `origin/main` at `second`, then two signed commits
+ * on it, `named` (its message holds the synthetic term) and `clean` (HEAD),
+ * and an annotated tag of `second` whose message holds the term.
+ * @param {import("node:test").TestContext} context
+ */
+const termPush = (context) => {
+  const { initial, root, second } = pushRepository(context);
+  track(root, "origin/main", second);
+  const named = signedCommit(root, second, {
+    identity: noreplyPerson,
+    message: "docs: see example.com",
+  });
+  const clean = signedCommit(root, second, { identity: noreplyPerson });
+  const tag = runIsolatedGit({
+    arguments: ["hash-object", "-w", "-t", "tag", "--stdin"],
+    cwd: root,
+    input: `object ${second}\ntype commit\ntag v1\ntagger ${noreplyPerson}\n\nrelease for example.com\n`,
+  }).trim();
+  return { clean, initial, named, root, tag };
+};
+
+void test("scans every pushed ref's new commits and annotated tags for a private term before the gate", async (context) => {
+  const { clean, initial, named, root, tag } = termPush(context);
+  const inputs = [
+    `${update(clean, zero)}refs/heads/y ${named} refs/heads/y ${zero}\n`,
+    `refs/tags/v1 ${tag} refs/tags/v1 ${zero}\n`,
+  ];
+  const refused = await Promise.all(
+    inputs.map((input) =>
+      decidePublic(root, initial, { input, terms: "example.com" }),
+    ),
+  );
+  refused.forEach(({ gateCalls, outcome }) => {
+    assert.deepEqual(gateCalls, [], "refused before the transport");
+    assert.equal(outcome.summary, "deployment-specific identifiers");
+    const problems = outcome.steps.at(-1)?.problems ?? [];
+    assert.ok(problems.length > 1);
+    assert.ok(problems.every((line) => !/example/iu.test(line)));
+  });
+  const passed = await Promise.all(
+    [
+      ...inputs.map((input) => ({ input, terms: "zeta-private-term" })),
+      { input: update(clean, zero), terms: "example.com" },
+    ].map((push) => decidePublic(root, initial, push)),
+  );
+  assert.deepEqual(
+    passed.map(({ gateCalls }) => gateCalls.length),
+    [1, 1, 1],
+    "a term list that does not name the placeholder passes, and so does a clean ref",
+  );
 });
 
 void test("notes the description paragraph a change's acceptance trailers need, and never fails", async (context) => {
@@ -1022,14 +1159,15 @@ void test("a trailer in a new commit accepts the growth of a stamped tree", asyn
 /**
  * Moves HEAD to a commit on `parent` that carries a signature header, so the
  * signature step passes; the bytes are not a real signature. It adds `files`
- * to the tree and keeps the parent's tree without any.
+ * to the tree and keeps the parent's tree without any. `identity` names its
+ * author and committer.
  * @param {string} root @param {string} parent
- * @param {Readonly<{ files?: Readonly<Record<string, string>>; message?: string }>} [change]
+ * @param {Readonly<{ files?: Readonly<Record<string, string>>; identity?: string; message?: string }>} [change]
  */
 const signedCommit = (
   root,
   parent,
-  { files = {}, message = "chore: trailer" } = {},
+  { files = {}, identity = person("Tooling"), message = "chore: trailer" } = {},
 ) => {
   const git = (
     /** @type {ReadonlyArray<string>} */ arguments_,
@@ -1042,8 +1180,8 @@ const signedCommit = (
   const commitText = [
     `tree ${git(["write-tree"])}`,
     `parent ${parent}`,
-    `author ${person("Tooling")}`,
-    `committer ${person("Tooling")}`,
+    `author ${identity}`,
+    `committer ${identity}`,
     ...fakeSignature,
     "",
     message,

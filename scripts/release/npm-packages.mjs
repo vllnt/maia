@@ -15,6 +15,7 @@ import { gunzipSync } from "node:zlib";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { nodeBundleFiles } from "../lib/node-bundle-files.mjs";
+import { homePathPattern } from "../quality/genericity.mjs";
 
 import { publishedChannelOf } from "./version.mjs";
 
@@ -154,8 +155,7 @@ const packageIds = new Set(RELEASE_PACKAGES.map(({ id }) => id));
 const sensitiveMarkdownPatterns = Object.freeze([
   Object.freeze({
     label: "an absolute user-home path",
-    pattern:
-      /(?:\/Users\/[^/\r\n]+|\/home\/[^/\r\n]+|[A-Za-z]:\\Users\\[^\\\r\n]+)/u,
+    pattern: homePathPattern,
   }),
   Object.freeze({
     label: "an npm access token",

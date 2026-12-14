@@ -139,35 +139,54 @@ export const identityFix = (base) =>
   `set your GitHub noreply address (GitHub settings, Emails: <id>+<login>@users.noreply.github.com) with git config user.email <address>, then rewrite the commits: git commit --amend --reset-author --no-edit for the last one, or git rebase --exec 'git commit --amend --reset-author --no-edit' ${base} for several (a Co-authored-by or Signed-off-by trailer needs the same address, and an address in the message comes out, both edited with git commit --amend); push the branch again`;
 
 /**
- * The commits of `git rev-list --header` output that name an address outside
- * the rules: their author, committer, `Co-authored-by` and `Signed-off-by`,
- * and any other address their message holds outside placeholder domains, as
- * the address check of `pnpm public:check` reads it (a trailer it does not
- * own, an indented or malformed one, body text).
- * Each record is the raw header block, then the message indented four spaces.
+ * The addresses outside the rules in one object (`splitObject` reads it):
+ * its author, committer or tagger, `Co-authored-by` and `Signed-off-by`, and
+ * any other address its message holds outside placeholder domains, as the
+ * address check of `pnpm public:check` reads it (a trailer it does not own,
+ * an indented or malformed one, body text). Each finding starts with `label`.
+ * A draft text has no header block: pass it after a blank line.
+ * @param {string} label @param {string} text
+ * @returns {ReadonlyArray<string>}
+ */
+export const objectIdentityProblems = (label, text) => {
+  const { identities, untrailed } = splitObject(text);
+  return [
+    ...identities
+      .filter(
+        ({ address, role }) =>
+          identityClass(role, address, { anyAccount: true }) === "",
+      )
+      .map(
+        ({ address, role }) =>
+          `${label} ${role} ${maskAddress(address)} is not a GitHub noreply address`,
+      ),
+    ...addressesIn(untrailed).map(
+      ({ address, line }) =>
+        `${label} message line ${String(line)} holds the address ${maskAddress(address)}`,
+    ),
+  ];
+};
+
+/**
+ * One record of `git rev-list --header` output: the commit id, then the raw
+ * header block and the message indented four spaces, which this undoes.
+ * @param {string} record
+ */
+export const recordObject = (record) => {
+  const sha = record.split("\n", 1)[0] ?? "";
+  return {
+    sha,
+    text: record.slice(sha.length + 1).replaceAll(/^ {4}/gmu, ""),
+  };
+};
+
+/**
+ * The problems of `git rev-list --header` output's commits.
  * @param {ReadonlyArray<string>} records
  * @returns {ReadonlyArray<string>}
  */
 export const changeIdentityProblems = (records) =>
   records.flatMap((record) => {
-    const sha = record.split("\n", 1)[0] ?? "";
-    const commit = sha.slice(0, 8);
-    const { identities, untrailed } = splitObject(
-      record.slice(sha.length + 1).replaceAll(/^ {4}/gmu, ""),
-    );
-    return [
-      ...identities
-        .filter(
-          ({ address, role }) =>
-            identityClass(role, address, { anyAccount: true }) === "",
-        )
-        .map(
-          ({ address, role }) =>
-            `${commit} ${role} ${maskAddress(address)} is not a GitHub noreply address`,
-        ),
-      ...addressesIn(untrailed).map(
-        ({ address, line }) =>
-          `${commit} message line ${String(line)} holds the address ${maskAddress(address)}`,
-      ),
-    ];
+    const { sha, text } = recordObject(record);
+    return objectIdentityProblems(sha.slice(0, 8), text);
   });

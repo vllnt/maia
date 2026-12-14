@@ -13,8 +13,9 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * also from the file `MAIA_GEN_DENYLIST_FILE` names. A term matches as a whole
  * word, ignoring case.
  * The scan covers every tracked file, and on request the commits of a range
- * (`--commits`: each message and the files each commit adds or changes),
- * pull request text and the files a range changes (`--changes`), all read
+ * or a list (`--commits`: each message and the files each commit adds or
+ * changes), pull request text, other labelled text (a tag message, a draft)
+ * and the files a range changes (`--changes`), all read
  * from Git without a checkout. Nothing prints, logs or writes a term: a finding names a file
  * and a line. Without a term the scan reports "unverified" and never passes.
  * Exit 0: scanned, no match. Exit 1: a match. Exit 2: unverified.
@@ -34,23 +35,49 @@ class Unverified extends Error {}
 /** @typedef {Readonly<{ lines: ReadonlyArray<string>; status: Status }>} Verdict */
 
 /**
+ * A scan's targets. `commits` is a range, or a list of full commit ids; each
+ * of `texts` prints as its label and a line.
  * @typedef {Readonly<{
  *   changes?: string | undefined;
- *   commits?: string | undefined;
+ *   commits?: string | ReadonlyArray<string> | undefined;
  *   event?: string | undefined;
  *   paths?: ReadonlyArray<string> | undefined;
  *   selfTest?: boolean | undefined;
+ *   texts?: ReadonlyArray<Readonly<{ label: string; text: string }>> | undefined;
  * }>} Scan
  */
 
 /** @param {Status} status @param {...string} lines @returns {Verdict} */
 const result = (status, ...lines) => ({ lines, status });
 
-/** @param {string} root @param {ReadonlyArray<string>} arguments_ */
-const gitOutput = (root, arguments_) => {
+/**
+ * An absolute path in a person's home folder, which names their account. A
+ * template (`/home/<user>/`, `/Users/$USER/`), the hosted CI runner's
+ * account and a URL path that merely holds `/home/` are none. It needs no
+ * term list, so it runs on the text a push or a pull request publishes;
+ * files keep the made-up home paths their tests use.
+ */
+export const homePathPattern =
+  /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%]|runner\b)[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%])[^\\\r\n]+/u;
+
+/**
+ * The 1-based lines of a text that hold a home path.
+ * @param {string} text
+ */
+export const homePathLines = (text) =>
+  text
+    .split("\n")
+    .flatMap((line, index) => (homePathPattern.test(line) ? [index + 1] : []));
+
+/**
+ * @param {string} root @param {ReadonlyArray<string>} arguments_
+ * @param {string} [input]
+ */
+const gitOutput = (root, arguments_, input) => {
   const run = runRepositoryGit({
     arguments: arguments_,
     cwd: root,
+    ...(input === undefined ? {} : { input }),
     maximumBufferBytes: 64 * 1024 * 1024,
   });
   if (run.status !== 0) {
@@ -270,9 +297,29 @@ const commitFileFindings = (root, sha, matches) =>
     finding.startsWith(`commit ${sha}`) ? finding : `commit ${sha}: ${finding}`,
   );
 
-/** @param {string} root @param {string} range @param {Matcher} matches */
-const commitFindings = (root, range, matches) =>
-  gitOutput(root, ["log", "-z", "--format=%H%n%B", "--end-of-options", range])
+/**
+ * Each commit's id and message. A range reads as one revision argument; a
+ * list goes on standard input, and an empty one reads nothing (Git would
+ * read HEAD).
+ * @param {string} root @param {string | ReadonlyArray<string>} commits
+ */
+const commitLog = (root, commits) => {
+  const log = ["log", "-z", "--format=%H%n%B"];
+  if (typeof commits === "string") {
+    return gitOutput(root, [...log, "--end-of-options", commits]);
+  }
+  return commits.length === 0
+    ? ""
+    : gitOutput(
+        root,
+        [...log, "--no-walk=unsorted", "--stdin"],
+        `${commits.join("\n")}\n`,
+      );
+};
+
+/** @param {string} root @param {string | ReadonlyArray<string>} commits @param {Matcher} matches */
+const commitFindings = (root, commits, matches) =>
+  commitLog(root, commits)
     .split("\0")
     .flatMap((record) => {
       const [sha = "", ...message] = record.trim().split("\n");
@@ -284,6 +331,17 @@ const commitFindings = (root, range, matches) =>
         ...commitFileFindings(root, sha, matches),
       ];
     });
+
+/**
+ * @param {ReadonlyArray<Readonly<{ label: string; text: unknown }>>} texts
+ * @param {Matcher} matches
+ */
+const textFindings = (texts, matches) =>
+  texts.flatMap(({ label, text }) =>
+    typeof text === "string"
+      ? matches(text).map((line) => `${label}: line ${String(line)}`)
+      : [],
+  );
 
 /** @param {string} path @param {Matcher} matches */
 const pullRequestFindings = (path, matches) => {
@@ -298,13 +356,12 @@ const pullRequestFindings = (path, matches) => {
   if (typeof pullRequest !== "object" || pullRequest === null) {
     throw new Unverified("the event payload has no pull_request");
   }
-  return [
-    ["pull request title", pullRequest.title],
-    ["pull request body", pullRequest.body],
-  ].flatMap(([label, text]) =>
-    typeof text === "string"
-      ? matches(text).map((line) => `${String(label)}: line ${String(line)}`)
-      : [],
+  return textFindings(
+    [
+      { label: "pull request title", text: pullRequest.title },
+      { label: "pull request body", text: pullRequest.body },
+    ],
+    matches,
   );
 };
 
@@ -342,6 +399,7 @@ const scanTargets = (scan, { matches, root, tracked }) => {
     ...(scan.event === undefined
       ? []
       : pullRequestFindings(resolve(root, scan.event), matches)),
+    ...textFindings(scan.texts ?? [], matches),
   ];
   return findings.length > 0
     ? result(
