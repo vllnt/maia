@@ -30,7 +30,8 @@ import {
  * `../dist/`) runs in CI. Each
  * runner takes at most its cap of the nearest files and
  * prints the command that runs the rest. The packages that compile their
- * tests first (agent, client-core, sdk, cli) run in CI. A failure that
+ * tests first (agent, client-core, sdk, cli) run in CI; the CLI's script
+ * tests (the command tree's `--check`) run here. A failure that
  * known-test-failures.json lists for this host prints and does not block.
  * CI runs every test and is the gate.
  */
@@ -48,9 +49,9 @@ const runTimeout = 10 * 60 * 1000;
 
 const codePattern = /\.(?:[cm]?[jt]sx?)$/u;
 const testPattern = /\.test\.(?:[cm]?[jt]sx?)$/u;
-/** `pnpm test:tooling` and the client and desktop `node --test` scripts. */
+/** `pnpm test:tooling` and the CLI, client and desktop `node --test` scripts. */
 const toolingTestPattern =
-  /^(?:scripts\/.+|apps\/(?:client|desktop)\/scripts\/[^/]+)\.test\.mjs$/u;
+  /^(?:scripts\/.+|apps\/(?:cli|client|desktop)\/scripts\/[^/]+)\.test\.mjs$/u;
 const builtOutputPattern = /["'`](?:\.\.\/)+dist\//u;
 const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
 const importPattern =

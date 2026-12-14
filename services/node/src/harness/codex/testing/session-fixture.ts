@@ -14,6 +14,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../../conversation/index.js";
+import { forbiddenGatewayProxy } from "../../testing/gateway-proxy.js";
 import type { CodexExecutorDependencies } from "../session.js";
 
 const fileSystem = Effect.runSync(
@@ -167,6 +168,7 @@ export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
       ["PATH", "/usr/bin:/bin"],
     ]),
     fileSystem,
+    gatewayProxy: forbiddenGatewayProxy,
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
     readConnection: () => Effect.succeed(connection(root)),

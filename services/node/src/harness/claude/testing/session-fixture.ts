@@ -18,6 +18,7 @@ import { sessionTemporaryRoot } from "../../../runtime/session-temporary/index.j
 import { sdkArguments } from "../../../testing/claude-sdk-arguments.js";
 import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
+import { forbiddenGatewayProxy } from "../../testing/gateway-proxy.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -365,6 +366,7 @@ export const setup = async (script: Script) => {
       ["HOME", "/home/maia"],
       ["PATH", "/usr/bin:/bin"],
     ]),
+    gatewayProxy: forbiddenGatewayProxy,
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
     query: scriptedQuery(script),

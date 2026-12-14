@@ -200,7 +200,7 @@ await buildStandaloneExecutable({
 
 /**
  * The model proxy, a separate executable with its own notices and SBOM. The
- * Node does not start it yet; an operator runs it with explicit arguments.
+ * Node starts one beside its bundle for each proxied gateway Session.
  */
 await buildStandaloneExecutable({
   artifactName: "maia-model-proxy",

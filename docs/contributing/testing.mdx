@@ -137,6 +137,27 @@ is doable through the CLI and the SDK, and the reverse.
   marked. The compiler refuses an unknown operation or kind;
   the check fails a missing, repeated or stale row, so the table shrinks
   as agents get tools and never grows unseen.
+- Each kind in both tables has an owner, a maintainers role named in
+  `MAIA_SURFACE_GAP_KINDS` or `MAIA_AGENT_TOOL_GAP_KINDS` beside them.
+  A temporary kind (`pending-ask`, `pending`, `release-disabled`) also
+  names a review day as a UTC `YYYY-MM-DD` date, at most 90 days ahead.
+  The day itself still passes, and from the next day the check fails
+  until the owner closes the kind's rows or sets a new review day. A
+  review day is not a removal date. Node maintainers own the
+  `pending-ask` and `pending` reviews. Release maintainers own the
+  `release-disabled` review: whether a release may now enable a
+  terminal, runtime or integration operation. A structural kind
+  (`access-setup`, `desktop-app`, `node-internal`, `secret-entry`,
+  `person-surface`) has no review day. Instead it names the decisions
+  that give its reason: D-230 and D-340 for access, D-356 for secret
+  entry, D-051 and D-076 for the Desktop app's voice and lifecycle,
+  D-031 for Session and worker roles, and D-051 for voice. A decision
+  gives the reason a kind exists; it is not a blanket exemption, so
+  each row still has to fit its kind. The check fails a kind outside
+  these two lists, table text it cannot read, an owner that is not a
+  plain role name, and an agent tool row whose kind is not in its
+  table. It reads today's UTC date, and a test can inject a fixed
+  date.
 - `node scripts/quality/registry-parity.mjs --inventory` prints one
   `operations` row per operation: its id, SDK method (`call` is the generic
   one), CLI usages, whether a paired client may call it, whether it is

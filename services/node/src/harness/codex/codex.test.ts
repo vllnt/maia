@@ -55,6 +55,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { forbiddenGatewayProxy } from "../testing/gateway-proxy.js";
 import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
@@ -362,6 +363,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
           dependencies: {
             environment: hostNodeEnvironment(),
             fileSystem,
+            gatewayProxy: forbiddenGatewayProxy,
             maiaVersion: "0.0.0",
             manager: makeTestProcessResourceManager().manager,
             readConnection: () =>
