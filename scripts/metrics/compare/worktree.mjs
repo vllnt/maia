@@ -3,8 +3,10 @@ import console from "node:console";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 
 import { runRepositoryGit } from "../../lib/process.mjs";
+import { restrictWriteAccess } from "../../lib/write-access.mjs";
 import {
   buildCheckout,
   throwIfInterrupted,
@@ -103,17 +105,25 @@ const pnpm = (cwd, arguments_) => {
 /**
  * Installs offline from the shared store (online when the store lacks a
  * package) and builds through `cacheDirectory`, so unchanged packages are
- * cache hits.
+ * cache hits. Install and build run under umask 022 and the checkout loses
+ * group and world write access before the build, which the Node build
+ * requires of its managed Pi worker package whatever the caller's umask.
  * @param {string} path
  * @param {Readonly<{ build: boolean; cacheDirectory: string }>} options
  */
 export const prepareBaseWorktree = (path, { build, cacheDirectory }) => {
   const install = ["install", "--frozen-lockfile", "--ignore-scripts"];
-  if (
-    !pnpm(path, [...install, "--offline"]) &&
-    !pnpm(path, [...install, "--prefer-offline"])
-  ) {
-    throw new Error(`pnpm install failed in ${path}.`);
+  const callerMask = process.umask(0o022);
+  try {
+    if (
+      !pnpm(path, [...install, "--offline"]) &&
+      !pnpm(path, [...install, "--prefer-offline"])
+    ) {
+      throw new Error(`pnpm install failed in ${path}.`);
+    }
+    restrictWriteAccess(path);
+    if (build) buildCheckout(path, [`--cache-dir=${cacheDirectory}`]);
+  } finally {
+    process.umask(callerMask);
   }
-  if (build) buildCheckout(path, [`--cache-dir=${cacheDirectory}`]);
 };

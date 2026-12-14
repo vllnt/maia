@@ -3,9 +3,9 @@ const board = () => import("../index.js");
 /**
  * The agent work board: messages in threads, and tasks people and agents claim, hold on a lease and settle.
  *
- * `scripts/command-tree.mjs` generates the usage lines of `board tasks list`
- * and `board tasks show` from the catalog lock: change its settings, not
- * those lines, and run `pnpm pins:write`.
+ * `scripts/command-tree.mjs` generates the usage lines of `board tasks
+ * cancel`, `reopen`, `list` and `show` from the catalog lock: change its
+ * settings, not those lines, and run `pnpm pins:write`.
  */
 export const BOARD_TREE = {
   groups: [

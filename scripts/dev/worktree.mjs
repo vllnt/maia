@@ -1,12 +1,10 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
 import {
-  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  readdirSync,
   rmSync,
   symlinkSync,
 } from "node:fs";
@@ -16,6 +14,7 @@ import process from "node:process";
 
 import { describeInstallation, ensureHooks } from "../hooks/install.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
+import { restrictWriteAccess } from "../lib/write-access.mjs";
 
 import {
   expectedPnpmVersion,
@@ -165,29 +164,6 @@ export const linkTurboCache = (worktree, shared) => {
     symlinkSync(shared, link, "dir");
   }
   return link;
-};
-
-/**
- * Removes the group and world write bits from a worktree's files and
- * directories, and skips every symlink with its target: the Turborepo cache
- * behind `.cache/turbo` belongs to all dev worktrees. Git and the install
- * create files under the caller's umask, where 0002 gives 0664, and the
- * install copies a file from the shared pnpm store with the store's mode,
- * which holds those bits once an install ran under that umask.
- * `packageImportMethod: clone-or-copy` (pnpm-workspace.yaml) never hard-links
- * a file to the store, so this changes nothing outside the worktree.
- * @param {string} path
- * @returns {void}
- */
-const restrictWriteAccess = (path) => {
-  const stats = lstatSync(path);
-  if ((stats.mode & 0o022) !== 0) chmodSync(path, stats.mode & 0o7755);
-  if (!stats.isDirectory()) return;
-  readdirSync(path, { withFileTypes: true })
-    .filter((entry) => !entry.isSymbolicLink())
-    .forEach((entry) => {
-      restrictWriteAccess(join(path, entry.name));
-    });
 };
 
 /** @param {string} worktree */
