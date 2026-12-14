@@ -35,6 +35,7 @@ import {
   planChange,
   planGate,
   requiredQuickCoverage,
+  runCommandLine,
   runGate,
   toolingTestConcurrency,
   toolingTestStep,
@@ -915,6 +916,70 @@ void test("a dry run runs no check, so the memory floor does not refuse it", () 
     unreachableFloor,
   );
   assert.equal(status, 0);
+});
+
+/**
+ * A fixture checkout whose install has one file group can write.
+ * @param {import("node:test").TestContext} context
+ */
+const writableInstall = (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-gate-install-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  mkdirSync(join(root, "node_modules"));
+  chmodSync(join(root, "node_modules"), 0o755);
+  writeFileSync(join(root, "node_modules/a.js"), "");
+  chmodSync(join(root, "node_modules/a.js"), 0o664);
+  return root;
+};
+
+/**
+ * The command line's steps for a fixture whose change has `kind` of scope:
+ * "lock" when it would take the host lock, "run" when it would run the gate
+ * here.
+ * @param {string} root @param {ReadonlyArray<string>} arguments_
+ * @param {Readonly<{ held?: Readonly<NodeJS.ProcessEnv>; kind: "all" | "none" }>} change
+ */
+const commandLine = (root, arguments_, { held = {}, kind }) => {
+  /** @type {Array<string>} */
+  const calls = [];
+  const code = runCommandLine({
+    arguments_: ["--base", "origin/main", ...arguments_],
+    environment: held,
+    rerun: () => {
+      calls.push("lock");
+      return { status: 0 };
+    },
+    root,
+    run: () => {
+      calls.push("run");
+      return 0;
+    },
+    scopeOf: () => ({ kind, reason: "fixture" }),
+  });
+  return { calls, code };
+};
+
+void test("a gate that plans a build refuses a group-writable install before it takes the lock", (context) => {
+  const root = writableInstall(context);
+  assert.throws(
+    () => commandLine(root, [], { kind: "all" }),
+    /^Error: node_modules\/a\.js is writable by group or others/u,
+  );
+});
+
+void test("the install check runs once, before the lock, and only for a planned build", (context) => {
+  const root = writableInstall(context);
+  assert.deepEqual(commandLine(root, [], { kind: "none" }).calls, ["lock"]);
+  assert.deepEqual(commandLine(root, ["--quick"], { kind: "all" }).calls, [
+    "run",
+  ]);
+  const underTheLock = commandLine(root, [], {
+    held: { ["MAIA_GATE_LOCKED"]: "1" },
+    kind: "all",
+  });
+  assert.deepEqual(underTheLock.calls, ["run"]);
 });
 
 /** CI's Metrics job's `SIZE_METRICS`: the CLI size that always needs a verdict. */

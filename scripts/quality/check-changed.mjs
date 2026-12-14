@@ -793,20 +793,50 @@ const runHere = (options) => {
   });
 };
 
+/**
+ * The command line: a heavy run takes the host lock unless its caller holds
+ * it (MAIA_GATE_LOCKED=1, which the rerun under the lock sets too). Before
+ * that wait, and so once per invocation, a run that plans a build refuses an
+ * install the Node build would refuse.
+ * @param {Readonly<{
+ *   arguments_: ReadonlyArray<string>;
+ *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   rerun?: () => Readonly<{ error?: Error; status: number | null }>;
+ *   root: string;
+ *   run?: (options: GateOptions) => number;
+ *   scopeOf?: (root: string, from: string) => ChangeScope;
+ * }>} input
+ * @returns {number} the exit code
+ */
+export const runCommandLine = ({
+  arguments_,
+  environment,
+  rerun = rerunUnderHostLock,
+  root,
+  run = runHere,
+  scopeOf = (at, from) => changesSince(at, from).scope,
+}) => {
+  const options = parseGateArguments(arguments_);
+  if (!isHeavyRun(options) || environment.MAIA_GATE_LOCKED === "1") {
+    return run(options);
+  }
+  const from = options.since ?? options.base ?? defaultBase(root);
+  if (scopeOf(root, from).kind !== "none") {
+    assertPrivateInstall(root);
+  }
+  const locked = rerun();
+  return locked.error === undefined
+    ? lockedExitCode(locked.status)
+    : run(options);
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
-    const options = parseGateArguments(process.argv.slice(2));
-    // Before the lock wait: an install the Node build would refuse fails now.
-    if (isHeavyRun(options)) assertPrivateInstall(repositoryRoot);
-    // MAIA_GATE_LOCKED=1: the caller already holds the lock.
-    const locked =
-      isHeavyRun(options) && process.env.MAIA_GATE_LOCKED !== "1"
-        ? rerunUnderHostLock()
-        : undefined;
-    process.exitCode =
-      locked !== undefined && locked.error === undefined
-        ? lockedExitCode(locked.status)
-        : runHere(options);
+    process.exitCode = runCommandLine({
+      arguments_: process.argv.slice(2),
+      environment: process.env,
+      root: repositoryRoot,
+    });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

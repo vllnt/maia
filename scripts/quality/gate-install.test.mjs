@@ -97,3 +97,18 @@ void test("skips links, whose mode means nothing, and Windows", () => {
     assert.equal(findWritableInstallPath(root, "win32"), undefined);
   });
 });
+
+void test("never scans or names a path through a linked parent", () => {
+  withInstall((root) => {
+    const outside = mkdtempSync(join(tmpdir(), "gate-install-outside-"));
+    try {
+      mkdirSync(join(outside, "agent"));
+      chmodSync(join(outside, "agent"), 0o775);
+      rmSync(join(root, "packages"), { recursive: true });
+      symlinkSync(outside, join(root, "packages"));
+      assert.equal(findWritableInstallPath(root, "linux"), undefined);
+    } finally {
+      rmSync(outside, { force: true, recursive: true });
+    }
+  });
+});

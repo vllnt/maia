@@ -135,13 +135,16 @@ The gate and the root scripts keep memory low on a shared host:
   reading is refused too, with the same override. The check runs once the
   gate holds the host lock, so a gate that waited reads the memory the other
   gate freed; `--dry-run` and `--quick` skip it.
-- Before it waits for the lock, the gate refuses an install that group or
-  others can write: the first such path under `packages/agent` or
-  `node_modules`, which a checkout or install under umask 0002 leaves. The
+- Before it waits for the lock, a gate that plans a build refuses an install
+  that group or others can write: the first such path under `packages/agent`
+  or `node_modules`, which a checkout or install under umask 0002 leaves. The
   Node build refuses that install too, but only after minutes of work. The
   refusal names the path and the fix, run in the checkout:
-  `chmod -R go-w packages/agent node_modules`, then install under umask 022. Links and
-  Windows are skipped; `--dry-run` and `--quick` skip the check.
+  `chmod -R go-w packages/agent node_modules`, then install under umask 022.
+  The check runs once per gate, never again under the lock; a root behind a
+  linked parent directory, Windows, a change to documentation alone,
+  `--dry-run` and `--quick` skip it, and so does a caller that already holds
+  the lock (`MAIA_GATE_LOCKED=1`).
 - ESLint and `tsc` keep caches in `node_modules/.cache`, so a rerun checks
   only what changed. A type-aware lint rule can miss a type change in another
   file; CI starts every run with no ESLint cache and catches it.
