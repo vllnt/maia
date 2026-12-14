@@ -247,10 +247,10 @@ const layShip = (
   sent: string[],
 ) => {
   const branch = session.worktree?.branch ?? "";
-  const preview = {
+  const preview = (commandId: string) => ({
     body: "",
     branch,
-    commandId: "command_web_ship",
+    commandId,
     commit: {
       author: { email: "1+octo@users.noreply.github.com", name: "Octo" },
       message: "Ship the Session tab",
@@ -273,7 +273,7 @@ const layShip = (
     totalFiles: 1,
     tree: "c".repeat(40),
     validUntil: new Date(Date.now() + 60 * 60_000).toISOString(),
-  };
+  });
   return page.route("**/panel/api/operations", async (route) => {
     const operation = operationOf(route);
     const method = operation?.method ?? "";
@@ -282,14 +282,20 @@ const layShip = (
       return;
     }
     sent.push(method);
+    /** A Node echoes the command ID each request sent. */
+    const parameters = operation?.parameters;
+    const commandId =
+      typeof parameters === "object" && parameters !== null
+        ? String(Reflect.get(parameters, "commandId"))
+        : "";
     await answer(
       route,
       operation?.messageId,
       method === "session.git.ship.preview"
-        ? preview
+        ? preview(commandId)
         : {
             branch,
-            commandId: "command_web_ship",
+            commandId,
             committed: true,
             delivery: "new",
             method: "session.git.ship.confirm",
@@ -301,7 +307,7 @@ const layShip = (
             receipt: {
               actorId: "actor_local_user",
               aggregateRevision: "1",
-              commandId: "command_web_ship",
+              commandId,
               createdAt: SHIP_AT,
               eventCursor: "1",
               method: "session.git.ship.confirm",
