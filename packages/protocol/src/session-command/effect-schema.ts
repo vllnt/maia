@@ -37,7 +37,7 @@ const commandArgumentsEffectSchema = Schema.String.check(
 );
 
 /** A Maia operation ID, such as `connection.login.start`. */
-const operationIdEffectSchema = Schema.String.check(
+export const operationIdEffectSchema = Schema.String.check(
   Schema.isMaxLength(128),
   Schema.isPattern(/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/u),
 );

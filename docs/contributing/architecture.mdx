@@ -190,7 +190,12 @@ Sessions of the supported coding executors.
   Journal entry and Ask. A new resource kind needs a decision.
 
 Status: one registry in `packages/protocol` with surface parity checks is
-**Implemented**; one file per operation and the lock are **Planned**.
+**Implemented**; one file per operation and the lock are **Planned**. The
+six meta-tools' input and result schemas and the projection from a catalog
+and a grant to the context they expose are a **Source candidate** in
+`packages/protocol` (`meta-tool`): `call` answers an R2 or R3 operation
+with `ask-required`, never a success, and the tool list stays six
+definitions whatever the catalog holds. No MCP server serves them yet.
 
 ## Confirmation tiers
 
