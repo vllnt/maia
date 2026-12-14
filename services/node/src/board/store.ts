@@ -7,6 +7,7 @@ import {
   boardTaskNeedsReplaceParametersSchema,
   boardTaskReopenParametersSchema,
   boardTaskUpdateParametersSchema,
+  localNodeRequestPayloadSchema,
   type RuntimeSchema,
 } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
@@ -35,6 +36,7 @@ import type {
 import {
   isBoardKernelRequest,
   isBoardManageRequest,
+  isBoardRequest,
   isBoardThreadReadRequest,
 } from "./contract.js";
 import { assignTask, manageBoard, replaceNeeds, updateTask } from "./manage.js";
@@ -353,31 +355,45 @@ type BoardKernel = Pick<
   "assign" | "cancel" | "create" | "needsReplace" | "reopen" | "update"
 >;
 
+/** The whole request decodes with the protocol payload schema, before the kernel and its writer lock. */
+const decodeKernelRequest = (request: BoardKernelRequest) =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError("frame_invalid", "The board request is invalid."),
+    try: () => {
+      const parsed = localNodeRequestPayloadSchema.parse(request);
+      if (isBoardRequest(parsed) && isBoardKernelRequest(parsed)) return parsed;
+      throw new TypeError("Expected a board kernel request.");
+    },
+  });
+
 /**
- * Runs a kernel task change for the caller `authenticate` yields: the
- * Node's routes authenticate inside the kernel, `mutate` passes its caller.
+ * Decodes the whole request, then runs a kernel task change for the caller
+ * `authenticate` yields: the Node's routes authenticate inside the kernel,
+ * `mutate` passes its caller.
  */
 export const callBoardKernel = (
   store: BoardKernel,
   authenticate: Effect.Effect<BoardCaller, NodeRuntimeError>,
-  request: BoardKernelRequest,
-): Effect.Effect<BoardResult, NodeRuntimeError> => {
-  const call = { authenticate, input: request.parameters };
-  switch (request.method) {
-    case "board.task.assign":
-      return kernelCall(store.assign, call);
-    case "board.task.cancel":
-      return kernelCall(store.cancel, call);
-    case "board.task.create":
-      return kernelCall(store.create, call);
-    case "board.task.needs.replace":
-      return kernelCall(store.needsReplace, call);
-    case "board.task.reopen":
-      return kernelCall(store.reopen, call);
-    case "board.task.update":
-      return kernelCall(store.update, call);
-  }
-};
+  input: BoardKernelRequest,
+): Effect.Effect<BoardResult, NodeRuntimeError> =>
+  Effect.flatMap(decodeKernelRequest(input), (request) => {
+    const call = { authenticate, input: request.parameters };
+    switch (request.method) {
+      case "board.task.assign":
+        return kernelCall(store.assign, call);
+      case "board.task.cancel":
+        return kernelCall(store.cancel, call);
+      case "board.task.create":
+        return kernelCall(store.create, call);
+      case "board.task.needs.replace":
+        return kernelCall(store.needsReplace, call);
+      case "board.task.reopen":
+        return kernelCall(store.reopen, call);
+      case "board.task.update":
+        return kernelCall(store.update, call);
+    }
+  });
 
 /** A caller's context without its clock. */
 const baseWith = (input: BoardStoreInput) => (caller: BoardCaller) => ({
