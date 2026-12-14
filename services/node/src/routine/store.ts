@@ -19,8 +19,10 @@ import {
   type TransitionRequest,
 } from "./confirm.js";
 import {
+  isRoutineKernelRequest,
   parseRoutineRequest,
   parseRoutineResult,
+  type RoutineKernelRequest,
   type RoutineRequest,
   type RoutineResult,
 } from "./contract.js";
@@ -46,8 +48,12 @@ import {
   requireLiveCapacity,
   requireTemplateTargets,
 } from "./preview.js";
-import { parseJsonObject, type RoutineStoreContext } from "./proof.js";
-import { listRoutines, readRoutine } from "./record.js";
+import { parseJsonObject } from "./proof.js";
+import {
+  listRoutines,
+  readRoutine,
+  type RoutineStoreContext,
+} from "./record.js";
 import {
   commitTriggerCreate,
   commitTriggerDisable,
@@ -56,7 +62,6 @@ import {
   type TriggerConfirmRequest,
   triggerCreateIdentity,
   triggerDisableIdentity,
-  type TriggerDisableRequest,
 } from "./trigger.js";
 
 /** The store's read of the executor a template names, for the check before a preview. */
@@ -67,6 +72,9 @@ export {
 } from "./preview.js";
 
 type ShowRequest = Extract<RoutineRequest, { method: "routine.show" }>;
+
+/** A routine request the kernel does not run. */
+type RoutineStoreRequest = Exclude<RoutineRequest, RoutineKernelRequest>;
 
 /** A run's receipt targets its fire, so the routine's own revision never moves. */
 const FIRE_TARGET = "routine_fire";
@@ -140,16 +148,20 @@ const confirmCreate = (
     ) ?? commitCreate(context, request),
   );
 
-const transition = (
+/** A confirmed disable spends its proof and changes the routine in one transaction. */
+const confirmDisable = (
   context: RoutineStoreContext,
-  request: TransitionRequest,
+  request: Extract<TransitionRequest, { method: "routine.disable.confirm" }>,
 ): RoutineResult =>
   resultFromCommand(
     request.parameters.commandId,
     findPersistedCommand(
       context.database,
       transitionIdentity(context.actorId, request),
-    ) ?? commitTransition(context, request),
+    ) ??
+      inImmediateTransaction(context.database, () =>
+        commitTransition(context, request),
+      ),
   );
 
 const run = (
@@ -192,18 +204,6 @@ const confirmTriggerCreate = (
     ) ?? commitTriggerCreate(context, request),
   );
 
-const disableTrigger = (
-  context: RoutineStoreContext,
-  request: TriggerDisableRequest,
-): RoutineResult =>
-  resultFromCommand(
-    request.parameters.commandId,
-    findPersistedCommand(
-      context.database,
-      triggerDisableIdentity(context.actorId, request),
-    ) ?? commitTriggerDisable(context, request),
-  );
-
 const showRoutine = (
   context: RoutineStoreContext,
   request: ShowRequest,
@@ -218,7 +218,7 @@ const showRoutine = (
 });
 
 type TriggerRequest = Extract<
-  RoutineRequest,
+  RoutineStoreRequest,
   { method: `routine.trigger.${string}` }
 >;
 
@@ -235,8 +235,6 @@ const executeTriggerRequest = (
       return previewTriggerCreate(context, request);
     case "routine.trigger.create.confirm":
       return confirmTriggerCreate(context, request);
-    case "routine.trigger.disable":
-      return disableTrigger(context, request);
   }
 };
 
@@ -290,7 +288,7 @@ const executeEditRequest = (
 
 const executeParsedRequest = (
   context: RoutineStoreContext,
-  request: RoutineRequest,
+  request: RoutineStoreRequest,
 ): RoutineResult => {
   if (isEditRequest(request)) return executeEditRequest(context, request);
   switch (request.method) {
@@ -306,20 +304,54 @@ const executeParsedRequest = (
     case "routine.run.preview":
       return previewConfirmed(context, request);
     case "routine.disable.confirm":
-    case "routine.pause":
-    case "routine.resume":
-      return transition(context, request);
+      return confirmDisable(context, request);
     case "routine.run.confirm":
       return run(context, request);
     case "routine.trigger.list":
     case "routine.trigger.create.preview":
     case "routine.trigger.create.confirm":
-    case "routine.trigger.disable":
       return executeTriggerRequest(context, request);
   }
 };
 
+/** One request against the store; a change the kernel runs never reaches it. */
 export const executeRoutineStoreRequest = (
   context: RoutineStoreContext,
-  raw: RoutineRequest,
-): RoutineResult => executeParsedRequest(context, parseRoutineRequest(raw));
+  raw: RoutineStoreRequest,
+): RoutineResult => {
+  const request = parseRoutineRequest(raw);
+  if (isRoutineKernelRequest(request))
+    throw new TypeError(`${request.method} runs through the kernel.`);
+  return executeParsedRequest(context, request);
+};
+
+const identityOf = (actorId: string, request: RoutineKernelRequest) =>
+  request.method === "routine.trigger.disable"
+    ? triggerDisableIdentity(actorId, request)
+    : transitionIdentity(actorId, request);
+
+/** A command id already used: its first answer, or a conflict when the actor, operation or input differ; `undefined` for a new one. */
+export const replayRoutineCommand = (
+  context: RoutineStoreContext,
+  request: RoutineKernelRequest,
+): RoutineResult | undefined => {
+  const existing = findPersistedCommand(
+    context.database,
+    identityOf(context.actorId, request),
+  );
+  return existing === undefined
+    ? undefined
+    : resultFromCommand(request.parameters.commandId, existing);
+};
+
+/** A new pause, resume or trigger disable inside the transaction the kernel holds: the compare-and-set, its event and its receipt. */
+export const applyRoutineCommand = (
+  context: RoutineStoreContext,
+  request: RoutineKernelRequest,
+): RoutineResult =>
+  resultFromCommand(
+    request.parameters.commandId,
+    request.method === "routine.trigger.disable"
+      ? commitTriggerDisable(context, request)
+      : commitTransition(context, request),
+  );

@@ -15,6 +15,15 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type { RoutineRequest } from "./contract.js";
 import { parseJsonObject } from "./proof.js";
 
+/** What one routine store request runs with: its actor, the Node's connection and the clock it read. */
+export type RoutineStoreContext = {
+  readonly actorId: string;
+  readonly database: DatabaseSync;
+  readonly now: string;
+  /** The digest of a create's precheck script files, read in its Workspace before this request runs. */
+  readonly precheckDigest?: string;
+};
+
 const statement = (database: DatabaseSync, sql: string): StatementSync => {
   const value = database.prepare(sql);
   value.setReadBigInts(true);

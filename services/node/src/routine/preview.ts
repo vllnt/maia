@@ -31,8 +31,8 @@ import {
   missing,
   retainPreview,
   routineConflict,
-  type RoutineStoreContext,
 } from "./proof.js";
+import type { RoutineStoreContext } from "./record.js";
 import {
   admitSchedule,
   requirePrecheckOnTimeSchedule,

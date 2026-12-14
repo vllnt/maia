@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
 
 import type {
   RoutineCreatePreviewResult,
@@ -12,15 +11,18 @@ import type {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { StoreConnection } from "../storage/transaction/index.js";
 
 import { parseRoutineResult, type RoutineResult } from "./contract.js";
 
-export type RoutineStoreContext = {
+/** The statements a preview needs from the Node's connection: the store port's alone. */
+type PreviewStore = Pick<StoreConnection, "prepare">;
+
+/** Who issues or spends a preview, when, and the connection its row lives on. */
+type ProofContext = {
   readonly actorId: string;
-  readonly database: DatabaseSync;
+  readonly database: PreviewStore;
   readonly now: string;
-  /** The digest of a create's precheck script files, read in its Workspace before this request runs. */
-  readonly precheckDigest?: string;
 };
 
 /** The previews a confirmation can spend. */
@@ -60,7 +62,7 @@ export const digestOf = (binding: unknown): string =>
   `sha256:${hash(JSON.stringify(binding))}`;
 
 /** What every preview carries: its actor, lifetime, digest of the bound intent and one-time proof. */
-export const issuance = (context: RoutineStoreContext, binding: unknown) => ({
+export const issuance = (context: ProofContext, binding: unknown) => ({
   actorId: context.actorId,
   expiresAt: new Date(Date.parse(context.now) + previewTtlMs).toISOString(),
   inputDigest: digestOf(binding),
@@ -70,7 +72,7 @@ export const issuance = (context: RoutineStoreContext, binding: unknown) => ({
 
 /** Expired previews go first; the bound covers every actor's open previews. */
 export const retainPreview = (
-  database: DatabaseSync,
+  database: PreviewStore,
   value: RoutinePreview,
 ): void => {
   database
@@ -103,7 +105,7 @@ const isPreview = <TMethod extends RoutinePreview["method"]>(
 
 /** Reads the stored preview of one method a proof names; an unknown, reused or other-method proof fails closed. */
 export const readPreview = <TMethod extends RoutinePreview["method"]>(
-  database: DatabaseSync,
+  database: PreviewStore,
   proof: string,
   method: TMethod,
 ): Extract<RoutinePreview, { method: TMethod }> => {
@@ -124,7 +126,7 @@ export const readPreview = <TMethod extends RoutinePreview["method"]>(
 /** A confirmation matches its preview when the actor, command, digest and lifetime all agree. */
 export const requireFreshProof = (match: {
   readonly binding: unknown;
-  readonly context: RoutineStoreContext;
+  readonly context: ProofContext;
   readonly preview: RoutinePreview;
   readonly request: {
     readonly commandId: string;
@@ -143,7 +145,7 @@ export const requireFreshProof = (match: {
     throw staleConfirmation();
 };
 
-export const consumePreview = (database: DatabaseSync, proof: string): void => {
+export const consumePreview = (database: PreviewStore, proof: string): void => {
   if (
     database
       .prepare("DELETE FROM routine_previews WHERE proof_digest = ?")
@@ -155,7 +157,7 @@ export const consumePreview = (database: DatabaseSync, proof: string): void => {
 
 /** A confirmation spends the one-time proof of the preview of `method` that issued its `binding`. */
 export const spendProof = (
-  context: RoutineStoreContext,
+  context: ProofContext,
   spent: {
     readonly binding: unknown;
     readonly method: RoutinePreview["method"];

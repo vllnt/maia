@@ -1,8 +1,7 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import type { AgentRecord, RoutineTemplate } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { StoreConnection } from "../../storage/transaction/index.js";
 
 import { hostAuthorityTargetProblem } from "./target-session.js";
 
@@ -27,7 +26,7 @@ export const homeSessionUnavailable = (agentId: string, problem?: string) =>
  * is none.
  */
 export const homeSessionOf = (
-  database: DatabaseSync,
+  database: Pick<StoreConnection, "prepare">,
   agent: AgentRecord,
 ): { readonly problem?: string; readonly sessionId?: string } => {
   const { homeSessionId } = agent.spec;
@@ -40,7 +39,7 @@ export const homeSessionOf = (
     )
     .get(homeSessionId, agent.id);
   if (row === undefined) return {};
-  return row.host_authority === 0
+  return Number(row.host_authority) === 0
     ? { sessionId: homeSessionId }
     : { problem: hostAuthorityTargetProblem };
 };
