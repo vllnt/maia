@@ -53,6 +53,7 @@ import {
 
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
 import { makeAttachClient } from "./attach-client.js";
+import { makeSessionBackgroundClient } from "./background/index.js";
 import { makeCodingSessionClient } from "./coding-client.js";
 import { toWorktreeRequest } from "./creation/index.js";
 import { makeSessionBranchingClient } from "./fork/index.js";
@@ -470,6 +471,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     ...makeCodingSessionClient(node),
     ...makeSessionMarksClient(node),
     ...makeSessionBranchingClient(node),
+    ...makeSessionBackgroundClient(node),
     ...makeAttachClient(node),
   };
 };

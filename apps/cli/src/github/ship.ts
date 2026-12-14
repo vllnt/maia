@@ -1,8 +1,9 @@
 import {
-  type LocalNodeCallResult,
   type LocalNodeClient,
   prMergeConfirmParametersSchema,
   sessionGitShipConfirmParametersSchema,
+  type SessionGitShipConfirmResult,
+  type SessionGitShipPreviewResult,
 } from "@maiaos/sdk";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -28,7 +29,6 @@ import {
   TWO_PHASE_FLAGS,
 } from "../command-line/two-phase/index.js";
 import {
-  type CliNodeCall,
   type CliNodeEffect,
   type CliNodeResult,
   commandIdentifier,
@@ -36,8 +36,12 @@ import {
 
 import type { GithubCliDependencies } from "./client.js";
 
-type ShipPreview = LocalNodeCallResult<"session.git.ship.preview">;
-type Shipped = LocalNodeCallResult<"session.git.ship.confirm">;
+type ShipPreview = SessionGitShipPreviewResult;
+type Shipped = SessionGitShipConfirmResult;
+type ShipNode = Pick<
+  GithubCliDependencies,
+  "confirmSessionGitShip" | "previewSessionGitShip"
+>;
 type MergeNode = Pick<
   GithubCliDependencies,
   "confirmPullRequestMerge" | "previewPullRequestMerge"
@@ -50,7 +54,7 @@ type MergeMethod = MergePreview["mergeMethod"];
 
 /** The part of the CLI's context these leaves read: where they write and the Node they call. */
 export type ShipContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall } & Partial<MergeNode>;
+  readonly dependencies: Partial<MergeNode & ShipNode>;
 };
 
 const SHIP_OPTIONS: OptionSpec = {
@@ -74,10 +78,14 @@ const MERGE_METHODS: ReadonlySet<string> = new Set([
 const PULL_URL =
   /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/([1-9]\d{0,9})\/?$/u;
 
-const callOf = (context: ShipContext, name: string): CliNodeCall => {
-  const { call } = context.dependencies;
-  if (call === undefined) throw new CliArgumentError(`${name} is unavailable.`);
-  return call;
+const shipNodeOf = (context: ShipContext): ShipNode => {
+  const { confirmSessionGitShip, previewSessionGitShip } = context.dependencies;
+  if (
+    confirmSessionGitShip === undefined ||
+    previewSessionGitShip === undefined
+  )
+    throw new CliArgumentError("Session ship is unavailable.");
+  return { confirmSessionGitShip, previewSessionGitShip };
 };
 
 /** A piped preview carries everything its confirmation needs, so it takes no other input. */
@@ -110,14 +118,14 @@ const shipEdits = ({ flags, options }: ParsedOptions) => {
 };
 
 const previewShip = (
-  call: CliNodeCall,
+  node: ShipNode,
   parsed: ParsedOptions,
 ): CliNodeEffect<ShipPreview> => {
   requirePositionals(parsed.positionals, 1);
   return Effect.flatMap(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) =>
-      call("session.git.ship.preview", {
+      node.previewSessionGitShip({
         ...shipEdits(parsed),
         commandId,
         sessionId: parsed.positionals[0] ?? "",
@@ -243,7 +251,7 @@ export const runSessionShip = (
 ): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, SHIP_OPTIONS);
   const mode = readMode(parsed, context);
-  const call = callOf(context, "Session ship");
+  const node = shipNodeOf(context);
   return runTwoPhase({
     confirm: (preview) =>
       Effect.flatMap(
@@ -252,11 +260,11 @@ export const runSessionShip = (
           preview,
           SHIP_PREVIEW_ONLY,
         ),
-        (confirmation) => call("session.git.ship.confirm", confirmation),
+        node.confirmSessionGitShip,
       ),
     context,
     mode,
-    preview: () => previewShip(call, parsed),
+    preview: () => previewShip(node, parsed),
     prompt: {
       describe: shipText,
       question: "Commit, push and publish this pull request?",

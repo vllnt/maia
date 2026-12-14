@@ -5,12 +5,14 @@ import * as Effect from "effect/Effect";
 
 import { type CliIo, makeCli } from "../../index.js";
 import {
-  absentNodeConnector,
   exactReference,
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedCall,
+  scriptedConnection,
+  scriptedConnector,
   scriptedDependencies,
+  scriptedTransport,
 } from "../../testing/scripted-node.js";
 
 const at = "2026-12-07T23:00:00.000Z";
@@ -108,7 +110,7 @@ const fixture = (
       stdout.push(text);
     },
   };
-  const call = scriptedCall((payload) => {
+  const answer = (payload: unknown): ScriptedAnswer => {
     const exact = exactReference(payload);
     if (exact !== undefined) return exact;
     requests.push(payload);
@@ -122,9 +124,12 @@ const fixture = (
         ok: false,
       }
     );
-  }, seen);
+  };
   const cli = makeCli(
-    scriptedDependencies(absentNodeConnector, { ...NO_REMOTE_NODES, call }),
+    scriptedDependencies(
+      scriptedConnector(scriptedConnection(scriptedTransport(answer, seen))),
+      { ...NO_REMOTE_NODES, call: scriptedCall(answer, seen) },
+    ),
   );
   return {
     requests,
