@@ -19,9 +19,13 @@ import {
   withThrowawayHome,
 } from "../collect/index.mjs";
 import {
+  baseCacheDirectory,
+  baseCacheKey,
   metricsDirectory,
+  readCachedBase,
   readSnapshot,
   recordSnapshot,
+  writeCachedBase,
 } from "../history/index.mjs";
 import {
   compareSnapshots,
@@ -47,6 +51,10 @@ import {
  *   a temporary worktree and measures both here; timing runs interleave.
  * - `--snapshot <file>`: measures head and compares it with a stored
  *   snapshot, as CI does; timing trends and never gets a verdict.
+ * - `--base` with the size and health suites alone: the base cache
+ *   (history.mjs) supplies the clean base snapshot an earlier run of the
+ *   same key measured, compared like a stored one; a miss measures the base
+ *   and keeps it there. Other suites always measure both sides here.
  *
  * It prints a table, writes the comparison next to the snapshots, and exits
  * 1 when a metric fails its policy without a `Metrics-Accepted` trailer. In a
@@ -73,9 +81,18 @@ export const builtSuites = new Set([
   "terminal",
 ]);
 
+/**
+ * The suites whose base may come from the base cache: exact metrics that read
+ * the checkout alone. Coverage is exact too, but runs tests, whose outcome
+ * can depend on the host.
+ * @type {ReadonlySet<Suite>}
+ */
+export const cachedSuites = new Set(["health", "size"]);
+
 export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <file>] [--suite <names>|all] [--runs <n>] [--metrics <keys>] [--require <keys>] [--accepted-since <ref>] [--build] [--keep-worktree]
 
-  --base <ref>       build <ref> in a temporary worktree and measure it here (default: merge base with origin/main)
+  --base <ref>       build <ref> in a temporary worktree and measure it here (default: merge base with origin/main);
+                     size and health alone reuse a clean base snapshot from the clone's base cache
   --snapshot <file>  compare with a stored snapshot instead (CI); timing trends without a verdict
   --suite            suites to measure (default ${defaultSuites.join(",")}; with --snapshot, the snapshot's)
   --runs <n>         samples per timing metric and side (default 10 for startup, 1 otherwise)
@@ -214,26 +231,33 @@ const acceptancesFor = (base, { acceptedSince, description }) =>
     : readOwnAcceptances(repositoryRoot, acceptedSince, description);
 
 /**
- * @param {Acceptance & Readonly<{ build: boolean; runs?: number; snapshot: string; suites?: ReadonlyArray<Suite> }>} options
+ * Measures this checkout and compares it with a stored base snapshot.
+ * @param {Snapshot} base
+ * @param {Acceptance & Readonly<{ runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
-const compareWithSnapshot = ({
-  build,
-  runs,
-  snapshot,
-  suites,
-  ...acceptance
-}) => {
-  const base = readSnapshot(snapshot);
-  assertSnapshotMatchesName(snapshot, base);
-  if (build) buildCheckout(repositoryRoot);
+const compareWithStored = (base, { runs, suites, ...acceptance }) => {
   const head = snapshotCheckout({
     ...(runs === undefined ? {} : { runs }),
-    suites: suites ?? base.suites,
+    suites,
   });
   const acceptances = acceptancesFor(base.source.revision, acceptance);
   const rows = compareSnapshots({ acceptances, base, head, mode: "stored" });
   return { base, head, mode: "stored", rows };
+};
+
+/**
+ * @param {Acceptance & Readonly<{ build: boolean; runs?: number; snapshot: string; suites?: ReadonlyArray<Suite> }>} options
+ * @returns {Comparison}
+ */
+const compareWithSnapshot = ({ build, snapshot, suites, ...measurement }) => {
+  const base = readSnapshot(snapshot);
+  assertSnapshotMatchesName(snapshot, base);
+  if (build) buildCheckout(repositoryRoot);
+  return compareWithStored(base, {
+    ...measurement,
+    suites: suites ?? base.suites,
+  });
 };
 
 /**
@@ -266,6 +290,26 @@ const measureBoth = ({ baseCommit, runs, suites, worktree, ...acceptance }) => {
 };
 
 /**
+ * The base cache's snapshot of this base and a way to keep a new one: size
+ * and health alone, in a clone whose `scripts/` match HEAD.
+ * @param {string} commit @param {ReadonlyArray<Suite>} suites
+ * @returns {Readonly<{ cached?: Snapshot; keep: (base: Snapshot) => boolean }>}
+ */
+const baseCacheFor = (commit, suites) => {
+  const directory = baseCacheDirectory(repositoryRoot);
+  const key = suites.every((suite) => cachedSuites.has(suite))
+    ? baseCacheKey(repositoryRoot, commit, suites)
+    : undefined;
+  if (directory === undefined || key === undefined)
+    return { keep: () => false };
+  const cached = readCachedBase(directory, key);
+  return {
+    ...(cached === undefined ? {} : { cached }),
+    keep: (base) => writeCachedBase(directory, key, base),
+  };
+};
+
+/**
  * @param {Acceptance & Readonly<{ base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
@@ -277,7 +321,13 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
       : resolveCommit(repositoryRoot, base);
   const build = suites.some((suite) => builtSuites.has(suite));
   if (build) buildCheckout(repositoryRoot);
-  return withBaseWorktree(
+  const { cached, keep } = baseCacheFor(baseCommit, suites);
+  // --keep-worktree asks for the base checkout, so it measures the base.
+  if (cached !== undefined && !keepWorktree) {
+    console.info(`Base ${baseCommit.slice(0, 12)} from the base cache`);
+    return compareWithStored(cached, measurement);
+  }
+  const comparison = withBaseWorktree(
     { commit: baseCommit, keep: keepWorktree, root: repositoryRoot },
     (worktree) => {
       console.info(`Base ${baseCommit.slice(0, 12)} in ${worktree}`);
@@ -288,6 +338,8 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
       return measureBoth({ ...measurement, baseCommit, worktree });
     },
   );
+  keep(comparison.base);
+  return comparison;
 };
 
 /** @param {ReadonlyArray<string>} arguments_ */

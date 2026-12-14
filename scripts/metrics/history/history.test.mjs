@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { arch, platform } from "node:os";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import {
@@ -10,14 +22,19 @@ import {
 } from "../../lib/process.mjs";
 
 import {
+  baseCacheDirectory,
+  baseCacheKey,
+  baseCachePath,
   baselineAccepts,
   findBaselineArtifact,
   isParentCommit,
   measuredInputsUnchanged,
   mergeSnapshot,
+  readCachedBase,
   readSnapshot,
   recordSnapshot,
   snapshotPath,
+  writeCachedBase,
 } from "./history.mjs";
 
 /** @typedef {import("../snapshot/index.mjs").Snapshot} Snapshot */
@@ -464,4 +481,261 @@ void test("a push counts its parent commit as the baseline and no older one", (c
   commitPath(root, "c.txt");
   assert.equal(isParentCommit(root)(parent), true);
   assert.equal(isParentCommit(root)(grandparent), false);
+});
+
+/**
+ * A clean size and health snapshot of `commit` measured on this host.
+ * @param {string} commit @returns {Snapshot}
+ */
+const hostBase = (commit) => {
+  const base = snapshot({
+    measurements: [{ metric: "cli.standalone.bytes", value: 1 }],
+    suites: ["size", "health"],
+  });
+  return {
+    ...base,
+    environment: {
+      ...base.environment,
+      arch: arch(),
+      node: process.version,
+      platform: platform(),
+    },
+    source: { dirty: false, revision: commit },
+  };
+};
+
+/** A fixture clone with a commit of `scripts/`, and its base cache key. @param {import("node:test").TestContext} context */
+const cachedClone = (context) => {
+  const root = fixtureRoot(context, "maia-metrics-cache-");
+  commitPath(root, "pnpm-lock.yaml");
+  const commit = commitPath(root, "scripts/collect.mjs");
+  const key = baseCacheKey(root, commit, ["size", "health"]);
+  const directory = baseCacheDirectory(root);
+  assert.ok(key && directory !== undefined);
+  return { commit, directory, key, root };
+};
+
+void test("every worktree of a clone reads the clean base another one cached", (context) => {
+  const { commit, directory, key, root } = cachedClone(context);
+  const sibling = join(root, "..", `${String(process.pid)}-sibling`);
+  context.after(() => {
+    rmSync(sibling, { force: true, recursive: true });
+  });
+  runIsolatedGit({
+    arguments: ["worktree", "add", "--detach", "--quiet", sibling, commit],
+    cwd: root,
+  });
+  assert.equal(readCachedBase(directory, key), undefined, "a miss first");
+  assert.equal(writeCachedBase(directory, key, hostBase(commit)), true);
+  const siblingKey = baseCacheKey(sibling, commit, ["size", "health"]);
+  assert.deepEqual(siblingKey, key);
+  assert.equal(baseCacheDirectory(sibling), directory);
+  assert.deepEqual(readCachedBase(directory, key), hostBase(commit));
+});
+
+void test("the base cache keeps no dirty base and keys no checkout with changed scripts", (context) => {
+  const { commit, directory, key, root } = cachedClone(context);
+  const dirty = {
+    ...hostBase(commit),
+    source: { dirty: true, revision: commit },
+  };
+  assert.equal(writeCachedBase(directory, key, dirty), false);
+  assert.equal(readCachedBase(directory, key), undefined);
+  assert.equal(baseCacheKey(root, "HEAD", ["size"]), undefined);
+  writeFileSync(join(root, "scripts/collect.mjs"), "changed");
+  assert.equal(baseCacheKey(root, commit, ["size", "health"]), undefined);
+});
+
+/**
+ * @typedef {{ key: Record<string, unknown>; schema: string; snapshot: Snapshot }} CacheEntry
+ * @typedef {(entry: CacheEntry) => unknown} EntryChange
+ */
+
+/** A cached clean base and a reader of the entry planted in its place. @param {import("node:test").TestContext} context */
+const plantedEntries = (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  assert.equal(writeCachedBase(directory, key, hostBase(commit)), true);
+  const path = baseCachePath(directory, key);
+  const valid = readFileSync(path, "utf8");
+  /** @param {EntryChange} change */
+  const planted = (change) => {
+    const entry = /** @type {CacheEntry} */ (JSON.parse(valid));
+    writeFileSync(path, JSON.stringify(change(entry)));
+    return readCachedBase(directory, key);
+  };
+  return { directory, key, path, planted, valid };
+};
+
+const other = "0".repeat(40);
+
+/** @type {ReadonlyArray<EntryChange>} */
+const untrusted = [
+  (entry) => ({ ...entry, key: { ...entry.key, tooling: other } }),
+  (entry) => ({ ...entry, schema: "maia.metrics-base-cache/v0" }),
+  (entry) => ({ ...entry, snapshot: hostBase(other) }),
+  ({ snapshot: base, ...entry }) => ({
+    ...entry,
+    snapshot: { ...base, environment: { ...base.environment, node: "v0" } },
+  }),
+  ({ snapshot: base, ...entry }) => ({
+    ...entry,
+    snapshot: { ...base, suites: ["size"] },
+  }),
+  ({ snapshot: base, ...entry }) => ({
+    ...entry,
+    snapshot: { ...base, extra: true },
+  }),
+];
+
+void test("an entry that differs from the key's clean base in any field is a miss", (context) => {
+  const { planted } = plantedEntries(context);
+  assert.ok(
+    planted((entry) => entry),
+    "the entry as written is a hit",
+  );
+  untrusted.forEach((change, index) => {
+    assert.equal(planted(change), undefined, `change ${String(index)}`);
+  });
+});
+
+void test("a torn entry or a symbolic link in the base cache is a miss", (context) => {
+  const { directory, key, path, valid } = plantedEntries(context);
+  writeFileSync(path, valid.slice(0, 40));
+  assert.equal(readCachedBase(directory, key), undefined, "a torn file");
+  const elsewhere = join(directory, "elsewhere.json");
+  writeFileSync(elsewhere, valid);
+  rmSync(path);
+  symlinkSync(elsewhere, path);
+  assert.equal(readCachedBase(directory, key), undefined, "a symbolic link");
+});
+
+/**
+ * An entry as the cache writes it: the key and snapshot with the SHA-256 of
+ * the two as one JSON text, so a test can plant a well-formed one.
+ * @param {Record<string, unknown>} key @param {Snapshot} base
+ */
+const sealedEntry = (key, base) => ({
+  key,
+  schema: "maia.metrics-base-cache/v2",
+  sha256: createHash("sha256")
+    .update(JSON.stringify({ key, snapshot: base }))
+    .digest("hex"),
+  snapshot: base,
+});
+
+void test("a cached value changed in valid JSON is a miss", (context) => {
+  const { planted } = plantedEntries(context);
+  const changed = planted(({ snapshot: base, ...entry }) => ({
+    ...entry,
+    snapshot: {
+      ...base,
+      measurements: [{ metric: "cli.standalone.bytes", value: 2 }],
+    },
+  }));
+  assert.equal(changed, undefined);
+});
+
+/** @param {string} commit @param {Snapshot["measurements"]} measurements @returns {Snapshot} */
+const baseWith = (commit, measurements) => ({
+  ...hostBase(commit),
+  measurements,
+});
+
+const transient = {
+  metric: "package.pack.bytes",
+  reason: "services/node: npm pack failed; run pnpm build, or pass --build",
+  status: /** @type {const} */ ("unavailable"),
+  subject: "@maiaos/node",
+};
+
+void test("the base cache neither keeps nor reads a base with an unavailable row other than an absent client bundle", (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  const failed = baseWith(commit, [transient]);
+  assert.equal(writeCachedBase(directory, key, failed), false, "write");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    baseCachePath(directory, key),
+    JSON.stringify(sealedEntry(key, failed)),
+  );
+  assert.equal(readCachedBase(directory, key), undefined, "read");
+  const absent = baseWith(commit, [
+    { metric: "cli.standalone.bytes", value: 1 },
+    {
+      metric: "client.web.js.bytes",
+      reason: "apps/client/dist/_expo/static/js is missing",
+      status: "unavailable",
+    },
+  ]);
+  assert.equal(writeCachedBase(directory, key, absent), true);
+  assert.deepEqual(readCachedBase(directory, key), absent);
+});
+
+void test("the key names the npm and pnpm versions and the committed lockfile, and a changed lockfile has none", (context) => {
+  const { commit, key, root } = cachedClone(context);
+  assert.match(key.npm, /^\d+\.\d+\.\d+/u);
+  assert.match(key.pnpm, /^\d+\.\d+\.\d+/u);
+  assert.match(key.lock, /^[0-9a-f]{40}$/u);
+  writeFileSync(join(root, "pnpm-lock.yaml"), "changed");
+  assert.equal(baseCacheKey(root, commit, ["size", "health"]), undefined);
+});
+
+void test("a cache entry that cannot be published is a miss and leaves no partial file", (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  mkdirSync(baseCachePath(directory, key), { recursive: true });
+  assert.equal(writeCachedBase(directory, key, hostBase(commit)), false);
+  assert.deepEqual(
+    readdirSync(directory).filter((name) => name.endsWith(".partial")),
+    [],
+  );
+});
+
+void test("a cache root that is a file or cannot be entered is a miss, and the write never throws", (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  writeFileSync(directory, "not a directory");
+  assert.equal(writeCachedBase(directory, key, hostBase(commit)), false);
+  assert.equal(readCachedBase(directory, key), undefined);
+  rmSync(directory);
+  mkdirSync(directory, { mode: 0o700 });
+  chmodSync(directory, 0o000);
+  try {
+    if (process.getuid?.() !== 0) {
+      assert.equal(writeCachedBase(directory, key, hostBase(commit)), false);
+      assert.equal(readCachedBase(directory, key), undefined);
+    }
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+});
+
+/**
+ * A fixture npm first on PATH that prints `version`, or fails without one,
+ * for the rest of the test.
+ * @param {import("node:test").TestContext} context @param {string | undefined} version
+ */
+const fixtureNpm = (context, version) => {
+  const bin = mkdtempSync(join(tmpdir(), "maia-metrics-npm-"));
+  const saved = process.env.PATH;
+  context.after(() => {
+    process.env.PATH = saved;
+    rmSync(bin, { force: true, recursive: true });
+  });
+  const body = version === undefined ? "exit 1" : `echo ${version}`;
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\n${body}\n`);
+  chmodSync(join(bin, "npm"), 0o755);
+  process.env.PATH = `${bin}${delimiter}${saved ?? ""}`;
+};
+
+void test("the key follows the npm on PATH, and an npm that cannot report a version gives none", (context) => {
+  const { commit, root } = cachedClone(context);
+  /** @param {string} [version] */
+  const keyWith = (version) => {
+    fixtureNpm(context, version);
+    return baseCacheKey(root, commit, ["size", "health"]);
+  };
+  const older = keyWith("11.19.1");
+  const newer = keyWith("11.21.3");
+  assert.equal(older?.npm, "11.19.1");
+  assert.equal(newer?.npm, "11.21.3");
+  assert.notDeepEqual(older, newer);
+  assert.equal(keyWith(), undefined);
 });

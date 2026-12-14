@@ -28,6 +28,10 @@ import {
   type ProjectLookupCliDependencies,
 } from "../project-workspace/index.js";
 import {
+  makeSessionBranchingClient,
+  type SessionBranching,
+} from "../session/fork/index.js";
+import {
   makeSessionMarksClient,
   type SessionMarks,
 } from "../session/marks/index.js";
@@ -258,4 +262,20 @@ export const scriptedProjectLookup = (
 ): Pick<CliDependencies, "call"> & ProjectLookupCliDependencies => {
   const node = scriptedOperations(answer, requests);
   return { ...makeCallClient(node), ...makeProjectLookupClient(node) };
+};
+
+/**
+ * The typed call, which resolves references, the Session marks, and fork and
+ * switch, all through the real SDK client over one scripted transport.
+ */
+export const scriptedSessionBranching = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[] = [],
+): Pick<CliDependencies, "call"> & SessionBranching & SessionMarks => {
+  const node = scriptedOperations(answer, requests);
+  return {
+    ...makeCallClient(node),
+    ...makeSessionBranchingClient(node),
+    ...makeSessionMarksClient(node),
+  };
 };

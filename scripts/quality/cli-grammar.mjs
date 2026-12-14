@@ -83,14 +83,14 @@ const withoutPlaceholders = (usage) => {
   return next === usage ? usage : withoutPlaceholders(next);
 };
 
+/** Every option of a usage, short and long, repeats kept, in order. @param {string} usage */
+export const optionOccurrences = (usage) =>
+  [...withoutPlaceholders(usage).matchAll(optionToken)].map(
+    (match) => match[1] ?? "",
+  );
+
 /** The distinct options of a usage, in order. @param {string} usage */
-export const optionsOf = (usage) => [
-  ...new Set(
-    [...withoutPlaceholders(usage).matchAll(optionToken)].map(
-      (match) => match[1] ?? "",
-    ),
-  ),
-];
+export const optionsOf = (usage) => [...new Set(optionOccurrences(usage))];
 
 /** The leading path words of a usage, as a person types them. @param {string} usage */
 export const commandOf = (usage) => {

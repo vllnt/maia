@@ -46,7 +46,10 @@ import {
   type WorkerApprovalOutcome,
   type WorkerApprovals,
 } from "../conversation/index.js";
-import { resolveGatewayLaunch } from "../gateway/index.js";
+import {
+  type GatewayProxy,
+  resolveProxiedGatewayLaunch,
+} from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
 import {
   type CheckedFolder,
@@ -141,6 +144,8 @@ export type CodexExecutorDependencies = {
   readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
   /** Creates and removes a coding Session's cache folder. */
   readonly fileSystem: FileSystem.FileSystem;
+  /** Starts a gateway Session's model proxy; a gateway Session fails closed without it. */
+  readonly gatewayProxy?: GatewayProxy;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
@@ -242,8 +247,8 @@ const hostConnection = Effect.fn("CodexSession.hostConnection")(function* (
 });
 
 /**
- * The Session's Codex account, or its gateway with the key read for this
- * launch. A disabled Connection, of either kind, fails closed.
+ * The Session's Codex account, or its gateway through its own model proxy.
+ * A disabled Connection, of either kind, fails closed.
  */
 const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
   function* (input: OpenInput) {
@@ -264,11 +269,7 @@ const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
       );
     if (input.activation.hostAuthority !== undefined)
       return yield* hostConnection(input, connection);
-    const gateway = yield* resolveGatewayLaunch(
-      input.dependencies.secrets,
-      connection,
-      input.activation.executor.model,
-    );
+    const gateway = yield* resolveProxiedGatewayLaunch(connection, input);
     yield* privateDirectory(codexSessionTemporaryDirectory(input.activation));
     if (gateway !== undefined)
       yield* privateDirectory(codexSessionHomeDirectory(input.activation));
@@ -1662,7 +1663,7 @@ const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
       codexAdmittedMcpServers(input.activation, workerMcp !== undefined),
       true,
     ),
-    gateway: false,
+    gateway: undefined,
     owned,
   };
 });
@@ -1694,7 +1695,7 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
       owned.transport,
       codexAdmittedMcpServers(input.activation, workerMcp !== undefined),
     ),
-    gateway: launch.gateway !== undefined,
+    gateway: launch.gateway,
     owned,
   };
 });
@@ -1766,7 +1767,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   channel.startIdle();
   const context = promptContext({
     channel,
-    gateway,
+    gateway: gateway !== undefined,
     input,
     requests: yield* requestWaits(),
     thread,
@@ -1778,7 +1779,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,
-    failure: channel.failure(),
+    failure: Effect.raceFirst(channel.failure(), gateway?.lost ?? Effect.never),
     observe: observeProcess(channel, owned),
     ...(openedModel === undefined ? {} : { openedModel }),
     prompt: (request) => prompt(context, request),

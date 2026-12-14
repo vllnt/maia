@@ -18,6 +18,7 @@ import {
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
+import { assertPrivateInstall } from "./gate-install.mjs";
 import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
 import { plannedRelatedTestFiles } from "./related-tests.mjs";
@@ -30,7 +31,10 @@ export { ownChangedPaths } from "./change-scope.mjs";
  * lint, typecheck, build and test for the affected packages and their
  * dependents. A change to scripts that no package task reaches runs the
  * tooling lint, typecheck and tests, and no package task; a script a package
- * reaches adds the packages that reach it. Root changes run every check.
+ * reaches adds the packages that reach it. Every change CI's Metrics job
+ * measures adds its exact metrics (size and health) against the merge base,
+ * with the CLI size it requires and the change's own Metrics-Accepted
+ * trailers. Root changes run every check.
  * Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full gate,
  * and a push to main tests every package after a change to the tooling
  * alone. A pass on a clean tree leaves a stamp (gate-stamp.mjs) that lets a
@@ -284,6 +288,42 @@ const policySteps = (input) => [
   },
 ];
 
+/** The CLI size CI's Metrics job requires a verdict for (`SIZE_METRICS`; guardrails.test.mjs keeps them equal). */
+const requiredSizeMetrics =
+  "cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
+
+/**
+ * CI's Metrics job for the exact suites: this checkout against the merge
+ * base, which the step reads as it starts, counting the trailers of the
+ * commits after it. Startup wall time stays out: CI trends it, never judges it.
+ * @param {string} root @param {string} base @returns {GateStep}
+ */
+const exactMetricsStep = (root, base) => {
+  /** @param {string} from @returns {GateStep} */
+  const against = (from) => ({
+    arguments: [
+      join(root, "scripts/metrics/compare/compare.mjs"),
+      "--base",
+      from,
+      "--accepted-since",
+      from,
+      "--suite",
+      "size,health",
+      "--require",
+      requiredSizeMetrics,
+    ],
+    command: process.execPath,
+    name: "exact metrics",
+  });
+  return {
+    ...against(base),
+    atStart: () => {
+      const mergeBase = runGit(root, ["merge-base", "HEAD", base]);
+      return against(mergeBase.status === 0 ? mergeBase.stdout.trim() : base);
+    },
+  };
+};
+
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */
 const growthStep = (root, base) => ({
   arguments: [join(root, "scripts/quality/growth.mjs"), "--base", base],
@@ -426,13 +466,14 @@ const plannedTests = (input) => {
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
 export const planGate = (input) => {
-  const { base, root, scope } = input;
+  const { base, quick = false, root, scope } = input;
   return [
     ...policySteps(input),
     ...(scope.kind === "none" || !touchesTooling(scope)
       ? []
       : toolingSteps(input)),
     ...plannedTests(input),
+    ...(quick || scope.kind === "none" ? [] : [exactMetricsStep(root, base)]),
     growthStep(root, base),
   ];
 };
@@ -752,18 +793,50 @@ const runHere = (options) => {
   });
 };
 
+/**
+ * The command line: a heavy run takes the host lock unless its caller holds
+ * it (MAIA_GATE_LOCKED=1, which the rerun under the lock sets too). Before
+ * that wait, and so once per invocation, a run that plans a build refuses an
+ * install the Node build would refuse.
+ * @param {Readonly<{
+ *   arguments_: ReadonlyArray<string>;
+ *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   rerun?: () => Readonly<{ error?: Error; status: number | null }>;
+ *   root: string;
+ *   run?: (options: GateOptions) => number;
+ *   scopeOf?: (root: string, from: string) => ChangeScope;
+ * }>} input
+ * @returns {number} the exit code
+ */
+export const runCommandLine = ({
+  arguments_,
+  environment,
+  rerun = rerunUnderHostLock,
+  root,
+  run = runHere,
+  scopeOf = (at, from) => changesSince(at, from).scope,
+}) => {
+  const options = parseGateArguments(arguments_);
+  if (!isHeavyRun(options) || environment.MAIA_GATE_LOCKED === "1") {
+    return run(options);
+  }
+  const from = options.since ?? options.base ?? defaultBase(root);
+  if (scopeOf(root, from).kind !== "none") {
+    assertPrivateInstall(root);
+  }
+  const locked = rerun();
+  return locked.error === undefined
+    ? lockedExitCode(locked.status)
+    : run(options);
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
-    const options = parseGateArguments(process.argv.slice(2));
-    // MAIA_GATE_LOCKED=1: the caller already holds the lock.
-    const locked =
-      isHeavyRun(options) && process.env.MAIA_GATE_LOCKED !== "1"
-        ? rerunUnderHostLock()
-        : undefined;
-    process.exitCode =
-      locked !== undefined && locked.error === undefined
-        ? lockedExitCode(locked.status)
-        : runHere(options);
+    process.exitCode = runCommandLine({
+      arguments_: process.argv.slice(2),
+      environment: process.env,
+      root: repositoryRoot,
+    });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

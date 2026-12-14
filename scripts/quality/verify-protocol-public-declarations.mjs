@@ -215,13 +215,15 @@ const maximumGraphBytes = 2_488_475 + 8 * 1024;
  * contract each) add four more to both, measured (284 and 248).
  * The UI spec scope (entry, catalog and contract) adds three more to the
  * package entry, measured (287).
+ * The meta-tool scope (entry and contract) adds two more to the package
+ * entry, measured (289).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 287,
+      ["."]: 289,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,

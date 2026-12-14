@@ -173,7 +173,8 @@ package-ownership check enforces each package's declared layers, imports and
 exports today, but the Node still declares the CLI as a runtime dependency;
 the split processes are **Planned** too, except `maia-model-proxy`, a
 **Source candidate**: an Effect library in `services/node/src/model-proxy`
-with a loopback executable that the Node does not start yet.
+with a loopback executable that the Node starts, one per Session, for gateway
+Sessions of the supported coding executors.
 
 ## The operation contract
 
@@ -189,7 +190,21 @@ with a loopback executable that the Node does not start yet.
   Journal entry and Ask. A new resource kind needs a decision.
 
 Status: one registry in `packages/protocol` with surface parity checks is
-**Implemented**; one file per operation and the lock are **Planned**.
+**Implemented**. The committed catalog lock (one shard per feature, which
+`scripts/quality/catalog-lock.mjs --check` holds additive) is a **Source
+candidate**; one file per operation is **Planned**. The six meta-tools' input
+and result schemas are a **Source candidate** in `packages/protocol`
+(`meta-tool`), an additive part of `maia.protocol/v1alpha1`. `call`
+answers R2 and R3 with `ask-required`, never a success; the agent then opens
+an Ask with `ask` for a person to answer. For operations keyed by command
+ID, the invocation's command ID is the one retry key, and the planned
+projection answers an `input` naming another with `command-id-conflict`. A
+lookup ID, such as the command `receipt.get` reads, stays an operation
+parameter.
+The projection from a catalog and a grant to these tools is **Planned**: it
+maps registry risk read to R0, reversible to R1, consequential to R2 and
+destructive to R3, a reversible operation that needs a trusted-client
+confirmation to R2. No MCP server serves the tools yet.
 
 ## Confirmation tiers
 

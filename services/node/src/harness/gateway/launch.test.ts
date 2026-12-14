@@ -20,7 +20,9 @@ import {
   GATEWAY_API_KEY_VARIABLE,
   type GatewayLaunch,
   resolveGatewayLaunch,
+  resolveProxiedGatewayLaunch,
 } from "./launch.js";
+import type { GatewayProxy, GatewayProxyRequest } from "./proxy.js";
 
 const KEY = `fake${"0a".repeat(10)}`;
 const launch: GatewayLaunch = {
@@ -129,5 +131,97 @@ describe("gateway launch inputs", () => {
         ),
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
+  });
+});
+
+const PROXY_URL = "http://127.0.0.1:4000";
+const TOKEN = "session-token-0123456789";
+
+/** A proxy that records each request and answers with a fixed endpoint. */
+const recordingProxy = () => {
+  const requests: GatewayProxyRequest[] = [];
+  const proxy: GatewayProxy = (request) =>
+    Effect.sync(() => {
+      requests.push(request);
+      return {
+        baseUrl: PROXY_URL,
+        lost: Effect.never,
+        token: Redacted.make(TOKEN),
+      };
+    });
+  return { proxy, requests };
+};
+
+const accountWithKey = async () => {
+  const accountRoot = join(root, "connection_gw");
+  await mkdir(accountRoot, { mode: 0o700 });
+  await Effect.runPromise(
+    storeGatewayKey(accountRoot, Redacted.make(KEY)).pipe(
+      Effect.provide(platform),
+    ),
+  );
+  return gateway(accountRoot);
+};
+
+const proxiedLaunch = async (
+  connection: Connection,
+  gatewayProxy?: GatewayProxy,
+) => {
+  const secrets = await fileStore();
+  return Effect.runPromise(
+    Effect.scoped(
+      resolveProxiedGatewayLaunch(connection, {
+        activation: { executor: { model: "openai/gpt-5" }, sessionId: "s_1" },
+        dependencies: { gatewayProxy, secrets },
+      }),
+    ),
+  );
+};
+
+describe("a proxied gateway launch", () => {
+  it("hands the executor the proxy's address and token, and the key to the proxy alone", async () => {
+    const recording = recordingProxy();
+    const resolved = await proxiedLaunch(
+      await accountWithKey(),
+      recording.proxy,
+    );
+    expect(resolved?.baseUrl).toBe(PROXY_URL);
+    expect(resolved?.upstream).toBe(launch.baseUrl);
+    expect(resolved?.model).toBe("openai/gpt-5");
+    expect(resolved === undefined ? "" : Redacted.value(resolved.key)).toBe(
+      TOKEN,
+    );
+    expect(
+      recording.requests.map(({ access, connection, sessionId }) => [
+        access.baseUrl,
+        Redacted.value(access.key),
+        connection.connectionId,
+        sessionId,
+      ]),
+    ).toEqual([[launch.baseUrl, KEY, "connection_gw", "s_1"]]);
+  });
+
+  it("refuses a gateway Session on a Node without a proxy", async () => {
+    await expect(proxiedLaunch(await accountWithKey())).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining("model proxy"),
+    });
+  });
+
+  it("reads the key before it starts a proxy, so a missing key starts none", async () => {
+    const accountRoot = join(root, "connection_gw");
+    await mkdir(accountRoot, { mode: 0o700 });
+    const recording = recordingProxy();
+    await expect(
+      proxiedLaunch(gateway(accountRoot), recording.proxy),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
+    expect(recording.requests).toEqual([]);
+  });
+
+  it("starts no proxy for a vendor account", async () => {
+    const recording = recordingProxy();
+    const vendor: Connection = { ...gateway(root), executor: "codex-cli" };
+    expect(await proxiedLaunch(vendor, recording.proxy)).toBeUndefined();
+    expect(recording.requests).toEqual([]);
   });
 });

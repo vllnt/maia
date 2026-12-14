@@ -157,6 +157,7 @@ import type { RoutineCliDependencies } from "../routine/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type { SecretCliDependencies } from "../secret/index.js";
 import type { ApprovalCliDependencies } from "../session/approval/index.js";
+import type { SessionBranching } from "../session/fork/index.js";
 import type {
   ArchiveSessionInput,
   AttachSessionInput,
@@ -227,6 +228,7 @@ export type CliDependencies = Partial<
     RoutineCliDependencies &
     RunLedgerCliDependencies &
     SecretCliDependencies &
+    SessionBranching &
     SessionMarks &
     SkillsSyncCliDependencies &
     TriggerCliDependencies &

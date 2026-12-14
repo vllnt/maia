@@ -268,14 +268,14 @@ it.
   request, issue or comment.
 - Keep private notes, run logs and agent state outside tracked files, and
   stage files by name rather than with `git add -A` or `git add .`.
-- The guards: the pre-commit hook blocks credential formats in staged lines
-  and, with the pinned secret scanner installed, runs the secret scan; the
-  pre-push hook refuses unsigned commits and scans for private terms when
-  `MAIA_GEN_DENYLIST_FILE` names the term list (without it, a note only).
-  CI repeats both scans and fails closed, GitHub push protection refuses
-  known secret formats, and `pnpm public:check` scans the whole history.
-  The local hooks are a first line, not the gate. Never bypass or weaken a
-  guard to land a change; rewrite the change instead.
+- The guards: pre-commit blocks credential formats in staged lines and runs
+  the pinned secret scanner if installed. Pre-push refuses an unsigned
+  commit and, in each outgoing commit and annotated tag, a non-noreply
+  identity, a home path in a message, a planning path, and a private term
+  once `MAIA_GEN_DENYLIST_FILE` names the list. Check pull request text with
+  `pnpm public:check-text <file|->`. CI repeats the identity and term scans
+  on a change's commits and fails closed; `pnpm public:check` scans all
+  history. Never bypass or weaken a hook or guard; rewrite the change instead.
 - If something private is published, report it privately as the
   [security policy](./SECURITY.md) describes, and revoke a leaked secret at
   once. A force-push does not undo a leak: `main` refuses one, and copies

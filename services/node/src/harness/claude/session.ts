@@ -59,7 +59,11 @@ import {
   type WorkerApprovalOutcome,
   type WorkerApprovals,
 } from "../conversation/index.js";
-import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
+import {
+  type GatewayLaunch,
+  type GatewayProxy,
+  resolveProxiedGatewayLaunch,
+} from "../gateway/index.js";
 import { hostAuthorityEnvironment } from "../host-authority/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
 import {
@@ -144,6 +148,8 @@ export type ClaudeExecutorDependencies = {
    * refuses up front when it lacks a prerequisite. Absent elsewhere.
    */
   readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
+  /** Starts a gateway Session's model proxy; a gateway Session fails closed without it. */
+  readonly gatewayProxy?: GatewayProxy;
   /**
    * The host files the sandbox's proc mitigation reads: the kernel banner
    * and the administrator's Claude policy. The Node's own file system when
@@ -478,8 +484,8 @@ const workerAccount = (
 });
 
 /**
- * The Session's Claude Code account, or its gateway with the key read for
- * this launch. A disabled Connection, of either kind, fails closed.
+ * The Session's Claude Code account, or its gateway through its own model
+ * proxy. A disabled Connection, of either kind, fails closed.
  */
 const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
   function* (input: OpenInput) {
@@ -501,11 +507,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
     if (host) return yield* hostConnection(input, connection);
     const endpoint = yield* workerEndpoint(input, connection);
     yield* requireLaunchable(input);
-    const gateway = yield* resolveGatewayLaunch(
-      input.dependencies.secrets,
-      connection,
-      input.activation.executor.model,
-    );
+    const gateway = yield* resolveProxiedGatewayLaunch(connection, input);
     yield* prepareSessionFolders(input, connection, gateway);
     return workerAccount(connection, endpoint, gateway);
   },
@@ -793,7 +795,9 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
           executable,
           files: hostFiles ?? files,
           platform: platform ?? process.platform,
-          ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
+          ...(gateway === undefined
+            ? {}
+            : { gatewayBaseUrl: gateway.upstream ?? gateway.baseUrl }),
           ...(executableSha256 === undefined ? {} : { executableSha256 }),
           ...(executableVersion === undefined ? {} : { executableVersion }),
         })
@@ -1567,7 +1571,10 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
         runtimeThreadId: started.sessionUuid,
       },
       ...(yield* harnessVersion(input.dependencies)),
-      failure: Deferred.await(started.turns.failure),
+      failure: Effect.raceFirst(
+        Deferred.await(started.turns.failure),
+        started.gateway?.lost ?? Effect.never,
+      ),
       observe: process_.latestSnapshot.pipe(
         Effect.map((snapshot) => ({
           activity: started.turns.activity.snapshot(),

@@ -81,7 +81,14 @@ tasks reach the script ([CI](#ci)); a script that no package task reaches runs
 no package task, and neither does a repository file that no package task reads
 (the canary workflow, the issue forms, `.prettierignore`). Any other
 change outside the packages (root configuration, `ci.yml`, the lockfile) runs
-everything. The growth budget runs last.
+everything. Every change but one to the documentation alone then runs the
+exact metrics, CI's `metrics` job without its wall time: `size` and `health`
+of your checkout against its merge base, with the CLI size that job requires
+and the `Metrics-Accepted` trailers of your own commits
+([benchmarks](./benchmarks.mdx#regression-policy)). The first run on a base
+builds it in a temporary worktree; later runs from any worktree of the clone
+reuse its clean snapshot ([base cache](./benchmarks.mdx#history)). The growth
+budget runs last.
 `--base <ref>` picks another base, `--since <ref>` checks only what changed
 after a later commit (the growth budget still measures the whole change), and
 `--dry-run` prints the plan. With `--since`, the format check and the script
@@ -128,6 +135,17 @@ The gate and the root scripts keep memory low on a shared host:
   reading is refused too, with the same override. The check runs once the
   gate holds the host lock, so a gate that waited reads the memory the other
   gate freed; `--dry-run` and `--quick` skip it.
+- Before it waits for the lock, a gate that plans a build refuses an install
+  that group or others can write: the first such path under `packages/agent`
+  or `node_modules`, which a checkout or install under umask 0002 leaves. The
+  Node build refuses that install too, but only after minutes of work. The
+  refusal names the path and the fix, run in the checkout: usually
+  `chmod -R go-w packages/agent node_modules`, then install under umask 022.
+  The fix names only the roots the check read: neither touches a root behind
+  a linked parent directory. The check runs once per gate, never again under
+  the lock; Windows, a change to documentation alone, `--dry-run` and
+  `--quick` skip it, and so does a caller that already holds the lock
+  (`MAIA_GATE_LOCKED=1`).
 - ESLint and `tsc` keep caches in `node_modules/.cache`, so a rerun checks
   only what changed. A type-aware lint rule can miss a type change in another
   file; CI starts every run with no ESLint cache and catches it.
@@ -882,11 +900,11 @@ reports hooks that are off, pinned or foreign, with the fix. A pinned
 directory that predates the hand-over (for example a bare clone's leftover
 `.githooks`) still runs its old shims; copy the current ones into it.
 
-| Hook         | What it checks                                                                                                                                                                                                                                                                                                                                                                 | Measured time                                                                                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                                                               | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                                                                                |
-| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                                                                           | under 0.1 s                                                                                                                                                                                |
-| `pre-push`   | `pnpm check:changed --quick`: signatures, genericity, format, the policies, the tooling lint and typecheck, the [related tests](#git-hooks) from source, and the growth budget. No package build: CI runs that and every test. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it. | 224 s for this hook's own change on a 12-core host at load 6 to 38, 205 s of it the related tests (40 tooling, 28 web and 19 Node files); 74 s before them; 44 min before the quick checks |
+| Hook         | What it checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Measured time                                                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                                                                                                                                                                                                                                                | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                                                                                |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                                                                                                                                                                                                                                                            | under 0.1 s                                                                                                                                                                                |
+| `pre-push`   | First the outgoing commits and tags: signatures, history root, public data and genericity. Then `pnpm check:changed --quick`: format, the policies, the tooling lint and typecheck, the [related tests](#git-hooks) from source, and the growth budget. No package build: CI runs that and every test. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. A push of branch deletions alone skips every check, and a valid [gate stamp](#git-hooks) (the **Gate stamp** rules below) skips the quick command. | 224 s for this hook's own change on a 12-core host at load 6 to 38, 205 s of it the related tests (40 tooling, 28 web and 19 Node files); 74 s before them; 44 min before the quick checks |
 
 - **Signatures:** every commit must be signed; the repository refuses unsigned
   pushes ([D-135](https://maia-os.vllnt.com/en/docs/decisions#d-135)). Before the gate, pre-push stops a
@@ -896,8 +914,9 @@ directory that predates the hand-over (for example a bare clone's leftover
   branch's as what the destination remote's tracking branches lack. A ref
   whose range this clone cannot establish (the remote's commit is missing, or
   nothing tracks the remote) or that adds over 10,000 commits or 64 MiB of
-  them gets a "not checked" note, and GitHub enforces it. `--no-verify` does not help: GitHub
-  rejects the push.
+  them gets a "not checked" note here, and GitHub enforces signatures; the
+  Public data step below then stops that push. `--no-verify` does not help:
+  GitHub rejects an unsigned push.
 - **History root:** every branch grows from the root commit that
   `.github/history-root` names. The public repository started over from a
   rewritten history on 2 December 2026, and an older clone still holds the
@@ -921,8 +940,10 @@ directory that predates the hand-over (for example a bare clone's leftover
   staged files from the index. Typed rules need the workspace packages a file
   imports to be built, so before `pnpm build` the hook skips those files with
   a note; CI lints them.
-- **pre-push** runs the quick checks alone: nothing that builds a package,
-  no host lock and no memory floor, so pushes never queue behind one another.
+- **pre-push** runs the outgoing checks (signatures, history root, public
+  data, genericity) first, then the quick checks unless a valid **Gate
+  stamp** below skips them: nothing that builds a package, no host lock and
+  no memory floor, so pushes never queue behind one another.
   Lint, typecheck, build and every test of the affected packages run in CI,
   which a pull request must pass to merge. The hook checks the working tree, not only the pushed commits, so
   uncommitted files take part, as in `pnpm check:changed`; the growth budget
@@ -951,7 +972,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   their source runs none of them and names the build to run
   (`pnpm --filter <package> build`). Integration tests, tests that name
   `../dist/`, and the packages that compile their tests first (agent,
-  client-core, sdk, cli) run in CI. Without a merge base with the base
+  client-core, sdk, cli) run in CI; the CLI's script tests (the command
+  tree's `--check`) run in the quick checks. Without a merge base with the base
   branch (a shallow clone), the change is unknown and no test runs; CI runs
   them all. The tests run with two Vitest workers and take no host lock, so
   two pushes at once on a loaded host each take longer, not one after the
@@ -999,7 +1021,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   the exact `pnpm check:changed --quick --since <commit>` command. Like the
   gate, the stamp covers each tip, not
   the commits below it. A push with a ref or commit range the hook cannot read
-  in full runs the quick checks. A variable that changes which tests run or what they
+  in full stops at the Public data step, before the quick checks. A variable that changes which tests run or what they
   do goes in `globalEnv` or the `env` of the `turbo.json` task that runs them.
   A test checks that list against the `MAIA_` switches `turbo.json` passes
   through, `NODE_OPTIONS` and `PATH`; it cannot see a variable it does not
@@ -1010,9 +1032,32 @@ directory that predates the hand-over (for example a bare clone's leftover
   Any other directory counts, another worktree's `node_modules/.bin` and a
   `GIT_EXEC_PATH` override included, since each can hold another runner. The stamp is a trusted local cache: anyone who can
   write the Git directory can forge one, and CI runs the gate again.
-- **Genericity:** after the signatures, pre-push runs the
-  [genericity check](#genericity-check) on the tracked files and the commits
-  since `origin/main`. A machine without terms prints an `unverified` note
+- **Public data:** after the signatures, pre-push checks every commit and
+  annotated tag each pushed ref sends, as the signature step lists them,
+  with the rules CI and `pnpm public:check` use
+  (`scripts/quality/public-check/outgoing.mjs`). It refuses an author,
+  committer, tagger, `Co-authored-by` or `Signed-off-by` address that is not
+  a noreply or bot address, another address outside placeholder domains in
+  a message, a user-home path in a message (`/home/<user>/`, `/Users/<user>/`
+  or `C:\Users\<user>\`, also when `%2F`, `\u002F` or a fullwidth slash
+  spells it, where a template, `$HOME` and the hosted runner's
+  `/home/runner/` pass), and a planning path (`ROADMAP.md`, `roadmap/`,
+  `.mission/`, `.maia/` and the other names of
+  `scripts/quality/planning-material.mjs`) that any commit adds, an
+  intermediate one a later commit removes included. It
+  needs no term list. A finding names the rule, the commit's short id and a
+  message line or the changed file's number, never the text: an address
+  prints masked. It fails closed, since no later check reads a planning
+  path that a later commit removes: a ref whose new commits this clone
+  cannot list prints `not listed, so refused: <ref>: <reason>`, and the
+  push stops before the genericity scan and the quick checks. When nothing
+  tracks the remote or the remote's commit is missing, run
+  `git fetch <remote>` and push again. When the ref adds over 10,000
+  commits or 64 MiB of them, push it in smaller parts: an earlier commit
+  first (`git push <remote> <commit>:refs/heads/<branch>`), then the rest.
+- **Genericity:** next, pre-push runs the
+  [genericity check](#genericity-check) on the tracked files and on those
+  commits and tag messages. A machine without terms prints an `unverified` note
   and the push goes on, since CI fails closed; with terms, a match stops the
   push. It takes under a second, and the gate stamp does not skip it.
 - **Replacing a commit:** an unsigned commit or a term in a commit message
@@ -1104,9 +1149,11 @@ noreply address too.
 
 Private hosts, people's names in home paths and private network addresses
 are terms of the [genericity check](#genericity-check), which reads every
-file each commit of a change adds or changes. No generic pattern for home
-paths or private address ranges runs: the tree holds over 500 made-up ones
-in tests of the remote host and network code.
+file each commit of a change adds or changes. Files get no generic pattern
+for home paths or private address ranges: the tree holds over 500 made-up
+ones in tests of the remote host and network code. Text that only a push or
+a pull request publishes, commit and tag messages and drafts, gets the
+home path pattern too (see Public data above).
 
 ## Genericity check
 
@@ -1127,7 +1174,7 @@ matches.
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `genericity.yml`, each pull request and push to `main` | Every tracked file; the message of each commit of the pull request, or of the push, and the files each of them adds or changes (a term a later commit removes still fails: a pull request's commits stay on the host after a squash merge); the pull request's title and description |
 | `publish.yml`, before it plans a release               | Every tracked file at the release commit, and that commit's message                                                                                                                                                                                                                  |
-| pre-push                                               | Every tracked file and the commits since `origin/main`, their messages and the files each adds or changes                                                                                                                                                                            |
+| pre-push                                               | Every tracked file, and the commits and annotated tag messages each pushed ref sends: their messages and the files each commit adds or changes                                                                                                                                       |
 
 | Exit code | Meaning                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------- |
@@ -1158,9 +1205,15 @@ pull request from a fork has run it yet).
 To run it on your machine, keep a denylist file outside the repository (same
 format) and point `MAIA_GEN_DENYLIST_FILE` at it. `MAIA_GEN_DENYLIST` works too.
 Without one the pre-push scan is unverified and only warns, so a term in a
-commit, a ledger row or a pull request description first fails in CI. With
-one, check a description before you open the pull request:
-`node scripts/quality/genericity.mjs --paths <description file>`.
+commit, a ledger row or a pull request description first fails in CI.
+
+Check a pull request title, description or comment before you post it:
+`pnpm public:check-text <file>`, or `-` to read standard input. It runs the
+draft rules of pre-push: an attribution trailer whose address is not a
+noreply one, another address outside placeholder domains, a user-home path,
+and the terms when a term list is set (without one, a note, and the other
+rules still run). Exit 0: the draft may be published; exit 1: a finding,
+named by its line, never by its text; exit 2: no draft given.
 
 ```bash
 MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs
@@ -1364,7 +1417,8 @@ gains a check that no CI job runs, or when this table lacks one.
 | Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan (ci.yml)                                                               |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
-| Commit addresses: author, committer, trailers noreply, none in messages ([commit identity](#commit-identity))  | -            | -                     | growth                                                                             |
+| Commit addresses: author, committer, trailers noreply, none in messages ([commit identity](#commit-identity))  | -            | yes, and tags         | growth                                                                             |
+| Home paths in commit and tag messages; planning paths in any pushed commit ([git hooks](#git-hooks))           | -            | yes                   | documentation policy on the tree (static checks)                                   |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
 | Format                                                                                                         | staged files | changed files         | static checks (whole repository)                                                   |
 | Lint policy                                                                                                    | staged files | yes                   | static checks                                                                      |
@@ -1384,12 +1438,12 @@ gains a check that no CI job runs, or when this table lacks one.
 | Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
 | Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
-| Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
+| Size, health and startup metrics; the CLI size always needs a verdict (`check:changed`: size, health)          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
 `pnpm check:changed` runs the pre-push column, with every tooling test in
 place of the related tests, plus the affected packages' lint, typecheck,
-build and tests, on demand. The `CI result`
+build and tests and the exact metrics, on demand. The `CI result`
 job is the one check to require on `main` ([CI](#ci)); the genericity workflow
 reports under its own name and is required with it. `pnpm audit` and a licence
 check run in no gate.
@@ -2176,6 +2230,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
 ```sh
 pnpm metrics                                # size, health and CLI startup of this checkout
 pnpm metrics:compare                        # this checkout against its merge base with origin/main
+pnpm metrics:compare --suite size,health    # exact metrics alone: a cached base skips the base build
 pnpm metrics:compare --base origin/main~3   # against any ref, built in a temporary worktree
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 ```

@@ -31,10 +31,21 @@ export type GoalMutationRequest = Exclude<
   GoalRequest,
   GoalPauseRequest | { readonly method: "goal.list" | "goal.show" }
 >;
+/** `goal.mark`, which the kernel runs; every other goal request keeps its own path. */
+export type GoalKernelRequest = Extract<
+  GoalRequest,
+  { readonly method: "goal.mark" }
+>;
 export type GoalResult = Extract<
   LocalNodeSuccessResult,
   { readonly method: (typeof GOAL_METHODS)[number] }
 >;
+
+/** Who changes a goal: a person, or a parent acting as the Session `actingSessionId` through its own credential. */
+export type GoalCaller = {
+  readonly actingSessionId?: string;
+  readonly actorId: string;
+};
 
 export type GoalStoreContext = {
   /** The Session the actor acts as: a parent through its own credential; absent for a person. */

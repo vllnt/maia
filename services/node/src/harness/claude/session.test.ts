@@ -17,7 +17,10 @@ import type { Connection, SessionStreamRecord } from "@maiaos/protocol";
 import { ConfigProvider, Effect, Redacted, Semaphore } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import {
   sandboxSocketBytes,
   sessionTemporaryRoot,
@@ -44,6 +47,10 @@ import type {
   ActivationPreparation,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import {
+  makeInProcessGatewayProxy,
+  tokenDigest,
+} from "../testing/gateway-proxy.js";
 import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
 import { claudeTurnMessageId } from "./prompt-queue.js";
@@ -1150,6 +1157,7 @@ const gatewaySetup = async (
   keySource: GatewayKeySource = "store",
 ) => {
   const context = await setup({ driver: gatewayDriverPath });
+  const proxy = makeInProcessGatewayProxy();
   const secrets = makeMemorySecretStore();
   await Effect.runPromise(
     secrets.put(
@@ -1172,6 +1180,7 @@ const gatewaySetup = async (
   const usage: unknown[] = [];
   const dependencies: ClaudeExecutorDependencies = {
     ...context.dependencies,
+    gatewayProxy: proxy.proxy,
     readConnection: () => Effect.succeed(record),
     recordUsage: (...input) =>
       Effect.sync(() => {
@@ -1188,7 +1197,13 @@ const gatewaySetup = async (
       model: "anthropic/claude-sonnet-4.5",
     },
   };
-  return { ...context, activation: gatewayActivation, dependencies, usage };
+  return {
+    ...context,
+    activation: gatewayActivation,
+    dependencies,
+    proxy,
+    usage,
+  };
 };
 
 const throughTurnEnd = (
@@ -1381,7 +1396,21 @@ describe("Claude Code Session on a gateway Connection", () => {
           "TMPDIR",
         ].toSorted(),
       );
-      expect(launch.env.ANTHROPIC_BASE_URL).toBe(fake.baseUrl);
+      expect(launch.env.ANTHROPIC_BASE_URL).toMatch(
+        /^http:\/\/127\.0\.0\.1:\d+$/u,
+      );
+      expect(launch.env.ANTHROPIC_BASE_URL).not.toBe(fake.baseUrl);
+      expect(context.proxy.tokens).toHaveLength(1);
+      expect(launch.env.ANTHROPIC_AUTH_TOKEN).toBe(
+        tokenDigest(context.proxy.tokens[0] ?? ""),
+      );
+      expect(launch.env.ANTHROPIC_AUTH_TOKEN).not.toBe(
+        tokenDigest(GATEWAY_KEY),
+      );
+      expect(JSON.stringify(launch.env)).not.toContain(GATEWAY_KEY);
+      expect(context.proxy.requests.map(({ sessionId }) => sessionId)).toEqual([
+        context.activation.sessionId,
+      ]);
       expect(launch.env.CLAUDE_CONFIG_DIR).toBe(
         join(
           context.root,
@@ -1423,6 +1452,49 @@ describe("Claude Code Session on a gateway Connection", () => {
       code: "ENOENT",
     });
     expect(fake.requests).toHaveLength(before);
+    expect(context.proxy.requests).toEqual([]);
+  });
+
+  it("refuses to launch a gateway Session on a Node that cannot start its proxy, starting nothing", async () => {
+    fake ??= await startFakeGateway();
+    const before = fake.requests.length;
+    const context = await gatewaySetup(fake, "enabled");
+    const { gatewayProxy: _proxy, ...withoutProxy } = context.dependencies;
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: context.activation,
+            dependencies: withoutProxy,
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining("model proxy"),
+    });
+    await expect(readFile(context.log, "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(fake.requests).toHaveLength(before);
+  });
+
+  it("ends the Session when its proxy is lost for good", async () => {
+    fake ??= await startFakeGateway();
+    const context = await gatewaySetup(fake, "enabled");
+    const loss = makeNodeRuntimeError("transport_failed", "proxy lost");
+    const losing = makeInProcessGatewayProxy(Effect.fail(loss));
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: context.activation,
+          dependencies: { ...context.dependencies, gatewayProxy: losing.proxy },
+        }).pipe(
+          Effect.flatMap((conversation) => Effect.flip(conversation.failure)),
+        ),
+      ),
+    );
+    expect(failure).toBe(loss);
   });
 
   it("fails closed when the gateway Connection is disabled", async () => {
@@ -1440,6 +1512,22 @@ describe("Claude Code Session on a gateway Connection", () => {
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(fake.requests).toHaveLength(before);
+    expect(context.proxy.requests).toEqual([]);
+  });
+
+  it("starts no proxy for a vendor-login Session", async () => {
+    const context = await setup({ subscriptionType: "synthetic plan" });
+    const proxy = makeInProcessGatewayProxy();
+    const settled = await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: activation(context.root),
+          dependencies: { ...context.dependencies, gatewayProxy: proxy.proxy },
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    expect(settled).toMatchObject({ success: { responseText: "echo: hi" } });
+    expect(proxy.requests).toEqual([]);
   });
 });
 

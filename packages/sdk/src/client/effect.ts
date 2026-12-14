@@ -160,6 +160,7 @@ import { makeRoutineOperations } from "../routine/effect.js";
 import { makeRunLedgerOperations } from "../run-ledger/effect.js";
 import { makeSecretOperations } from "../secret/effect.js";
 import {
+  makeSessionBranchingOperations,
   makeSessionMailboxOperations,
   makeSessionMarksOperations,
 } from "../session/effect.js";
@@ -1361,6 +1362,7 @@ const makeSessionOperations = (request: LocalNodeEffectRequester) => ({
   ...makeSessionWaitOperation(request),
   ...makeSessionMailboxOperations(request),
   ...makeSessionMarksOperations(request),
+  ...makeSessionBranchingOperations(request),
 });
 
 const makeProjectNavigationOperations = (

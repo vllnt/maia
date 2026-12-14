@@ -3,7 +3,7 @@ title: Use an AI gateway account
 description: Point Claude Code and Codex Sessions at one AI gateway with a gateway Connection, and keep its key in the Node's secret store or in an environment variable.
 ---
 
-A gateway account is a Connection whose executor is `gateway`. It holds one base URL and one key. A Claude Code or Codex Session that uses it sends every model request to that URL with that key, and to nothing else.
+A gateway account is a Connection whose executor is `gateway`. It holds one base URL and one key. A Session that uses it sends every model request through its own model proxy, which adds the key and forwards the request to that URL and to nothing else. The Session never holds the key.
 
 Status: **Source candidate**. The behavior is built and tested, but not release-qualified.
 
@@ -85,20 +85,29 @@ Run `maia connection list` to see the account. A key by reference shows as `key=
 - Maia records the name and nothing else. It reads the value at each launch, drops a trailing newline, and requires one line of 8 to 4096 printable characters.
 - The choice of key source is fixed when the account is created. To change it, disable the account and create another with a new name.
 
+## The Session's model proxy
+
+Before a gateway Session starts, the Node reads the account's key once, so a key it cannot read refuses the launch (see below). It then starts one `maia-model-proxy` process for the Session, beside the Node's own executable:
+
+- It listens on `127.0.0.1` on a port of its own, and answers only requests that carry the Session's token, a random value the Node makes for this Session alone and hands the proxy on standard input.
+- It reads the key itself on every request, from where the account keeps it: the profile's secret store, read-only, or the one variable `--api-key-env` names, which the Node passes to the proxy and to nothing else. Its other variables are empty, and no key or token is in its arguments.
+- It forwards to the account's base URL alone. A loopback base URL is admitted explicitly; a remote one must be https.
+
+The proxy stops when the Session ends. If it exits while the Session runs, the Node starts it again on the same port with the same token, at most three times per Session; the Session's executor keeps the address it started with. After that the Session's conversation ends with `transport_failed`, as when an executor process stops: no request reaches the gateway through another address, and the Session is recovering, so the Node's own retries or `maia session resume` start it again with a new proxy and a new token. A proxy that stops while the Node stops leaves the Session for the Node's next start. A proxy that does not start, or whose file, or a folder or link on the way to it, someone other than its owner or root could change, refuses the launch.
+
 ## What each executor receives
 
-|          | Claude Code                                      | Codex                                                                                       |
-| -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Protocol | Anthropic Messages                               | Responses                                                                                   |
-| Address  | `ANTHROPIC_BASE_URL` is the base URL             | `-c model_providers.maia-gateway.base_url` is the base URL plus `/v1`                       |
-| Key      | `ANTHROPIC_AUTH_TOKEN` in the launch environment | `MAIA_GATEWAY_API_KEY` in the launch environment, whichever variable the account references |
-| Model    | `ANTHROPIC_MODEL`, when the Session names one    | `-c model`, when the Session names one                                                      |
+|         | Messages                                         | Responses                                                                           |
+| ------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Address | `ANTHROPIC_BASE_URL` is the proxy's loopback URL | `-c model_providers.maia-gateway.base_url` is the proxy's loopback URL plus `/v1`   |
+| Token   | `ANTHROPIC_AUTH_TOKEN` is the Session's token    | `MAIA_GATEWAY_API_KEY` is the Session's token, whichever variable the account names |
+| Model   | `ANTHROPIC_MODEL`, when the Session names one    | `-c model`, when the Session names one                                              |
 
-The key travels in the launch environment alone. It is not in a launch argument, a configuration file Maia writes, a log, an event, a receipt or a database row. Codex runs with a rule that keeps the key out of every command it runs.
+The executor gets the Session's token and the proxy's address, never the key. The token travels in the launch environment alone. It is not in a launch argument, a configuration file Maia writes, a log, an event, a receipt or a database row. The Responses executor runs with a rule that keeps the token out of every command it runs. Vendor sign-in accounts, `cli-config` accounts and host-authority Sessions start no proxy and are unchanged.
 
 ## When a launch is refused
 
-If the key cannot be read, the Session fails before the executor starts, and no request goes to the gateway. The message names the account and the variable, never a value:
+If the key cannot be read, the Session fails before the proxy or the executor starts, and no request goes to the gateway. The message names the account and the variable, never a value:
 
 ```text
 The API key of gateway connection 'gw' cannot be used: the environment variable MAIA_GATEWAY_API_KEY is not set on this Node.
@@ -108,11 +117,13 @@ Set the variable in the Node's environment and restart the Node, or disable the 
 
 ## How it is checked
 
-A stub gateway on a loopback port stands in for the real one. The tests start Claude Code and Codex launches against it, with the key from the secret store and from the environment, and check four things:
+A stub gateway on a loopback port stands in for the real one. The tests start launches of both executors against it through a model proxy, with the key from the secret store and from the environment, and check:
 
-- Every request reaches the stub address with the key as a bearer token.
-- The launch environment and arguments hold exactly the inputs in the table above.
+- Every request reaches the stub address with the key as a bearer token, and only through the proxy.
+- The launch environment and arguments hold exactly the inputs in the table above: the proxy's loopback address and the Session's token, never the key or the stub's address.
 - A scan of the files, logs and stream items of the Session finds the key nowhere.
-- A launch with the variable unset is refused, names the account, and starts nothing.
+- A launch with the variable unset, or on a Node that cannot start the proxy, is refused and starts nothing; a lost proxy ends the Session; a vendor sign-in Session starts no proxy.
 
-The tests are [`claude/session.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/claude/session.test.ts) and [`codex/session.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/codex/session.test.ts) in the Node's harness folder.
+Against the built `maia-model-proxy`, further tests check the proxy's arguments and environment, that it stops with the Session, that a killed proxy comes back on its port with its token, that the Session ends when it cannot, and, on Linux with bubblewrap, that a sandbox sharing the network reaches the proxy over loopback while one without a network does not. The macOS sandbox case is not checked yet.
+
+The tests are [`claude/session.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/claude/session.test.ts), [`codex/session.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/codex/session.test.ts) and [`gateway/proxy.integration.test.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/gateway/proxy.integration.test.ts) in the Node's harness folder.

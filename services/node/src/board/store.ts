@@ -3,7 +3,10 @@ import { randomBytes } from "node:crypto";
 import {
   boardTaskAssignParametersSchema,
   boardTaskCancelParametersSchema,
+  boardTaskCreateParametersSchema,
+  boardTaskNeedsReplaceParametersSchema,
   boardTaskReopenParametersSchema,
+  boardTaskUpdateParametersSchema,
   type RuntimeSchema,
 } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
@@ -34,12 +37,13 @@ import {
   isBoardManageRequest,
   isBoardThreadReadRequest,
 } from "./contract.js";
-import { assignTask, manageBoard } from "./manage.js";
+import { assignTask, manageBoard, replaceNeeds, updateTask } from "./manage.js";
 import {
   type BoardMint,
   cancelOrReopen,
   type ClaimBinding,
   type Context,
+  createTask,
   mutateBoard,
   replayTaskCommand,
 } from "./mutations.js";
@@ -76,9 +80,24 @@ export type BoardAssignOperation = BoardTaskOperation<
   KernelRequest<"board.task.assign">
 >;
 
+/** `board.task.create` as the kernel runs it. */
+export type BoardCreateOperation = BoardTaskOperation<
+  KernelRequest<"board.task.create">
+>;
+
+/** `board.task.needs.replace` as the kernel runs it. */
+export type BoardNeedsReplaceOperation = BoardTaskOperation<
+  KernelRequest<"board.task.needs.replace">
+>;
+
 /** `board.task.reopen` as the kernel runs it. */
 export type BoardReopenOperation = BoardTaskOperation<
   KernelRequest<"board.task.reopen">
+>;
+
+/** `board.task.update` as the kernel runs it. */
+export type BoardUpdateOperation = BoardTaskOperation<
+  KernelRequest<"board.task.update">
 >;
 
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
@@ -89,6 +108,8 @@ export type BoardStore = {
   readonly cancel: BoardCancelOperation;
   /** The board at `now` for a write inside a transaction another owner holds, as the Session create a delegation joins. */
   readonly contextAt: (caller: BoardCaller, now: string) => Context;
+  /** The one create path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly create: BoardCreateOperation;
   /** The board tasks each Session holds at the clock's now, in one query; a Session holding none holds 0. */
   readonly heldTasks: (
     sessionIds: readonly string[],
@@ -108,6 +129,8 @@ export type BoardStore = {
     request: BoardManageRequest | BoardMutationRequest | BoardPlanRequest,
     binding?: ClaimBinding,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
+  /** The one needs replace path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly needsReplace: BoardNeedsReplaceOperation;
   readonly read: (
     caller: BoardCaller,
     request: BoardReadRequest,
@@ -119,6 +142,8 @@ export type BoardStore = {
     caller: BoardCaller,
     request: BoardThreadRequest,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
+  /** The one update path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly update: BoardUpdateOperation;
 };
 
 /** 128-bit ids and a 256-bit claim token. */
@@ -181,16 +206,18 @@ const threadWith =
           ),
         );
 
+const sessionDenied = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("role_denied", message));
+
 /** Refuses a Session's caller with `message`: a person makes the change. */
 const personOnly = (message: string) => (caller: BoardCaller) =>
-  caller.session === undefined
-    ? Effect.void
-    : Effect.fail(makeNodeRuntimeError("role_denied", message));
+  caller.session === undefined ? Effect.void : sessionDenied(message);
 
 /** One board task change for the kernel: who may make it, its strict schema and its change inside the transaction. */
 type TaskChange<TRequest extends BoardKernelRequest> = {
   readonly authorize: (
     caller: BoardCaller,
+    parameters: TRequest["parameters"],
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly change: (context: Context, request: TRequest) => BoardResult;
   readonly method: TRequest["method"];
@@ -245,6 +272,33 @@ const reopenWith = (
     request: (parameters) => ({ method: "board.task.reopen", parameters }),
   });
 
+/** A person creates anywhere; a Session creates on its own Workspace's board alone, and sets no priority: people set the order. */
+const authorizeCreate = (
+  { session }: BoardCaller,
+  { priority, workspaceId }: KernelRequest<"board.task.create">["parameters"],
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (session === undefined) return Effect.void;
+  if (priority !== undefined)
+    return sessionDenied(
+      "A Session cannot set a task's priority; a person does.",
+    );
+  return session.workspaceId === workspaceId
+    ? Effect.void
+    : sessionDenied("A Session reaches its own Workspace's board only.");
+};
+
+const createWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardCreateOperation =>
+  taskOperationWith(input, base, {
+    authorize: authorizeCreate,
+    change: createTask,
+    method: "board.task.create",
+    parameters: boardTaskCreateParametersSchema,
+    request: (parameters) => ({ method: "board.task.create", parameters }),
+  });
+
 /** The board's owner assigns; a Session's credential never does (BRD-1n). */
 const assignWith = (
   input: BoardStoreInput,
@@ -260,8 +314,44 @@ const assignWith = (
     request: (parameters) => ({ method: "board.task.assign", parameters }),
   });
 
+/** A person updates a task; a Session's credential never does (TASK-MODEL-1). */
+const updateWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardUpdateOperation =>
+  taskOperationWith(input, base, {
+    authorize: personOnly(
+      "A Session cannot update a task; the board's owner does.",
+    ),
+    change: updateTask,
+    method: "board.task.update",
+    parameters: boardTaskUpdateParametersSchema,
+    request: (parameters) => ({ method: "board.task.update", parameters }),
+  });
+
+/** The board's owner replaces a task's needs; a Session's credential never does (BRD-1n). */
+const needsReplaceWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardNeedsReplaceOperation =>
+  taskOperationWith(input, base, {
+    authorize: personOnly(
+      "A Session cannot replace a task's needs; the board's owner does.",
+    ),
+    change: replaceNeeds,
+    method: "board.task.needs.replace",
+    parameters: boardTaskNeedsReplaceParametersSchema,
+    request: (parameters) => ({
+      method: "board.task.needs.replace",
+      parameters,
+    }),
+  });
+
 /** The task changes the kernel runs. */
-type BoardKernel = Pick<BoardStore, "assign" | "cancel" | "reopen">;
+type BoardKernel = Pick<
+  BoardStore,
+  "assign" | "cancel" | "create" | "needsReplace" | "reopen" | "update"
+>;
 
 /**
  * Runs a kernel task change for the caller `authenticate` yields: the
@@ -278,8 +368,14 @@ export const callBoardKernel = (
       return kernelCall(store.assign, call);
     case "board.task.cancel":
       return kernelCall(store.cancel, call);
+    case "board.task.create":
+      return kernelCall(store.create, call);
+    case "board.task.needs.replace":
+      return kernelCall(store.needsReplace, call);
     case "board.task.reopen":
       return kernelCall(store.reopen, call);
+    case "board.task.update":
+      return kernelCall(store.update, call);
   }
 };
 
@@ -301,7 +397,7 @@ const inspectWith =
       ),
     );
 
-/** An assign, a cancel or a reopen runs through the kernel; every other change takes the writer lock here. */
+/** An assign, a cancel, a create, a needs replace, a reopen or an update runs through the kernel; every other change takes the writer lock here. */
 const mutateWith =
   (
     input: BoardStoreInput,
@@ -330,7 +426,10 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
   const kernel = {
     assign: assignWith(input, base),
     cancel: cancelWith(input, base),
+    create: createWith(input, base),
+    needsReplace: needsReplaceWith(input, base),
     reopen: reopenWith(input, base),
+    update: updateWith(input, base),
   };
   return {
     ...kernel,

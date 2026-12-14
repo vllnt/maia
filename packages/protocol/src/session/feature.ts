@@ -76,7 +76,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "previewSessionFork" },
   },
   {
     method: "session.fork.confirm",
@@ -105,7 +105,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "confirmSessionFork" },
   },
   {
     method: "session.switch.preview",
@@ -140,7 +140,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "previewSessionSwitch" },
   },
   {
     method: "session.switch.confirm",
@@ -168,7 +168,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       paired: true,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "call" },
+    sdk: { client: "local-node", operation: "confirmSessionSwitch" },
   },
   {
     method: "session.placement.show",

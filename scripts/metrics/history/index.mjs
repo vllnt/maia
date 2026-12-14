@@ -1,11 +1,15 @@
 export {
   ancestorOf,
+  baseCacheDirectory,
+  baseCacheKey,
   baselineArtifactName,
   findBaselineArtifact,
   mergeSnapshot,
   metricsDirectory,
+  readCachedBase,
   readSnapshot,
   recordSnapshot,
   snapshotPath,
+  writeCachedBase,
   writeSnapshot,
 } from "./history.mjs";

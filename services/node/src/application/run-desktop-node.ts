@@ -90,6 +90,7 @@ import type {
   ExecutorRegistry,
   WorkerApprovals,
 } from "../harness/conversation/index.js";
+import { nodeGatewayProxy } from "../harness/gateway/index.js";
 import { InstalledHarnessScanner } from "../harness/installed/index.js";
 import {
   authorizedMaiaAgentExecutable,
@@ -1247,15 +1248,20 @@ const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
 /** Vendor executor registry; each vendor adapter is one entry. */
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
   const environment = input.executorEnvironment;
+  const { runtimeDirectory, stateDirectory } = input.paths;
   return {
     approvals: base.storage.database.approvals,
     environment,
     executorHost: nodeExecutorHost(hostCheckDenials(input.paths, environment)),
+    gatewayProxy: nodeGatewayProxy(
+      stateDirectory,
+      connectionAccountsDirectory(stateDirectory),
+    ),
     leasedPorts: base.portLeases.leasedPorts,
     maiaVersion: input.options.version ?? "0.0.0",
     manager: base.processResources.manager,
     readConnection: base.storage.database.readConnection,
-    readDenials: workerReadDenials(input.paths.runtimeDirectory, environment),
+    readDenials: workerReadDenials(runtimeDirectory, environment),
     recordLimit: base.storage.database.recordConnectionLimit,
     recordUsage: base.storage.database.recordConnectionUsage,
     secrets: base.secrets,
