@@ -4,6 +4,7 @@ import {
   boardTaskAssignParametersSchema,
   boardTaskCancelParametersSchema,
   boardTaskCreateParametersSchema,
+  boardTaskNeedsReplaceParametersSchema,
   boardTaskReopenParametersSchema,
   boardTaskUpdateParametersSchema,
   type RuntimeSchema,
@@ -36,7 +37,7 @@ import {
   isBoardManageRequest,
   isBoardThreadReadRequest,
 } from "./contract.js";
-import { assignTask, manageBoard, updateTask } from "./manage.js";
+import { assignTask, manageBoard, replaceNeeds, updateTask } from "./manage.js";
 import {
   type BoardMint,
   cancelOrReopen,
@@ -84,6 +85,11 @@ export type BoardCreateOperation = BoardTaskOperation<
   KernelRequest<"board.task.create">
 >;
 
+/** `board.task.needs.replace` as the kernel runs it. */
+export type BoardNeedsReplaceOperation = BoardTaskOperation<
+  KernelRequest<"board.task.needs.replace">
+>;
+
 /** `board.task.reopen` as the kernel runs it. */
 export type BoardReopenOperation = BoardTaskOperation<
   KernelRequest<"board.task.reopen">
@@ -123,6 +129,8 @@ export type BoardStore = {
     request: BoardManageRequest | BoardMutationRequest | BoardPlanRequest,
     binding?: ClaimBinding,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
+  /** The one needs replace path: the Node's routes and `mutate` both run it through the kernel. */
+  readonly needsReplace: BoardNeedsReplaceOperation;
   readonly read: (
     caller: BoardCaller,
     request: BoardReadRequest,
@@ -321,10 +329,28 @@ const updateWith = (
     request: (parameters) => ({ method: "board.task.update", parameters }),
   });
 
+/** The board's owner replaces a task's needs; a Session's credential never does (BRD-1n). */
+const needsReplaceWith = (
+  input: BoardStoreInput,
+  base: ReturnType<typeof baseWith>,
+): BoardNeedsReplaceOperation =>
+  taskOperationWith(input, base, {
+    authorize: personOnly(
+      "A Session cannot replace a task's needs; the board's owner does.",
+    ),
+    change: replaceNeeds,
+    method: "board.task.needs.replace",
+    parameters: boardTaskNeedsReplaceParametersSchema,
+    request: (parameters) => ({
+      method: "board.task.needs.replace",
+      parameters,
+    }),
+  });
+
 /** The task changes the kernel runs. */
 type BoardKernel = Pick<
   BoardStore,
-  "assign" | "cancel" | "create" | "reopen" | "update"
+  "assign" | "cancel" | "create" | "needsReplace" | "reopen" | "update"
 >;
 
 /**
@@ -344,6 +370,8 @@ export const callBoardKernel = (
       return kernelCall(store.cancel, call);
     case "board.task.create":
       return kernelCall(store.create, call);
+    case "board.task.needs.replace":
+      return kernelCall(store.needsReplace, call);
     case "board.task.reopen":
       return kernelCall(store.reopen, call);
     case "board.task.update":
@@ -369,7 +397,7 @@ const inspectWith =
       ),
     );
 
-/** An assign, a cancel, a create, a reopen or an update runs through the kernel; every other change takes the writer lock here. */
+/** An assign, a cancel, a create, a needs replace, a reopen or an update runs through the kernel; every other change takes the writer lock here. */
 const mutateWith =
   (
     input: BoardStoreInput,
@@ -399,6 +427,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
     assign: assignWith(input, base),
     cancel: cancelWith(input, base),
     create: createWith(input, base),
+    needsReplace: needsReplaceWith(input, base),
     reopen: reopenWith(input, base),
     update: updateWith(input, base),
   };

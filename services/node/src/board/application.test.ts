@@ -3,6 +3,7 @@ import {
   boardTaskAssignParametersSchema,
   boardTaskCancelParametersSchema,
   boardTaskCreateParametersSchema,
+  boardTaskNeedsReplaceParametersSchema,
   boardTaskReopenParametersSchema,
   boardTaskUpdateParametersSchema,
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
@@ -84,6 +85,12 @@ const recordingStore = () => {
     heldTasks: () => Effect.die("served"),
     inspect: answer,
     mutate: answer,
+    needsReplace: {
+      authorize: authorize("board.task.needs.replace"),
+      method: "board.task.needs.replace",
+      parameters: boardTaskNeedsReplaceParametersSchema,
+      transact: () => Effect.die("served"),
+    },
     read: answer,
     reopen: {
       authorize: authorize("board.task.reopen"),
@@ -267,6 +274,38 @@ describe("the operator's board route", () => {
           executeBoardRequest({ board: store, profile: "test" }, request),
         );
         expect(routes).toEqual(["board.task.update"]);
+        expect(callers).toEqual([yield* operatorCaller(CLIENT)]);
+      }),
+  );
+
+  it.effect(
+    "runs an operator needs replace through the kernel, and refuses an Invocation attachment credential before it",
+    () =>
+      Effect.gen(function* () {
+        const request = {
+          method: "board.task.needs.replace",
+          parameters: {
+            commandId: "command_01",
+            expectedRevision: "2",
+            needs: ["task_02"],
+            taskId: "task_01",
+          },
+        } as const;
+        const attached = recordingStore();
+        const refused = yield* Effect.flip(
+          executeBoardRequest(
+            { board: attached.store, profile: "test" },
+            request,
+            new Uint8Array([1]),
+          ),
+        );
+        expect(refused.code).toBe("authentication_failed");
+        expect(attached.callers).toEqual([]);
+        const { callers, routes, store } = recordingStore();
+        yield* Effect.exit(
+          executeBoardRequest({ board: store, profile: "test" }, request),
+        );
+        expect(routes).toEqual(["board.task.needs.replace"]);
         expect(callers).toEqual([yield* operatorCaller(CLIENT)]);
       }),
   );

@@ -32,8 +32,8 @@ import { readTaskBody, type TaskRow } from "./records.js";
 
 /**
  * The owner's changes to a board task (BRD-1n): assign, promote a thread and
- * replace needs, and a person's update (TASK-MODEL-1). An assign and an
- * update run through the kernel; the others run here. Each one checks
+ * replace needs, and a person's update (TASK-MODEL-1). An assign, a needs
+ * replace and an update run through the kernel; a promote runs here. Each one checks
  * everything before its first write, so a refusal changes nothing, and each
  * records the task's receipt, event and activity entry.
  */
@@ -228,8 +228,12 @@ const promoteThread = (
   });
 };
 
-/** Replaces what the task waits on, then starts it `ready` when every new need completed, else `waiting`. */
-const replaceNeeds = (
+/**
+ * Replaces what the task waits on, then starts it `ready` when every new
+ * need completed, else `waiting`. The kernel runs it inside the open
+ * transaction, after it refused a Session.
+ */
+export const replaceNeeds = (
   context: Context,
   request: Request<"board.task.needs.replace">,
 ) => {
@@ -259,24 +263,15 @@ const replaceNeeds = (
   });
 };
 
-/** Every owner's change but an assign or an update, which go through the kernel. */
-export type BoardLegacyManageRequest = Exclude<
-  BoardManageRequest,
-  Request<"board.task.assign" | "board.task.update">
->;
+/** The owner's one change the kernel does not run yet: a promote. */
+export type BoardLegacyManageRequest = Request<"board.task.promote">;
 
 const apply = (
   context: Context,
   request: BoardLegacyManageRequest,
 ): BoardResult => {
-  switch (request.method) {
-    case "board.task.needs.replace":
-      requireOwner(context, "replace a task's needs");
-      return replaceNeeds(context, request);
-    case "board.task.promote":
-      requireOwner(context, "turn a thread into a task");
-      return promoteThread(context, request);
-  }
+  requireOwner(context, "turn a thread into a task");
+  return promoteThread(context, request);
 };
 
 /** One immediate transaction per command, as every task change: a recorded command id answers as before. */
