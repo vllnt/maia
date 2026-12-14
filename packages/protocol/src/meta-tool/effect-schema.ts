@@ -4,8 +4,6 @@ import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import { operationIdEffectSchema } from "../session-command/effect-schema.js";
 
 import {
-  MAX_META_TOOL_GRANT_DOMAINS,
-  MAX_META_TOOL_GRANT_OPERATIONS,
   MAX_META_TOOL_QUERY_LENGTH,
   MAX_META_TOOL_SEARCH_RESULTS,
   MAX_META_TOOL_SUMMARY_LENGTH,
@@ -24,11 +22,6 @@ const text = (maximum: number) =>
     Schema.isPattern(/^[^\p{Cc}]+$/u),
   );
 
-const distinct = Schema.makeFilter(
-  (values: readonly string[]) => new Set(values).size === values.length,
-  { expected: "distinct values" },
-);
-
 /** A feature ID from the registry, the domain the catalog lock files an operation under. */
 const domain = Schema.String.check(
   Schema.isMaxLength(64),
@@ -45,21 +38,6 @@ const operationInput = Schema.Record(Schema.String, Schema.Unknown);
 /** The idempotency key: a retry with the same key reconciles the first attempt and never repeats the work. */
 const commandId = protocolIdentifierEffectSchema;
 
-/**
- * What an agent may reach: every operation it names, and every operation of
- * each domain it names. Search and describe reach nothing outside it.
- */
-export const metaToolGrantEffectSchema = Schema.Struct({
-  domains: Schema.Array(domain).check(
-    Schema.isMaxLength(MAX_META_TOOL_GRANT_DOMAINS),
-    distinct,
-  ),
-  operations: Schema.Array(operationIdEffectSchema).check(
-    Schema.isMaxLength(MAX_META_TOOL_GRANT_OPERATIONS),
-    distinct,
-  ),
-});
-
 /** One search match: enough to choose an operation, never its schema. */
 const searchEntry = Schema.Struct({
   domain,
@@ -73,8 +51,8 @@ const tool = <const TTool extends string>(name: TTool) => ({
 });
 
 /**
- * Why an invocation did not reach its operation: `not-found` for an ID outside
- * the grant, answered the same as a missing one; `command-id-conflict` when
+ * Why an invocation did not reach its operation: `not-found` for an ID the
+ * caller may not reach, answered the same as a missing one; `command-id-conflict` when
  * `input` names a command ID other than the invocation's own, which alone
  * keys the operation's retries.
  */
@@ -108,7 +86,7 @@ export const metaToolDescribeInputEffectSchema = Schema.Struct({
 });
 
 /**
- * One operation inside the grant, as the caller's own surface describes it.
+ * One operation the caller may reach, as the caller's own surface describes it.
  * `inputSchema` is its draft-07 parameter schema, without the `commandId`
  * the invocation supplies.
  */

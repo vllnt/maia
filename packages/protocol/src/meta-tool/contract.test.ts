@@ -6,7 +6,6 @@ import {
   metaToolCallResultSchema,
   metaToolDescribeInputSchema,
   metaToolDescribeResultSchema,
-  metaToolGrantSchema,
   metaToolInvocationSchema,
   metaToolPreviewResultSchema,
   metaToolSearchInputSchema,
@@ -25,8 +24,6 @@ const commandId = "cmd_01";
 const invocation = { commandId, input: { title: "Fix" }, operation } as const;
 const entry = { domain: "session", operation, risk: "R2" } as const;
 const target = { id: "run_01", kind: "run" } as const;
-const ids = (count: number) =>
-  Array.from({ length: count }, (_, index) => `op.n${String(index)}`);
 
 const settled = (state: string, kind = "run") => ({
   outcome: "settled",
@@ -39,6 +36,24 @@ const search = (matches: readonly unknown[]) => ({
   matches,
   tool: "search",
   truncated: false,
+});
+
+const withDomain = (value: string) => search([{ ...entry, domain: value }]);
+const described = (description: string) => ({
+  ...entry,
+  description,
+  inputSchema: {},
+  outcome: "described",
+  tool: "describe",
+});
+const previewed = (summary: string) => ({
+  commandId,
+  next: "ask",
+  operation,
+  outcome: "previewed",
+  risk: "R2",
+  summary,
+  tool: "preview",
 });
 
 describe("meta-tool inputs", () => {
@@ -127,20 +142,6 @@ describe("meta-tool inputs", () => {
       ]),
     ).toEqual([true, false, false]);
   });
-
-  it("holds a grant of at most 4,096 distinct operation IDs and distinct domains", () => {
-    expect(
-      accepts(metaToolGrantSchema, [
-        { domains: ["session"], operations: [operation] },
-        { domains: [], operations: ids(4096) },
-        { domains: [], operations: ids(4097) },
-        { domains: ["session", "session"], operations: [] },
-        { domains: [], operations: [operation, operation] },
-        { domains: ["Session"], operations: [] },
-        { operations: [] },
-      ]),
-    ).toEqual([true, true, false, false, false, false, false]);
-  });
 });
 
 describe("meta-tool results", () => {
@@ -168,20 +169,14 @@ describe("meta-tool results", () => {
   });
 
   it("previews with the tool that runs the risk", () => {
-    const previewed = {
-      commandId,
-      operation,
-      outcome: "previewed",
-      summary: "Creates one Session.",
-      tool: "preview",
-    } as const;
+    const summary = previewed("Creates one Session.");
     expect(
       accepts(metaToolPreviewResultSchema, [
-        { ...previewed, next: "call", risk: "R1" },
-        { ...previewed, next: "ask", risk: "R2" },
+        { ...summary, next: "call", risk: "R1" },
+        { ...summary, next: "ask", risk: "R2" },
         { operation, outcome: "command-id-conflict", tool: "preview" },
-        { ...previewed, next: "call", risk: "R2" },
-        { ...previewed, next: "ask", risk: "R0" },
+        { ...summary, next: "call", risk: "R2" },
+        { ...summary, next: "ask", risk: "R0" },
       ]),
     ).toEqual([true, true, true, false, false]);
   });
@@ -248,5 +243,59 @@ describe("meta-tool results", () => {
         { commandId, operation, outcome: "opened", tool: "ask" },
       ]),
     ).toEqual([true, true, false]);
+  });
+
+  it("bounds a domain at 64 characters of a feature ID", () => {
+    expect(
+      accepts(metaToolSearchResultSchema, [
+        withDomain("a".repeat(64)),
+        withDomain("harness-install"),
+        withDomain("a".repeat(65)),
+        withDomain("Session"),
+        withDomain("session-"),
+      ]),
+    ).toEqual([true, true, false, false, false]);
+  });
+
+  it("bounds a description at 1,024 characters on one line", () => {
+    expect(
+      accepts(metaToolDescribeResultSchema, [
+        described("x".repeat(1024)),
+        described("x".repeat(1025)),
+        described(""),
+        described("two\nlines"),
+      ]),
+    ).toEqual([true, false, false, false]);
+  });
+
+  it("bounds a preview summary at 1,024 characters on one line", () => {
+    expect(
+      accepts(metaToolPreviewResultSchema, [
+        previewed("x".repeat(1024)),
+        previewed("x".repeat(1025)),
+        previewed(""),
+        previewed("two\nlines"),
+      ]),
+    ).toEqual([true, false, false, false]);
+  });
+
+  it("refuses an ask whose input names a second command ID", () => {
+    expect(
+      accepts(metaToolAskResultSchema, [
+        { operation, outcome: "command-id-conflict", tool: "ask" },
+        { commandId, operation, outcome: "command-id-conflict", tool: "ask" },
+      ]),
+    ).toEqual([true, false]);
+  });
+
+  it("says whether more matches than the limit exist", () => {
+    expect(
+      accepts(metaToolSearchResultSchema, [
+        { matches: [], tool: "search", truncated: false },
+        { matches: [entry], tool: "search", truncated: true },
+        { matches: [entry], tool: "search" },
+        { matches: [entry], tool: "search", truncated: "yes" },
+      ]),
+    ).toEqual([true, true, false, false]);
   });
 });

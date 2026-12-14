@@ -9,8 +9,6 @@ export {
   type MetaToolDescribeResult,
   metaToolDescribeResultSchema,
   type MetaToolDescription,
-  type MetaToolGrant,
-  metaToolGrantSchema,
   type MetaToolInvocation,
   metaToolInvocationSchema,
   type MetaToolPreviewResult,
@@ -25,15 +23,3 @@ export {
   type MetaToolWaitResult,
   metaToolWaitResultSchema,
 } from "./contract.js";
-export {
-  bindMetaToolInvocation,
-  describeMetaToolContext,
-  gateMetaToolCall,
-  type MetaToolCallerTool,
-  type MetaToolCatalogDomain,
-  type MetaToolContext,
-  metaToolContext,
-  type MetaToolDefinition,
-  metaToolDefinitions,
-  searchMetaToolContext,
-} from "./projection.js";

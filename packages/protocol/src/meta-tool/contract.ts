@@ -7,7 +7,6 @@ import {
   metaToolCallResultEffectSchema,
   metaToolDescribeInputEffectSchema,
   metaToolDescribeResultEffectSchema,
-  metaToolGrantEffectSchema,
   metaToolInvocationEffectSchema,
   metaToolPreviewResultEffectSchema,
   metaToolSearchInputEffectSchema,
@@ -15,11 +14,6 @@ import {
   metaToolWaitInputEffectSchema,
   metaToolWaitResultEffectSchema,
 } from "./effect-schema.js";
-
-export const metaToolGrantSchema = makeEffectRuntimeSchema(
-  metaToolGrantEffectSchema,
-);
-export type MetaToolGrant = InferRuntimeSchema<typeof metaToolGrantSchema>;
 
 export const metaToolSearchInputSchema = makeEffectRuntimeSchema(
   metaToolSearchInputEffectSchema,
