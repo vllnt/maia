@@ -1,5 +1,5 @@
 import console from "node:console";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
@@ -125,6 +125,25 @@ const readText = (file) => {
 };
 
 /**
+ * What the scan reads of a tracked path: a link's target, or a file's bytes,
+ * a binary file's included, decoded as UTF-8, which keeps every ASCII byte;
+ * a missing path or a folder reads as none.
+ * @param {string} path
+ */
+const readScanned = (path) => {
+  try {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return readlinkSync(path);
+    return stat.isFile() ? readFileSync(path, "utf8") : "";
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return "";
+    }
+    throw error;
+  }
+};
+
+/**
  * The lowercase terms of the two sources: blank lines and `#` lines drop out.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
@@ -229,7 +248,7 @@ const fileFindings = (root, paths, matches) =>
       {
         path,
         place: `file ${String(index + 1)} of the list`,
-        text: readText(resolve(root, path)) ?? "",
+        text: readScanned(resolve(root, path)),
       },
       matches,
     ),
@@ -237,8 +256,9 @@ const fileFindings = (root, paths, matches) =>
 
 /**
  * The files a diff adds or changes, read as Git objects: the checkout holds
- * no file of it, so none of its code can run. A link, a submodule and a
- * binary file count by name alone, as a tracked one does.
+ * no file of it, so none of its code can run. A link's blob is its target
+ * and a binary file's its bytes, so both count, as a tracked one does; a
+ * submodule counts by name alone.
  * `diff` holds the `git` arguments that print it; `label` is how a finding
  * names a file whose path cannot print.
  * @param {string} root
@@ -259,14 +279,15 @@ const diffFindings = (root, { diff, label }, matches) => {
   return fields.flatMap((change, index) => {
     const [, mode = "", , blob = ""] = change.split(" ");
     if (index % 2 === 1 || change === "") return [];
-    const text = mode.startsWith("100")
-      ? gitOutput(root, ["cat-file", "blob", blob])
-      : "";
+    const text =
+      mode.startsWith("100") || mode === "120000"
+        ? gitOutput(root, ["cat-file", "blob", blob])
+        : "";
     return pathFindings(
       {
         path: fields[index + 1] ?? "",
         place: `${label} ${String(index / 2 + 1)}`,
-        text: text.includes("\0") ? "" : text,
+        text,
       },
       matches,
     );

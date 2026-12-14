@@ -187,16 +187,30 @@ void test("keeps a path that holds a term out of the log", (context) => {
   assert.ok(!printed(verdict).includes(term));
 });
 
-void test("skips binary files and the planted fixture, and passes a clean tree", (context) => {
+void test("skips the planted fixture, and passes a clean tree", (context) => {
   const root = fixtureRepository(context, {
-    ["binary.bin"]: Buffer.from(`\u0000${term}`),
+    ["binary.bin"]: Buffer.from("\u0000clean"),
     ["clean.txt"]: "clean\n",
     [plantedFixture]: `${term}\n`,
   });
+  symlinkSync("clean.txt", join(root, "link"));
+  runIsolatedGit({ arguments: ["add", "link"], cwd: root });
   assert.deepEqual(runGenericity({}, { environment: withTerms(term), root }), {
-    lines: ["GEN ok: no match (3 file(s) scanned)"],
+    lines: ["GEN ok: no match (4 file(s) scanned)"],
     status: "clean",
   });
+});
+
+void test("finds a term in a tracked binary file's bytes and a tracked link's target", (context) => {
+  const root = fixtureRepository(context, {
+    ["binary.bin"]: Buffer.from(`\u0000${term}\u0000`),
+  });
+  symlinkSync(join("/srv", term), join(root, "link"));
+  runIsolatedGit({ arguments: ["add", "link"], cwd: root });
+  const verdict = runGenericity({}, { environment: withTerms(term), root });
+  assert.equal(verdict.status, "failed");
+  assert.deepEqual(verdict.lines.slice(0, -1), ["binary.bin:1", "link:1"]);
+  assert.ok(!printed(verdict).includes(term));
 });
 
 void test("does not flag a package scope a tracked manifest names", (context) => {
@@ -293,6 +307,52 @@ void test("finds a term in a file a commit of the range adds, even when a later 
   );
 });
 
+/**
+ * The findings of the one commit that adds `name`, made by `add`, scanned as
+ * pre-push scans a pushed commit, and no tracked file.
+ * @param {import("node:test").TestContext} context @param {string} name
+ * @param {(path: string) => void} add
+ */
+const addedFileFindings = (context, name, add) => {
+  const root = fixtureRepository(context, { ["a.txt"]: "a\n" });
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: root }).trim();
+  add(join(root, name));
+  git(["add", "--all"]);
+  git(["commit", "--quiet", "--message", "docs: add a file"]);
+  const sha = git(["rev-parse", "HEAD"]);
+  const verdict = runGenericity(
+    { commits: [sha], paths: [] },
+    { environment: withTerms(term), root },
+  );
+  assert.ok(!printed(verdict).includes(term));
+  return { sha, verdict };
+};
+
+void test("finds a term in the target of a link a pushed commit adds", (context) => {
+  const { sha, verdict } = addedFileFindings(context, "notes", (path) => {
+    symlinkSync(join("/srv", term, "notes"), path);
+  });
+  assert.equal(verdict.status, "failed");
+  assert.deepEqual(verdict.lines.slice(0, -1), [`commit ${sha}: notes:1`]);
+});
+
+void test("finds a term in the bytes of a binary file a pushed commit adds", (context) => {
+  const { sha, verdict } = addedFileFindings(context, "notes.bin", (path) => {
+    writeFileSync(
+      path,
+      Buffer.concat([
+        Buffer.from([0, 1, 233]),
+        Buffer.from(`/srv/${term}/notes`),
+        Buffer.from([0, 255]),
+      ]),
+    );
+  });
+  assert.equal(verdict.status, "failed");
+  assert.deepEqual(verdict.lines.slice(0, -1), [`commit ${sha}: notes.bin:1`]);
+});
+
 void test("treats an unreadable commit range as unverified, not a pass", (context) => {
   const root = fixtureRepository(context, { ["a.txt"]: "a\n" });
   const verdict = runGenericity(
@@ -322,7 +382,7 @@ const repositoryWithChanges = (context) => {
   writeFileSync(join(root, `${term}.txt`), "fine\n");
   // A name that would start a log line of its own never prints.
   writeFileSync(join(root, "a\n::error::b.txt"), `${term}\n`);
-  // A link counts by its name alone, as a tracked one does.
+  // A link counts by its target too, as a tracked one does.
   symlinkSync(term, join(root, "link"));
   rmSync(join(root, "gone.txt"));
   git(["add", "--all"]);
@@ -345,6 +405,8 @@ void test("scans the files a range adds or changes from Git, with none of them c
     "changed file 1:1",
     "a.txt:2",
     "b.txt:2",
+    "bin.dat:1",
+    "link:1",
     "changed file 6: its name matches",
   ]);
   assert.equal(verdict.status, "failed");
