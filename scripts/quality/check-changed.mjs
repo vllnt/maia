@@ -18,6 +18,7 @@ import {
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
+import { assertPrivateInstall } from "./gate-install.mjs";
 import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
 import { plannedRelatedTestFiles } from "./related-tests.mjs";
@@ -795,6 +796,8 @@ const runHere = (options) => {
 if (isDirectRun(import.meta.url)) {
   try {
     const options = parseGateArguments(process.argv.slice(2));
+    // Before the lock wait: an install the Node build would refuse fails now.
+    if (isHeavyRun(options)) assertPrivateInstall(repositoryRoot);
     // MAIA_GATE_LOCKED=1: the caller already holds the lock.
     const locked =
       isHeavyRun(options) && process.env.MAIA_GATE_LOCKED !== "1"
