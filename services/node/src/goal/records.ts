@@ -12,6 +12,7 @@ import {
 import { Option, Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { StoreConnection } from "../storage/transaction/index.js";
 
 const rowSchema = Schema.Struct({
   budgetLimit: Schema.NullOr(Schema.Number),
@@ -218,10 +219,10 @@ export const readGoalHistory = (
 
 /** Keeps one version of a Session's goal: what a set or an update wrote, and who wrote it. */
 export const insertGoalVersion = (
-  database: DatabaseSync,
+  store: Pick<StoreConnection, "prepare">,
   values: GoalVersion & { readonly sessionId: string },
 ): void => {
-  database
+  store
     .prepare(
       `INSERT INTO session_goal_versions(session_id, version, text, digest, dod_json, set_at, set_by)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,

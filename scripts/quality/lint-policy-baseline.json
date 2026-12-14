@@ -415,7 +415,6 @@
       "services/node/src/goal/contract.ts": 1,
       "services/node/src/goal/database-operations.ts": 1,
       "services/node/src/goal/list.ts": 1,
-      "services/node/src/goal/mutations.ts": 1,
       "services/node/src/goal/pause.ts": 1,
       "services/node/src/goal/paused.ts": 1,
       "services/node/src/goal/records.ts": 1,
