@@ -1678,7 +1678,11 @@ describe("per-Session worktrees (DF row D)", () => {
           Effect.flip,
           Effect.tap((error) =>
             Effect.sync(() => {
-              expect(error.code).toBe(code);
+              // The message names the step when another error wins, as storage_failed once did on CI.
+              expect({ code: error.code, message: error.message }).toEqual({
+                code,
+                message: `Simulated ${code}.`,
+              });
             }),
           ),
         ),

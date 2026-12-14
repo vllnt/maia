@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +10,7 @@ import {
   LOCAL_HOST_PROVIDER_ID,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import type { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
@@ -156,18 +156,49 @@ const bindExecutionInstance = async (
   return shown.instance.id;
 };
 
+/**
+ * The database every test starts from, migrated once per file. A fresh
+ * migration is about 2 s of synchronous SQLite work; repeated in each test,
+ * a runner loaded by another worker stretched one past the hang guard.
+ */
+const template: { root?: Promise<string> } = {};
+
+const migratedDatabase = async (): Promise<string> => {
+  template.root ??= mkdtemp(join(tmpdir(), "maia-execution-template-")).then(
+    async (root) => {
+      const paths = {
+        ...(await makePaths()),
+        databasePath: join(root, "maia.sqlite"),
+      };
+      await release(await acquire(paths));
+      return root;
+    },
+  );
+  return join(await template.root, "maia.sqlite");
+};
+
+/** Fresh paths holding a copy of the migrated database and the seeded Workspace. */
+const seededPaths = async (): Promise<ResolvedProfilePaths> => {
+  const paths = await makePaths();
+  await copyFile(await migratedDatabase(), paths.databasePath);
+  seedWorkspace(paths);
+  return paths;
+};
+
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
   );
 });
 
+afterAll(async () => {
+  if (template.root !== undefined)
+    await rm(await template.root, { force: true, recursive: true });
+});
+
 describe("neutral execution selection storage", () => {
   it("seeds the unavailable catalog and persists revision-fenced configuration", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const program = Effect.gen(function* () {
       const execution = yield* ExecutionSelection;
@@ -277,10 +308,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("serializes concurrent duplicate configuration before workspace preparation", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const parameters = {
       commandId: "command_execution_contended",
@@ -321,10 +349,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("revalidates the registered folder identity before any bind mutation", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const observed: unknown[] = [];
     const rejectingInspector: RepositoryInspector["Service"] = {
@@ -375,10 +400,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("rejects catalog cardinality drift during workspace resolution", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const hostile = new DatabaseSync(paths.databasePath);
     hostile
       .prepare(
@@ -400,10 +422,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("rejects a hostile built-in provider row during workspace resolution", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const hostile = new DatabaseSync(paths.databasePath);
     hostile.exec("PRAGMA ignore_check_constraints = ON");
     hostile
@@ -422,10 +441,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("persists, replays, claims, and settles one receipt-backed command", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const instanceId = await bindExecutionInstance(database);
     const parameters = {
@@ -508,10 +524,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("persists and fences one receipt-backed file read across operation kinds", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const instanceId = await bindExecutionInstance(database);
     const parameters = {
@@ -573,10 +586,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("recovers a running file read as outcome unknown after restart", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const instanceId = await bindExecutionInstance(database);
     const parameters = {
@@ -612,10 +622,7 @@ describe("neutral execution selection storage", () => {
   });
 
   it("recovers a running command as outcome unknown after restart", async () => {
-    const paths = await makePaths();
-    const initialized = await acquire(paths);
-    await release(initialized);
-    seedWorkspace(paths);
+    const paths = await seededPaths();
     const database = await acquire(paths);
     const instanceId = await bindExecutionInstance(database);
     const parameters = {
