@@ -395,6 +395,59 @@ void test("the availability line stays as written: the generator owns only the u
   });
 });
 
+/** Filled placeholders that are not one `<name>` of the command-tree grammar. */
+const PLACEHOLDERS_REFUSED = [
+  "",
+  "<>",
+  "< >",
+  "<id]>",
+  "<id|key>",
+  "<a> <b>",
+  "<Id>",
+  "<id_x>",
+  "x<id>",
+  "<id>]",
+  "id",
+];
+
+/** The usage of board tasks cancel with extra settings. @param {Partial<RowSetting>} change */
+const renderCancelWith = (change) => {
+  const operation = "board.task.cancel";
+  const setting = GENERATED_ROWS.find((row) => row.operation === operation);
+  const input = readCatalogInputs(repository, [operation]).get(operation);
+  assert.ok(setting !== undefined && input !== undefined);
+  return renderUsage(input, { ...setting, ...change });
+};
+
+void test("distinct short and long options, and flag-like text inside a placeholder, are not repeats", () => {
+  [
+    ["[-q]", "[--quiet]"],
+    ["[-q|--quiet]", "[-v]"],
+    ["[--source <a--as>]"],
+    ["[--source <a -q>]", "[-q]"],
+  ].forEach((local) => {
+    assert.equal(
+      renderCancelWith({ local }),
+      `${changeUsage("cancel")} ${local.join(" ")}`,
+    );
+  });
+});
+
+void test("a filled placeholder follows the name grammar of the command tree", () => {
+  assert.equal(
+    renderCancelWith({ filled: { commandId: "<a.b-c1>" } }),
+    changeUsage("cancel").replace("<id>", "<a.b-c1>"),
+  );
+  const grammar = readFileSync(
+    join(repository, "apps/cli/src/command-tree/grammar.ts"),
+    "utf8",
+  );
+  assert.ok(
+    grammar.includes("/^<([a-z0-9.-]+)>$/u"),
+    "grammar.ts changed its placeholder name pattern: change the pattern in apps/cli/scripts/command-tree.mjs to match",
+  );
+});
+
 /**
  * Inputs the generator must refuse: each fails --check and --write with
  * one exact message and leaves the tree unchanged.
@@ -483,27 +536,41 @@ const REFUSED = [
       "board.task.list: expected one setting and one catalog lock entry, found 1 and 0",
     name: "an operation missing from the catalog lock",
   },
-  ...["", "<>"].map((placeholder) => ({
-    message:
-      'board.task.cancel: the filled ["commandId"] need a placeholder of the form <name>; fix it in apps/cli/scripts/command-tree.mjs',
-    name: `a filled field with the valueless placeholder ${JSON.stringify(placeholder)}`,
-    settings: withSetting("board.task.cancel", (setting) => ({
-      ...setting,
-      filled: { commandId: placeholder },
+  ...["board.task.cancel", "board.task.reopen"].flatMap((operation) =>
+    PLACEHOLDERS_REFUSED.map((placeholder) => ({
+      message: `${operation}: the filled ["commandId"] need a placeholder of the form <name>; fix it in apps/cli/scripts/command-tree.mjs`,
+      name: `${operation} with the filled placeholder ${JSON.stringify(placeholder)}`,
+      settings: withSetting(operation, (setting) => ({
+        ...setting,
+        filled: { commandId: placeholder },
+      })),
     })),
-  })),
+  ),
   ...[
-    { flag: "--command-id", token: "[--command-id <id>]" },
-    { flag: "--command-id", token: "[--command-id ]" },
-    { flag: "--as", token: "[--as <agent>]" },
-  ].map(({ flag, token }) => ({
+    { flag: "--command-id", local: ["[--command-id <id>]"] },
+    { flag: "--command-id", local: ["[--command-id ]"] },
+    { flag: "--as", local: ["[--as <agent>]"] },
+    { flag: "-q", local: ["[-q]", "[-q]"] },
+    { flag: "-e", local: ["[-e|--first <a>]", "[-e|--second <b>]"] },
+    { flag: "-q", local: ["[-q|--quiet]", "[-q]"] },
+    { flag: "--quiet", local: ["[-q|--quiet]", "[--quiet]"] },
+  ].map(({ flag, local }) => ({
     message: `board.task.cancel: the usage spells ["${flag}"] twice; read each option from one setting in apps/cli/scripts/command-tree.mjs`,
-    name: `a local option ${token} that repeats ${flag}`,
+    name: `local options ${local.join(" ")} that repeat ${flag}`,
     settings: withSetting("board.task.cancel", (setting) => ({
       ...setting,
-      local: [token],
+      local,
     })),
   })),
+  {
+    message:
+      'board.task.reopen: the usage spells ["-q"] twice; read each option from one setting in apps/cli/scripts/command-tree.mjs',
+    name: "a repeated short option on reopen",
+    settings: withSetting("board.task.reopen", (setting) => ({
+      ...setting,
+      local: ["[-q]", "[-q]"],
+    })),
+  },
   {
     message:
       'board.task.reopen: the CLI settings name ["taskId","expectedRevision","as","commandId","commandId"] but the catalog input has ["as","commandId","expectedRevision","taskId"]; give every input field one setting in apps/cli/scripts/command-tree.mjs',

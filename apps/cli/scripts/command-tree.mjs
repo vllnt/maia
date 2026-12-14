@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import { optionOccurrences } from "../../../scripts/quality/cli-grammar.mjs";
+
 /**
  * Generates command-tree usage lines from the protocol catalog lock: for
  * each row in `GENERATED_ROWS`, the usage comes from the operation's input
@@ -231,13 +233,15 @@ const optionToken = ({ field, required, schema, value }) => {
 };
 
 /**
- * Fails when a filled field's placeholder is not one `<name>`: the option
- * the row gets for it would take no value.
+ * Fails when a filled field's placeholder is not one `<name>`, with the
+ * name pattern of `src/command-tree/grammar.ts`: any other text would read
+ * as a choice, a list or part of the next option, and `--help --json` would
+ * type the option wrong.
  * @param {RowSetting} setting
  */
 const checkFilled = (setting) => {
   const valueless = Object.entries(setting.filled ?? {})
-    .filter(([, placeholder]) => !/^<[^\s<>]+>$/u.test(placeholder))
+    .filter(([, placeholder]) => !/^<[a-z0-9.-]+>$/u.test(placeholder))
     .map(([field]) => field);
   if (valueless.length > 0)
     throw new Error(
@@ -246,12 +250,13 @@ const checkFilled = (setting) => {
 };
 
 /**
- * Fails when a row's usage names one flag twice, as when a local option
- * repeats a generated one.
- * @param {string} operation @param {ReadonlyArray<string>} tokens
+ * Fails when a row's usage names one flag twice, short or long, as when a
+ * local option repeats a generated one. Text inside a value placeholder
+ * names no flag: the grammar check reads the usage the same way.
+ * @param {string} operation @param {string} usage
  */
-const checkFlags = (operation, tokens) => {
-  const flags = tokens.flatMap((token) => token.match(/--[a-z0-9-]+/gu) ?? []);
+const checkFlags = (operation, usage) => {
+  const flags = optionOccurrences(usage);
   const repeated = new Set(
     flags.filter((flag, at) => flags.indexOf(flag) !== at),
   );
@@ -324,8 +329,9 @@ export const renderUsage = (input, setting) => {
     ),
     ...(setting.local ?? []),
   ];
-  checkFlags(setting.operation, tokens);
-  return tokens.join(" ");
+  const usage = tokens.join(" ");
+  checkFlags(setting.operation, usage);
+  return usage;
 };
 
 /**
