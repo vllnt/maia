@@ -24,11 +24,14 @@ import { showGoal } from "./reads.js";
 /** A goal request the kernel does not run. */
 type GoalStoreRequest = Exclude<GoalRequest, GoalKernelRequest>;
 
-/** The protocol schema owns every bound, the goal text's included. */
-const decodeRequest = (request: GoalStoreRequest): GoalStoreRequest => {
+/** The protocol schema owns every bound, the goal text's included; `accepts` names the methods the caller runs. */
+export const decodeGoalRequest = <TRequest extends GoalRequest>(
+  request: GoalRequest,
+  accepts: (request: GoalRequest) => request is TRequest,
+): TRequest => {
   try {
     const parsed = localNodeRequestPayloadSchema.parse(request);
-    if (isGoalRequest(parsed) && parsed.method !== "goal.mark") return parsed;
+    if (isGoalRequest(parsed) && accepts(parsed)) return parsed;
   } catch {
     throw makeNodeRuntimeError("frame_invalid", "The goal request is invalid.");
   }
@@ -57,7 +60,10 @@ export const executeGoalStoreRequest = (
   context: GoalStoreContext,
   input: GoalStoreRequest,
 ): GoalResult => {
-  const request = decodeRequest(input);
+  const request = decodeGoalRequest(
+    input,
+    (parsed): parsed is GoalStoreRequest => parsed.method !== "goal.mark",
+  );
   try {
     if (request.method === "goal.show")
       return showGoal(context, request.parameters);

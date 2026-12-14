@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Option, Semaphore } from "effect";
+import { Deferred, Effect, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -371,34 +371,47 @@ describe("goal.mark through the kernel", () => {
   );
 });
 
+/** The child's own credential, which never marks its own goal. */
+const SELF: GoalCaller = {
+  actingSessionId: "session_02",
+  actorId: "actor_session_02",
+};
+
 describe("goal.mark on the goal request path", () => {
-  it.live(
-    "runs through the kernel: a refused or malformed mark answers without waiting for the writer lock",
+  // Each refusal answers while the test holds the writer lock; one that
+  // waited for it would hang, and Vitest's timeout fails the test.
+  it.effect(
+    "decodes the whole request first: a refused or malformed mark answers without the writer lock and writes nothing",
     () =>
       Effect.gen(function* () {
-        const { run, semaphore } = yield* seed;
-        const answers = yield* semaphore.withPermit(
+        const { database, run, semaphore } = yield* setup;
+        const before = snapshot(database);
+        const extraKey = {
+          extra: true,
+          method: "goal.mark" as const,
+          parameters: markOf(1),
+        };
+        const codes = yield* semaphore.withPermit(
           Effect.forEach(
             [
-              run(
-                {
-                  method: "goal.mark",
-                  parameters: markOf(1),
-                },
-                { actingSessionId: "session_02", actorId: "actor_session_02" },
-              ),
+              run({ method: "goal.mark", parameters: markOf(1) }, SELF),
               run({
                 method: "goal.mark",
                 parameters: { ...markOf(1), line: 0 },
               }),
+              run(extraKey),
+              run(extraKey, SELF),
             ],
-            (request) => codeOf(request).pipe(Effect.timeoutOption("1 second")),
+            codeOf,
           ),
         );
-        expect(answers).toEqual([
-          Option.some("role_denied"),
-          Option.some("frame_invalid"),
+        expect(codes).toEqual([
+          "role_denied",
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
         ]);
+        expect(snapshot(database)).toEqual(before);
       }),
   );
 
@@ -429,12 +442,6 @@ describe("goal.mark on the goal request path", () => {
       }),
   );
 });
-
-/** The child's own credential, which never marks its own goal. */
-const SELF: GoalCaller = {
-  actingSessionId: "session_02",
-  actorId: "actor_session_02",
-};
 
 describe("goal.mark refusal precedence on the goal request path", () => {
   it.effect(

@@ -37,7 +37,7 @@ import {
   readGoalRecord,
   readOpenGoals,
 } from "./records.js";
-import { executeGoalStoreRequest } from "./store.js";
+import { decodeGoalRequest, executeGoalStoreRequest } from "./store.js";
 
 /** `goal.mark` as the kernel runs it. */
 export type GoalMarkOperation = KernelOperation<
@@ -142,6 +142,22 @@ const markWith = (input: GoalDatabaseInput): GoalMarkOperation => ({
   transact: transactMarkWith(input),
 });
 
+/** The whole mark request decodes, before the kernel and its writer lock. */
+const decodeMark = (request: GoalRequest) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "frame_invalid",
+        "The goal request is invalid.",
+      ),
+    try: () =>
+      decodeGoalRequest(
+        request,
+        (parsed): parsed is GoalKernelRequest => parsed.method === "goal.mark",
+      ),
+  });
+
 /** A mark runs through the kernel for the caller named; every other request keeps the store path. */
 const executeWith =
   (
@@ -150,14 +166,16 @@ const executeWith =
   ): GoalDatabaseOperations["executeGoalRequest"] =>
   (actorId, request, actingSessionId) =>
     request.method === "goal.mark"
-      ? kernelCall(mark, {
-          authenticate: Effect.succeed(
-            actingSessionId === undefined
-              ? { actorId }
-              : { actingSessionId, actorId },
-          ),
-          input: request.parameters,
-        })
+      ? Effect.flatMap(decodeMark(request), ({ parameters }) =>
+          kernelCall(mark, {
+            authenticate: Effect.succeed(
+              actingSessionId === undefined
+                ? { actorId }
+                : { actingSessionId, actorId },
+            ),
+            input: parameters,
+          }),
+        )
       : wrapStoreWrite(semaphore, Effect.void, (now) =>
           executeGoalStoreRequest(
             { actingSessionId, actorId, database, now, previewProofs },
