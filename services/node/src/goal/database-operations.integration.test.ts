@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { constants, DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Semaphore } from "effect";
+import { Deferred, Effect, Exit, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -790,41 +790,49 @@ const setupOnFile = Effect.gen(function* () {
   );
   const path = join(directory, "maia.sqlite");
   const database = yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const opened = makeMigratedTestDatabaseFile(path, sessionTestRecordedAt);
-      seedSessionTestWorkspace(opened, {
-        projectId: "project_01",
-        revision: 2n,
-        workspaceId: "workspace_01",
-      });
-      return opened;
-    }),
+    Effect.sync(() =>
+      makeMigratedTestDatabaseFile(path, sessionTestRecordedAt),
+    ),
     (opened) =>
       Effect.sync(() => {
         opened.close();
       }),
   );
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 2n,
+    workspaceId: "workspace_01",
+  });
   yield* TestClock.setTime(START);
   const seeded = yield* seedOn(database);
   database.exec("PRAGMA busy_timeout = 0");
   return { ...seeded, path };
 });
 
-/** Runs `effect` while a second connection holds SQLite's write lock. */
+/**
+ * Runs `effect` while a second connection, which `open` gives, holds
+ * SQLite's write lock. The connection closes in its own finalizer, so a
+ * begin or a rollback that fails still closes it and frees the lock.
+ */
 const whileOtherWriterHolds = <TValue, TError>(
-  path: string,
+  open: () => DatabaseSync,
   effect: Effect.Effect<TValue, TError>,
 ) =>
   Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const other = new DatabaseSync(path);
-      other.exec("BEGIN IMMEDIATE");
-      return other;
-    }),
-    () => effect,
+    Effect.sync(open),
+    (other) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          other.exec("BEGIN IMMEDIATE");
+        }),
+        () => effect,
+        () =>
+          Effect.sync(() => {
+            other.exec("ROLLBACK");
+          }),
+      ),
     (other) =>
       Effect.sync(() => {
-        other.exec("ROLLBACK");
         other.close();
       }),
   );
@@ -843,7 +851,7 @@ describe.each([
           expect(deliveryOf(first)).toBe("new");
           const after = snapshot(database);
           const blocked = yield* whileOtherWriterHolds(
-            path,
+            () => new DatabaseSync(path),
             codeOf(run(change)),
           );
           expect(blocked).toBe("storage_failed");
@@ -852,6 +860,39 @@ describe.each([
           expect(deliveryOf(retry)).toBe("duplicate");
           expect(receiptOf(retry)).toEqual(receiptOf(first));
           expect(snapshot(database)).toEqual(after);
+        }),
+      ),
+  );
+});
+
+describe("the second writer of the lookup tests", () => {
+  it.effect(
+    "closes its connection and frees the write lock even when its rollback fails",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, path, run } = yield* setupOnFile;
+          const before = snapshot(database);
+          const opened: DatabaseSync[] = [];
+          const deniedRollback = () => {
+            const other = new DatabaseSync(path);
+            other.setAuthorizer((action, statement) =>
+              action === constants.SQLITE_TRANSACTION &&
+              statement === "ROLLBACK"
+                ? constants.SQLITE_DENY
+                : constants.SQLITE_OK,
+            );
+            opened.push(other);
+            return other;
+          };
+          const exit = yield* Effect.exit(
+            whileOtherWriterHolds(deniedRollback, Effect.void),
+          );
+          expect(Exit.isFailure(exit)).toBe(true);
+          expect(opened.map((other) => other.isOpen)).toEqual([false]);
+          const [set] = CHANGES;
+          expect(deliveryOf(yield* run(set))).toBe("new");
+          expect(snapshot(database).receipts).toBe(before.receipts + 1);
         }),
       ),
   );
