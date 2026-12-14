@@ -1,0 +1,493 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { it } from "@effect/vitest";
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import { Deferred, Effect, Fiber, Semaphore } from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import { kernelCall } from "../kernel/index.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { admitRequest, statusCode } from "../runtime/node-api/request/index.js";
+import { makePreviewProofs } from "../session/preview-proof/index.js";
+import { onBeforeCommit } from "../storage/transaction/index.js";
+import { makeSessionTestDatabase } from "../testing/database.js";
+
+import type { GoalCaller, GoalRequest, GoalResult } from "./contract.js";
+import {
+  type GoalMarkOperation,
+  makeGoalDatabaseOperations,
+} from "./database-operations.js";
+import {
+  insertSession,
+  markGoal,
+  OPERATOR,
+  updateGoal,
+} from "./testing/store-fixture.js";
+
+/**
+ * `goal.mark` through the kernel: the command lookup, the compare-and-set of
+ * the line, its `goal.changed` event, the revision it advances and its
+ * receipt share one immediate transaction under the Node's writer lock,
+ * after strict decoding and the check that a Session never marks its own goal.
+ */
+
+const START = Date.parse("2026-11-22T10:00:00.000Z");
+const PERSON: GoalCaller = { actorId: OPERATOR };
+const PARENT: GoalCaller = {
+  actingSessionId: "session_01",
+  actorId: "actor_session_01",
+};
+
+/** `session_01` runs `session_02` as its child, whose goal has two open lines at revision 1. */
+const seed = Effect.gen(function* () {
+  const database = makeSessionTestDatabase();
+  insertSession(database, "session_01");
+  insertSession(database, "session_02");
+  database.exec("PRAGMA foreign_keys = OFF");
+  database.exec(`INSERT INTO session_lineage(session_id, role, parent_session_id, depth)
+    VALUES ('session_01', 'orchestrator', NULL, 1),
+      ('session_02', 'worker', 'session_01', 2)`);
+  database.exec("PRAGMA foreign_keys = ON");
+  const semaphore = yield* Semaphore.make(1);
+  const operations = makeGoalDatabaseOperations({
+    database,
+    previewProofs: makePreviewProofs(),
+    semaphore,
+  });
+  const run = (request: GoalRequest, caller: GoalCaller = PERSON) =>
+    operations.executeGoalRequest(
+      caller.actorId,
+      request,
+      caller.actingSessionId,
+    );
+  yield* run({
+    method: "goal.set",
+    parameters: {
+      commandId: "command_set",
+      dod: [{ text: "Tests pass." }, { text: "Docs updated." }],
+      sessionId: "session_02",
+      text: "Ship the slice.",
+    },
+  });
+  return { database, operations, run, semaphore };
+});
+
+const setup = Effect.andThen(TestClock.setTime(START), seed);
+
+const markOf = (line: number, revision = "1") =>
+  markGoal({ expectedRevision: revision, line, sessionId: "session_02" })
+    .parameters;
+
+const mark = (
+  operation: GoalMarkOperation,
+  input: unknown,
+  caller: GoalCaller = PERSON,
+) => kernelCall(operation, { authenticate: Effect.succeed(caller), input });
+
+const codeOf = <TValue>(
+  effect: Effect.Effect<TValue, { readonly code: string }>,
+) => Effect.map(Effect.flip(effect), ({ code }) => code);
+
+/** A mark operation with a count of the transactions it opened. */
+const counted = (source: GoalMarkOperation) => {
+  let transactions = 0;
+  const operation: GoalMarkOperation = {
+    ...source,
+    transact: (caller, body) =>
+      Effect.suspend(() => {
+        transactions += 1;
+        return source.transact(caller, body);
+      }),
+  };
+  return { operation, transactions: () => transactions };
+};
+
+const count = (database: DatabaseSync, table: string): number =>
+  Number(database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n);
+
+/** Every row a mark writes, and the goal's own row. */
+const snapshot = (database: DatabaseSync) => ({
+  aggregate: database
+    .prepare(
+      "SELECT revision FROM aggregate_revisions WHERE aggregate_id = 'session_02'",
+    )
+    .all(),
+  events: count(database, "domain_events"),
+  goal: database
+    .prepare(
+      "SELECT revision, state, dod_json FROM session_goals WHERE session_id = 'session_02'",
+    )
+    .get(),
+  receipts: count(database, "command_receipts"),
+});
+
+const marked = (result: GoalResult) => {
+  if (result.method !== "goal.mark") throw new Error(result.method);
+  return result;
+};
+
+describe("goal.mark through the kernel", () => {
+  it.effect(
+    "replays a lost reply's receipt and refuses the command id for other input or another actor",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const first = marked(yield* mark(operations.mark, markOf(1)));
+        expect(first.delivery).toBe("new");
+        expect(first.goal.revision).toBe("2");
+        expect(first.goal.dod[0]?.done).toEqual({
+          at: new Date(START).toISOString(),
+          by: OPERATOR,
+          evidence: "commit 1111111",
+        });
+        const after = snapshot(database);
+        const retry = marked(yield* mark(operations.mark, markOf(1)));
+        expect(retry.delivery).toBe("duplicate");
+        expect(retry.receipt).toEqual(first.receipt);
+        expect(retry.goal).toEqual(first.goal);
+        expect(snapshot(database)).toEqual(after);
+        const reused = yield* Effect.forEach(
+          [
+            { ...markOf(1), evidence: "commit 2222222" },
+            { ...markOf(1), line: 2 },
+            { ...markOf(1), expectedRevision: "2" },
+          ],
+          (changed) => codeOf(mark(operations.mark, changed)),
+        );
+        expect(reused).toEqual([
+          "storage_conflict",
+          "storage_conflict",
+          "storage_conflict",
+        ]);
+        expect(yield* codeOf(mark(operations.mark, markOf(1), PARENT))).toBe(
+          "storage_conflict",
+        );
+        expect(statusCode("storage_conflict")).toBe(409);
+        expect(snapshot(database)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "commits ten synchronized duplicates once and answers nine with the same receipt",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const before = snapshot(database);
+        const latch = yield* Deferred.make<true>();
+        const racing: GoalMarkOperation = {
+          ...operations.mark,
+          authorize: (caller, input) =>
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(operations.mark.authorize(caller, input)),
+            ),
+        };
+        const fibers = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+          Effect.forkChild(Effect.map(mark(racing, markOf(1)), marked)),
+        );
+        yield* Deferred.succeed(latch, true);
+        const answers = yield* Fiber.joinAll(fibers);
+        expect(
+          answers.filter((answer) => answer.delivery === "new"),
+        ).toHaveLength(1);
+        expect(
+          new Set(answers.map((answer) => answer.receipt.receiptId)).size,
+        ).toBe(1);
+        const after = snapshot(database);
+        expect(after.goal).toMatchObject({ revision: 2 });
+        expect([after.events, after.receipts]).toEqual([
+          before.events + 1,
+          before.receipts + 1,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "lets one of a mark and an update at the same revision commit and refuses the other as stale",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations, run } = yield* setup;
+        const latch = yield* Deferred.make<true>();
+        const gated = (effect: Effect.Effect<GoalResult, NodeRuntimeError>) =>
+          Effect.forkChild(
+            Deferred.await(latch).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(effect),
+              Effect.flip,
+              Effect.map(({ code }) => [code]),
+              Effect.catch(() => Effect.succeed([])),
+            ),
+          );
+        const marking = yield* gated(mark(operations.mark, markOf(1)));
+        const updating = yield* gated(
+          run(updateGoal({ expectedRevision: "1", sessionId: "session_02" })),
+        );
+        yield* Deferred.succeed(latch, true);
+        const failures = (yield* Fiber.joinAll([marking, updating])).flat();
+        expect(failures).toEqual(["storage_conflict"]);
+        expect(snapshot(database).goal).toMatchObject({ revision: 2 });
+      }),
+  );
+
+  it.effect(
+    "refuses an excess field before any transaction, even for a command id already used",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        yield* mark(operations.mark, markOf(1));
+        const after = snapshot(database);
+        const { operation, transactions } = counted(operations.mark);
+        expect(yield* codeOf(mark(operation, { ...markOf(1), extra: 1 }))).toBe(
+          "frame_invalid",
+        );
+        expect(yield* codeOf(mark(operation, { ...markOf(1), line: 0 }))).toBe(
+          "frame_invalid",
+        );
+        expect(statusCode("frame_invalid")).toBe(400);
+        expect(transactions()).toBe(0);
+        const admitted = yield* codeOf(
+          admitRequest(
+            {
+              kind: "request",
+              messageId: "request_mark",
+              payload: {
+                method: "goal.mark",
+                parameters: { ...markOf(1), extra: 1 },
+              },
+              protocolVersion: MAIA_PROTOCOL_VERSION,
+            },
+            [MAIA_PROTOCOL_VERSION],
+          ),
+        );
+        expect(admitted).toBe("frame_invalid");
+        expect(snapshot(database)).toEqual(after);
+      }),
+  );
+
+  it.effect(
+    "refuses a stale revision, a missing line, a line already done and a goal stream that moved, and writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        yield* mark(operations.mark, markOf(1));
+        const before = snapshot(database);
+        const refusals = yield* Effect.forEach(
+          [
+            { ...markOf(2), commandId: "command_stale" },
+            { ...markOf(3, "2"), commandId: "command_missing" },
+            { ...markOf(1, "2"), commandId: "command_done" },
+          ],
+          (input) => codeOf(mark(operations.mark, input)),
+        );
+        expect(refusals).toEqual([
+          "storage_conflict",
+          "resource_not_found",
+          "storage_conflict",
+        ]);
+        expect(snapshot(database)).toEqual(before);
+        database.exec(
+          "UPDATE aggregate_revisions SET revision = 9 WHERE aggregate_id = 'session_02'",
+        );
+        const moved = snapshot(database);
+        expect(
+          yield* codeOf(
+            mark(operations.mark, {
+              ...markOf(2, "2"),
+              commandId: "command_moved",
+            }),
+          ),
+        ).toBe("storage_conflict");
+        expect(snapshot(database)).toEqual(moved);
+      }),
+  );
+
+  it.effect(
+    "rolls back a fault during the write and one before commit, then a retry of the same command commits",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const before = snapshot(database);
+        database.exec(
+          `CREATE TEMP TRIGGER kernel_fault BEFORE INSERT ON domain_events
+           BEGIN SELECT RAISE(ABORT, 'injected fault'); END`,
+        );
+        const fault = yield* Effect.flip(mark(operations.mark, markOf(1)));
+        expect(fault.code).toBe("storage_failed");
+        expect(fault.message).toBe("The goal request could not be completed.");
+        expect(database.isTransaction).toBe(false);
+        expect(snapshot(database)).toEqual(before);
+        database.exec("DROP TRIGGER kernel_fault");
+
+        let armed = true;
+        const seen: number[] = [];
+        onBeforeCommit(database, (connection) => {
+          if (!armed) return;
+          seen.push(
+            Number(
+              connection
+                .prepare(
+                  "SELECT COUNT(*) AS n FROM command_receipts WHERE command_id = ?",
+                )
+                .get(markOf(1).commandId)?.n,
+            ),
+          );
+          throw new Error("injected before-commit fault");
+        });
+        expect(yield* codeOf(mark(operations.mark, markOf(1)))).toBe(
+          "storage_failed",
+        );
+        expect(seen).toEqual([1]);
+        expect(database.isTransaction).toBe(false);
+        expect(snapshot(database)).toEqual(before);
+        armed = false;
+
+        const retried = marked(yield* mark(operations.mark, markOf(1)));
+        expect(retried.delivery).toBe("new");
+        expect(retried.goal.revision).toBe("2");
+      }),
+  );
+
+  it.effect(
+    "refuses a Session its own goal before any transaction, and its parent marks the line as itself",
+    () =>
+      Effect.gen(function* () {
+        const { database, operations } = yield* setup;
+        const { operation, transactions } = counted(operations.mark);
+        const own = yield* codeOf(
+          mark(operation, markOf(1), {
+            actingSessionId: "session_02",
+            actorId: "actor_session_02",
+          }),
+        );
+        expect(own).toBe("role_denied");
+        expect(statusCode("role_denied")).toBe(403);
+        expect(transactions()).toBe(0);
+        const byParent = marked(yield* mark(operation, markOf(1), PARENT));
+        expect(byParent.goal.dod[0]?.done?.by).toBe(PARENT.actorId);
+        expect(transactions()).toBe(1);
+        expect(snapshot(database).goal).toMatchObject({ revision: 2 });
+      }),
+  );
+});
+
+/** The child's own credential, which never marks its own goal. */
+const SELF: GoalCaller = {
+  actingSessionId: "session_02",
+  actorId: "actor_session_02",
+};
+
+describe("goal.mark on the goal request path", () => {
+  // Each refusal answers while the test holds the writer lock; one that
+  // waited for it would hang, and Vitest's timeout fails the test.
+  it.effect(
+    "decodes the whole request first: a refused or malformed mark answers without the writer lock and writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, run, semaphore } = yield* setup;
+        const before = snapshot(database);
+        const extraKey = {
+          extra: true,
+          method: "goal.mark" as const,
+          parameters: markOf(1),
+        };
+        const codes = yield* semaphore.withPermit(
+          Effect.forEach(
+            [
+              run({ method: "goal.mark", parameters: markOf(1) }, SELF),
+              run({
+                method: "goal.mark",
+                parameters: { ...markOf(1), line: 0 },
+              }),
+              run(extraKey),
+              run(extraKey, SELF),
+            ],
+            codeOf,
+          ),
+        );
+        expect(codes).toEqual([
+          "role_denied",
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
+        ]);
+        expect(snapshot(database)).toEqual(before);
+      }),
+  );
+
+  it.effect(
+    "marks through the request path once and replays the retry, as the person or the parent",
+    () =>
+      Effect.gen(function* () {
+        const { run } = yield* setup;
+        const first = marked(
+          yield* run({ method: "goal.mark", parameters: markOf(1) }),
+        );
+        const retry = marked(
+          yield* run({ method: "goal.mark", parameters: markOf(1) }),
+        );
+        expect([first.delivery, retry.delivery]).toEqual(["new", "duplicate"]);
+        expect(retry.receipt).toEqual(first.receipt);
+        const parent = marked(
+          yield* run(
+            {
+              method: "goal.mark",
+              parameters: { ...markOf(2, "2"), commandId: "command_parent" },
+            },
+            PARENT,
+          ),
+        );
+        expect(parent.goal.dod[1]?.done?.by).toBe(PARENT.actorId);
+        expect(parent.goal.revision).toBe("3");
+      }),
+  );
+});
+
+describe("goal.mark refusal precedence on the goal request path", () => {
+  it.effect(
+    "answers competing faults in the order decode, own goal, command lookup, Session, revision, line, and writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { database, run } = yield* setup;
+        yield* run({ method: "goal.mark", parameters: markOf(1) });
+        const before = snapshot(database);
+        const excess = { ...markOf(3, "1"), extra: 1 };
+        const cases: readonly (readonly [
+          ReturnType<typeof markOf>,
+          GoalCaller,
+        ])[] = [
+          [{ ...markOf(3, "1"), line: 0 }, SELF],
+          [excess, SELF],
+          [{ ...markOf(1), line: 0 }, PERSON],
+          [markOf(1), SELF],
+          [{ ...markOf(3, "1"), commandId: "command_self" }, SELF],
+          [{ ...markOf(1), evidence: "commit 3333333", line: 3 }, PERSON],
+          [
+            {
+              ...markOf(3, "1"),
+              commandId: "command_ghost",
+              sessionId: "session_09",
+            },
+            PERSON,
+          ],
+          [{ ...markOf(3, "1"), commandId: "command_stale" }, PERSON],
+          [{ ...markOf(3, "2"), commandId: "command_missing" }, PERSON],
+        ];
+        const codes = yield* Effect.forEach(cases, ([parameters, caller]) =>
+          codeOf(run({ method: "goal.mark", parameters }, caller)),
+        );
+        expect(codes).toEqual([
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
+          "role_denied",
+          "role_denied",
+          "storage_conflict",
+          "resource_not_found",
+          "storage_conflict",
+          "resource_not_found",
+        ]);
+        expect(snapshot(database)).toEqual(before);
+      }),
+  );
+});
