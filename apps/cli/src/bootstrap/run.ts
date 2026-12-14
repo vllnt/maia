@@ -148,12 +148,31 @@ const runDoctor = (
         );
   });
 
+/**
+ * The global `--json`, anywhere before `--`. `maia agent` reads its own
+ * arguments, so a `--json` there is the agent's.
+ */
+const wantsJson = (arguments_: readonly string[]): boolean => {
+  if (isAgentInvocation(arguments_)) return false;
+  const end = arguments_.indexOf("--");
+  return (end === -1 ? arguments_ : arguments_.slice(0, end)).includes(
+    "--json",
+  );
+};
+
+/** A Node other than the embedded one: the standard error envelope under `--json`, a line of text otherwise. */
 const requireSupportedNode = (
   input: MaiaBootstrapInput,
 ): number | undefined => {
   if (input.currentNodeVersion === input.expectedNodeVersion) return undefined;
+  const message = `Maia CLI requires Node ${input.expectedNodeVersion}; received ${input.currentNodeVersion}.`;
   input.io.stderr(
-    `Maia CLI requires Node ${input.expectedNodeVersion}; received ${input.currentNodeVersion}.\n`,
+    wantsJson(input.arguments_)
+      ? `${JSON.stringify({
+          error: { code: "runtime_unsupported", message, retryable: false },
+          ok: false,
+        })}\n`
+      : `${message}\n`,
   );
   return EXIT_UNAVAILABLE;
 };

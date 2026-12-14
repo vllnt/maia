@@ -259,7 +259,7 @@ void test("validates a leading Node profile without consuming command or Agent t
   );
   assert.equal(
     await runTestCli(["--profile", "one", "version"], "0.0.0", version.io),
-    64,
+    0,
   );
 
   assert.deepEqual(
@@ -327,7 +327,41 @@ void test("validates a leading Node profile without consuming command or Agent t
     64,
   );
   assert.equal(agentArguments.length, 1);
-  assert.match(prefixedAgent.stderr.join(""), /Node-backed commands/u);
+  assert.match(
+    prefixedAgent.stderr.join(""),
+    /Option '--profile' does not apply to 'maia agent'/u,
+  );
+});
+
+void test("local commands accept the global --profile and leave it unused", async () => {
+  const profiles: (string | undefined)[] = [];
+  const cli = makeTestCli((profile, remote) => {
+    profiles.push(profile);
+    return scriptedDependencies(absentNodeConnector)(profile, remote);
+  });
+  const run = async (arguments_: readonly string[]) => {
+    const capture = createIo();
+    const exitCode = await cli(arguments_, "0.0.0", capture.io);
+    assert.deepEqual(capture.stderr, [], arguments_.join(" "));
+    return { exitCode, stdout: capture.stdout.join("") };
+  };
+
+  const version = await run(["--profile", "scratch-test", "--json", "version"]);
+  assert.equal(version.exitCode, 0);
+  assert.equal(JSON.parse(version.stdout).result.command, "version");
+  const help = await run(["--profile", "scratch-test", "--json", "help"]);
+  assert.equal(help.exitCode, 0);
+  assert.equal(JSON.parse(help.stdout).result.command, "help");
+  const trailing = await run(["version", "--profile", "scratch-test"]);
+  assert.equal(trailing.exitCode, 0);
+  const completion = await run([
+    "--profile",
+    "scratch-test",
+    "completion",
+    "bash",
+  ]);
+  assert.equal(completion.exitCode, 0);
+  assert.equal(profiles.includes("scratch-test"), false);
 });
 
 void test("reads global options and help anywhere before --", async () => {
@@ -706,8 +740,29 @@ void test("rejects a Node runtime other than the embedded exact version", async 
     assert.equal(result.signal ?? undefined, undefined);
     assert.equal(result.status, 69);
     assert.equal(result.stdout, "");
+    assert.deepEqual(JSON.parse(result.stderr), {
+      error: {
+        code: "runtime_unsupported",
+        message: "Maia CLI requires Node 24.22.1; received 24.18.0.",
+        retryable: false,
+      },
+      ok: false,
+    });
+
+    const text = spawnSync(
+      process.execPath,
+      ["--import", preload, CLI_BIN_PATH, "--version"],
+      {
+        cwd: stage,
+        encoding: "utf8",
+        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+        timeout: PROCESS_TIMEOUT_MS,
+      },
+    );
+    assert.equal(text.status, 69);
+    assert.equal(text.stdout, "");
     assert.equal(
-      result.stderr,
+      text.stderr,
       "Maia CLI requires Node 24.22.1; received 24.18.0.\n",
     );
   } finally {
