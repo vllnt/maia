@@ -20,7 +20,7 @@ import {
   boardStore,
   codeOf,
   OPERATOR,
-  WORKSPACE,
+  OTHER_WORKSPACE,
 } from "./testing/store.js";
 import { changeTask, createTask } from "./testing/task.js";
 import { command } from "./testing/thread.js";
@@ -59,11 +59,12 @@ const BOARD_TABLES = [
   "board_task_needs",
   "board_tasks",
   "board_threads",
+  "boards",
   "command_receipts",
   "domain_events",
 ] as const;
 
-/** The row counts of every table a board kernel change writes, and each task's state. */
+/** The row counts of the tables a board kernel change inserts into, and each task's state, revision and priority. */
 const rows = (database: DatabaseSync) => ({
   counts: BOARD_TABLES.map((table) => [table, count(database, table)]),
   tasks: database
@@ -81,7 +82,7 @@ const opening = (store: BoardStore) =>
     taskId: task.id,
   }));
 
-/** One valid request for each method in `BOARD_KERNEL_METHODS`, each on its own task. */
+/** One valid request for each method in `BOARD_KERNEL_METHODS`, each on its own task; the create targets the other Workspace, which has no board yet. */
 const kernelRequests = (store: BoardStore) =>
   Effect.gen(function* () {
     const needed = yield* createTask(store);
@@ -102,7 +103,7 @@ const kernelRequests = (store: BoardStore) =>
           commandId: command(),
           path: "dev",
           text: "Do the work.",
-          workspaceId: WORKSPACE,
+          workspaceId: OTHER_WORKSPACE,
         },
       },
       {
@@ -141,7 +142,7 @@ const route = (
 ) =>
   executeBoardRequest({ board: store, profile: "test" }, request, credential);
 
-/** A Session's request through its own credential, as the Node runs it. */
+/** A Session of the other Workspace, through its own credential, as the Node runs it. */
 const bySession = (store: BoardStore, request: BoardKernelRequest) =>
   executeSessionBoardRequest(
     store,
@@ -149,10 +150,21 @@ const bySession = (store: BoardStore, request: BoardKernelRequest) =>
       actorId: "actor_session_01",
       role: "worker",
       sessionId: "session_01",
-      workspaceId: WORKSPACE,
+      workspaceId: OTHER_WORKSPACE,
     },
     request,
   );
+
+/** A store member the kernel runs: it names its method and opens its own transaction. */
+const isKernelOperation = (
+  value: unknown,
+): value is { readonly method: string } =>
+  typeof value === "object" &&
+  value !== null &&
+  "method" in value &&
+  typeof value.method === "string" &&
+  "transact" in value &&
+  typeof value.transact === "function";
 
 /** A change's delivery and receipt; every operation the kernel runs answers both. */
 const delivered = (result: BoardResult) => {
@@ -162,17 +174,12 @@ const delivered = (result: BoardResult) => {
 };
 
 describe("callBoardKernel through the operator's route and a Session's request", () => {
-  it("names exactly the board operations the store's kernel runs, each registered", () => {
+  it("registers a kernel operation for each listed method and no other, each in the registry", () => {
     const { store } = setup();
-    const kernel = [
-      store.assign,
-      store.cancel,
-      store.create,
-      store.needsReplace,
-      store.reopen,
-      store.update,
-    ].map(({ method }) => method);
-    expect(kernel).toEqual([...BOARD_KERNEL_METHODS]);
+    const kernel = Object.values(store).flatMap((value: unknown) =>
+      isKernelOperation(value) ? [value.method] : [],
+    );
+    expect(kernel.toSorted()).toEqual([...BOARD_KERNEL_METHODS].toSorted());
     const registered = new Set(
       MAIA_FEATURE_OPERATIONS.map(({ method }) => method),
     );
@@ -236,6 +243,7 @@ describe("callBoardKernel through the operator's route and a Session's request",
         const { database, store } = setup();
         const requests = yield* kernelRequests(store);
         const before = count(database, "command_receipts");
+        const boards = count(database, "boards");
 
         const first = yield* Effect.forEach(requests, (request) =>
           Effect.map(route(store, request), delivered),
@@ -246,6 +254,7 @@ describe("callBoardKernel through the operator's route and a Session's request",
         expect(count(database, "command_receipts")).toBe(
           before + requests.length,
         );
+        expect(count(database, "boards")).toBe(boards + 1);
 
         const written = rows(database);
         const replays = yield* Effect.forEach(requests, (request) =>
