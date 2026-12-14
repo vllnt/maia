@@ -1166,7 +1166,10 @@ written file holds a term: a finding names a file and a line (`path:line`), a
 commit (`commit <sha>: line N`, or `commit <sha>: path:line` for a file the
 commit adds or changes) or pull request text
 (`pull request title: line N`). A file whose name holds a term prints its place in
-the scanned list instead of its name. The npm scopes (`@scope/`) that the
+the scanned list instead of its name. A symbolic link counts by its name and
+its target, and a binary file by its name and its bytes: the term matches as
+plain bytes, so a compressed archive or an image that encodes it is not
+decoded and passes. The npm scopes (`@scope/`) that the
 tracked `package.json` files name are public; the scan blanks them before it
 matches.
 
