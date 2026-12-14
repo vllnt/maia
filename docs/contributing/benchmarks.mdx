@@ -921,11 +921,18 @@ A new field or meaning needs `maia.metrics/v2`.
   directory, so every worktree of the clone shares it. A later run with the
   same key compares with it as a stored snapshot, without a base worktree,
   install or build; the head is still built and measured. The key is the base
-  commit, the platform, the architecture, the Node version, the suites and the
-  tree of `scripts/` that measured it. A checkout whose `scripts/` has local
-  changes neither reads nor writes the cache, and an entry that is not a
-  regular file, does not decode, is dirty or matches another key measures the
-  base again. A run with any other suite never uses it: wall time compares
+  commit, the platform, the architecture, the Node, npm and pnpm versions, the
+  suites, and the tree of `scripts/` and the lockfile of the checkout that
+  measured it. A checkout whose `scripts/` or lockfile has local changes, or
+  that cannot report a version, neither reads nor writes the cache. An entry
+  measures the base again when it is not a regular file, does not decode,
+  fails its SHA-256 over key and snapshot, is dirty, matches another key, or
+  lacks a value other than the client bundles the gate never builds; the cache
+  never keeps such a base either. A cache that cannot be written is skipped.
+  `--keep-worktree` always measures the base, so the worktree is there to
+  inspect. A base worktree is installed and built under umask 022, with group
+  and world write access removed after the install, whatever the caller's
+  umask. A run with any other suite never uses it: wall time compares
   on one machine in one run only, and coverage runs tests, whose outcome can
   depend on the host. Deleting the directory loses nothing.
 - **In CI:** each passing `metrics` job of a push to main uploads its

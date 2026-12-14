@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
+
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { runIsolatedGit } from "../../lib/process.mjs";
 
 import {
   assertSnapshotMatchesName,
@@ -170,4 +182,83 @@ void test("a snapshot named for a commit holds that commit, clean", () => {
 
 void test("only the size and health suites may take their base from the cache", () => {
   assert.deepEqual([...cachedSuites].toSorted(), ["health", "size"]);
+});
+
+const testIdentity = [
+  "-c",
+  "user.name=Maia tooling test",
+  "-c",
+  "user.email=tooling-test@example.invalid",
+];
+
+/**
+ * A clone of this repository at HEAD whose own commit holds this checkout's
+ * `scripts/`, so the comparison under test is the one in the working tree;
+ * its base cache lives in the clone's Git directory.
+ * @param {import("node:test").TestContext} context
+ */
+const cloneWithScripts = (context) => {
+  const clone = mkdtempSync(join(tmpdir(), "maia-metrics-reuse-"));
+  context.after(() => {
+    rmSync(clone, { force: true, recursive: true });
+  });
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: clone }).trim();
+  const head = runIsolatedGit({
+    arguments: ["rev-parse", "HEAD"],
+    cwd: repositoryRoot,
+  }).trim();
+  git(["clone", "--quiet", "--shared", "--no-checkout", repositoryRoot, "."]);
+  git(["checkout", "--quiet", "--detach", head]);
+  cpSync(join(repositoryRoot, "scripts"), join(clone, "scripts"), {
+    recursive: true,
+  });
+  symlinkSync(
+    join(repositoryRoot, "node_modules"),
+    join(clone, "node_modules"),
+  );
+  git(["add", "scripts"]);
+  git([...testIdentity, "commit", "--quiet", "--allow-empty", "-m", "scripts"]);
+  return { clone, head };
+};
+
+/**
+ * The output of a health comparison in `clone` with `base`.
+ * @param {string} clone @param {string} base @param {ReadonlyArray<string>} extra
+ */
+const compareHealth = (clone, base, extra) =>
+  spawnSync(
+    process.execPath,
+    [
+      join(clone, "scripts/metrics/compare/compare.mjs"),
+      "--suite",
+      "health",
+      "--base",
+      base,
+      ...extra,
+    ],
+    { cwd: clone, encoding: "utf8" },
+  ).stdout;
+
+void test("a health comparison measures its base once, reads it from the base cache after, and measures it again for --keep-worktree", (context) => {
+  const { clone, head } = cloneWithScripts(context);
+  /** @param {ReadonlyArray<string>} [extra] */
+  const compare = (extra = []) => compareHealth(clone, head, extra);
+  const short = head.slice(0, 12);
+  assert.match(compare(), new RegExp(`^Base ${short} in `, "mu"), "cold");
+  assert.match(
+    compare(),
+    new RegExp(`^Base ${short} from the base cache$`, "mu"),
+    "warm",
+  );
+  const kept = compare(["--keep-worktree"]);
+  const path = /^Base worktree kept at (.+)$/mu.exec(kept)?.[1];
+  if (path !== undefined) {
+    context.after(() => {
+      rmSync(path, { force: true, recursive: true });
+    });
+  }
+  assert.match(kept, new RegExp(`^Base ${short} in `, "mu"), "inspection");
+  assert.ok(path !== undefined, "the worktree is kept");
 });

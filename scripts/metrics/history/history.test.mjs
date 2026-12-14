@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -504,6 +506,7 @@ const hostBase = (commit) => {
 /** A fixture clone with a commit of `scripts/`, and its base cache key. @param {import("node:test").TestContext} context */
 const cachedClone = (context) => {
   const root = fixtureRoot(context, "maia-metrics-cache-");
+  commitPath(root, "pnpm-lock.yaml");
   const commit = commitPath(root, "scripts/collect.mjs");
   const key = baseCacheKey(root, commit, ["size", "health"]);
   const directory = baseCacheDirectory(root);
@@ -603,4 +606,84 @@ void test("a torn entry or a symbolic link in the base cache is a miss", (contex
   rmSync(path);
   symlinkSync(elsewhere, path);
   assert.equal(readCachedBase(directory, key), undefined, "a symbolic link");
+});
+
+/**
+ * An entry as the cache writes it: the key and snapshot with the SHA-256 of
+ * the two as one JSON text, so a test can plant a well-formed one.
+ * @param {Record<string, unknown>} key @param {Snapshot} base
+ */
+const sealedEntry = (key, base) => ({
+  key,
+  schema: "maia.metrics-base-cache/v2",
+  sha256: createHash("sha256")
+    .update(JSON.stringify({ key, snapshot: base }))
+    .digest("hex"),
+  snapshot: base,
+});
+
+void test("a cached value changed in valid JSON is a miss", (context) => {
+  const { planted } = plantedEntries(context);
+  const changed = planted(({ snapshot: base, ...entry }) => ({
+    ...entry,
+    snapshot: {
+      ...base,
+      measurements: [{ metric: "cli.standalone.bytes", value: 2 }],
+    },
+  }));
+  assert.equal(changed, undefined);
+});
+
+/** @param {string} commit @param {Snapshot["measurements"]} measurements @returns {Snapshot} */
+const baseWith = (commit, measurements) => ({
+  ...hostBase(commit),
+  measurements,
+});
+
+const transient = {
+  metric: "package.pack.bytes",
+  reason: "services/node: npm pack failed; run pnpm build, or pass --build",
+  status: /** @type {const} */ ("unavailable"),
+  subject: "@maiaos/node",
+};
+
+void test("the base cache neither keeps nor reads a base with an unavailable row other than an absent client bundle", (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  const failed = baseWith(commit, [transient]);
+  assert.equal(writeCachedBase(directory, key, failed), false, "write");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    baseCachePath(directory, key),
+    JSON.stringify(sealedEntry(key, failed)),
+  );
+  assert.equal(readCachedBase(directory, key), undefined, "read");
+  const absent = baseWith(commit, [
+    { metric: "cli.standalone.bytes", value: 1 },
+    {
+      metric: "client.web.js.bytes",
+      reason: "apps/client/dist/_expo/static/js is missing",
+      status: "unavailable",
+    },
+  ]);
+  assert.equal(writeCachedBase(directory, key, absent), true);
+  assert.deepEqual(readCachedBase(directory, key), absent);
+});
+
+void test("the key names the npm and pnpm versions and the committed lockfile, and a changed lockfile has none", (context) => {
+  const { commit, key, root } = cachedClone(context);
+  assert.match(key.npm, /^\d+\.\d+\.\d+/u);
+  assert.match(key.pnpm, /^\d+\.\d+\.\d+/u);
+  assert.match(key.lock, /^[0-9a-f]{40}$/u);
+  writeFileSync(join(root, "pnpm-lock.yaml"), "changed");
+  assert.equal(baseCacheKey(root, commit, ["size", "health"]), undefined);
+});
+
+void test("a cache entry that cannot be published is a miss and leaves no partial file", (context) => {
+  const { commit, directory, key } = cachedClone(context);
+  mkdirSync(baseCachePath(directory, key), { recursive: true });
+  assert.equal(writeCachedBase(directory, key, hostBase(commit)), false);
+  assert.deepEqual(
+    readdirSync(directory).filter((name) => name.endsWith(".partial")),
+    [],
+  );
 });

@@ -322,7 +322,8 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
   const build = suites.some((suite) => builtSuites.has(suite));
   if (build) buildCheckout(repositoryRoot);
   const { cached, keep } = baseCacheFor(baseCommit, suites);
-  if (cached !== undefined) {
+  // --keep-worktree asks for the base checkout, so it measures the base.
+  if (cached !== undefined && !keepWorktree) {
     console.info(`Base ${baseCommit.slice(0, 12)} from the base cache`);
     return compareWithStored(cached, measurement);
   }

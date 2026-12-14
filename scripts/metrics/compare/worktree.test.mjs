@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import {
@@ -15,7 +19,12 @@ import {
   runIsolatedGit,
 } from "../../lib/process.mjs";
 
-import { defaultBase, resolveCommit, withBaseWorktree } from "./worktree.mjs";
+import {
+  defaultBase,
+  prepareBaseWorktree,
+  resolveCommit,
+  withBaseWorktree,
+} from "./worktree.mjs";
 
 /** @param {string} root @param {string} content */
 const commitFile = (root, content) => {
@@ -87,5 +96,41 @@ void test("measures the base in a temporary worktree and removes it", (context) 
     runIsolatedGit({ arguments: ["worktree", "list"], cwd: root }),
     /maia-metrics-base-/u,
     "a failed measurement removes the worktree too",
+  );
+});
+
+/** Every path under `path`, links skipped, that group or others can write. @param {string} path @returns {ReadonlyArray<string>} */
+const writablePaths = (path) => {
+  const stats = lstatSync(path);
+  if (stats.isSymbolicLink()) return [];
+  const own = (stats.mode & 0o022) === 0 ? [] : [path];
+  return stats.isDirectory()
+    ? [
+        ...own,
+        ...readdirSync(path).flatMap((name) => writablePaths(join(path, name))),
+      ]
+    : own;
+};
+
+void test("a base checkout made under umask 0002 is installed with no file group or others can write", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-base-install-"));
+  const previous = process.umask(0o002);
+  context.after(() => {
+    process.umask(previous);
+    rmSync(root, { force: true, recursive: true });
+  });
+  writeFileSync(
+    join(root, "package.json"),
+    '{"name":"fixture","private":true}\n',
+  );
+  chmodSync(join(root, "package.json"), 0o664);
+  prepareBaseWorktree(root, {
+    build: false,
+    cacheDirectory: join(root, ".cache"),
+  });
+  assert.ok(existsSync(join(root, "node_modules")));
+  assert.deepEqual(
+    writablePaths(root).filter((path) => path !== root),
+    [],
   );
 });
