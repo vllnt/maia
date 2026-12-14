@@ -93,6 +93,7 @@ export type BoardKernelRequest = Extract<
       | "board.task.assign"
       | "board.task.cancel"
       | "board.task.create"
+      | "board.task.needs.replace"
       | "board.task.reopen"
       | "board.task.update";
   }
@@ -104,6 +105,7 @@ export const isBoardKernelRequest = (
   request.method === "board.task.assign" ||
   request.method === "board.task.cancel" ||
   request.method === "board.task.create" ||
+  request.method === "board.task.needs.replace" ||
   request.method === "board.task.reopen" ||
   request.method === "board.task.update";
 
