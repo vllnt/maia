@@ -4,6 +4,8 @@ import {
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
 
+import { GOAL_MARK_OPERATION } from "./operations/index.js";
+
 const PARENT_OR_PERSON = {
   access: "human-only",
   reason:
@@ -28,6 +30,9 @@ const PAUSE_BY_PERSON = {
  * Each change is reversible (`goal clear`, then `goal set`), so it takes one
  * step with a command ID and a receipt, not a confirmation. Every change but
  * a set names the revision it replaces.
+ *
+ * An operation moved to its own file under `operations/` keeps its place
+ * here, which fixes the registry order.
  */
 export const GOAL_FEATURE_OPERATIONS = [
   {
@@ -194,41 +199,7 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "clearGoal" },
   },
-  {
-    method: "goal.mark",
-    nodeHandler: "goal",
-    policy: {
-      confirmation: "none",
-      effectClass: "native-idempotent",
-      idempotency: "command-id",
-      ownReceipt: true,
-      receipt: "required",
-      releaseQualified: false,
-      revisionGuard: true,
-      risk: "reversible",
-    },
-    primitives: ["receipt"],
-    projections: {
-      agent: {
-        access: "human-only",
-        reason:
-          "A person or the Session's parent marks a definition-of-done line done, never the Session alone.",
-      },
-      cli: true,
-      coordinator: false,
-      desktop: false,
-      mobile: false,
-      paired: true,
-      session: {
-        description:
-          "Mark one definition-of-done line of a child's goal done: sessionId, line, evidence (a reference such as a commit, a pull request or a test run), expectedRevision and a unique commandId. Only you or a person marks a line; the child never does.",
-        group: "goals",
-        reach: "children",
-      },
-      voice: false,
-    },
-    sdk: { client: "local-node", operation: "markGoal" },
-  },
+  GOAL_MARK_OPERATION,
   {
     method: "goal.transition",
     nodeHandler: "goal",

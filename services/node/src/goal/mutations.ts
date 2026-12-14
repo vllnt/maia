@@ -18,11 +18,13 @@ import {
   commitCommandInCurrentTransaction,
   commitCommandWithMutation,
   findPersistedCommand,
+  getAggregateRevision,
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
 
 import {
+  type GoalKernelRequest,
   type GoalMutationRequest,
   type GoalResult,
   type GoalStoreContext,
@@ -51,6 +53,12 @@ type Prepared = {
   /** The digest and revision. The journal caps a result at 64 KiB and a goal may be longer. */
   readonly result: Readonly<Record<string, string>>;
 };
+
+/** The changes that keep their own path; `goal.mark` runs through the kernel. */
+type GoalLegacyMutationRequest = Exclude<
+  GoalMutationRequest,
+  GoalKernelRequest
+>;
 
 type Input<TMethod extends GoalMutationRequest["method"]> = Extract<
   GoalMutationRequest,
@@ -640,13 +648,11 @@ const prepareClear = (
 
 const prepare = (
   context: GoalWriteContext,
-  request: GoalMutationRequest,
+  request: GoalLegacyMutationRequest,
 ): Prepared => {
   switch (request.method) {
     case "goal.clear":
       return prepareClear(context, request.parameters);
-    case "goal.mark":
-      return prepareMark(context, request.parameters);
     case "goal.set":
       return prepareSet(context, request.parameters);
     case "goal.transition":
@@ -732,17 +738,21 @@ const resultFromCommand = (
 
 /**
  * A Session never changes its own goal: a person or its parent does
- * (D-334). The principal path refuses it first; the store refuses it again.
+ * (D-334). The principal path refuses it first; the store, or the kernel's
+ * authorization of a mark, refuses it again.
  */
+export const ownGoalDenied = () =>
+  makeNodeRuntimeError(
+    SESSION_ROLE_DENIED_ERROR_CODE,
+    "A Session never changes its own goal; its parent or a person does.",
+  );
+
 const requireNotOwnGoal = (
   context: GoalWriteContext,
   request: GoalMutationRequest,
 ): void => {
   if (context.actingSessionId === request.parameters.sessionId)
-    throw makeNodeRuntimeError(
-      SESSION_ROLE_DENIED_ERROR_CODE,
-      "A Session never changes its own goal; its parent or a person does.",
-    );
+    throw ownGoalDenied();
 };
 
 /**
@@ -753,7 +763,7 @@ const requireNotOwnGoal = (
  */
 export const mutateGoal = (
   context: GoalWriteContext,
-  request: GoalMutationRequest,
+  request: GoalLegacyMutationRequest,
 ): GoalResult => {
   requireNotOwnGoal(context, request);
   const identity = goalCommandIdentity(context.actorId, request);
@@ -773,6 +783,56 @@ export const mutateGoal = (
       },
       recordedAt: context.now,
     }),
+  );
+};
+
+/** A command id already used: its first answer, or a conflict when the actor, operation or input differ; `undefined` for a new one. */
+export const replayGoalCommand = (
+  context: GoalWriteContext,
+  request: GoalKernelRequest,
+): GoalResult | undefined => {
+  const existing = findPersistedCommand(
+    context.database,
+    goalCommandIdentity(context.actorId, request),
+  );
+  return existing === undefined
+    ? undefined
+    : resultFromCommand(context, request, existing);
+};
+
+/**
+ * A new mark inside the transaction the kernel holds: the checks, the
+ * compare-and-set of the line, the board it settles, then its receipt and
+ * `goal.changed` event at the goal stream's next revision. The stream must
+ * still be at the revision the goal had, as the legacy commit required.
+ */
+export const markGoal = (
+  context: GoalWriteContext,
+  request: GoalKernelRequest,
+): GoalResult => {
+  const { sessionId } = request.parameters;
+  const prepared = prepareMark(context, request.parameters);
+  const stream = getAggregateRevision(context.database, {
+    aggregateId: sessionId,
+    aggregateType: SESSION_GOAL_AGGREGATE,
+  });
+  if (BigInt(stream ?? "0") !== prepared.expectedRevision)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The aggregate revision changed before the command was committed.",
+      true,
+    );
+  prepared.apply();
+  reconcileBoardOf(context.database, { at: context.now });
+  const { expectedRevision: _expected, ...input } = journalInput(
+    goalCommandIdentity(context.actorId, request),
+    sessionId,
+    prepared,
+  );
+  return resultFromCommand(
+    context,
+    request,
+    commitCommandInCurrentTransaction(context.database, input, context.now),
   );
 };
 
