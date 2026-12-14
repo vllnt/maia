@@ -1018,14 +1018,18 @@ directory that predates the hand-over (for example a bare clone's leftover
   committer, tagger, `Co-authored-by` or `Signed-off-by` address that is not
   a noreply or bot address, another address outside placeholder domains in
   a message, a user-home path in a message (`/home/<user>/`, `/Users/<user>/`
-  or `C:\Users\<user>\`, where a template, `$HOME` and the hosted runner's
+  or `C:\Users\<user>\`, also when `%2F`, `\u002F` or a fullwidth slash
+  spells it, where a template, `$HOME` and the hosted runner's
   `/home/runner/` pass), and a planning path (`ROADMAP.md`, `roadmap/`,
   `.mission/`, `.maia/` and the other names of
   `scripts/quality/planning-material.mjs`) that any commit adds, an
   intermediate one a later commit removes included. It
   needs no term list. A finding names the rule, the commit's short id and a
   message line or the changed file's number, never the text: an address
-  prints masked. A ref this clone cannot list gets a note, and CI checks it.
+  prints masked. It fails closed: a ref whose new commits this clone cannot
+  list (nothing tracks the remote, the remote's commit is missing, or over
+  10,000 commits) is refused until a `git fetch`, since no later check
+  reads a planning path that a later commit removes.
 - **Genericity:** next, pre-push runs the
   [genericity check](#genericity-check) on the tracked files and on those
   commits and tag messages (the commits since `origin/main` when a ref could

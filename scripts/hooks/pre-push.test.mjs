@@ -941,8 +941,24 @@ void test("scans every pushed ref's new commits and annotated tags for a private
     assert.equal(outcome.summary, "deployment-specific identifiers");
     const problems = outcome.steps.at(-1)?.problems ?? [];
     assert.ok(problems.length > 1);
-    assert.ok(problems.every((line) => !/example/iu.test(line)));
+    assert.ok(problems.every((line) => !/example|[0-9a-f]{40}/iu.test(line)));
   });
+  assert.deepEqual(
+    refused.map(({ outcome }) => outcome.steps.at(-1)?.problems[0]),
+    [
+      `commit ${named.slice(0, 8)}: line 1`,
+      `tag ${tag.slice(0, 8)} message: line 1`,
+    ],
+    "a short id, and a tag's line counted in its message",
+  );
+});
+
+void test("passes every pushed ref and tag when the term list does not name the placeholder", async (context) => {
+  const { clean, initial, named, root, tag } = termPush(context);
+  const inputs = [
+    `${update(clean, zero)}refs/heads/y ${named} refs/heads/y ${zero}\n`,
+    `refs/tags/v1 ${tag} refs/tags/v1 ${zero}\n`,
+  ];
   const passed = await Promise.all(
     [
       ...inputs.map((input) => ({ input, terms: "zeta-private-term" })),
@@ -954,6 +970,77 @@ void test("scans every pushed ref's new commits and annotated tags for a private
     [1, 1, 1],
     "a term list that does not name the placeholder passes, and so does a clean ref",
   );
+});
+
+/**
+ * `pushRepository` with `sibling` and `bad` on `second` (`bad` adds
+ * ROADMAP.md), an annotated tag of `bad`, and the pushes that send it some
+ * other way than a new branch: a lightweight tag, an annotated one, a
+ * deletion beside a branch, and a force update from `sibling`. `track_`
+ * records `origin/main` at `second`.
+ * @param {import("node:test").TestContext} context @param {boolean} track_
+ */
+const bypassPushes = (context, track_) => {
+  const { initial, root, second } = pushRepository(context);
+  if (track_) track(root, "origin/main", second);
+  const sibling = signedCommit(root, second, { identity: noreplyPerson });
+  const bad = signedCommit(root, second, {
+    files: { ["ROADMAP.md"]: "x" },
+    identity: noreplyPerson,
+  });
+  const tag = runIsolatedGit({
+    arguments: ["hash-object", "-w", "-t", "tag", "--stdin"],
+    cwd: root,
+    input: `object ${bad}\ntype commit\ntag v2\ntagger ${noreplyPerson}\n\nrelease\n`,
+  }).trim();
+  const deletion = `(delete) ${zero} refs/heads/old ${second}\n`;
+  return {
+    deletion,
+    initial,
+    inputs: [
+      `refs/tags/v1 ${bad} refs/tags/v1 ${zero}\n`,
+      `refs/tags/v2 ${tag} refs/tags/v2 ${zero}\n`,
+      `${deletion}${update(bad, zero)}`,
+      `HEAD ${bad} refs/heads/x ${sibling}\n`,
+    ],
+    root,
+  };
+};
+
+void test("refuses what a lightweight or annotated tag, a push with a deletion or a force update sends", async (context) => {
+  const { deletion, initial, inputs, root } = bypassPushes(context, true);
+  const outcomes = await Promise.all(
+    inputs.map((input) => decidePublic(root, initial, { input, terms: "" })),
+  );
+  outcomes.forEach(({ gateCalls, outcome }, index) => {
+    assert.deepEqual(gateCalls, [], `push ${String(index)} reached the gate`);
+    assert.equal(outcome.summary, "private data in what the push sends");
+    assert.ok(
+      outcome.steps
+        .at(-1)
+        ?.problems.some((line) => line.includes(" adds planning material: ")),
+    );
+  });
+  const alone = await decidePublic(root, initial, {
+    input: deletion,
+    terms: "",
+  });
+  assert.equal(alone.outcome.summary, "nothing to check (deletions only)");
+});
+
+void test("refuses a new branch whose commits this clone cannot list", async (context) => {
+  const { initial, inputs, root } = bypassPushes(context, false);
+  const { gateCalls, outcome } = await decidePublic(root, initial, {
+    input: inputs[2] ?? "",
+    terms: "",
+  });
+  assert.deepEqual(gateCalls, []);
+  const step = outcome.steps.find(({ name }) => name === "Public data");
+  assert.match(
+    step?.problems[0] ?? "",
+    /^not listed, so refused: refs\/heads\/x: /u,
+  );
+  assert.match(step?.fix ?? "", /git fetch <remote>/u);
 });
 
 void test("notes the description paragraph a change's acceptance trailers need, and never fails", async (context) => {

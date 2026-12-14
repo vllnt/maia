@@ -105,6 +105,7 @@ const planningProblems = (root, { label, sha }) =>
     "-m",
     "--first-parent",
     "--diff-filter=d",
+    "--no-renames",
     sha,
   ])
     .split("\0")

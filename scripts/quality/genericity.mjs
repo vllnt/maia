@@ -58,16 +58,41 @@ const result = (status, ...lines) => ({ lines, status });
  * files keep the made-up home paths their tests use.
  */
 export const homePathPattern =
-  /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%]|runner\b)[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%])[^\\\r\n]+/u;
+  /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%]|runner\b)[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%])[^\\\r\n]+/iu;
+
+/** Unicode's last code point, U+10FFFF. */
+const maximumCodePoint = 1_114_111;
 
 /**
- * The 1-based lines of a text that hold a home path.
+ * A line as a reader would see it: `%2F`, `\u002F` and `\x2F` escapes
+ * decoded, invisible format characters dropped and compatibility forms
+ * (a fullwidth solidus) folded, so an escaped path cannot slip past.
+ * @param {string} line
+ */
+const readable = (line) =>
+  line
+    .replaceAll(/(?:%|\\x)([\da-f]{2})/giu, (_, hex) =>
+      String.fromCodePoint(Number.parseInt(String(hex), 16)),
+    )
+    .replaceAll(/\\u\{?([\da-f]{4,6})\}?/giu, (escape, hex) => {
+      const code = Number.parseInt(String(hex), 16);
+      return code > maximumCodePoint ? escape : String.fromCodePoint(code);
+    })
+    .replaceAll(/\p{Cf}/gu, "")
+    .normalize("NFKC");
+
+/**
+ * The 1-based lines of a text that hold a home path, as written or decoded.
  * @param {string} text
  */
 export const homePathLines = (text) =>
   text
     .split("\n")
-    .flatMap((line, index) => (homePathPattern.test(line) ? [index + 1] : []));
+    .flatMap((line, index) =>
+      homePathPattern.test(line) || homePathPattern.test(readable(line))
+        ? [index + 1]
+        : [],
+    );
 
 /**
  * @param {string} root @param {ReadonlyArray<string>} arguments_

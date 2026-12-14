@@ -139,10 +139,10 @@ void test("refuses a placeholder address as an author, tagger or attribution tra
     `${short(authored)} author ${masked} is not a GitHub noreply address`,
   ]);
   assert.deepEqual(problems(coAuthored, base), [
-    `${short(coAuthored)} co-authored-by ${masked} is not a GitHub noreply address`,
+    `${short(coAuthored)} co-authored-by ${masked} is not a GitHub noreply address (message line 3)`,
   ]);
   assert.deepEqual(problems(signedOff, base), [
-    `${short(signedOff)} signed-off-by ${masked} is not a GitHub noreply address`,
+    `${short(signedOff)} signed-off-by ${masked} is not a GitHub noreply address (message line 3)`,
   ]);
   assert.deepEqual(problems(tagged, base), [
     `tag ${short(tagged)} tagger ${masked} is not a GitHub noreply address`,
@@ -188,6 +188,52 @@ void test("refuses a planning path that only an intermediate commit holds", (con
   assert.deepEqual(problems(roadmap, roadmap), [], "nothing new, nothing sent");
 });
 
+void test("refuses a planning path that a push renames in and back out", (context) => {
+  const { commit, problems } = fixture(context);
+  const base = commit({ add: { "docs/ledger.md": "x\n" } });
+  const renamed = commit({
+    add: { ".mission/ledger.md": "x\n" },
+    parent: base,
+    remove: ["docs/ledger.md"],
+  });
+  const back = commit({
+    add: { "docs/ledger.md": "x\n" },
+    parent: renamed,
+    remove: [".mission/ledger.md"],
+  });
+  assert.deepEqual(problems(back, base), [
+    `${short(renamed)} adds planning material: changed file 1 (git show --stat ${short(renamed)} lists them)`,
+  ]);
+});
+
+void test("refuses a home path however a message spells it", (context) => {
+  const { commit, problems } = fixture(context);
+  const spellings = [
+    "/Users/dave/x",
+    "C:\\Users\\erin\\x",
+    "%2Fhome%2Ffrank%2Fx",
+    "%2fUsers%2fgina",
+    "\\u002Fhome\\u002Fhal",
+    "\\x2FUsers\\x2Fivy",
+    "\uFF0Fhome\uFF0Fjade",
+    "/ho\u200Bme/kim",
+    "/users/lee on a macOS volume",
+  ];
+  const tip = commit({
+    message: ["fix: x", "", ...spellings].join("\n"),
+    parent: commit({}),
+  });
+  /** @param {string} label @param {number} first */
+  const expected = (label, first) =>
+    spellings.map(
+      (_, index) =>
+        `${label} message line ${String(index + first)} holds a user-home path`,
+    );
+  assert.deepEqual(problems(tip, `${tip}^`), expected(short(tip), 3));
+  const draft = draftProblems(spellings.join("\n"), withTerms("zeta"));
+  assert.deepEqual(draft.problems, expected("draft", 1));
+});
+
 void test("refuses a draft that holds a private term without printing it", () => {
   const draft =
     "feat: add a check\n\nSee https://example.com/docs for the details.";
@@ -219,7 +265,7 @@ void test("refuses an attribution trailer or home path in a draft, with or witho
   const unset = draftProblems(draft, withTerms(""));
   assert.match(unset.notes[0] ?? "", /^GEN unverified: /u);
   assert.deepEqual(unset.problems, [
-    `draft co-authored-by ${masked} is not a GitHub noreply address`,
+    `draft co-authored-by ${masked} is not a GitHub noreply address (message line 5)`,
     "draft message line 3 holds a user-home path",
   ]);
   assert.ok(unset.problems.every((line) => !line.includes("alice")));

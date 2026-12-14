@@ -30,6 +30,7 @@ import {
   prePublicCarry,
   readHistoryRoot,
 } from "../quality/history-root.mjs";
+import { splitObject } from "../quality/public-check/identity.mjs";
 import {
   outgoingObjects,
   outgoingProblems,
@@ -550,65 +551,83 @@ export const readOutgoing = (updates, context) => {
 
 /**
  * The public-data step: the rules of outgoing.mjs on every commit and
- * annotated tag the push sends. A ref this clone cannot list gets a note,
- * and CI checks its commits.
+ * annotated tag the push sends. It fails closed: it refuses a ref whose
+ * new commits this clone cannot list, since no later check reads a planning
+ * path that a later commit removes.
  * @param {Outgoing | undefined} outgoing @param {string} root
  */
 export const publicDataStep = (outgoing, root) =>
   timeStep("Public data", () => {
-    if (outgoing === undefined) {
-      return Promise.resolve({
-        notes: ["not checked: Git's list of pushed refs could not be read"],
-        problems: [],
-      });
-    }
-    const problems = outgoingProblems(root, outgoing.objects);
+    const unlisted = (
+      outgoing?.notChecked ?? ["Git's list of pushed refs could not be read"]
+    ).map((reason) => `not listed, so refused: ${reason}`);
+    const findings = outgoingProblems(root, outgoing?.objects ?? []);
+    const fix = [
+      ...(unlisted.length === 0
+        ? []
+        : [
+            "fetch the destination (git fetch <remote>) so this clone can list what the push sends, and push at most 10,000 new commits at once",
+          ]),
+      ...(findings.length === 0
+        ? []
+        : [
+            `remove what each finding names (the log never prints it): an address or user-home path in a message, a planning file in any commit; for an identity, set git config user.email to your GitHub noreply address (<id>+<login>@users.noreply.github.com); then ${carryToNewBranch(root, ["HEAD"])}`,
+          ]),
+      "push again",
+    ].join("; ");
+    const problems = [...unlisted, ...findings];
     return Promise.resolve(
-      problems.length === 0
-        ? {
-            notes: outgoing.notChecked.map(
-              (reason) => `not checked, CI still checks it: ${reason}`,
-            ),
-            problems: [],
-          }
-        : {
-            fix: `remove what each finding names (the log never prints it): an address or user-home path in a message, a planning file in any commit; for an identity, set git config user.email to your GitHub noreply address (<id>+<login>@users.noreply.github.com); then ${carryToNewBranch(root, ["HEAD"])}; push that branch`,
-            problems,
-          },
+      problems.length === 0 ? { problems } : { fix, problems },
     );
   });
 
 /**
- * The genericity scan of the tracked files and what a push sends: its
- * commits and annotated tags, or the commits since `base` when this clone
- * could not list them all.
+ * What the genericity scan reads of a push: its commits, or the commits
+ * since `base` when this clone could not list them all, and each annotated
+ * tag's header and message apart, so a line counts within its message.
+ * @param {string} base @param {Outgoing | undefined} outgoing
+ */
+const genericityTargets = (base, outgoing) => {
+  const objects = outgoing?.objects ?? [];
+  return {
+    commits:
+      outgoing === undefined || outgoing.notChecked.length > 0
+        ? `${base}..HEAD`
+        : objects.filter(({ kind }) => kind === "commit").map(({ sha }) => sha),
+    texts: objects
+      .filter(({ kind }) => kind === "tag")
+      .flatMap(({ label, text }) => {
+        const { headers, message } = splitObject(text);
+        return [
+          { label: `${label} header`, text: headers },
+          { label: `${label} message`, text: message },
+        ];
+      }),
+  };
+};
+
+/**
+ * The genericity scan of the tracked files and what a push sends.
  * @param {string} root @param {string} base
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; outgoing?: Outgoing | undefined }>} scan
  */
 export const genericityStep = (root, base, { environment, outgoing }) =>
   timeStep("Genericity", () => {
-    const objects = outgoing?.objects ?? [];
-    const { lines, status } = runGenericity(
-      {
-        commits:
-          outgoing === undefined || outgoing.notChecked.length > 0
-            ? `${base}..HEAD`
-            : objects
-                .filter(({ kind }) => kind === "commit")
-                .map(({ sha }) => sha),
-        texts: objects
-          .filter(({ kind }) => kind === "tag")
-          .map(({ label, text }) => ({ label, text })),
-      },
-      { environment, root },
+    const { lines, status } = runGenericity(genericityTargets(base, outgoing), {
+      environment,
+      root,
+    });
+    // Git needs full commit ids; a finding names the short one.
+    const shown = lines.map((line) =>
+      line.replaceAll(/\b(commit [\da-f]{8})[\da-f]{32,56}\b/gu, "$1"),
     );
     return Promise.resolve(
       status === "failed"
         ? {
             fix: `remove the term at each place named above: in a file, edit it and add a commit; in a commit message, write a <message> without it and ${carryToNewBranch(root, ["HEAD"])}; the log never prints a term, so look it up in your denylist; push again`,
-            problems: lines,
+            problems: shown,
           }
-        : { notes: status === "unverified" ? lines : [], problems: [] },
+        : { notes: status === "unverified" ? shown : [], problems: [] },
     );
   });
 

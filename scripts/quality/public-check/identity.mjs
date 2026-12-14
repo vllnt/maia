@@ -80,8 +80,8 @@ export const maskAddress = (address) => {
 };
 
 /**
- * A commit or tag object's identities, its trailers included, and its
- * message without the trailers.
+ * A commit or tag object's header block, its identities (trailers included,
+ * each with its message line), and its message with and without trailers.
  * @param {string} text
  */
 export const splitObject = (text) => {
@@ -90,11 +90,17 @@ export const splitObject = (text) => {
   const message = end === -1 ? "" : text.slice(end + 2);
   const own = [
     ...headers.matchAll(/^(author|committer|tagger) [^<\n]*<([^>\n]*)>/gmu),
-  ].map(([, role = "", address = ""]) => ({ address, role }));
+  ].map(([, role = "", address = ""]) => ({ address, line: 0, role }));
+  // A trailer keeps its 1-based message line; a header's line is 0.
   const trailers = [...message.matchAll(trailerPattern)].map(
-    ([, role = "", address = ""]) => ({ address, role: role.toLowerCase() }),
+    ({ 1: role = "", 2: address = "", index }) => ({
+      address,
+      line: message.slice(0, index).split("\n").length,
+      role: role.toLowerCase(),
+    }),
   );
   return {
+    headers,
     identities: [...own, ...trailers],
     message,
     untrailed: message.replaceAll(trailerPattern, ""),
@@ -157,8 +163,8 @@ export const objectIdentityProblems = (label, text) => {
           identityClass(role, address, { anyAccount: true }) === "",
       )
       .map(
-        ({ address, role }) =>
-          `${label} ${role} ${maskAddress(address)} is not a GitHub noreply address`,
+        ({ address, line, role }) =>
+          `${label} ${role} ${maskAddress(address)} is not a GitHub noreply address${line > 0 ? ` (message line ${String(line)})` : ""}`,
       ),
     ...addressesIn(untrailed).map(
       ({ address, line }) =>
