@@ -182,13 +182,17 @@ export const boardDatabase = () => {
   };
 };
 
-/** A store over its own connection and its own writer lock, as one Node holds. */
-export const boardStore = (database: DatabaseSync, name: string): BoardStore =>
+/** A store over its own connection and its own writer lock, as one Node holds; pass `semaphore` to hold that lock in a test. */
+export const boardStore = (
+  database: DatabaseSync,
+  name: string,
+  semaphore: Semaphore.Semaphore = Semaphore.makeUnsafe(1),
+): BoardStore =>
   makeBoardStore({
     database,
     mint: countingMint(name),
     readLedgerRun: (runId) => readRunTaskStates(database, runId),
-    semaphore: Semaphore.makeUnsafe(1),
+    semaphore,
   });
 
 export const send = (
