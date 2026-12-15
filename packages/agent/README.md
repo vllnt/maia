@@ -22,8 +22,25 @@ Node.js 24.22.1.
 pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
 ```
 
-To embed the library in your own process, use
-`pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/agent@canary`.
+To embed the library in your own process, add it to your project:
+
+```sh
+pnpm add --config.minimum-release-age-exclude='@maiaos/*' --allow-build='!@google/genai' --allow-build='!esbuild' --allow-build='!protobufjs' @maiaos/agent@canary
+```
+
+pnpm 11 and later stop an install when a dependency has an install script
+you have neither approved nor denied. Three packages that Pi brings have one,
+and the agent needs none of them: `@google/genai`'s prints a message,
+`esbuild`'s checks its binary, which still runs without it, and
+`protobufjs`'s only warns when the package that depends on it pins its
+version in another way. `--allow-build='!<name>'` denies each script and
+records that in your `pnpm-workspace.yaml`, so later installs no longer stop
+on these three scripts. The release-age option is not recorded: pass it again
+to install a newer canary.
+
+On pnpm 10, leave out the three `--allow-build` options: pnpm 10 skips these
+scripts without stopping, and it would record each `!<name>` as a package
+name.
 
 ## Usage
 

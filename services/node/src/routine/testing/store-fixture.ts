@@ -57,7 +57,7 @@ export const runAt = <TValue, TError>(
   return exit.value;
 };
 
-/** A pause, a resume or a trigger disable runs through the kernel, as the Node runs it; every other request runs on the store. */
+/** A change the kernel runs goes through it, as the Node runs it; every other request runs on the store. */
 export const run = (
   database: DatabaseSync,
   request: RoutineRequest,

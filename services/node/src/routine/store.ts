@@ -57,7 +57,7 @@ import {
   commitTriggerDisable,
   listTriggers,
   previewTriggerCreate,
-  type TriggerConfirmRequest,
+  spendTriggerCreateProof,
   triggerCreateIdentity,
   triggerDisableIdentity,
 } from "./trigger.js";
@@ -151,18 +151,6 @@ const confirmEdit = (
         : commitMove(context, request)),
   );
 
-const confirmTriggerCreate = (
-  context: RoutineStoreContext,
-  request: TriggerConfirmRequest,
-): RoutineResult =>
-  resultFromCommand(
-    request.parameters.commandId,
-    findPersistedCommand(
-      context.database,
-      triggerCreateIdentity(context.actorId, request),
-    ) ?? commitTriggerCreate(context, request),
-  );
-
 const showRoutine = (
   context: RoutineStoreContext,
   request: ShowRequest,
@@ -192,8 +180,6 @@ const executeTriggerRequest = (
       );
     case "routine.trigger.create.preview":
       return previewTriggerCreate(context, request);
-    case "routine.trigger.create.confirm":
-      return confirmTriggerCreate(context, request);
   }
 };
 
@@ -264,7 +250,6 @@ const executeParsedRequest = (
       return previewConfirmed(context, request);
     case "routine.trigger.list":
     case "routine.trigger.create.preview":
-    case "routine.trigger.create.confirm":
       return executeTriggerRequest(context, request);
   }
 };
@@ -280,10 +265,19 @@ export const executeRoutineStoreRequest = (
   return executeParsedRequest(context, request);
 };
 
-const identityOf = (actorId: string, request: RoutineKernelRequest) =>
-  request.method === "routine.trigger.disable"
-    ? triggerDisableIdentity(actorId, request)
-    : transitionIdentity(actorId, request);
+const identityOf = (actorId: string, request: RoutineKernelRequest) => {
+  switch (request.method) {
+    case "routine.trigger.create.confirm":
+      return triggerCreateIdentity(actorId, request);
+    case "routine.trigger.disable":
+      return triggerDisableIdentity(actorId, request);
+    case "routine.disable.confirm":
+    case "routine.pause":
+    case "routine.resume":
+    case "routine.run.confirm":
+      return transitionIdentity(actorId, request);
+  }
+};
 
 /** A command id already used: its first answer, or a conflict when the actor, operation or input differ; `undefined` for a new one. */
 export const replayRoutineCommand = (
@@ -306,6 +300,8 @@ const commitKernelCommand = (
   switch (request.method) {
     case "routine.run.confirm":
       return commitRun(context, request);
+    case "routine.trigger.create.confirm":
+      return commitTriggerCreate(context, request);
     case "routine.trigger.disable":
       return commitTriggerDisable(context, request);
     case "routine.disable.confirm":
@@ -325,15 +321,22 @@ export const applyRoutineCommand = (
     commitKernelCommand(context, request),
   );
 
-/** A disable or run confirmation spends its preview's one-time proof inside the kernel's transaction, after its lookup misses. */
+/** A confirmation spends its preview's one-time proof inside the kernel's transaction, after its lookup misses. */
 export const spendRoutineConfirmation = (
   context: RoutineStoreContext,
   request: RoutineKernelRequest,
 ): void => {
-  if (
-    request.method !== "routine.disable.confirm" &&
-    request.method !== "routine.run.confirm"
-  )
-    throw new TypeError(`${request.method} has no proof to spend.`);
-  spendConfirmationProof(context, request);
+  switch (request.method) {
+    case "routine.disable.confirm":
+    case "routine.run.confirm":
+      spendConfirmationProof(context, request);
+      return;
+    case "routine.trigger.create.confirm":
+      spendTriggerCreateProof(context, request);
+      return;
+    case "routine.pause":
+    case "routine.resume":
+    case "routine.trigger.disable":
+      throw new TypeError(`${request.method} has no proof to spend.`);
+  }
 };

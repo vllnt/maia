@@ -7,6 +7,7 @@ import {
   routineTransitionParametersSchema,
   type RoutineTrigger,
   type RoutineTriggerCallOutcome,
+  routineTriggerCreateConfirmParametersSchema,
   routineTriggerDisableParametersSchema,
   type RuntimeSchema,
 } from "@maiaos/protocol";
@@ -96,6 +97,8 @@ export type RoutineDatabaseOperations = {
   readonly confirmRoutineDisable: RoutineKernelOperation<"routine.disable.confirm">;
   /** The one run confirmation path, through the kernel. */
   readonly confirmRoutineRun: RoutineKernelOperation<"routine.run.confirm">;
+  /** The one trigger create confirmation path, through the kernel. */
+  readonly confirmRoutineTriggerCreate: RoutineKernelOperation<"routine.trigger.create.confirm">;
   /** The one trigger disable path, through the kernel. */
   readonly disableRoutineTrigger: RoutineKernelOperation<"routine.trigger.disable">;
   /** `precheckDigest` is the digest of a create's precheck script files, read before the request; a kernel change runs through the kernel. */
@@ -256,6 +259,7 @@ type RoutineKernel = Pick<
   RoutineDatabaseOperations,
   | "confirmRoutineDisable"
   | "confirmRoutineRun"
+  | "confirmRoutineTriggerCreate"
   | "disableRoutineTrigger"
   | "pauseRoutine"
   | "resumeRoutine"
@@ -276,6 +280,8 @@ const callKernel = (
       return kernelCall(kernel.confirmRoutineDisable, call);
     case "routine.run.confirm":
       return kernelCall(kernel.confirmRoutineRun, call);
+    case "routine.trigger.create.confirm":
+      return kernelCall(kernel.confirmRoutineTriggerCreate, call);
     case "routine.pause":
       return kernelCall(kernel.pauseRoutine, call);
     case "routine.resume":
@@ -362,12 +368,23 @@ const confirmationsWith = (
   }),
 });
 
-/** The disable and run confirmations, the pause, the resume and the trigger disable, each through the kernel. */
-const kernelWith = (
+/** A trigger's create confirmation, spending its preview's proof in its transaction, and its disable, each through the kernel. */
+const triggersWith = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-): RoutineKernel => ({
-  ...confirmationsWith(database, semaphore),
+): Pick<
+  RoutineKernel,
+  "confirmRoutineTriggerCreate" | "disableRoutineTrigger"
+> => ({
+  confirmRoutineTriggerCreate: kernelOperationWith(database, semaphore, {
+    confirms: true,
+    method: "routine.trigger.create.confirm",
+    parameters: routineTriggerCreateConfirmParametersSchema,
+    request: (parameters) => ({
+      method: "routine.trigger.create.confirm",
+      parameters,
+    }),
+  }),
   disableRoutineTrigger: kernelOperationWith(database, semaphore, {
     method: "routine.trigger.disable",
     parameters: routineTriggerDisableParametersSchema,
@@ -376,6 +393,15 @@ const kernelWith = (
       parameters,
     }),
   }),
+});
+
+/** The confirmations, the pause, the resume and the trigger disable, each through the kernel. */
+const kernelWith = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): RoutineKernel => ({
+  ...confirmationsWith(database, semaphore),
+  ...triggersWith(database, semaphore),
   pauseRoutine: kernelOperationWith(database, semaphore, {
     method: "routine.pause",
     parameters: routineTransitionParametersSchema,

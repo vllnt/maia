@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 
 import { discoveryError, discoveryReason } from "../local-node/index.js";
-import type { StartLocalNode } from "../local-node/launch/index.js";
+import type { NodeExit, StartLocalNode } from "../local-node/launch/index.js";
 
 /**
  * What `node start` needs of this machine: its Node's status through the SDK
@@ -119,10 +119,10 @@ export type Started = {
 };
 
 type Outcome =
-  | { readonly code: number; readonly tag: "exited" }
+  | { readonly exit: NodeExit; readonly tag: "exited" }
   | { readonly status: LocalNodeStatusResult; readonly tag: "ready" };
 
-/** One start: a ready Node, or the exit code of a process that ended before readiness. */
+/** One start: a ready Node, or how a process that ended before readiness exited. */
 const launchOnce = (lifecycle: LocalLifecycle) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -136,8 +136,8 @@ const launchOnce = (lifecycle: LocalLifecycle) =>
       return yield* answersReady(lifecycle).pipe(
         Effect.map((status): Outcome => ({ status, tag: "ready" })),
         Effect.raceFirst(
-          Effect.map(launched.exited, (code): Outcome => ({
-            code,
+          Effect.map(launched.exited, (exit): Outcome => ({
+            exit,
             tag: "exited",
           })),
         ),
@@ -145,12 +145,22 @@ const launchOnce = (lifecycle: LocalLifecycle) =>
     }),
   );
 
-const exitedEarly = (profile: string | undefined, code: number) =>
-  fail(
-    "node_unavailable",
-    `The Node did not start: maia-node exited with code ${String(code)} before it was ready. Run '${withProfile("maia-node", profile)}' to see why.`,
-    true,
-  );
+/**
+ * A Node that ended before readiness: the reason it wrote, as `maia-node`
+ * prints it, or, when it wrote none, its exit code and where to look.
+ */
+const exitedEarly = (profile: string | undefined, { code, error }: NodeExit) =>
+  error === undefined
+    ? fail(
+        "node_unavailable",
+        `The Node did not start: maia-node exited with code ${String(code)} before it was ready. Run '${withProfile("maia-node", profile)}' to see why.`,
+        true,
+      )
+    : fail(
+        "node_unavailable",
+        `The Node did not start: ${error.message}`.slice(0, 1024),
+        error.retryable,
+      );
 
 /**
  * One look and, while nothing is there, one launch: the Node it ends with, or
@@ -171,8 +181,8 @@ const startOnce = (
     const outcome = yield* launchOnce(lifecycle);
     if (outcome.tag === "ready")
       return Option.some({ launched: true, status: outcome.status });
-    if (outcome.code !== EXIT_TEMPORARY_FAILURE)
-      return yield* exitedEarly(lifecycle.profile, outcome.code);
+    if (outcome.exit.code !== EXIT_TEMPORARY_FAILURE)
+      return yield* exitedEarly(lifecycle.profile, outcome.exit);
     const launched = yield* Ref.updateAndGet(launches, (count) => count + 1);
     yield* Effect.sleep(relaunchDelay(launched));
     return Option.none();
