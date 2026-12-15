@@ -20,6 +20,7 @@ import * as Schedule from "effect/Schedule";
 
 import {
   launchArguments,
+  nodeInstallCommand,
   serviceStartArguments,
   startLocalNode,
 } from "./launch.js";
@@ -356,14 +357,38 @@ void test(
           failure.message,
           /is version 1\.2\.3-nightly\.1, not 1\.2\.3-canary\.4 like this maia/u,
         );
-        assert.match(
+        assert.ok(
+          failure.message.includes(
+            "\n  pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@1.2.3-canary.4\n",
+          ),
           failure.message,
-          /pnpm add -g @maiaos\/node@1\.2\.3-canary\.4/u,
         );
         assert.deepEqual(await callsIn(folder), ["service start --json"]);
       },
     ),
 );
+
+/** A page of the repository, read as the documentation shows it. */
+const repositoryFile = (path: string) =>
+  readFile(new URL(`../../../../../${path}`, import.meta.url), "utf8");
+
+void test("the install line the refusal names is the documented one", async () => {
+  const documented = nodeInstallCommand("canary");
+  const install = await repositoryFile("docs/getting-started/install.mdx");
+  const readme = await repositoryFile("services/node/README.md");
+  assert.ok(
+    readme.split("\n").includes(documented),
+    "the Node's README shows the line with canary",
+  );
+  assert.ok(
+    install.split("\n").some((line) => line.startsWith(documented)),
+    "the install page shows the line with canary",
+  );
+  assert.ok(
+    install.includes(`\`${nodeInstallCommand("<version>")}\``),
+    "the install page names the line the refusal prints, with <version>",
+  );
+});
 
 void test(
   "a maia-node too old to report its version from service start is refused before it starts",

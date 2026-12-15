@@ -25,8 +25,10 @@ import {
   parseArguments,
   pnpmOf,
   redact,
+  registryInstallPlan,
   settled,
   verdictsOf,
+  versionIn,
 } from "./measure.mjs";
 import {
   answerOf,
@@ -36,9 +38,13 @@ import {
   raiseCapacity,
   resultOf,
   rssOf,
+  sandboxFixture,
   setUp,
   strayProcesses,
+  tearDown,
 } from "./measure-node.mjs";
+import { storyStep } from "./onboarding-drive.mjs";
+import { assertSandboxed } from "./sandbox.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -102,6 +108,79 @@ void test("the arguments take the KPI's defaults and refuse a bad value", () => 
     () => parseArguments(["idle-footprint", "--sessions", "1,x"]),
     /--sessions/u,
   );
+});
+
+void test("--from names published packages by dist-tag or version, and install refuses it", () => {
+  assert.equal(parseArguments(["steer"]).options.from, undefined);
+  assert.equal(
+    parseArguments(["steer", "--from", "canary"]).options.from,
+    "canary",
+  );
+  assert.equal(
+    parseArguments(["first-run", "--from", "0.1.0-canary.378"]).options.from,
+    "0.1.0-canary.378",
+  );
+  assert.throws(
+    () => parseArguments(["steer", "--from", "../x.tgz"]),
+    /--from takes an npm dist-tag or version/u,
+  );
+  assert.throws(
+    () => parseArguments(["steer", "--from", "file:x"]),
+    /--from takes an npm dist-tag or version/u,
+  );
+  assert.throws(
+    () => parseArguments(["install", "--from", "canary"]),
+    /install installs the canary itself/u,
+  );
+  assert.throws(
+    () => parseArguments(["steer", "--from"]),
+    /--from needs a value/u,
+  );
+});
+
+void test("the registry install plan runs the quick start's lines for both packages at one spec", () => {
+  const plan = registryInstallPlan("0.1.0-canary.7");
+  assert.deepEqual(plan.before, [
+    ["pnpm", "config", "set", "minimum-release-age", "0", "--global"],
+  ]);
+  assert.deepEqual(plan.lines, [
+    [
+      "pnpm",
+      "config",
+      "set",
+      "package-import-method",
+      "clone-or-copy",
+      "--global",
+    ],
+    [
+      "pnpm",
+      "add",
+      "-g",
+      "@maiaos/cli@0.1.0-canary.7",
+      "@maiaos/node@0.1.0-canary.7",
+    ],
+  ]);
+});
+
+void test("the quick start still holds the lines the registry install plan runs", () => {
+  const quickStart = readFileSync(
+    join(here, "../../docs/getting-started/quick-start.mdx"),
+    "utf8",
+  );
+  assert.match(
+    quickStart,
+    /pnpm config set package-import-method clone-or-copy --global/u,
+  );
+  assert.match(
+    quickStart,
+    /pnpm add -g .*@maiaos\/cli@canary @maiaos\/node@canary/u,
+  );
+});
+
+void test("a version reads from a program's output", () => {
+  assert.equal(versionIn("0.1.0-canary.378\n"), "0.1.0-canary.378");
+  assert.equal(versionIn("maia-node 1.2.3"), "1.2.3");
+  assert.equal(versionIn("no version"), undefined);
 });
 
 void test("a flag without its value fails", () => {
@@ -264,11 +343,16 @@ void test("a blocked result gets no budget verdict", async () => {
     loads: [1],
     notes: [],
     series: [seriesOf("back-to-work", "ms", [10, 20])],
+    settings: [],
   };
   const verdicts = await verdictsOf(kpi, measured);
   assert.equal(verdicts.length, 1);
   assert.deepEqual(
     await verdictsOf(kpi, { ...measured, blocked: "run 3 came back failed" }),
+    [],
+  );
+  assert.deepEqual(
+    await verdictsOf(kpi, { ...measured, failed: "maia node start exited 74" }),
     [],
   );
 });
@@ -278,6 +362,18 @@ void test("a KPI that throws gives a blocked result without a series", async () 
   assert.equal(measured.blocked, "took too long");
   assert.deepEqual(measured.series, []);
   assert.equal(measured.loads.length, 1);
+});
+
+void test("a KPI whose judged step went wrong gives a failed result, not a blocked one", async () => {
+  const measured = await settled(
+    storyStep(
+      "the queued message's answer",
+      Promise.reject(new Error("timed out")),
+    ),
+  );
+  assert.equal(measured.failed, "the queued message's answer: timed out");
+  assert.equal(measured.blocked, undefined);
+  assert.deepEqual(measured.series, []);
 });
 
 void test("a reason names no fixture root and no home folder", () => {
@@ -419,4 +515,35 @@ void test("an interrupt stops the Node a run started and removes its root", asyn
   await exited;
   assert.equal(await gone(pid), true, "the Node outlived the interrupt");
   assert.equal(existsSync(root), false);
+});
+
+void test("a fixture for published packages runs their programs, with every folder inside its root", async () => {
+  const fixture = await sandboxFixture({
+    cli: "/opt/example/maia",
+    node: "/opt/example/maia-node",
+  });
+  try {
+    assertSandboxed(fixture.environment, fixture.root);
+    assert.equal(fixture.environment.MAIA_BENCH_CLI, join(fixture.bin, "maia"));
+    assert.equal(fixture.environment.MAIA_TEST_MODE, undefined);
+    assert.equal(fixture.environment.NODE_ENV, undefined);
+    assert.ok(
+      Object.keys(fixture.environment).every(
+        (key) => !key.startsWith("MAIA_NODE_TEST_"),
+      ),
+      "a release build runs without test switches",
+    );
+    assert.deepEqual(fixture.nodeCommand, [join(fixture.bin, "maia-node")]);
+    assert.match(
+      readFileSync(join(fixture.bin, "maia-node"), "utf8"),
+      /exec "\/opt\/example\/maia-node" "\$@"/u,
+    );
+    assert.ok(
+      String(fixture.environment.PATH).startsWith(join(fixture.root, "bin")),
+      "the stand-in Codex comes first on the PATH",
+    );
+  } finally {
+    await tearDown(fixture);
+  }
+  assert.ok(!existsSync(fixture.root));
 });

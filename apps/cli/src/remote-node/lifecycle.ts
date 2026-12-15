@@ -7,7 +7,11 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 
-import { discoveryError, discoveryReason } from "../local-node/index.js";
+import {
+  discoveryError,
+  discoveryReason,
+  outcomeCanBeAmbiguous,
+} from "../local-node/index.js";
 import type { NodeExit, StartLocalNode } from "../local-node/launch/index.js";
 
 /**
@@ -64,8 +68,13 @@ type Presence =
   | { readonly tag: "absent" | "unsettled" };
 
 /**
- * `transport_failed` means nothing answers: no descriptor, or one whose
- * process ended, since a crashed Node's endpoint refuses the connection.
+ * `transport_failed` means nothing answers: no descriptor, or a Node whose
+ * process ended. A status read whose outcome is unknown also got no answer: the
+ * SDK reports it for a request it sent to the endpoint of a crashed Node's
+ * descriptor, which refuses the connection. Either way the start launches
+ * `maia-node`, whose profile lock decides: it takes over the lock of a Node
+ * whose process ended and refuses (exit 75) beside one that still runs, so
+ * a live Node keeps its lock and the start looks again after a backoff.
  * `discovery_invalid` comes from a Node that answers with an identity that
  * does not check out yet (it starts or stops) or from a descriptor folder
  * that is unsafe; neither is a stale descriptor, so the start waits for it
@@ -81,7 +90,7 @@ const observe = (lifecycle: LocalLifecycle) =>
     Effect.catch((error) => {
       const reason = discoveryReason(error);
       const refusal = discoveryError(error);
-      if (reason === "transport_failed")
+      if (reason === "transport_failed" || outcomeCanBeAmbiguous(error))
         return Effect.succeed<Presence>({ tag: "absent" });
       if (reason !== "discovery_invalid" && refusal !== undefined)
         return Effect.fail(new LifecycleError({ error: refusal }));

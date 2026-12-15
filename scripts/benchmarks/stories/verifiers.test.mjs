@@ -85,10 +85,12 @@ const turn = (input, responseText, totalTokens = 1200) =>
   ok("session turn show", {
     turn: { input: { text: input }, responseText, tokenUsage: { totalTokens } },
   });
-/** @param {ReadonlyArray<string>} types @returns {Reply} */
+/** @param {ReadonlyArray<string | { eventType: string; payload: object }>} types @returns {Reply} */
 const events = (types) =>
   ok("session events list", {
-    items: types.map((eventType) => ({ eventType })),
+    items: types.map((type) =>
+      typeof type === "string" ? { eventType: type } : type,
+    ),
   });
 /** @param {ReadonlyArray<object>} items @param {string} [second] how the second Node answers @returns {Reply} */
 const list = (items, second = "reachable") =>
@@ -261,6 +263,33 @@ const waiting = [
   [queueKey("s2"), ok("session turn queue", { queue: [{ turnId: "turn_9" }] })],
 ];
 
+/** A `turn.failed` event; an unknown outcome marks a cut turn. @param {string} state @param {string} reason */
+const failedTurn = (state, reason) => ({
+  eventType: "turn.failed",
+  payload: { reason, state },
+});
+
+/** The latest turn of s1 completed, but a stop cut an earlier one and nothing resumed it. @type {World} */
+const cutEarlier = [
+  [
+    eventsKey("s1"),
+    events([
+      "turn.queued",
+      "turn.started",
+      failedTurn("outcome-unknown", "runtime_exited"),
+      ...typical,
+    ]),
+  ],
+];
+
+/** s1 holds a queued turn a person cancelled before it ran. @type {World} */
+const cancelledQueued = [
+  [
+    eventsKey("s1"),
+    events([...typical, "turn.queued", failedTurn("failed", "turn_rejected")]),
+  ],
+];
+
 /** Exit status of the stories that cannot pass on a healthy Node. @type {Map<string, number>} */
 const unchecked = new Map([
   ["signed-trigger", 3],
@@ -312,7 +341,49 @@ void test("every story fails when its own outcome is missing", () => {
       1,
       `${id} accepts a waiting turn`,
     );
+    const cut = patched(healthyWorld(worldSize(id)), cutEarlier);
+    assert.equal(
+      verify(id, { world: cut }).status,
+      1,
+      `${id} accepts an earlier turn that was cut`,
+    );
   });
+});
+
+void test("a settled Node reads every page of events for a cut turn", () => {
+  const firstPage = Array.from({ length: 32 }, () => "turn.queued");
+  const world = patched(healthyWorld(worldSize("resume-after-kill")), [
+    [
+      eventsKey("s1"),
+      ok("session events list", {
+        items: firstPage.map((eventType) => ({ eventType })),
+        nextSessionCursor: "32",
+      }),
+    ],
+    [
+      `${eventsKey("s1")} --after 32`,
+      events([failedTurn("outcome-unknown", "runtime_exited"), ...typical]),
+    ],
+  ]);
+  const { reason, status } = verify("resume-after-kill", { world });
+  assert.equal(status, 1);
+  assert.match(reason ?? "", /s1 has 1 turn\(s\) cut and never resumed/u);
+});
+
+void test("a settled Node may hold a queued turn a person cancelled", () => {
+  const world = patched(healthyWorld(worldSize("queue-and-cancel")), [
+    ...cancelledQueued,
+    [
+      eventsKey("s2"),
+      events([
+        ...typical,
+        "turn.queued",
+        failedTurn("failed", "turn_rejected"),
+      ]),
+    ],
+  ]);
+  const { reason, status } = verify("queue-and-cancel", { world });
+  assert.equal(status, 0, reason ?? "no reason");
 });
 
 void test("a story that needs a fixture is unsupported without one and fails when it fails", () => {

@@ -23,9 +23,9 @@ pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @m
 ```
 
 To embed the library in your own process, first deny three install scripts
-it does not need, in the `pnpm-workspace.yaml` beside your project's
-`package.json`. Create the file if there is none; if it already has
-`allowBuilds`, add these three entries to it:
+it does not need, in the `pnpm-workspace.yaml` at your workspace root (beside
+`package.json` in a single-package project). Create the file if there is
+none; if it already has `allowBuilds`, add these three entries to it:
 
 ```yaml
 allowBuilds:

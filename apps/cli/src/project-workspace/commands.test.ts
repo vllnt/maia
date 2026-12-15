@@ -34,7 +34,7 @@ const unavailable = () =>
     error: {
       code: "node_unavailable" as const,
       message:
-        "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+        "The local Maia node is unavailable: start it with 'maia node start', then retry.",
       retryable: true,
     },
     ok: false as const,
@@ -107,7 +107,7 @@ void test("classifies invalid cursors before I/O and renders mutation recovery",
           error: {
             code: "node_unavailable",
             message:
-              "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+              "The local Maia node is unavailable: start it with 'maia node start', then retry.",
             retryable: true,
           },
           ok: false,
@@ -137,7 +137,7 @@ void test("classifies invalid cursors before I/O and renders mutation recovery",
     error: {
       code: "node_unavailable",
       message:
-        "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+        "The local Maia node is unavailable: start it with 'maia node start', then retry.",
       retryable: true,
     },
     ok: false,
@@ -815,7 +815,7 @@ const unavailableResult = {
   error: {
     code: "node_unavailable",
     message:
-      "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+      "The local Maia node is unavailable: start it with 'maia node start', then retry.",
     retryable: true,
   },
   ok: false,

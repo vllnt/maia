@@ -31,15 +31,22 @@ import { percentile } from "./onboarding-drive.mjs";
  *   commit: string;
  *   environment: Environment;
  *   executor: string;
+ *   failed?: string;
  *   kpi: string;
  *   measuredAt: string;
  *   notes: ReadonlyArray<string>;
+ *   product?: Product;
  *   runs: number;
  *   schema: "maia.bench.kpi/v1";
  *   series: ReadonlyArray<Series>;
+ *   settings?: ReadonlyArray<string>;
  *   story: string;
  *   warmup: number;
  * }>} KpiResult
+ * `blocked` when the run could not judge the story, `failed` when a step it
+ * judges went wrong; `settings` names each Node setting the run used that a
+ * user's default Node does not have.
+ * @typedef {Readonly<{ commit: string; from: string; versions: Readonly<{ cli: string; node: string }> }>} Product the published packages a `--from` run installed: the spec asked for, the versions installed and the commit the CLI reports
  * @typedef {Readonly<{ budget: string; series: string; statistic: "p50" | "p95"; story: string; toUnit: number }>} BudgetRule which budget of which story judges which series: `toUnit` turns the budget's unit into the series' unit
  */
 
@@ -86,14 +93,23 @@ const resultSchema = Schema.Struct({
     os: text,
   }),
   executor: text,
+  failed: Schema.optionalKey(text),
   kpi: Schema.String.check(Schema.isPattern(/^[a-z][a-z\d-]*$/u)),
   measuredAt: Schema.String.check(
     Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
   ),
   notes: Schema.Array(text),
+  product: Schema.optionalKey(
+    Schema.Struct({
+      commit: Schema.String.check(Schema.isPattern(/^[\da-f]{40}$/u)),
+      from: text,
+      versions: Schema.Struct({ cli: text, node: text }),
+    }),
+  ),
   runs: Schema.Int.check(Schema.isGreaterThan(0)),
   schema: Schema.Literal(KPI_SCHEMA),
   series: Schema.Array(seriesSchema),
+  settings: Schema.optionalKey(Schema.Array(text)),
   story: Schema.String.check(Schema.isPattern(/^[a-z][a-z\d-]*$/u)),
   warmup: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });

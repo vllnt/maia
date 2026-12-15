@@ -14,6 +14,7 @@ export {
 export {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
+  claimRecoveryAfterExit,
   claimSessionToolRefresh,
   completeSessionActivation,
   failSessionActivation,
