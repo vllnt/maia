@@ -291,18 +291,7 @@ const startProgram = Effect.fn("UpgradeSuite.startProgram")(function* (
     ),
   );
   if (!("outcome" in created) || created.outcome !== "acknowledged") {
-    const shown =
-      "terminalId" in created
-        ? yield* via(client, (node, options) =>
-            node.showTerminal({ terminalId: created.terminalId }, options),
-          ).pipe(Effect.option)
-        : Option.none();
-    const cleanup = Option.map(shown, ({ terminal }) =>
-      "cleanup" in terminal ? terminal.cleanup : undefined,
-    );
-    return yield* Effect.die(
-      `The Terminal create was not acknowledged; its cleanup: ${JSON.stringify(Option.getOrUndefined(cleanup))}.`,
-    );
+    return yield* Effect.die("The Terminal create was not acknowledged.");
   }
   const terminalId = created.terminal.id;
   const { controller, revision } = yield* takeControl(
