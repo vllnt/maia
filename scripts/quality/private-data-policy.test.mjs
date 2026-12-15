@@ -125,6 +125,37 @@ void test("only the runner's own home passes, not a lookalike", () => {
   assert.deepEqual(matches("/home/runner/work, /home/runner."), []);
 });
 
+void test("a placeholder account passes with or without a trailing slash", () => {
+  ["<user>", "<name>", "<you>", "$USER", "${USER}", "you", "me"].forEach(
+    (name) => {
+      [
+        `HOME=/home/${name} exec x`,
+        `HOME=/home/${name}`,
+        `/home/${name}/.local/bin`,
+        `"/home/${name}"`,
+        `'/home/${name}'`,
+        `\`/home/${name}\``,
+        `/Users/${name}/notes`,
+        `C:\\Users\\${name}\\notes`,
+      ].forEach((line) => {
+        assert.deepEqual(matches(line), [], line);
+      });
+    },
+  );
+});
+
+void test("a real-looking account stays flagged, even one a placeholder starts", () => {
+  ["alice", "alice/x", "youth", "you-x", "you.x", "meg", "me2/x"].forEach(
+    (name) => {
+      assert.deepEqual(
+        matches(`/home/${name}`),
+        [{ kind: "user-home path", line: 1 }],
+        name,
+      );
+    },
+  );
+});
+
 void test("test files and test folders skip the location classes, never the terms", () => {
   const text = classes.map(([, value]) => value).join("\n");
   const termOnly = [{ kind: "private term", line: 3 }];
