@@ -387,7 +387,8 @@ describe("bundled Skills package identity", () => {
  * dependencies linked beside it by relative links.
  */
 const storeInstall = () => {
-  const base = mkdtempSync(join(tmpdir(), "maia-skills-store-"));
+  // The check works on real paths; macOS reaches its temporary folder through a link.
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "maia-skills-store-")));
   roots.push(base);
   const links = join(base, "store/v11/links");
   const folder = (name: string, version: string, hash: string): string =>
@@ -486,6 +487,12 @@ describe("bundled Skills package in a pnpm 11 global install", () => {
       },
     ],
     [
+      "a store folder whose hash is not hexadecimal",
+      ({ folder, skills }: StoreInstall) => {
+        relink(tarCopy(folder("tar", "1.0.0", "zz99")), join(skills, "tar"));
+      },
+    ],
+    [
       "a store folder whose version is not the package's",
       ({ folder, skills }: StoreInstall) => {
         relink(tarCopy(folder("tar", "9.9.9", "ee55")), join(skills, "tar"));
@@ -558,6 +565,23 @@ describe("bundled Skills package in a pnpm 11 global install", () => {
     ).then(() => "", String);
     expect(swapped).toBe(true);
     expect(outcome).toMatch(/Skills/u);
+  });
+
+  it("refuses store folders for a Node that is not itself in the store", async () => {
+    const { links, skills } = storeInstall();
+    // Four folders below `links`, like a store folder, but not the Node's own one.
+    const node = join(links, "a/b/c/d/node_modules");
+    put(
+      join(node, "@maiaos/node/package.json"),
+      manifest("@maiaos/node", { version: "0.1.0" }),
+    );
+    put(join(node, "@maiaos/node/main.mjs"), "");
+    symlinkSync(relative(node, join(skills, "skills")), join(node, "skills"));
+    expect(
+      await refusal({
+        fromUrl: pathToFileURL(join(node, "@maiaos/node/main.mjs")).href,
+      }),
+    ).toMatch(/Skills/u);
   });
 
   it("refuses a store link moved after the check to an identical copy", async () => {
