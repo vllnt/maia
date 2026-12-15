@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { MaiaClientError } from "@maiaos/sdk";
+import { MaiaClientError, type ProtocolError } from "@maiaos/sdk";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -50,7 +50,12 @@ const startingNode = (() => {
   });
 })();
 
-type Launch = { readonly exits?: number; readonly serves: boolean };
+type Launch = {
+  /** The error the launched Node wrote to its error file before it exited. */
+  readonly error?: ProtocolError;
+  readonly exits?: number;
+  readonly serves: boolean;
+};
 
 type Machine = {
   readonly dependencies: CliDependencyResolver;
@@ -146,7 +151,12 @@ const fakeMachine = (
           exited:
             launch.exits === undefined
               ? Effect.never
-              : Effect.succeed(launch.exits),
+              : Effect.succeed({
+                  code: launch.exits,
+                  ...(launch.error === undefined
+                    ? {}
+                    : { error: launch.error }),
+                }),
           via: "process",
         };
       }),
@@ -288,6 +298,41 @@ void test("node start reports at once a Node that exits before it is ready with 
   assert.match(result.stderr, /"code":"node_unavailable"/u);
   assert.match(result.stderr, /exited with code 70/u);
   assert.match(result.stderr, /'maia-node --profile work'/u);
+});
+
+/** The refusal `maia-node` gives for a worker package a login umask of 002 left group-writable. */
+const WRITABLE_PACKAGE: ProtocolError = {
+  code: "path_invalid",
+  message:
+    "The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w '/opt/maia/agent'.",
+  retryable: false,
+};
+
+void test("node start shows the reason a Node that exits before it is ready wrote, as JSON and for a person", async () => {
+  const launch = { error: WRITABLE_PACKAGE, exits: 70, serves: false };
+  const json = await run(
+    ["--json", "--profile", "work", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.equal(json.code, 69);
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: {
+      code: "node_unavailable",
+      message: `The Node did not start: ${WRITABLE_PACKAGE.message}`,
+      retryable: false,
+    },
+    ok: false,
+  });
+  const human = await run(
+    ["--profile", "work", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.equal(human.code, 69);
+  assert.match(
+    human.stderr,
+    /The Node did not start: The managed Pi worker package is writable by group or others/u,
+  );
+  assert.doesNotMatch(human.stderr, /exited with code/u);
 });
 
 void test("node start gives up on a Node that never answers ready at the 60 s deadline", async () => {

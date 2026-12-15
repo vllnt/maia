@@ -1,6 +1,8 @@
+import { isAbsolute } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { ProtocolError } from "@maiaos/protocol";
-import { Effect, type Layer } from "effect";
+import { Effect, FileSystem, type Layer, Option } from "effect";
 
 import {
   runDesktopNode,
@@ -128,6 +130,8 @@ export type RunNodeCliOptions = {
 type DesktopArguments = {
   readonly bootstrapChannel?: true;
   readonly command: "desktop";
+  /** `--error-file`: where a start that fails also writes its `--json` error line. */
+  readonly errorFile?: string;
   readonly json: boolean;
   readonly profile?: string;
 };
@@ -144,11 +148,12 @@ type ParsedArguments =
   | { readonly command: "help" | "version"; readonly json: boolean };
 
 const BOOTSTRAP_CHANNEL_OPTION = "--bootstrap-channel";
+const ERROR_FILE_OPTION = "--error-file";
 const HELP_ALIASES = new Set(["help", "--help", "-h"]);
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
 
 const HELP_USAGE = [
-  "maia-node [--json] [--profile <name>] [--bootstrap-channel]",
+  "maia-node [--json] [--profile <name>] [--bootstrap-channel] [--error-file <path>]",
   "maia-node [--json] --help",
   "maia-node [--json] help",
   "maia-node [--json] --version",
@@ -254,13 +259,16 @@ const writeSuccess = (
   io.stdout(formatHuman(result));
 };
 
+const errorLine = (error: ProtocolError): string =>
+  `${JSON.stringify({ error, ok: false })}\n`;
+
 const writeError = (
   error: ProtocolError,
   json: boolean,
   io: NodeCliIo,
 ): void => {
   if (json) {
-    io.stderr(`${JSON.stringify({ error, ok: false })}\n`);
+    io.stderr(errorLine(error));
     return;
   }
   io.stderr(`maia-node: ${error.message}\nRun 'maia-node --help' for usage.\n`);
@@ -392,7 +400,49 @@ const parseCommand = (
     : commandError(command);
 };
 
-const parseArguments = (
+const isProtocolError = (
+  parsed: ParsedArguments | ProtocolError,
+): parsed is ProtocolError => "code" in parsed;
+
+type ErrorFileOption = {
+  readonly errorFile?: string;
+  readonly rest: readonly string[];
+};
+
+/** Takes `--error-file <path>` out of the arguments; the path must be absolute. */
+const takeErrorFile = (
+  arguments_: readonly string[],
+): ErrorFileOption | ProtocolError => {
+  const index = arguments_.indexOf(ERROR_FILE_OPTION);
+  if (index === -1) return { rest: arguments_ };
+  if (arguments_.lastIndexOf(ERROR_FILE_OPTION) !== index)
+    return argumentError(
+      `Option '${ERROR_FILE_OPTION}' may be used only once.`,
+    );
+  const errorFile = arguments_[index + 1];
+  if (errorFile === undefined || !isAbsolute(errorFile))
+    return argumentError(
+      `Option '${ERROR_FILE_OPTION}' requires an absolute file path.`,
+    );
+  return {
+    errorFile,
+    rest: arguments_.filter((_, at) => at !== index && at !== index + 1),
+  };
+};
+
+const withErrorFile = (
+  parsed: ParsedArguments | ProtocolError,
+  errorFile: string | undefined,
+): ParsedArguments | ProtocolError => {
+  if (errorFile === undefined || isProtocolError(parsed)) return parsed;
+  return parsed.command === "desktop"
+    ? { ...parsed, errorFile }
+    : argumentError(
+        `Option '${ERROR_FILE_OPTION}' may be used only when starting the Node.`,
+      );
+};
+
+const parseOptions = (
   arguments_: readonly string[],
 ): ParsedArguments | ProtocolError => {
   const jsonCount = arguments_.filter((value) => value === "--json").length;
@@ -419,9 +469,14 @@ const parseArguments = (
       );
 };
 
-const isProtocolError = (
-  parsed: ParsedArguments | ProtocolError,
-): parsed is ProtocolError => "code" in parsed;
+const parseArguments = (
+  arguments_: readonly string[],
+): ParsedArguments | ProtocolError => {
+  const taken = takeErrorFile(arguments_);
+  return "rest" in taken
+    ? withErrorFile(parseOptions(taken.rest), taken.errorFile)
+    : taken;
+};
 
 type ErrorReport = {
   readonly error: ProtocolError;
@@ -455,21 +510,64 @@ const desktopRuntimeOptions = (
     : { runtimeRootOverride: options.runtimeRootOverride }),
 });
 
+/**
+ * Opens the file `--error-file` names before the start, new and readable by
+ * its owner alone, so a failure much later writes to the file its caller
+ * made the folder for, even once that caller removed it. None without the
+ * option or when the file cannot exist: the start goes on and reports on
+ * stderr.
+ */
+const openErrorFile = (path: string | undefined) =>
+  path === undefined
+    ? Effect.succeedNone
+    : Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        return yield* fileSystem.open(path, {
+          flag: "wx",
+          mode: 0o600,
+          noFollow: true,
+        });
+      }).pipe(Effect.option);
+
+const writeErrorFile = (
+  file: Option.Option<FileSystem.File>,
+  error: ProtocolError,
+) =>
+  Option.match(file, {
+    onNone: () => Effect.void,
+    onSome: (open) =>
+      open
+        .writeAll(new TextEncoder().encode(errorLine(error)))
+        .pipe(Effect.ignore),
+  });
+
 const runDesktop = (parsed: DesktopArguments, options: RunNodeCliOptions) => {
   const dependencies = options.dependencies ?? { startDesktop: runDesktopNode };
-  return dependencies.startDesktop(desktopRuntimeOptions(parsed, options)).pipe(
-    Effect.as(0),
-    Effect.catch((error) =>
-      Effect.sync(() =>
-        reportError({
-          error: toProtocolError(error),
-          exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
-          io: options.io,
-          json: parsed.json,
+  return Effect.gen(function* () {
+    const errorFile = yield* openErrorFile(parsed.errorFile);
+    return yield* dependencies
+      .startDesktop(desktopRuntimeOptions(parsed, options))
+      .pipe(
+        Effect.as(0),
+        Effect.catch((error) => {
+          const failure = toProtocolError(error);
+          return writeErrorFile(errorFile, failure).pipe(
+            Effect.andThen(
+              Effect.sync(() =>
+                reportError({
+                  error: failure,
+                  exitCode: error.retryable
+                    ? EXIT_TEMPORARY_FAILURE
+                    : EXIT_SOFTWARE,
+                  io: options.io,
+                  json: parsed.json,
+                }),
+              ),
+            ),
+          );
         }),
-      ),
-    ),
-  );
+      );
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
 };
 
 const runStateCheck = (
@@ -616,6 +714,7 @@ const runService = (
     ...(options.serviceServices === undefined
       ? {}
       : { services: options.serviceServices }),
+    version: options.version,
   });
 
 export const runNodeCli = (

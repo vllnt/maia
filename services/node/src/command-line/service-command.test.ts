@@ -537,6 +537,7 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
               profile: "default",
               schema: "maia.user-service/v1",
               started: false,
+              version: "0.0.0",
             },
           },
         });

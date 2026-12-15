@@ -761,8 +761,10 @@ for a 1-minute load below 4.
 
 Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
-exist; nothing runs a story yet, because the fault injector (AX-1d) and the
-drivers (AX-1e) come later, and CI does not run the lint yet.
+exist. No agent driver runs a whole story yet, because the fault injector
+(AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
+`pnpm bench:measure` measures the KPIs of six stories unattended
+([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
 in format `maia.bench.story/v1`, with its verifier at
@@ -801,6 +803,109 @@ not fire (`MAIA_BENCH_FAULTS`, comma-separated) or when Maia has no command for
 the outcome yet (the signed trigger). `scripts/benchmarks/stories/verify.mjs` holds the shared
 checks, and `verifiers.test.mjs` runs every verifier against a fake CLI to prove
 it passes on its outcome, fails without it and never passes with no CLI.
+
+### Measured KPIs
+
+`scripts/benchmarks/measure.mjs` measures one story KPI without a person and
+prints one JSON result. It starts its own Node: HOME, `MAIA_HOME`,
+`XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` and `TMPDIR` sit under
+a fresh temporary folder, the Node picks its own loopback port, and the runner
+stops only the processes it started. An interrupt (Ctrl-C, SIGTERM) still
+stops that Node and removes the folder. It never touches a running Node or
+`~/.maia`. Build first, as for the onboarding drive.
+
+```sh
+pnpm bench:measure start-and-send [--runs 20] [--warmup 3]
+pnpm bench:measure resume-after-restart [--runs 5]
+pnpm bench:measure resume-after-kill [--runs 5]
+pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seconds 60]
+pnpm bench:measure steer [--runs 20] [--warmup 3]
+pnpm bench:measure install [--runs 1]
+pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
+```
+
+`--warmup` applies to `start-and-send` and `steer`; the other KPIs run no
+warm-up and refuse it. The file name holds the time to the millisecond, and
+the runner never replaces an existing result: a second write of the same
+name fails.
+
+Every KPI but `install` runs this checkout's build against the stand-in
+agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
+number: what is left is Maia's own time. Times come from the Node's own
+`recordedAt` on the Session's stream, so the time a reader takes to see a
+record does not count. An answer is a completed assistant message
+(`item.completed`), as in the onboarding drive.
+
+- `start-and-send`: from `maia session create` with a first message to the
+  first completed answer of the new Session. Each run opens a new Session on
+  the same Node and stops it once it has answered; warm-up Sessions do not
+  count.
+- `resume-after-restart` and `resume-after-kill`: the Node gets SIGTERM, or
+  its process group gets SIGKILL, while one Session is idle. The clock starts
+  as the new Node spawns and stops at the answer to a message sent to that
+  Session (`back-to-work`); `node-ready` is the spawn to the Node's ready line.
+- `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
+  resident set (`VmRSS`) of the Node with every descendant process
+  (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
+  then stayed idle for `--idle-seconds`. The story's `rssMiB` budget judges
+  `tree-rss-16`; PSS, the proportional share, is never above RSS and
+  shrinks when other processes map the same pages, so it cannot stand in
+  for it. The tree also counts a process that left the Node's tree but
+  names its root. A Node that ends during the wait blocks its count. Each
+  run is a fresh root whose Node started once before, uncounted, to fill
+  its compile cache.
+  When the Node refuses a count, the result is `blocked` with the Node's
+  reason, the smaller counts keep their series and larger counts are
+  skipped.
+- `steer`: a Session holds its turn running, and a message goes to it with
+  `session turn send --now`. The clock stops at the agent's answer to it.
+- `install`: the quick start's install lines put the published canary into
+  an empty pnpm home with an empty store, then its first-run path runs to a
+  first answer from a coding-agent CLI already signed in on the machine.
+  The install lines run with a fresh HOME, so pnpm starts from an empty
+  store; before the clock starts, that HOME sets pnpm's
+  `minimum-release-age` to 0, because pnpm 11 skips versions younger than
+  7 days by default and would install an older build than the current
+  canary. The first run keeps the caller's HOME, so the agent finds its own
+  sign-in, which Maia never reads, and the agent writes its own state there
+  as in any Session; Maia's own state still sits under the temporary folder,
+  and `MAIA_BENCH_CLI` points the runner at the installed CLI. The install
+  and the first run get the caller's `PATH`, `HOME`, `USER`, `LANG`, `TERM`
+  and `SHELL` and nothing else: a caller inside a Maia Session holds
+  variables that would point the CLI at that Session's Node. `maia setup`
+  runs with `--yes`, and the first run keeps the default Session limits. The
+  runner finds the agent by its CLI on `PATH`: an agent that has not signed
+  in shows up as a timeout. With no agent CLI, or when a step fails, the
+  result says `blocked` and why.
+
+Some settings differ from a default Node, and every result's `notes` says
+so: the CPU headroom check is off, so a busy host cannot refuse a Session;
+outside `install`, the Node may run 64 active Sessions instead of 8, and
+the stand-in account may run 64 Sessions instead of 2, so idle Sessions can
+stay open.
+
+A result is `maia.bench.kpi/v1` (`scripts/benchmarks/kpi-result.mjs`, Effect
+Schema, strict). It holds each series' raw samples with their p50 and p95
+(nearest rank), the run and warm-up counts, the agent that answered, the
+command without `--out`, the commit (`-dirty` with local changes), the UTC
+time, and the machine: OS, kernel, CPU model and count, memory, Node.js
+version and the one-minute load average before each run. It names no host,
+user, address or path. `busyHost` is true when a load average passed 10.
+`budgets` judges the p95 against the story's budget (`wallSeconds`,
+`recoverySeconds` or `rssMiB`); the command exits 1 when a budget is missed
+or a step was blocked. A run that did not finish makes the result
+`blocked`, with no budget verdict: its series would miss that run. A KPI
+that fails part way also gives a `blocked` result. A reason or note names
+no temporary folder or home folder. Measured values stay out of this repository: write
+them to a private folder with `--out`.
+
+`kpi-result.test.mjs` and `measure.test.mjs` in `pnpm test:tooling` prove a
+result decodes, that a missing or unknown field fails naming the KPI, that a
+series over its budget fails it, that a written result is its owner's alone
+and never replaced, that a blocked result gets no verdict, that an
+interrupt stops the Node and removes its folder, that the install run gives
+the CLI no `MAIA_*` variable of its caller, and that every KPI's budget
+exists in its story.
 
 ### Adapter
 

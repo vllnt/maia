@@ -36,9 +36,12 @@ Not covered, and not claimed:
   it swaps a Node by stopping it and starting the next from the same commit
   over the same state. Its packed-install case runs the real swap: the
   updater's install step updates 2 installed Nodes from the previous build to
-  the packed canary under the surviving program. `pnpm metrics:canary` runs
-  that case per recorded canary, on a host with a user service manager; no CI
-  job runs it.
+  the packed canary under the surviving program. A second packed case kills
+  the updated Node's main process 3 times; the unit records each crash, and
+  the next updater run rolls the Node back to the previous build under the
+  surviving program. `pnpm metrics:canary` runs both cases per recorded
+  canary, on a host with a user service manager, and the daily Canary update
+  workflow runs that command; pull request CI does not.
 - A change of code across the swap. Both builds of the packed-install case are
   the same commit, packed as two versions.
 - A reboot of a real host (PT0).
