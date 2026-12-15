@@ -7,7 +7,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { listTerminalEvents } from "../../../terminal/storage/index.js";
 import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
 import {
@@ -183,13 +182,14 @@ describe("terminal output migration: output is never stored", () => {
         .all(terminalId)
         .map((row) => ({ ...row })),
     ).toEqual([{ cursor: 2, metadata: gapMetadata, type: "gap" }]);
-    const events = listTerminalEvents(database, {
-      afterTerminalCursor: "0",
-      limit: 8,
-      terminalId,
-    });
-    expect(events.headTerminalCursor).toBe("2");
-    expect(events.items).toMatchObject([{ cursor: "2", type: "gap" }]);
+    expect(
+      database
+        .prepare(
+          `SELECT event_head AS head FROM terminal_live_sessions
+           WHERE terminal_id = ?`,
+        )
+        .get(terminalId),
+    ).toEqual({ head: 2 });
     expect(tablesHoldingOutput(database, marker)).toEqual([]);
     database.close();
     expect(databaseFilesHoldOutput(path, marker)).toBe(false);
