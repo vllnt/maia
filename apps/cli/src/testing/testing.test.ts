@@ -314,8 +314,10 @@ void test("a pinned leaf that reaches this machine's Node sends the same operati
   assert.deepEqual(
     routed.flatMap(({ leaf, observed }) => {
       const seen = named.find((item) => item.leaf === leaf)?.observed;
+      // A leaf may send its reads concurrently, `project propose` among them, so the order each transport saw them in varies; compare the operations, not the order.
       const sameOperations =
-        JSON.stringify(seen?.remote) === JSON.stringify(observed.local);
+        JSON.stringify(seen?.remote.toSorted()) ===
+        JSON.stringify(observed.local.toSorted());
       const lookupOnly = seen?.local.every(
         (method) => method === REGISTRY_LOOKUP,
       );
