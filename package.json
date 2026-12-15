@@ -27,6 +27,7 @@
   },
   "scripts": {
     "bench:lint": "node scripts/benchmarks/stories/lint.mjs",
+    "bench:measure": "node scripts/benchmarks/measure.mjs",
     "build": "turbo run build",
     "build:desktop": "pnpm --filter @maiaos/desktop build:native",
     "check": "pnpm check:quality && pnpm test",

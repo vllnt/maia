@@ -1,0 +1,480 @@
+import { Buffer } from "node:buffer";
+import { spawn } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import process from "node:process";
+
+import { readUsage } from "../metrics/terminal/usage.mjs";
+
+import {
+  at,
+  cliCommand,
+  firstAnswer,
+  guardExit,
+  isAnswer,
+  killGroup,
+  makeFixture,
+  NODE_BIN,
+  READY_LINE,
+  removeFolders,
+  sandboxRuns,
+  stop,
+  withinTime,
+} from "./onboarding-drive.mjs";
+
+/**
+ * The Node side of `measure.mjs`: start a throwaway Node, drive it through
+ * the CLI with `--json`, read the Node's own times off a Session's stream,
+ * and stop what the run started, by its own PIDs.
+ *
+ * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
+ * @typedef {import("node:child_process").ChildProcess} ChildProcess
+ * @typedef {Readonly<{ child: ChildProcess; spawnedAt: number }>} RunningNode
+ * @typedef {Fixture & Readonly<{ held: ChildProcess[]; release: () => void }>} Guarded a fixture whose Nodes and folders an interrupt removes, until `tearDown`
+ * @typedef {Readonly<{ fixture: Guarded; node: RunningNode; notes: string[]; placement: ReadonlyArray<string>; project: string }>} Ready a set-up Node and where its Sessions run
+ */
+
+export const ACTIVE_CAP =
+  "the Node may run 64 active Sessions, not the default 8";
+export const HEADROOM_OFF =
+  "the Node's CPU headroom check is off, so a busy host cannot refuse a Session; busyHost and load1 say how busy the host was";
+export const CAPACITY =
+  "the stand-in account may run 64 Sessions, not the default 2, so earlier Sessions stay open";
+
+/** @param {unknown} error */
+export const messageOf = (error) =>
+  error instanceof Error ? error.message : String(error);
+
+/** A string at `path`, or a failure naming the path. @param {unknown} value @param {ReadonlyArray<string>} path */
+export const textAt = (value, path) => {
+  const found = at(value, path);
+  if (typeof found !== "string" || found === "")
+    throw new Error(
+      `no ${path.join(".")} in ${JSON.stringify(value).slice(0, 300)}`,
+    );
+  return found;
+};
+
+/**
+ * The `result` of one CLI body: the inner `result` when the CLI nests one.
+ * A non-zero exit, a refusal or text that is not JSON throws the CLI's
+ * message.
+ * @param {string} name @param {number | null} code @param {string} text
+ * @returns {Record<string, unknown>}
+ */
+export const resultOf = (name, code, text) => {
+  /** @type {unknown} */
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(
+      `${name} exited ${String(code)} without JSON: ${text.slice(0, 400)}`,
+    );
+  }
+  const outer = at(body, ["result"]);
+  const result = at(outer, ["result"]) ?? outer;
+  if (
+    code !== 0 ||
+    at(body, ["ok"]) !== true ||
+    typeof result !== "object" ||
+    result === null
+  )
+    throw new Error(
+      `${name} exited ${String(code)}: ${String(at(body, ["error", "message"]) ?? text.slice(0, 400))}`,
+    );
+  return /** @type {Record<string, unknown>} */ (result);
+};
+
+/**
+ * `maia --json <arguments>` against a fixture's Node. The CLI prints its
+ * body on standard output, or on standard error when it has none there.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_ @param {string} [input]
+ * @returns {Promise<Record<string, unknown>>}
+ */
+export const cli = (fixture, arguments_, input) => {
+  const name = `maia ${arguments_.join(" ")}`;
+  const child = spawn(...cliCommand(fixture, arguments_), {
+    cwd: fixture.repository,
+    env: fixture.environment,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stdin.end(input ?? "");
+  const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
+  /** @type {Promise<Record<string, unknown>>} */
+  const done = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => {
+      Promise.all([stdout, stderr])
+        .then(([out, error]) => {
+          const text = Buffer.concat(out).toString("utf8");
+          resolve(
+            resultOf(
+              name,
+              code,
+              text.trim() === "" ? Buffer.concat(error).toString("utf8") : text,
+            ),
+          );
+        })
+        .catch(reject);
+    });
+  });
+  return withinTime(done, name, () => child.kill("SIGKILL"));
+};
+
+/**
+ * Resolves once a starting Node prints its ready line; an exit first
+ * rejects with the end of its standard error.
+ * @param {ChildProcess} child @param {number} spawnedAt
+ * @returns {Promise<RunningNode>}
+ */
+const readyOf = (child, spawnedAt) => {
+  const seen = { stderr: "", stdout: "" };
+  child.stderr?.on("data", (/** @type {Buffer} */ chunk) => {
+    seen.stderr = (seen.stderr + chunk.toString("utf8")).slice(-4000);
+  });
+  return new Promise((resolve, reject) => {
+    child.stdout?.on("data", (/** @type {Buffer} */ chunk) => {
+      seen.stdout = (seen.stdout + chunk.toString("utf8")).slice(-4000);
+      if (seen.stdout.includes(READY_LINE)) resolve({ child, spawnedAt });
+    });
+    child.once("exit", (code) => {
+      reject(
+        new Error(
+          `the Node exited ${String(code)} before it was ready:\n${seen.stderr}`,
+        ),
+      );
+    });
+  });
+};
+
+/**
+ * Until released, an exit, SIGINT or SIGTERM kills each Node started on the
+ * fixture and removes its folders (`guardExit`): the Node runs in its own
+ * process group, which an interrupted run would leave behind.
+ * @param {Fixture} fixture @returns {Guarded}
+ */
+export const guard = (fixture) => {
+  /** @type {ChildProcess[]} */
+  const held = [];
+  return { ...fixture, held, release: guardExit({ held, nodes: [] }, fixture) };
+};
+
+/**
+ * Starts a Node in its own process group and resolves once it printed its
+ * ready line. `spawnedAt` holds the wall-clock time of the spawn.
+ * `command` runs the Node: this checkout's build by default.
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} [command]
+ * @returns {Promise<RunningNode>}
+ */
+export const startNode = (fixture, command = [process.execPath, NODE_BIN]) => {
+  const spawnedAt = Date.now();
+  const [program = "", ...arguments_] = command;
+  const child = spawn(program, [...arguments_, "--desktop"], {
+    cwd: fixture.root,
+    detached: true,
+    env: fixture.environment,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  fixture.held.push(child);
+  const stopAll = () => {
+    killGroup(child, "SIGKILL");
+  };
+  return withinTime(
+    readyOf(child, spawnedAt),
+    "the Node to be ready",
+    stopAll,
+  ).catch((/** @type {unknown} */ error) => {
+    stopAll();
+    throw error;
+  });
+};
+
+/** The numeric entries of a /proc folder. @param {string} proc */
+const pidsOf = (proc) =>
+  readdirSync(proc).filter((name) => /^\d+$/u.test(name));
+
+/** A /proc file, or undefined once the process has ended. @param {string} proc @param {string} pid @param {string} file */
+const procFile = (proc, pid, file) => {
+  try {
+    return readFileSync(join(proc, pid, file), "utf8");
+  } catch {
+    return;
+  }
+};
+
+/**
+ * The processes still running whose command line names the fixture's root:
+ * a Session's worker can leave the Node's process group. The root comes from
+ * a fresh temporary folder, so they belong to this run.
+ * @param {string} root @param {string} [proc]
+ * @returns {number[]}
+ */
+export const strayProcesses = (root, proc = "/proc") =>
+  pidsOf(proc)
+    .filter((pid) => Number(pid) !== process.pid)
+    .filter((pid) => procFile(proc, pid, "cmdline")?.includes(root) === true)
+    .map(Number);
+
+/**
+ * The PIDs of a process and every descendant, from the parent IDs in
+ * `/proc/<pid>/stat`.
+ * @param {number} pid @param {string} [proc]
+ * @returns {number[]}
+ */
+export const processTree = (pid, proc = "/proc") => {
+  /** @type {Map<number, number[]>} */
+  const children = new Map();
+  pidsOf(proc).forEach((name) => {
+    const stat = procFile(proc, name, "stat");
+    if (stat === undefined) return;
+    const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    children.set(parent, [...(children.get(parent) ?? []), Number(name)]);
+  });
+  /** @param {number} id @returns {number[]} */
+  const walk = (id) => [id, ...(children.get(id) ?? []).flatMap(walk)];
+  return walk(pid);
+};
+
+/**
+ * The resident set of each process (`VmRSS` in `/proc/<pid>/status`),
+ * summed; a process that has ended counts 0.
+ * @param {Iterable<number>} pids @param {string} [proc]
+ */
+export const rssOf = (pids, proc = "/proc") =>
+  [...pids].reduce((sum, pid) => {
+    const status = procFile(proc, String(pid), "status") ?? "";
+    const kib = /^VmRSS:\s+(\d+) kB$/mu.exec(status)?.[1] ?? "0";
+    return sum + Number(kib) * 1024;
+  }, 0);
+
+/**
+ * The memory of a Node and of its tree: the Node, its descendants and the
+ * stray processes of its root. `node` and `tree` are PSS, the proportional
+ * share; `treeRss` is the resident set the story's `rssMiB` budget judges.
+ * A Node that has ended throws: it measured nothing.
+ * @param {number} pid @param {string} root @param {string} [proc]
+ */
+export const memoryOf = (pid, root, proc = "/proc") => {
+  const node = readUsage(pid, proc)?.pssBytes;
+  if (node === undefined)
+    throw new Error(
+      `the Node (PID ${String(pid)}) ended before the run read its PSS`,
+    );
+  const ids = new Set([
+    ...processTree(pid, proc),
+    ...strayProcesses(root, proc),
+  ]);
+  const pss = [...ids].map((id) => readUsage(id, proc)?.pssBytes ?? 0);
+  const tree = pss.reduce((sum, value) => sum + value, 0);
+  return { node, tree, treeRss: rssOf(ids, proc) };
+};
+
+/**
+ * Stops the Node and anything left from it, removes the fixture, then
+ * releases its guard.
+ * @param {Guarded} fixture @param {RunningNode | undefined} node
+ */
+export const tearDown = async (fixture, node) => {
+  try {
+    if (node !== undefined) await stop(node.child);
+  } finally {
+    strayProcesses(fixture.root).forEach((pid) => {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The process has ended.
+      }
+    });
+    await removeFolders(fixture.root, fixture.bin);
+    fixture.release();
+  }
+};
+
+/**
+ * `maia setup --yes` in the fixture's repository registers it as a Project
+ * and grants it the agent's account. Resolves with the Project's ID.
+ * @param {Fixture} fixture
+ */
+export const setUp = async (fixture) =>
+  textAt(await cli(fixture, ["setup", "--yes"]), ["project", "projectId"]);
+
+/**
+ * Each agent account may run 64 Sessions, not 2, so earlier Sessions can
+ * stay open.
+ * @param {Fixture} fixture
+ */
+export const raiseCapacity = async (fixture) => {
+  const connections = at(await cli(fixture, ["connection", "list"]), ["items"]);
+  await Promise.all(
+    (Array.isArray(connections) ? connections : []).map((connection) =>
+      cli(fixture, [
+        "connection",
+        "capacity",
+        "set",
+        textAt(connection, ["connectionId"]),
+        "--max-sessions",
+        "64",
+        "--expected-revision",
+        String(at(connection, ["revision"])),
+      ]),
+    ),
+  );
+};
+
+/** The text of a message item, from its text or its text parts. @param {unknown} record */
+export const itemText = (record) => {
+  const textValue = at(record, ["item", "text"]);
+  if (typeof textValue === "string") return textValue;
+  const content = at(record, ["item", "content"]);
+  return Array.isArray(content)
+    ? content
+        .map((part) => at(part, ["text"]))
+        .filter((part) => typeof part === "string")
+        .join("")
+    : "";
+};
+
+/**
+ * A matcher of the first completed assistant message (`isAnswer`), of one
+ * turn when named, whose text passes `text`.
+ * @param {string} [turn] @param {(text: string) => boolean} [text]
+ */
+export const answerOf =
+  (turn, text = () => true) =>
+  (/** @type {unknown} */ record) =>
+    isAnswer(record) &&
+    (turn === undefined || at(record, ["turnId"]) === turn) &&
+    text(itemText(record));
+
+/**
+ * Follows a Session's stream (`maia --json session attach`) until a record
+ * matches, and resolves with the Node's own `recordedAt` of that record, so
+ * the time the reader takes to see the record does not count.
+ * @param {Fixture} fixture @param {string} session @param {(record: unknown) => boolean} matches
+ * @returns {Promise<number>}
+ */
+export const recordTime = async (fixture, session, matches) => {
+  const record = await firstAnswer(session, fixture, matches);
+  const time = Date.parse(String(at(record, ["recordedAt"])));
+  if (Number.isNaN(time)) throw new Error("a stream record without recordedAt");
+  return time;
+};
+
+/**
+ * A Session's failure, `<code>: <message>`, or undefined while it has none.
+ * @param {Fixture} fixture @param {string} session
+ */
+export const sessionFailure = async (fixture, session) => {
+  const shown = await cli(fixture, ["session", "show", session]);
+  const failure = at(shown, ["session", "failure"]);
+  return failure === undefined || failure === null
+    ? undefined
+    : `${String(at(failure, ["code"]))}: ${String(at(failure, ["message"]))}`;
+};
+
+/**
+ * Stops a Session at its current revision, so the next run starts with no
+ * Session running.
+ * @param {Fixture} fixture @param {string} session
+ */
+export const stopSession = async (fixture, session) => {
+  const shown = await cli(fixture, ["session", "show", session]);
+  const revision = String(at(shown, ["session", "revision"]));
+  await cli(fixture, [
+    "session",
+    "stop",
+    session,
+    "--expected-revision",
+    revision,
+  ]);
+};
+
+/**
+ * A Session with a first message, through the stand-in's executor; resolves
+ * with its ID and first turn.
+ * @param {Ready} ready @param {string} text @param {string} [harness]
+ */
+export const createSession = async (
+  { fixture, placement, project },
+  text,
+  harness = "codex-cli",
+) => {
+  const created = await cli(fixture, [
+    "session",
+    "create",
+    "--project",
+    project,
+    ...placement,
+    "--harness",
+    harness,
+    "--text",
+    text,
+  ]);
+  return {
+    session: textAt(created, ["items", "0", "sessionId"]),
+    turn: textAt(created, ["items", "0", "turnId"]),
+  };
+};
+
+/**
+ * Sends a message and resolves with its turn; `now` makes it reach the
+ * running turn.
+ * @param {Fixture} fixture @param {string} session @param {Readonly<{ now?: boolean; text: string }>} message
+ */
+export const sendTurn = async (fixture, session, { now = false, text }) =>
+  textAt(
+    await cli(
+      fixture,
+      [
+        "session",
+        "turn",
+        "send",
+        "--session",
+        session,
+        "--prompt-stdin",
+        ...(now ? ["--now"] : []),
+      ],
+      text,
+    ),
+    ["turnId"],
+  );
+
+/**
+ * A fresh fixture with a running, set-up Node. `warm` starts the Node once
+ * first, uncounted, to fill its compile cache. Sessions get their own
+ * worktree, or run on the host when the host cannot run the agent sandbox.
+ * @param {boolean} [warm]
+ * @returns {Promise<Ready>}
+ */
+export const readyNode = async (warm = false) => {
+  const fixture = guard(await makeFixture(false));
+  /** @type {RunningNode | undefined} */
+  let node;
+  try {
+    const config = join(fixture.root, "maia-home", "config.toml");
+    const settings = await readFile(config, "utf8");
+    await writeFile(
+      config,
+      settings.replace("[node]\n", "[node]\nmax_active_sessions = 64\n"),
+    );
+    if (warm) {
+      const first = await startNode(fixture);
+      await stop(first.child);
+    }
+    node = await startNode(fixture);
+    const project = await setUp(fixture);
+    await raiseCapacity(fixture);
+    const notes = [HEADROOM_OFF, ACTIVE_CAP, CAPACITY];
+    if (await sandboxRuns(fixture))
+      return { fixture, node, notes, placement: ["--base", "HEAD"], project };
+    notes.push(
+      "--base HEAD ran as --host-authority: this host cannot run the agent sandbox",
+    );
+    return { fixture, node, notes, placement: ["--host-authority"], project };
+  } catch (error) {
+    await tearDown(fixture, node);
+    throw error;
+  }
+};
