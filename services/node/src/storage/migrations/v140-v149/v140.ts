@@ -1,8 +1,8 @@
 /**
- * The Node's MCP server registry and each Session's tool selection (T3 row
- * 24). A person adds a server by name with a confirmed change; a removal
- * keeps the row as evidence, and adding the name again revives it at the next
- * revision. A record holds no secret. A preview holds the one open proof of
+ * The Node's MCP server registry and each Session's tool selection. A person
+ * adds a server by name with a confirmed change; a removal keeps the row as
+ * evidence, and adding the name again revives it at the next revision. A
+ * record holds no secret. A preview holds the one open proof of
  * an actor's command. A Session's selection keeps the tool groups and server
  * names it started with, NULL where it chose none; the Node resolves the
  * names against the registry at each launch.

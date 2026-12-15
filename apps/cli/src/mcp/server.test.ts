@@ -516,7 +516,7 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * longer description of one, fails here; move the tool to a group a Session
  * loads on demand before raising a budget. An executor that lists tools once
  * gets every group, so its budget grows with each tool: +1 KiB each for the
- * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
+ * `pulls` group, and +1 KiB more for the orchestrator, whose list
  * holds both `pulls` and `queue` (43,156 B). The `routines` group's three
  * reads (TOOLS-PARITY) bring them to 26,619 B and 46,208 B, and the `fork`
  * group's two proposals (TOOLS-PARITY slice 2) to 28,536 B and 48,125 B.

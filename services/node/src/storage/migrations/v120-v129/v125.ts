@@ -1,5 +1,5 @@
 /**
- * Wakes from children on other Nodes (row 15, amends D-236). A parent's Node
+ * Wakes from children on other Nodes (amends D-236). A parent's Node
  * reads each linked child on another Node and records the wake its turn's
  * end, question or approval owes the parent, in the same rows as a local
  * child's. Such a child, its turn and its request live on the other Node, so
