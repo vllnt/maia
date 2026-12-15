@@ -106,12 +106,13 @@ void test("every canary story is a KPI whose arguments parse, with the exact ver
   ]);
 });
 
-void test("the default run proves at least the five hosted stories", () => {
+void test("the default run proves at least the six hosted stories, self-setup among them", () => {
   const options = parseVerifyArguments([]);
   assert.equal(options.from, "canary");
   assert.equal(options.out, undefined);
   [
     "first-run",
+    "self-setup",
     "start-and-send",
     "steer",
     "resume-after-restart",
