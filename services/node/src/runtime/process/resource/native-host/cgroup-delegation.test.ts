@@ -287,6 +287,8 @@ type PlacementHost = {
   readonly directories: Readonly<Record<string, Directory>>;
   /** Where each process sits, as `/proc/<pid>/cgroup` shows it. */
   readonly membership: Readonly<Record<number, string>>;
+  /** Whether `/proc` hides other processes' entries, as `hidepid` does for a helper that is not dumpable. */
+  readonly procHidden?: boolean;
   readonly selfCgroup: string;
   /** The `cgroup.procs` files this user may write. */
   readonly writable: readonly string[];
@@ -334,27 +336,38 @@ const placementFileSystem = (
       ),
     readFileString: (path) =>
       Ref.get(host).pipe(
-        Effect.flatMap(({ directories, membership, selfCgroup }) => {
-          if (path === "/proc/self/cgroup") return Effect.succeed(selfCgroup);
-          const pid = /^\/proc\/(\d+)\/cgroup$/u.exec(path)?.[1];
-          if (pid !== undefined) {
-            const text = membership[Number(pid)];
+        Effect.flatMap(
+          ({ directories, membership, procHidden, selfCgroup }) => {
+            if (path === "/proc/self/cgroup") return Effect.succeed(selfCgroup);
+            const pid = /^\/proc\/(\d+)\/cgroup$/u.exec(path)?.[1];
+            if (pid !== undefined) {
+              const text =
+                procHidden === true ? undefined : membership[Number(pid)];
+              return text === undefined
+                ? Effect.fail(failure("NotFound", "readFileString", path))
+                : Effect.succeed(text);
+            }
+            const slash = path.lastIndexOf("/");
+            const members = Object.entries(membership)
+              .filter(
+                ([, text]) => text === `0::${path.slice(ROOT.length, slash)}\n`,
+              )
+              .map(([member]) => `${member}\n`);
+            if (path.endsWith("/cgroup.procs") && members.length > 0) {
+              return Effect.succeed(members.join(""));
+            }
+            const key = FILES.find(
+              ([file]) => file === path.slice(slash + 1),
+            )?.[1];
+            const text =
+              key === undefined
+                ? undefined
+                : directories[path.slice(ROOT.length, slash)]?.[key];
             return text === undefined
               ? Effect.fail(failure("NotFound", "readFileString", path))
               : Effect.succeed(text);
-          }
-          const slash = path.lastIndexOf("/");
-          const key = FILES.find(
-            ([file]) => file === path.slice(slash + 1),
-          )?.[1];
-          const text =
-            key === undefined
-              ? undefined
-              : directories[path.slice(ROOT.length, slash)]?.[key];
-          return text === undefined
-            ? Effect.fail(failure("NotFound", "readFileString", path))
-            : Effect.succeed(text);
-        }),
+          },
+        ),
       ),
     stat: (path) =>
       Ref.get(host).pipe(
@@ -564,6 +577,19 @@ describe("joinHelperCgroup", () => {
     () =>
       Effect.gen(function* () {
         expect(yield* joinOn(joined, HELPER_PID)).toEqual({
+          error: "none",
+          writes: [`${ROOT}${HOLDER}/cgroup.procs <- ${String(HELPER_PID)}\n`],
+        });
+      }),
+  );
+
+  it.effect(
+    "finds the helper in the subgroup on a host whose /proc hides it (hidepid)",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* joinOn({ ...joined, procHidden: true }, HELPER_PID),
+        ).toEqual({
           error: "none",
           writes: [`${ROOT}${HOLDER}/cgroup.procs <- ${String(HELPER_PID)}\n`],
         });
