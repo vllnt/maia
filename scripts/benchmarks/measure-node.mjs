@@ -22,6 +22,7 @@ import {
   stop,
   withinTime,
 } from "./onboarding-drive.mjs";
+import { assertSandboxed } from "./sandbox.mjs";
 
 /**
  * The Node side of `measure.mjs`: start a throwaway Node, drive it through
@@ -31,7 +32,8 @@ import {
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {Readonly<{ child: ChildProcess; spawnedAt: number }>} RunningNode
- * @typedef {Fixture & Readonly<{ held: ChildProcess[]; release: () => void }>} Guarded a fixture whose Nodes and folders an interrupt removes, until `tearDown`
+ * @typedef {Fixture & Readonly<{ held: ChildProcess[]; nodeCommand: ReadonlyArray<string>; release: () => void }>} Guarded a fixture whose Nodes and folders an interrupt removes, until `tearDown`, and the command that runs its Node
+ * @typedef {Readonly<{ cli: string; node: string }>} Product the installed `maia` and `maia-node` programs a run drives in place of this checkout's build
  * @typedef {Readonly<{ fixture: Guarded; node: RunningNode; notes: string[]; placement: ReadonlyArray<string>; project: string }>} Ready a set-up Node and where its Sessions run
  */
 
@@ -152,23 +154,30 @@ const readyOf = (child, spawnedAt) => {
 /**
  * Until released, an exit, SIGINT or SIGTERM kills each Node started on the
  * fixture and removes its folders (`guardExit`): the Node runs in its own
- * process group, which an interrupted run would leave behind.
- * @param {Fixture} fixture @returns {Guarded}
+ * process group, which an interrupted run would leave behind. `nodeCommand`
+ * runs the fixture's Node: this checkout's build by default.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} [nodeCommand]
+ * @returns {Guarded}
  */
-export const guard = (fixture) => {
+export const guard = (fixture, nodeCommand = [process.execPath, NODE_BIN]) => {
   /** @type {ChildProcess[]} */
   const held = [];
-  return { ...fixture, held, release: guardExit({ held, nodes: [] }, fixture) };
+  return {
+    ...fixture,
+    held,
+    nodeCommand,
+    release: guardExit({ held, nodes: [] }, fixture),
+  };
 };
 
 /**
  * Starts a Node in its own process group and resolves once it printed its
  * ready line. `spawnedAt` holds the wall-clock time of the spawn.
- * `command` runs the Node: this checkout's build by default.
+ * `command` runs the Node: the fixture's own by default.
  * @param {Guarded} fixture @param {ReadonlyArray<string>} [command]
  * @returns {Promise<RunningNode>}
  */
-export const startNode = (fixture, command = [process.execPath, NODE_BIN]) => {
+export const startNode = (fixture, command = fixture.nodeCommand) => {
   const spawnedAt = Date.now();
   const [program = "", ...arguments_] = command;
   const child = spawn(program, [...arguments_, "--desktop"], {
@@ -274,7 +283,7 @@ export const memoryOf = (pid, root, proc = "/proc") => {
 /**
  * Stops the Node and anything left from it, removes the fixture, then
  * releases its guard.
- * @param {Guarded} fixture @param {RunningNode | undefined} node
+ * @param {Guarded} fixture @param {RunningNode} [node]
  */
 export const tearDown = async (fixture, node) => {
   try {
@@ -441,15 +450,53 @@ export const sendTurn = async (fixture, session, { now = false, text }) =>
     ["turnId"],
   );
 
+/** @param {string} program */
+const execShim = (program) => `#!/bin/sh\nexec "${program}" "$@"\n`;
+
+/**
+ * A new fixture, refused unless every folder it names sits inside its root
+ * (`assertSandboxed`). With a product, its `maia` and `maia-node` run the
+ * installed programs: the fixture's programs and `MAIA_BENCH_CLI` lead to
+ * them, and so does its Node command. The stand-in Codex stays first on the
+ * PATH, so an installed Node finds it as a user's Node finds an agent CLI.
+ * @param {Product} [product] @returns {Promise<Guarded>}
+ */
+export const sandboxFixture = async (product) => {
+  const made = await makeFixture(false);
+  try {
+    assertSandboxed(made.environment, made.root);
+    if (product === undefined) return guard(made);
+    const programs = /** @type {const} */ ([
+      ["maia", product.cli],
+      ["maia-node", product.node],
+    ]);
+    await Promise.all(
+      programs.map(([name, program]) =>
+        writeFile(join(made.bin, name), execShim(program), { mode: 0o700 }),
+      ),
+    );
+    const cliProgram = join(made.bin, "maia");
+    const fixture = {
+      ...made,
+      environment: { ...made.environment, ["MAIA_BENCH_CLI"]: cliProgram },
+    };
+    return guard(fixture, [join(made.bin, "maia-node")]);
+  } catch (error) {
+    await removeFolders(made.root, made.bin);
+    throw error;
+  }
+};
+
 /**
  * A fresh fixture with a running, set-up Node. `warm` starts the Node once
  * first, uncounted, to fill its compile cache. Sessions get their own
  * worktree, or run on the host when the host cannot run the agent sandbox.
- * @param {boolean} [warm]
+ * `product` runs installed programs in place of this checkout's build.
+ * @param {boolean} [warm] @param {Product} [product]
  * @returns {Promise<Ready>}
  */
-export const readyNode = async (warm = false) => {
-  const fixture = guard(await makeFixture(false));
+export const readyNode = async (warm = false, product) => {
+  const fixture = await sandboxFixture(product);
   /** @type {RunningNode | undefined} */
   let node;
   try {

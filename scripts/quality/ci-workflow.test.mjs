@@ -2074,6 +2074,80 @@ void test("the native canary reports only, on a hosted runner, with ci.yml's pin
   });
 });
 
+/** The publish workflow, whose completion starts canary verification. */
+const publish = requireRecord(
+  parse(
+    readFileSync(`${repositoryRoot}/.github/workflows/publish.yml`, "utf8"),
+  ),
+);
+
+/** The canary verification workflow. */
+const canaryVerify = requireRecord(
+  parse(
+    readFileSync(
+      `${repositoryRoot}/.github/workflows/canary-verify.yml`,
+      "utf8",
+    ),
+  ),
+);
+
+void test("canary verification follows each publish, holds no secret, and blocks neither the publish nor a merge", () => {
+  const events = requireRecord(canaryVerify.on);
+  assert.deepEqual(Object.keys(events).sort(), [
+    "workflow_dispatch",
+    "workflow_run",
+  ]);
+  assert.deepEqual(requireRecord(events.workflow_run), {
+    branches: ["main"],
+    types: ["completed"],
+    workflows: [publish.name],
+  });
+  assert.deepEqual(canaryVerify.permissions, { contents: "read" });
+  assert.doesNotMatch(JSON.stringify(canaryVerify), /secrets\./u);
+  assert.equal(requireRecord(canaryVerify.concurrency).group, "canary-verify");
+  assert.ok(!jobNames.includes("verify"));
+  assert.ok(
+    !JSON.stringify(publish).includes("canary-verify"),
+    "the publish waits for nothing of it",
+  );
+});
+
+void test("canary verification is one lean hosted job that runs the shared command and keeps its results", () => {
+  assert.deepEqual(Object.keys(requireRecord(canaryVerify.jobs)), ["verify"]);
+  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
+  assert.equal(job["runs-on"], hosted);
+  assert.ok(Number(job["timeout-minutes"]) < 30);
+  const steps = workflowSteps(job);
+  assert.ok(
+    steps.some(({ run }) => String(run).startsWith("pnpm canary:verify ")),
+  );
+  assert.ok(
+    steps.some(({ run }) => String(run).includes("GITHUB_STEP_SUMMARY")),
+  );
+  assert.ok(
+    steps.some(({ uses }) =>
+      String(uses).startsWith("actions/upload-artifact@"),
+    ),
+  );
+});
+
+void test("canary verification uses ci.yml's pinned actions", () => {
+  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
+  const pinned = new Set(
+    jobNames.flatMap((name) =>
+      workflowJob(name).steps === undefined
+        ? []
+        : workflowSteps(workflowJob(name)).map((step) => step.uses),
+    ),
+  );
+  workflowSteps(job).forEach(({ uses }) => {
+    assert.ok(
+      uses === undefined || pinned.has(uses),
+      `${String(uses)} as in ci.yml`,
+    );
+  });
+});
+
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");

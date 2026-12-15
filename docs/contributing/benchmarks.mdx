@@ -823,6 +823,7 @@ pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seco
 pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
+pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
 
 `--warmup` applies to `start-and-send` and `steer`; the other KPIs run no
@@ -832,7 +833,23 @@ name fails.
 
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
-number: what is left is Maia's own time. Times come from the Node's own
+number: what is left is Maia's own time.
+
+With `--from canary` or `--from 0.1.0-canary.<n>`, a KPI runs the published
+packages instead, and needs no build. Before its clock, the runner resolves
+the dist-tag to one version, so a publish that has moved one package and
+not yet the other cannot pair two builds, and installs `@maiaos/cli` and
+`@maiaos/node` at that version with the quick start's install lines into a
+fresh sandbox: HOME, the pnpm home and store, the npm cache and every XDG
+folder sit under one temporary folder. It refuses to start when one of
+them resolves outside it. Each Node then runs the installed `maia-node`,
+and `MAIA_BENCH_CLI` names the installed `maia`; the published Node finds
+the stand-in as the `codex` first on its PATH, as a user's Node finds an
+agent CLI, since a release build reads no test switch. `first-run` types
+the quick start's install line with that exact version in place of the
+packed build. The result records `product`: the spec asked for, both
+installed versions, which must match, and the commit `maia --json version`
+reports. Without `--from`, nothing changes. `install` takes no `--from`. Times come from the Node's own
 `recordedAt` on the Session's stream, so the time a reader takes to see a
 record does not count. An answer is a completed assistant message
 (`item.completed`), as in the onboarding drive.
@@ -922,6 +939,57 @@ and never replaced, that a blocked result gets no verdict, that an
 interrupt stops the Node and removes its folder, that the install run gives
 the CLI no `MAIA_*` variable of its caller, and that every KPI's budget
 exists in its story.
+
+### Canary verification
+
+`pnpm canary:verify` (`scripts/benchmarks/canary-verify.mjs`) proves a
+published build against the user stories, the way a user gets it. It
+installs `--from` (the `canary` dist-tag by default) once, as
+`bench:measure --from` does, and runs each story's KPI against that exact
+version, every story on its own fresh root, with the stand-in agent. The
+post-publish workflow `.github/workflows/canary-verify.yml` runs the same
+command on a GitHub-hosted runner after each successful run of the publish
+workflow, and when a person starts it with a dist-tag or version.
+
+```sh
+pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
+```
+
+By default it runs `first-run`, `start-and-send`, `steer`,
+`resume-after-restart` and `resume-after-kill`, with fewer runs than
+`bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
+`idle-footprint` joins with `--stories`; a release build refuses more than
+eight unsettled Sessions per agent account, so its 16-Session series blocks
+there. A story passes when it finished and every budget that judges it
+holds, fails on a missed budget and is blocked when a step did not finish;
+`first-run` keeps the CPU headroom check on, as a documented run does, so a
+busy host blocks it. The command exits 1 unless every story passed. In CI
+that fails the verification run alone: the publish has finished by then and
+never waits for it, and it is no required check.
+
+The run never touches the person's own coding agents: before it starts and
+after each story it reads the SHA-256 of each supported agent CLI's
+configuration file under the account's real home (`PROVIDER_CONFIG` in
+`sandbox.mjs`), and a change fails that story and ends the run. Sign-in
+tokens, which a running agent refreshes on its own, stay out of the digest.
+No step runs a sign-in or a configuration command; the agent the stories
+drive is the stand-in inside the sandbox.
+
+With `--out` it writes each KPI result, `coverage.json`
+(`maia.bench.coverage/v1`: the installed versions and commit, each story's
+verdict, reason, budget verdicts, result file, seconds and tags, stories
+passed over total, and the tags proven, those whose every story passed)
+and `summary.md`, the table the workflow puts in its job summary and
+uploads with the rest as an artifact. A story's `tags` in its YAML file are
+its capabilities: covering a new feature means adding or extending a story
+with a KPI, never a new runner.
+
+`canary-verify.test.mjs`, `sandbox.test.mjs` and `ci-workflow.test.mjs`
+prove the arguments, the verdicts, the coverage and the summary, that the
+sandbox refuses a folder outside its root, a missing HOME and a link that
+leads out, that the digest notices a changed file, and that the workflow
+follows the publish, holds no secret, runs one hosted job under 30 minutes
+and uses the pinned actions of `ci.yml`.
 
 ### Adapter
 

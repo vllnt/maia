@@ -82,7 +82,7 @@ import {
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {"documented" | "substituted"} RunKind
  * @typedef {Readonly<{ adaptations: ReadonlyArray<string>; firstAnswerMs: number; firstAnswerSeconds: number; kind: RunKind; notRun: number; prompts: number; ran: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed: `ran` commands the shell traced, `notRun` commands of the install lines it skipped, `firstAnswerMs` the clock's start to the Node's `recordedAt` of the first answer
- * @typedef {Readonly<{ packages: ReadonlyMap<string, string>; pnpm: string }>} Install the packed build the install lines take, package ID to tarball path, and the pnpm entry script they run
+ * @typedef {Readonly<{ packages: ReadonlyMap<string, string>; pnpm: string }>} Install what the install lines take, package ID to tarball path or registry spec, and the pnpm entry script they run
  * @typedef {Readonly<{ headroom?: boolean; install?: Install; markdown?: string }>} DriveOptions `headroom: false` turns the Node's CPU headroom check off, which makes the run substituted
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
@@ -615,18 +615,23 @@ export const firstAnswer = (session, fixture, matches = isAnswer) => {
 const PACKAGE_SPEC = /(?<=^|\s)(@maiaos\/[a-z-]+)@\S+/gu;
 
 /**
- * An install line with the packed build's tarballs in place of the
- * published packages it names, each noted in `adaptations`; a package
- * without a tarball throws.
+ * An install line with the install's packages in place of the published
+ * packages it names: a packed build's tarballs, or registry specs such as
+ * `@maiaos/cli@0.1.0-canary.1`. `adaptations` notes each replacement that
+ * differs; a package without a replacement throws.
  * @param {string} line @param {string[]} adaptations @param {ReadonlyMap<string, string>} packages
  */
 export const withPackages = (line, adaptations, packages) =>
   line.replaceAll(PACKAGE_SPEC, (spec, /** @type {string} */ id) => {
-    const tarball = packages.get(id);
-    if (tarball === undefined)
+    const replacement = packages.get(id);
+    if (replacement === undefined)
       throw new Error(`'${line}': no packed build of ${id}`);
-    adaptations.push(`${spec} ran as this checkout's packed build of ${id}`);
-    return tarball;
+    if (replacement.startsWith(`${id}@`)) {
+      if (replacement !== spec)
+        adaptations.push(`${spec} ran as ${replacement}`);
+    } else
+      adaptations.push(`${spec} ran as this checkout's packed build of ${id}`);
+    return replacement;
   });
 
 /**
@@ -884,13 +889,18 @@ const newestTree = () =>
 
 const BUILD = 'pnpm --filter "@maiaos/node..." --filter "@maiaos/cli..." build';
 
-/** Why this machine cannot drive the flow, or undefined when it can. */
-export const cannotDrive = () => {
+/**
+ * Why this machine cannot drive the flow, or undefined when it can. With
+ * `build` false the run drives installed packages and needs no build.
+ * @param {boolean} [build]
+ */
+export const cannotDrive = (build = true) => {
   if (process.platform !== "linux")
     return "the drive types answers through util-linux script(1), which Linux has and macOS lacks";
   const script = spawnSync("script", ["--version"], { encoding: "utf8" });
   if (!(script.stdout ?? "").includes("util-linux"))
     return "no util-linux script(1) on PATH to run the commands on a terminal";
+  if (!build) return;
   const missing = [NODE_BIN, CLI_BIN].filter((path) => !existsSync(path));
   if (missing.length > 0)
     return `no build at ${missing.join(", ")}; run ${BUILD}`;

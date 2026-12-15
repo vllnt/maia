@@ -55,25 +55,30 @@ import {
   stop,
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
+import { assertSandboxed } from "./sandbox.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
  * result (`kpi-result.mjs`). Each Node it starts has its own throwaway root
  * (`measure-node.mjs`). Apart from `install`, a KPI runs this checkout's
  * build against the stand-in agent of `apps/web/e2e/codex-driver.ts`, which
- * leaves the model's time out: the number measures Maia's own time.
+ * leaves the model's time out: the number measures Maia's own time. With
+ * `--from <dist-tag or version>`, it runs the published packages instead,
+ * installed from the registry into a sandbox, with the same stand-in.
  *
- *   node scripts/benchmarks/measure.mjs <kpi> [--runs <n>] [--warmup <n>] [--sessions 0,1,10,16] [--idle-seconds <n>] [--out <folder>]
+ *   node scripts/benchmarks/measure.mjs <kpi> [--from <spec>] [--runs <n>] [--warmup <n>] [--sessions 0,1,10,16] [--idle-seconds <n>] [--out <folder>]
  *
  * @typedef {import("./kpi-result.mjs").Series} Series
  * @typedef {import("./kpi-result.mjs").BudgetRule} BudgetRule
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
+ * @typedef {import("./measure-node.mjs").Product} Product
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
- * @typedef {Readonly<{ idleSeconds: number; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options
+ * @typedef {Readonly<{ from?: string; idleSeconds: number; product?: Product; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options `from` and `product`: the published packages a run installed and drives (`--from`)
  * @typedef {{ blocked?: string; executor: string; loads: number[]; notes: string[]; series: Series[] }} Measured
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
+ * @typedef {Readonly<{ id: string; kpi: Kpi; options: Options; out: string | undefined }>} Parsed a command line's KPI and options
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
 
@@ -119,8 +124,8 @@ const answeredSession = async (ready) => {
  * completed assistant message. Warm-up Sessions do not count.
  * @param {Options} options @returns {Promise<Measured>}
  */
-const startAndSend = async ({ runs, warmup }) => {
-  const ready = await readyNode(true);
+const startAndSend = async ({ product, runs, warmup }) => {
+  const ready = await readyNode(true, product);
   const loads = /** @type {number[]} */ ([]);
   try {
     const samples = await repeat(warmup + runs, async () => {
@@ -210,8 +215,8 @@ const stopNote = (signal) =>
  */
 const resumeAfter =
   (signal) =>
-  async ({ runs }) => {
-    const ready = await readyNode(true);
+  async ({ product, runs }) => {
+    const ready = await readyNode(true, product);
     /** @type {{ node?: RunningNode }} */
     const state = { node: ready.node };
     const loads = /** @type {number[]} */ ([]);
@@ -233,10 +238,10 @@ const resumeAfter =
  * One idle-footprint run: `count` answered Sessions, `idleSeconds` of quiet,
  * then the PSS of the Node and of the Node with every descendant; a Node
  * that ended during the wait throws, which blocks its count.
- * @param {number} count @param {number} idleSeconds @param {string[]} notes
+ * @param {number} count @param {Options} options @param {string[]} notes
  */
-const idleOnce = async (count, idleSeconds, notes) => {
-  const ready = await readyNode(true);
+const idleOnce = async (count, { idleSeconds, product }, notes) => {
+  const ready = await readyNode(true, product);
   notes.push(...ready.notes);
   try {
     await repeat(count, () => answeredSession(ready));
@@ -254,12 +259,12 @@ const idleOnce = async (count, idleSeconds, notes) => {
  * @param {Readonly<{ blocked: string[]; loads: number[]; notes: string[] }>} context
  * @returns {Promise<Series[]>}
  */
-const idleCount = async (count, { idleSeconds, runs }, context) => {
+const idleCount = async (count, options, context) => {
   if (context.blocked.length > 0) return [];
   try {
-    const samples = await repeat(runs, () => {
+    const samples = await repeat(options.runs, () => {
       context.loads.push(load1());
-      return idleOnce(count, idleSeconds, context.notes);
+      return idleOnce(count, options, context.notes);
     });
     const name = String(count);
     return [
@@ -340,8 +345,8 @@ const steerOnce = async (ready, index) => {
 };
 
 /** KPI 5: a steer to the agent's answer to the steer. @param {Options} options @returns {Promise<Measured>} */
-const steer = async ({ runs, warmup }) => {
-  const ready = await readyNode(true);
+const steer = async ({ product, runs, warmup }) => {
+  const ready = await readyNode(true, product);
   const loads = /** @type {number[]} */ ([]);
   try {
     const samples = await repeat(warmup + runs, (index) => {
@@ -435,6 +440,7 @@ export const installEnvironments = (root, caller) => {
   const install = {
     ...maia,
     ["HOME"]: join(root, "home"),
+    ["npm_config_cache"]: join(root, "data", "npm"),
     ["PNPM_HOME"]: pnpmHome,
     ["XDG_CACHE_HOME"]: join(root, "data"),
   };
@@ -457,34 +463,149 @@ const installRoot = async (root) => {
   return { fixture, install, pnpmHome };
 };
 
-/** The quick start's install lines; resolves with their seconds and the installed version. @param {Where} where */
-const installLines = ({ fixture, install, pnpmHome }) => {
-  /** @param {string} command @param {ReadonlyArray<string>} arguments_ */
-  const run = (command, arguments_) =>
-    timed({
-      arguments: arguments_,
-      command,
-      environment: install,
-      root: fixture.root,
-    });
-  run("pnpm", ["config", "set", "minimum-release-age", "0", "--global"]);
-  const ran = [
-    run("pnpm", [
+/**
+ * The quick start's install lines for the published `@maiaos/cli` and
+ * `@maiaos/node` at `spec`, a dist-tag or a version: `before` runs ahead of
+ * the clock, `lines` on it. pnpm's release-age wait is off, so a canary
+ * younger than that wait installs.
+ * @param {string} spec
+ * @returns {Readonly<{ before: ReadonlyArray<ReadonlyArray<string>>; lines: ReadonlyArray<ReadonlyArray<string>> }>}
+ */
+export const registryInstallPlan = (spec) => ({
+  before: [["pnpm", "config", "set", "minimum-release-age", "0", "--global"]],
+  lines: [
+    [
+      "pnpm",
       "config",
       "set",
       "package-import-method",
       "clone-or-copy",
       "--global",
-    ]),
-    run("pnpm", ["add", "-g", "@maiaos/cli@canary"]),
-    run("pnpm", ["add", "-g", "@maiaos/node@canary"]),
-    run(join(pnpmHome, "bin", "maia"), ["version"]),
+    ],
+    ["pnpm", "add", "-g", `@maiaos/cli@${spec}`, `@maiaos/node@${spec}`],
+  ],
+});
+
+/**
+ * The quick start's install lines into `pnpmHome`; resolves with their
+ * seconds and what `maia version` printed.
+ * @param {Readonly<{ install: NodeJS.ProcessEnv; pnpmHome: string; root: string }>} where @param {string} spec
+ */
+const installLines = ({ install, pnpmHome, root }, spec) => {
+  /** @param {ReadonlyArray<string>} line */
+  const run = ([command = "", ...arguments_]) =>
+    timed({ arguments: arguments_, command, environment: install, root });
+  const plan = registryInstallPlan(spec);
+  plan.before.forEach(run);
+  const ran = [
+    ...plan.lines.map(run),
+    run([join(pnpmHome, "bin", "maia"), "version"]),
   ];
   const total = ran.reduce((sum, line) => sum + line.seconds, 0);
   return {
     seconds: Math.round(total * 1000) / 1000,
     version: ran.at(-1)?.stdout.trim().split("\n")[0] ?? "unknown",
   };
+};
+
+/**
+ * The exact version of `@maiaos/cli` that a dist-tag names now, or the
+ * version given: both packages then install at it, so a publish that has
+ * moved one tag and not yet the other cannot pair two builds.
+ * @param {Readonly<{ install: NodeJS.ProcessEnv; root: string }>} where @param {string} spec
+ */
+const resolvedVersion = ({ install, root }, spec) => {
+  const { stdout } = timed({
+    arguments: ["view", `@maiaos/cli@${spec}`, "version"],
+    command: "pnpm",
+    environment: install,
+    root,
+  });
+  const version = versionIn(stdout);
+  if (version === undefined)
+    throw new Error(`the registry has no @maiaos/cli at ${spec}`);
+  return version;
+};
+
+/**
+ * What `--from` installed: the programs a run drives and what the result
+ * records, the spec asked for, both package versions and the commit the CLI
+ * reports.
+ * @typedef {Readonly<{ product: Product; record: Readonly<{ commit: string; from: string; versions: Readonly<{ cli: string; node: string }> }>; remove: () => Promise<void> }>} Installed
+ */
+
+/** A version in a program's output. @param {string} text */
+export const versionIn = (text) =>
+  /\b\d+\.\d+\.\d+(?:-[\w.]+)?\b/u.exec(text)?.[0];
+
+/**
+ * The installed CLI's version and commit, and the Node's version, which
+ * must match the CLI's.
+ * @param {Product} product @param {NodeJS.ProcessEnv} environment @param {string} root
+ */
+const installedVersions = (product, environment, root) => {
+  /** @param {string} command @param {ReadonlyArray<string>} arguments_ */
+  const output = (command, arguments_) =>
+    timed({ arguments: arguments_, command, environment, root }).stdout;
+  const shown = JSON.parse(output(product.cli, ["--json", "version"]));
+  const cli = String(at(shown, ["result", "version"]));
+  const commit = String(at(shown, ["result", "commit"]));
+  const node = versionIn(output(product.node, ["--version"])) ?? "unknown";
+  if (node !== cli)
+    throw new Error(
+      `the installed @maiaos/node ${node} is not the installed @maiaos/cli ${cli}`,
+    );
+  return { commit, versions: { cli, node } };
+};
+
+/**
+ * Makes the install's folders, once its environment names none outside the
+ * root (`assertSandboxed`).
+ * @param {NodeJS.ProcessEnv} install @param {string} root
+ */
+const sandboxFolders = async (install, root) => {
+  assertSandboxed(install, root);
+  await Promise.all(
+    ["home", "pnpm", "config", "data", "state"].map((name) =>
+      mkdir(join(root, name), { mode: 0o700 }),
+    ),
+  );
+};
+
+/**
+ * Installs the published CLI and Node at the version `spec` names with the
+ * quick start's lines into a fresh sandbox, a temporary root that holds HOME, the pnpm
+ * home and store, the npm cache and every XDG folder (`assertSandboxed`).
+ * An interrupt removes it, as `remove` does.
+ * @param {string} spec @returns {Promise<Installed>}
+ */
+export const installProduct = async (spec) => {
+  const root = await realpath(
+    await mkdtemp(join(nodeRootFolder(), "maia-install-")),
+  );
+  const { install } = installEnvironments(root, process.env);
+  const pnpmHome = join(root, "pnpm");
+  const fixture = guard({
+    bin: pnpmHome,
+    environment: install,
+    repository: root,
+    root,
+  });
+  const remove = () => tearDown(fixture);
+  try {
+    await sandboxFolders(install, root);
+    const where = { install, pnpmHome, root };
+    installLines(where, resolvedVersion(where, spec));
+    const product = {
+      cli: join(pnpmHome, "bin", "maia"),
+      node: join(pnpmHome, "bin", "maia-node"),
+    };
+    const installed = installedVersions(product, install, root);
+    return { product, record: { ...installed, from: spec }, remove };
+  } catch (error) {
+    await remove();
+    throw error;
+  }
 };
 
 /**
@@ -534,7 +655,14 @@ const installOnce = async (harness, notes) => {
   /** @type {{ install?: number; node?: RunningNode }} */
   const state = {};
   try {
-    const { seconds, version } = installLines(where);
+    const { seconds, version } = installLines(
+      {
+        install: where.install,
+        pnpmHome: where.pnpmHome,
+        root: where.fixture.root,
+      },
+      "canary",
+    );
     state.install = seconds;
     notes.push(`installed ${version}`);
     if (harness === undefined)
@@ -618,26 +746,42 @@ const firstRunOnce = async (install, notes) => {
 };
 
 /**
+ * What the install line takes: this checkout's build packed into `folder`,
+ * or with `from` the published CLI and Node at that spec.
+ * @param {string | undefined} from @param {string} folder
+ * @returns {Promise<ReadonlyMap<string, string>>}
+ */
+const packagesOf = async (from, folder) =>
+  from === undefined
+    ? packBuild(folder)
+    : new Map(
+        ["@maiaos/cli", "@maiaos/node"].map((id) => [id, `${id}@${from}`]),
+      );
+
+/**
  * KPI 1, the first run: this checkout's build, packed, goes on a fresh root
  * through the quick start's own lines, typed in order (the onboarding
  * drive), to the first answer of the stand-in agent. The clock starts at
  * the flow's first line and stops at the Node's `recordedAt` of the first
  * completed answer; the stand-in sends its answer whole, so its first token
- * arrives with it. Packing runs once, before every clock.
+ * arrives with it. Packing runs once, before every clock. With `from`, the
+ * install line takes that published version instead of a packed build.
  * @param {Options} options @returns {Promise<Measured>}
  */
-const firstRunFromPack = async ({ runs }) => {
+const firstRunFromPack = async ({ from, runs }) => {
   const pnpm = pnpmOf(process.env);
   const folder = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-first-run-")),
   );
   const loads = /** @type {number[]} */ ([]);
   const notes = [
-    "the install line takes this checkout's build, packed, in place of the published canary; every other package downloads into an empty pnpm store",
+    from === undefined
+      ? "the install line takes this checkout's build, packed, in place of the published canary; every other package downloads into an empty pnpm store"
+      : `the install line takes the published ${from}; every package downloads into an empty pnpm store`,
     "the install lines run the pnpm that runs the command, with a fresh HOME",
   ];
   try {
-    const install = { packages: await packBuild(folder), pnpm };
+    const install = { packages: await packagesOf(from, folder), pnpm };
     const samples = await repeat(runs, () => {
       loads.push(load1());
       return firstRunOnce(install, notes);
@@ -770,10 +914,33 @@ const countOf = (rest, flag, { fallback, least }) => {
   return number;
 };
 
+/** An npm dist-tag or version of the published packages, such as `canary` or `0.1.0-canary.1`. */
+export const SPEC = /^[\da-z][\w.+-]*$/iu;
+
+/**
+ * The published packages `--from` names, or undefined without it. A spec
+ * that is no dist-tag or version, or `--from` for `install`, which installs
+ * the canary itself, throws.
+ * @param {string} id @param {ReadonlyArray<string>} rest
+ */
+const fromOf = (id, rest) => {
+  const from = valueAt(rest, "--from");
+  if (from === undefined) return;
+  if (id === "install")
+    throw new Error(
+      "install installs the canary itself, so it takes no --from",
+    );
+  if (!SPEC.test(from))
+    throw new Error(
+      `--from takes an npm dist-tag or version, such as canary, not '${from}'`,
+    );
+  return from;
+};
+
 /**
  * The KPI and its options from the command line. An unknown KPI, a bad
- * number, a flag without its value, or `--warmup` for a KPI that runs no
- * warm-up throws and names it.
+ * number or `--from` spec, a flag without its value, or `--warmup` for a KPI
+ * that runs no warm-up throws and names it.
  * @param {ReadonlyArray<string>} argv
  */
 export const parseArguments = (argv) => {
@@ -790,10 +957,12 @@ export const parseArguments = (argv) => {
     .map(Number);
   if (sessions.some((number) => !Number.isInteger(number) || number < 0))
     throw new Error("--sessions takes whole numbers separated by commas");
+  const from = fromOf(id, rest);
   return {
     id,
     kpi,
     options: {
+      ...(from === undefined ? {} : { from }),
       idleSeconds: countOf(rest, "--idle-seconds", { fallback: 60, least: 0 }),
       runs: countOf(rest, "--runs", { fallback: kpi.runs, least: 1 }),
       sessions,
@@ -877,17 +1046,35 @@ export const settled = (measuring) =>
   }));
 
 /**
- * Measures one KPI and builds its result, judged against its stories'
- * budgets; a step that did not finish makes the result `blocked`, with no
- * verdict.
- * @param {ReadonlyArray<string>} argv
+ * The options with the installed build: its exact version, so `first-run`
+ * installs what the other KPIs drive, and its programs.
+ * @param {Options} options @param {Installed} [installed] @returns {Options}
  */
-export const measure = async (argv) => {
-  const { id, kpi, options } = parseArguments(argv);
-  const reason = id === "install" ? undefined : cannotDrive();
+const withInstalled = (options, installed) =>
+  installed === undefined
+    ? options
+    : {
+        ...options,
+        from: installed.record.versions.cli,
+        product: installed.product,
+      };
+
+/**
+ * Measures one parsed KPI and builds its result, judged against its stories'
+ * budgets; a step that did not finish makes the result `blocked`, with no
+ * verdict. With `installed`, the KPI drives those published packages, and
+ * `first-run` installs their exact version, so every story of a run sees
+ * one build; the result records them as `product`.
+ * @param {ReadonlyArray<string>} argv @param {Parsed} parsed @param {Installed} [installed]
+ */
+export const measureParsed = async (argv, { id, kpi, options }, installed) => {
+  const reason =
+    id === "install" ? undefined : cannotDrive(installed === undefined);
   if (reason !== undefined) throw new Error(reason);
   const measuredAt = new Date().toISOString();
-  const measured = await settled(kpi.measure(options));
+  const measured = await settled(
+    kpi.measure(withInstalled(options, installed)),
+  );
   return decodeKpiResult({
     ...(measured.blocked === undefined
       ? {}
@@ -901,12 +1088,31 @@ export const measure = async (argv) => {
     kpi: id,
     measuredAt,
     notes: measured.notes.map(clean),
+    ...(installed === undefined ? {} : { product: installed.record }),
     runs: options.runs,
     schema: KPI_SCHEMA,
     series: measured.series,
     story: id,
     warmup: options.warmup,
   });
+};
+
+/**
+ * Measures one KPI from the command line. With `--from`, it first installs
+ * those published packages into a sandbox (`installProduct`) and removes it
+ * afterwards.
+ * @param {ReadonlyArray<string>} argv
+ */
+export const measure = async (argv) => {
+  const parsed = parseArguments(argv);
+  const { from } = parsed.options;
+  if (from === undefined) return measureParsed(argv, parsed);
+  const installed = await installProduct(from);
+  try {
+    return await measureParsed(argv, parsed, installed);
+  } finally {
+    await installed.remove();
+  }
 };
 
 /** Prints the result, writes it with `--out`, and exits 1 when a step blocked or a budget failed. */
