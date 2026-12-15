@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
 
 import * as Effect from "effect/Effect";
@@ -13,9 +20,19 @@ import {
   startLocalNode,
 } from "./launch.js";
 
-void test("launches the start form every maia-node release accepts, and asks for the service of the profile", () => {
-  assert.deepEqual(launchArguments(), ["--desktop"]);
-  assert.deepEqual(launchArguments("work"), ["--desktop", "--profile", "work"]);
+void test("launches the start form with the file its error goes to, and asks for the service of the profile", () => {
+  assert.deepEqual(launchArguments("/tmp/x/error.json"), [
+    "--desktop",
+    "--error-file",
+    "/tmp/x/error.json",
+  ]);
+  assert.deepEqual(launchArguments("/tmp/x/error.json", "work"), [
+    "--desktop",
+    "--profile",
+    "work",
+    "--error-file",
+    "/tmp/x/error.json",
+  ]);
   assert.deepEqual(serviceStartArguments("work"), [
     "service",
     "start",
@@ -25,27 +42,39 @@ void test("launches the start form every maia-node release accepts, and asks for
   ]);
 });
 
-/** The answer `maia-node service start --json` gives when the profile has no service. */
-const NO_SERVICE = `printf '%s\\n' '{"ok":true,"result":{"command":"service.start","installed":false,"started":false}}'`;
-
-/** This CLI's version in these tests, and the `maia-node` that matches it. */
+/** This CLI's version in these tests. */
 const CLI_VERSION = "1.2.3-canary.4";
-const VERSION = `echo ${CLI_VERSION}`;
+
+/** The answer `maia-node service start --json` of `version` gives when the profile has no service. */
+const noService = (version: string) =>
+  `printf '%s\\n' '{"ok":true,"result":{"command":"service.start","installed":false,"started":false,"version":"${version}"}}'`;
+const NO_SERVICE = noService(CLI_VERSION);
+
+/** A start that writes `line` to the file its `--error-file` names, then exits with `code`. */
+const failsWith = (line: string, code: number) =>
+  [
+    'while [ "$#" -gt 0 ]; do',
+    '  if [ "$1" = --error-file ]; then file="$2"; fi',
+    "  shift",
+    "done",
+    `printf '%s\\n' '${line}' > "$file"`,
+    'echo "$file" > "$here/error-file"',
+    `exit ${String(code)}`,
+  ].join("\n");
 
 /**
  * Runs `body` with a `maia-node` stub first on the `PATH`. The stub records
  * each call's arguments in `calls`, answers `service start` with `service`,
- * and runs `node` for any other call.
+ * `--version` with the version this CLI never asks for, and runs `node` for
+ * any other call.
  */
 const withStub = async (
   {
     node,
     service = NO_SERVICE,
-    version = VERSION,
   }: {
     readonly node: string;
     readonly service?: string;
-    readonly version?: string;
   },
   body: (folder: string) => Promise<void>,
 ) => {
@@ -60,8 +89,8 @@ const withStub = async (
     "exit $?",
     "fi",
     'if [ "$1" = --version ]; then',
-    version,
-    "exit $?",
+    `echo ${CLI_VERSION}`,
+    "exit 0",
     "fi",
     node,
     "",
@@ -111,7 +140,7 @@ void test(
         Effect.scoped(startLocalNode(undefined, CLI_VERSION)),
       );
       assert.equal(node.via, "process");
-      const code = await Effect.runPromise(
+      const exit = await Effect.runPromise(
         Effect.scoped(
           Effect.flatMap(
             startLocalNode(undefined, CLI_VERSION),
@@ -119,7 +148,101 @@ void test(
           ),
         ),
       );
-      assert.equal(code, 75);
+      assert.deepEqual(exit, { code: 75 });
+    }),
+);
+
+/** The `--json` error line `maia-node` writes when its worker package is group-writable. */
+const WRITABLE_PACKAGE = {
+  code: "path_invalid",
+  message:
+    "The managed Pi worker package is writable by group or others. Remove that access, then start the Node again.",
+  retryable: false,
+};
+
+void test(
+  "a launch reads the error a maia-node that ends before it is ready wrote, runs no --version, and removes the error file's folder",
+  POSIX,
+  () =>
+    withStub(
+      {
+        node: failsWith(
+          JSON.stringify({ error: WRITABLE_PACKAGE, ok: false }),
+          70,
+        ),
+      },
+      async (folder) => {
+        const exit = await Effect.runPromise(
+          Effect.scoped(
+            Effect.flatMap(
+              startLocalNode("work", CLI_VERSION),
+              (started) => started.exited,
+            ),
+          ),
+        );
+        assert.deepEqual(exit, { code: 70, error: WRITABLE_PACKAGE });
+        const written = await readFile(join(folder, "error-file"), "utf8");
+        const errorFile = written.trim();
+        assert.deepEqual(await callsIn(folder), [
+          "service start --profile work --json",
+          `--desktop --profile work --error-file ${errorFile}`,
+        ]);
+        await assert.rejects(stat(dirname(errorFile)), { code: "ENOENT" });
+      },
+    ),
+);
+
+void test(
+  "a launch reports no error when the error file holds no protocol error",
+  POSIX,
+  () =>
+    withStub({ node: failsWith("not json", 70) }, async () => {
+      const exit = await Effect.runPromise(
+        Effect.scoped(
+          Effect.flatMap(
+            startLocalNode(undefined, CLI_VERSION),
+            (started) => started.exited,
+          ),
+        ),
+      );
+      assert.deepEqual(exit, { code: 70 });
+    }),
+);
+
+void test(
+  "a maia-node that refuses its settings before it answers as JSON fails the start with its own sentence",
+  POSIX,
+  () =>
+    withStub(
+      {
+        node: 'echo spawned > "$here/spawned"',
+        service: `echo 'network.ca_file in config.toml holds no valid PEM certificate.' >&2; exit 70`,
+      },
+      async (folder) => {
+        const failure = await Effect.runPromise(
+          Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
+        );
+        assert.equal(
+          failure.message,
+          "The Node did not start: network.ca_file in config.toml holds no valid PEM certificate.",
+        );
+        assert.deepEqual(await callsIn(folder), ["service start --json"]);
+      },
+    ),
+);
+
+void test(
+  "a maia-node that refuses with no text still names the command to run",
+  POSIX,
+  () =>
+    withStub({ node: "exit 0", service: "exit 70" }, async () => {
+      const failure = await Effect.runPromise(
+        Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
+      );
+      assert.match(
+        failure.message,
+        /run 'maia-node service start' to see why/u,
+      );
     }),
 );
 
@@ -219,7 +342,7 @@ void test(
     withStub(
       {
         node: 'echo spawned > "$here/spawned"',
-        version: "echo 1.2.3-nightly.1",
+        service: noService("1.2.3-nightly.1"),
       },
       async (folder) => {
         const failure = await Effect.runPromise(
@@ -233,20 +356,20 @@ void test(
           failure.message,
           /pnpm add -g @maiaos\/node@1\.2\.3-canary\.4/u,
         );
-        assert.deepEqual(await callsIn(folder), [
-          "service start --json",
-          "--version",
-        ]);
+        assert.deepEqual(await callsIn(folder), ["service start --json"]);
       },
     ),
 );
 
 void test(
-  "a maia-node that reports no version is refused before it starts",
+  "a maia-node too old to report its version from service start is refused before it starts",
   POSIX,
   () =>
     withStub(
-      { node: 'echo spawned > "$here/spawned"', version: "exit 2" },
+      {
+        node: 'echo spawned > "$here/spawned"',
+        service: `printf '%s\\n' '{"ok":true,"result":{"command":"service.start","installed":false,"started":false}}'`,
+      },
       async (folder) => {
         const failure = await Effect.runPromise(
           Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
@@ -255,10 +378,7 @@ void test(
           failure.message,
           /is of an unknown version, not 1\.2\.3-canary\.4/u,
         );
-        assert.deepEqual(await callsIn(folder), [
-          "service start --json",
-          "--version",
-        ]);
+        assert.deepEqual(await callsIn(folder), ["service start --json"]);
       },
     ),
 );

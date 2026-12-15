@@ -1,8 +1,13 @@
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { RunDesktopNodeOptions } from "../application/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import { type NodeCliIo, runNodeCli } from "./node-cli.js";
 
@@ -127,7 +132,7 @@ describe("maia-node start", () => {
       expect(harness.execute(arguments_)).toBe(0);
       expect(harness.starts).toEqual([]);
       expect(harness.stdout.join("")).toContain(
-        "maia-node [--json] [--profile <name>] [--bootstrap-channel]",
+        "maia-node [--json] [--profile <name>] [--bootstrap-channel] [--error-file <path>]",
       );
       expect(harness.stderr).toEqual([]);
     },
@@ -261,6 +266,119 @@ describe("maia-node bootstrap channel option", () => {
       ["help", "--bootstrap-channel"],
       ["--version", "--bootstrap-channel"],
       ["state", "check", "--bootstrap-channel"],
+    ] as const;
+
+    invalidArguments.forEach((arguments_) => {
+      expectInvalidWithoutStartup(["--json", ...arguments_]);
+    });
+  });
+});
+
+describe("maia-node error file option", () => {
+  const WRITABLE_PACKAGE =
+    "The managed Pi worker package is writable by group or others.";
+
+  /** Runs a start whose Node fails with `WRITABLE_PACKAGE`, or succeeds when `fails` is false. */
+  const start = (arguments_: readonly string[], fails = true) => {
+    const stderr: string[] = [];
+    const starts: RunDesktopNodeOptions[] = [];
+    return Effect.runPromise(
+      runNodeCli(arguments_, {
+        dependencies: {
+          startDesktop: (options) => {
+            starts.push(options);
+            return fails
+              ? Effect.fail(
+                  makeNodeRuntimeError("path_invalid", WRITABLE_PACKAGE),
+                )
+              : Effect.void;
+          },
+        },
+        io: {
+          stderr: (text) => {
+            stderr.push(text);
+          },
+          stdout: () => {
+            /* A start writes nothing these tests read on stdout. */
+          },
+        },
+        version: VERSION,
+      }),
+    ).then((code) => ({ code, starts, stderr: stderr.join("") }));
+  };
+  const failingStart = (arguments_: readonly string[]) => start(arguments_);
+
+  it("hands the start nothing new, and a start that succeeds leaves the file empty", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "maia-node-error-file-"));
+    const errorFile = join(folder, "error.json");
+    try {
+      const result = await start(
+        ["--desktop", "--error-file", errorFile],
+        false,
+      );
+
+      expect(result.code).toBe(0);
+      expect(result.starts).toEqual([
+        { io: expect.anything(), version: VERSION },
+      ]);
+      expect(await readFile(errorFile, "utf8")).toBe("");
+    } finally {
+      await rm(folder, { force: true, recursive: true });
+    }
+  });
+
+  it("writes a failed start's JSON error line to the file, owner-only, beside the text on stderr", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "maia-node-error-file-"));
+    const errorFile = join(folder, "error.json");
+    try {
+      const result = await failingStart([
+        "--profile",
+        "work",
+        "--error-file",
+        errorFile,
+      ]);
+
+      expect(result.code).toBe(70);
+      expect(result.stderr).toBe(
+        `maia-node: ${WRITABLE_PACKAGE}\nRun 'maia-node --help' for usage.\n`,
+      );
+      expect(JSON.parse(await readFile(errorFile, "utf8"))).toEqual({
+        error: {
+          code: "path_invalid",
+          message: WRITABLE_PACKAGE,
+          retryable: false,
+        },
+        ok: false,
+      });
+      const written = await stat(errorFile);
+      expect(written.mode & 0o777).toBe(0o600);
+    } finally {
+      await rm(folder, { force: true, recursive: true });
+    }
+  });
+
+  it("still reports on stderr when the file cannot be created", async () => {
+    const result = await failingStart([
+      "--json",
+      "--error-file",
+      join(tmpdir(), "maia-node-missing-folder", "nested", "error.json"),
+    ]);
+
+    expect(result.code).toBe(70);
+    expect(JSON.parse(result.stderr)).toMatchObject({
+      error: { code: "path_invalid", message: WRITABLE_PACKAGE },
+      ok: false,
+    });
+  });
+
+  it("rejects a relative, missing, duplicate or out-of-context error file before startup", () => {
+    const invalidArguments = [
+      ["--error-file"],
+      ["--error-file", "error.json"],
+      ["--error-file", "/tmp/a", "--error-file", "/tmp/b"],
+      ["help", "--error-file", "/tmp/a"],
+      ["--version", "--error-file", "/tmp/a"],
+      ["state", "check", "--error-file", "/tmp/a"],
     ] as const;
 
     invalidArguments.forEach((arguments_) => {
