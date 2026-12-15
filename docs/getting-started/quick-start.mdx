@@ -18,7 +18,7 @@ Maia is pre-release: these commands are a source candidate, built and tested but
 ```sh
 umask 022                                                       # Linux only, in this shell
 pnpm config set package-import-method clone-or-copy --global    # Linux only, once
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
 cd <path-to-your-repository>
 maia node start && maia setup --yes && maia session create --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
@@ -30,11 +30,11 @@ The last line starts the Node, sets up an account for each signed-in coding-agen
 ```sh
 umask 022                                                       # Linux only, in this shell, before the install
 pnpm config set package-import-method clone-or-copy --global    # Linux only, once, before the install
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
 maia version
 ```
 
-The first two lines matter on Linux only. The `--config.minimum-release-age-exclude='@maiaos/*'` option makes pnpm 11 and later take the newest canary instead of skipping it for a day. The [install page](./install.mdx) says why for each.
+The first two lines matter on Linux only. The `--config.minimum-release-age-exclude='@maiaos/*'` option makes pnpm 11 and later take the newest canary instead of skipping it for a day. `--ignore-scripts` keeps pnpm from stopping to ask which dependency install scripts may run; Maia needs none. The [install page](./install.mdx) says why for each.
 
 ## 2. Start the Node
 
