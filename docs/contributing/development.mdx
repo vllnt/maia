@@ -1169,7 +1169,8 @@ commit adds or changes) or pull request text
 the scanned list instead of its name. A symbolic link counts by its name and
 its target, and a binary file by its name and its bytes: the term matches as
 plain bytes, so a compressed archive or an image that encodes it is not
-decoded and passes. The npm scopes (`@scope/`) that the
+decoded and passes. A term of three characters or fewer can match a binary
+file by chance, so prefer longer terms. The npm scopes (`@scope/`) that the
 tracked `package.json` files name are public; the scan blanks them before it
 matches.
 
