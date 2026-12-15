@@ -346,7 +346,14 @@ const inspectFiles = (input: InspectInput) =>
     const { entryPath, prefix, root } = yield* locate(fs, input);
     const walk = newWalk(fs, prefix);
     const { files, sha256 } = yield* closureOf(walk, root);
-    const realFiles = yield* Effect.forEach(files, (file) => fs.realPath(file));
+    // One at a time, the 254 files of the pinned closure took 0.4 to 0.7 s on a loaded host.
+    const realFiles = yield* Effect.forEach(
+      files,
+      (file) => fs.realPath(file),
+      {
+        concurrency: 16,
+      },
+    );
     if (!realFiles.includes(entryPath)) return yield* fail;
     return {
       closureSha256: sha256,
