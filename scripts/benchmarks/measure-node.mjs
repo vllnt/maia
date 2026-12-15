@@ -479,7 +479,7 @@ export const sendTurn = async (fixture, session, { now = false, text }) =>
   );
 
 /** @param {string} program */
-const execShim = (program) => `#!/bin/sh\nexec "${program}" "$@"\n`;
+export const execShim = (program) => `#!/bin/sh\nexec "${program}" "$@"\n`;
 
 /**
  * A new fixture (`makeFixture`, which refuses a folder outside its root).
