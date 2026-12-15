@@ -64,10 +64,10 @@ describe("reading a Session's Operator Profile Page from SQLite", () => {
       Effect.gen(function* () {
         const store = yield* storeWithSession;
         expect(
-          readSessionOperatorProfile(store.database, "session_missing"),
+          readSessionOperatorProfile(store.store, "session_missing"),
         ).toBeUndefined();
         expect(
-          readSessionOperatorProfile(store.database, SESSION_ID),
+          readSessionOperatorProfile(store.store, SESSION_ID),
         ).toBeUndefined();
       }),
   );
@@ -88,7 +88,7 @@ describe("reading a Session's Operator Profile Page from SQLite", () => {
           ),
           SESSION_OF_PROJECT_01,
         );
-        const active = readSessionOperatorProfile(store.database, SESSION_ID);
+        const active = readSessionOperatorProfile(store.store, SESSION_ID);
         expect(active?.archived).toBe(false);
         expect(active?.projectId).toBe("project_01");
         expect(
@@ -111,7 +111,7 @@ describe("reading a Session's Operator Profile Page from SQLite", () => {
           },
         });
         expect(
-          readSessionOperatorProfile(store.database, SESSION_ID)?.archived,
+          readSessionOperatorProfile(store.store, SESSION_ID)?.archived,
         ).toBe(true);
       }),
   );

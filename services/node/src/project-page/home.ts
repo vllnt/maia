@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   PROJECT_PAGE_AGGREGATE_TYPE,
   PROJECT_PAGE_HOME_SLUG,
@@ -10,6 +8,7 @@ import {
 import {
   insertPageRow,
   insertRevisionRow,
+  type PageRows,
   type PageSnapshot,
 } from "./stored/index.js";
 
@@ -93,8 +92,8 @@ export const homePageId = (projectId: string): string => projectId;
 
 const HOME_REVISION_SUMMARY = `created with ${String(DEFAULT_HOME.blocks.length)} blocks`;
 
-const insertPageAggregate = (database: DatabaseSync, pageId: string): void => {
-  database
+const insertPageAggregate = (store: PageRows, pageId: string): void => {
+  store
     .prepare(
       "INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision) VALUES (?, ?, 1)",
     )
@@ -106,13 +105,13 @@ const insertPageAggregate = (database: DatabaseSync, pageId: string): void => {
  * Project's own command carries the receipt and the event.
  */
 export const insertHomePage = (
-  database: DatabaseSync,
+  store: PageRows,
   projectId: string,
   at: string,
 ): void => {
   const pageId = homePageId(projectId);
   const blockIds = DEFAULT_HOME.blocks.map(({ id }) => id);
-  insertPageRow(database, {
+  insertPageRow(store, {
     blockRevisions: Object.fromEntries(blockIds.map((id) => [id, "1"])),
     createdAt: at,
     pageId,
@@ -120,7 +119,7 @@ export const insertHomePage = (
     projectId,
     slug: PROJECT_PAGE_HOME_SLUG,
   });
-  insertRevisionRow(database, {
+  insertRevisionRow(store, {
     actor: NODE_ACTOR,
     at,
     blockIds,
@@ -130,5 +129,5 @@ export const insertHomePage = (
     revision: "1",
     snapshot: DEFAULT_HOME,
   });
-  insertPageAggregate(database, pageId);
+  insertPageAggregate(store, pageId);
 };

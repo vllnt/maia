@@ -7,6 +7,11 @@ import type {
   SessionRole,
 } from "@maiaos/protocol";
 
+import type { StoreConnection } from "../../storage/transaction/index.js";
+
+/** The store port's statements: each reads integers back as `bigint`. */
+export type PageRows = Pick<StoreConnection, "prepare">;
+
 const PROJECT_PAGE_METHODS = [
   "project.page.archive",
   "project.page.create",
@@ -55,6 +60,8 @@ export type ProjectPageStoreContext = {
   /** The id a `project.page.create` gives its Page, minted before the writer lock. */
   readonly newPageId?: string;
   readonly now: string;
+  /** The Page rows' store port, on the same connection. */
+  readonly store: StoreConnection;
 };
 
 const METHOD_SET: ReadonlySet<string> = new Set(PROJECT_PAGE_METHODS);

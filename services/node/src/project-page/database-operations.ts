@@ -20,7 +20,7 @@ import {
   wrapStoreWrite,
   wrapStoreWriteAtLock,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 import { sessionPageCaller } from "./caller.js";
 import * as memory from "./memory.js";
@@ -131,7 +131,9 @@ const inWriteTransaction = <TValue>(
 ) =>
   wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) => {
     try {
-      return inImmediateTransaction(database, () => body(context(sampleNow())));
+      return storeConnection(database).inImmediateTransaction(() =>
+        body(context(sampleNow())),
+      );
     } catch (error) {
       throw projectPageStoreError(error);
     }
@@ -155,6 +157,7 @@ const operationWith = <TMethod extends ProjectPageWriteRequest["method"]>(
         caller: callerAtLock(),
         database: input.database,
         now,
+        store: storeConnection(input.database),
         ...newPageId,
       });
       return yield* inWriteTransaction(input, contextAt, (context) =>
@@ -234,7 +237,12 @@ const executeWith =
         isProjectPageRead(request)
           ? wrapStoreWrite(input.semaphore, Effect.void, (now) =>
               executeProjectPageStoreRequest(
-                { caller: callerAtLock(), database: input.database, now },
+                {
+                  caller: callerAtLock(),
+                  database: input.database,
+                  now,
+                  store: storeConnection(input.database),
+                },
                 request,
               ),
             )
@@ -265,6 +273,8 @@ export const makeProjectPageDatabaseOperations = (
     readSessionAgentMemory: (id) =>
       wrapStoreRead(() => memory.readSessionAgentMemory(input.database, id)),
     readSessionOperatorProfile: (id) =>
-      wrapStoreRead(() => readSessionOperatorProfile(input.database, id)),
+      wrapStoreRead(() =>
+        readSessionOperatorProfile(storeConnection(input.database), id),
+      ),
   };
 };

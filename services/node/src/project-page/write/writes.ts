@@ -94,7 +94,7 @@ const roomForActive = (
   context: ProjectPageStoreContext,
   projectId: string,
 ): readonly PageRow[] => {
-  const pages = listPageRows(context.database, projectId);
+  const pages = listPageRows(context.store, projectId);
   const active = pages.filter(({ state }) => state === "active").length;
   if (active >= MAX_PROJECT_PAGES) throw pageLimit();
   return pages;
@@ -140,11 +140,11 @@ const insertNewPage = (
   parameters: Write<"project.page.create">["parameters"],
   identity: CommandIdentity,
 ): PersistedCommandResult => {
-  const { database, newPageId: pageId, now } = context;
+  const { newPageId: pageId, now, store } = context;
   const { projectId, slug } = parameters;
   if (pageId === undefined)
     throw makeNodeRuntimeError("internal_error", "A new Page needs an id.");
-  if (readPageRowBySlug(database, projectId, slug) !== undefined)
+  if (readPageRowBySlug(store, projectId, slug) !== undefined)
     throw makeNodeRuntimeError(
       "page_slug_taken",
       `The Project has a Page ${slug} already.`,
@@ -152,7 +152,7 @@ const insertNewPage = (
   const position = nextPosition(context, projectId);
   const write = createWrite(context, parameters);
   const insert = () => {
-    insertPageRow(database, {
+    insertPageRow(store, {
       blockRevisions: write.blockRevisions,
       createdAt: now,
       pageId,
@@ -174,7 +174,7 @@ const patchRevision = (
   authorizeReservedPage(context, page.row.slug, "changes");
   if (page.row.state === "archived") throw archived(page.row.pageId);
   authorizePatch(context, page, parameters.ops);
-  const conflict = patchConflict(context.database, {
+  const conflict = patchConflict(context.store, {
     page: page.row,
     parameters,
     snapshot: page.snapshot,
@@ -236,7 +236,7 @@ const earlierRevision = (
   row: PageRow,
   toRevision: string,
 ) => {
-  const target = readRevisionRow(context.database, row.pageId, toRevision);
+  const target = readRevisionRow(context.store, row.pageId, toRevision);
   if (target === undefined || BigInt(toRevision) >= BigInt(row.revision))
     throw makeNodeRuntimeError(
       "resource_not_found",

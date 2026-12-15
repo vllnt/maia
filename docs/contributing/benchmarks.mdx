@@ -791,7 +791,7 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 a missing budget, a duplicate id and an unknown key. Budgets are first
 guesses until AX-1c measures a baseline.
 
-The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that turns the CPU headroom check off or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
+The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that raises the Node's load limit or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
 
 A verifier reads the Node's own records through the public CLI with `--json`
 (`MAIA_BENCH_CLI`, `maia` by default), never an agent's claim, and prints one
@@ -824,6 +824,7 @@ pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
+pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
 
 `--warmup` applies to `start-and-send` and `steer`; the other KPIs run no
@@ -833,7 +834,23 @@ name fails.
 
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
-number: what is left is Maia's own time. Times come from the Node's own
+number: what is left is Maia's own time.
+
+With `--from canary` or `--from 0.1.0-canary.<n>`, a KPI runs the published
+packages instead, and needs no build. Before its clock, the runner resolves
+the dist-tag to one version, so a publish that has moved one package and
+not yet the other cannot pair two builds, and installs `@maiaos/cli` and
+`@maiaos/node` at that version with the quick start's install lines into a
+fresh sandbox: HOME, the pnpm home and store, the npm cache and every XDG
+folder sit under one temporary folder. It refuses to start when one of
+them resolves outside it. Each Node then runs the installed `maia-node`,
+and `MAIA_BENCH_CLI` names the installed `maia`; the published Node finds
+the stand-in as the `codex` first on its PATH, as a user's Node finds an
+agent CLI, since a release build reads no test switch. `first-run` types
+the quick start's install line with that exact version in place of the
+packed build. The result records `product`: the spec asked for, both
+installed versions, which must match, and the commit `maia --json version`
+reports. Without `--from`, nothing changes. `install` takes no `--from`. Times come from the Node's own
 `recordedAt` on the Session's stream, so the time a reader takes to see a
 record does not count. An answer is a completed assistant message
 (`item.completed`), as in the onboarding drive.
@@ -853,14 +870,23 @@ record does not count. An answer is a completed assistant message
   whole, so the first token arrives with it. A Node built before a change
   to the agent package's `README.md` or `package.json` refuses that agent,
   so the build counts as stale then.
-- `start-and-send`: from `maia session create` with a first message to the
-  first completed answer of the new Session. Each run opens a new Session on
-  the same Node and stops it once it has answered; warm-up Sessions do not
-  count.
-- `resume-after-restart` and `resume-after-kill`: the Node gets SIGTERM, or
-  its process group gets SIGKILL, while one Session is idle. The clock starts
-  as the new Node spawns and stops at the answer to a message sent to that
-  Session (`back-to-work`); `node-ready` is the spawn to the Node's ready line.
+- `start-and-send`: `maia session create` with a first message, then a
+  second message asking for the single word kumquat, whose reply must name
+  it. The clock starts at `maia session create` and stops at the first
+  answer (`first-answer`) and at the kumquat reply (`kumquat-reply`, which
+  the story's budget judges). Each run opens a new Session on the same Node
+  and stops it once it has its reply; warm-up Sessions do not count. The
+  stand-in echoes each message (`Heard: <words>`), so this check and the
+  resume stories' queued-answer check prove that a message went through
+  and its answer came back, not what a model would answer.
+- `resume-after-restart` and `resume-after-kill`: a Session runs a turn (the
+  stand-in's 20-second `Wait:`) with a second message queued behind it, and
+  the Node gets SIGTERM, which it must answer by draining and exiting within
+  a minute, or SIGKILL to it and every descendant, the agent included.
+  `maia node start` brings it back. After a kill, the killed turn must
+  finish by itself; after either, the queued message must get its answer.
+  The clock starts as `maia node start` runs and stops at that answer
+  (`back-to-work`); `node-ready` runs until `maia node start` returns.
 - `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
   resident set (`VmRSS`) of the Node with every descendant process
   (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
@@ -925,13 +951,27 @@ record does not count. An answer is a completed assistant message
   one intervention, the sign-in, begins: it does not run the story's
   verifier, which checks the signed-in end state, and does not count
   interventions. Each smoke may wait 45 s, so a run whose smokes time out
-  exceeds `wallSeconds` and fails its budget.
+  exceeds `wallSeconds` and fails its budget. The clean machine runs a
+  default Node outside test mode and raises its load limit only on a
+  crowded host; the stand-in control runs in test mode; `settings` says
+  which a run used. It drives this checkout's build and takes no
+  `--from`.
 
-Some settings differ from a default Node, and every result's `notes` says
-so: the CPU headroom check is off, so a busy host cannot refuse a Session;
-outside `install`, the Node may run 64 active Sessions instead of 8, and
-the stand-in account may run 64 Sessions instead of 2, so idle Sessions can
-stay open.
+Every Node starts with `maia node start`, as the quick start does, apart
+from `provider-connect`'s, which the runner spawns as `maia-node`. Each
+setting a run needs beyond a user's default Node is listed in the result's
+`settings`. This checkout's build runs in test mode, with
+`max_load_per_cpu = 1000` in place of the default 1, so host load cannot
+refuse a Session while the memory and disk floors stay on, 64 active
+Sessions instead of 8 and 64 Sessions for the stand-in account instead of 2. The published packages (`--from`) run a default Node apart from its
+runtime folder. `idle-footprint` adds the two Session limits so idle
+Sessions stay open. On a host that cannot run the agent sandbox, the Node
+allows host-authority Sessions and they run with `--host-authority`. When
+the host's load has reached 1 per CPU, the point where a default Node
+refuses new Sessions, the Node gets `max_load_per_cpu = 1000`; that load
+includes the run's own earlier steps. `install` sets the same limit. The
+onboarding drive's `config.toml` allows host-authority Sessions, which a
+documented run never asks for.
 
 A result is `maia.bench.kpi/v1` (`scripts/benchmarks/kpi-result.mjs`, Effect
 Schema, strict). It holds each series' raw samples with their p50 and p95
@@ -942,24 +982,105 @@ version and the one-minute load average before each run. It names no host,
 user, address or path. `busyHost` is true when a load average passed 10.
 `budgets` judges the p95 against the story's budget (`wallSeconds`,
 `recoverySeconds` or `rssMiB`); the command exits 1 when a budget is missed
-or a step was blocked. A run that did not finish makes the result
-`blocked`, with no budget verdict: its series would miss that run. A KPI
-that fails part way also gives a `blocked` result. A reason or note names
+or a step failed or was blocked. A step the story judges that goes wrong,
+such as `maia node start` exiting non-zero after a kill, a typed
+quick-start line other than an install line exiting non-zero, a first
+answer that never comes or a queued message left unanswered, makes the
+result `failed`, naming the step. A step the run could not take, such as
+the Node refusing a Session on a busy host, makes it `blocked`. Neither gets a budget verdict: its series would miss
+that run. A reason or note names
 no temporary folder or home folder. Measured values stay out of this repository: write
 them to a private folder with `--out`.
 
 `kpi-result.test.mjs` and `measure.test.mjs` in `pnpm test:tooling` prove a
 result decodes, that a missing or unknown field fails naming the KPI, that a
 series over its budget fails it, that a written result is its owner's alone
-and never replaced, that a blocked result gets no verdict, that an
+and never replaced, that a blocked or failed result gets no verdict, that a
+judged step that throws fails the result, that an
 interrupt stops the Node and removes its folder, that the install run gives
 the CLI no `MAIA_*` variable of its caller, and that every KPI's budget
-exists in its story.
+exists in its story. `story-steps.test.mjs` proves, with installed
+programs that log each call, that a story starts its Node with
+`maia node start` and the PID `maia status` names, that a failing
+`maia node start` fails the story without spawning `maia-node` itself.
+It also proves that the onboarding drive throws a story failure when a
+typed line exits non-zero, when the session line prints no session and
+when the first answer never comes; that the first-run KPI, given a
+stand-in for the drive, ends `failed` and names the step on such a
+failure and `blocked` on any other error; that a host counts as crowded
+from a load of 1 per CPU and not below it; and that the drive's
+`config.toml` on a crowded host sets `max_load_per_cpu = 1000` and no
+headroom setting.
+
 `provider-connect.test.mjs` proves that the story covers every executor
 the protocol registers, that its clean machine keeps every folder under its
-root and takes no `MAIA_*`, bus or key variable, how it reads detection, a
-smoke and setup's person steps, and that a harness row with an unknown
-verdict or field fails to decode.
+root and takes no `MAIA_*`, bus or key variable, how it reads detection
+from the Node's error codes, a smoke's verdict and setup's person steps,
+that a stand-in control that does not verify blocks the run, and that a
+harness row with an unknown verdict or field fails to decode.
+
+### Canary verification
+
+`pnpm canary:verify` (`scripts/benchmarks/canary-verify.mjs`) proves a
+published build against the user stories, the way a user gets it. It
+installs `--from` (the `canary` dist-tag by default) once, as
+`bench:measure --from` does, and runs each story's KPI against that exact
+version, every story on its own fresh root, with the stand-in agent. The
+post-publish workflow `.github/workflows/canary-verify.yml` runs the same
+command on a GitHub-hosted runner after each successful run of the publish
+workflow, and when a person starts it with a dist-tag or version. It runs
+the stories and runner of the default branch's own commit, never a commit
+the triggering event names, since a `workflow_run` head can come from a
+fork; `coverage.json` and the summary name that scripts' commit next to the
+build's, so a run that verified an older build says so.
+
+```sh
+pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
+```
+
+By default it runs `first-run`, `start-and-send`, `steer`,
+`resume-after-restart` and `resume-after-kill`, with fewer runs than
+`bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
+`idle-footprint` joins with `--stories`; a release build refuses more than
+eight unsettled Sessions per agent account, so its 16-Session series blocks
+there. Each story runs its own steps, as its YAML file says. A story passes
+when every step did what the story expects and every budget that judges it
+holds. It fails when a judged step goes wrong or a budget is missed, and is
+blocked when a step could not run; a step that cannot run never passes.
+The command exits 1 unless every story it ran passed. In CI
+that fails the verification run alone: the publish has finished by then and
+never waits for it, and it is no required check.
+
+The run never touches the person's own coding agents: before it starts and
+after each story it reads the SHA-256 of each supported agent CLI's
+configuration file under the account's real home (`PROVIDER_CONFIG` in
+`sandbox.mjs`), and a change fails that story and ends the run. Sign-in
+tokens, which a running agent refreshes on its own, stay out of the digest.
+No step runs a sign-in or a configuration command; the agent the stories
+drive is the stand-in inside the sandbox.
+
+With `--out` it writes each KPI result, `coverage.json`
+(`maia.bench.coverage/v1`: the installed versions and commit, the scripts'
+commit, each story's verdict, reason, budget verdicts, result file, seconds,
+settings and tags, and the counts) and `summary.md`. The counts take the
+whole story catalogue, every YAML file under `stories/`, as their total:
+how many stories have a KPI, how many ran, how many are proven (passed on a
+default Node, with no setting beyond a user's default) and how many more
+passed only with such a setting. Only `proven` counts as proof. The same
+counts appear for each tag. The summary lists each setting with
+the stories that needed it. `summary.md` is the table the workflow puts in
+its job summary and uploads with the rest as an artifact. A story's `tags` in its YAML file are
+its capabilities: covering a new feature means adding or extending a story
+with a KPI, never a new runner.
+
+`canary-verify.test.mjs`, `sandbox.test.mjs` and `ci-workflow.test.mjs`
+prove the arguments, the verdicts (a failed step fails a story), the
+catalogue counts, settings, coverage and summary, that the
+sandbox refuses a folder outside its root, a missing HOME and a link that
+leads out, that the digest notices a changed file, and that the workflow
+follows the publish, checks out no commit an event names, holds no secret,
+runs one hosted job under 30 minutes and uses the pinned actions of
+`ci.yml`.
 
 ### Adapter
 

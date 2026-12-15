@@ -49,6 +49,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
 import {
   type InspectedRepository,
   repositoryPathKey,
@@ -393,7 +394,7 @@ export const insertProjectRow = (
       project.updatedAt,
       containerId,
     );
-  insertHomePage(database, project.id, project.createdAt);
+  insertHomePage(storeConnection(database), project.id, project.createdAt);
 };
 
 const repositoryLocationValues = (inspected: InspectedRepository) =>

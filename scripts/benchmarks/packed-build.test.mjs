@@ -66,3 +66,22 @@ void test("the install line takes the packed build in place of each published pa
     /no packed build of @maiaos\/panel/u,
   );
 });
+
+void test("the install line takes a published version in place of the dist-tag it names", () => {
+  const adaptations = /** @type {string[]} */ ([]);
+  const published = new Map([
+    ["@maiaos/cli", "@maiaos/cli@0.1.0-canary.7"],
+    ["@maiaos/node", "@maiaos/node@canary"],
+  ]);
+  assert.equal(
+    withPackages(
+      "pnpm add -g @maiaos/cli@canary @maiaos/node@canary",
+      adaptations,
+      published,
+    ),
+    "pnpm add -g @maiaos/cli@0.1.0-canary.7 @maiaos/node@canary",
+  );
+  assert.deepEqual(adaptations, [
+    "@maiaos/cli@canary ran as @maiaos/cli@0.1.0-canary.7",
+  ]);
+});

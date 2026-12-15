@@ -7,6 +7,7 @@ import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
+import { storeConnection } from "../storage/transaction/index.js";
 import {
   makeMigratedTestDatabaseFile,
   makeSessionTestDatabase,
@@ -197,7 +198,7 @@ const traced = (database: DatabaseSync) => {
 /** The Page operations over `database`, whose `project_01` has its Home. */
 const pagesOver = (database: DatabaseSync, home: DatabaseSync = database) =>
   Effect.gen(function* () {
-    insertHomePage(home, "project_01", sessionTestRecordedAt);
+    insertHomePage(storeConnection(home), "project_01", sessionTestRecordedAt);
     const semaphore = yield* Semaphore.make(1);
     const operations = makeProjectPageDatabaseOperations({
       database,

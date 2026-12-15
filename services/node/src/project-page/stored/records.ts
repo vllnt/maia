@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   PROJECT_PAGE_SCHEMA_VERSION,
   type ProjectPage,
@@ -13,6 +11,8 @@ import {
 import { Option, Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+
+import type { PageRows } from "./contract.js";
 
 /** What one revision leaves of a Page; its id, Project, slug and order live on the Page row. */
 export type PageSnapshot = Pick<
@@ -45,9 +45,9 @@ const pageRowSchema = Schema.Struct({
   ),
   createdAt: Schema.String,
   pageId: Schema.String,
-  position: Schema.Number,
+  position: Schema.BigInt,
   projectId: Schema.String,
-  revision: Schema.Number,
+  revision: Schema.BigInt,
   slug: Schema.String,
   state: Schema.Literals(["active", "archived"]),
 });
@@ -67,25 +67,29 @@ const PAGE_COLUMNS = `page_id AS pageId, project_id AS projectId, slug, position
 
 const pageRowOf = (row: unknown): PageRow => {
   const decoded = decodePageRow(row);
-  return { ...decoded, revision: String(decoded.revision) };
+  return {
+    ...decoded,
+    position: Number(decoded.position),
+    revision: String(decoded.revision),
+  };
 };
 
 export const readPageRow = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
 ): PageRow | undefined => {
-  const row = database
+  const row = store
     .prepare(`SELECT ${PAGE_COLUMNS} FROM project_pages WHERE page_id = ?`)
     .get(pageId);
   return row === undefined ? undefined : pageRowOf(row);
 };
 
 export const readPageRowBySlug = (
-  database: DatabaseSync,
+  store: PageRows,
   projectId: string,
   slug: string,
 ): PageRow | undefined => {
-  const row = database
+  const row = store
     .prepare(
       `SELECT ${PAGE_COLUMNS} FROM project_pages WHERE project_id = ? AND slug = ?`,
     )
@@ -95,10 +99,10 @@ export const readPageRowBySlug = (
 
 /** A Project's Pages: the active ones in order, then the archived ones. */
 export const listPageRows = (
-  database: DatabaseSync,
+  store: PageRows,
   projectId: string,
 ): readonly PageRow[] =>
-  database
+  store
     .prepare(
       `SELECT ${PAGE_COLUMNS} FROM project_pages WHERE project_id = ?
        ORDER BY state = 'archived', position, page_id`,
@@ -107,10 +111,10 @@ export const listPageRows = (
     .map(pageRowOf);
 
 export const insertPageRow = (
-  database: DatabaseSync,
+  store: PageRows,
   row: Omit<PageRow, "revision" | "state">,
 ): void => {
-  database
+  store
     .prepare(
       `INSERT INTO project_pages(page_id, project_id, slug, position, state,
          block_revisions_json, created_at)
@@ -128,11 +132,11 @@ export const insertPageRow = (
 
 /** A Page's state and block revisions after a revision the journal committed. */
 export const updatePageRow = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
   next: Pick<PageRow, "blockRevisions" | "state">,
 ): void => {
-  database
+  store
     .prepare(
       "UPDATE project_pages SET state = ?, block_revisions_json = ? WHERE page_id = ?",
     )
@@ -141,20 +145,20 @@ export const updatePageRow = (
 
 /** A Page's place in its Project's order, which a move sets. */
 export const updatePagePosition = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
   position: number,
 ): void => {
-  database
+  store
     .prepare("UPDATE project_pages SET position = ? WHERE page_id = ?")
     .run(position, pageId);
 };
 
 export const insertRevisionRow = (
-  database: DatabaseSync,
+  store: PageRows,
   row: Omit<RevisionRow, "receiptId">,
 ): void => {
-  database
+  store
     .prepare(
       `INSERT INTO project_page_revisions(page_id, revision, operation, command_id,
          actor_json, block_ids_json, diff_summary, snapshot_json, recorded_at)
@@ -188,7 +192,7 @@ const revisionRowSchema = Schema.Struct({
   ]),
   pageId: Schema.String,
   receiptId: Schema.NullOr(Schema.String),
-  revision: Schema.Number,
+  revision: Schema.BigInt,
   snapshot: Schema.fromJsonString(Schema.Unknown),
 });
 const decodeRevisionRow = Schema.decodeUnknownSync(revisionRowSchema, {
@@ -239,11 +243,11 @@ const REVISION_SOURCE = `project_page_revisions AS r
   LEFT JOIN command_receipts AS c ON c.command_id = r.command_id`;
 
 export const readRevisionRow = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
   revision: string,
 ): RevisionRow | undefined => {
-  const row = database
+  const row = store
     .prepare(
       `SELECT ${REVISION_COLUMNS} FROM ${REVISION_SOURCE}
        WHERE r.page_id = ? AND r.revision = ?`,
@@ -254,14 +258,14 @@ export const readRevisionRow = (
 
 /** Newest first, below `before` when given. */
 export const listRevisionRows = (
-  database: DatabaseSync,
+  store: PageRows,
   input: {
     readonly before?: string;
     readonly limit: number;
     readonly pageId: string;
   },
 ): readonly RevisionRow[] =>
-  database
+  store
     .prepare(
       `SELECT ${REVISION_COLUMNS} FROM ${REVISION_SOURCE}
        WHERE r.page_id = ? AND r.revision < ?
@@ -293,11 +297,11 @@ export const pageOf = (row: PageRow, revision: RevisionRow): ProjectPage =>
 
 /** Who last wrote a block, from the newest revision that names it. */
 export const lastWriterOf = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
   blockId: string,
 ): ProjectPageActor | undefined => {
-  const row = database
+  const row = store
     .prepare(
       `SELECT actor_json AS actor FROM project_page_revisions AS r
        WHERE r.page_id = ? AND EXISTS (
@@ -312,7 +316,7 @@ export const lastWriterOf = (
 
 /** A block as it stood at one of its revisions, searched in the newest `depth` Page revisions. */
 export const blockAtRevision = (
-  database: DatabaseSync,
+  store: PageRows,
   input: {
     readonly blockId: string;
     readonly depth: number;
@@ -320,7 +324,7 @@ export const blockAtRevision = (
     readonly revision: string;
   },
 ): ProjectPageBlock | undefined => {
-  const row = database
+  const row = store
     .prepare(
       `SELECT b.value AS block FROM (
          SELECT snapshot_json FROM project_page_revisions
@@ -337,12 +341,12 @@ export const blockAtRevision = (
 
 /** The revision a Page row and its newest revision row stand at, together. */
 export const currentPage = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
 ): undefined | { readonly row: PageRow; readonly snapshot: PageSnapshot } => {
-  const row = readPageRow(database, pageId);
+  const row = readPageRow(store, pageId);
   if (row === undefined) return undefined;
-  const revision = readRevisionRow(database, pageId, row.revision);
+  const revision = readRevisionRow(store, pageId, row.revision);
   if (revision === undefined)
     throw makeNodeRuntimeError(
       "storage_corrupt",

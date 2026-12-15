@@ -13,11 +13,13 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
 import { load1, seriesOf } from "./kpi-result.mjs";
 import {
+  crowdedHost,
   guard,
-  HEADROOM_OFF,
+  LOAD_LIMIT_OFF,
   messageOf,
   startNode,
   tearDown,
+  TEST_MODE,
 } from "./measure-node.mjs";
 import {
   at,
@@ -25,11 +27,13 @@ import {
   cliCommand,
   killGroup,
   makeFixture,
+  NO_LOAD_LIMIT,
   NODE_BIN,
   removeFolders,
   shimOf,
   withinTime,
 } from "./onboarding-drive.mjs";
+import { assertSandboxed } from "./sandbox.mjs";
 
 /**
  * The `provider-connect` KPI: how a new person connects Maia to each agent
@@ -50,7 +54,7 @@ import {
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {Readonly<{ harness: string; integration: string; vendor: boolean }>} Spec one harness: its executor id, the id `maia integration` names it by, and whether `maia setup` sets it up
  * @typedef {Readonly<{ body: unknown; code: number | null; ms: number }>} Ran one CLI call: its exit status, its JSON body and its wall time
- * @typedef {Readonly<{ entries: Harness[]; times: Map<string, number> }>} Run the rows and the phase times of one run
+ * @typedef {Readonly<{ entries: Harness[]; settings: ReadonlyArray<string>; times: Map<string, number> }>} Run the rows, the settings a user's default Node does not have, and the phase times of one run
  * @typedef {Readonly<{ preview: unknown; project: string; setUp: boolean }>} Setup what `maia setup` planned, the Project the run works in, and whether setup confirmed its plan
  */
 
@@ -120,10 +124,12 @@ const inOrder = (items, step) =>
 
 /**
  * Writes the root's folders, the `maia` and `maia-node` programs, a Node
- * config with the headroom check off, and a repository with one commit.
- * @param {string} root @param {string} bin
+ * config, and a repository with one commit. The config raises the Node's
+ * load limit (`NO_LOAD_LIMIT`) when `limitOff`, and else keeps a default
+ * Node's.
+ * @param {string} root @param {string} bin @param {boolean} limitOff
  */
-const writeMachine = async (root, bin) => {
+const writeMachine = async (root, bin, limitOff) => {
   await Promise.all(
     FOLDERS.map((name) => mkdir(join(root, name), { mode: 0o700 })),
   );
@@ -131,7 +137,7 @@ const writeMachine = async (root, bin) => {
   await writeFile(join(bin, "maia-node"), shimOf(NODE_BIN), { mode: 0o700 });
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    "[node]\nheadroom_enabled = false\n",
+    limitOff ? `[node]\n${NO_LOAD_LIMIT}\n` : "",
   );
   initializeFixtureRepository(join(root, "repository"));
   runIsolatedGit({
@@ -141,25 +147,30 @@ const writeMachine = async (root, bin) => {
 };
 
 /**
- * A fresh root for one run, guarded until `tearDown`. It stays out of /tmp
- * on Linux (`nodeRootFolder`): Codex's sandbox refuses a Node whose
- * runtime folder lies there.
- * @returns {Promise<Guarded>}
+ * A fresh root for one run, guarded until `tearDown`, refused unless every
+ * folder its environment names sits inside it (`assertSandboxed`). It
+ * stays out of /tmp on Linux (`nodeRootFolder`): Codex's sandbox refuses a
+ * Node whose runtime folder lies there.
+ * @param {boolean} limitOff @returns {Promise<Guarded>}
  */
-const cleanMachine = async () => {
+const cleanMachine = async (limitOff) => {
   const root = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-provider-connect-")),
   );
   const bin = await realpath(
     await mkdtemp(join(tmpdir(), "maia-provider-connect-bin-")),
   );
-  await writeMachine(root, bin).catch(async (/** @type {unknown} */ error) => {
+  const environment = connectEnvironment(root, bin, process.env);
+  try {
+    assertSandboxed(environment, root);
+    await writeMachine(root, bin, limitOff);
+  } catch (error) {
     await removeFolders(root, bin);
     throw error;
-  });
+  }
   return guard({
     bin,
-    environment: connectEnvironment(root, bin, process.env),
+    environment,
     repository: join(root, "repository"),
     root,
   });
@@ -487,7 +498,7 @@ const connectHarness = async (fixture, spec, context) => {
  * detect`), `maia setup`, then each harness in turn. `flow` runs from the
  * first command to the last.
  * @param {Guarded} fixture @param {ReadonlyArray<Spec>} specs @param {boolean} standIn
- * @returns {Promise<Run>}
+ * @returns {Promise<Pick<Run, "entries" | "times">>}
  */
 const connectRun = async (fixture, specs, standIn) => {
   const prefix = standIn ? "stand-in-" : "";
@@ -543,15 +554,28 @@ export const requireControl = (entries) => {
     );
 };
 
-/** One run: the clean machine, then the stand-in control, which must verify. @returns {Promise<Run>} */
+/** What the stand-in control's Node has that a user's default Node does not. */
+export const CONTROL_SETTINGS = [
+  `the stand-in control: ${TEST_MODE}`,
+  "the stand-in control: the Node's config.toml allows a host-authority Session; the smoke asks for none",
+];
+
+/**
+ * One run: the clean machine, then the stand-in control, which must
+ * verify. On a host whose load has reached a default Node's limit
+ * (`crowdedHost`), both raise that limit and the run's settings say so.
+ * @returns {Promise<Run>}
+ */
 const connectOnce = async () => {
-  const real = await cleanMachine();
+  const limitOff = crowdedHost();
+  const real = await cleanMachine(limitOff);
   const clean = await onNode(real, () => connectRun(real, HARNESSES, false));
-  const control = guard(await makeFixture(false));
+  const control = guard(await makeFixture(!limitOff));
   const standIn = await onNode(control, () => connectRun(control, CODEX, true));
   requireControl(standIn.entries);
   return {
     entries: [...clean.entries, ...standIn.entries],
+    settings: [...(limitOff ? [LOAD_LIMIT_OFF] : []), ...CONTROL_SETTINGS],
     times: new Map([...clean.times, ...standIn.times]),
   };
 };
@@ -610,7 +634,7 @@ export const NOTES = [
   "connected means Maia approved the harness's executable; verified yes means a smoke Session answered, unsupported that this platform refuses the harness, refused that every platform does",
   "maia-agent resolves the maia on the run's PATH, which is this checkout's CLI",
   "rows with standIn true and stand-in-* series run on the stand-in Codex of the onboarding drive, which reports itself signed in; a control that does not verify blocks the run",
-  HEADROOM_OFF,
+  "each run keeps a default Node's load limit unless the host is crowded (crowdedHost); settings names the limit when a run raised it",
 ];
 
 /**
@@ -644,5 +668,6 @@ export const providerConnect = async ({ runs }) => {
     loads,
     notes: [...NOTES, ...notes],
     series: seriesOfTimes(done.map(({ times }) => times)),
+    settings: [...new Set(done.flatMap(({ settings }) => settings))],
   };
 };
