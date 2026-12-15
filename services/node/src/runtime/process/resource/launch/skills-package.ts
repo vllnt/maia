@@ -5,6 +5,7 @@ import {
   dirname,
   isAbsolute,
   join,
+  parse,
   relative,
   resolve,
   sep,
@@ -535,8 +536,8 @@ const looseClosure = (
           Effect.orElseSucceed((): Manifest => ({})),
         );
         yield* Effect.forEach(dependencyNames(manifest), (name) =>
-          dependencyRoot(fs, root, name).pipe(
-            Effect.flatMap((folder) => looseClosure(fs, folder, seen)),
+          dependencyRoot(fs, { from: root, top: parse(root).root }, name).pipe(
+            Effect.flatMap((found) => looseClosure(fs, found.root, seen)),
             Effect.ignore,
           ),
         );
