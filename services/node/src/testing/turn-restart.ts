@@ -298,6 +298,65 @@ export const restartWhileStreaming = (harness: StreamingHarness) =>
     };
   });
 
+/** The process ID of the stand-in Codex the Node launched last. */
+const lastAgentPid = (log: string) =>
+  Effect.map(lines(`${log}.pids`), (pids) => Number(pids.at(-1)));
+
+const SETTLED = new Set(["completed", "failed", "outcome-unknown"]);
+
+/** Kills the stand-in Codex with SIGKILL once its turn streams, and waits until the turn settles. */
+const killAgentOnceStreaming = (root: string, log: string) =>
+  Effect.gen(function* () {
+    expect(
+      yield* until(
+        Effect.map(lines(`${log}.emitted`), (all) => all.length >= 10),
+        120,
+      ),
+    ).toBe(true);
+    process.kill(yield* lastAgentPid(log), "SIGKILL");
+    expect(
+      yield* until(
+        Effect.map(sessionTurns(root), (turns) =>
+          turns.every(({ state }) => SETTLED.has(state)),
+        ),
+        240,
+      ),
+    ).toBe(true);
+  });
+
+/**
+ * Starts a Node whose Codex streams a long answer, kills the Codex process
+ * with SIGKILL while the turn streams, and keeps the Node running until the
+ * turn settles. Answers what {@link restartWhileStreaming} answers.
+ */
+export const killAgentWhileStreaming = Effect.gen(function* () {
+  const filesystem = yield* FileSystem.FileSystem;
+  const root = yield* filesystem.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "maia-agent-kill-",
+  });
+  yield* writeStandIn(root, "codex-cli");
+  const log = join(root, "codex.log");
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* startNode(root, "codex-cli");
+      const workspaceId = yield* setUpWorkspace(root);
+      yield* startSessionOn("codex-cli")(
+        root,
+        workspaceId,
+        "Stream a long answer.",
+      );
+      yield* killAgentOnceStreaming(root, log);
+    }),
+  );
+  return {
+    events: yield* sessionEvents(root),
+    requests: yield* lines(log),
+    stream: yield* streamRecords(root),
+    turns: yield* sessionTurns(root),
+  };
+});
+
 /** What a restart scenario left: turns, their events and journal, and the harness requests. */
 export type RestartResult = Effect.Success<
   ReturnType<typeof restartWhileStreaming>

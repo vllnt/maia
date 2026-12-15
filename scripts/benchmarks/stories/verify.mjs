@@ -17,10 +17,10 @@ import { runCommand } from "../../lib/process.mjs";
  * folder holding a `check.mjs`) or a fault of the story did not fire
  * (`MAIA_BENCH_FAULTS`, comma-separated).
  *
- * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; payload?: { reason?: string; state?: string }; state: string }>} Row a row of any list the CLI prints
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
- * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; name: string; nodes?: ReadonlyArray<{ reachability: string }>; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
+ * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; name: string; nodes?: ReadonlyArray<{ reachability: string }>; nextSessionCursor?: string; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
  * @typedef {Readonly<{ error?: { code: string; message: string }; ok: boolean; result: Reply & { command: string; result?: Reply } }>} Body
  */
 
@@ -148,6 +148,54 @@ export const eventCount = ({ id }, type) =>
     "32",
   ).items.filter((event) => event.eventType === type).length;
 
+const EVENT_PAGE = 32;
+const MAX_EVENT_PAGES = 64;
+
+/**
+ * The events of Session `id` from `after` on, page by page.
+ * @param {string} id @param {string | undefined} after @param {number} page
+ * @returns {ReadonlyArray<Row>}
+ */
+const eventsFrom = (id, after, page) => {
+  if (page >= MAX_EVENT_PAGES)
+    fail(`${id} has more events than the verifier reads`);
+  const result = read(
+    "session",
+    "events",
+    "list",
+    "--session",
+    id,
+    "--limit",
+    String(EVENT_PAGE),
+    ...(after === undefined ? [] : ["--after", after]),
+  );
+  return result.nextSessionCursor === undefined ||
+    result.items.length < EVENT_PAGE
+    ? result.items
+    : [...result.items, ...eventsFrom(id, result.nextSessionCursor, page + 1)];
+};
+
+/** Every event of a Session. @param {Row} session */
+export const allEvents = ({ id }) => eventsFrom(id, undefined, 0);
+
+/**
+ * No turn of the Session ended cut: a turn that a stop or an agent's exit cut
+ * either continued as itself or failed with an unknown outcome. A person who
+ * cancels a queued turn leaves it rejected, which a settled Node may hold.
+ * @param {Row} session
+ */
+const noCutTurn = (session) => {
+  const cut = allEvents(session).filter(
+    (event) =>
+      event.eventType === "turn.failed" &&
+      event.payload?.state === "outcome-unknown",
+  );
+  expect(
+    cut.length === 0,
+    `${session.id} has ${String(cut.length)} turn(s) cut and never resumed`,
+  );
+};
+
 /** Every run of every Routine. */
 export const fires = () =>
   read("routine", "list").items.flatMap(
@@ -164,7 +212,7 @@ export const accounts = () =>
     .items.filter((item) => item.state === "enabled")
     .map((item) => item.connectionId);
 
-/** After a fault: the Node answers, every Session is healthy and finished, and no turn waits. */
+/** After a fault: the Node answers, every Session is healthy and finished, no turn waits and no stop cut one for good. */
 export const settledNode = () => {
   ready();
   const all = sessions();
@@ -177,6 +225,7 @@ export const settledNode = () => {
       queue.length === 0 && activeTurn === undefined,
       `${session.id} has a turn waiting`,
     );
+    noCutTurn(session);
   });
 };
 

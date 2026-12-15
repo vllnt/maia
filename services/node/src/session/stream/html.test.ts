@@ -72,6 +72,9 @@ const streamed = Effect.gen(function* () {
     turnStarted: (turnId) => {
       state.turnStarted(turnId);
     },
+    turnSuspended: () => {
+      state.suspend();
+    },
   };
   return { ingest, landed, state };
 });

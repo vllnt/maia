@@ -53,6 +53,9 @@ const recordingStreams = (state: Harness) => ({
       turnStarted: (turnId: string) => {
         state.callbacks.push(`stream.turn.started:${turnId}`);
       },
+      turnSuspended: () => {
+        state.callbacks.push("stream.turn.suspended");
+      },
     }),
 });
 
@@ -252,6 +255,7 @@ const endsAfterStart = (recovery: RecoveryRecord) =>
       const base = activation(state, "never", []);
       const recorded = Effect.sync(() => {
         state.callbacks.push("activation.recovering");
+        return [];
       });
       yield* runtime.activateSession(
         recovery === "absent"

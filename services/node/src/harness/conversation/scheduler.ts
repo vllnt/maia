@@ -637,6 +637,23 @@ const settleAndReport = (
     }),
   );
 
+/**
+ * A turn whose runtime process ended while the Node runs belongs to the
+ * Session's recovery, which may continue it as itself: the worker ends with
+ * the exit and leaves the live turn to {@link recoverStartedSession}.
+ */
+const leftToRecovery = (
+  context: TurnContext,
+  settled: Result.Failure<ConversationSettlement, NodeRuntimeError>,
+): Effect.Effect<boolean> =>
+  settled.failure.processExit === true &&
+  context.activation.onRecovering !== undefined
+    ? Effect.map(
+        context.state.sharedAdmission.stopping,
+        (stopping) => !stopping,
+      )
+    : Effect.succeed(false);
+
 const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
   context: TurnContext,
   live: LiveTurn,
@@ -649,6 +666,8 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
     });
     return;
   }
+  if (Result.isFailure(settled) && (yield* leftToRecovery(context, settled)))
+    return yield* Effect.fail(settled.failure);
   live.settled = true;
   context.state.liveTurns.delete(context.activation.sessionId);
   // A process that the Node's stop ended leaves the turn to the next start:
@@ -921,15 +940,10 @@ const trackStart = (
     }),
 });
 
-/**
- * Ends the live turn for its viewers and its interrupt waiter. `record` also
- * writes the failure to the ledger; a recovering Session leaves that to the
- * write that records the recovery, so both commit together.
- */
+/** Ends the live turn for its viewers, its ledger and its interrupt waiter. */
 const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   run: ActivationRun,
   failure: NodeRuntimeError,
-  record = true,
 ) {
   const live = run.state.liveTurns.get(run.activation.sessionId);
   if (live === undefined || live.settled) return;
@@ -937,7 +951,7 @@ const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   yield* streamTurn(run, (ingest) => {
     ingest.turnCompleted("failed", definiteFailure(failure));
   });
-  if (record) yield* failTurn(run.activation, live.turn, failure);
+  yield* failTurn(run.activation, live.turn, failure);
   yield* Deferred.fail(live.interruptOutcome, interruptFailure());
 });
 
@@ -1005,15 +1019,31 @@ const staysRecovering = (
           run.activation.onUnavailable !== undefined),
   );
 
-/** A started Session whose runtime ended: its turn fails, its work stays queued. */
+/**
+ * A started Session whose runtime ended: its work stays queued, and its cut
+ * turn either continues as itself or fails. The recovery decides and records
+ * it first; the stream then leaves a continuing turn open, its items closed
+ * with what they streamed, or completes it as failed.
+ */
 const recoverStartedSession = Effect.fn("Conversation.recoverStartedSession")(
   function* (run: ActivationRun, failure: NodeRuntimeError) {
     const { activation, state } = run;
-    const { onRecovering = Effect.void, sessionId } = activation;
-    yield* failLiveTurn(run, failure, false);
+    const { onRecovering = Effect.succeed([]), sessionId } = activation;
+    const live = state.liveTurns.get(sessionId);
+    const cut = live === undefined || live.settled ? undefined : live;
+    if (cut !== undefined) cut.settled = true;
     state.liveTurns.delete(sessionId);
     state.conversations.delete(sessionId);
-    yield* onRecovering;
+    const recovered = yield* Effect.exit(onRecovering);
+    if (cut === undefined) return yield* recovered;
+    const continues =
+      Exit.isSuccess(recovered) && recovered.value.includes(cut.turn.id);
+    yield* streamTurn(run, (ingest) => {
+      if (continues) ingest.turnSuspended();
+      else ingest.turnCompleted("failed", definiteFailure(failure));
+    });
+    yield* Deferred.fail(cut.interruptOutcome, interruptFailure());
+    return yield* recovered;
   },
 );
 

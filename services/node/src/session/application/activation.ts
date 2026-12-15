@@ -65,6 +65,7 @@ import {
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
 } from "../host-authority/index.js";
+import { logAutoResumeOutcome } from "../resume/index.js";
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
@@ -194,14 +195,26 @@ const makeActivationFailureCallback =
       reason,
     });
 
-/** A started Session whose runtime process ended is recovering, with its queue kept. */
+/**
+ * A started Session whose runtime process ended is recovering, with its queue
+ * kept. Its cut turn continues as itself under the automatic resume cap, as
+ * after a Node stop; it answers the turns that continue.
+ */
 const makeActivationRecoveringCallback = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) =>
-  services.database
-    .claimReadySessionRecovery(activation.sessionId)
-    .pipe(Effect.asVoid);
+  Effect.gen(function* () {
+    const { limit } = yield* planAutoResume();
+    const recovery = yield* services.database.claimSessionRecoveryAfterExit({
+      limit,
+      sessionId: activation.sessionId,
+    });
+    yield* Effect.forEach(recovery.outcomes, logAutoResumeOutcome, {
+      discard: true,
+    });
+    return recovery.continued;
+  });
 
 /**
  * After a wait, tries a recovering Session again, unless something moved it on:
