@@ -1,7 +1,7 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,7 @@ import {
 } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
-import { expect } from "vitest";
+import { afterAll, describe, expect } from "vitest";
 
 import {
   captureCliOutput,
@@ -50,6 +50,13 @@ const cliBundle = fileURLToPath(
   new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const SYSTEMD = "/usr/lib/systemd/systemd";
+const SYSTEMCTL = "/usr/bin/systemctl";
+/** Set, it runs the suite; CI sets it inside a unit delegated to it. */
+const REQUIRED_VARIABLE = "MAIA_NODE_RUN_LINUX_HOST";
+/** The subgroup of a delegated unit the suite runs in (`DelegateSubgroup=driver`). */
+const DELEGATED_LEAF = "driver";
+/** The prefix of every scratch folder and cgroup a run makes. */
+const SCRATCH_PREFIX = "maia-always-on-";
 const PROFILE = "always-on";
 const UNIT = `maia-node-${PROFILE}.service`;
 const RELEASE = "0.0.0-always-on-000000000000";
@@ -58,8 +65,64 @@ const RUNTIME = "node-always-on";
 const STREAMED_CHUNKS = 80;
 const ANSWER = `streamed ${String(STREAMED_CHUNKS)} chunks`;
 const PROMPT = "Stream a long answer.";
-const TIMEOUT_MILLISECONDS = 180_000;
+/**
+ * How long the Node stays with no client after the turn completed, before a
+ * client connects: a Node that stops some time after its last client left
+ * no longer answers with the same process.
+ */
+const NO_CLIENT_WINDOW = "30 seconds";
+const TIMEOUT_MILLISECONDS = 240_000;
 const CGROUP_ROOT = "/sys/fs/cgroup";
+
+/** Whether the suite runs here, and why not. */
+type SuiteGate = {
+  readonly mode: "fail" | "run" | "skip";
+  readonly reason?: string;
+};
+
+/**
+ * The suite starts a user service manager in a cgroup beside its own, so it
+ * runs when asked to and from the leaf of a delegated unit alone: it never
+ * writes to a slice of the account's own service manager.
+ */
+const suiteGate = (host: {
+  /** `/proc/self/cgroup` of the test process. */
+  readonly cgroup: string;
+  readonly required: boolean;
+  readonly systemd: boolean;
+}): SuiteGate => {
+  if (!host.required) {
+    return { mode: "skip", reason: `${REQUIRED_VARIABLE} is unset` };
+  }
+  if (!host.systemd) {
+    return {
+      mode: "skip",
+      reason: `this host has no ${SYSTEMD} and ${SYSTEMCTL}`,
+    };
+  }
+  const own = host.cgroup.trim().replace(/^0::/u, "");
+  return basename(own) === DELEGATED_LEAF &&
+    /\.(?:scope|service)$/u.test(basename(dirname(own)))
+    ? { mode: "run" }
+    : {
+        mode: "fail",
+        reason: `the suite runs only in the '${DELEGATED_LEAF}' subgroup of a delegated unit (systemd-run -p Delegate=yes -p DelegateSubgroup=${DELEGATED_LEAF}), not in '${own}'`,
+      };
+};
+
+const ownCgroup = (): string => {
+  try {
+    return readFileSync("/proc/self/cgroup", "utf8");
+  } catch {
+    return "";
+  }
+};
+
+const gate = suiteGate({
+  cgroup: ownCgroup(),
+  required: process.env[REQUIRED_VARIABLE] !== undefined,
+  systemd: existsSync(SYSTEMD) && existsSync(SYSTEMCTL),
+});
 
 /** The variables a command gets, and nothing else. */
 type Environment = Readonly<Record<string, string>>;
@@ -103,7 +166,7 @@ const until = <TError, TRequirements>(
 const requireScratch = (base: string, environment: Environment) => {
   const inside = (path: string | undefined) =>
     path?.startsWith(`${base}/`) === true;
-  return base.startsWith(join(homedir(), ".cache", "maia-always-on-")) &&
+  return base.startsWith(join(homedir(), ".cache", SCRATCH_PREFIX)) &&
     inside(environment.HOME) &&
     inside(environment.XDG_RUNTIME_DIR)
     ? Effect.void
@@ -153,7 +216,7 @@ const run = (
 /** One `systemctl --user` call to the run's own service manager. */
 const systemctl = (rig: Rig, arguments_: readonly string[]) =>
   run({ base: rig.base, environment: rig.managerEnvironment }, [
-    "/usr/bin/systemctl",
+    SYSTEMCTL,
     "--user",
     ...arguments_,
   ]);
@@ -272,7 +335,8 @@ const createRepository = (rig: Rig) =>
  * A scratch folder under `~/.cache`, which a Linux Node accepts for Codex
  * (Codex's sandbox hides /tmp), with the home, the runtime folder and the
  * manager's configuration, the stand-in on the unit's PATH, the installed
- * release and a repository. The scope removes it.
+ * release and a repository. `owner` names the test process, so a later run
+ * removes the folder once that process has ended. The scope removes it.
  */
 const createRig = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -280,9 +344,10 @@ const createRig = Effect.gen(function* () {
   yield* fs.makeDirectory(parent, { recursive: true });
   const base = yield* fs.makeTempDirectoryScoped({
     directory: parent,
-    prefix: "maia-always-on-",
+    prefix: SCRATCH_PREFIX,
   });
   const path = (name: string) => join(base, name);
+  yield* fs.writeFileString(path("owner"), String(process.pid));
   const home = path("home");
   const path_ = `${dirname(process.execPath)}:/usr/bin:/bin`;
   const managerEnvironment = {
@@ -317,7 +382,7 @@ const createRig = Effect.gen(function* () {
 });
 
 /** Removes a cgroup and the cgroups under it, deepest first. */
-const removeCgroup = (
+const removeTree = (
   group: string,
 ): Effect.Effect<void, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
@@ -329,7 +394,7 @@ const removeCgroup = (
         .pipe(
           Effect.flatMap((info) =>
             info.type === "Directory"
-              ? removeCgroup(join(group, name))
+              ? removeTree(join(group, name))
               : Effect.void,
           ),
         ),
@@ -338,19 +403,46 @@ const removeCgroup = (
   }).pipe(Effect.ignore);
 
 /**
- * A cgroup of the run's own beside the test's: the test runs in a subtree
- * delegated to this user, so the run's service manager can own one.
+ * Kills every process left in a cgroup and its subtree, waits until the
+ * cgroup empties, and removes it.
+ */
+const removeCgroup = (group: string) =>
+  FileSystem.FileSystem.use((fs) =>
+    fs.writeFileString(join(group, "cgroup.kill"), "1").pipe(
+      Effect.andThen(
+        until(
+          Effect.map(fs.readFileString(join(group, "cgroup.events")), (text) =>
+            text.split("\n").includes("populated 0"),
+          ),
+          "the cgroup empties",
+          10,
+        ),
+      ),
+      Effect.ignore,
+      Effect.andThen(removeTree(group)),
+    ),
+  );
+
+/** The cgroup the test runs in has this parent: the delegated unit's own. */
+const managerParent = FileSystem.FileSystem.use((fs) =>
+  Effect.map(fs.readFileString("/proc/self/cgroup"), (own) =>
+    join(CGROUP_ROOT, dirname(own.trim().replace(/^0::/u, ""))),
+  ),
+);
+
+/**
+ * A cgroup of the run's own beside the test's, in the delegated unit the
+ * gate requires, so the run's service manager can own one.
  */
 const createManagerCgroup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const own = (yield* fs.readFileString("/proc/self/cgroup")).trim();
-  const parent = `${CGROUP_ROOT}${dirname(own.slice("0::".length))}`;
+  const parent = yield* managerParent;
   yield* fs
     .writeFileString(`${parent}/cgroup.subtree_control`, "+cpu +memory +pids")
     .pipe(Effect.ignore);
   const group = yield* fs.makeTempDirectory({
     directory: parent,
-    prefix: "maia-always-on-",
+    prefix: SCRATCH_PREFIX,
   });
   yield* Effect.addFinalizer(() => removeCgroup(group));
   return group;
@@ -359,10 +451,10 @@ const createManagerCgroup = Effect.gen(function* () {
 /** Joins the cgroup named first, then becomes the command: the same process ID. */
 const JOIN_THEN_EXEC = 'echo "$$" > "$0" && exec "$@"';
 
-/** Opens the folders a service manager seals in its runtime folder, so the scope can remove the scratch folder. */
-const unseal = (rig: Rig) =>
+/** Opens the folders a service manager seals in its runtime folder `runtime`, so the scratch folder can go. */
+const unseal = (runtime: string) =>
   FileSystem.FileSystem.use((fs) => {
-    const sealed = rig.path("run/systemd/inaccessible");
+    const sealed = join(runtime, "systemd/inaccessible");
     return fs.readDirectory(sealed).pipe(
       Effect.flatMap((names) =>
         Effect.forEach(names, (name) => fs.chmod(join(sealed, name), 0o700)),
@@ -375,8 +467,10 @@ const unseal = (rig: Rig) =>
 /**
  * Starts the run's user service manager in a cgroup of its own, as a login
  * does, and waits until it runs. The run stops unless `show-environment`
- * names the scratch home, so every later request reaches this manager alone. `stop` ends it as a logout does, which stops its
- * units; the scope stops it too.
+ * names the scratch home, so every later request reaches this manager alone.
+ * It stays in the test's process group, so an interrupt of the run reaches
+ * it too. `stop` ends it as a logout does, which stops its units; the scope
+ * stops it too.
  */
 const startManager = (rig: Rig, login: number) =>
   Effect.gen(function* () {
@@ -388,6 +482,7 @@ const startManager = (rig: Rig, login: number) =>
       "/bin/sh",
       ["-c", JOIN_THEN_EXEC, `${group}/cgroup.procs`, SYSTEMD, "--user"],
       {
+        detached: false,
         env: rig.managerEnvironment,
         extendEnv: false,
         forceKillAfter: "30 seconds",
@@ -403,7 +498,7 @@ const startManager = (rig: Rig, login: number) =>
         Effect.andThen(handle.exitCode),
         Effect.timeout("40 seconds"),
         Effect.ignore,
-        Effect.andThen(unseal(rig)),
+        Effect.andThen(unseal(rig.path("run"))),
       );
     yield* Effect.addFinalizer(() => stop);
     yield* until(
@@ -440,6 +535,67 @@ const mainProcess = (rig: Rig) =>
     systemctl(rig, ["show", "--property=MainPID", "--value", UNIT]),
     ({ stdout }) => Number(stdout.trim()),
   );
+
+/** Whether a process of that ID runs; never signals a group, so 0 and below are no process. */
+const isRunning = (pid: number) =>
+  Number.isSafeInteger(pid) &&
+  pid > 0 &&
+  Effect.runSync(
+    Effect.try(() => process.kill(pid, 0)).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    ),
+  );
+
+/** Kills the Node's main process as a crash does, once one runs; answers its ID. */
+const crashNode = (rig: Rig) =>
+  Effect.gen(function* () {
+    yield* until(
+      Effect.map(mainProcess(rig), (pid) => pid > 0),
+      "the Node runs",
+    );
+    const pid = yield* mainProcess(rig);
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
+      return yield* Effect.die(
+        new Error(`No Node process to kill: ${String(pid)}.`),
+      );
+    }
+    yield* Effect.sync(() => process.kill(pid, "SIGKILL"));
+    return pid;
+  });
+
+/**
+ * Removes what an interrupted run left: every `maia-always-on-*` cgroup in
+ * the delegated unit, its processes killed first, and every scratch folder
+ * whose `owner` process has ended. A folder that names no owner stays.
+ */
+const sweepStale = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const parent = yield* managerParent;
+  const groups = yield* fs.readDirectory(parent);
+  yield* Effect.forEach(
+    groups.filter((name) => name.startsWith(SCRATCH_PREFIX)),
+    (name) => removeCgroup(join(parent, name)),
+  );
+  const cache = join(homedir(), ".cache");
+  const folders = yield* fs.readDirectory(cache);
+  yield* Effect.forEach(
+    folders.filter((name) => name.startsWith(SCRATCH_PREFIX)),
+    (name) =>
+      fs.readFileString(join(cache, name, "owner")).pipe(
+        Effect.flatMap((owner) =>
+          isRunning(Number(owner))
+            ? Effect.void
+            : unseal(join(cache, name, "run")).pipe(
+                Effect.andThen(
+                  fs.remove(join(cache, name), { recursive: true }),
+                ),
+              ),
+        ),
+        Effect.ignore,
+      ),
+  );
+}).pipe(Effect.ignore);
 
 const decodeDescriptor = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -700,6 +856,7 @@ const EVERY_CHUNK = Array.from(
 
 /** The rig, its manager in a cgroup of its own, the Node unit enabled and running, and the person's setup. */
 const startedRig = Effect.gen(function* () {
+  yield* sweepStale;
   const rig = yield* createRig;
   const manager = yield* startManager(rig, 1);
   const enabled = yield* systemctl(rig, ["enable", "--now", UNIT]);
@@ -729,131 +886,194 @@ const live = <TValue, TError>(
     Effect.provideService(Metric.MetricRegistry, new Map()),
   );
 
-describeContained(
-  `A Node run by its user service with no client attached${reason === undefined ? "" : ` (skipped: ${reason})`}`,
-  () => {
-    it.live(
-      "finishes a turn after every client left, and a client that connects later sees it whole, once and in order",
-      () =>
-        live(
-          Effect.gen(function* () {
-            const { rig, workspaceId } = yield* startedRig;
-            const node = yield* mainProcess(rig);
-            const sessionId = yield* startSession(rig, workspaceId);
-            const left = yield* Clock.currentTimeMillis;
-            const atDisconnect = (yield* streamedChunks(rig)).length;
+describe("whether the always-on suite runs", () => {
+  const delegated = "0::/user.slice/run-u7.service/driver\n";
+  it("skips without MAIA_NODE_RUN_LINUX_HOST, wherever the test runs", () => {
+    expect(
+      suiteGate({ cgroup: delegated, required: false, systemd: true }),
+    ).toEqual({ mode: "skip", reason: "MAIA_NODE_RUN_LINUX_HOST is unset" });
+  });
+  it("skips on a host without systemd, and says why", () => {
+    expect(
+      suiteGate({ cgroup: delegated, required: true, systemd: false }),
+    ).toEqual({
+      mode: "skip",
+      reason:
+        "this host has no /usr/lib/systemd/systemd and /usr/bin/systemctl",
+    });
+  });
+  it("fails outside the leaf of a delegated unit, so it writes to no user slice", () => {
+    expect(
+      [
+        "0::/user.slice/user-1000.slice/session-3.scope\n",
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/driver\n",
+        "0::/user.slice/run-u7.service\n",
+      ].map(
+        (cgroup) => suiteGate({ cgroup, required: true, systemd: true }).mode,
+      ),
+    ).toEqual(["fail", "fail", "fail"]);
+  });
+  it("runs in the leaf of a delegated unit", () => {
+    expect(
+      suiteGate({ cgroup: delegated, required: true, systemd: true }),
+    ).toEqual({ mode: "run" });
+    expect(
+      suiteGate({
+        cgroup: "0::/user.slice/run-u7.scope/driver\n",
+        required: true,
+        systemd: true,
+      }),
+    ).toEqual({ mode: "run" });
+  });
+});
 
-            yield* turnsCompleted(rig, sessionId, 1);
-            const completed = yield* Clock.currentTimeMillis;
-
-            const reconnected = yield* Clock.currentTimeMillis;
-            const seen = yield* attachLater(rig, sessionId);
-            const shown = yield* Clock.currentTimeMillis;
-            yield* Effect.logInfo("always-on", {
-              disconnectToCompletionMilliseconds: completed - left,
-              reconnectToOutputMilliseconds: shown - reconnected,
-            });
-
-            expect({
-              chunks: yield* streamedChunks(rig),
-              fenced: (yield* codexPermits(rig)).filter(
-                ({ reason: ended }) => ended === "cleanup_unknown",
-              ),
-              midTurnAtDisconnect: atDisconnect < STREAMED_CHUNKS,
-              node: yield* mainProcess(rig),
-              output: outputOf(seen),
-              standIns: yield* standInProcesses(rig),
-              turns: yield* sessionTurns(rig, sessionId),
-            }).toEqual({
-              chunks: EVERY_CHUNK,
-              fenced: [],
-              midTurnAtDisconnect: true,
-              node,
-              output: {
-                answers: [{ status: "completed", text: ANSWER }],
-                inOrder: true,
-                kinds: ["attached", "records", "synchronized"],
-                turnsCompleted: ["completed"],
-                turnsStarted: ["first start"],
-              },
-              standIns: 1,
-              turns: [
-                {
-                  input: PROMPT,
-                  response: ANSWER,
-                  resumed: 0,
-                  state: "completed",
-                },
-              ],
-            });
-          }),
+const SUITE = "A Node run by its user service with no client attached";
+type Suite = (name: string, factory: () => void) => void;
+const suite: Suite = (name, factory) => {
+  if (gate.mode === "skip") {
+    describe.skip(`${name} (skipped: ${gate.reason ?? ""})`, factory);
+    return;
+  }
+  if (gate.mode === "fail") {
+    describe(name, () => {
+      it("needs the leaf of a delegated unit", () => {
+        throw new Error(gate.reason);
+      });
+    });
+    return;
+  }
+  describeContained(
+    `${name}${reason === undefined ? "" : ` (skipped: ${reason})`}`,
+    () => {
+      afterAll(() =>
+        Effect.runPromise(
+          sweepStale.pipe(Effect.provide(interactionTestPlatform)),
         ),
-      TIMEOUT_MILLISECONDS,
-    );
+      );
+      factory();
+    },
+  );
+};
 
-    it.live(
-      "restarts a killed Node with no client attached, resumes the cut turn, and starts the Node again at the next login",
-      () =>
-        live(
-          Effect.gen(function* () {
-            const { manager, rig, workspaceId } = yield* startedRig;
-            const sessionId = yield* startSession(rig, workspaceId);
-            yield* until(
-              Effect.map(streamedChunks(rig), (all) => all.length >= 10),
-              "the turn streams",
-            );
-            const killed = yield* mainProcess(rig);
-            yield* Effect.sync(() => process.kill(killed, "SIGKILL"));
-            const atKill = (yield* streamedChunks(rig)).length;
-            yield* until(
-              Effect.map(
-                mainProcess(rig),
-                (pid) => pid !== 0 && pid !== killed,
-              ),
-              "the service manager starts the Node again",
-            );
-            yield* turnsCompleted(rig, sessionId, 1);
+suite(SUITE, () => {
+  it.live(
+    "finishes a turn after every client left, and a client that connects later sees it whole, once and in order",
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { rig, workspaceId } = yield* startedRig;
+          const node = yield* mainProcess(rig);
+          const sessionId = yield* startSession(rig, workspaceId);
+          const left = yield* Clock.currentTimeMillis;
+          const atDisconnect = (yield* streamedChunks(rig)).length;
 
-            yield* manager.stop;
-            yield* startManager(rig, 2);
-            yield* nodeReady(rig);
-            const afterLogin = yield* mainProcess(rig);
-            const seen = yield* attachLater(rig, sessionId);
+          yield* turnsCompleted(rig, sessionId, 1);
+          const completed = yield* Clock.currentTimeMillis;
+          yield* Effect.sleep(NO_CLIENT_WINDOW);
 
-            expect({
-              fenced: (yield* codexPermits(rig)).filter(
-                ({ reason: ended }) => ended === "cleanup_unknown",
-              ),
-              midTurnAtKill: atKill < STREAMED_CHUNKS,
-              nodeAfterLogin: afterLogin !== 0,
-              output: outputOf(seen),
-              turns: yield* sessionTurns(rig, sessionId),
-            }).toEqual({
-              fenced: [],
-              midTurnAtKill: true,
-              nodeAfterLogin: true,
-              output: {
-                answers: [
-                  { status: "incomplete", text: "" },
-                  { status: "completed", text: ANSWER },
-                ],
-                inOrder: true,
-                kinds: ["attached", "records", "synchronized"],
-                turnsCompleted: ["completed"],
-                turnsStarted: ["first start", "node_restart"],
+          const reconnected = yield* Clock.currentTimeMillis;
+          const seen = yield* attachLater(rig, sessionId);
+          const shown = yield* Clock.currentTimeMillis;
+          yield* Effect.logInfo("always-on", {
+            disconnectToCompletionMilliseconds: completed - left,
+            reconnectToOutputMilliseconds: shown - reconnected,
+          });
+
+          expect({
+            chunks: yield* streamedChunks(rig),
+            fenced: (yield* codexPermits(rig)).filter(
+              ({ reason: ended }) => ended === "cleanup_unknown",
+            ),
+            midTurnAtDisconnect: atDisconnect < STREAMED_CHUNKS,
+            node: yield* mainProcess(rig),
+            output: outputOf(seen),
+            standIns: yield* standInProcesses(rig),
+            turns: yield* sessionTurns(rig, sessionId),
+          }).toEqual({
+            chunks: EVERY_CHUNK,
+            fenced: [],
+            midTurnAtDisconnect: true,
+            node,
+            output: {
+              answers: [{ status: "completed", text: ANSWER }],
+              inOrder: true,
+              kinds: ["attached", "records", "synchronized"],
+              turnsCompleted: ["completed"],
+              turnsStarted: ["first start"],
+            },
+            standIns: 1,
+            turns: [
+              {
+                input: PROMPT,
+                response: ANSWER,
+                resumed: 0,
+                state: "completed",
               },
-              turns: [
-                {
-                  input: PROMPT,
-                  response: ANSWER,
-                  resumed: 1,
-                  state: "completed",
-                },
+            ],
+          });
+        }),
+      ),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "restarts a killed Node with no client attached, resumes the cut turn, and starts the Node again at the next login",
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { manager, rig, workspaceId } = yield* startedRig;
+          const sessionId = yield* startSession(rig, workspaceId);
+          yield* until(
+            Effect.map(streamedChunks(rig), (all) => all.length >= 10),
+            "the turn streams",
+          );
+          const killed = yield* crashNode(rig);
+          const atKill = (yield* streamedChunks(rig)).length;
+          yield* until(
+            Effect.map(mainProcess(rig), (pid) => pid !== 0 && pid !== killed),
+            "the service manager starts the Node again",
+          );
+          yield* turnsCompleted(rig, sessionId, 1);
+
+          yield* manager.stop;
+          yield* startManager(rig, 2);
+          yield* nodeReady(rig);
+          const afterLogin = yield* mainProcess(rig);
+          const seen = yield* attachLater(rig, sessionId);
+
+          expect({
+            fenced: (yield* codexPermits(rig)).filter(
+              ({ reason: ended }) => ended === "cleanup_unknown",
+            ),
+            midTurnAtKill: atKill < STREAMED_CHUNKS,
+            nodeAfterLogin: afterLogin !== 0,
+            output: outputOf(seen),
+            turns: yield* sessionTurns(rig, sessionId),
+          }).toEqual({
+            fenced: [],
+            midTurnAtKill: true,
+            nodeAfterLogin: true,
+            output: {
+              answers: [
+                { status: "incomplete", text: "" },
+                { status: "completed", text: ANSWER },
               ],
-            });
-          }),
-        ),
-      TIMEOUT_MILLISECONDS,
-    );
-  },
-);
+              inOrder: true,
+              kinds: ["attached", "records", "synchronized"],
+              turnsCompleted: ["completed"],
+              turnsStarted: ["first start", "node_restart"],
+            },
+            turns: [
+              {
+                input: PROMPT,
+                response: ANSWER,
+                resumed: 1,
+                state: "completed",
+              },
+            ],
+          });
+        }),
+      ),
+    TIMEOUT_MILLISECONDS,
+  );
+});
