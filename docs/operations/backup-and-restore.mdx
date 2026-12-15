@@ -142,7 +142,7 @@ Stop the Node and start it again (`maia node start`, or the service manager that
 2. refuses when a Session on the current store became live after the confirmation;
 3. moves the store, its `-wal` and its `-shm` into `snapshot-restore/replaced-<time>/`;
 4. renames the staged copy into place, then opens, migrates and checks it;
-5. records the receipt in the restored store and stops every Session the snapshot left live, so the start continues no turn and launches no runtime. Open approvals and inbox items stay as they were; answering an approval later is your action.
+5. records the receipt in the restored store and stops every Session the snapshot left live, so the start continues no turn and launches no runtime. Each stop is a `session.stopped` event with payload `{ "reason": "restored" }` in the Session's event history. Open approvals and inbox items stay as they were; answering an approval later is your action.
 
 On success it removes `pending.json` and keeps `replaced-<time>/` as the rollback copy; a retry of the confirmation then answers `state: "applied"` with the folder's path in `replaced`. Any failure puts the previous store back, renames `pending.json` to `failed-<time>.json` and stops the start with the step it failed at; the next start opens the previous store. A start that dies part way leaves `pending.json`, and the next start puts any moved file back before it tries again.
 
