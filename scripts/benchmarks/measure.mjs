@@ -1062,8 +1062,7 @@ export const SPEC = /^[\da-z][\w.+-]*$/iu;
 /**
  * The published packages `--from` names, or undefined without it. A spec
  * that is no dist-tag or version throws, and so does `--from` for
- * `install`, which installs the canary itself, or `provider-connect`,
- * which drives this checkout's build.
+ * `install`, which installs the canary itself.
  * @param {string} id @param {ReadonlyArray<string>} rest
  */
 const fromOf = (id, rest) => {
@@ -1072,10 +1071,6 @@ const fromOf = (id, rest) => {
   if (id === "install")
     throw new Error(
       "install installs the canary itself, so it takes no --from",
-    );
-  if (id === "provider-connect")
-    throw new Error(
-      "provider-connect drives this checkout's build, so it takes no --from",
     );
   if (!SPEC.test(from))
     throw new Error(

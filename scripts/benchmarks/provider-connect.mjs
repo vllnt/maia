@@ -14,9 +14,11 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 import { load1, seriesOf } from "./kpi-result.mjs";
 import {
   crowdedHost,
+  execShim,
   guard,
   LOAD_LIMIT_OFF,
   messageOf,
+  sandboxFixture,
   startNode,
   tearDown,
   TEST_MODE,
@@ -31,6 +33,7 @@ import {
   NODE_BIN,
   removeFolders,
   shimOf,
+  StoryFailure,
   withinTime,
 } from "./onboarding-drive.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
@@ -52,6 +55,7 @@ import { assertSandboxed } from "./sandbox.mjs";
  * @typedef {import("./kpi-result.mjs").Harness} Harness
  * @typedef {import("./kpi-result.mjs").Series} Series
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
+ * @typedef {import("./measure-node.mjs").Product} Product
  * @typedef {Readonly<{ harness: string; integration: string; vendor: boolean }>} Spec one harness: its executor id, the id `maia integration` names it by, and whether `maia setup` sets it up
  * @typedef {Readonly<{ body: unknown; code: number | null; ms: number }>} Ran one CLI call: its exit status, its JSON body and its wall time
  * @typedef {Readonly<{ entries: Harness[]; settings: ReadonlyArray<string>; times: Map<string, number> }>} Run the rows, the settings a user's default Node does not have, and the phase times of one run
@@ -123,21 +127,32 @@ const inOrder = (items, step) =>
   );
 
 /**
- * Writes the root's folders, the `maia` and `maia-node` programs, a Node
- * config, and a repository with one commit. The config raises the Node's
- * load limit (`NO_LOAD_LIMIT`) when `limitOff`, and else keeps a default
- * Node's.
- * @param {string} root @param {string} bin @param {boolean} limitOff
+ * A default Node's config, with the load limit raised (`NO_LOAD_LIMIT`)
+ * when `limitOff`.
+ * @param {boolean} limitOff
  */
-const writeMachine = async (root, bin, limitOff) => {
+const defaultConfig = (limitOff) =>
+  limitOff ? `[node]\n${NO_LOAD_LIMIT}\n` : "";
+
+/**
+ * Writes the root's folders, the `maia` and `maia-node` programs (this
+ * checkout's build, or the installed `product`), a default Node config
+ * (`defaultConfig`), and a repository with one commit.
+ * @param {string} root @param {string} bin @param {Readonly<{ limitOff: boolean; product?: Product }>} options
+ */
+const writeMachine = async (root, bin, { limitOff, product }) => {
   await Promise.all(
     FOLDERS.map((name) => mkdir(join(root, name), { mode: 0o700 })),
   );
-  await writeFile(join(bin, "maia"), shimOf(CLI_BIN), { mode: 0o700 });
-  await writeFile(join(bin, "maia-node"), shimOf(NODE_BIN), { mode: 0o700 });
+  const [cliShim, nodeShim] =
+    product === undefined
+      ? [shimOf(CLI_BIN), shimOf(NODE_BIN)]
+      : [execShim(product.cli), execShim(product.node)];
+  await writeFile(join(bin, "maia"), cliShim, { mode: 0o700 });
+  await writeFile(join(bin, "maia-node"), nodeShim, { mode: 0o700 });
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    limitOff ? `[node]\n${NO_LOAD_LIMIT}\n` : "",
+    defaultConfig(limitOff),
   );
   initializeFixtureRepository(join(root, "repository"));
   runIsolatedGit({
@@ -150,30 +165,35 @@ const writeMachine = async (root, bin, limitOff) => {
  * A fresh root for one run, guarded until `tearDown`, refused unless every
  * folder its environment names sits inside it (`assertSandboxed`). It
  * stays out of /tmp on Linux (`nodeRootFolder`): Codex's sandbox refuses a
- * Node whose runtime folder lies there.
- * @param {boolean} limitOff @returns {Promise<Guarded>}
+ * Node whose runtime folder lies there. With `product`, the CLI calls and
+ * the Node run the installed programs.
+ * @param {boolean} limitOff @param {Product} [product] @returns {Promise<Guarded>}
  */
-const cleanMachine = async (limitOff) => {
+const cleanMachine = async (limitOff, product) => {
   const root = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-provider-connect-")),
   );
   const bin = await realpath(
     await mkdtemp(join(tmpdir(), "maia-provider-connect-bin-")),
   );
-  const environment = connectEnvironment(root, bin, process.env);
+  const environment = {
+    ...connectEnvironment(root, bin, process.env),
+    ...(product === undefined ? {} : { ["MAIA_BENCH_CLI"]: join(bin, "maia") }),
+  };
   try {
     assertSandboxed(environment, root);
-    await writeMachine(root, bin, limitOff);
+    await writeMachine(root, bin, {
+      limitOff,
+      ...(product === undefined ? {} : { product }),
+    });
   } catch (error) {
     await removeFolders(root, bin);
     throw error;
   }
-  return guard({
-    bin,
-    environment,
-    repository: join(root, "repository"),
-    root,
-  });
+  return guard(
+    { bin, environment, repository: join(root, "repository"), root },
+    ...(product === undefined ? [] : [[join(bin, "maia-node")]]),
+  );
 };
 
 /** @param {string} text @returns {unknown} */
@@ -542,16 +562,23 @@ const onNode = async (fixture, step) => {
 const CODEX = HARNESSES.filter(({ harness }) => harness === "codex-cli");
 
 /**
- * Throws when a stand-in control row did not verify, or none ran: the run's
- * own machinery failed, and its rows would say nothing about the harnesses.
- * @param {ReadonlyArray<Harness>} entries the control's rows
+ * Throws when the stand-in control gave no row, or a row Maia did not
+ * detect, connect and verify. On this checkout's test-mode Node that is the
+ * run's own machinery failing, and its rows would say nothing about the
+ * harnesses. On an installed Node (`judged`) the control is the story's
+ * proof that Maia detects, connects and runs a provider CLI, so it fails
+ * the story (`StoryFailure`).
+ * @param {ReadonlyArray<Harness>} entries the control's rows @param {boolean} [judged]
  */
-export const requireControl = (entries) => {
-  const broken = entries.find(({ verified }) => verified !== "yes");
-  if (entries.length === 0 || broken !== undefined)
-    throw new Error(
-      `the stand-in control did not verify: ${broken?.reason ?? broken?.verified ?? "it gave no row"}`,
-    );
+export const requireControl = (entries, judged = false) => {
+  const broken = entries.find(
+    ({ connected, detected, verified }) =>
+      !detected || !connected || verified !== "yes",
+  );
+  if (entries.length > 0 && broken === undefined) return;
+  const why = broken === undefined ? "it gave no row" : keyOf(broken);
+  const message = `the stand-in control did not verify: ${broken?.reason ?? why}`;
+  throw judged ? new StoryFailure(message) : new Error(message);
 };
 
 /** What the stand-in control's Node has that a user's default Node does not. */
@@ -561,21 +588,42 @@ export const CONTROL_SETTINGS = [
 ];
 
 /**
- * One run: the clean machine, then the stand-in control, which must
- * verify. On a host whose load has reached a default Node's limit
- * (`crowdedHost`), both raise that limit and the run's settings say so.
- * @returns {Promise<Run>}
+ * The stand-in control's fixture: this checkout's test-mode Node, or for
+ * `product` the installed Node with a default config, which finds the
+ * stand-in Codex on its PATH as a user's Node finds an agent CLI.
+ * @param {boolean} limitOff @param {Product} [product] @returns {Promise<Guarded>}
  */
-const connectOnce = async () => {
+const controlMachine = async (limitOff, product) => {
+  if (product === undefined) return guard(await makeFixture(!limitOff));
+  const fixture = await sandboxFixture(product);
+  await writeFile(
+    join(fixture.root, "maia-home", "config.toml"),
+    `${defaultConfig(limitOff)}[runtime]\nroot = ${JSON.stringify(fixture.root)}\n`,
+  );
+  return fixture;
+};
+
+/**
+ * One run: the clean machine, then the stand-in control, which must be
+ * detected, connected and verified (`requireControl`). On a host whose load
+ * has reached a default Node's limit (`crowdedHost`), both raise that limit
+ * and the run's settings say so. With `product`, both run the installed
+ * packages, and the control runs a default Node.
+ * @param {Product} [product] @returns {Promise<Run>}
+ */
+const connectOnce = async (product) => {
   const limitOff = crowdedHost();
-  const real = await cleanMachine(limitOff);
+  const real = await cleanMachine(limitOff, product);
   const clean = await onNode(real, () => connectRun(real, HARNESSES, false));
-  const control = guard(await makeFixture(!limitOff));
+  const control = await controlMachine(limitOff, product);
   const standIn = await onNode(control, () => connectRun(control, CODEX, true));
-  requireControl(standIn.entries);
+  requireControl(standIn.entries, product !== undefined);
   return {
     entries: [...clean.entries, ...standIn.entries],
-    settings: [...(limitOff ? [LOAD_LIMIT_OFF] : []), ...CONTROL_SETTINGS],
+    settings: [
+      ...(limitOff ? [LOAD_LIMIT_OFF] : []),
+      ...(product === undefined ? CONTROL_SETTINGS : []),
+    ],
     times: new Map([...clean.times, ...standIn.times]),
   };
 };
@@ -632,37 +680,50 @@ export const NOTES = [
   "verify-<harness> is maia doctor --smoke with a 45 s timeout, run only on a connected harness",
   "flow runs from the first detect command to the last verify",
   "connected means Maia approved the harness's executable; verified yes means a smoke Session answered, unsupported that this platform refuses the harness, refused that every platform does",
-  "maia-agent resolves the maia on the run's PATH, which is this checkout's CLI",
-  "rows with standIn true and stand-in-* series run on the stand-in Codex of the onboarding drive, which reports itself signed in; a control that does not verify blocks the run",
+  "maia-agent resolves the maia on the run's PATH: this checkout's CLI, or with --from the installed one",
+  "rows with standIn true and stand-in-* series run on the stand-in Codex of the onboarding drive, which reports itself signed in; with --from it runs on a default installed Node; a control Maia did not detect, connect and verify blocks the run, or with --from fails it",
   "each run keeps a default Node's load limit unless the host is crowded (crowdedHost); settings names the limit when a run raised it",
 ];
 
 /**
- * Measures the KPI: `runs` runs, each a clean machine then the stand-in
- * control. A run that throws blocks the result.
- * @param {Readonly<{ runs: number }>} options
+ * One run's outcome: its rows, or why it stopped, failed when a judged step
+ * went wrong (`StoryFailure`) and blocked otherwise.
+ * @param {number} index @param {Product} [product]
+ * @returns {Promise<Readonly<{ blocked?: string; failed?: string; run?: Run }>>}
  */
-export const providerConnect = async ({ runs }) => {
+const outcomeOf = async (index, product) => {
+  try {
+    return { run: await connectOnce(product) };
+  } catch (error) {
+    const reason = `run ${String(index + 1)}: ${messageOf(error).slice(0, 300)}`;
+    return error instanceof StoryFailure
+      ? { failed: reason }
+      : { blocked: reason };
+  }
+};
+
+/**
+ * Measures the KPI: `runs` runs, each a clean machine then the stand-in
+ * control, on this checkout's build or the installed `product`.
+ * @param {Readonly<{ product?: Product; runs: number }>} options
+ */
+export const providerConnect = async ({ product, runs }) => {
   /** @type {number[]} */
   const loads = [];
   const outcomes = await inOrder(
     Array.from({ length: runs }, (_value, index) => index),
-    async (index) => {
+    (index) => {
       loads.push(load1());
-      try {
-        return { run: await connectOnce() };
-      } catch (error) {
-        return {
-          blocked: `run ${String(index + 1)}: ${messageOf(error).slice(0, 300)}`,
-        };
-      }
+      return outcomeOf(index, product);
     },
   );
   const done = outcomes.flatMap(({ run }) => (run === undefined ? [] : [run]));
   const blocked = outcomes.find((outcome) => outcome.blocked)?.blocked;
+  const failed = outcomes.find((outcome) => outcome.failed)?.failed;
   const { harnesses, notes } = summarize(done.map(({ entries }) => entries));
   return {
     ...(blocked === undefined ? {} : { blocked }),
+    ...(failed === undefined ? {} : { failed }),
     executor: "the agent CLIs on this PATH, and codex-cli (stand-in agent)",
     harnesses,
     loads,

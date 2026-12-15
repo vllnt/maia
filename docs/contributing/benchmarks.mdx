@@ -944,7 +944,9 @@ record does not count. An answer is a completed assistant message
   `command_not_implemented` count as not found. A control run on the
   stand-in Codex of the onboarding drive shows the signed-in path: its row
   says `standIn: true`, its series start with `stand-in-`, and a control
-  that does not verify blocks the run. A harness whose outcome changed
+  Maia did not detect, connect and verify blocks the run, or with `--from`
+  fails it, since the control is then the proof that an installed Node
+  detects, connects and runs a provider CLI. A harness whose outcome changed
   between runs gets a note naming the runs. Its root follows
   `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
   Node whose runtime folder lies there. The runner stops where the story's
@@ -953,9 +955,11 @@ record does not count. An answer is a completed assistant message
   interventions. Each smoke may wait 45 s, so a run whose smokes time out
   exceeds `wallSeconds` and fails its budget. The clean machine runs a
   default Node outside test mode and raises its load limit only on a
-  crowded host; the stand-in control runs in test mode; `settings` says
-  which a run used. It drives this checkout's build and takes no
-  `--from`.
+  crowded host; the stand-in control runs in test mode on this checkout's
+  build; `settings` says which a run used. With `--from`, both run the
+  installed packages, and the control is a default installed Node that
+  finds the stand-in Codex on its `PATH` as a user's Node finds an agent
+  CLI, with no test mode and no host authority.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
@@ -1016,7 +1020,8 @@ headroom setting.
 the protocol registers, that its clean machine keeps every folder under its
 root and takes no `MAIA_*`, bus or key variable, how it reads detection
 from the Node's error codes, a smoke's verdict and setup's person steps,
-that a stand-in control that does not verify blocks the run, and that a
+that a stand-in control Maia did not detect, connect and verify blocks the
+run, or fails it on an installed Node, and that a
 harness row with an unknown verdict or field fails to decode.
 
 ### Canary verification
@@ -1044,9 +1049,10 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `first-run`, `start-and-send`, `steer`,
-`resume-after-restart` and `resume-after-kill`, with fewer runs than
-`bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
+By default it runs `first-run`, `provider-connect`, `start-and-send`,
+`steer`, `resume-after-restart` and `resume-after-kill`, with fewer runs
+than `bench:measure` takes, so the whole run fits a CI job of under 30
+minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its YAML file says. A story passes
