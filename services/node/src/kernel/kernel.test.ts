@@ -6,7 +6,10 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 import { kernelCall, type KernelOperation } from "./kernel.js";
 
@@ -27,7 +30,8 @@ const recording = (
     readonly method?: KernelOperation<string, Input, string>["method"];
     readonly recorded?: string;
     readonly refuseAt?: string;
-    readonly verify?: true;
+    /** `true` verifies before the transaction; `"in-transaction"` verifies inside it, and `"undeclared"` declares that but the command brings no verifier. */
+    readonly verify?: "in-transaction" | "undeclared" | true;
   } = {},
 ) => {
   const steps: string[] = [];
@@ -42,19 +46,40 @@ const recording = (
     method: input.method ?? "board.task.cancel",
     parameters: boardTaskCancelParametersSchema,
     transact: (caller, body) =>
-      Effect.map(step("transact"), () =>
-        body({
-          apply: () => {
-            steps.push("apply");
-            return `applied for ${caller}`;
-          },
-          replay: () => {
-            steps.push("replay");
-            return input.recorded;
-          },
+      Effect.flatMap(step("transact"), () =>
+        Effect.try({
+          catch: (error) =>
+            asNodeRuntimeError(error, "storage_failed", "rolled back"),
+          try: () =>
+            body({
+              apply: () => {
+                steps.push("apply");
+                return `applied for ${caller}`;
+              },
+              replay: () => {
+                steps.push("replay");
+                return input.recorded;
+              },
+              ...(input.verify === "in-transaction"
+                ? {
+                    verify: () => {
+                      if (input.refuseAt === "verify")
+                        throw makeNodeRuntimeError("storage_conflict", "spent");
+                      steps.push("verify");
+                    },
+                  }
+                : {}),
+            }),
         }),
       ),
-    ...(input.verify === undefined ? {} : { verify: () => step("verify") }),
+    ...(input.verify === undefined
+      ? {}
+      : {
+          verify:
+            input.verify === true
+              ? () => step("verify")
+              : ("in-transaction" as const),
+        }),
   };
   const call = (value: unknown = INPUT) =>
     kernelCall(operation, {
@@ -138,6 +163,62 @@ describe("kernelCall", () => {
         const unconfirmed = recording({ verify: true });
         yield* unconfirmed.call();
         expect(unconfirmed.steps).not.toContain("verify");
+      }),
+  );
+
+  it.effect(
+    "replays a recorded command before an in-transaction verifier, so a retry never meets its spent proof",
+    () =>
+      Effect.gen(function* () {
+        const method = "board.task.delegate.confirm";
+        const fresh = recording({ method, verify: "in-transaction" });
+        expect(yield* fresh.call()).toBe("applied for operator");
+        expect(fresh.steps).toEqual([
+          "authenticate",
+          "authorize",
+          "transact",
+          "replay",
+          "verify",
+          "apply",
+        ]);
+
+        const retried = recording({
+          method,
+          recorded: "recorded answer",
+          refuseAt: "verify",
+          verify: "in-transaction",
+        });
+        expect(yield* retried.call()).toBe("recorded answer");
+        expect(retried.steps).toEqual([
+          "authenticate",
+          "authorize",
+          "transact",
+          "replay",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "applies nothing when the in-transaction verifier refuses, or the command brings none",
+    () =>
+      Effect.gen(function* () {
+        const method = "board.task.delegate.confirm";
+        const refused = recording({
+          method,
+          refuseAt: "verify",
+          verify: "in-transaction",
+        });
+        expect(yield* codeOf(refused.call())).toBe("storage_conflict");
+        expect(refused.steps).not.toContain("apply");
+
+        const unbound = recording({ method, verify: "undeclared" });
+        expect(yield* codeOf(unbound.call())).toBe("role_denied");
+        expect(unbound.steps).toEqual([
+          "authenticate",
+          "authorize",
+          "transact",
+          "replay",
+        ]);
       }),
   );
 });

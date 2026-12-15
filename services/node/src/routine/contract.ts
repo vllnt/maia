@@ -14,12 +14,16 @@ export type RoutineResult = Extract<
   { method: `routine.${string}` }
 >;
 
-/** The routine changes the kernel runs: each writes a receipt and asks for no confirmation. */
+/** The routine changes the kernel runs: each writes a receipt; a disable or run confirmation also spends its preview's proof in that transaction. */
 export type RoutineKernelRequest = Extract<
   RoutineRequest,
   {
     readonly method:
-      "routine.pause" | "routine.resume" | "routine.trigger.disable";
+      | "routine.disable.confirm"
+      | "routine.pause"
+      | "routine.resume"
+      | "routine.run.confirm"
+      | "routine.trigger.disable";
   }
 >;
 
@@ -29,8 +33,10 @@ export type RoutineCaller = { readonly actorId: string };
 export const isRoutineKernelRequest = (
   request: RoutineRequest,
 ): request is RoutineKernelRequest =>
+  request.method === "routine.disable.confirm" ||
   request.method === "routine.pause" ||
   request.method === "routine.resume" ||
+  request.method === "routine.run.confirm" ||
   request.method === "routine.trigger.disable";
 
 export const isRoutineRequest = (

@@ -17,6 +17,8 @@ export type KernelCommand<TInput, TResult> = {
   readonly apply: (input: TInput) => TResult;
   /** A command id already used: its recorded answer, or a conflict when the actor, operation or input differ; `undefined` for a new one. */
   readonly replay: (input: TInput) => TResult | undefined;
+  /** For an operation that verifies in the transaction: checks the confirmed preview's binding, revision and expiry, and spends its one-time proof, on the transaction's own connection. */
+  readonly verify?: (input: TInput) => void;
 };
 
 /**
@@ -35,11 +37,21 @@ export type KernelOperation<TCaller, TInput, TResult> = {
     caller: TCaller,
     body: (command: KernelCommand<TInput, TResult>) => TResult,
   ) => Effect.Effect<TResult, NodeRuntimeError>;
-  /** Checks the preview binding a person confirmed; the kernel refuses an operation whose policy asks for a confirmation and has none. */
-  readonly verify?: (
-    caller: TCaller,
-    input: TInput,
-  ) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * Checks the preview binding a person confirmed; the kernel refuses an
+   * operation whose policy asks for a confirmation and has none. A check
+   * that reads nothing stored, such as a signature, runs before the
+   * transaction. A one-time proof the store keeps is `"in-transaction"`:
+   * the command's own `verify` checks and spends it after the lookup
+   * misses, so a retry of a committed command replays its receipt instead
+   * of meeting its spent proof.
+   */
+  readonly verify?:
+    | "in-transaction"
+    | ((
+        caller: TCaller,
+        input: TInput,
+      ) => Effect.Effect<void, NodeRuntimeError>);
 };
 
 const POLICY_BY_METHOD: ReadonlyMap<string, MaiaFeatureRiskPolicy> = new Map(
@@ -76,12 +88,30 @@ const confirmationMissing = () =>
   );
 
 /**
+ * Inside the transaction: a recorded command replays; a new one verifies
+ * any proof it spends in the transaction, then applies. A failure anywhere
+ * rolls the proof, the change, its event and its receipt back together.
+ */
+const lookUpThenWrite =
+  <TInput, TResult>(input: TInput, verifiesInTransaction: boolean) =>
+  (command: KernelCommand<TInput, TResult>): TResult => {
+    const recorded = command.replay(input);
+    if (recorded !== undefined) return recorded;
+    if (verifiesInTransaction) {
+      if (command.verify === undefined) throw confirmationMissing();
+      command.verify(input);
+    }
+    return command.apply(input);
+  };
+
+/**
  * Runs one operation: authenticate the caller, decode the input strictly,
- * check the caller may run it, verify any confirmation its policy requires, then look the
- * command up and write it inside one transaction. Nothing before the
- * transaction reads a receipt, so a refused caller never learns whether a
- * command id exists, and concurrent retries of one command meet under the
- * writer lock: the first writes, the rest replay its receipt.
+ * check the caller may run it, check it has the confirmation its policy
+ * requires, then look the command up, verify any stored proof and write it
+ * inside one transaction. Nothing before the transaction reads a receipt,
+ * so a refused caller never learns whether a command id exists, and
+ * concurrent retries of one command meet under the writer lock: the first
+ * writes, the rest replay its receipt.
  */
 export const kernelCall = Effect.fn("Kernel.call")(function* <
   TCaller,
@@ -98,13 +128,13 @@ export const kernelCall = Effect.fn("Kernel.call")(function* <
   const caller = yield* request.authenticate;
   const input = yield* decode(operation.parameters, request.input);
   yield* operation.authorize(caller, input);
-  if (policy.confirmation !== "none") {
-    if (operation.verify === undefined)
-      return yield* Effect.fail(confirmationMissing());
-    yield* operation.verify(caller, input);
-  }
+  const { verify } = operation;
+  const confirms = policy.confirmation !== "none";
+  if (confirms && verify === undefined)
+    return yield* Effect.fail(confirmationMissing());
+  if (confirms && typeof verify === "function") yield* verify(caller, input);
   return yield* operation.transact(
     caller,
-    (command) => command.replay(input) ?? command.apply(input),
+    lookUpThenWrite(input, confirms && verify === "in-transaction"),
   );
 });

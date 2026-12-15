@@ -6,7 +6,6 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import {
   commitCreate,
@@ -16,7 +15,6 @@ import {
   type RunConfirmRequest,
   spendConfirmationProof,
   transitionIdentity,
-  type TransitionRequest,
 } from "./confirm.js";
 import {
   isRoutineKernelRequest,
@@ -79,52 +77,41 @@ type RoutineStoreRequest = Exclude<RoutineRequest, RoutineKernelRequest>;
 /** A run's receipt targets its fire, so the routine's own revision never moves. */
 const FIRE_TARGET = "routine_fire";
 
-/** Spends the run's proof, then records its manual fire against the routine's previewed revision. */
-const recordRunFire = (
+/**
+ * Inside the kernel's transaction, after it spent the run's preview proof:
+ * reads the routine at the previewed revision, records its manual fire under
+ * the verdict a cron fire would get now, and the receipt. A refusal rolls the
+ * proof back with the rest, so a retry before it expires may reuse it.
+ */
+const commitRun = (
   context: RoutineStoreContext,
   request: RunConfirmRequest,
-) => {
+): PersistedCommandResult => {
   const { actorId, database, now } = context;
   const { commandId, expectedRevision, routineId } = request.parameters;
-  spendConfirmationProof(context, request);
-  return recordRequestedFire(database, {
+  const fire = recordRequestedFire(database, {
     expectedRevision,
     fireId: manualFireIdOf(actorId, commandId),
     kind: "manual",
     now,
     routine: readRoutine(database, routineId),
   });
+  const event = { fireId: fire.id, routineId: fire.routineId };
+  return commitCommandInCurrentTransaction(
+    database,
+    {
+      ...transitionIdentity(actorId, request),
+      aggregateId: fire.id,
+      aggregateType: FIRE_TARGET,
+      eventPayloadJson: JSON.stringify({ ...event, triggerKind: "manual" }),
+      eventType: "routine.fire.recorded",
+      resultJson: JSON.stringify({ fire, method: request.method }),
+      targetId: fire.id,
+      targetType: FIRE_TARGET,
+    },
+    now,
+  );
 };
-
-/**
- * One transaction spends the run's preview proof, reads the routine at the
- * previewed revision, records its manual fire under the verdict a cron fire
- * would get now, and the receipt. A refusal writes nothing and keeps the
- * proof, so a retry before it expires may reuse it.
- */
-const commitRun = (
-  context: RoutineStoreContext,
-  request: RunConfirmRequest,
-): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
-    const { actorId, database, now } = context;
-    const fire = recordRunFire(context, request);
-    const event = { fireId: fire.id, routineId: fire.routineId };
-    return commitCommandInCurrentTransaction(
-      database,
-      {
-        ...transitionIdentity(actorId, request),
-        aggregateId: fire.id,
-        aggregateType: FIRE_TARGET,
-        eventPayloadJson: JSON.stringify({ ...event, triggerKind: "manual" }),
-        eventType: "routine.fire.recorded",
-        resultJson: JSON.stringify({ fire, method: request.method }),
-        targetId: fire.id,
-        targetType: FIRE_TARGET,
-      },
-      now,
-    );
-  });
 
 const resultFromCommand = (
   commandId: string,
@@ -146,34 +133,6 @@ const confirmCreate = (
       context.database,
       createIdentity(context.actorId, request),
     ) ?? commitCreate(context, request),
-  );
-
-/** A confirmed disable spends its proof and changes the routine in one transaction. */
-const confirmDisable = (
-  context: RoutineStoreContext,
-  request: Extract<TransitionRequest, { method: "routine.disable.confirm" }>,
-): RoutineResult =>
-  resultFromCommand(
-    request.parameters.commandId,
-    findPersistedCommand(
-      context.database,
-      transitionIdentity(context.actorId, request),
-    ) ??
-      inImmediateTransaction(context.database, () =>
-        commitTransition(context, request),
-      ),
-  );
-
-const run = (
-  context: RoutineStoreContext,
-  request: RunConfirmRequest,
-): RoutineResult =>
-  resultFromCommand(
-    request.parameters.commandId,
-    findPersistedCommand(
-      context.database,
-      transitionIdentity(context.actorId, request),
-    ) ?? commitRun(context, request),
   );
 
 /** A retried update or move returns its first receipt and writes nothing again. */
@@ -303,10 +262,6 @@ const executeParsedRequest = (
     case "routine.disable.preview":
     case "routine.run.preview":
       return previewConfirmed(context, request);
-    case "routine.disable.confirm":
-      return confirmDisable(context, request);
-    case "routine.run.confirm":
-      return run(context, request);
     case "routine.trigger.list":
     case "routine.trigger.create.preview":
     case "routine.trigger.create.confirm":
@@ -344,14 +299,41 @@ export const replayRoutineCommand = (
     : resultFromCommand(request.parameters.commandId, existing);
 };
 
-/** A new pause, resume or trigger disable inside the transaction the kernel holds: the compare-and-set, its event and its receipt. */
+const commitKernelCommand = (
+  context: RoutineStoreContext,
+  request: RoutineKernelRequest,
+): PersistedCommandResult => {
+  switch (request.method) {
+    case "routine.run.confirm":
+      return commitRun(context, request);
+    case "routine.trigger.disable":
+      return commitTriggerDisable(context, request);
+    case "routine.disable.confirm":
+    case "routine.pause":
+    case "routine.resume":
+      return commitTransition(context, request);
+  }
+};
+
+/** A new kernel change inside the transaction the kernel holds: the compare-and-set or the fire, its event and its receipt. */
 export const applyRoutineCommand = (
   context: RoutineStoreContext,
   request: RoutineKernelRequest,
 ): RoutineResult =>
   resultFromCommand(
     request.parameters.commandId,
-    request.method === "routine.trigger.disable"
-      ? commitTriggerDisable(context, request)
-      : commitTransition(context, request),
+    commitKernelCommand(context, request),
   );
+
+/** A disable or run confirmation spends its preview's one-time proof inside the kernel's transaction, after its lookup misses. */
+export const spendRoutineConfirmation = (
+  context: RoutineStoreContext,
+  request: RoutineKernelRequest,
+): void => {
+  if (
+    request.method !== "routine.disable.confirm" &&
+    request.method !== "routine.run.confirm"
+  )
+    throw new TypeError(`${request.method} has no proof to spend.`);
+  spendConfirmationProof(context, request);
+};
