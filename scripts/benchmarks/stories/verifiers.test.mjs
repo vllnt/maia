@@ -239,6 +239,10 @@ const MUTATIONS = [
   ],
   ["observability", [[eventsKey("s2"), events(["turn.queued"])]]],
   ["parallel-sessions", [[LIST, list([row("s1"), row("s2"), ...stuck])]]],
+  [
+    "provider-connect",
+    [["connection list", ok("connection list", { items: [] })]],
+  ],
   ["queue-and-cancel", [[receiptsKey("turn.cancel"), noReceipts]]],
   [
     "remote-node",

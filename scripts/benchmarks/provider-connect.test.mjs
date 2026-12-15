@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+import { decodeKpiResult, environmentOf, KPI_SCHEMA } from "./kpi-result.mjs";
+import { REPOSITORY_ROOT } from "./onboarding-drive.mjs";
+import {
+  connectEnvironment,
+  detectedOf,
+  HARNESSES,
+  seriesOfTimes,
+  setupStepsOf,
+  summarize,
+  verdictOf,
+} from "./provider-connect.mjs";
+
+/** @typedef {import("./kpi-result.mjs").Harness} Harness */
+
+const [CLAUDE, CODEX] = HARNESSES;
+const PI = HARNESSES.find(({ harness }) => harness === "pi");
+
+/** @param {number | null} code @param {unknown} body */
+const ran = (code, body) => ({ body, code, ms: 1 });
+
+/** @param {Partial<Harness>} [extra] @returns {Harness} */
+const row = (extra = {}) => ({
+  connected: true,
+  detected: true,
+  harness: "pi",
+  personSteps: [],
+  standIn: false,
+  verified: "needs-sign-in",
+  ...extra,
+});
+
+void test("the story covers every executor the protocol registers", () => {
+  const source = readFileSync(
+    join(REPOSITORY_ROOT, "packages/protocol/src/executor/policy.ts"),
+    "utf8",
+  );
+  const block = /EXECUTOR_IDS = \{([^}]*)\}/u.exec(source)?.[1] ?? "";
+  const ids = [...block.matchAll(/:\s*"([^"]+)"/gu)].map(([, id]) => id);
+  assert.ok(ids.length > 0, "no executor ids read from the protocol");
+  assert.deepEqual(
+    HARNESSES.map(({ harness }) => harness).toSorted(),
+    ids.toSorted(),
+  );
+});
+
+void test("a clean machine keeps every folder under its root and takes no Maia, bus or key variable", () => {
+  const environment = connectEnvironment("/r", "/b", {
+    ["ANTHROPIC_API_KEY"]: "fake-key-part",
+    ["DBUS_SESSION_BUS_ADDRESS"]: "unix:path=/run/bus",
+    ["HOME"]: "/home/person",
+    ["LANG"]: "en_US.UTF-8",
+    ["MAIA_HOME"]: "/home/person/.maia",
+    ["PATH"]: "/usr/bin",
+    ["USER"]: "person",
+    ["XDG_RUNTIME_DIR"]: "/run/user/1",
+  });
+  assert.equal(environment.HOME, "/r/home");
+  assert.equal(environment.MAIA_HOME, "/r/maia-home");
+  assert.equal(environment.XDG_RUNTIME_DIR, "/r/run");
+  assert.equal(environment.TMPDIR, "/r");
+  assert.equal(environment.LANG, "en_US.UTF-8");
+  assert.equal(environment.USER, "person");
+  assert.ok(environment.PATH?.startsWith("/b:"));
+  assert.ok(environment.PATH?.endsWith(":/usr/bin"));
+  assert.equal(environment.ANTHROPIC_API_KEY, undefined);
+  assert.equal(environment.DBUS_SESSION_BUS_ADDRESS, undefined);
+  assert.ok(
+    Object.values(environment).every(
+      (value) => !String(value).includes("/home/person"),
+    ),
+  );
+});
+
+const DETECT = {
+  ok: true,
+  result: {
+    command: "connection.detect",
+    result: {
+      executors: [
+        { binary: { found: true }, executor: "claude-code" },
+        { binary: { found: false }, executor: "codex-cli" },
+      ],
+    },
+  },
+};
+
+void test("a CLI setup handles is detected by its binary", () => {
+  assert.ok(CLAUDE !== undefined && CODEX !== undefined);
+  assert.equal(detectedOf(CLAUDE, { detect: DETECT }), true);
+  assert.equal(detectedOf(CODEX, { detect: DETECT }), false);
+});
+
+/** Whether `pi` counts as detected when the Node refuses its plan with `message`. @param {string} message */
+const refused = (message) =>
+  PI !== undefined &&
+  detectedOf(PI, {
+    detect: DETECT,
+    plan: ran(70, { error: { message }, ok: false }),
+  });
+
+void test("another harness is detected by its plan, and a refusal for a missing executable is not", () => {
+  assert.ok(PI !== undefined);
+  assert.equal(detectedOf(PI, { detect: DETECT }), false);
+  assert.equal(
+    detectedOf(PI, { detect: DETECT, plan: ran(0, { ok: true, result: {} }) }),
+    true,
+  );
+  assert.equal(
+    refused(
+      "No executable pi was found on the Node's PATH for the pi integration.",
+    ),
+    false,
+  );
+  assert.equal(
+    refused(
+      "The Antigravity executable at $HOME/.local/bin/agy is a script or forwarding shim.",
+    ),
+    true,
+  );
+});
+
+/** A smoke whose start failed with `detail`. @param {string} detail */
+const start = (detail) => [{ code: "smoke.start", detail, ok: false }];
+
+/** The verdict of a smoke whose start failed with `detail`. @param {string} detail */
+const startVerdict = (detail) => verdictOf(start(detail)).verified;
+
+void test("a smoke whose checks all pass is verified, and one with no checks is not", () => {
+  assert.deepEqual(
+    verdictOf([
+      { code: "smoke.reply", ok: true },
+      { code: "smoke.archive", ok: true },
+    ]),
+    { verified: "yes" },
+  );
+  assert.deepEqual(verdictOf([]), {
+    reason: "the smoke gave no checks",
+    verified: "no",
+  });
+});
+
+void test("a smoke that needs an account or a provider key waits on a sign-in", () => {
+  assert.equal(
+    startVerdict(
+      "No claude-code account is granted to Project project_1, its Workspace or its pool.",
+    ),
+    "needs-sign-in",
+  );
+  assert.equal(
+    startVerdict(
+      "The pi executor has no vendor account to pick: name a gateway account that serves it with '--connection'.",
+    ),
+    "needs-sign-in",
+  );
+});
+
+void test("a harness this platform refuses is unsupported, and any other failure is a plain no", () => {
+  assert.equal(
+    startVerdict(
+      "The antigravity executor cannot enforce an OS-level read-only workspace on linux, so it runs no Session.",
+    ),
+    "unsupported",
+  );
+  assert.equal(
+    startVerdict(
+      "The grok-cli executor cannot keep a reading Session read-only, so it runs no Session.",
+    ),
+    "unsupported",
+  );
+  const sandbox = verdictOf(
+    start(
+      "Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder lies inside /tmp.",
+    ),
+  );
+  assert.equal(sandbox.verified, "no");
+  assert.match(String(sandbox.reason), /sandbox/u);
+});
+
+void test("setup's person steps are its own words, with the command it names", () => {
+  const plan = {
+    steps: [
+      {
+        command: "claude auth login",
+        executor: "claude-code",
+        state: "skipped",
+        text: "signed out; sign in with the CLI itself first",
+      },
+      { executor: "codex-cli", state: "change", text: "create account" },
+      { state: "skipped", text: "no account would reach it" },
+    ],
+  };
+  assert.deepEqual(setupStepsOf(plan, "claude-code"), [
+    "signed out; sign in with the CLI itself first; run 'claude auth login'",
+  ]);
+  assert.deepEqual(setupStepsOf(plan, "codex-cli"), []);
+  assert.deepEqual(setupStepsOf({}, "codex-cli"), []);
+});
+
+void test("the summary keeps the last run's rows and names a harness whose outcome changed", () => {
+  const steady = summarize([[row()], [row()]]);
+  assert.deepEqual(steady.notes, []);
+  assert.equal(steady.harnesses.length, 1);
+  const changed = summarize([
+    [row(), row({ harness: "codex-cli", standIn: true, verified: "yes" })],
+    [
+      row({ verified: "no" }),
+      row({ harness: "codex-cli", standIn: true, verified: "yes" }),
+    ],
+  ]);
+  assert.equal(changed.notes.length, 1);
+  assert.match(
+    changed.notes[0] ?? "",
+    /^pi changed between runs: run 1 .*verified needs-sign-in; run 2 .*verified no$/u,
+  );
+  assert.equal(changed.harnesses[0]?.verified, "no");
+  assert.deepEqual(summarize([]), { harnesses: [], notes: [] });
+});
+
+void test("each phase gets one series over the runs that reached it", () => {
+  const series = seriesOfTimes([
+    new Map([
+      ["detect", 30],
+      ["verify-pi", 5],
+    ]),
+    new Map([["detect", 10]]),
+  ]);
+  assert.deepEqual(
+    series.map(({ name, samples }) => [name, samples]),
+    [
+      ["detect", [30, 10]],
+      ["verify-pi", [5]],
+    ],
+  );
+});
+
+const BASE = {
+  budgets: [],
+  busyHost: false,
+  command: "node scripts/benchmarks/measure.mjs provider-connect --runs 1",
+  commit: "0123456789abcdef0123456789abcdef01234567",
+  environment: environmentOf([1]),
+  executor: "the agent CLIs on this PATH",
+  kpi: "provider-connect",
+  measuredAt: "2026-12-15T02:30:12.345Z",
+  notes: [],
+  runs: 1,
+  schema: KPI_SCHEMA,
+  series: [],
+  story: "provider-connect",
+  warmup: 0,
+};
+
+void test("a result carries its harness rows", () => {
+  const decoded = decodeKpiResult({ ...BASE, harnesses: [row()] });
+  assert.equal(decoded.harnesses?.[0]?.verified, "needs-sign-in");
+});
+
+void test("a harness row with an unknown verdict or field fails naming the KPI", () => {
+  const naming = { message: /^provider-connect: /u };
+  assert.throws(
+    () =>
+      decodeKpiResult({
+        ...BASE,
+        harnesses: [{ ...row(), verified: "maybe" }],
+      }),
+    naming,
+  );
+  assert.throws(
+    () =>
+      decodeKpiResult({ ...BASE, harnesses: [{ ...row(), token: "fake" }] }),
+    naming,
+  );
+});

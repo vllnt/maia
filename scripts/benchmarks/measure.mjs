@@ -51,6 +51,7 @@ import {
   REPOSITORY_ROOT,
   stop,
 } from "./onboarding-drive.mjs";
+import { providerConnect } from "./provider-connect.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -68,7 +69,8 @@ import {
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {Readonly<{ idleSeconds: number; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options
- * @typedef {{ blocked?: string; executor: string; loads: number[]; notes: string[]; series: Series[] }} Measured
+ * @typedef {import("./kpi-result.mjs").Harness} Harness
+ * @typedef {{ blocked?: string; executor: string; harnesses?: Harness[]; loads: number[]; notes: string[]; series: Series[] }} Measured
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
@@ -612,6 +614,14 @@ export const KPIS = {
     runs: 1,
     warmup: 0,
   },
+  ["provider-connect"]: {
+    budgets: [
+      p95Of("provider-connect", "wallSeconds", { series: "flow", toUnit: MS }),
+    ],
+    measure: providerConnect,
+    runs: 5,
+    warmup: 0,
+  },
   ["resume-after-kill"]: {
     budgets: [
       p95Of("resume-after-kill", "recoverySeconds", {
@@ -768,7 +778,7 @@ export const verdictsOf = async (kpi, measured) =>
  */
 export const redact = (text, home) => {
   const rooted = text.replaceAll(
-    /[^\s'"]*\/maia-(?:install|onboarding)-[^\s'"/]+/gu,
+    /[^\s'"]*\/maia-(?:install|onboarding|provider-connect)-[^\s'"/]+/gu,
     "<root>",
   );
   return home === undefined || home === ""
@@ -778,6 +788,13 @@ export const redact = (text, home) => {
 
 /** @param {string} text */
 const clean = (text) => redact(text, process.env.HOME);
+
+/** A harness row without a fixture root or the home folder in its words. @param {Harness} harness @returns {Harness} */
+const cleanHarness = ({ personSteps, reason, ...rest }) => ({
+  ...rest,
+  personSteps: personSteps.map(clean),
+  ...(reason === undefined ? {} : { reason: clean(reason) }),
+});
 
 /**
  * The KPI's measurement, or a blocked one without a series when it threw.
@@ -814,6 +831,9 @@ export const measure = async (argv) => {
     commit: commitOf(),
     environment: environmentOf(measured.loads),
     executor: measured.executor,
+    ...(measured.harnesses === undefined
+      ? {}
+      : { harnesses: measured.harnesses.map(cleanHarness) }),
     kpi: id,
     measuredAt,
     notes: measured.notes.map(clean),

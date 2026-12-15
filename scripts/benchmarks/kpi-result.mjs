@@ -23,6 +23,7 @@ import { percentile } from "./onboarding-drive.mjs";
  * @typedef {Readonly<{ name: string; p50: number; p95: number; samples: ReadonlyArray<number>; unit: "bytes" | "ms" | "s" }>} Series
  * @typedef {Readonly<{ limit: number; name: string; series: string; statistic: "p50" | "p95"; story: string; value: number; within: boolean }>} Verdict
  * @typedef {Readonly<{ cores: number; cpu: string; kernel: string; load1: ReadonlyArray<number>; memoryBytes: number; node: string; os: string }>} Environment
+ * @typedef {Readonly<{ connected: boolean; detected: boolean; harness: string; personSteps: ReadonlyArray<string>; reason?: string; standIn: boolean; verified: "needs-sign-in" | "no" | "unsupported" | "yes" }>} Harness how far one harness got: found, approved, answering, and what still needs a person
  * @typedef {Readonly<{
  *   blocked?: string;
  *   budgets: ReadonlyArray<Verdict>;
@@ -31,6 +32,7 @@ import { percentile } from "./onboarding-drive.mjs";
  *   commit: string;
  *   environment: Environment;
  *   executor: string;
+ *   harnesses?: ReadonlyArray<Harness>;
  *   kpi: string;
  *   measuredAt: string;
  *   notes: ReadonlyArray<string>;
@@ -60,6 +62,16 @@ const seriesSchema = Schema.Struct({
   unit: Schema.Literals(["bytes", "ms", "s"]),
 });
 
+const harnessSchema = Schema.Struct({
+  connected: Schema.Boolean,
+  detected: Schema.Boolean,
+  harness: text,
+  personSteps: Schema.Array(text),
+  reason: Schema.optionalKey(text),
+  standIn: Schema.Boolean,
+  verified: Schema.Literals(["needs-sign-in", "no", "unsupported", "yes"]),
+});
+
 const resultSchema = Schema.Struct({
   blocked: Schema.optionalKey(text),
   budgets: Schema.Array(
@@ -86,6 +98,7 @@ const resultSchema = Schema.Struct({
     os: text,
   }),
   executor: text,
+  harnesses: Schema.optionalKey(Schema.Array(harnessSchema)),
   kpi: Schema.String.check(Schema.isPattern(/^[a-z][a-z\d-]*$/u)),
   measuredAt: Schema.String.check(
     Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
