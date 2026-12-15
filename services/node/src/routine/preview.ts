@@ -16,7 +16,10 @@ import {
 import { findStoredConnection, servedExecutor } from "../connection/index.js";
 import { requireActiveProject } from "../hold/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import { parseRoutineResult, type RoutineRequest } from "./contract.js";
 import {
@@ -117,7 +120,7 @@ const requireAgent = (
   agentId: string,
 ): void => {
   if (
-    database
+    storeConnection(database)
       .prepare("SELECT 1 FROM agents WHERE agent_id = ? AND project_id = ?")
       .get(agentId, template.projectId) === undefined
   )
@@ -147,7 +150,7 @@ export const requireTemplateTargets = (
   template: RoutineTemplate,
 ): void => {
   if (
-    database
+    storeConnection(database)
       .prepare("SELECT 1 FROM projects WHERE project_id = ?")
       .get(template.projectId) === undefined
   )
@@ -191,17 +194,17 @@ export const fireExecutor = (
 
 /** Active and paused routines count; a disabled one frees its slot. */
 export const requireLiveCapacity = (
-  database: DatabaseSync,
+  store: StoreConnection,
   projectId: string,
 ): void => {
-  const row = Schema.decodeUnknownSync(Schema.Struct({ live: Schema.Number }))(
-    database
+  const row = Schema.decodeUnknownSync(Schema.Struct({ live: Schema.BigInt }))(
+    store
       .prepare(
         "SELECT COUNT(*) AS live FROM routines WHERE project_id = ? AND state <> 'disabled'",
       )
       .get(projectId),
   );
-  if (row.live >= MAX_LIVE_ROUTINES_PER_PROJECT)
+  if (row.live >= BigInt(MAX_LIVE_ROUTINES_PER_PROJECT))
     throw makeNodeRuntimeError(
       "routine_limit_reached",
       `Project ${projectId} already has ${String(MAX_LIVE_ROUTINES_PER_PROJECT)} routines; disable one first.`,
@@ -231,7 +234,7 @@ export const requireRoutineCreate = (
   if (input.template !== undefined) {
     requireTemplateTargets(database, input.template);
     requireActiveProject(database, input.template.projectId);
-    requireLiveCapacity(database, input.template.projectId);
+    requireLiveCapacity(storeConnection(database), input.template.projectId);
   }
   return nextFires;
 };
@@ -263,7 +266,7 @@ export const previewCreate = (
   context: RoutineStoreContext,
   request: CreatePreviewRequest,
 ): RoutineCreatePreviewResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const value = makeCreatePreview(context, request);
     retainPreview(context.database, value);
     return value;

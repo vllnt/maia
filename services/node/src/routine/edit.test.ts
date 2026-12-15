@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { journalHead } from "../events/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 import { disableTestAgent, seedTestAgent } from "../testing/agent.js";
 import {
   makeSessionTestDatabase,
@@ -273,7 +274,7 @@ const disable = (
 };
 
 const failFire = (database: DatabaseSync, fireId: string, now = tick()) => {
-  settleFire(database, {
+  settleFire(storeConnection(database), {
     fireId,
     now,
     settlement: { outcome: "failed", reason: "launch_failed" },
@@ -529,7 +530,7 @@ describe("routine update", () => {
       state: "running",
       turnId: "turn_running",
     });
-    settleFire(database, {
+    settleFire(storeConnection(database), {
       fireId: fire.fireId,
       now: tick(),
       settlement: {
@@ -983,7 +984,7 @@ describe("routine move", () => {
       state: "completed",
       turnId: "turn_moved",
     });
-    settleFire(database, {
+    settleFire(storeConnection(database), {
       fireId: fire.fireId,
       now: tick(),
       settlement: {
@@ -993,7 +994,7 @@ describe("routine move", () => {
       },
     });
     move(database, to("command_move_session_1", routine));
-    expect(finishedFireSessions(database, 32)).toEqual([
+    expect(finishedFireSessions(storeConnection(database), 32)).toEqual([
       {
         fireId: fire.fireId,
         projectId: "project_01",

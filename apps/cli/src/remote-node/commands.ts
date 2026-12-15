@@ -53,6 +53,7 @@ import {
   instanceOf,
   LifecycleError,
   type LocalLifecycle,
+  withoutHomeFolder,
 } from "./lifecycle.js";
 import { withReachability } from "./reachability.js";
 import { ACTIVE_SESSIONS_QUERY, readingOf, unknownReading } from "./reading.js";
@@ -759,7 +760,11 @@ export const runNodeStart = (
     Effect.gen(function* () {
       requireNoArguments(tokens, "Start");
       const lifecycle = yield* lifecycleOf(context);
-      const { launched, status } = yield* ensureRunning(lifecycle);
+      const { launched, status } = yield* ensureRunning(lifecycle).pipe(
+        Effect.mapError((failure) =>
+          context.json ? withoutHomeFolder(failure) : failure,
+        ),
+      );
       const result = { ...instanceOf(status), started: launched };
       writeSuccess({ command: "node.start", result }, context, () =>
         launched

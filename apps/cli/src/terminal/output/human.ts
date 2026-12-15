@@ -88,10 +88,20 @@ export const formatTerminalList = (
   );
 };
 
+/** The host's reason for a failed Terminal, as a row after it: step, then its words. */
+const formatTerminalFailure = (
+  terminal: CliTerminalShowTerminal<CliOutputAudience>,
+): string => {
+  const cleanup = "cleanup" in terminal ? terminal.cleanup : undefined;
+  return cleanup?.state === "unknown" && cleanup.failure !== undefined
+    ? `failure\t${cell(cleanup.failure.step)}\t${cell(cleanup.failure.message)}\n`
+    : "";
+};
+
 export const formatTerminalShow = (
   result: CliTerminalShowResult<CliOutputAudience>,
 ): string =>
-  `${formatTerminalProjection(result.terminal, result.live?.block)}\n`;
+  `${formatTerminalProjection(result.terminal, result.live?.block)}\n${formatTerminalFailure(result.terminal)}`;
 
 const formatTerminalEvent = (
   event: CliTerminalEvent<CliOutputAudience>,

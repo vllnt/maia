@@ -33,11 +33,13 @@ Skip this step on macOS.
 ## 2. Install the CLI and the Node
 
 ```sh
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
 maia version    # prints the installed canary version
 ```
 
 By default, pnpm 11 and later skip a version published within the last day (the `minimumReleaseAge` setting), so a plain `@canary` install gets an older canary. `--config.minimum-release-age-exclude='@maiaos/*'` lifts that wait for Maia's own packages in this one command; every other package keeps it, and your pnpm configuration does not change. Keep the quotes, so the shell does not expand the `*`. pnpm 10 accepts the same option.
+
+`--ignore-scripts` skips the install scripts of the packages Maia depends on. In a terminal, pnpm 11 and later otherwise stop the install to ask which of them may run, and Maia needs none of them: three packages its agent brings have one, `@google/genai`'s prints a message, `esbuild`'s checks its binary, which still runs without it, and `protobufjs`'s only warns about a version pin. Maia's own packages have no install script, and each release is checked installed this way. pnpm 10 accepts the same option. Pass it again when you install a newer canary: pnpm does not record it.
 
 `@maiaos/node` carries the CLI bundle of its own version, and runs Sessions' tools from that copy. `@maiaos/cli` still matters: it puts `maia` on your `PATH`.
 
@@ -57,7 +59,7 @@ To watch the Node's log instead, run it in the foreground and leave that termina
 maia-node --profile node-a
 ```
 
-`maia node start` waits until the Node answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. When the profile has a background service (step 6 on macOS, `maia-node remote install --local` on Linux), the start asks that service's manager to start it, through `maia-node service start`, and launches nothing beside it; if the manager refuses, the command says so and prints the one command to run by hand. On Linux, when no systemd user manager answers (in a container, or a login with no user bus), the profile has a service only if `maia-node remote install --local` wrote its unit file; with no such file the start goes on without a service, and with one it refuses and names the command to run. Without a service it launches `maia-node` in the background, but only the `maia-node` of this `maia`'s own version: it reads the version that `maia-node service start --json` reports, and when the first `maia-node` on your `PATH` reports another version (an older global install, for example) or none, it starts nothing and names the matching install, `pnpm add -g @maiaos/node@<version>`. A Node that does not answer ready within 60 s ends the command with code 74. One that exits first ends it with code 69 and the Node's own reason, `The Node did not start:` followed by the sentence `maia-node` prints; a refusal of `maia-node service start` is shown the same way. There is no `maia node restart` yet: stop the Node, then start it.
+`maia node start` waits until the Node answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. When the profile has a background service (step 6 on macOS, `maia-node remote install --local` on Linux), the start asks that service's manager to start it, through `maia-node service start`, and launches nothing beside it; if the manager refuses, the command says so and prints the one command to run by hand. On Linux, when no systemd user manager answers (in a container, or a login with no user bus), the profile has a service only if `maia-node remote install --local` wrote its unit file; with no such file the start goes on without a service, and with one it refuses and names the command to run. Without a service it launches `maia-node` in the background, but only the `maia-node` of this `maia`'s own version: it reads the version that `maia-node service start --json` reports, and when the first `maia-node` on your `PATH` reports another version (an older global install, for example) or none, it starts nothing and names the matching install, `pnpm add -g @maiaos/node@<version>`. A Node that does not answer ready within 60 s ends the command with code 74. One that exits first ends it with code 69 and the Node's own reason, `The Node did not start:` followed by the sentence `maia-node` prints. A refusal of `maia-node service start` ends it with code 69 too: a refusal in plain text, such as a `config.toml` setting the Node cannot use, reads `The Node did not start:` and that text, and one of the service manager reads `The Node's background service did not start:` and its reason. With `--json`, a home folder in the Node's reason reads `~`, so the account's name stays out of the output; a person sees the whole path. Ctrl-C while it waits ends the command with code 130 and leaves the Node starting in the background. There is no `maia node restart` yet: stop the Node, then start it.
 
 ## 4. Check that it is ready
 
@@ -162,6 +164,12 @@ The Node printed `The managed Pi worker package is writable by group or others` 
 
 Installing again does not help: pnpm reuses the copies it already made, with the same access. For the next release, install under `umask 022` (step 1).
 
+### The Node stops with "no longer matches the fingerprint"
+
+The Node printed `The managed Pi worker package no longer matches the fingerprint this Node recorded when it was built` and exited. A release ships the Node with the fingerprint of its managed Pi worker package, and the package on disk no longer matches it: the install is damaged, or it mixes packages of two releases. Install `@maiaos/node` again, then start the Node. The Node refuses the package until it matches; it never runs a package it cannot vouch for.
+
+`The packaged managed Pi worker artifact is missing` names the same fix: the package's worker file is gone, so install the Node again. `cannot be read` means the user who runs the Node lacks read access to the package.
+
 ### The Node stops with "native process-host artifact is not qualified"
 
 The Node printed `The Maia native process-host artifact is not qualified.` and exited. A common cause on Linux is a process host with a second hard link, because pnpm installed it before you set the import method (step 1).
@@ -170,7 +178,7 @@ Setting the method now is not enough, because pnpm reuses the copy it already ha
 
 ```sh
 pnpm remove -g @maiaos/node
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary --store-dir <new-empty-directory>
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary --store-dir <new-empty-directory>
 ```
 
 ### `maia` says the local Maia node is unavailable

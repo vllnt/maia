@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmod,
+  mkdir,
   mkdtemp,
   readFile,
   rm,
@@ -10,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -381,4 +385,69 @@ void test(
         assert.deepEqual(await callsIn(folder), ["service start --json"]);
       },
     ),
+);
+
+const CLI_BIN_PATH = fileURLToPath(
+  new URL("../../../dist/bin/maia.mjs", import.meta.url),
+);
+const CLI_PACKAGE = new URL("../../../package.json", import.meta.url);
+/** The exit code of a command a signal interrupted, as a shell reports it. */
+const EXIT_INTERRUPTED = 130;
+
+void test(
+  "Ctrl-C while maia node start waits for the Node removes the private folder of its error file and exits 130",
+  POSIX,
+  async () => {
+    const version: unknown = Reflect.get(
+      new Object(JSON.parse(await readFile(CLI_PACKAGE, "utf8"))),
+      "version",
+    );
+    assert.equal(typeof version, "string");
+    const node = [
+      'while [ "$#" -gt 0 ]; do',
+      '  if [ "$1" = --error-file ]; then file="$2"; fi',
+      "  shift",
+      "done",
+      'echo "$$" > "$here/pid"',
+      'echo "$file" > "$here/error-file"',
+      "exec sleep 60",
+    ].join("\n");
+    await withStub(
+      { node, service: noService(String(version)) },
+      async (folder) => {
+        const profile = join(folder, "profile");
+        const temporary = join(profile, "tmp");
+        await mkdir(temporary, { recursive: true });
+        const command = spawn(
+          process.execPath,
+          [CLI_BIN_PATH, "node", "start"],
+          {
+            env: {
+              ...process.env,
+              ["HOME"]: profile,
+              ["MAIA_HOME"]: join(profile, "maia"),
+              ["TMPDIR"]: temporary,
+              ["XDG_RUNTIME_DIR"]: join(profile, "runtime"),
+              ["XDG_STATE_HOME"]: join(profile, "state"),
+            },
+            stdio: "ignore",
+          },
+        );
+        const exited = once(command, "exit");
+        const pid = await pidIn(join(folder, "pid"));
+        try {
+          const written = await readFile(join(folder, "error-file"), "utf8");
+          const errorFile = written.trim();
+          await stat(dirname(errorFile));
+          command.kill("SIGINT");
+          await exited;
+          await assert.rejects(stat(dirname(errorFile)), { code: "ENOENT" });
+          assert.equal(command.exitCode, EXIT_INTERRUPTED);
+        } finally {
+          command.kill("SIGKILL");
+          if (isAlive(pid)) process.kill(pid, "SIGKILL");
+        }
+      },
+    );
+  },
 );

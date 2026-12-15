@@ -998,6 +998,48 @@ describe("live Terminal command storage", () => {
     });
   });
 
+  it("keeps the host's reason on a Terminal whose process failed", () => {
+    const terminal = createRunning();
+    const failure = {
+      message: "internal: target_exec_failed",
+      step: "launch",
+    } as const;
+    recordLiveTerminalProcessSettlement(database, {
+      cleanup: "unknown",
+      exit: { failed: true, failure },
+      generation: 1,
+      recordedAt: later(4),
+      terminalId: terminal.id,
+    });
+    expect(readLiveTerminalSession(database, terminal.id)).toMatchObject({
+      cleanup: { failure, reason: "host_failed", state: "unknown" },
+      state: "disconnected",
+    });
+  });
+
+  it("keeps the launch error on a create whose host failed", () => {
+    const { mutation, requestDigest } = createAttempted(
+      "command_create_host_failed",
+    );
+    const failure = {
+      message: "The helper could not start.",
+      step: "launch",
+    } as const;
+    recordLiveTerminalNativeOutcomeUnknown(database, {
+      commandId: mutation.commandId,
+      failure,
+      reason: "host_failed",
+      recordedAt: later(3),
+      requestDigest,
+    });
+    expect(
+      readLiveTerminalSession(database, mutation.terminalId),
+    ).toMatchObject({
+      cleanup: { failure, reason: "host_failed", state: "unknown" },
+      state: "disconnected",
+    });
+  });
+
   it("atomically compensates only an attempted create with exact observed clean exit facts", () => {
     const { mutation, requestDigest } = createAttempted(
       "command_create_ack_lost",
