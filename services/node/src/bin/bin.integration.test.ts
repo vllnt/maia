@@ -1,12 +1,23 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { existsSync, watch } from "node:fs";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { connectNodeApi } from "@maiaos/sdk/node";
+import * as Predicate from "effect/Predicate";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
@@ -309,3 +320,179 @@ describe.runIf(process.platform === "linux")(
     }, 60_000);
   },
 );
+
+/** A `maia node start` waits up to 60 s for the Node it launched. */
+const NODE_START_DEADLINE_MS = 70_000;
+/** A hang guard for a Node that stops: it drains in well under a second idle. */
+const STOP_DEADLINE_MS = 8000;
+const MAX_OUTPUT_BYTES = 64 * 1024;
+
+const startFolders = new Set<string>();
+const startPids = new Set<number>();
+
+const isProcessAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+afterEach(async () => {
+  [...startPids].filter(isProcessAlive).forEach((pid) => {
+    process.kill(pid, "SIGKILL");
+  });
+  startPids.clear();
+  await Promise.all(
+    [...startFolders].map((path) => rm(path, { force: true, recursive: true })),
+  );
+  startFolders.clear();
+});
+
+const temporaryFolder = async (prefix: string): Promise<string> => {
+  const folder = await mkdtemp(join(tmpdir(), prefix));
+  startFolders.add(folder);
+  return folder;
+};
+
+/**
+ * Resolves once `directory` no longer holds `name`, or rejects after the
+ * stop deadline: a Node that stops removes its `instance.lock` last.
+ */
+const waitForFileRemoval = async (
+  directory: string,
+  name: string,
+): Promise<void> => {
+  const path = join(directory, name);
+  const watcher = watch(directory, { persistent: false });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`${name} was not removed in time.`));
+      }, STOP_DEADLINE_MS);
+      const inspect = (): void => {
+        void access(path).then(undefined, (error: unknown) => {
+          if (Predicate.hasProperty(error, "code") && error.code === "ENOENT")
+            resolve();
+          else
+            reject(error instanceof Error ? error : new Error(String(error)));
+        });
+      };
+      watcher.on("change", inspect);
+      inspect();
+    });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    watcher.close();
+  }
+};
+
+/**
+ * The environment of a person's `maia node start` against the Node at
+ * `root`: a `maia-node` on the PATH that runs this build, and a home and
+ * user bus of its own, so `maia-node service start` finds no service and
+ * never reads the real user's service manager.
+ */
+const nodeStartEnvironment = async (
+  root: string,
+): Promise<NodeJS.ProcessEnv> => {
+  const home = await temporaryFolder("m-start-home-");
+  const bin = join(home, "bin");
+  await mkdir(bin);
+  await writeFile(
+    join(bin, "maia-node"),
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(NODE_BIN_PATH)} "$@"\n`,
+    { mode: 0o755 },
+  );
+  const runtime = join(home, "run");
+  await mkdir(runtime, { mode: 0o700 });
+  return {
+    ...process.env,
+    ...builtNodeHomeEnvironment(join(home, "maia"), root),
+    ["DBUS_SESSION_BUS_ADDRESS"]: `unix:path=${join(runtime, "bus")}`,
+    ["HOME"]: home,
+    ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
+    ["MAIA_TEST_MODE"]: "1",
+    ["PATH"]: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+    ["XDG_CONFIG_HOME"]: join(home, "config"),
+    ["XDG_RUNTIME_DIR"]: runtime,
+    ["XDG_STATE_HOME"]: join(home, "state"),
+  };
+};
+
+/** `maia --json node start` through the built CLI, and the Node it reports. */
+const runNodeStart = (environment: NodeJS.ProcessEnv) => {
+  const output = spawnSync(
+    process.execPath,
+    [CLI_BIN_PATH, "--json", "node", "start"],
+    {
+      encoding: "utf8",
+      env: environment,
+      maxBuffer: MAX_OUTPUT_BYTES,
+      timeout: NODE_START_DEADLINE_MS,
+    },
+  );
+  expect(output.error).toBeUndefined();
+  expect(output.status, output.stderr).toBe(0);
+  const body: unknown = JSON.parse(output.stdout);
+  const started = Predicate.hasProperty(body, "result")
+    ? Reflect.get(new Object(body.result), "result")
+    : undefined;
+  expect(started).toMatchObject({ lifecycle: "ready" });
+  return {
+    instanceId: String(Reflect.get(new Object(started), "instanceId")),
+    started: Reflect.get(new Object(started), "started") === true,
+  };
+};
+
+/** The one profile folder the Node made under `root`. */
+const runtimeDirectoryOf = async (root: string): Promise<string> => {
+  const entries = await readdir(root, { withFileTypes: true });
+  const directories = entries.filter((entry) => entry.isDirectory());
+  expect(directories).toHaveLength(1);
+  return join(root, directories[0]?.name ?? "");
+};
+
+describe("maia node start on the built CLI and Node", () => {
+  it.runIf(process.platform !== "win32")(
+    "starts a new Node after the one before was killed, and leaves a live one running",
+    async () => {
+      const root = await temporaryFolder("m-");
+      const environment = await nodeStartEnvironment(root);
+      const location = { profile: "default", runtimeRootOverride: root };
+
+      const first = runNodeStart(environment);
+      expect(first.started).toBe(true);
+      const crashed = await connectNodeApi(location);
+      startPids.add(crashed.status.pid);
+      process.kill(crashed.status.pid, "SIGKILL");
+      const runtimeDirectory = await runtimeDirectoryOf(root);
+      await expect(
+        access(join(runtimeDirectory, "connection.json")),
+      ).resolves.toBeUndefined();
+      await expect(
+        access(join(runtimeDirectory, "instance.lock")),
+      ).resolves.toBeUndefined();
+
+      const restarted = runNodeStart(environment);
+      expect(restarted.started).toBe(true);
+      expect(restarted.instanceId).not.toBe(first.instanceId);
+      const recovered = await connectNodeApi(location);
+      startPids.add(recovered.status.pid);
+      expect(recovered.status.instanceId).toBe(restarted.instanceId);
+
+      expect(runNodeStart(environment)).toEqual({
+        instanceId: restarted.instanceId,
+        started: false,
+      });
+      const shutdown = await recovered.client.shutdown({
+        messageId: "node_start_after_kill_shutdown_01",
+      });
+      expect(shutdown).toMatchObject({ accepted: true });
+      await waitForFileRemoval(runtimeDirectory, "instance.lock");
+    },
+    3 * NODE_START_DEADLINE_MS,
+  );
+});

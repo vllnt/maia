@@ -445,7 +445,7 @@ export const operationError = (error: unknown): ProtocolError => {
   return {
     code: "node_unavailable",
     message:
-      "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+      "The local Maia node is unavailable: start it with 'maia node start', then retry.",
     retryable: true,
   };
 };
