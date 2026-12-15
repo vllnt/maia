@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 
-import type {
-  LiveTerminalCloseParameters,
-  LiveTerminalMutationOutcomeUnknown,
-  LiveTerminalResizeParameters,
-  LiveTerminalSignalParameters,
-  LiveTerminalWriteParameters,
+import {
+  type LiveTerminalCloseParameters,
+  type LiveTerminalFailure,
+  type LiveTerminalMutationOutcomeUnknown,
+  type LiveTerminalResizeParameters,
+  type LiveTerminalSignalParameters,
+  type LiveTerminalWriteParameters,
+  MAX_TERMINAL_FAILURE_MESSAGE_LENGTH,
 } from "@maiaos/protocol";
 import {
   Deferred,
@@ -25,6 +27,7 @@ import type {
   ManagedInteractiveTerminalProcess,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/index.js";
+import { redactMemorySecrets } from "../../session/handoff/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { KeptTerminalRecords } from "../kept/index.js";
 import type { TerminalScreenService } from "../screen/index.js";
@@ -58,6 +61,30 @@ export type LiveTerminalRuntimeState = {
   /** Holds the Terminal processes, so shutdown can keep a tree before it closes them. */
   readonly scope: Scope.Scope;
   readonly screen?: TerminalScreenService;
+};
+
+/** Cuts text to the protocol's length, never inside a surrogate pair, and marks the cut. */
+const capFailureMessage = (text: string): string => {
+  if (text.length <= MAX_TERMINAL_FAILURE_MESSAGE_LENGTH) return text;
+  const cut = text.slice(0, MAX_TERMINAL_FAILURE_MESSAGE_LENGTH - 1);
+  return `${cut.replace(/\p{Cs}$/u, "")}…`;
+};
+
+/**
+ * A failure a Terminal keeps from the host's own words. Control characters
+ * become spaces, the redaction replaces secret-shaped values, and the cap
+ * keeps the protocol's length. Empty words keep no failure.
+ */
+export const terminalFailure = (
+  step: LiveTerminalFailure["step"],
+  words: string,
+): LiveTerminalFailure | undefined => {
+  const message = redactMemorySecrets(
+    words.replaceAll(/\p{Cc}+/gu, " "),
+  ).trim();
+  return message === ""
+    ? undefined
+    : { message: capFailureMessage(message), step };
 };
 
 export const sha256 = (bytes: Uint8Array): string =>
@@ -214,16 +241,24 @@ export const recordLiveTerminalAcknowledgementLost = (input: {
       ),
     );
 
+/**
+ * Records a native mutation whose outcome the Node cannot know, with the
+ * error as the Terminal's failure: `launch` when the Terminal never ran,
+ * `run` for a mutation of a running one.
+ */
 export const recordLiveTerminalUnknown = (input: {
   readonly error: NodeRuntimeFailure;
   readonly mutation: LiveTerminalMutationRecord;
   readonly requestDigest: string;
   readonly settlement?: UnknownSettlement;
   readonly state: LiveTerminalRuntimeState;
-}): Effect.Effect<LiveTerminalMutationOutcomeUnknown, NodeRuntimeFailure> =>
-  input.state.database
+  readonly step: "launch" | "run";
+}): Effect.Effect<LiveTerminalMutationOutcomeUnknown, NodeRuntimeFailure> => {
+  const failure = terminalFailure(input.step, input.error.message);
+  return input.state.database
     .recordLiveTerminalNativeOutcomeUnknown({
       commandId: input.mutation.commandId,
+      ...(failure === undefined ? {} : { failure }),
       reason: unknownReason(input.error),
       requestDigest: input.requestDigest,
       ...(input.settlement === undefined
@@ -235,3 +270,4 @@ export const recordLiveTerminalUnknown = (input: {
         input.state.output.notifyExit(input.mutation.terminalId),
       ),
     );
+};

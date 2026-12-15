@@ -12,6 +12,12 @@ export const MAX_TERMINAL_NATIVE_OPERATION_SEQUENCE = 2_147_483_647;
 export const MAX_TERMINAL_GENERATION = 65_535;
 
 /**
+ * The longest reason a Terminal keeps for a launch or helper failure, in
+ * characters: enough for the host's own words, never a whole log.
+ */
+export const MAX_TERMINAL_FAILURE_MESSAGE_LENGTH = 512;
+
+/**
  * A program that runs in place of the login shell: a name the Node's Terminal
  * policy lists, and argv items that no shell parses. At most 32 KiB in all,
  * half the Node's 64 KiB launch argument budget.

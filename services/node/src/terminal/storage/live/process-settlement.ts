@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { LiveTerminalSession } from "@maiaos/protocol";
+import type {
+  LiveTerminalFailure,
+  LiveTerminalSession,
+} from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
@@ -15,7 +18,7 @@ import { transitionControllerLease } from "./lifecycle.js";
 
 type LiveTerminalObservedExit =
   | { readonly code: null | number; readonly signal: null | string }
-  | { readonly failed: true };
+  | { readonly failed: true; readonly failure?: LiveTerminalFailure };
 
 export type LiveTerminalProcessSettlement = {
   readonly cleanup: "known_identity_members_complete" | "unknown";
@@ -208,6 +211,15 @@ const prepareProcessSettlement = (
 
 const nullValue: null = JSON.parse("null");
 
+/** The host's reason for an exit it failed, which an unknown cleanup alone keeps. */
+const failureOf = (
+  exit: LiveTerminalObservedExit,
+  clean: boolean,
+): null | string =>
+  clean || !("failure" in exit) || exit.failure === undefined
+    ? nullValue
+    : JSON.stringify(exit.failure);
+
 const updateSettledTerminal = (
   database: DatabaseSync,
   input: LiveTerminalProcessSettlement,
@@ -218,7 +230,7 @@ const updateSettledTerminal = (
     .prepare(
       `UPDATE terminal_live_sessions
        SET state = ?, cleanup_state = ?, cleanup_reason = ?,
-         exit_code = ?, exit_signal = ?, exit_observed_at = ?,
+         cleanup_failure = ?, exit_code = ?, exit_signal = ?, exit_observed_at = ?,
          revision = ?, updated_at = ?
        WHERE terminal_id = ? AND generation = ? AND state = 'running'`,
     )
@@ -226,6 +238,7 @@ const updateSettledTerminal = (
       prepared.clean ? "exited" : "disconnected",
       prepared.clean ? "pending" : "unknown",
       prepared.clean ? nullValue : "host_failed",
+      failureOf(input.exit, prepared.clean),
       exit.code ?? nullValue,
       exit.signal ?? nullValue,
       exit.observedAt,

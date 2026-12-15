@@ -672,7 +672,7 @@ const persistDisconnectedSession = (
     .prepare(
       `UPDATE terminal_live_sessions
        SET generation = ?, state = 'disconnected', cleanup_state = 'unknown',
-         cleanup_reason = ?, revision = ?, updated_at = ?
+         cleanup_reason = ?, cleanup_failure = NULL, revision = ?, updated_at = ?
        WHERE terminal_id = ? AND generation = ? AND revision = ?`,
     )
     .run(

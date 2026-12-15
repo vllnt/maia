@@ -251,42 +251,65 @@ export const helperPlacementLayer: Layer.Layer<never> = Layer.effect(
   Effect.suspend(() => makeHelperPlacement(process.geteuid?.())),
 ).pipe(Layer.provide(NodeFileSystem.layer));
 
-const joinFailure = (): NodeRuntimeError =>
+const joinFailure = (detail: string): NodeRuntimeError =>
   makeNodeRuntimeError(
     "transport_failed",
-    "The native process host could not join the helper unit's cgroup.",
+    `The native process host could not join the helper unit's cgroup: ${detail}.`,
+  );
+
+const listsProcess = (processes: string, processId: number): boolean =>
+  processes.split("\n").includes(String(processId));
+
+const isProcessId = (processId: number | undefined): processId is number =>
+  processId !== undefined && Number.isInteger(processId) && processId >= 1;
+
+/** One write of the process ID, then a read of the members: the step that failed names itself. */
+const moveAndCheck = (
+  fileSystem: FileSystemService,
+  processId: number,
+  processes: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  fileSystem.writeFileString(processes, `${String(processId)}\n`).pipe(
+    Effect.mapError((error) =>
+      joinFailure(`the move was refused (${error.message})`),
+    ),
+    Effect.andThen(
+      fileSystem
+        .readFileString(processes)
+        .pipe(
+          Effect.mapError((error) =>
+            joinFailure(`its members could not be read (${error.message})`),
+          ),
+        ),
+    ),
+    Effect.flatMap((members) =>
+      listsProcess(members, processId)
+        ? Effect.void
+        : Effect.fail(joinFailure("the helper is not a member after the move")),
+    ),
   );
 
 /**
  * Moves a fresh helper into the helper unit's subgroup before the Node sends
  * it a frame. Its trees then live in the helper unit's cgroup, and so does the
  * process that later cleans up after it. The move is one write followed by a
- * read of the helper's membership: the helper joined `cgroup`, or the launch
- * fails and the helper ends where it stands. A process ID that is not a
+ * read of the subgroup's `cgroup.procs`: that file lists the helper, or the
+ * launch fails and the helper ends where it stands. The Node never reads the
+ * helper's own `/proc` entry, which a host that mounts `/proc` with `hidepid`
+ * hides, because the helper is not dumpable. A process ID that is not a
  * positive integer fails before any write, because the kernel moves the writer
- * itself when it reads `0`.
+ * itself when it reads `0`. The failure names the step that failed.
  */
 export const joinHelperCgroup = (
   processId: number | undefined,
   cgroup: string,
 ): Effect.Effect<void, NodeRuntimeError, FileSystemService> =>
   FileSystem.FileSystem.use((fileSystem) =>
-    processId === undefined || !Number.isInteger(processId) || processId < 1
-      ? Effect.succeed(false)
-      : fileSystem
-          .writeFileString(
-            `${CGROUP_ROOT}${cgroup}/cgroup.procs`,
-            `${String(processId)}\n`,
-          )
-          .pipe(
-            Effect.andThen(
-              fileSystem.readFileString(`/proc/${String(processId)}/cgroup`),
-            ),
-            Effect.map((membership) => membership === `0::${cgroup}\n`),
-          ),
-  ).pipe(
-    Effect.orElseSucceed(() => false),
-    Effect.flatMap((joined) =>
-      joined ? Effect.void : Effect.fail(joinFailure()),
-    ),
+    isProcessId(processId)
+      ? moveAndCheck(
+          fileSystem,
+          processId,
+          `${CGROUP_ROOT}${cgroup}/cgroup.procs`,
+        )
+      : Effect.fail(joinFailure("the helper has no process ID")),
   );

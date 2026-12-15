@@ -390,6 +390,37 @@ void test("show keeps viewport and omits capability, timestamps, and boring clea
   assertAlphabetical(unavailable);
 });
 
+void test("show keeps the host's failure of a disconnected Terminal and prints it as a row", () => {
+  const failure = {
+    message:
+      "The native process host could not join the helper unit's cgroup: the helper is not a member after the move.",
+    step: "launch",
+  } as const;
+  const failed: TerminalShowResult = {
+    method: "terminal.show",
+    terminal: {
+      ...disconnectedTerminal,
+      cleanup: {
+        ...disconnectedTerminal.cleanup,
+        failure,
+        reason: "host_failed",
+      },
+    },
+  };
+  assert.equal(terminalShowResultSchema.safeParse(failed).success, true);
+  const compact = projectTerminalShowResult(failed);
+  assert.deepEqual(
+    "cleanup" in compact.terminal ? compact.terminal.cleanup : undefined,
+    { failure, reason: "host_failed", state: "unknown" },
+  );
+  assert.equal(
+    formatTerminalShow(projectTerminalShowResult(failed, "human")),
+    "terminal_live_disconnected\tdisconnected\tlocal_user_interactive_terminal\tworkspace_01\n" +
+      `failure\tlaunch\t${failure.message}\n`,
+  );
+  assertAlphabetical(compact);
+});
+
 void test("read keeps bytesBase64, cursors, and generation without per-chunk capability", () => {
   const two: TerminalReadResult = {
     headChunkCursor: "2",
