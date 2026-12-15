@@ -17,7 +17,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 import type { RoutineRequest } from "./contract.js";
 import { requireRunnable } from "./fires.js";
@@ -199,12 +199,15 @@ export const commitCreate = (
   context: RoutineStoreContext,
   request: CreateConfirmRequest,
 ): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const preview = requireCreateProof(context, request);
     const [firstSlot] = admitSchedule(preview.schedule, context.now, 1);
     requireTemplateTargets(context.database, preview.template);
     requireActiveProject(context.database, preview.template.projectId);
-    requireLiveCapacity(context.database, preview.template.projectId);
+    requireLiveCapacity(
+      storeConnection(context.database),
+      preview.template.projectId,
+    );
     const routine = newRoutine(context, preview, firstSlot);
     consumePreview(context.database, request.parameters.proof);
     const committed = commitCommandInCurrentTransaction(
@@ -363,9 +366,12 @@ export const previewConfirmed = (
   context: RoutineStoreContext,
   request: PreviewRequest,
 ): RoutineDisablePreviewResult | RoutineRunPreviewResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const { method, parameters } = request;
-    const current = readRoutine(context.database, parameters.routineId);
+    const current = readRoutine(
+      storeConnection(context.database),
+      parameters.routineId,
+    );
     const { confirmation, schema } = admitPreview(context, current, request);
     const value = schema.parse({
       ...parameters,
@@ -407,11 +413,14 @@ export const commitTransition = (
 ): PersistedCommandResult => {
   const routine = transitioned(
     context,
-    readRoutine(context.database, request.parameters.routineId),
+    readRoutine(
+      storeConnection(context.database),
+      request.parameters.routineId,
+    ),
     request,
   );
   updateRoutineState(
-    context.database,
+    storeConnection(context.database),
     routine,
     request.parameters.expectedRevision,
   );

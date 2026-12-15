@@ -1,4 +1,4 @@
-import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import {
   type Routine,
@@ -11,23 +11,28 @@ import { Schema } from "effect";
 
 import { journalHead } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import type { RoutineRequest } from "./contract.js";
 import { parseJsonObject } from "./proof.js";
 
+/**
+ * The Node's connection, as the journal, events, holds, Agents and
+ * Connections take it. A routine statement or transaction runs on its store
+ * connection instead (`storeConnection`).
+ */
+export type NodeConnection = DatabaseSync;
+
 /** What one routine store request runs with: its actor, the Node's connection and the clock it read. */
 export type RoutineStoreContext = {
   readonly actorId: string;
-  readonly database: DatabaseSync;
+  readonly database: NodeConnection;
   readonly now: string;
   /** The digest of a create's precheck script files, read in its Workspace before this request runs. */
   readonly precheckDigest?: string;
-};
-
-const statement = (database: DatabaseSync, sql: string): StatementSync => {
-  const value = database.prepare(sql);
-  value.setReadBigInts(true);
-  return value;
 };
 
 const nullable = Schema.NullOr(Schema.String);
@@ -117,13 +122,12 @@ export const routineFromRow = (row: unknown): Routine => {
 };
 
 export const readRoutine = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
 ): Routine => {
-  const row = statement(
-    database,
-    `${ROUTINE_ROW_SELECT} WHERE routine_id = ?`,
-  ).get(routineId);
+  const row = store
+    .prepare(`${ROUTINE_ROW_SELECT} WHERE routine_id = ?`)
+    .get(routineId);
   if (row === undefined)
     throw makeNodeRuntimeError(
       "resource_not_found",
@@ -151,7 +155,7 @@ type ScheduleValues = readonly [
  * and 0 for the step stand for an absent column.
  */
 const scheduleValues = (
-  database: DatabaseSync,
+  database: NodeConnection,
   schedule: RoutineSchedule,
 ): ScheduleValues => {
   if ("event" in schedule)
@@ -172,7 +176,7 @@ const scheduleValues = (
 
 /** Column values in INSERT order; an empty string stands for an absent column that `NULLIF` stores as NULL. */
 const insertValues = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routine: Routine,
 ): readonly (bigint | string)[] => [
   routine.id,
@@ -202,10 +206,10 @@ const insertValues = (
 ];
 
 export const insertRoutine = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routine: Routine,
 ): void => {
-  database
+  storeConnection(database)
     .prepare(
       `INSERT INTO routines(routine_id, name, cron_expression, time_zone,
          event_kind, event_cursor, once_at, interval_minutes, interval_start,
@@ -222,10 +226,10 @@ export const insertRoutine = (
 
 /** A resume moves an event routine to the journal's head, so the events of its pause never fire it. */
 export const moveEventCursorToHead = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routineId: string,
 ): void => {
-  database
+  storeConnection(database)
     .prepare(
       "UPDATE routines SET event_cursor = ? WHERE routine_id = ? AND event_kind IS NOT NULL",
     )
@@ -243,12 +247,12 @@ const requireOneRoutineSet = (changes: bigint | number): void => {
 
 /** Compare-and-set from the revision the caller read; a missed row never gets a receipt. */
 export const updateRoutineState = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routine: Routine,
   expectedRevision: string,
 ): void => {
   const { id, nextFireAt, revision, state, updatedAt } = routine;
-  const { changes } = database
+  const { changes } = store
     .prepare(
       `UPDATE routines SET state = ?, next_fire_at = NULLIF(?, ''), revision = ?,
          updated_at = ? WHERE routine_id = ? AND revision = ?`,
@@ -283,13 +287,13 @@ const UPDATE_DEFINITION = `UPDATE routines SET cron_expression = NULLIF(?1, ''),
  * starts at the journal's head.
  */
 export const updateRoutineDefinition = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routine: Routine,
   expectedRevision: string,
 ): void => {
   const { id, nextFireAt, revision, schedule, template, updatedAt } = routine;
   requireOneRoutineSet(
-    database
+    storeConnection(database)
       .prepare(UPDATE_DEFINITION)
       .run(
         ...scheduleValues(database, schedule),
@@ -323,23 +327,24 @@ const afterSequence = (cursor: string | undefined): bigint =>
 type ListRequest = Extract<RoutineRequest, { method: "routine.list" }>;
 
 export const listRoutines = (
-  database: DatabaseSync,
+  store: StoreConnection,
   request: ListRequest,
 ): RoutineListResult => {
   const { afterCursor, limit, projectId, state } = request.parameters;
-  const rows = statement(
-    database,
-    `${ROUTINE_ROW_SELECT} WHERE sequence > ?
+  const rows = store
+    .prepare(
+      `${ROUTINE_ROW_SELECT} WHERE sequence > ?
        AND (? = '' OR project_id = ?) AND (? = '' OR state = ?)
      ORDER BY sequence LIMIT ?`,
-  ).all(
-    afterSequence(afterCursor),
-    projectId ?? "",
-    projectId ?? "",
-    state ?? "",
-    state ?? "",
-    limit + 1,
-  );
+    )
+    .all(
+      afterSequence(afterCursor),
+      projectId ?? "",
+      projectId ?? "",
+      state ?? "",
+      state ?? "",
+      limit + 1,
+    );
   const visible = rows.slice(0, limit);
   const last = visible.at(-1);
   return {

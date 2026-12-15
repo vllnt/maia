@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import type { RoutineSchedule } from "@maiaos/protocol";
 import { Cause, Clock, Effect, Exit, Semaphore } from "effect";
 import { expect } from "vitest";
@@ -11,7 +9,7 @@ import {
 } from "../contract.js";
 import { makeRoutineDatabaseOperations } from "../database-operations.js";
 import { claimDueFires } from "../fires.js";
-import type { RoutineStoreContext } from "../record.js";
+import type { NodeConnection, RoutineStoreContext } from "../record.js";
 import { executeRoutineStoreRequest } from "../store.js";
 
 export const actorId = "actor_local_user";
@@ -59,7 +57,7 @@ export const runAt = <TValue, TError>(
 
 /** A change the kernel runs goes through it, as the Node runs it; every other request runs on the store. */
 export const run = (
-  database: DatabaseSync,
+  database: NodeConnection,
   request: RoutineRequest,
   now = tick(),
 ): RoutineResult => {
@@ -76,7 +74,7 @@ export const run = (
 };
 
 export const preview = (
-  database: DatabaseSync,
+  database: NodeConnection,
   commandId: string,
   overrides: {
     readonly now?: string;
@@ -119,7 +117,7 @@ export const confirmRequest = (
 });
 
 export const create = (
-  database: DatabaseSync,
+  database: NodeConnection,
   commandId: string,
   overrides: Parameters<typeof preview>[2] = {},
 ) => {
@@ -131,7 +129,7 @@ export const create = (
   return result;
 };
 
-export const nextFireAt = (database: DatabaseSync): unknown =>
+export const nextFireAt = (database: NodeConnection): unknown =>
   database.prepare("SELECT next_fire_at AS value FROM routines").get()?.value;
 
 export type TransitionInput = {
@@ -141,7 +139,7 @@ export type TransitionInput = {
 };
 
 export const transition = (
-  database: DatabaseSync,
+  database: NodeConnection,
   method: "routine.pause" | "routine.resume",
   input: TransitionInput,
 ) => {
@@ -152,22 +150,22 @@ export const transition = (
 
 export const conflict = expect.objectContaining({ code: "storage_conflict" });
 
-export const count = (database: DatabaseSync, sql: string): unknown =>
+export const count = (database: NodeConnection, sql: string): unknown =>
   database.prepare(sql).get()?.value;
-export const firesRecorded = (database: DatabaseSync) =>
+export const firesRecorded = (database: NodeConnection) =>
   count(database, "SELECT COUNT(*) AS value FROM routine_fires");
 /** Every fire due at `at`, claimed or failed at its claim. */
-export const claimDue = (database: DatabaseSync, at: unknown) =>
+export const claimDue = (database: NodeConnection, at: unknown) =>
   claimDueFires(database, String(at), 32);
 /** The one fire due at `at`, claimed. */
-export const claimFirst = (database: DatabaseSync, at: unknown) => {
+export const claimFirst = (database: NodeConnection, at: unknown) => {
   const [fire] = claimDueFires(database, String(at), 32).claimed;
   if (fire === undefined) throw new Error("claim");
   return fire;
 };
 /** A turn in a seeded Session; the Session application would hold the foreign keys, so the seed skips them. */
 export const seedTurn = (
-  database: DatabaseSync,
+  database: NodeConnection,
   input: {
     readonly sessionId: string;
     readonly state: "completed" | "queued" | "running";
@@ -197,7 +195,10 @@ export const seedTurn = (
 };
 
 /** Settles a seeded turn the way the runtime does, with its runtime turn and response. */
-export const completeTurn = (database: DatabaseSync, turnId: string): void => {
+export const completeTurn = (
+  database: NodeConnection,
+  turnId: string,
+): void => {
   database
     .prepare(
       "UPDATE session_turns SET state = 'completed', runtime_turn_id = ?, response_text = 'Done.' WHERE turn_id = ?",

@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   type Routine,
   ROUTINE_AGGREGATE_TYPE,
@@ -18,7 +16,10 @@ import {
   commitCommandInCurrentTransaction,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import type { RoutineRequest } from "./contract.js";
 import {
@@ -31,6 +32,7 @@ import {
 } from "./proof.js";
 import {
   moveEventCursorToHead,
+  type NodeConnection,
   readRoutine,
   type RoutineStoreContext,
   updateRoutineDefinition,
@@ -48,9 +50,9 @@ import {
  * imports nothing of the create path.
  */
 export type EditContext = RoutineStoreContext & {
-  readonly requireCapacity: (database: DatabaseSync, projectId: string) => void;
+  readonly requireCapacity: (store: StoreConnection, projectId: string) => void;
   readonly requireTargets: (
-    database: DatabaseSync,
+    database: NodeConnection,
     template: Routine["template"],
   ) => void;
 };
@@ -126,8 +128,8 @@ export const editIdentity = (actorId: string, request: EditConfirmRequest) => ({
   ),
 });
 
-const hasRequestedFire = (database: DatabaseSync, routineId: string): boolean =>
-  database
+const hasRequestedFire = (store: StoreConnection, routineId: string): boolean =>
+  store
     .prepare(
       `SELECT 1 FROM routine_fires WHERE routine_id = ?
          AND trigger_kind IN ('manual', 'webhook') AND claimed_at IS NULL LIMIT 1`,
@@ -151,7 +153,7 @@ const requireEditable = (
     throw routineConflict("The routine cannot change at that revision.");
   if (
     (current.nextFireAt !== undefined && current.nextFireAt <= context.now) ||
-    hasRequestedFire(context.database, current.id)
+    hasRequestedFire(storeConnection(context.database), current.id)
   )
     throw makeNodeRuntimeError(
       "routine_busy",
@@ -290,9 +292,12 @@ export const previewUpdate = (
   context: EditContext,
   request: UpdatePreviewRequest,
 ): RoutineUpdatePreviewResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const { method, parameters } = request;
-    const current = readRoutine(context.database, parameters.routineId);
+    const current = readRoutine(
+      storeConnection(context.database),
+      parameters.routineId,
+    );
     const value = routineUpdatePreviewResultSchema.parse({
       ...parameters,
       ...issuance(context, updateBinding(context.actorId, parameters)),
@@ -339,7 +344,7 @@ const provenUpdate = (
     method: "routine.update.preview",
     parameters,
   });
-  const current = readRoutine(database, parameters.routineId);
+  const current = readRoutine(storeConnection(database), parameters.routineId);
   return updated(context, current, parameters).routine;
 };
 
@@ -353,7 +358,7 @@ export const commitUpdate = (
   context: EditContext,
   request: UpdateConfirmRequest,
 ): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const { database, now } = context;
     const { parameters } = request;
     const routine = provenUpdate(context, parameters);
@@ -382,10 +387,10 @@ const decodeContainer = Schema.decodeUnknownSync(
 
 /** The container a Project belongs to, or nothing for an unknown Project. */
 const containerOf = (
-  database: DatabaseSync,
+  store: StoreConnection,
   projectId: string,
 ): string | undefined => {
-  const row = database
+  const row = store
     .prepare(
       "SELECT container_id AS containerId FROM projects WHERE project_id = ?",
     )
@@ -395,13 +400,13 @@ const containerOf = (
 
 /** A routine moves to a Project that exists and shares its container. */
 const requireSameContainer = (
-  database: DatabaseSync,
+  store: StoreConnection,
   from: string,
   to: string,
 ): void => {
-  const destination = containerOf(database, to);
+  const destination = containerOf(store, to);
   if (destination === undefined) throw missing(`Project ${to}`);
-  if (destination !== containerOf(database, from))
+  if (destination !== containerOf(store, from))
     throw invalid(
       `Project ${to} belongs to another container; a routine moves inside its own.`,
     );
@@ -427,13 +432,14 @@ const moved = (
   requireEditable(context, current, expectedRevision);
   if (projectId === from)
     throw invalid(`Routine ${current.id} is already in Project ${projectId}.`);
-  requireSameContainer(database, from, projectId);
+  requireSameContainer(storeConnection(database), from, projectId);
   if (current.precheck !== undefined)
     throw invalid(
       `Routine ${current.id} has a precheck, which names script files of Project ${from}; it stays there.`,
     );
   requireTargets(database, template);
-  if (current.state !== "disabled") requireCapacity(database, projectId);
+  if (current.state !== "disabled")
+    requireCapacity(storeConnection(database), projectId);
   return routineSchema.parse({
     ...current,
     revision: nextRevision(current),
@@ -443,21 +449,21 @@ const moved = (
 };
 
 const decodeCount = Schema.decodeUnknownSync(
-  Schema.Struct({ value: Schema.Number }),
+  Schema.Struct({ value: Schema.BigInt }),
 );
 
-const countOf = (database: DatabaseSync, sql: string, routineId: string) =>
-  decodeCount(database.prepare(sql).get(routineId)).value;
+const countOf = (store: StoreConnection, sql: string, routineId: string) =>
+  Number(decodeCount(store.prepare(sql).get(routineId)).value);
 
 /** What stays attached to a moved routine: its recorded fires and its active triggers. */
-const attachedTo = (database: DatabaseSync, routineId: string) => ({
+const attachedTo = (store: StoreConnection, routineId: string) => ({
   fires: countOf(
-    database,
+    store,
     "SELECT COUNT(*) AS value FROM routine_fires WHERE routine_id = ?",
     routineId,
   ),
   triggers: countOf(
-    database,
+    store,
     "SELECT COUNT(*) AS value FROM routine_triggers WHERE routine_id = ? AND state = 'active'",
     routineId,
   ),
@@ -472,17 +478,20 @@ export const previewMove = (
   context: EditContext,
   request: MovePreviewRequest,
 ): RoutineMovePreviewResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const { actorId, database } = context;
     const { method, parameters } = request;
-    const current = readRoutine(database, parameters.routineId);
+    const current = readRoutine(
+      storeConnection(database),
+      parameters.routineId,
+    );
     moved(context, current, parameters);
     const value = routineMovePreviewResultSchema.parse({
       ...parameters,
       ...issuance(context, moveBinding(actorId, parameters)),
       fromProjectId: current.template.projectId,
       method,
-      moves: attachedTo(database, current.id),
+      moves: attachedTo(storeConnection(database), current.id),
       name: current.name,
     });
     retainPreview(database, value);
@@ -498,7 +507,7 @@ export const commitMove = (
   context: EditContext,
   request: MoveConfirmRequest,
 ): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
+  storeConnection(context.database).inImmediateTransaction(() => {
     const { actorId, database, now } = context;
     const { parameters } = request;
     spendProof(context, {
@@ -506,7 +515,10 @@ export const commitMove = (
       method: "routine.move.preview",
       parameters,
     });
-    const current = readRoutine(database, parameters.routineId);
+    const current = readRoutine(
+      storeConnection(database),
+      parameters.routineId,
+    );
     const fromProjectId = current.template.projectId;
     const routine = moved(context, current, parameters);
     updateRoutineDefinition(database, routine, parameters.expectedRevision);

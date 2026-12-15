@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   routineDisableConfirmParametersSchema,
   routineRunConfirmParametersSchema,
@@ -28,7 +26,7 @@ import {
   wrapStoreWrite,
   wrapStoreWriteAtLock,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 import {
   isRoutineKernelRequest,
@@ -53,6 +51,7 @@ import {
   readPrecheckWorkspace,
   settleFire,
 } from "./fires.js";
+import type { NodeConnection } from "./record.js";
 import {
   applyRoutineCommand,
   executeRoutineStoreRequest,
@@ -152,7 +151,7 @@ export type RoutineDatabaseOperations = {
 
 /** The checks of a routine create, at the Node's clock, with no preview kept. */
 const checkCreate =
-  (database: DatabaseSync): RoutineDatabaseOperations["checkRoutineCreate"] =>
+  (database: NodeConnection): RoutineDatabaseOperations["checkRoutineCreate"] =>
   (input) =>
     Effect.flatMap(Clock.currentTimeMillis, (millis) =>
       wrapStoreRead(() => {
@@ -164,7 +163,7 @@ const checkCreate =
     );
 
 const readOperations = (
-  database: DatabaseSync,
+  database: NodeConnection,
 ): Pick<
   RoutineDatabaseOperations,
   | "checkRoutineCreate"
@@ -177,7 +176,7 @@ const readOperations = (
 > => ({
   checkRoutineCreate: checkCreate(database),
   finishedRoutineSessions: (limit) =>
-    wrapStoreRead(() => finishedFireSessions(database, limit)),
+    wrapStoreRead(() => finishedFireSessions(storeConnection(database), limit)),
   fireExecutor: (template) =>
     wrapStoreRead(() => fireExecutor(database, template)),
   judgeRoutineFire: (fire) =>
@@ -185,7 +184,7 @@ const readOperations = (
   readPrecheckWorkspace: (projectId) =>
     wrapStoreRead(() => readPrecheckWorkspace(database, projectId)),
   readRoutineTrigger: (triggerId) =>
-    wrapStoreRead(() => findTrigger(database, triggerId)),
+    wrapStoreRead(() => findTrigger(storeConnection(database), triggerId)),
   templateExecutor: (template) =>
     wrapStoreRead(() => templateExecutor(database, template)),
 });
@@ -223,7 +222,7 @@ const commandOf = <TMethod extends RoutineKernelRequest["method"]>(
  * transaction, whose clock reads after the writer lock.
  */
 const kernelOperationWith = <TMethod extends RoutineKernelRequest["method"]>(
-  database: DatabaseSync,
+  database: NodeConnection,
   semaphore: Semaphore.Semaphore,
   change: RoutineChange<TMethod>,
 ): RoutineKernelOperation<TMethod> => ({
@@ -232,7 +231,7 @@ const kernelOperationWith = <TMethod extends RoutineKernelRequest["method"]>(
   parameters: change.parameters,
   transact: (caller, body) =>
     wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
-      inImmediateTransaction(database, () =>
+      storeConnection(database).inImmediateTransaction(() =>
         body(commandOf({ ...caller, database, now: sampleNow() }, change)),
       ),
     ),
@@ -294,7 +293,7 @@ const callKernel = (
 /** A kernel change runs through the kernel; every other request keeps the store path. */
 const executeWith =
   (
-    database: DatabaseSync,
+    database: NodeConnection,
     semaphore: Semaphore.Semaphore,
     kernel: RoutineKernel,
   ): RoutineDatabaseOperations["executeRoutineRequest"] =>
@@ -321,12 +320,12 @@ type WriteOperations = Pick<
 
 /** The Node's own routine writes: fire claims, launches and settlements, and signed trigger calls. */
 const writeOperations = (
-  database: DatabaseSync,
+  database: NodeConnection,
   semaphore: Semaphore.Semaphore,
 ): WriteOperations => ({
   attachRoutineFireSession: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
-      attachFireSession(database, input, now);
+      attachFireSession(storeConnection(database), input, now);
     }),
   claimDueRoutineFires: (limit) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
@@ -334,7 +333,7 @@ const writeOperations = (
     ),
   failStaleRoutineLaunches: () =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
-      failStaleLaunches(database, now),
+      failStaleLaunches(storeConnection(database), now),
     ),
   recordRoutineTriggerCall: (call) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
@@ -342,13 +341,13 @@ const writeOperations = (
     ),
   settleRoutineFire: (fireId, settlement) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
-      settleFire(database, { fireId, now, settlement });
+      settleFire(storeConnection(database), { fireId, now, settlement });
     }),
 });
 
 /** The disable and run confirmations through the kernel, each spending its preview's proof in its transaction. */
 const confirmationsWith = (
-  database: DatabaseSync,
+  database: NodeConnection,
   semaphore: Semaphore.Semaphore,
 ): Pick<RoutineKernel, "confirmRoutineDisable" | "confirmRoutineRun"> => ({
   confirmRoutineDisable: kernelOperationWith(database, semaphore, {
@@ -370,7 +369,7 @@ const confirmationsWith = (
 
 /** A trigger's create confirmation, spending its preview's proof in its transaction, and its disable, each through the kernel. */
 const triggersWith = (
-  database: DatabaseSync,
+  database: NodeConnection,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   RoutineKernel,
@@ -397,7 +396,7 @@ const triggersWith = (
 
 /** The confirmations, the pause, the resume and the trigger disable, each through the kernel. */
 const kernelWith = (
-  database: DatabaseSync,
+  database: NodeConnection,
   semaphore: Semaphore.Semaphore,
 ): RoutineKernel => ({
   ...confirmationsWith(database, semaphore),
@@ -416,7 +415,7 @@ const kernelWith = (
 
 /** Routine writes share the Node's single writer, so the next claim reads each committed pause. */
 export const makeRoutineDatabaseOperations = (
-  database: DatabaseSync,
+  database: NodeConnection,
   semaphore: Semaphore.Semaphore,
 ): RoutineDatabaseOperations => {
   const kernel = kernelWith(database, semaphore);

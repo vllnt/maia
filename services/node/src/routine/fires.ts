@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
   type AgentRecord,
@@ -32,6 +31,10 @@ import {
   autoResumeCommandId,
 } from "../session/resume/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/journal/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
 import {
@@ -42,6 +45,7 @@ import {
   targetSessionOf,
 } from "./home-session/index.js";
 import {
+  type NodeConnection,
   readRoutine,
   ROUTINE_ROW_SELECT,
   routineFromRow,
@@ -81,12 +85,6 @@ export type FireSettlement =
       readonly sessionId: string;
       readonly turnId: string;
     };
-
-const statement = (database: DatabaseSync, sql: string): StatementSync => {
-  const value = database.prepare(sql);
-  value.setReadBigInts(true);
-  return value;
-};
 
 const nullable = Schema.NullOr(Schema.String);
 const decodeFireRow = Schema.decodeUnknownSync(
@@ -164,14 +162,14 @@ const fireFromRow = (row: unknown): RoutineFire => {
 
 /** The routine's newest fires first, at most `limit`. */
 export const recentFires = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
   limit: number,
 ): readonly RoutineFire[] =>
-  statement(
-    database,
-    `${FIRE_SELECT} WHERE f.routine_id = ? ORDER BY f.sequence DESC LIMIT ?`,
-  )
+  store
+    .prepare(
+      `${FIRE_SELECT} WHERE f.routine_id = ? ORDER BY f.sequence DESC LIMIT ?`,
+    )
     .all(routineId, limit)
     .map(fireFromRow);
 
@@ -184,23 +182,24 @@ type RunsResult = Extract<RoutineResult, { method: "routine.runs" }>;
  * unknown routine fails as `routine.show` does.
  */
 export const listFires = (
-  database: DatabaseSync,
+  store: StoreConnection,
   request: RunsRequest,
 ): RunsResult => {
   const { afterCursor, limit, routineId } = request.parameters;
-  if (routineId !== undefined) readRoutine(database, routineId);
-  const rows = statement(
-    database,
-    `${FIRE_SELECT} WHERE (? = '' OR f.routine_id = ?) AND f.sequence < ?
+  if (routineId !== undefined) readRoutine(store, routineId);
+  const rows = store
+    .prepare(
+      `${FIRE_SELECT} WHERE (? = '' OR f.routine_id = ?) AND f.sequence < ?
      ORDER BY f.sequence DESC LIMIT ?`,
-  ).all(
-    routineId ?? "",
-    routineId ?? "",
-    afterCursor === undefined
-      ? MAX_SIGNED_SQLITE_INTEGER
-      : sequenceOfCursor(afterCursor),
-    limit + 1,
-  );
+    )
+    .all(
+      routineId ?? "",
+      routineId ?? "",
+      afterCursor === undefined
+        ? MAX_SIGNED_SQLITE_INTEGER
+        : sequenceOfCursor(afterCursor),
+      limit + 1,
+    );
   const visible = rows.slice(0, limit);
   const last = visible.at(-1);
   return {
@@ -241,10 +240,10 @@ const decodeNewest = Schema.decodeUnknownSync(
  * launches or while any turn it started, a resumed one too, is live.
  */
 const previousFireUnsettled = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
 ): boolean => {
-  const row = database
+  const row = store
     .prepare(
       `SELECT fire_id AS fireId, outcome FROM routine_fires
        WHERE routine_id = ? AND outcome IN ('launching', 'started')
@@ -255,7 +254,7 @@ const previousFireUnsettled = (
   const newest = decodeNewest(row);
   if (newest.outcome === "launching") return true;
   return (
-    database
+    store
       .prepare(
         `${fireTurns("f.fire_id = ?3")} SELECT 1 FROM fire_turns c
          JOIN session_turns t ON t.turn_id = c.turn_id
@@ -266,11 +265,11 @@ const previousFireUnsettled = (
 };
 
 const connectionDisabled = (
-  database: DatabaseSync,
+  store: StoreConnection,
   connectionId: string | undefined,
 ): boolean =>
   connectionId !== undefined &&
-  database
+  store
     .prepare(
       "SELECT 1 FROM connections WHERE connection_id = ? AND state = 'disabled'",
     )
@@ -291,7 +290,7 @@ export type Judgement = {
  * targets, or else the Agent's home Session.
  */
 const sessionOfFire = (
-  database: DatabaseSync,
+  database: NodeConnection,
   template: RoutineTemplate,
   agent: AgentRecord | undefined,
 ): string | undefined => {
@@ -308,7 +307,7 @@ const sessionOfFire = (
  * current revision, so the template's own route never applies to it. A routine
  * that continues sends to its target Session or the Agent's home Session instead.
  */
-const routeOf = (database: DatabaseSync, template: RoutineTemplate) => {
+const routeOf = (database: NodeConnection, template: RoutineTemplate) => {
   const agent =
     template.agentId === undefined
       ? undefined
@@ -326,7 +325,7 @@ const routeOf = (database: DatabaseSync, template: RoutineTemplate) => {
  * fails any fire of the routine now.
  */
 const judge = (
-  database: DatabaseSync,
+  database: NodeConnection,
   template: RoutineTemplate,
 ): Judgement => {
   const { agent, connectionId, homeSessionId } = routeOf(database, template);
@@ -337,7 +336,7 @@ const judge = (
   const { projectId } = template;
   if (findActiveHold(database, { connectionId, projectId }) !== undefined)
     return { blocker: "held" };
-  return connectionDisabled(database, connectionId)
+  return connectionDisabled(storeConnection(database), connectionId)
     ? { blocker: "connection_disabled" }
     : { homeSessionId };
 };
@@ -349,7 +348,7 @@ const judge = (
  * A person can also archive the Project after the claim.
  */
 export const judgeClaimedFire = (
-  database: DatabaseSync,
+  database: NodeConnection,
   { homeSessionId, template }: ClaimedFire,
 ): Judgement => {
   requireActiveProject(database, template.projectId);
@@ -361,10 +360,10 @@ export const judgeClaimedFire = (
 };
 
 /** Holds and a disabled Connection fail the fire; an unsettled previous fire skips it. */
-const admit = (database: DatabaseSync, routine: Routine): Verdict => {
+const admit = (database: NodeConnection, routine: Routine): Verdict => {
   const { blocker, homeSessionId } = judge(database, routine.template);
   if (blocker !== undefined) return { outcome: "failed", reason: blocker };
-  if (previousFireUnsettled(database, routine.id))
+  if (previousFireUnsettled(storeConnection(database), routine.id))
     return { outcome: "skipped", reason: "overlap" };
   return { homeSessionId, outcome: "launching" };
 };
@@ -391,7 +390,7 @@ type NewFire = {
 };
 
 /** An empty string and a zero stand for an absent column, which `NULLIF` stores as NULL. */
-const insertFire = (database: DatabaseSync, fire: NewFire): void => {
+const insertFire = (store: StoreConnection, fire: NewFire): void => {
   const {
     eventId,
     fireId,
@@ -402,7 +401,7 @@ const insertFire = (database: DatabaseSync, fire: NewFire): void => {
     triggerKind,
     verdict,
   } = fire;
-  database
+  store
     .prepare(
       `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind, scheduled_at,
          missed, event_id, outcome, reason, recorded_at, updated_at)
@@ -437,20 +436,20 @@ const launchOf = (
  * frees its place among the Project's live routines.
  */
 const moveToNextSlot = (
-  database: DatabaseSync,
+  store: StoreConnection,
   target: { readonly id: string; readonly now: string },
   due: DueSlot,
 ): void => {
   const { id, now } = target;
   if (due.next === undefined)
-    database
+    store
       .prepare(
         `UPDATE routines SET state = 'disabled', next_fire_at = NULL,
            updated_at = ? WHERE routine_id = ?`,
       )
       .run(now, id);
   else
-    database
+    store
       .prepare("UPDATE routines SET next_fire_at = ? WHERE routine_id = ?")
       .run(due.next, id);
 };
@@ -460,7 +459,7 @@ const moveToNextSlot = (
  * caller's transaction. The caller launches a fire that comes back launching.
  */
 const claimOne = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routine: Routine,
   now: string,
 ): readonly ClaimedFire[] => {
@@ -468,7 +467,7 @@ const claimOne = (
   const due = dueSlot(parseSchedule(schedule), nextFireAt ?? now, now);
   const verdict = admit(database, routine);
   const fireId = fireIdOf(id, due.slot);
-  insertFire(database, {
+  insertFire(storeConnection(database), {
     fireId,
     missed: due.missed,
     now,
@@ -477,7 +476,7 @@ const claimOne = (
     triggerKind: "cron",
     verdict,
   });
-  moveToNextSlot(database, { id, now }, due);
+  moveToNextSlot(storeConnection(database), { id, now }, due);
   return launchOf(verdict, {
     fireId,
     ...(precheck === undefined ? {} : { precheck }),
@@ -493,7 +492,7 @@ export const manualFireIdOf = (actorId: string, commandId: string): string =>
 
 /** The refusals of `judge`, as a manual run reports them. */
 const requireOpenRoute = (
-  database: DatabaseSync,
+  database: NodeConnection,
   template: RoutineTemplate,
 ): void => {
   const { agent, connectionId, homeSessionId } = routeOf(database, template);
@@ -507,7 +506,7 @@ const requireOpenRoute = (
     projectId: template.projectId,
   });
   if (hold !== undefined) throw heldError(hold);
-  if (connectionDisabled(database, connectionId))
+  if (connectionDisabled(storeConnection(database), connectionId))
     throw makeNodeRuntimeError(
       "connection_disabled",
       `Connection ${connectionId ?? ""} is disabled; enable it to run the routine.`,
@@ -519,7 +518,7 @@ const requireOpenRoute = (
  * skip now, a manual run refuses and records nothing.
  */
 export const requireRunnable = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routine: Routine,
   expectedRevision: string,
 ): void => {
@@ -534,7 +533,7 @@ export const requireRunnable = (
       `Routine ${routine.id} is ${routine.state}; only an active routine runs.`,
     );
   requireOpenRoute(database, routine.template);
-  if (previousFireUnsettled(database, routine.id))
+  if (previousFireUnsettled(storeConnection(database), routine.id))
     throw makeNodeRuntimeError(
       "routine_busy",
       `Routine ${routine.id}'s previous fire has not settled; run it again after it does.`,
@@ -551,7 +550,7 @@ export type RequestedFireKind = "manual" | "webhook";
  * scheduler's next tick claims and launches it.
  */
 export const recordRequestedFire = (
-  database: DatabaseSync,
+  database: NodeConnection,
   input: {
     readonly expectedRevision: string;
     readonly fireId: string;
@@ -562,7 +561,7 @@ export const recordRequestedFire = (
 ): RoutineFire => {
   const { expectedRevision, fireId, kind, now, routine } = input;
   requireRunnable(database, routine, expectedRevision);
-  database
+  storeConnection(database)
     .prepare(
       `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind, scheduled_at,
          outcome, recorded_at, updated_at)
@@ -570,7 +569,9 @@ export const recordRequestedFire = (
     )
     .run(fireId, routine.id, kind, now, now, now);
   return fireFromRow(
-    statement(database, `${FIRE_SELECT} WHERE f.fire_id = ?`).get(fireId),
+    storeConnection(database)
+      .prepare(`${FIRE_SELECT} WHERE f.fire_id = ?`)
+      .get(fireId),
   );
 };
 
@@ -588,18 +589,18 @@ export type DueClaims = {
 
 /** One routine's claim in a savepoint, so a failure undoes that routine's writes and no other. */
 const claimIsolated = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
   claim: () => readonly ClaimedFire[],
 ): DueClaims => {
-  database.exec("SAVEPOINT claim_routine");
+  store.exec("SAVEPOINT claim_routine");
   try {
     const claimed = claim();
-    database.exec("RELEASE claim_routine");
+    store.exec("RELEASE claim_routine");
     return { claimed, failed: [] };
   } catch (error) {
-    database.exec("ROLLBACK TO claim_routine");
-    database.exec("RELEASE claim_routine");
+    store.exec("ROLLBACK TO claim_routine");
+    store.exec("RELEASE claim_routine");
     const { code } = asNodeRuntimeError(
       error,
       "storage_failed",
@@ -629,16 +630,16 @@ const decodeUnclaimed = Schema.decodeUnknownSync(
  * overlap.
  */
 const claimRequested = (
-  database: DatabaseSync,
+  database: NodeConnection,
   fire: ReturnType<typeof decodeUnclaimed>,
   now: string,
 ): readonly ClaimedFire[] => {
-  const routine = readRoutine(database, fire.routineId);
+  const routine = readRoutine(storeConnection(database), fire.routineId);
   const { blocker: reason, homeSessionId }: Judgement =
     routine.state === "active"
       ? judge(database, routine.template)
       : { blocker: "routine_not_active" };
-  database
+  storeConnection(database)
     .prepare(
       `UPDATE routine_fires SET claimed_at = ?, outcome = ?,
          reason = NULLIF(?, ''), updated_at = ? WHERE fire_id = ?`,
@@ -668,11 +669,11 @@ const OPEN_PROJECT_SQL = `project_id NOT IN (${ARCHIVED_PROJECTS_SQL})`;
 
 /** Claims the oldest requested fires no tick has claimed yet, at most `limit`, each in its savepoint. */
 const claimRequestedFires = (
-  database: DatabaseSync,
+  database: NodeConnection,
   now: string,
   limit: number,
 ): DueClaims =>
-  database
+  storeConnection(database)
     .prepare(
       `SELECT fire_id AS fireId, routine_id AS routineId,
          scheduled_at AS scheduledAt FROM routine_fires
@@ -684,7 +685,7 @@ const claimRequestedFires = (
     .all(limit)
     .map((row) => decodeUnclaimed(row))
     .map((fire) =>
-      claimIsolated(database, fire.routineId, () =>
+      claimIsolated(storeConnection(database), fire.routineId, () =>
         claimRequested(database, fire, now),
       ),
     )
@@ -692,20 +693,20 @@ const claimRequestedFires = (
 
 /** Claims the routines due at `now`, the oldest first, at most `limit`, each in its savepoint. */
 const claimDueRoutines = (
-  database: DatabaseSync,
+  database: NodeConnection,
   now: string,
   limit: number,
 ): DueClaims =>
-  statement(
-    database,
-    `${ROUTINE_ROW_SELECT} WHERE state = 'active' AND next_fire_at <= ?
+  storeConnection(database)
+    .prepare(
+      `${ROUTINE_ROW_SELECT} WHERE state = 'active' AND next_fire_at <= ?
        AND ${OPEN_PROJECT_SQL}
      ORDER BY next_fire_at, sequence LIMIT ?`,
-  )
+    )
     .all(now, limit)
     .map(routineFromRow)
     .map((routine) =>
-      claimIsolated(database, routine.id, () =>
+      claimIsolated(storeConnection(database), routine.id, () =>
         claimOne(database, routine, now),
       ),
     )
@@ -730,11 +731,11 @@ type EventMatch = {
 
 /** A Session a routine's own fire created, whose events never fire that routine. */
 const isOwnSession = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
   sessionId: string,
 ): boolean =>
-  database
+  store
     .prepare(
       "SELECT 1 FROM routine_fires WHERE routine_id = ? AND session_id = ?",
     )
@@ -747,13 +748,13 @@ const isOwnSession = (
  * Session in its payload.
  */
 const concernsOwnSession = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
   event: KindEvent,
 ): boolean =>
-  isOwnSession(database, routineId, event.subjectId) ||
+  isOwnSession(store, routineId, event.subjectId) ||
   (event.payloadSessionId !== "" &&
-    isOwnSession(database, routineId, event.payloadSessionId));
+    isOwnSession(store, routineId, event.payloadSessionId));
 
 /**
  * The events of the routine's kind after its cursor, up to `head`, newest
@@ -761,7 +762,7 @@ const concernsOwnSession = (
  * created never counts, so a routine cannot start itself.
  */
 const newestMatch = (
-  database: DatabaseSync,
+  database: NodeConnection,
   { cursor, kind, routineId }: EventRoutine,
   head: bigint,
 ): EventMatch | undefined => {
@@ -769,7 +770,9 @@ const newestMatch = (
     after: cursor,
     kind,
     upTo: head,
-  }).filter((event) => !concernsOwnSession(database, routineId, event));
+  }).filter(
+    (event) => !concernsOwnSession(storeConnection(database), routineId, event),
+  );
   const [newest] = matches;
   return newest === undefined
     ? undefined
@@ -782,14 +785,14 @@ const newestMatch = (
 
 /** Records the event fire under the verdict a cron fire would get now, which is never an overlap: the caller found the previous fire settled. */
 const recordEventFire = (
-  database: DatabaseSync,
+  database: NodeConnection,
   routine: Routine,
   read: { readonly match: EventMatch; readonly now: string },
 ): readonly ClaimedFire[] => {
   const { match, now } = read;
   const verdict = admit(database, routine);
   const fireId = eventFireIdOf(routine.id, match.eventId);
-  insertFire(database, {
+  insertFire(storeConnection(database), {
     eventId: match.eventId,
     fireId,
     ...(match.matched > 1 ? { missed: match.matched - 1 } : {}),
@@ -816,14 +819,14 @@ const recordEventFire = (
  * its cursor: the events wait and fold into the next fire once that one ends.
  */
 const claimEvent = (
-  database: DatabaseSync,
+  database: NodeConnection,
   target: EventRoutine,
   read: { readonly head: bigint; readonly now: string },
 ): readonly ClaimedFire[] => {
-  const routine = readRoutine(database, target.routineId);
-  if (previousFireUnsettled(database, routine.id)) return [];
+  const routine = readRoutine(storeConnection(database), target.routineId);
+  if (previousFireUnsettled(storeConnection(database), routine.id)) return [];
   const match = newestMatch(database, target, read.head);
-  database
+  storeConnection(database)
     .prepare("UPDATE routines SET event_cursor = ? WHERE routine_id = ?")
     .run(read.head, routine.id);
   return match === undefined
@@ -838,17 +841,17 @@ const claimEvent = (
  * later tick reads it.
  */
 const claimEventRoutines = (
-  database: DatabaseSync,
+  database: NodeConnection,
   now: string,
   limit: number,
 ): DueClaims => {
   const head = journalHead(database);
-  return statement(
-    database,
-    `SELECT routine_id AS routineId, event_kind AS kind, event_cursor AS cursor
+  return storeConnection(database)
+    .prepare(
+      `SELECT routine_id AS routineId, event_kind AS kind, event_cursor AS cursor
      FROM routines WHERE state = 'active' AND event_kind IS NOT NULL
        AND event_cursor < ? AND ${OPEN_PROJECT_SQL} ORDER BY sequence`,
-  )
+    )
     .all(head)
     .map((row) => decodeEventRoutine(row))
     .reduce<DueClaims>(
@@ -857,7 +860,7 @@ const claimEventRoutines = (
           ? claims
           : mergeClaims(
               claims,
-              claimIsolated(database, target.routineId, () =>
+              claimIsolated(storeConnection(database), target.routineId, () =>
                 claimEvent(database, target, { head, now }),
               ),
             ),
@@ -873,11 +876,12 @@ const claimEventRoutines = (
  * overlap and makes an event routine wait without recording a fire.
  */
 export const claimDueFires = (
-  database: DatabaseSync,
+  database: NodeConnection,
   now: string,
   limit: number,
 ): DueClaims => {
-  database.exec("BEGIN IMMEDIATE");
+  const store = storeConnection(database);
+  store.exec("BEGIN IMMEDIATE");
   try {
     const due = claimDueRoutines(database, now, limit);
     const scheduled = mergeClaims(
@@ -888,10 +892,10 @@ export const claimDueFires = (
       scheduled,
       claimRequestedFires(database, now, limit - scheduled.claimed.length),
     );
-    database.exec("COMMIT");
+    store.exec("COMMIT");
     return claims;
   } catch (error) {
-    database.exec("ROLLBACK");
+    store.exec("ROLLBACK");
     throw error;
   }
 };
@@ -906,12 +910,12 @@ const requireLaunching = (changes: bigint | number): void => {
 
 /** Links the fire to the Session it created before that Session starts. */
 export const attachFireSession = (
-  database: DatabaseSync,
+  store: StoreConnection,
   input: { readonly fireId: string; readonly sessionId: string },
   now: string,
 ): void => {
   requireLaunching(
-    database
+    store
       .prepare(
         `UPDATE routine_fires SET session_id = ?, updated_at = ?
          WHERE fire_id = ? AND outcome = 'launching'`,
@@ -921,7 +925,7 @@ export const attachFireSession = (
 };
 
 export const settleFire = (
-  database: DatabaseSync,
+  store: StoreConnection,
   input: {
     readonly fireId: string;
     readonly now: string;
@@ -931,7 +935,7 @@ export const settleFire = (
   const { fireId, now, settlement } = input;
   const started = settlement.outcome === "started";
   requireLaunching(
-    database
+    store
       .prepare(
         `UPDATE routine_fires SET outcome = ?, reason = NULLIF(?, ''),
            session_id = COALESCE(NULLIF(?, ''), session_id),
@@ -981,10 +985,10 @@ const LIVE_SESSION = `f.session_id IN (SELECT session_id FROM sessions
  * in the Project its fire ran in.
  */
 export const finishedFireSessions = (
-  database: DatabaseSync,
+  store: StoreConnection,
   limit: number,
 ): readonly FinishedFireSession[] =>
-  database
+  store
     .prepare(
       `${fireTurns(LIVE_SESSION)}
        SELECT f.fire_id AS fireId, f.session_id AS sessionId,
@@ -1031,8 +1035,8 @@ const decodeSent = Schema.decodeUnknownSync(
  * the Session the fire attached, and its receipt must be a `turn.send` by the
  * routine's scheduler actor.
  */
-const sentFirstTurns = (database: DatabaseSync) =>
-  database
+const sentFirstTurns = (store: StoreConnection) =>
+  store
     .prepare(
       `SELECT f.fire_id AS fireId, f.routine_id AS routineId,
          t.turn_id AS turnId, c.actor_id AS actorId
@@ -1055,18 +1059,18 @@ const sentFirstTurns = (database: DatabaseSync) =>
  * never launched, so it waits for the next claim.
  */
 export const failStaleLaunches = (
-  database: DatabaseSync,
+  store: StoreConnection,
   now: string,
 ): number => {
-  const resume = database.prepare(
+  const resume = store.prepare(
     `UPDATE routine_fires SET outcome = 'started', turn_id = ?, updated_at = ?
      WHERE fire_id = ? AND outcome = 'launching'`,
   );
-  sentFirstTurns(database).map(({ fireId, turnId }) =>
+  sentFirstTurns(store).map(({ fireId, turnId }) =>
     resume.run(turnId, now, fireId),
   );
   return Number(
-    database
+    store
       .prepare(
         `UPDATE routine_fires SET outcome = 'failed', reason = 'outcome_unknown',
            updated_at = ? WHERE outcome = 'launching'
@@ -1129,11 +1133,13 @@ const precheckWorkspaceSelect = `SELECT workspace.workspace_id AS workspaceId,
  * worktree record holds.
  */
 export const readPrecheckWorkspace = (
-  database: DatabaseSync,
+  database: NodeConnection,
   projectId: string,
 ): PrecheckWorkspace => {
   requireActiveProject(database, projectId);
-  const row = database.prepare(precheckWorkspaceSelect).get(projectId);
+  const row = storeConnection(database)
+    .prepare(precheckWorkspaceSelect)
+    .get(projectId);
   if (row === undefined)
     throw makeNodeRuntimeError(
       "resource_not_found",

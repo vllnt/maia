@@ -1,5 +1,3 @@
-import type { DatabaseSync, StatementSync } from "node:sqlite";
-
 import {
   MAX_ACTIVE_ROUTINE_TRIGGERS,
   MAX_ROUTINE_TRIGGERS_SHOWN,
@@ -18,7 +16,10 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import { parseRoutineResult, type RoutineRequest } from "./contract.js";
 import {
@@ -47,12 +48,6 @@ export type TriggerDisableRequest = Extract<
 type TriggerCreateInput = (
   TriggerConfirmRequest | TriggerPreviewRequest
 )["parameters"];
-
-const statement = (database: DatabaseSync, sql: string): StatementSync => {
-  const value = database.prepare(sql);
-  value.setReadBigInts(true);
-  return value;
-};
 
 const decodeTriggerRow = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -95,20 +90,20 @@ const triggerFromRow = (row: unknown): RoutineTrigger => {
 
 /** The trigger a call names, or nothing: the ingress refuses an unknown one without saying so. */
 export const findTrigger = (
-  database: DatabaseSync,
+  store: StoreConnection,
   triggerId: string,
 ): RoutineTrigger | undefined => {
-  const row = statement(database, `${TRIGGER_SELECT} WHERE trigger_id = ?`).get(
-    triggerId,
-  );
+  const row = store
+    .prepare(`${TRIGGER_SELECT} WHERE trigger_id = ?`)
+    .get(triggerId);
   return row === undefined ? undefined : triggerFromRow(row);
 };
 
 const readTrigger = (
-  database: DatabaseSync,
+  store: StoreConnection,
   triggerId: string,
 ): RoutineTrigger => {
-  const trigger = findTrigger(database, triggerId);
+  const trigger = findTrigger(store, triggerId);
   if (trigger === undefined)
     throw makeNodeRuntimeError(
       "resource_not_found",
@@ -119,16 +114,16 @@ const readTrigger = (
 
 /** The routine's newest triggers first, active or disabled; a missing routine fails. */
 export const listTriggers = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
 ): RoutineTriggerListResult => {
-  readRoutine(database, routineId);
+  readRoutine(store, routineId);
   return {
     method: "routine.trigger.list",
-    triggers: statement(
-      database,
-      `${TRIGGER_SELECT} WHERE routine_id = ? ORDER BY sequence DESC LIMIT ?`,
-    )
+    triggers: store
+      .prepare(
+        `${TRIGGER_SELECT} WHERE routine_id = ? ORDER BY sequence DESC LIMIT ?`,
+      )
       .all(routineId, MAX_ROUTINE_TRIGGERS_SHOWN)
       .map(triggerFromRow),
   };
@@ -159,10 +154,10 @@ const createBinding = (
 
 /** A disabled routine never runs again, so it gains no ingress; a paused one may, for its resume. */
 const requireTriggerable = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
 ): void => {
-  const routine = readRoutine(database, routineId);
+  const routine = readRoutine(store, routineId);
   if (routine.state === "disabled")
     throw makeNodeRuntimeError(
       "routine_not_active",
@@ -172,17 +167,17 @@ const requireTriggerable = (
 
 /** Active triggers count; a disabled one frees its slot. */
 const requireTriggerCapacity = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
 ): void => {
-  const row = Schema.decodeUnknownSync(Schema.Struct({ live: Schema.Number }))(
-    database
+  const row = Schema.decodeUnknownSync(Schema.Struct({ live: Schema.BigInt }))(
+    store
       .prepare(
         "SELECT COUNT(*) AS live FROM routine_triggers WHERE routine_id = ? AND state = 'active'",
       )
       .get(routineId),
   );
-  if (row.live >= MAX_ACTIVE_ROUTINE_TRIGGERS)
+  if (row.live >= BigInt(MAX_ACTIVE_ROUTINE_TRIGGERS))
     throw makeNodeRuntimeError(
       "routine_trigger_limit_reached",
       `Routine ${routineId} already has ${String(MAX_ACTIVE_ROUTINE_TRIGGERS)} active triggers; disable one first.`,
@@ -192,11 +187,12 @@ const requireTriggerCapacity = (
 export const previewTriggerCreate = (
   context: RoutineStoreContext,
   request: TriggerPreviewRequest,
-): RoutineTriggerCreatePreviewResult =>
-  inImmediateTransaction(context.database, () => {
+): RoutineTriggerCreatePreviewResult => {
+  const store = storeConnection(context.database);
+  return store.inImmediateTransaction(() => {
     const { parameters } = request;
-    requireTriggerable(context.database, parameters.routineId);
-    requireTriggerCapacity(context.database, parameters.routineId);
+    requireTriggerable(store, parameters.routineId);
+    requireTriggerCapacity(store, parameters.routineId);
     const triggerId = triggerIdOf(context.actorId, parameters.commandId);
     const value = parseRoutineResult({
       ...parameters,
@@ -209,9 +205,10 @@ export const previewTriggerCreate = (
     });
     if (value.method !== "routine.trigger.create.preview")
       throw routineConflict("The routine trigger preview is invalid.");
-    retainPreview(context.database, value);
+    retainPreview(store, value);
     return value;
   });
+};
 
 /** Exact replay survives proof consumption and expiry, so it binds the request alone, never the secret. */
 export const triggerCreateIdentity = (
@@ -237,8 +234,8 @@ export const triggerCreateIdentity = (
   };
 };
 
-const insertTrigger = (database: DatabaseSync, trigger: RoutineTrigger) => {
-  database
+const insertTrigger = (store: StoreConnection, trigger: RoutineTrigger) => {
+  store
     .prepare(
       `INSERT INTO routine_triggers(trigger_id, routine_id, state, filters_json,
          rate_per_minute, confirmed_by, revision, created_at, updated_at)
@@ -335,10 +332,11 @@ export const commitTriggerCreate = (
 ): PersistedCommandResult => {
   const { actorId, database, now } = context;
   const { parameters } = request;
-  requireTriggerable(database, parameters.routineId);
-  requireTriggerCapacity(database, parameters.routineId);
+  const store = storeConnection(database);
+  requireTriggerable(store, parameters.routineId);
+  requireTriggerCapacity(store, parameters.routineId);
   const trigger = newTrigger(context, parameters);
-  insertTrigger(database, trigger);
+  insertTrigger(store, trigger);
   return commitCommandInCurrentTransaction(
     database,
     createCommand(actorId, request, trigger),
@@ -369,11 +367,11 @@ export const triggerDisableIdentity = (
 
 /** Compare-and-set from the revision the caller read; a missed row never gets a receipt. */
 const updateTriggerState = (
-  database: DatabaseSync,
+  store: StoreConnection,
   trigger: RoutineTrigger,
   expectedRevision: string,
 ): void => {
-  const { changes } = database
+  const { changes } = store
     .prepare(
       `UPDATE routine_triggers SET state = ?, revision = ?, updated_at = ?
        WHERE trigger_id = ? AND revision = ?`,
@@ -424,12 +422,13 @@ export const commitTriggerDisable = (
 ): PersistedCommandResult => {
   const { actorId, database, now } = context;
   const { method, parameters } = request;
+  const store = storeConnection(database);
   const trigger = disabledTrigger(
-    readTrigger(database, parameters.triggerId),
+    readTrigger(store, parameters.triggerId),
     parameters.expectedRevision,
     now,
   );
-  updateTriggerState(database, trigger, parameters.expectedRevision);
+  updateTriggerState(store, trigger, parameters.expectedRevision);
   const command: Omit<PersistedCommand, "expectedRevision"> = {
     ...triggerDisableIdentity(actorId, request),
     aggregateId: trigger.id,
