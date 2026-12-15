@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   inspectSkillsFiles,
+  skillsPackageFolders,
   skillsPackageLimits,
   verifySkillsPackage,
 } from "./skills-package.js";
@@ -34,6 +35,10 @@ const inspect = (input: Input) =>
 const verify = (artifact: Awaited<ReturnType<typeof inspect>>) =>
   Effect.runPromise(
     verifySkillsPackage(artifact).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+const folderList = (moduleFile: string) =>
+  Effect.runPromise(
+    skillsPackageFolders(moduleFile).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 /** The refusal message, or an empty string when the check passed. */
 const refusal = (input: Input) => inspect(input).then(() => "", String);
@@ -200,6 +205,23 @@ describe("bundled Skills package identity", () => {
     expect(await refusal({ fromUrl })).toMatch(/Skills/u);
     execFileSync("chmod", ["-R", "go-w", modules]);
     expect(await refusal({ fromUrl })).toBe("");
+  });
+
+  it("names, for a fix command, exactly the real folders whose files the check binds", async () => {
+    const { fromUrl, modules } = install();
+    const artifact = await inspect({ fromUrl });
+    const folders = await folderList(fileURLToPath(fromUrl));
+    const real = realpathSync(modules);
+
+    expect(folders.toSorted()).toEqual(
+      ["skills", "tar", "yaml"].map((name) => join(real, name)),
+    );
+    expect(
+      artifact.files.every((file) =>
+        folders.some((folder) => file.startsWith(`${folder}/`)),
+      ),
+    ).toBe(true);
+    expect(await folderList(join(real, "missing.mjs"))).toEqual([]);
   });
 
   it("binds a nested dependency that exists at the check", async () => {

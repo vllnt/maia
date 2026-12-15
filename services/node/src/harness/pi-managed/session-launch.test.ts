@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmod,
   cp,
@@ -7,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -48,6 +50,115 @@ afterEach(async () => {
 
 const workspaceEntry = (): string =>
   fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker"));
+
+const agentPackage = (): string => dirname(dirname(dirname(workspaceEntry())));
+
+/** The quoted folders of the refusal's `chmod -R go-w` command. */
+const commandFolders = (error: unknown): readonly string[] => {
+  const message = error instanceof Error ? error.message : String(error);
+  const command = /chmod -R go-w ((?:'[^']+' ?)+)/u.exec(message)?.[1] ?? "";
+  return [...command.matchAll(/'([^']+)'/gu)].map((match) => match[1] ?? "");
+};
+
+/** The folders of `folders` that group or others can still write. */
+const groupWritable = async (
+  folders: readonly string[],
+): Promise<readonly string[]> => {
+  const modes = await Promise.all(
+    folders.map(async (folder) => {
+      const { mode } = await stat(folder);
+      return { folder, mode };
+    }),
+  );
+  return modes
+    .filter(({ mode }) => (mode & 0o022) !== 0)
+    .map(({ folder }) => folder);
+};
+
+const writePackage = async (
+  folder: string,
+  manifest: object,
+): Promise<void> => {
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "package.json"), JSON.stringify(manifest));
+  await writeFile(join(folder, "index.js"), "module.exports = {};\n");
+};
+
+const SKILLS_MANIFEST = {
+  bin: { skills: "index.js" },
+  dependencies: { tar: "^7", yaml: "^2" },
+  name: "skills",
+  version: "1.7.0",
+};
+
+type Layout = {
+  readonly agent: string;
+  /** The Node's own module, which the Skills CLI resolves from. */
+  readonly nodeModule: string;
+  /** A global package of another tool, which the command must leave alone. */
+  readonly other: string;
+  /** The Skills package and its dependencies, by real path. */
+  readonly skills: readonly string[];
+};
+
+/** pnpm 11 `add -g`: every package in its own store folder, dependencies joined by symlinks. */
+const pnpmGlobalStore = async (base: string): Promise<Layout> => {
+  const links = join(base, "store/v11/links");
+  const inStore = (name: string, version: string) =>
+    join(
+      links,
+      name.includes("/") ? name : `@/${name}`,
+      version,
+      "h",
+      "node_modules",
+      name,
+    );
+  const node = inStore("@maiaos/node", "1.0.0");
+  const agent = inStore("@maiaos/agent", "1.0.0");
+  const skills = inStore("skills", "1.7.0");
+  const tar = inStore("tar", "7.0.0");
+  const yaml = inStore("yaml", "2.0.0");
+  const other = inStore("other-tool", "1.0.0");
+  await writePackage(node, { name: "@maiaos/node", version: "1.0.0" });
+  await cp(agentPackage(), agent, { recursive: true });
+  await writePackage(skills, SKILLS_MANIFEST);
+  await writePackage(tar, { name: "tar", version: "7.0.0" });
+  await writePackage(yaml, { name: "yaml", version: "2.0.0" });
+  await writePackage(other, { name: "other-tool", version: "1.0.0" });
+  await symlink(skills, join(dirname(dirname(node)), "skills"));
+  await symlink(tar, join(dirname(skills), "tar"));
+  await symlink(yaml, join(dirname(skills), "yaml"));
+  return {
+    agent,
+    nodeModule: join(node, "index.js"),
+    other,
+    skills: [skills, tar, yaml],
+  };
+};
+
+/** npm `install -g`: dependencies nested under the Node's own package, beside other global tools. */
+const npmGlobal = async (base: string): Promise<Layout> => {
+  const global = join(base, "prefix/lib/node_modules");
+  const node = join(global, "@maiaos/node");
+  const nested = join(node, "node_modules");
+  const agent = join(nested, "@maiaos/agent");
+  const skills = join(nested, "skills");
+  const tar = join(nested, "tar");
+  const yaml = join(skills, "node_modules/yaml");
+  const other = join(global, "other-tool");
+  await writePackage(node, { name: "@maiaos/node", version: "1.0.0" });
+  await cp(agentPackage(), agent, { recursive: true });
+  await writePackage(skills, SKILLS_MANIFEST);
+  await writePackage(tar, { name: "tar", version: "7.0.0" });
+  await writePackage(yaml, { name: "yaml", version: "2.0.0" });
+  await writePackage(other, { name: "other-tool", version: "1.0.0" });
+  return {
+    agent,
+    nodeModule: join(node, "index.js"),
+    other,
+    skills: [skills, tar, yaml],
+  };
+};
 
 const refusal = async (
   ...input: Parameters<typeof resolveManagedPiWorkerArtifact>
@@ -234,20 +345,50 @@ describe("managed Pi worker launch", () => {
     const copy = join(root, "agent");
     await cp(dirname(dirname(dirname(entry))), copy, { recursive: true });
     await chmod(join(copy, "dist"), 0o775);
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        resolveManagedPiWorkerArtifact(
-          undefined,
-          join(copy, "dist/managed-worker/main.js"),
-        ),
-      ),
+    const failure = await refusal(
+      undefined,
+      join(copy, "dist/managed-worker/main.js"),
+      join(root, "no-node.mjs"),
     );
 
     expect(failure).toMatchObject({
       code: "path_invalid",
-      message: expect.stringContaining(`chmod -R go-w '${copy}'`) as unknown,
+      message: `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it, and so is the bundled Skills CLI. Remove that access, then start the Node again: chmod -R go-w '${copy}'. A reinstall does not help: the package manager reuses the same copies.`,
     });
   });
+
+  it.each([
+    [
+      "a pnpm global store, each package in its own folder behind a symlink",
+      pnpmGlobalStore,
+    ],
+    ["an npm global install, beside another global tool", npmGlobal],
+  ])(
+    "names the real folders of the agent and the Skills closure in %s, and that command clears them alone",
+    async (_layout, layout) => {
+      const base = await realpath(
+        await mkdtemp(join(tmpdir(), "maia-managed-layout-")),
+      );
+      roots.add(base);
+      const built = await layout(base);
+      const entryPath = join(built.agent, "dist/managed-worker/main.js");
+      const allFolders = [built.agent, ...built.skills, built.other];
+      await Promise.all(allFolders.map((folder) => chmod(folder, 0o775)));
+      const skillsFrom = built.nodeModule;
+
+      const named = commandFolders(
+        await refusal(undefined, entryPath, skillsFrom),
+      );
+
+      expect(named.toSorted()).toEqual(
+        [built.agent, ...built.skills].toSorted(),
+      );
+      execFileSync("chmod", ["-R", "go-w", ...named]);
+      expect(() => inspectManagedPiWorkerArtifact({ entryPath })).not.toThrow();
+      expect(await groupWritable(built.skills)).toEqual([]);
+      expect(await groupWritable([built.other])).toEqual([built.other]);
+    },
+  );
 
   it("launches only through private artifact-bound manager authority", async () => {
     const entryPath = new URL(
