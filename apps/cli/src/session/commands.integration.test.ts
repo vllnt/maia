@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { SessionPlacementShowResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 
@@ -13,9 +13,12 @@ import {
 } from "../index.js";
 import { testEnvironment } from "../testing/cli.js";
 import { registeredNode } from "../testing/remote-node.js";
-import { exactReference, scriptedCall } from "../testing/scripted-node.js";
+import {
+  exactReference,
+  scriptedSessionNavigation,
+} from "../testing/scripted-node.js";
 
-type Placement = LocalNodeCallResult<"session.placement.show">;
+type Placement = SessionPlacementShowResult;
 
 const NOW = Date.parse("2026-11-19T10:00:00.000Z");
 const FRESH = "2026-11-19T09:59:55.000Z";
@@ -97,7 +100,7 @@ const testNode = (
   { down, holds = [], placement }: TestNode,
   calls: string[],
 ): Partial<CliDependencies> => ({
-  call: scriptedCall((payload) => {
+  ...scriptedSessionNavigation((payload) => {
     const { method } = payload as { readonly method: string };
     if (method === "reference.resolve")
       return exactReference(payload) ?? { error: {}, ok: false };

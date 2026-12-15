@@ -1,4 +1,8 @@
 export {
+  makeSessionNavigationClient,
+  type SessionNavigation,
+} from "./client.js";
+export {
   hitCells,
   NO_MATCH,
   readSessionSearch,

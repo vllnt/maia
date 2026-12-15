@@ -8,6 +8,7 @@ import {
   type SessionInboxCheckResult,
   type SessionListResult,
   type SessionMessageSendResult,
+  type SessionPlacementShowResult,
   type SessionResumeResult,
   type SessionStartResult,
   type SessionStopResult,
@@ -857,7 +858,7 @@ export const runSessionSearch = (
   context: CommandContext,
 ): CommandEffect => {
   const input = readSessionSearch(tokens);
-  if (context.dependencies.call === undefined)
+  if (context.dependencies.searchSessions === undefined)
     throw new CliArgumentError("Session search is unavailable.");
   const read = searchOn(input);
   const sole = writeSearch(context, input);
@@ -890,7 +891,7 @@ const writeMergedSearch = (
   );
 
 /** One Node's placement and whether its host reading is still live (N1's reading states; a Node that gave none is `unknown`, never listed here). */
-type Placed = LocalNodeCallResult<"session.placement.show"> & {
+type Placed = SessionPlacementShowResult & {
   readonly reading: "live" | "stale";
 };
 
@@ -959,13 +960,13 @@ const placementRow = ({
 
 /** What one Node says of taking a Session of the executor, its host reading dated by this client's clock. */
 const readPlacement = (
-  { call }: CliDependencies,
+  { showSessionPlacement }: CliDependencies,
   executor: string,
 ): CliNodeEffect<Placed> =>
-  call === undefined
-    ? Effect.die(new Error("Missing the typed Node call."))
+  showSessionPlacement === undefined
+    ? Effect.die(new Error("Session placement is unavailable."))
     : Effect.gen(function* () {
-        const result = yield* call("session.placement.show", { executor });
+        const result = yield* showSessionPlacement({ executor });
         if (!result.ok) return result;
         const now = yield* Clock.currentTimeMillis;
         const { host } = result.value.capacity;

@@ -1,4 +1,8 @@
-import { type LocalNodeCallResult, MAX_TURN_INPUT_BYTES } from "@maiaos/sdk";
+import {
+  MAX_TURN_INPUT_BYTES,
+  type TurnSteerConfirmResult,
+  type TurnSteerPreviewResult,
+} from "@maiaos/sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -23,9 +27,9 @@ import {
 } from "./steer.js";
 import { sendResult } from "./testing/transcript-fixtures.js";
 
-type Preview = LocalNodeCallResult<"turn.steer.preview">;
+type Preview = TurnSteerPreviewResult;
 
-type Steered = LocalNodeCallResult<"turn.steer.confirm">;
+type Steered = TurnSteerConfirmResult;
 
 type State = PreviewConfirmState<Preview, Steered>;
 
@@ -99,13 +103,18 @@ const record = (value: unknown): Record<string, unknown> =>
     ? Object.fromEntries(Object.entries(value))
     : {};
 
-/** A Node that answers a steer preview and its confirmation with what the request named. */
+/**
+ * A Node that answers a steer preview and its confirmation with what the
+ * request named. It confirms an interrupt-restart: the interrupted turn, and
+ * the new turn under its send's receipt.
+ */
 const steeringNode = (script: Script = {}) =>
   scriptedReads(
     answerWith({
       "turn.steer.confirm": (parameters) => ({
         result: {
           ...STEERED,
+          path: "interrupt-restart",
           receipt: {
             ...STEERED.receipt,
             commandId: record(parameters).commandId,
@@ -133,10 +142,14 @@ describe("the steer requests", () => {
     expect(preview.path).toBe("native");
   });
 
-  it("confirms with exactly what the preview bound, its text included, under the preview's command ID", async () => {
+  it("confirms with exactly what the preview bound, its seal included, under the preview's command ID", async () => {
     const { client, requests } = steeringNode({
       "turn.steer.preview": {
-        result: { ...PREVIEW, input: { text: "Trimmed.", type: "text" } },
+        result: {
+          ...PREVIEW,
+          inputDigest: "c".repeat(64),
+          proof: "D".repeat(43),
+        },
       },
     });
     const run = steerRun(client);
@@ -145,9 +158,9 @@ describe("the steer requests", () => {
     expect(requests[1]?.parameters).toEqual({
       commandId: "command_steer",
       expectedRevision: "4",
-      input: { text: "Trimmed.", type: "text" },
-      inputDigest: "a".repeat(64),
-      proof: "B".repeat(43),
+      input: { text: "Use the other API.", type: "text" },
+      inputDigest: "c".repeat(64),
+      proof: "D".repeat(43),
       turnId: "turn_01",
       validUntil: AT,
     });

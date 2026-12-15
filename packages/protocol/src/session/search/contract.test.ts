@@ -238,7 +238,10 @@ describe("session.search registry entry", () => {
       risk: "read",
     });
     expect(entry?.primitives).toEqual(["read"]);
-    expect(entry?.sdk).toEqual({ client: "local-node", operation: "call" });
+    expect(entry?.sdk).toEqual({
+      client: "local-node",
+      operation: "searchSessions",
+    });
   });
 
   it("reaches the CLI, a paired client, the reviewed Desktop renderer and the coordinator as a read", () => {

@@ -1,4 +1,4 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { SessionSearchParameters, SessionSearchResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -11,14 +11,18 @@ import {
   parseOptions,
   readPageSize,
 } from "../../command-line/input/index.js";
-import type { CliNodeCall } from "../../local-node/index.js";
+import type { CliNodeEffect } from "../../local-node/index.js";
 
 /** What `session search` needs of the CLI's context, kept structural so this file stays out of the command-tree cycle; `session list`'s module runs the search on every Node. */
 type SearchContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: {
+    readonly searchSessions?: (
+      parameters: SessionSearchParameters,
+    ) => CliNodeEffect<SessionSearchResult>;
+  };
 };
 
-export type SessionSearchPage = LocalNodeCallResult<"session.search">;
+export type SessionSearchPage = SessionSearchResult;
 type Hit = SessionSearchPage["items"][number];
 
 /** The most hits one page holds. */
@@ -78,10 +82,10 @@ const searchText = (
 /** One Node's search. */
 export const searchOn =
   (input: Search) =>
-  ({ call }: SearchContext["dependencies"]) =>
-    call === undefined
+  ({ searchSessions }: SearchContext["dependencies"]) =>
+    searchSessions === undefined
       ? Effect.die(new Error("Session search is unavailable."))
-      : call("session.search", input);
+      : searchSessions(input);
 
 /**
  * One Node's page of `maia session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]`:
