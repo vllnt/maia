@@ -405,6 +405,7 @@ const INSTALL_FOLDERS = [
  * the Node keeps the caller's HOME, so the agent finds its own sign-in, while
  * Maia's own state sits under the root.
  * @param {string} root @param {NodeJS.ProcessEnv} caller
+ * @returns {Readonly<{ environment: NodeJS.ProcessEnv; install: NodeJS.ProcessEnv }>}
  */
 export const installEnvironments = (root, caller) => {
   const kept = Object.fromEntries(
