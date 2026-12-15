@@ -382,10 +382,15 @@ const sessionRuntimeResumedEventEffectSchema =
  */
 const sessionStoppedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.stopped",
-  Schema.Union([
-    Schema.Struct({ holdId: Schema.optional(holdIdentifierEffectSchema) }),
-    Schema.Struct({ reason: Schema.Literal("restored") }),
-  ]),
+  Schema.Struct({
+    holdId: Schema.optional(holdIdentifierEffectSchema),
+    reason: Schema.optional(Schema.Literal("restored")),
+  }).check(
+    Schema.makeFilter(
+      (payload) => payload.holdId === undefined || payload.reason === undefined,
+      { expected: "a hold's stop or a restore's stop, not both" },
+    ),
+  ),
 );
 
 /** A person resumed a stopped or failed Session on its recorded thread. */
