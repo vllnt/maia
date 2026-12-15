@@ -11,7 +11,7 @@ import { describe, expect } from "vitest";
 import { openApproval } from "../approval/index.js";
 import { postInboxItem } from "../inbox/index.js";
 import type { ResolvedProfilePaths } from "../runtime/index.js";
-import { stopSession } from "../session/storage/index.js";
+import { listSessionEvents, stopSession } from "../session/storage/index.js";
 import { sessionLifecycleRequestDigest } from "../session/storage/record/index.js";
 import {
   claimNextQueuedTurn,
@@ -96,6 +96,25 @@ const seedNodeA = (database: DatabaseSync) => {
     at,
   );
   claimNextQueuedTurn(database, running, at);
+  const queued = {
+    ...parameters,
+    commandId: "command_restore_queued",
+    expectedRevision: String(
+      database
+        .prepare("SELECT revision AS value FROM sessions WHERE session_id = ?")
+        .get(running)?.value,
+    ),
+    input: { text: "Then add tests.", type: "text" },
+  } as const;
+  sendTurn(
+    database,
+    {
+      actorId,
+      parameters: queued,
+      requestDigest: turnSendRequestDigest(queued),
+    },
+    at,
+  );
   openApproval(
     database,
     {
@@ -263,6 +282,24 @@ describe("Node snapshot restore onto a fresh Node (IR-6)", () => {
             : undefined,
         );
         yield* restarted.resumeCutSessions({ limit: 3 });
+
+        const history = (sessionId: string) =>
+          withRaw(pathsB.databasePath, (database) =>
+            listSessionEvents(database, {
+              afterSessionCursor: "0",
+              limit: 32,
+              sessionId,
+            }).items.map(({ eventType, payload }) => ({ eventType, payload })),
+          );
+        expect(history(seeded.running).slice(-3)).toEqual([
+          expect.objectContaining({ eventType: "turn.failed" }),
+          expect.objectContaining({ eventType: "turn.failed" }),
+          { eventType: "session.stopped", payload: { reason: "restored" } },
+        ]);
+        expect(history(seeded.stopped).at(-1)).toEqual({
+          eventType: "session.stopped",
+          payload: {},
+        });
 
         withRaw(pathsB.databasePath, (database) => {
           expect(
