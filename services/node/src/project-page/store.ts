@@ -8,20 +8,16 @@ import {
 import { listPages, pageHistory, showPage } from "./reads.js";
 import {
   isProjectPageRequest,
+  type ProjectPageReadRequest,
   type ProjectPageRequest,
   type ProjectPageResult,
   type ProjectPageStoreContext,
 } from "./stored/index.js";
-import {
-  archivePage,
-  createPage,
-  movePage,
-  patchPage,
-  restorePage,
-} from "./write/index.js";
 
 /** The protocol schema owns every bound: block bodies, counts and ids. */
-const decodeRequest = (request: ProjectPageRequest): ProjectPageRequest => {
+export const decodeProjectPageRequest = (
+  request: ProjectPageRequest,
+): ProjectPageRequest => {
   try {
     const parsed = localNodeRequestPayloadSchema.parse(request);
     if (isProjectPageRequest(parsed)) return parsed;
@@ -37,43 +33,29 @@ const decodeRequest = (request: ProjectPageRequest): ProjectPageRequest => {
   );
 };
 
-const dispatch = (
-  context: ProjectPageStoreContext,
-  request: ProjectPageRequest,
-): ProjectPageResult => {
-  switch (request.method) {
-    case "project.page.list":
-      return listPages(context, request.parameters);
-    case "project.page.show":
-      return showPage(context, request.parameters);
-    case "project.page.history":
-      return pageHistory(context, request.parameters);
-    case "project.page.create":
-      return createPage(context, request);
-    case "project.page.patch":
-      return patchPage(context, request);
-    case "project.page.archive":
-      return archivePage(context, request);
-    case "project.page.move":
-      return movePage(context, request);
-    case "project.page.restore":
-      return restorePage(context, request);
-  }
-};
+/** A failure of a Page request as a typed Node error. */
+export const projectPageStoreError = (error: unknown) =>
+  asNodeRuntimeError(
+    error,
+    "storage_failed",
+    "The Project page request could not be completed.",
+  );
 
-/** One request against the store; every failure leaves as a typed Node error. */
+/** One decoded read against the store; every failure leaves as a typed Node error. */
 export const executeProjectPageStoreRequest = (
   context: ProjectPageStoreContext,
-  input: ProjectPageRequest,
+  request: ProjectPageReadRequest,
 ): ProjectPageResult => {
-  const request = decodeRequest(input);
   try {
-    return dispatch(context, request);
+    switch (request.method) {
+      case "project.page.list":
+        return listPages(context, request.parameters);
+      case "project.page.show":
+        return showPage(context, request.parameters);
+      case "project.page.history":
+        return pageHistory(context, request.parameters);
+    }
   } catch (error) {
-    throw asNodeRuntimeError(
-      error,
-      "storage_failed",
-      "The Project page request could not be completed.",
-    );
+    throw projectPageStoreError(error);
   }
 };

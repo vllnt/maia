@@ -6,30 +6,22 @@ import {
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
-  commitCommandWithMutation,
-  getAggregateRevision,
+  commitCommandInCurrentTransaction,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import type {
   PageRow,
   ProjectPageRequest,
-  ProjectPageResult,
   ProjectPageStoreContext,
 } from "../stored/index.js";
 import {
   listPageRows,
   pageSummaries,
-  requireReach,
   updatePagePosition,
 } from "../stored/index.js";
 
 import { authorizeReservedPage, requireOrchestrator } from "./authority.js";
-import {
-  type CommandIdentity,
-  commandIdentity,
-  priorCommand,
-  receiptFields,
-} from "./commit.js";
+import type { CommandIdentity } from "./commit.js";
 
 type Move = Extract<
   ProjectPageRequest,
@@ -117,18 +109,6 @@ const authorizedOrder = (
   return order;
 };
 
-/** The order's next revision, guarded against a concurrent move. */
-const orderRevision = (
-  context: ProjectPageStoreContext,
-  projectId: string,
-): bigint =>
-  BigInt(
-    getAggregateRevision(context.database, {
-      aggregateId: projectId,
-      aggregateType: ORDER_AGGREGATE_TYPE,
-    }) ?? "0",
-  );
-
 /** Numbers the Pages from 0 in their new order. */
 const writeOrder = (
   context: ProjectPageStoreContext,
@@ -139,54 +119,42 @@ const writeOrder = (
   });
 };
 
-const commitMove = (
+/**
+ * Puts a Page before or after another active Page and numbers the Project's
+ * Pages again from 0, in the transaction the kernel holds, with its receipt
+ * and `project.page.moved` event on the order's stream.
+ */
+export const commitMove = (
   context: ProjectPageStoreContext,
   parameters: Move["parameters"],
   identity: CommandIdentity,
 ): PersistedCommandResult => {
   requireOrchestrator(context, "orders a Project's Pages");
   const { pageId, projectId } = parameters;
-  const order = authorizedOrder(context, parameters);
+  writeOrder(context, authorizedOrder(context, parameters));
   const ids = JSON.stringify({ pageId, projectId });
-  return commitCommandWithMutation({
-    database: context.database,
-    input: {
+  return commitCommandInCurrentTransaction(
+    context.database,
+    {
       ...identity,
       aggregateId: projectId,
       aggregateType: ORDER_AGGREGATE_TYPE,
       eventPayloadJson: ids,
       eventType: "project.page.moved",
-      expectedRevision: orderRevision(context, projectId),
       resultJson: ids,
       targetId: pageId,
       targetType: PROJECT_PAGE_AGGREGATE_TYPE,
     },
-    mutate: () => {
-      writeOrder(context, order);
-    },
-    recordedAt: context.now,
-  });
+    context.now,
+  );
 };
 
-/**
- * Puts a Page before or after another active Page and numbers the Project's
- * Pages again from 0. A replay returns the first receipt and today's order.
- */
-export const movePage = (
+/** A move's answer past its receipt: the Page it moved and today's order, for a replay too. */
+export const movedOrder = (
   context: ProjectPageStoreContext,
-  request: Move,
-): ProjectPageResult => {
-  const { method, parameters } = request;
-  requireReach(context, parameters.projectId);
-  const identity = commandIdentity(context, request);
-  const persisted =
-    priorCommand(context, identity) ??
-    commitMove(context, parameters, identity);
-  return {
-    ...receiptFields(parameters.commandId, persisted),
-    method,
-    pageId: parameters.pageId,
-    pages: pageSummaries(context, { projectId: parameters.projectId }),
-    projectId: parameters.projectId,
-  };
-};
+  parameters: Move["parameters"],
+) => ({
+  pageId: parameters.pageId,
+  pages: pageSummaries(context, { projectId: parameters.projectId }),
+  projectId: parameters.projectId,
+});

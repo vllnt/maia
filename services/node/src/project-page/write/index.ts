@@ -1,2 +1,5 @@
-export { movePage } from "./move.js";
-export { archivePage, createPage, patchPage, restorePage } from "./writes.js";
+export {
+  applyPageWrite,
+  type ProjectPageWriteRequest,
+  replayPageWrite,
+} from "./writes.js";
