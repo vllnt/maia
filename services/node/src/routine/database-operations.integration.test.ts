@@ -70,6 +70,14 @@ const codeOf = <TValue>(
   effect: Effect.Effect<TValue, { readonly code: string }>,
 ) => Effect.map(Effect.flip(effect), ({ code }) => code);
 
+/** The request with one key its schema does not name added inside `parameters`. */
+const withExtraParameter = <TRequest extends RoutineKernelRequest>(
+  request: TRequest,
+) => ({
+  ...request,
+  parameters: { ...request.parameters, extra: true },
+});
+
 const count = (database: DatabaseSync, table: string): number =>
   Number(database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n);
 
@@ -509,7 +517,7 @@ describe.each(KERNEL_CASES)("$method through the kernel", (testCase) => {
   );
 
   it.effect(
-    "refuses an extra top-level key or a malformed request before the writer lock, with no write",
+    "refuses an extra top-level key, an extra key inside parameters or a malformed request before the writer lock, with no write",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(START);
@@ -521,10 +529,11 @@ describe.each(KERNEL_CASES)("$method through the kernel", (testCase) => {
         const valid = requestOf("command_kernel");
         const extra = { ...valid, extra: true };
         const malformed = requestOf("");
+        const requests = [extra, withExtraParameter(valid), malformed];
         const release = yield* Deferred.make<boolean>();
         yield* Effect.forkChild(semaphore.withPermit(Deferred.await(release)));
         yield* Effect.yieldNow;
-        const refusals = yield* Effect.forEach([extra, malformed], (request) =>
+        const refusals = yield* Effect.forEach(requests, (request) =>
           Effect.forkChild(
             codeOf(operations.executeRoutineRequest(actorId, request)),
           ),
@@ -532,11 +541,12 @@ describe.each(KERNEL_CASES)("$method through the kernel", (testCase) => {
         yield* Effect.yieldNow;
         const exits = refusals.map((fiber) => fiber.pollUnsafe());
         yield* Deferred.succeed(release, true);
-        expect(exits.map((exit) => exit?._tag)).toEqual(["Success", "Success"]);
-        expect(yield* Fiber.joinAll(refusals)).toEqual([
-          "frame_invalid",
-          "frame_invalid",
-        ]);
+        expect(exits.map((exit) => exit?._tag)).toEqual(
+          requests.map(() => "Success"),
+        );
+        expect(yield* Fiber.joinAll(refusals)).toEqual(
+          requests.map(() => "frame_invalid"),
+        );
         expect(written(database)).toEqual(before);
       }),
   );
