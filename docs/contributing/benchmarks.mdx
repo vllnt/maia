@@ -841,6 +841,9 @@ record does not count.
   with every descendant process (`tree-pss-<n>`), after `<n>` Sessions have
   answered and then stayed idle for `--idle-seconds`. Each run is a fresh
   root whose Node started once before, uncounted, to fill its compile cache.
+  When the Node refuses a count, the result is `blocked` with the Node's
+  reason, the smaller counts keep their series and larger counts are
+  skipped.
 - `steer`: a Session holds its turn running, and a message goes to it with
   `session turn send --now`. The clock stops at the agent's answer to it.
 - `install`: the quick start's install lines put the published canary into

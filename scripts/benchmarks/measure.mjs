@@ -238,31 +238,64 @@ const idleOnce = async (count, idleSeconds, notes) => {
 };
 
 /**
- * KPI 4: the Node's PSS (`node-pss-<n>`), and the PSS of the Node with every
- * descendant (`tree-pss-<n>`), once `n` Sessions have answered and stayed
- * idle. Each run starts from a fresh root whose Node has started once
- * before, uncounted.
- * @param {Options} options @returns {Promise<Measured>}
+ * One count's two series, or the reason the Node refused that count of idle
+ * Sessions. A count above a refused one gets skipped.
+ * @param {number} count @param {Options} options
+ * @param {Readonly<{ blocked: string[]; loads: number[]; notes: string[] }>} context
+ * @returns {Promise<Series[]>}
  */
-const idleFootprint = async ({ idleSeconds, runs, sessions }) => {
-  const loads = /** @type {number[]} */ ([]);
-  const notes = /** @type {string[]} */ ([]);
-  const series = await repeat(sessions.length, async (index) => {
-    const count = sessions[index] ?? 0;
+const idleCount = async (count, { idleSeconds, runs }, context) => {
+  if (context.blocked.length > 0) return [];
+  try {
     const samples = await repeat(runs, () => {
-      loads.push(load1());
-      return idleOnce(count, idleSeconds, notes);
+      context.loads.push(load1());
+      return idleOnce(count, idleSeconds, context.notes);
     });
     const name = String(count);
     return [
       ...seriesIfAny(`node-pss-${name}`, "bytes", pick(samples, "node")),
       ...seriesIfAny(`tree-pss-${name}`, "bytes", pick(samples, "tree")),
     ];
-  });
-  const idle = `PSS read after ${String(idleSeconds)} idle seconds`;
-  notes.push(`${idle}; the tree holds the Node and every descendant`);
-  const unique = [...new Set(notes)];
-  return { executor: STAND_IN, loads, notes: unique, series: series.flat() };
+  } catch (error) {
+    context.blocked.push(
+      `${String(count)} idle Sessions: ${messageOf(error).slice(0, 300)}`,
+    );
+    return [];
+  }
+};
+
+/**
+ * KPI 4: the Node's PSS (`node-pss-<n>`), and the PSS of the Node with every
+ * descendant (`tree-pss-<n>`), once `n` Sessions have answered and stayed
+ * idle. Each run starts from a fresh root whose Node has started once
+ * before, uncounted.
+ * @param {Options} options @returns {Promise<Measured>}
+ */
+const idleFootprint = async (options) => {
+  const context = {
+    blocked: /** @type {string[]} */ ([]),
+    loads: /** @type {number[]} */ ([]),
+    notes: /** @type {string[]} */ ([]),
+  };
+  const counts = options.sessions.toSorted((left, right) => left - right);
+  const series = await repeat(counts.length, (index) =>
+    idleCount(counts[index] ?? 0, options, context),
+  );
+  const idle = `PSS read after ${String(options.idleSeconds)} idle seconds`;
+  const notes = [
+    ...new Set([
+      ...context.notes,
+      `${idle}; the tree holds the Node and every descendant`,
+    ]),
+  ];
+  const [blocked] = context.blocked;
+  return {
+    ...(blocked === undefined ? {} : { blocked }),
+    executor: STAND_IN,
+    loads: context.loads,
+    notes,
+    series: series.flat(),
+  };
 };
 
 /**
