@@ -22,10 +22,22 @@ Node.js 24.22.1.
 pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
 ```
 
-To embed the library in your own process, add it to your project:
+To embed the library in your own process, first deny three install scripts
+it does not need, in the `pnpm-workspace.yaml` beside your project's
+`package.json`. Create the file if there is none; if it already has
+`allowBuilds`, add these three entries to it:
+
+```yaml
+allowBuilds:
+  "@google/genai": false
+  esbuild: false
+  protobufjs: false
+```
+
+Then add the library to your project:
 
 ```sh
-pnpm add --config.minimum-release-age-exclude='@maiaos/*' --allow-build='!@google/genai' --allow-build='!esbuild' --allow-build='!protobufjs' @maiaos/agent@canary
+pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/agent@canary
 ```
 
 pnpm 11 and later stop an install when a dependency has an install script
@@ -33,14 +45,14 @@ you have neither approved nor denied. Three packages that Pi brings have one,
 and the agent needs none of them: `@google/genai`'s prints a message,
 `esbuild`'s checks its binary, which still runs without it, and
 `protobufjs`'s only warns when the package that depends on it pins its
-version in another way. `--allow-build='!<name>'` denies each script and
-records that in your `pnpm-workspace.yaml`, so later installs no longer stop
-on these three scripts. The release-age option is not recorded: pass it again
-to install a newer canary.
+version in another way. pnpm 11 and 12 read the `allowBuilds` entries and
+deny each script, for this install and later ones; pnpm 10 skips these
+scripts without stopping. The release-age option is not recorded: pass it
+again to install a newer canary.
 
-On pnpm 10, leave out the three `--allow-build` options: pnpm 10 skips these
-scripts without stopping, and it would record each `!<name>` as a package
-name.
+Do not deny them with `--allow-build='!<name>'` instead: pnpm reads that form
+as a denial only from 11.26 and 12.4. Earlier versions record `!<name>` as a
+package name in `pnpm-workspace.yaml` and stop the install.
 
 ## Usage
 
