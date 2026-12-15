@@ -5,6 +5,8 @@ import { Effect, FileSystem, Option, type PlatformError, Schema } from "effect";
 
 import type { ProcessTreeContainment } from "../contract/index.js";
 
+import { parseLinuxProcessIdentity } from "./linux-process-identity.js";
+
 /** `unknown`: the check could not decide; recovery treats it as alive. */
 export type ProcessTreeContainmentCheck = "alive" | "ended" | "unknown";
 
@@ -13,6 +15,8 @@ export type ProcessTreeContainmentChecker = (
 ) => Effect.Effect<ProcessTreeContainmentCheck>;
 
 const LINUX_CGROUP_ROOT = "/sys/fs/cgroup";
+const LINUX_PROC_ROOT = "/proc";
+const LINUX_BOOT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const LINUX_TREE_NAME = /^maia-tree-[0-9a-f]{16}$/u;
 /** systemd's unit and slice name characters, so the stored JSON stays small. */
 const LINUX_CGROUP_PATH = /^(?:\/[\w.@:+=,\\-]+)+$/u;
@@ -42,6 +46,16 @@ const containmentSchema = Schema.Union([
     kind: Schema.Literal("linux_cgroup_parent"),
     path: Schema.String.check(Schema.makeFilter(isLinuxCgroupParentPath)),
   }),
+  Schema.Struct({
+    bootId: Schema.String.check(Schema.isPattern(LINUX_BOOT_ID)),
+    kind: Schema.Literal("linux_process_group"),
+    processGroupId: Schema.Int.check(
+      Schema.isBetween({ maximum: MAXIMUM_PROCESS_GROUP_ID, minimum: 2 }),
+    ),
+    startTicks: Schema.Int.check(
+      Schema.isBetween({ maximum: Number.MAX_SAFE_INTEGER, minimum: 0 }),
+    ),
+  }),
 ]);
 
 const decodeContainmentJson = Schema.decodeUnknownOption(
@@ -68,6 +82,57 @@ export const linuxCgroupParentFromMembership = (
   const parent = path.slice(0, path.lastIndexOf("/"));
   return isLinuxCgroupParentPath(parent) ? parent : undefined;
 };
+
+/**
+ * The process group and start (clock ticks since boot) of a /proc/PID/stat
+ * line, the start as a record holds it.
+ */
+const linuxProcessStart = (stat: string) => {
+  const identity = parseLinuxProcessIdentity(stat);
+  if (identity === undefined) return;
+  const startTicks = Number(identity.startTimeTicks);
+  return Number.isSafeInteger(startTicks)
+    ? { processGroupId: identity.processGroupId, startTicks }
+    : undefined;
+};
+
+const readBootId = (fileSystem: FileSystem.FileSystem, procRoot: string) =>
+  fileSystem
+    .readFileString(join(procRoot, "sys", "kernel", "random", "boot_id"))
+    .pipe(
+      Effect.map((text) => text.trim()),
+      Effect.filterOrFail((bootId) => LINUX_BOOT_ID.test(bootId)),
+    );
+
+/**
+ * The record of a target that leads its own process group, read from /proc
+ * before the target runs: nothing when the process is not a group leader or
+ * /proc cannot tell, so a crash then leaves the permit fenced.
+ */
+export const linuxProcessGroupContainment = (
+  processId: number,
+  options: { readonly procRoot?: string } = {},
+): Effect.Effect<ProcessTreeContainment | undefined> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const procRoot = options.procRoot ?? LINUX_PROC_ROOT;
+    const bootId = yield* readBootId(fileSystem, procRoot);
+    const start = linuxProcessStart(
+      yield* fileSystem.readFileString(
+        join(procRoot, String(processId), "stat"),
+      ),
+    );
+    if (start?.processGroupId !== processId || processId < 2) return;
+    return {
+      bootId,
+      kind: "linux_process_group" as const,
+      processGroupId: processId,
+      startTicks: start.startTicks,
+    };
+  }).pipe(
+    Effect.catch(() => Effect.succeed(void 0)),
+    Effect.provide(NodeFileSystem.layer),
+  );
 
 const errorCode = (error: unknown): string | undefined =>
   typeof error === "object" &&
@@ -134,6 +199,57 @@ const missingParentCheck = (
     Effect.catch(() => Effect.succeed<ProcessTreeContainmentCheck>("unknown")),
   );
 
+type LinuxProcessGroup = Extract<
+  ProcessTreeContainment,
+  { readonly kind: "linux_process_group" }
+>;
+
+/**
+ * The leader of a group that still has members: its own start, read again.
+ * A leader that ended left members of the tree behind; another start means
+ * a new process took the ID, which the kernel allows once the recorded
+ * group has no member left.
+ */
+const checkLinuxGroupLeader = (
+  fileSystem: FileSystem.FileSystem,
+  procRoot: string,
+  containment: LinuxProcessGroup,
+) =>
+  fileSystem
+    .readFileString(join(procRoot, String(containment.processGroupId), "stat"))
+    .pipe(
+      Effect.map((stat): ProcessTreeContainmentCheck => {
+        const start = linuxProcessStart(stat);
+        if (start === undefined) return "unknown";
+        return start.startTicks === containment.startTicks ? "alive" : "ended";
+      }),
+      Effect.catch((error) =>
+        Effect.succeed<ProcessTreeContainmentCheck>(
+          error.reason._tag === "NotFound" ? "alive" : "unknown",
+        ),
+      ),
+    );
+
+/**
+ * Another boot ended every process of the last one; in this boot, an empty
+ * group ended, and a group with members asks its leader.
+ */
+const checkLinuxProcessGroup = (
+  procRoot: string,
+  containment: LinuxProcessGroup,
+): Effect.Effect<ProcessTreeContainmentCheck> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    if ((yield* readBootId(fileSystem, procRoot)) !== containment.bootId)
+      return "ended";
+    const group = yield* checkProcessGroup(containment.processGroupId);
+    if (group !== "alive") return group;
+    return yield* checkLinuxGroupLeader(fileSystem, procRoot, containment);
+  }).pipe(
+    Effect.catch(() => Effect.succeed<ProcessTreeContainmentCheck>("unknown")),
+    Effect.provide(NodeFileSystem.layer),
+  );
+
 const checkLinuxCgroupParent = (
   cgroupRoot: string,
   path: string,
@@ -176,6 +292,7 @@ export const makeProcessTreeContainmentChecker =
     options: {
       readonly cgroupRoot?: string;
       readonly platform?: NodeJS.Platform;
+      readonly procRoot?: string;
     } = {},
   ): ProcessTreeContainmentChecker =>
   (containment) => {
@@ -186,6 +303,11 @@ export const makeProcessTreeContainmentChecker =
         return checkLinuxCgroupParent(
           options.cgroupRoot ?? LINUX_CGROUP_ROOT,
           containment.path,
+        );
+      case "linux_process_group":
+        return checkLinuxProcessGroup(
+          options.procRoot ?? LINUX_PROC_ROOT,
+          containment,
         );
       case "windows_job":
         return Effect.succeed(
