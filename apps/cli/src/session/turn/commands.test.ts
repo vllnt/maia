@@ -10,12 +10,14 @@ import * as Effect from "effect/Effect";
 import type { CliDependencies, CliIo } from "../../index.js";
 import { makeTestCli, unexpected } from "../../testing/cli.js";
 import {
-  absentNodeConnector,
   exactReference,
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedCall,
+  scriptedConnection,
+  scriptedConnector,
   scriptedDependencies,
+  scriptedTransport,
 } from "../../testing/scripted-node.js";
 
 const makeDependencies = (
@@ -1162,28 +1164,28 @@ const runSteer = async (argv: readonly string[], script: Script = {}) => {
   const log: (readonly [string, unknown])[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const overrides: Partial<CliDependencies> = {
-    ...NO_REMOTE_NODES,
-    call: scriptedCall((payload): ScriptedAnswer => {
-      const exact = exactReference(payload);
-      if (exact !== undefined) return exact;
-      const method = String(fieldOf(payload, "method"));
-      const parameters = fieldOf(payload, "parameters");
-      log.push([method, parameters]);
-      if (script.refuse === "preview" && method.endsWith("preview"))
-        return REFUSAL;
-      if (script.refuse === "confirm" && method.endsWith("confirm"))
-        return REFUSAL;
-      return {
-        ok: true,
-        result: method.endsWith("preview")
-          ? previewOf(parameters, script.path)
-          : confirmedOf(parameters),
-      };
-    }),
+  const answer = (payload: unknown): ScriptedAnswer => {
+    const exact = exactReference(payload);
+    if (exact !== undefined) return exact;
+    const method = String(fieldOf(payload, "method"));
+    const parameters = fieldOf(payload, "parameters");
+    log.push([method, parameters]);
+    if (script.refuse === "preview" && method.endsWith("preview"))
+      return REFUSAL;
+    if (script.refuse === "confirm" && method.endsWith("confirm"))
+      return REFUSAL;
+    return {
+      ok: true,
+      result: method.endsWith("preview")
+        ? previewOf(parameters, script.path)
+        : confirmedOf(parameters),
+    };
   };
   const code = await makeTestCli(
-    scriptedDependencies(absentNodeConnector, overrides),
+    scriptedDependencies(
+      scriptedConnector(scriptedConnection(scriptedTransport(answer))),
+      { ...NO_REMOTE_NODES, call: scriptedCall(answer) },
+    ),
   )(argv, "0.0.0", {
     stderr: (text) => stderr.push(text),
     stdin: () => Effect.succeed(script.input ?? PROMPT),

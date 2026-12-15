@@ -58,6 +58,7 @@ import { makeCodingSessionClient } from "./coding-client.js";
 import { toWorktreeRequest } from "./creation/index.js";
 import { makeSessionBranchingClient } from "./fork/index.js";
 import { makeSessionMarksClient } from "./marks/index.js";
+import { makeSessionNavigationClient } from "./search/index.js";
 
 export type WaitSessionInput = {
   readonly activities?: readonly string[];
@@ -472,6 +473,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     ...makeSessionMarksClient(node),
     ...makeSessionBranchingClient(node),
     ...makeSessionBackgroundClient(node),
+    ...makeSessionNavigationClient(node),
     ...makeAttachClient(node),
   };
 };

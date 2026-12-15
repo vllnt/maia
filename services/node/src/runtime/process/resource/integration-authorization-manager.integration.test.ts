@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Effect, Fiber, Ref, type Scope } from "effect";
+import { Effect, Fiber, Ref, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -16,6 +16,7 @@ import {
 } from "../../errors/index.js";
 
 import {
+  type ManagedOrdinaryProcess,
   type ManagedProcess,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
@@ -30,6 +31,7 @@ import {
   integrationAuthorizationStoragePolicy,
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+import { makeTestProcessResourceManager } from "./testing.js";
 
 // A read's probe at the authorization manager, over a real database file: its
 // turn, its wait, and what settles its permit.
@@ -1013,3 +1015,235 @@ describe("a Claude Code sign-in at the integration authorization manager", () =>
     });
   });
 });
+
+// A Node killed with its whole process group while a Codex Session idles,
+// then started again: the cooperative Linux manager, a real agent process and
+// a real database file. The restart proves the agent gone from the process
+// record and the next Session runs with no step from a person.
+
+/** An agent that answers each line it reads, as long as its input stays open. */
+const AGENT_SCRIPT = `#!/bin/sh
+while read -r line; do printf 'answer: %s\\n' "$line"; done
+`;
+
+const createCrashRoot = async () => {
+  const root = await mkdtemp(join(tmpdir(), "maia-crash-recovery-"));
+  roots.push(root);
+  const agentPath = join(root, "codex");
+  await writeFile(agentPath, AGENT_SCRIPT);
+  await chmod(agentPath, 0o755);
+  const databasePath = join(root, "node.sqlite");
+  const database = makeMigratedTestDatabaseFile(
+    databasePath,
+    "2024-08-16T10:00:00.000Z",
+  );
+  createCodexIntegrationPlan(database, {
+    commandId: "command_plan_crash",
+    planId: "plan_crash",
+    recordedAt: "2024-08-16T10:00:01.000Z",
+    requestDigest: "digest_plan_crash",
+    target: {
+      ...policy,
+      executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+      executablePath: agentPath,
+      executableSha256: "0123456789abcdef".repeat(4),
+      ownerKinds: ["codex-probe", "codex-session"],
+    },
+  });
+  applyCodexIntegrationAuthorization(database, {
+    commandId: "command_apply_crash",
+    planId: "plan_crash",
+    policy,
+    recordedAt: "2024-08-16T10:00:02.000Z",
+    requestDigest: "digest_apply_crash",
+  });
+  database.close();
+  return { agentPath, databasePath };
+};
+
+const agentSessionRequest = (
+  agentPath: string,
+  name: string,
+): ProcessResourceLaunchRequest => ({
+  arguments_: ["app-server"],
+  environment: { ["LANG"]: "C", ["PATH"]: "/usr/bin:/bin" },
+  executable: agentPath,
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 8,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  owner: {
+    commandId: `command_session_${name}`,
+    kind: "codex-session",
+    sessionId: `session_${name}`,
+    workspaceId: "workspace_01",
+  },
+  standardInput: "pipe",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: tmpdir(),
+});
+
+/** The cooperative manager over the Node's authorization, as a Node composes it in a Linux test run. */
+const startCooperativeNode = (databasePath: string) =>
+  Effect.gen(function* () {
+    const fixture = makeTestProcessResourceManager({
+      authorizeRequest: (
+        _request: ProcessResourceLaunchRequest,
+        authorization?: ProcessLaunchAuthorization,
+      ) =>
+        authorization === undefined
+          ? Effect.fail(
+              makeNodeRuntimeError("transport_failed", "No authorization."),
+            )
+          : Effect.succeed(authorization),
+      maximumActiveProcesses: 8,
+      reportUnknownCleanup: true,
+    });
+    const manager = yield* withCodexIntegrationAuthorization({
+      databasePath,
+      enabled: true,
+      manager: fixture.manager,
+    });
+    return { fixture, manager };
+  });
+
+/** Sends one turn and waits for the agent's answer. */
+const sendTurn = (process_: ManagedOrdinaryProcess, text: string) =>
+  Effect.gen(function* () {
+    const input = process_.standardInput;
+    if (input === undefined) return yield* Effect.die("No agent input.");
+    yield* input.write(new TextEncoder().encode(`${text}\n`));
+    return yield* process_.standardOutput.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runHead,
+      Effect.map((line) => (line._tag === "Some" ? line.value : "")),
+      Effect.timeout("10 seconds"),
+    );
+  });
+
+const isAlive = (processId: number): boolean => {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Starts a Node that launches one Session and answers a turn, then leaves it
+ * as SIGKILL leaves it: no finalizer runs, so the permit stays `started`.
+ * Returns the agent's process ID.
+ */
+const crashAfterOneTurn = async (agentPath: string, databasePath: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const never = yield* Scope.make();
+      const node = yield* startCooperativeNode(databasePath).pipe(
+        Scope.provide(never),
+      );
+      const process_ = yield* node.manager
+        .spawn(agentSessionRequest(agentPath, "before"))
+        .pipe(Scope.provide(never));
+      expect(process_.control).toBe("process");
+      if (process_.control !== "process") return 0;
+      expect(yield* sendTurn(process_, "first")).toBe("answer: first");
+      const [child] = node.fixture.processes.values();
+      return child?.pid ?? 0;
+    }),
+  );
+
+const readCrashPermits = (databasePath: string) => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const rows = database
+    .prepare(
+      `SELECT state, terminal_reason AS reason,
+         json_extract(containment_json, '$.kind') AS containment
+       FROM integration_authorization_permits ORDER BY rowid`,
+    )
+    .all()
+    .map((row) => ({ ...row }));
+  const authorization = database
+    .prepare(
+      `SELECT state FROM integration_authorization_revisions
+       ORDER BY authorization_revision DESC LIMIT 1`,
+    )
+    .get();
+  database.close();
+  return { authorization: authorization?.state, permits: rows };
+};
+
+describe.runIf(process.platform === "linux")(
+  "a Codex Session after its Node was killed with its process group",
+  () => {
+    it("proves the recorded agent gone on restart and answers the next turn with no step from a person", async () => {
+      const { agentPath, databasePath } = await createCrashRoot();
+      const agent = await crashAfterOneTurn(agentPath, databasePath);
+      expect(agent).toBeGreaterThan(1);
+      process.kill(-agent, "SIGKILL");
+
+      const answer = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const node = yield* startCooperativeNode(databasePath);
+            expect(readCrashPermits(databasePath)).toEqual({
+              authorization: "active",
+              permits: [
+                {
+                  containment: "linux_process_group",
+                  reason: "failed",
+                  state: "terminal",
+                },
+              ],
+            });
+            const process_ = yield* node.manager.spawn(
+              agentSessionRequest(agentPath, "after"),
+            );
+            if (process_.control !== "process") return "";
+            return yield* sendTurn(process_, "second");
+          }),
+        ),
+      );
+      expect(answer).toBe("answer: second");
+    });
+
+    it("keeps the approval fenced while the recorded agent still runs", async () => {
+      const { agentPath, databasePath } = await createCrashRoot();
+      const agent = await crashAfterOneTurn(agentPath, databasePath);
+      expect(isAlive(agent)).toBe(true);
+      try {
+        await Effect.runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const restart = yield* Effect.forkChild(
+                startCooperativeNode(databasePath),
+              );
+              yield* TestClock.adjust("10 seconds");
+              yield* Fiber.join(restart);
+            }),
+          ).pipe(Effect.provide(TestClock.layer())),
+        );
+        expect(readCrashPermits(databasePath)).toEqual({
+          authorization: "cleanup_unknown",
+          permits: [
+            {
+              containment: "linux_process_group",
+              reason: "cleanup_unknown",
+              state: "terminal",
+            },
+          ],
+        });
+      } finally {
+        process.kill(-agent, "SIGKILL");
+      }
+    });
+  },
+);

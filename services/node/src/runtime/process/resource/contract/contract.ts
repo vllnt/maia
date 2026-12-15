@@ -342,6 +342,12 @@ export type ProcessVouchTargetExpectation = {
  * - `linux_cgroup_parent`: the Linux host creates each tree's cgroup
  *   (`maia-tree-*`) beside its own; a cgroup reports `populated 0` once no
  *   process in it or below it lives, whatever process group it joined.
+ * - `linux_process_group`: the cooperative Linux manager starts its target
+ *   as the leader of a new process group and records the leader's start
+ *   (clock ticks since boot) and the boot it ran in. An empty group, another
+ *   boot, or a different process under the leader's ID shows the tree ended:
+ *   the kernel never hands a live group's ID to a new process. As with the
+ *   macOS group, a descendant that left the group is not covered.
  */
 export type ProcessTreeContainment =
   | {
@@ -350,6 +356,15 @@ export type ProcessTreeContainment =
        * handle closes; the host verifies kill-on-close and no breakaway.
        */
       readonly kind: "windows_job";
+    }
+  | {
+      /** `/proc/sys/kernel/random/boot_id` when the leader started. */
+      readonly bootId: string;
+      readonly kind: "linux_process_group";
+      /** The leader's process ID, which is the group's ID. */
+      readonly processGroupId: number;
+      /** Field 22 of the leader's `/proc/PID/stat`. */
+      readonly startTicks: number;
     }
   | {
       readonly kind: "darwin_process_group";

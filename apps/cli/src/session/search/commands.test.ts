@@ -16,7 +16,11 @@ import {
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedCall,
+  scriptedConnection,
+  scriptedConnector,
   scriptedDependencies,
+  scriptedSessionNavigation,
+  scriptedTransport,
 } from "../../testing/scripted-node.js";
 
 const AT = "2026-12-04T10:00:00.000Z";
@@ -58,19 +62,17 @@ const run = async (argv: readonly string[], script: Script = {}) => {
   const seen: (readonly [string, unknown])[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
+  const answer = (payload: unknown): ScriptedAnswer => {
+    const exact = exactReference(payload);
+    if (exact !== undefined) return exact;
+    seen.push([String(field(payload, "method")), field(payload, "parameters")]);
+    return script.answer ?? { ok: true, result: RESULT };
+  };
   const code = await makeTestCli(
-    scriptedDependencies(absentNodeConnector, {
-      ...NO_REMOTE_NODES,
-      call: scriptedCall((payload) => {
-        const exact = exactReference(payload);
-        if (exact !== undefined) return exact;
-        seen.push([
-          String(field(payload, "method")),
-          field(payload, "parameters"),
-        ]);
-        return script.answer ?? { ok: true, result: RESULT };
-      }),
-    }),
+    scriptedDependencies(
+      scriptedConnector(scriptedConnection(scriptedTransport(answer))),
+      { ...NO_REMOTE_NODES, call: scriptedCall(answer) },
+    ),
   )(argv, "0.0.0", {
     stderr: (text) => stderr.push(text),
     stdout: (text) => stdout.push(text),
@@ -195,16 +197,17 @@ const fleetRun = async (
   argv: readonly string[],
 ) => {
   const seen: string[] = [];
-  const callOn = (node: string) =>
-    scriptedCall((payload) => {
+  const answerOn =
+    (node: string) =>
+    (payload: unknown): ScriptedAnswer => {
       const exact = exactReference(payload);
       if (exact !== undefined) return exact;
       seen.push(`${node} ${String(field(payload, "method"))}`);
       return pages[node] ?? { ok: true, result: RESULT };
-    });
+    };
   const resolver: CliDependencyResolver = (profile, remote) =>
     scriptedDependencies(absentNodeConnector, {
-      call: callOn(remote?.name ?? "local"),
+      ...scriptedSessionNavigation(answerOn(remote?.name ?? "local")),
       listRemoteNodes: () =>
         Effect.succeed({
           ok: true as const,

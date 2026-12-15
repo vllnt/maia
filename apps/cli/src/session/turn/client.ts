@@ -9,6 +9,10 @@ import type {
   TurnQueuePromoteResult,
   TurnSendResult,
   TurnShowResult,
+  TurnSteerConfirmParameters,
+  TurnSteerConfirmResult,
+  TurnSteerPreviewParameters,
+  TurnSteerPreviewResult,
   TurnWaitParameters,
   TurnWaitResult,
 } from "@maiaos/sdk";
@@ -62,6 +66,34 @@ export type WaitTurnsInput = {
   readonly timeoutMilliseconds: number;
   readonly turnIds: readonly string[];
 };
+
+/** The steer operations `turn steer` takes from the CLI's context. */
+export type TurnSteer = {
+  readonly confirmTurnSteer: (
+    parameters: TurnSteerConfirmParameters,
+  ) => CliNodeEffect<TurnSteerConfirmResult>;
+  readonly previewTurnSteer: (
+    parameters: TurnSteerPreviewParameters,
+  ) => CliNodeEffect<TurnSteerPreviewResult>;
+};
+
+/**
+ * A steer through this command's Node: the SDK binds the preview to its
+ * request and verifies the steer's receipt, and an unknown outcome of
+ * either names the command ID to reconcile.
+ */
+const makeTurnSteerClient = (node: CliNodeOperations): TurnSteer => ({
+  confirmTurnSteer: (parameters) =>
+    node.runNodeClientOperation(
+      (client, options) => client.confirmTurnSteer(parameters, options),
+      { commandId: parameters.commandId },
+    ),
+  previewTurnSteer: (parameters) =>
+    node.runNodeClientOperation(
+      (client, options) => client.previewTurnSteer(parameters, options),
+      { commandId: parameters.commandId },
+    ),
+});
 
 // eslint-disable-next-line max-lines-per-function -- Mechanical binding keeps every Node operation on one explicit invocation connector.
 export const makeTurnClient = (node: CliNodeOperations) => {
@@ -226,5 +258,6 @@ export const makeTurnClient = (node: CliNodeOperations) => {
     showTurn,
     showTurnAttachmentPolicy,
     waitTurns: waitWithin,
+    ...makeTurnSteerClient(node),
   };
 };
