@@ -695,13 +695,14 @@ void test("runs no job after one it needs failed", () => {
   });
 });
 
-void test("moves latest to a canary only after the release is recorded, then checks it names the newest canary", () => {
+void test("moves canary, then latest, only after the release is recorded, then checks both name one version of every package", () => {
   const job = workflowJob("latest");
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
   assert.doesNotMatch(String(job.if), /vars\./u);
   assert.deepEqual(commandsOf("latest"), [
     PINNED_NPM,
+    'node scripts/release/publish-npm.mjs canary --version "$VERSION"',
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
     "node scripts/release/publish-npm.mjs aligned",
   ]);
@@ -709,6 +710,42 @@ void test("moves latest to a canary only after the release is recorded, then che
     stepRunning("latest", /publish-npm\.mjs aligned/u),
     stepsOf("latest").at(-1),
   );
+});
+
+void test("never names canary while publishing or waiting, so an install from canary never mixes two releases", () => {
+  // The publish writes under the staging tag (publish-npm.mjs), the wait reads
+  // bytes alone, and canary moves in one job that needs the recorded release,
+  // which needs the install from npm, which needs the wait.
+  assert.doesNotMatch(source, /--tag[\s=]+canary|dist-tag add[^\n]*canary/u);
+  const moves = Object.keys(requireRecord(workflow.jobs)).filter((name) =>
+    commandsOf(name).some((run) => /publish-npm\.mjs canary\b/u.test(run)),
+  );
+  assert.deepEqual(moves, ["latest"]);
+  assert.deepEqual(workflowJob("verify").needs, ["plan", "build", "publish"]);
+  assert.ok(
+    stepIndex("verify", /publish-npm\.mjs served/u) <
+      stepIndex("verify", /installed-lifecycle\.mjs --version/u),
+  );
+  assert.ok(
+    stepIndex("latest", /publish-npm\.mjs canary/u) <
+      stepIndex("latest", /publish-npm\.mjs latest/u),
+    "latest follows canary",
+  );
+  // When the wait or the install fails or times out, the release job is
+  // skipped, so the job that moves canary never runs: canary keeps the
+  // previous release for every package.
+  ["failure", "cancelled", "skipped"].forEach((result) => {
+    const afterVerify = { ...releasable, ["needs.verify.result"]: result };
+    assert.equal(holds(workflowJob("release").if, afterVerify), false, result);
+    assert.equal(
+      holds(workflowJob("latest").if, {
+        ...afterVerify,
+        ["needs.release.result"]: "skipped",
+      }),
+      false,
+      result,
+    );
+  });
 });
 
 void test("runs every job on a GitHub-hosted runner", () => {
