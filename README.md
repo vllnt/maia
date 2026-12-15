@@ -93,17 +93,15 @@ macOS or Linux, a Git repository, and Claude Code or the Codex CLI installed
 and signed in. In short:
 
 ```sh
-pnpm add -g @maiaos/cli@canary
-pnpm add -g @maiaos/node@canary
-maia-node --desktop        # the Node, in the foreground; run the rest in a second terminal
-maia setup                 # uses your installed coding-agent CLI as a worker account
-maia project register .    # in your repository; prints the project ID
-maia connection grant set <account> --project <project-id>
-maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
+pnpm add -g @maiaos/cli@canary @maiaos/node@canary
+cd <path-to-your-repository>
+maia node start            # starts the Node in the background, waits until ready
+maia setup --yes           # a worker account per signed-in CLI, and this repository as a Project
+maia session create --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 
-On Linux, set pnpm's import method before the install; the quick start has the
-line. If the last command reports an unknown option, the installed build is
+On Linux, set the umask and pnpm's import method before the install; the
+quick start has the lines. If the last command reports an unknown option, the installed build is
 older; the quick start names the earlier option names. To drive Maia from Claude
 Code or Codex, see the
 [coordinator plugin](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors#coordinator-plugin-and-maia-mcp).

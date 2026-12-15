@@ -158,7 +158,7 @@ const readyOf = (child, spawnedAt) => {
 export const guard = (fixture) => {
   /** @type {ChildProcess[]} */
   const held = [];
-  return { ...fixture, held, release: guardExit({ held }, fixture) };
+  return { ...fixture, held, release: guardExit({ held, nodes: [] }, fixture) };
 };
 
 /**

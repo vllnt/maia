@@ -43,7 +43,10 @@ const budget = /** @type {Budget} */ (JSON.parse(budgetText));
 
 /** The quick start with `extra` added at the end of the step that starts the Node. */
 const seeded = (/** @type {string} */ extra) =>
-  quickStart.replace("maia status\n```\n", `maia status\n\`\`\`\n\n${extra}\n`);
+  quickStart.replace(
+    "maia node start\n```\n",
+    `maia node start\n\`\`\`\n\n${extra}\n`,
+  );
 
 /** The counts of the quick start with `extra` seeded. @param {string} extra */
 const seededCounts = (extra) => countFlow(parseFlow(seeded(extra)));

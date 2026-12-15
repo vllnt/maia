@@ -77,7 +77,7 @@ import {
  * @typedef {Readonly<{ headroom?: boolean; markdown?: string }>} DriveOptions `headroom: false` turns the Node's CPU headroom check off, which makes the run substituted
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
- * @typedef {{ adaptations: string[]; held: ChildProcess[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; values: Map<string, string> }} Tally
+ * @typedef {{ adaptations: string[]; held: ChildProcess[]; nodes: number[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; values: Map<string, string> }} Tally
  */
 
 export const REPOSITORY_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -103,6 +103,8 @@ const QUESTION = "[y/N] ";
 /** The shell's trace prefix (PS4), one per command it runs. */
 const TRACE = "+onboarding-ran ";
 const SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM"]);
+/** The line that starts the Node in the background and returns once the Node answers ready. */
+const STARTS_NODE = /^maia\s+node\s+start$/u;
 
 /**
  * The answers to the probes `maia setup` makes of a Codex it detects: its
@@ -394,6 +396,43 @@ const inForeground = (line, { cwd, environment }, held) => {
   });
 };
 
+/**
+ * Sends `name` to the Node `maia node start` left running, by its exact
+ * PID: false once no such process exists.
+ * @param {number} pid @param {NodeJS.Signals | 0} name
+ */
+const signalNode = (pid, name) => {
+  try {
+    process.kill(pid, name);
+    return true;
+  } catch (error) {
+    if (at(error, ["code"]) === "ESRCH") return false;
+    throw error;
+  }
+};
+
+/**
+ * Waits for the process to exit, up to the deadline.
+ * @param {number} pid @param {number} deadline
+ * @returns {Promise<void>}
+ */
+const exitOf = async (pid, deadline) => {
+  if (!signalNode(pid, 0) || performance.now() >= deadline) return;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await exitOf(pid, deadline);
+};
+
+/**
+ * Stops a Node that `maia node start` left running, by the exact PID its
+ * status named: SIGTERM, then SIGKILL when it has not exited in time.
+ * @param {number} pid
+ */
+const stopNode = async (pid) => {
+  signalNode(pid, "SIGTERM");
+  await exitOf(pid, performance.now() + EXIT_TIMEOUT_MS);
+  signalNode(pid, "SIGKILL");
+};
+
 /** Stops a held command and its process group. @param {ChildProcess} child */
 export const stop = async (child) => {
   if (ended(child)) return;
@@ -442,16 +481,23 @@ export const at = (value, path) =>
     value,
   );
 
+/** The Node's `maia --json status` answer. @param {Fixture} fixture @returns {Promise<unknown>} */
+const statusOf = async (fixture) => {
+  const child = cliJson(["status"], fixture);
+  const chunks = await withinTime(child.stdout.toArray(), "maia status", () =>
+    child.kill("SIGKILL"),
+  );
+  /** @type {unknown} */
+  const status = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return status;
+};
+
 /**
  * Whether this Node's host can run the Codex sandbox, by its status.
  * @param {Fixture} fixture @returns {Promise<boolean>}
  */
 export const sandboxRuns = async (fixture) => {
-  const child = cliJson(["status"], fixture);
-  const chunks = await withinTime(child.stdout.toArray(), "maia status", () =>
-    child.kill("SIGKILL"),
-  );
-  const status = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const status = await statusOf(fixture);
   const host = at(status, ["result", "executorHost"]);
   return !(
     at(host, ["bubblewrap"]) === "missing" ||
@@ -548,6 +594,23 @@ const lineToRun = (line, tally, repository) => {
 };
 
 /**
+ * Runs `maia node start`, which returns once the Node answers ready, and
+ * keeps the PID the Node's status names, so the drive stops that Node.
+ * @param {Tally} tally @param {string} traced @param {Fixture} fixture
+ */
+const startInBackground = async (tally, traced, fixture) => {
+  tally.started ??= performance.now();
+  const { ran } = await onTerminal(traced, {
+    cwd: fixture.repository,
+    environment: fixture.environment,
+  });
+  tally.ran += ran;
+  const pid = at(await statusOf(fixture), ["result", "pid"]);
+  if (typeof pid === "number") tally.nodes.push(pid);
+  tally.sandbox = await sandboxRuns(fixture);
+};
+
+/**
  * Runs one documented line, traced, and adds what it showed to the tally:
  * the commands the shell ran, the questions it asked and the values a later
  * line copies.
@@ -561,6 +624,10 @@ const runLine = async (tally, { commands, typed }, fixture) => {
   }
   const traced = `set -x; ${run}`;
   const where = { cwd: fixture.repository, environment: fixture.environment };
+  if (STARTS_NODE.test(run)) {
+    await startInBackground(tally, traced, fixture);
+    return;
+  }
   if (HOLDS_TERMINAL.has(programOf(run))) {
     tally.started ??= performance.now();
     tally.ran += await inForeground(traced, where, tally.held);
@@ -597,6 +664,7 @@ const newTally = (headroom) => ({
     "the Node's config.toml allows a host-authority Session; a documented run asks for none",
   ],
   held: [],
+  nodes: [],
   notRun: 0,
   questions: 0,
   ran: 0,
@@ -631,13 +699,16 @@ const resultOf = (tally) => ({
  * Until released, an exit, SIGINT or SIGTERM kills every held process group
  * and removes the drive's folders; the guard raises a signal again when no
  * other listener takes it.
- * @param {Pick<Tally, "held">} tally @param {Pick<Fixture, "bin" | "root">} fixture
+ * @param {Pick<Tally, "held" | "nodes">} tally @param {Pick<Fixture, "bin" | "root">} fixture
  * @returns {() => void} the release
  */
 export const guardExit = (tally, fixture) => {
   const abandon = () => {
     tally.held.forEach((child) => {
       killGroup(child, "SIGKILL");
+    });
+    tally.nodes.forEach((pid) => {
+      signalNode(pid, "SIGKILL");
     });
     [fixture.root, fixture.bin].forEach((path) => {
       rmSync(path, { force: true, recursive: true });
@@ -661,7 +732,7 @@ export const guardExit = (tally, fixture) => {
 /** Stops what the drive holds and removes its folders. @param {Tally} tally @param {Fixture} fixture */
 const cleanUp = async (tally, fixture) => {
   try {
-    await Promise.all(tally.held.map(stop));
+    await Promise.all([...tally.held.map(stop), ...tally.nodes.map(stopNode)]);
   } finally {
     await removeFolders(fixture.root, fixture.bin);
   }

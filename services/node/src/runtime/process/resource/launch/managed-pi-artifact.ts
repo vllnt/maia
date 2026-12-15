@@ -212,7 +212,7 @@ type PathKind = "package" | "runtime";
 
 const writableMessages: Readonly<Record<PathKind, string>> = {
   package:
-    "A path of the managed Pi worker package is writable by group or others; reinstall under umask 022 or remove group and other write access.",
+    "A path of the managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it; remove group and other write access from the package, then start the Node again.",
   runtime:
     "The Node.js runtime is writable by group or others; use a Node.js installation that only you or root can write.",
 };
@@ -673,7 +673,35 @@ type ManagedPackageInspection = {
   readonly selectedEntryPath: string;
 };
 
-const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
+/** A path quoted for a POSIX shell, so a person can paste the command. */
+const shellQuoted = (path: string): string =>
+  `'${path.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The package refusal with the one command that fixes it: a reinstall does
+ * not, since the package manager reuses the same group-writable copies, and
+ * the Node knows where they are. The folder is the Node's own install,
+ * and the message reaches the person who started the Node alone.
+ */
+const withPackageFolder = (error: unknown, entryPath: string): unknown => {
+  if (
+    !(error instanceof NodeRuntimeError) ||
+    error.message !== writableMessages.package
+  ) {
+    return error;
+  }
+  try {
+    const folder = findPackageRoot(realpathSync.native(entryPath));
+    return makeNodeRuntimeError(
+      "path_invalid",
+      `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w ${shellQuoted(folder)}. A reinstall does not help: the package manager reuses the same copies.`,
+    );
+  } catch {
+    return error;
+  }
+};
+
+const inspectPackage = (entryPath: string): ManagedPackageInspection => {
   const selectedEntryPath = requireAbsolutePath(entryPath);
   const entry = bindPath(selectedEntryPath, "file", {
     allowSelectedSymlink: true,
@@ -702,6 +730,14 @@ const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
     packageRootPath,
     selectedEntryPath,
   };
+};
+
+const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
+  try {
+    return inspectPackage(entryPath);
+  } catch (error) {
+    throw withPackageFolder(error, entryPath);
+  }
 };
 
 const releaseIdentityFrom = (

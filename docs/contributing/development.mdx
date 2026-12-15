@@ -1158,8 +1158,9 @@ classes apply from the tree on). It has three classes, each found per line:
 
 - a user-home path: `/home/<name>`, `/Users/<name>` or `C:\Users\<name>`.
   `$HOME`, `~`, a template (`/home/<user>/`, `/Users/$USER/`,
-  `%USERNAME%`) and the hosted runner's own `/home/runner/` pass, not a
-  longer name that only starts with `runner`;
+  `%USERNAME%`), the placeholder words `me` and `you` as a whole name
+  (`/home/you`) and the hosted runner's own `/home/runner/` pass, not a
+  longer name that only starts with `runner`, `me` or `you`;
 - a private or internal network address: RFC 1918 IPv4, CGNAT
   100.64.0.0/10, link-local (169.254.0.0/16, fe80::/10) and IPv6 ULA
   (fc00::/7). The documentation ranges 192.0.2.0/24, 198.51.100.0/24 and
