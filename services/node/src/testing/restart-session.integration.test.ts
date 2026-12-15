@@ -1385,7 +1385,6 @@ const crashLoopScenario = (planText: string) =>
       () => crashNode(profile),
     );
     const crashes = yield* operations.crashes(node);
-    yield* readUpTo();
     const rolledBack = yield* runUpdate({ config, operations, stateFile });
     const after = {
       answered: yield* operations.ready(node, "0.0.0-canary.1").pipe(
