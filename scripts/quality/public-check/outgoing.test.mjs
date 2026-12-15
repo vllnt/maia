@@ -229,32 +229,40 @@ void test("names a planning file by the number the suggested command lists it at
   );
 });
 
+/** A home path in each spelling the policy decodes. */
+const homeSpellings = [
+  "/Users/dave/x",
+  "C:\\Users\\erin\\x",
+  "%2Fhome%2Ffrank%2Fx",
+  "%2fUsers%2fgina",
+  "\\u002Fhome\\u002Fhal",
+  "\\x2FUsers\\x2Fivy",
+  "\uFF0Fhome\uFF0Fjade",
+  "/ho\u200Bme/kim",
+  "/users/lee on a macOS volume",
+];
+
 void test("refuses a home path however a message spells it", (context) => {
   const { commit, problems } = fixture(context);
-  const spellings = [
-    "/Users/dave/x",
-    "C:\\Users\\erin\\x",
-    "%2Fhome%2Ffrank%2Fx",
-    "%2fUsers%2fgina",
-    "\\u002Fhome\\u002Fhal",
-    "\\x2FUsers\\x2Fivy",
-    "\uFF0Fhome\uFF0Fjade",
-    "/ho\u200Bme/kim",
-    "/users/lee on a macOS volume",
-  ];
+  const spellings = homeSpellings;
   const tip = commit({
     message: ["fix: x", "", ...spellings].join("\n"),
     parent: commit({}),
   });
-  /** @param {string} label @param {number} first */
-  const expected = (label, first) =>
+  assert.deepEqual(
+    problems(tip, `${tip}^`),
     spellings.map(
       (_, index) =>
-        `${label} message line ${String(index + first)} holds a user-home path`,
-    );
-  assert.deepEqual(problems(tip, `${tip}^`), expected(short(tip), 3));
+        `${short(tip)} message line ${String(index + 3)} holds a user-home path`,
+    ),
+  );
   const draft = draftProblems(spellings.join("\n"), withTerms("zeta"));
-  assert.deepEqual(draft.problems, expected("draft", 1));
+  assert.deepEqual(draft.problems, [
+    ...spellings.map(
+      (_, index) => `draft: line ${String(index + 1)} holds a user-home path`,
+    ),
+    `GEN failed: ${String(spellings.length)} match(es); what matched stays out of the log`,
+  ]);
 });
 
 void test("refuses a draft that holds a private term without printing it", () => {
@@ -277,7 +285,7 @@ void test("keeps documentation placeholders in a draft the term list does not na
   });
 });
 
-void test("refuses an attribution trailer or home path in a draft, with or without a term list", () => {
+void test("refuses an attribution trailer or home path in a draft without a term list", () => {
   const draft = [
     "fix: a",
     "",
@@ -286,12 +294,33 @@ void test("refuses an attribution trailer or home path in a draft, with or witho
     "Co-authored-by: Someone <user@example.com>",
   ].join("\n");
   const unset = draftProblems(draft, withTerms(""));
-  assert.match(unset.notes[0] ?? "", /^GEN unverified: /u);
+  assert.deepEqual(unset.notes, []);
   assert.deepEqual(unset.problems, [
     `draft co-authored-by ${masked} is not a GitHub noreply address (message line 5)`,
-    "draft message line 3 holds a user-home path",
+    "draft: line 3 holds a user-home path",
+    "GEN failed: 1 match(es); what matched stays out of the log",
   ]);
   assert.ok(unset.problems.every((line) => !line.includes("alice")));
+});
+
+void test("refuses a home path or address in a draft when the term list cannot be read", () => {
+  const draft = [
+    "fix: a",
+    "",
+    "Seen in /home/alice/x.",
+    "At 10.20.30.40.",
+  ].join("\n");
+  const { notes, problems } = draftProblems(draft, {
+    environment: {
+      ["MAIA_GEN_DENYLIST_FILE"]: join(tmpdir(), "maia-no-such-term-list.txt"),
+    },
+    root: repositoryRoot,
+  });
+  assert.deepEqual(notes, []);
+  assert.deepEqual(problems.slice(0, 2), [
+    "draft: line 3 holds a user-home path",
+    "draft: line 4 holds a private address",
+  ]);
 });
 
 void test("pnpm public:check-text reads a draft from standard input and exits 1 on a finding", () => {

@@ -456,7 +456,7 @@ const followOnCommit = (
 
 /**
  * Reads the watched children on other Nodes for the life of the caller's
- * scope (row 15), at once when a child's stream calls for it and otherwise
+ * scope, at once when a child's stream calls for it and otherwise
  * every interval, and nudges the parent-wake sender after a read that found a
  * wake. A ring during a read runs one more read. The log records a failed
  * read, and the next read retries.

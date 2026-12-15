@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
-import { Clock, Effect, Exit, Ref, Scope, Semaphore } from "effect";
+import { Clock, Effect, Exit, Option, Ref, Scope, Semaphore } from "effect";
 
 import {
   applyMigrations,
@@ -101,6 +101,7 @@ const managerError = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("transport_failed", message);
 
 type AuthorizationManagerRuntime = {
+  readonly connection: Ref.Ref<HeldConnection>;
   readonly databasePath: string;
   readonly lifecycleFence: Ref.Ref<boolean>;
   readonly probeTurns: TurnAdmission;
@@ -186,22 +187,59 @@ const closeAuthorizationDatabase = (database: DatabaseSync) =>
     database.close();
   }).pipe(Effect.result, Effect.asVoid);
 
-const withAuthorizationDatabase = <TValue>(
-  databasePath: string,
-  use: (database: DatabaseSync) => Effect.Effect<TValue, NodeRuntimeError>,
-): Effect.Effect<TValue, NodeRuntimeError> =>
-  Effect.acquireUseRelease(
-    openAuthorizationDatabase(databasePath),
-    use,
-    closeAuthorizationDatabase,
+/**
+ * The connection the manager keeps between operations. Opening one checks the
+ * schema, and its first write syncs the log and its folder, all on the Node's
+ * event loop; a launch, a probe and each settlement would pay that again. The
+ * manager keeps the connection its last operation used while its scope is
+ * open. The scope closes it under the operations' permit, so never under a
+ * running operation; `kept` is then false and an operation after that, such
+ * as a tree settling during shutdown, opens and closes its own.
+ */
+type HeldConnection = {
+  readonly database: Option.Option<DatabaseSync>;
+  readonly kept: boolean;
+};
+
+/** Open and outside a transaction, as one a failed rollback would leave it. */
+const reusable = (database: DatabaseSync): boolean =>
+  database.isOpen && !database.isTransaction;
+
+const releaseHeldConnection = (connection: Ref.Ref<HeldConnection>) =>
+  Ref.getAndSet(connection, { database: Option.none(), kept: false }).pipe(
+    Effect.flatMap(({ database }) =>
+      Option.match(database, {
+        onNone: () => Effect.void,
+        onSome: closeAuthorizationDatabase,
+      }),
+    ),
   );
 
+/** Runs `use` alone on the kept connection, opening one when the manager keeps none. */
 const withSerializedDatabase = <TValue>(
   runtime: AuthorizationManagerRuntime,
   use: (database: DatabaseSync) => Effect.Effect<TValue, NodeRuntimeError>,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
   runtime.semaphore.withPermit(
-    withAuthorizationDatabase(runtime.databasePath, use),
+    Effect.flatMap(Ref.get(runtime.connection), ({ database, kept }) =>
+      Effect.acquireUseRelease(
+        Option.match(database, {
+          onNone: () => openAuthorizationDatabase(runtime.databasePath),
+          onSome: Effect.succeed,
+        }),
+        use,
+        (used) =>
+          kept && reusable(used)
+            ? Ref.set(runtime.connection, {
+                database: Option.some(used),
+                kept,
+              })
+            : Ref.set(runtime.connection, {
+                database: Option.none(),
+                kept,
+              }).pipe(Effect.andThen(closeAuthorizationDatabase(used))),
+      ),
+    ),
   );
 
 const showAuthorization = (
@@ -947,11 +985,16 @@ const withVendorIntegrationDatabase = Effect.fn(
   readonly databasePath: string;
   readonly manager: ProcessResourceManagerService;
 }) {
+  const semaphore = yield* Semaphore.make(1);
   const runtime: AuthorizationManagerRuntime = {
+    connection: yield* Effect.acquireRelease(
+      Ref.make<HeldConnection>({ database: Option.none(), kept: true }),
+      (connection) => semaphore.withPermit(releaseHeldConnection(connection)),
+    ),
     databasePath: input.databasePath,
     lifecycleFence: yield* Ref.make(false),
     probeTurns: makeTurnAdmission(PROBE_TURNS),
-    semaphore: yield* Semaphore.make(1),
+    semaphore,
   };
   const startedAtMillis = yield* Clock.currentTimeMillis;
   yield* withSerializedDatabase(

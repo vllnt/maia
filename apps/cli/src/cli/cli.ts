@@ -122,10 +122,10 @@ const parseInvocation = (input: CliInvocation): ParsedInvocation => {
   }
 };
 
-/** A command no variable applies to: local commands read their own input. */
+/** A command no variable applies to: a local command not marked `node: true`, such as `help`, `version` or `agent`, reads its own input. */
 const NO_ENVIRONMENT: EnvironmentOptions = {};
 
-/** The environment's stand-ins, loaded for a Node-backed command and never for a local one. */
+/** The environment's stand-ins, loaded for a Node-backed command: every command that is not local, and a local one marked `node: true`. */
 const readEnvironment = (leaf: TreeNode): Effect.Effect<EnvironmentOptions> =>
   isNodeBacked(leaf)
     ? Effect.flatMap(
@@ -501,8 +501,9 @@ const runGated = (
 };
 
 /**
- * Status words take colour on a terminal. A local command reads no
- * environment, so it cannot honour `NO_COLOR` and stays plain.
+ * Status words take colour on a terminal. A local command not marked
+ * `node: true`, `agent` among them, reads no environment, so it cannot honour
+ * `NO_COLOR` and stays plain.
  */
 const withColor = (
   input: CliInvocation,

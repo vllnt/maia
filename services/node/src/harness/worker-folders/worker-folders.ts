@@ -405,7 +405,7 @@ export type DenialReach = "clear" | "denied" | "unresolved";
 
 /**
  * A denial on macOS's data volume where that volume spells it too
- * (`/System/Volumes/Data/Users/...` for `/Users/...`): `/System`,
+ * (`/System/Volumes/Data/Users/<user>` for `/Users/<user>`): `/System`,
  * `/System/Volumes` and the volume's own root hold it there. Undefined on
  * other platforms and for a denial the volume does not hold.
  */

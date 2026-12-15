@@ -1,5 +1,5 @@
 /**
- * Goal versions (T3 row 10). A set or an update of a Session's goal makes a
+ * Goal versions. A set or an update of a Session's goal makes a
  * new version, numbered per Session from 1 and kept across a clear;
  * `session_goals.version` names the current one. `session_goal_versions`
  * keeps each version's text, digest, definition of done (each line's text and

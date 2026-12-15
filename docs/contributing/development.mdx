@@ -1038,10 +1038,9 @@ directory that predates the hand-over (for example a bare clone's leftover
   (`scripts/quality/public-check/outgoing.mjs`). It refuses an author,
   committer, tagger, `Co-authored-by` or `Signed-off-by` address that is not
   a noreply or bot address, another address outside placeholder domains in
-  a message, a user-home path in a message (`/home/<user>/`, `/Users/<user>/`
-  or `C:\Users\<user>\`, also when `%2F`, `\u002F` or a fullwidth slash
-  spells it, where a template, `$HOME` and the hosted runner's
-  `/home/runner/` pass), and a planning path (`ROADMAP.md`, `roadmap/`,
+  a message, a user-home path or a private address in a message (the
+  [shared private-data policy](#private-data-policy), also when `%2F`,
+  `\u002F` or a fullwidth slash spells it), and a planning path (`ROADMAP.md`, `roadmap/`,
   `.mission/`, `.maia/` and the other names of
   `scripts/quality/planning-material.mjs`) that any commit adds, an
   intermediate one a later commit removes included. It
@@ -1147,19 +1146,48 @@ git rebase --exec 'git commit --amend --reset-author --no-edit' origin/main   # 
 Commit email privacy in the GitHub account settings keeps web merges on the
 noreply address too.
 
-Private hosts, people's names in home paths and private network addresses
-are terms of the [genericity check](#genericity-check), which reads every
-file each commit of a change adds or changes. Files get no generic pattern
-for home paths or private address ranges: the tree holds over 500 made-up
-ones in tests of the remote host and network code. Text that only a push or
-a pull request publishes, commit and tag messages and drafts, gets the
-home path pattern too (see Public data above).
+### Private-data policy
+
+One module, `scripts/quality/private-data-policy.mjs`, decides whether text
+is private for every scanner: the [genericity check](#genericity-check)
+(tracked files, generated files given with `--paths`, commits, pull request
+text and drafts), the pre-push public-data rules, the npm tarball check of
+the packed Markdown, and `pnpm public:check`, which applies the term class
+to the whole history (published history cannot change, so the other two
+classes apply from the tree on). It has three classes, each found per line:
+
+- a user-home path: `/home/<name>`, `/Users/<name>` or `C:\Users\<name>`.
+  `$HOME`, `~`, a template (`/home/<user>/`, `/Users/$USER/`,
+  `%USERNAME%`) and the hosted runner's own `/home/runner/` pass, not a
+  longer name that only starts with `runner`;
+- a private or internal network address: RFC 1918 IPv4, CGNAT
+  100.64.0.0/10, link-local (169.254.0.0/16, fe80::/10) and IPv6 ULA
+  (fc00::/7). The documentation ranges 192.0.2.0/24, 198.51.100.0/24 and
+  203.0.113.0/24 and loopback pass, and so does a network written as its
+  network address and a prefix length shorter than one host
+  (`10.0.0.0/8`). An address a URL path follows (`<host>/v1`), a host
+  prefix (`/32`, `/128`) or a host address with a mask (`<host>/24`)
+  still counts;
+- a private term from the term list the genericity check reads.
+
+Test and fixture files hold made-up home paths and addresses, so the first
+two classes skip them: a test file by its name (`*.test.ts`, `*.spec.mjs`
+and the other JavaScript and TypeScript extensions) and a test folder by a
+whole path segment (`test/`, `tests/`, `testing/`, `__tests__/`,
+`fixtures/`, `__fixtures__/`, `e2e/`). A few source files the policy lists
+as reviewed skip the one class they need, each with its reason. The term
+class applies to every file. A term list that cannot be read skips the term
+class alone: the other two still run, and with no match the scan reports
+unverified. A finding names the file or text, the line and the class, never
+what matched (a term's class goes unsaid).
 
 ## Genericity check
 
 Maia code stays free of identifiers that belong to one deployment: private
 hosts, organizations, people and the like. `node scripts/quality/genericity.mjs`
-fails on them. The terms are not in the repository. The GitHub Actions secret
+fails on them, and on the user-home paths and private addresses of the
+[private-data policy](#private-data-policy), which need no term list. The
+terms are not in the repository. The GitHub Actions secret
 `MAIA_GEN_DENYLIST` holds them, one per line; blank lines and lines that start
 with `#` do not count, and matching ignores case. No log line, error message or
 written file holds a term: a finding names a file and a line (`path:line`), a
@@ -1169,7 +1197,8 @@ commit adds or changes) or pull request text
 the scanned list instead of its name. A symbolic link counts by its name and
 its target, and a binary file by its name and its bytes: the term matches as
 plain bytes, so a compressed archive or an image that encodes it is not
-decoded and passes. The npm scopes (`@scope/`) that the
+decoded and passes. A term of three characters or fewer can match a binary
+file by chance, so prefer longer terms. The npm scopes (`@scope/`) that the
 tracked `package.json` files name are public; the scan blanks them before it
 matches.
 
@@ -1179,11 +1208,11 @@ matches.
 | `publish.yml`, before it plans a release               | Every tracked file at the release commit, and that commit's message                                                                                                                                                                                                                  |
 | pre-push                                               | Every tracked file, and the commits and annotated tag messages each pushed ref sends: their messages and the files each commit adds or changes                                                                                                                                       |
 
-| Exit code | Meaning                                                                                   |
-| --------- | ----------------------------------------------------------------------------------------- |
-| `0`       | Scanned, no match.                                                                        |
-| `1`       | A match, or the self-test below did not detect the planted fixture.                       |
-| `2`       | Unverified: no terms (the secret is missing or empty), or a scan input could not be read. |
+| Exit code | Meaning                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `0`       | Scanned, no match.                                                                                                  |
+| `1`       | A match (of any class, with or without terms), or the self-test below did not detect the planted fixture.           |
+| `2`       | Unverified: no match, but no terms (the secret is missing, empty or unreadable), or a scan input could not be read. |
 
 An unverified scan never passes. CI and the publish workflow fail on exit 2,
 so both stay red until the owner sets the secret. `--warn-unverified` turns
@@ -1213,9 +1242,10 @@ commit, a ledger row or a pull request description first fails in CI.
 Check a pull request title, description or comment before you post it:
 `pnpm public:check-text <file>`, or `-` to read standard input. It runs the
 draft rules of pre-push: an attribution trailer whose address is not a
-noreply one, another address outside placeholder domains, a user-home path,
-and the terms when a term list is set (without one, a note, and the other
-rules still run). Exit 0: the draft may be published; exit 1: a finding,
+noreply one, another address outside placeholder domains, and the
+[private-data policy](#private-data-policy): a user-home path, a private
+address, and the terms when a term list is set (without one, a note when
+nothing else matched, and the other rules still run). Exit 0: the draft may be published; exit 1: a finding,
 named by its line, never by its text; exit 2: no draft given.
 
 ```bash
@@ -1908,7 +1938,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   below without `HOME`. A key command that reads under your home, or one you
   cannot make 0700, goes behind a wrapper of your own at mode 0700, outside
   the repository, that sets `HOME` and `exec`s it
-  (`#!/bin/sh` and `HOME=/home/you exec /path/to/key-command`). The lab names
+  (`#!/bin/sh` and `HOME=/home/<user> exec /path/to/key-command`). The lab names
   the mode of a refused key command and says when one exits without a key.
   While `connect --yes` runs, the gateway URL shows in
   the login command's arguments, because the CLI takes it nowhere else. The

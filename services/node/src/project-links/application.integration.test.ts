@@ -60,7 +60,7 @@ const previewed = (
         inputDigest: preview.inputDigest,
         proof: preview.proof,
       };
-      return kernelCall(operations.confirm, {
+      return kernelCall(operations.confirmProjectLinksChange, {
         authenticate: Effect.succeed({ actorId }),
         input: parameters,
       });
