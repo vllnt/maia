@@ -1,0 +1,279 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
+
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
+import { assertPublicMarkdown } from "../release/npm-packages.mjs";
+
+import { runGenericity } from "./genericity.mjs";
+import { locationExempt, privateDataMatcher } from "./private-data-policy.mjs";
+
+/**
+ * Made-up values, one per class, built from plainly fake parts: none names a
+ * real account, host, network or deployment.
+ */
+const fakeHome = ["", "home", "fixture-account", "notes"].join("/");
+const fakeMacHome = ["", "Users", "fixture-account", "notes"].join("/");
+const fakeWindowsHome = ["C:", "Users", "fixture-account", "notes"].join("\\");
+const fakeRfc1918 = ["10", "20", "30", "40"].join(".");
+const fakeClassB = ["172", "20", "1", "2"].join(".");
+const fakeClassC = ["192", "168", "7", "8"].join(".");
+const fakeCgnat = ["100", "100", "1", "2"].join(".");
+const fakeLinkLocal = ["169", "254", "3", "4"].join(".");
+const fakeUla = ["fd00", "", "1"].join(":");
+const fakeIpv6LinkLocal = ["fe80", "", "1"].join(":");
+const fakeTerm = "zeta-fixture-private";
+
+/** Every class, with a value of it, as `[kind, value]`. */
+const classes = /** @type {const} */ ([
+  ["user-home path", fakeHome],
+  ["private address", fakeRfc1918],
+  ["private term", fakeTerm],
+]);
+
+/** What always passes: placeholders, documentation ranges and loopback. */
+const allowed = [
+  "$HOME/notes and ~/notes",
+  "/home/<user>/notes, /Users/$USER/notes, C:\\Users\\%USERNAME%\\notes",
+  "/home/runner/work/x and https://example.com/home/notes",
+  "user@example.com",
+  "192.0.2.1, 198.51.100.7 and 203.0.113.250",
+  "127.0.0.1, ::1 and 2001:db8::1",
+  "the ranges 10.0.0.0/8, 100.64.0.0/10 and fc00::/7",
+  "version 1.10.0.0-canary and 8.8.8.8",
+];
+
+const matches = privateDataMatcher({ terms: [fakeTerm] });
+
+void test("finds each class, naming the class and line, never the value", () => {
+  [
+    ["user-home path", fakeHome],
+    ["user-home path", fakeMacHome],
+    ["user-home path", fakeWindowsHome],
+    ["private address", fakeRfc1918],
+    ["private address", fakeClassB],
+    ["private address", fakeClassC],
+    ["private address", fakeCgnat],
+    ["private address", fakeLinkLocal],
+    ["private address", `[${fakeUla}]:7788`],
+    ["private address", `${fakeIpv6LinkLocal}%eth0`],
+    ["private term", fakeTerm.toUpperCase()],
+  ].forEach(([kind, value]) => {
+    assert.deepEqual(
+      matches(`clean line\nseen at ${String(value)} today`),
+      [{ kind, line: 2 }],
+      String(kind),
+    );
+  });
+});
+
+void test("passes every placeholder, documentation range and loopback", () => {
+  allowed.forEach((line) => {
+    assert.deepEqual(matches(line), [], line);
+  });
+});
+
+void test("test and reviewed files skip the location classes, never the terms", () => {
+  const text = classes.map(([, value]) => value).join("\n");
+  assert.equal(locationExempt("apps/cli/src/x.test.ts"), true);
+  assert.equal(locationExempt("services/node/src/testing/facts.ts"), true);
+  assert.equal(locationExempt("docs/guide.mdx"), false);
+  assert.deepEqual(matches(text, "apps/cli/src/x.test.ts"), [
+    { kind: "private term", line: 3 },
+  ]);
+  assert.deepEqual(matches(text, "docs/guide.mdx").length, 3);
+});
+
+/** @param {import("node:test").TestContext} context */
+const temporaryDirectory = (context) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-policy-")));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  return root;
+};
+
+/**
+ * A fixture repository with one commit holding `tracked`.
+ * @param {import("node:test").TestContext} context
+ * @param {Readonly<Record<string, string>>} tracked
+ */
+const fixtureRepository = (context, tracked) => {
+  const root = temporaryDirectory(context);
+  initializeFixtureRepository(root);
+  Object.entries(tracked).forEach(([name, content]) => {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), content);
+  });
+  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  runIsolatedGit({
+    arguments: ["commit", "--quiet", "--message", "chore: fixture"],
+    cwd: root,
+  });
+  return root;
+};
+
+const environment = { ["MAIA_GEN_DENYLIST"]: fakeTerm };
+
+void test("the genericity scan finds each class in a tracked file", (context) => {
+  classes.forEach(([kind, value]) => {
+    const root = fixtureRepository(context, {
+      "docs/guide.md": `# Guide\n\nsee ${value}\n`,
+    });
+    const { lines, status } = runGenericity({}, { environment, root });
+    assert.equal(status, "failed", kind);
+    assert.equal(
+      lines[0],
+      kind === "private term"
+        ? "docs/guide.md:3"
+        : `docs/guide.md:3 holds a ${kind}`,
+    );
+    assert.ok(lines.every((line) => !line.includes(value)));
+  });
+});
+
+void test("the genericity scan finds each class in a generated, untracked file", (context) => {
+  const root = fixtureRepository(context, { "README.md": "clean\n" });
+  classes.forEach(([kind, value]) => {
+    const generated = "dist/generated/notes.md";
+    mkdirSync(join(root, "dist/generated"), { recursive: true });
+    writeFileSync(join(root, generated), `generated\n${value}\n`);
+    const { lines, status } = runGenericity(
+      { paths: [generated] },
+      { environment, root },
+    );
+    assert.equal(status, "failed", kind);
+    assert.match(lines[0] ?? "", /^dist\/generated\/notes\.md:2\b/u);
+    assert.ok(lines.every((line) => !line.includes(value)));
+  });
+});
+
+void test("the genericity scan passes the placeholders in a tracked file", (context) => {
+  const root = fixtureRepository(context, {
+    "docs/guide.md": `${allowed.join("\n")}\n`,
+  });
+  assert.equal(runGenericity({}, { environment, root }).status, "clean");
+});
+
+void test("without a term list, a home path or address still fails the scan", (context) => {
+  const root = fixtureRepository(context, {
+    "docs/guide.md": `${fakeHome}\n${fakeTerm}\n`,
+  });
+  const unset = runGenericity({}, { environment: {}, root });
+  assert.equal(unset.status, "failed");
+  assert.equal(unset.lines[0], "docs/guide.md:1 holds a user-home path");
+  const clean = fixtureRepository(context, { "docs/guide.md": "clean\n" });
+  assert.equal(
+    runGenericity({}, { environment: {}, root: clean }).status,
+    "unverified",
+  );
+});
+
+void test("packed Markdown fails on each class and passes the placeholders", () => {
+  classes.forEach(([kind, value]) => {
+    assert.throws(
+      () => {
+        assertPublicMarkdown(`# Package\n${value}\n`, "fixture", [fakeTerm]);
+      },
+      (error) =>
+        error instanceof Error &&
+        error.message === `fixture contains a ${kind} (line 2).` &&
+        !error.message.includes(value),
+    );
+  });
+  // The tarball check also refuses every e-mail address, a rule of its own.
+  const placeholders = allowed.filter((line) => !line.includes("@"));
+  assertPublicMarkdown(`${placeholders.join("\n")}\n`, "fixture", [fakeTerm]);
+});
+
+const policyUrl = new URL("private-data-policy.mjs", import.meta.url).href;
+
+/**
+ * Runs the scanners against a stand-in shared policy whose one pattern is a
+ * canary word: each scanner flags the canary when, and because, it reads the policy
+ * from the shared module.
+ */
+const swappedPolicyScript = `
+import { mock } from "node:test";
+const policy = await import(process.env.POLICY_URL);
+const canary = (text) =>
+  text.split("\\n").flatMap((line, index) =>
+    line.includes("canary-shared-pattern")
+      ? [{ kind: "user-home path", line: index + 1 }]
+      : [],
+  );
+mock.module(process.env.POLICY_URL, {
+  namedExports: { ...policy, privateDataMatcher: () => canary },
+});
+const base = new URL("./", process.env.POLICY_URL);
+const { runGenericity } = await import(new URL("genericity.mjs", base).href);
+const { outgoingProblems } = await import(
+  new URL("public-check/outgoing.mjs", base).href
+);
+const { assertPublicMarkdown } = await import(
+  new URL("../release/npm-packages.mjs", base).href
+);
+const text = "clean\\ncanary-shared-pattern\\n" + ${JSON.stringify(fakeHome)};
+const genericity = runGenericity(
+  { paths: [], texts: [{ label: "text", text }] },
+  { environment: { MAIA_GEN_DENYLIST: "unused-term" }, root: process.cwd() },
+);
+const tag = [
+  "object " + "0".repeat(40),
+  "type commit",
+  "tag v0",
+  "tagger A <1+a@users.noreply.github.com> 0 +0000",
+  "",
+  text,
+].join("\\n");
+const outgoing = outgoingProblems(process.cwd(), [
+  { kind: "tag", label: "tag", sha: "0".repeat(40), text: tag },
+]).filter((line) => line.includes(" holds a "));
+let packed = "passed";
+try {
+  assertPublicMarkdown(text, "packed");
+} catch (error) {
+  packed = error.message;
+}
+console.log(JSON.stringify({ genericity: genericity.lines[0], outgoing, packed }));
+`;
+
+void test("the genericity scan, the push rules and the tarball check follow the shared policy", () => {
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--experimental-test-module-mocks",
+      "--no-warnings",
+      "--input-type=module",
+      "--eval",
+      swappedPolicyScript,
+    ],
+    {
+      cwd: fileURLToPath(new URL("../..", import.meta.url)),
+      encoding: "utf8",
+      env: { ...process.env, ["POLICY_URL"]: policyUrl },
+    },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  // Each scanner flags the canary line and passes the real home path on line 3: each
+  // scanner took its pattern from the stand-in shared policy alone.
+  assert.deepEqual(JSON.parse(run.stdout), {
+    genericity: "text: line 2 holds a user-home path",
+    outgoing: ["tag message line 2 holds a user-home path"],
+    packed: "packed contains a user-home path (line 2).",
+  });
+});

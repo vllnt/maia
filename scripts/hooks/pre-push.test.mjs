@@ -814,7 +814,7 @@ void test("scans the files and the new commits, and fails only on a match", asyn
   const found = await step("FIRST");
   assert.ok(found.problems.length > 1);
   assert.ok(found.problems.every((line) => !/first/iu.test(line)));
-  assert.match(found.fix ?? "", /the log never prints a term/u);
+  assert.match(found.fix ?? "", /the log never prints what matched/u);
   assert.match(found.fix ?? "", /add a commit/u);
   assert.match(
     found.fix ?? "",

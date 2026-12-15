@@ -15,7 +15,10 @@ import { gunzipSync } from "node:zlib";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { nodeBundleFiles } from "../lib/node-bundle-files.mjs";
-import { homePathPattern } from "../quality/genericity.mjs";
+import {
+  privateDataMatcher,
+  readTerms,
+} from "../quality/private-data-policy.mjs";
 
 import { publishedChannelOf } from "./version.mjs";
 
@@ -154,10 +157,6 @@ const maximumUncompressedTarBytes = 256 * 1024 * 1024;
 const packageIds = new Set(RELEASE_PACKAGES.map(({ id }) => id));
 const sensitiveMarkdownPatterns = Object.freeze([
   Object.freeze({
-    label: "an absolute user-home path",
-    pattern: homePathPattern,
-  }),
-  Object.freeze({
     label: "an npm access token",
     pattern: /\bnpm_[A-Za-z0-9]{20,}\b/u,
   }),
@@ -203,13 +202,25 @@ const sensitiveMarkdownPatterns = Object.freeze([
   }),
 ]);
 
-/** @param {string} markdown @param {string} label */
-export const assertPublicMarkdown = (markdown, label) => {
+/**
+ * Refuses packed Markdown that holds a credential form, or private data as
+ * the shared policy defines it (`terms` from the configured list), naming
+ * the class and line, never the text.
+ * @param {string} markdown @param {string} label
+ * @param {ReadonlyArray<string>} [terms]
+ */
+export const assertPublicMarkdown = (markdown, label, terms = []) => {
   const sensitive = sensitiveMarkdownPatterns.find(({ pattern }) =>
     pattern.test(markdown),
   );
   if (sensitive !== undefined) {
     throw new Error(`${label} contains ${sensitive.label}.`);
+  }
+  const [hit] = privateDataMatcher({ terms })(markdown);
+  if (hit !== undefined) {
+    throw new Error(
+      `${label} contains a ${hit.kind} (line ${String(hit.line)}).`,
+    );
   }
 };
 
@@ -1000,7 +1011,6 @@ const assertPackedArchive = ({
 }) => {
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   assertPackedArchivePaths(entries, expectedId, tarballName);
-  assertPackedDocumentation(entries, tarballName);
   const targets = requiredPackedTargets(manifest, expectedId, byPath);
   const binTargets = executablePackedTargets(manifest, expectedId);
   targets.forEach((target) => {
@@ -1139,8 +1149,8 @@ const decodePackedMarkdown = (entry, tarballName) => {
   }
 };
 
-/** @param {readonly TarEntry[]} entries @param {string} tarballName */
-const assertPackedDocumentation = (entries, tarballName) => {
+/** @param {readonly TarEntry[]} entries @param {string} tarballName @param {readonly string[]} terms */
+const assertPackedDocumentation = (entries, tarballName, terms) => {
   const markdown = entries.filter(
     ({ path }) => path === "package/README.md" || path.endsWith(".md"),
   );
@@ -1151,6 +1161,7 @@ const assertPackedDocumentation = (entries, tarballName) => {
     assertPublicMarkdown(
       decodePackedMarkdown(entry, tarballName),
       `${tarballName} ${entry.path}`,
+      terms,
     );
   });
 };
@@ -1238,8 +1249,9 @@ const cliBundleDigests = (entries) =>
       : createHash("sha256").update(body).digest("hex");
   });
 
-/** @param {{ absoluteDirectory: string; id: string; observed: readonly string[]; version: string }} input */
-const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
+/** @param {{ absoluteDirectory: string; id: string; observed: readonly string[]; terms: readonly string[]; version: string }} input */
+const verifyNpmTarball = ({ terms, ...input }) => {
+  const { absoluteDirectory, id, observed, version } = input;
   const file = `${id.slice(1).replace("/", "-")}-${version}.tgz`;
   if (!observed.includes(file)) throw new Error(`Missing npm tarball ${file}.`);
   const inspected = inspectNpmTarball(join(absoluteDirectory, file));
@@ -1251,6 +1263,7 @@ const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
     version,
   });
   assertPackedArchive({ entries, expectedId: id, manifest, tarballName: file });
+  assertPackedDocumentation(entries, file, terms);
   const verified = Object.freeze({
     archive,
     file,
@@ -1283,9 +1296,11 @@ const assertNodeCarriesReleaseCli = (digests) => {
 /**
  * Checks the packed tarball of every public package at the release version,
  * in publishing order. A version Maia does not publish throws first (D-202).
- * @param {{ directory: string; version: string }} input
+ * The shared private-data policy checks the packed Markdown, with `terms`
+ * from the configured list, none without one.
+ * @param {{ directory: string; terms?: readonly string[]; version: string }} input
  */
-export const verifyNpmTarballs = ({ directory, version }) => {
+export const verifyNpmTarballs = ({ directory, terms = [], version }) => {
   publishedChannelOf(version);
   const absoluteDirectory = resolve(directory);
   const observed = readdirSync(absoluteDirectory)
@@ -1297,7 +1312,7 @@ export const verifyNpmTarballs = ({ directory, version }) => {
     );
   }
   const results = RELEASE_PACKAGES.map(({ id }) =>
-    verifyNpmTarball({ absoluteDirectory, id, observed, version }),
+    verifyNpmTarball({ absoluteDirectory, id, observed, terms, version }),
   );
   assertNodeCarriesReleaseCli(
     new Map(results.map(({ cliBundle, verified }) => [verified.id, cliBundle])),
@@ -1325,7 +1340,11 @@ const runVerify = (directory, version) => {
   if (directory === undefined || version === undefined) {
     throw new Error("verify requires --directory and --version.");
   }
-  const packages = verifyNpmTarballs({ directory, version });
+  const packages = verifyNpmTarballs({
+    directory,
+    terms: readTerms(process.env),
+    version,
+  });
   const node = packages.find(({ id }) => id === "@maiaos/node");
   process.stderr.write(
     `${describeNodeProcessHosts(node?.processHosts ?? [])}\n`,

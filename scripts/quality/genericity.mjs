@@ -7,30 +7,33 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 
+import {
+  privateDataMatcher,
+  readTerms,
+  readText,
+  Unverified,
+} from "./private-data-policy.mjs";
+
 /**
- * Fails closed on deployment-specific identifiers (GEN). The terms come from
- * the `MAIA_GEN_DENYLIST` secret, one per line, and on a developer machine
- * also from the file `MAIA_GEN_DENYLIST_FILE` names. A term matches as a whole
- * word, ignoring case.
+ * Fails closed on private data (GEN), as the shared policy defines it
+ * (private-data-policy.mjs): user-home paths, private network addresses and
+ * deployment-specific terms. The terms come from the `MAIA_GEN_DENYLIST`
+ * secret, one per line, and on a developer machine also from the file
+ * `MAIA_GEN_DENYLIST_FILE` names.
  * The scan covers every tracked file, and on request the commits of a range
  * or a list (`--commits`: each message and the files each commit adds or
  * changes), pull request text, other labelled text (a tag message, a draft)
  * and the files a range changes (`--changes`), all read
- * from Git without a checkout. Nothing prints, logs or writes a term: a finding names a file
- * and a line. Without a term the scan reports "unverified" and never passes.
+ * from Git without a checkout. Nothing prints, logs or writes what matched:
+ * a finding names a file, a line and, but for a term, the class. Without a
+ * term the scan reports "unverified" and never passes.
  * Exit 0: scanned, no match. Exit 1: a match. Exit 2: unverified.
  */
 
 /** The planted fixture holds the canary term; the whole-repository scan skips it. */
 export const plantedFixture = "scripts/quality/genericity-fixtures/planted.txt";
 
-/**
- * A reason the scan cannot verify. Its message never holds scanned text, so
- * it prints; any other error prints its name alone.
- */
-class Unverified extends Error {}
-
-/** @typedef {(text: string) => ReadonlyArray<number>} Matcher */
+/** @typedef {import("./private-data-policy.mjs").Matcher} Matcher */
 /** @typedef {"clean" | "failed" | "unverified"} Status */
 /** @typedef {Readonly<{ lines: ReadonlyArray<string>; status: Status }>} Verdict */
 
@@ -47,46 +50,17 @@ class Unverified extends Error {}
  * }>} Scan
  */
 
+const unsetTerms = "GEN unverified: MAIA_GEN_DENYLIST is empty or unset";
+
 /** @param {Status} status @param {...string} lines @returns {Verdict} */
 const result = (status, ...lines) => ({ lines, status });
 
 /**
- * A home folder path, which names an account; a template (`/home/<user>/`),
- * the CI runner's and a URL's `/home/` are none. Messages and drafts use it.
+ * How a finding names its class: a term's class goes unsaid, as before.
+ * @param {import("./private-data-policy.mjs").PrivateDataHit} hit
  */
-export const homePathPattern =
-  /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%]|runner\b)[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%])[^\\\r\n]+/iu;
-
-const maximumCodePoint = 1_114_111;
-
-/**
- * A line as read: `%2F`, `\x2F` and `\u002F` decoded, format characters
- * dropped, fullwidth forms folded. @param {string} line
- */
-const readable = (line) =>
-  line
-    .replaceAll(/(?:%|\\x)([\da-f]{2})/giu, (_, hex) =>
-      String.fromCodePoint(Number.parseInt(String(hex), 16)),
-    )
-    .replaceAll(/\\u\{?([\da-f]{4,6})\}?/giu, (escape, hex) => {
-      const code = Number.parseInt(String(hex), 16);
-      return code > maximumCodePoint ? escape : String.fromCodePoint(code);
-    })
-    .replaceAll(/\p{Cf}/gu, "")
-    .normalize("NFKC");
-
-/**
- * The 1-based lines of a text that hold a home path, as written or decoded.
- * @param {string} text
- */
-export const homePathLines = (text) =>
-  text
-    .split("\n")
-    .flatMap((line, index) =>
-      homePathPattern.test(line) || homePathPattern.test(readable(line))
-        ? [index + 1]
-        : [],
-    );
+const shownClass = ({ kind }) =>
+  kind === "private term" ? "" : ` holds a ${kind}`;
 
 /**
  * @param {string} root @param {ReadonlyArray<string>} arguments_
@@ -108,23 +82,6 @@ const gitOutput = (root, arguments_, input) => {
 };
 
 /**
- * The text of a regular, non-binary file; a missing file reads as none.
- * @param {string} file
- */
-const readText = (file) => {
-  try {
-    if (!lstatSync(file).isFile()) return;
-    const bytes = readFileSync(file);
-    return bytes.includes(0) ? undefined : bytes.toString("utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return;
-    }
-    throw error;
-  }
-};
-
-/**
  * What the scan reads of a tracked path: a link's target, or a file's bytes,
  * a binary file's included, decoded as UTF-8, which keeps every ASCII byte;
  * a missing path or a folder reads as none.
@@ -141,26 +98,6 @@ const readScanned = (path) => {
     }
     throw error;
   }
-};
-
-/**
- * The lowercase terms of the two sources: blank lines and `#` lines drop out.
- * @param {Readonly<NodeJS.ProcessEnv>} environment
- */
-export const readTerms = (environment) => {
-  const file = environment.MAIA_GEN_DENYLIST_FILE;
-  const local = file === undefined || file === "" ? "" : readText(file);
-  if (local === undefined) {
-    throw new Unverified("MAIA_GEN_DENYLIST_FILE names no readable text file");
-  }
-  return [
-    ...new Set(
-      `${environment.MAIA_GEN_DENYLIST ?? ""}\n${local}`
-        .split(/\r?\n/u)
-        .map((line) => line.trim().toLowerCase())
-        .filter((line) => line !== "" && !line.startsWith("#")),
-    ),
-  ];
 };
 
 /** A path that names a package manifest. */
@@ -189,55 +126,21 @@ export const packageScopes = (root, tracked) => [
 ];
 
 /**
- * A pattern that finds a lowercase term as a whole word: a letter or digit
- * next to an edge of the term that is itself a letter or digit joins a longer
- * word, so `betazetaprime` holds no `zeta`.
- * @param {string} term
- */
-const wholeWord = (term) =>
-  new RegExp(
-    `${/^[a-z0-9]/u.test(term) ? "(?<![a-z0-9])" : ""}${term.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`)}${/[a-z0-9]$/u.test(term) ? "(?![a-z0-9])" : ""}`,
-    "u",
-  );
-
-/**
- * The 1-based lines of a text that hold a term as a whole word, after the
- * allowed scope spans (`@scope/`) turn blank.
- * @param {ReadonlyArray<string>} terms @param {ReadonlyArray<string>} scopes
- * @returns {Matcher}
- */
-export const lineMatcher = (terms, scopes) => {
-  const allowed = new RegExp(
-    `@(?:${scopes.map((scope) => scope.replaceAll(".", String.raw`\.`)).join("|") || "(?!)"})/`,
-    "gu",
-  );
-  const patterns = terms.map((term) => wholeWord(term));
-  return (text) => {
-    const lowered = text.toLowerCase();
-    if (!terms.some((term) => lowered.includes(term))) return [];
-    return lowered
-      .replace(allowed, " ")
-      .split(/\r?\n/u)
-      .flatMap((line, index) =>
-        patterns.some((pattern) => pattern.test(line)) ? [index + 1] : [],
-      );
-  };
-};
-
-/**
  * One finding per matching line of a file, except the planted fixture's. A
- * path that holds a term never prints, and neither does one that holds a
+ * path that holds private data never prints, and neither does one that holds a
  * control character, which could start a log line of its own: the finding
  * names `place` instead.
  * @param {Readonly<{ path: string; place: string; text: string }>} file @param {Matcher} matches
  */
 const pathFindings = ({ path, place, text }, matches) => {
   if (path === plantedFixture) return [];
-  const nameHit = matches(path).length > 0;
+  const nameHit = matches(path, path).length > 0;
   const where = nameHit || /\p{Cc}/u.test(path) ? place : path;
   return [
     ...(nameHit ? [`${where}: its name matches`] : []),
-    ...matches(text).map((line) => `${where}:${String(line)}`),
+    ...matches(text, path).map(
+      (hit) => `${where}:${String(hit.line)}${shownClass(hit)}`,
+    ),
   ];
 };
 
@@ -364,7 +267,7 @@ const commitFindings = (root, commits, matches) =>
       if (sha === "") return [];
       return [
         ...matches(message.join("\n")).map(
-          (line) => `commit ${sha}: line ${String(line)}`,
+          (hit) => `commit ${sha}: line ${String(hit.line)}${shownClass(hit)}`,
         ),
         ...commitFileFindings(root, sha, matches),
       ];
@@ -377,7 +280,9 @@ const commitFindings = (root, commits, matches) =>
 const textFindings = (texts, matches) =>
   texts.flatMap(({ label, text }) =>
     typeof text === "string"
-      ? matches(text).map((line) => `${label}: line ${String(line)}`)
+      ? matches(text).map(
+          (hit) => `${label}: line ${String(hit.line)}${shownClass(hit)}`,
+        )
       : [],
   );
 
@@ -412,7 +317,7 @@ const selfTest = (root, matches) => {
   const text = readText(resolve(root, plantedFixture));
   if (text === undefined)
     throw new Unverified("the planted fixture is missing");
-  return matches(text).length > 0
+  return matches(text).some(({ kind }) => kind === "private term")
     ? result("clean", "GEN self-test ok: the planted fixture matched")
     : result(
         "failed",
@@ -421,10 +326,12 @@ const selfTest = (root, matches) => {
 };
 
 /**
+ * Failed on a finding; else clean, or unverified without a term: the term
+ * class could not run, so the scan never passes.
  * @param {Scan} scan
- * @param {Readonly<{ matches: Matcher; root: string; tracked: ReadonlyArray<string> }>} context
+ * @param {Readonly<{ matches: Matcher; root: string; termCount: number; tracked: ReadonlyArray<string> }>} context
  */
-const scanTargets = (scan, { matches, root, tracked }) => {
+const scanTargets = (scan, { matches, root, termCount, tracked }) => {
   const files = scan.paths ?? tracked;
   const findings = [
     ...fileFindings(root, files, matches),
@@ -439,12 +346,15 @@ const scanTargets = (scan, { matches, root, tracked }) => {
       : pullRequestFindings(resolve(root, scan.event), matches)),
     ...textFindings(scan.texts ?? [], matches),
   ];
-  return findings.length > 0
-    ? result(
-        "failed",
-        ...findings,
-        `GEN failed: ${String(findings.length)} match(es); the terms stay out of the log`,
-      )
+  if (findings.length > 0) {
+    return result(
+      "failed",
+      ...findings,
+      `GEN failed: ${String(findings.length)} match(es); what matched stays out of the log`,
+    );
+  }
+  return termCount === 0
+    ? result("unverified", unsetTerms)
     : result(
         "clean",
         `GEN ok: no match (${String(files.length)} file(s) scanned)`,
@@ -459,19 +369,24 @@ const scanTargets = (scan, { matches, root, tracked }) => {
 export const runGenericity = (scan, { environment, root }) => {
   try {
     const terms = readTerms(environment);
-    if (terms.length === 0) {
-      return result(
-        "unverified",
-        "GEN unverified: MAIA_GEN_DENYLIST is empty or unset",
-      );
+    if (terms.length === 0 && scan.selfTest === true) {
+      return result("unverified", unsetTerms);
     }
     const tracked = gitOutput(root, ["ls-files", "-z"])
       .split("\0")
       .filter((path) => path !== "");
-    const matches = lineMatcher(terms, packageScopes(root, tracked));
+    const matches = privateDataMatcher({
+      scopes: packageScopes(root, tracked),
+      terms,
+    });
     return scan.selfTest === true
       ? selfTest(root, matches)
-      : scanTargets(scan, { matches, root, tracked });
+      : scanTargets(scan, {
+          matches,
+          root,
+          termCount: terms.length,
+          tracked,
+        });
   } catch (error) {
     const reason =
       error instanceof Unverified

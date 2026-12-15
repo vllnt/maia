@@ -6,12 +6,11 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import {
-  lineMatcher,
   manifestPath,
   manifestScopes,
   plantedFixture,
-  readTerms,
 } from "../genericity.mjs";
+import { lineMatcher, readTerms } from "../private-data-policy.mjs";
 
 import {
   addressCheck,

@@ -4,8 +4,9 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
-import { homePathLines, runGenericity } from "../genericity.mjs";
+import { runGenericity } from "../genericity.mjs";
 import { planningMaterialFindings } from "../planning-material.mjs";
+import { privateDataMatcher } from "../private-data-policy.mjs";
 
 import {
   objectIdentityProblems,
@@ -70,10 +71,16 @@ export const outgoingObjects = (root, { records, tips }) => [
   ).values(),
 ];
 
-/** @param {string} label @param {string} message */
-const homePathProblems = (label, message) =>
-  homePathLines(message).map(
-    (line) => `${label} message line ${String(line)} holds a user-home path`,
+/** The shared policy without terms: the genericity step owns the term list. */
+const locationMatches = privateDataMatcher();
+
+/**
+ * A message's user-home paths and private addresses, by line and class.
+ * @param {string} label @param {string} message
+ */
+const locationProblems = (label, message) =>
+  locationMatches(message).map(
+    ({ kind, line }) => `${label} message line ${String(line)} holds a ${kind}`,
   );
 
 const changedFiles =
@@ -105,12 +112,13 @@ const planningProblems = (root, { label, sha }) => {
 export const outgoingProblems = (root, objects) =>
   objects.flatMap((object) => [
     ...objectIdentityProblems(object.label, object.text),
-    ...homePathProblems(object.label, splitObject(object.text).message),
+    ...locationProblems(object.label, splitObject(object.text).message),
     ...(object.kind === "commit" ? planningProblems(root, object) : []),
   ]);
 
 /**
- * A draft's problems, and the term scan's note without a term list.
+ * A draft's problems, and the term scan's note without a term list. The
+ * genericity scan applies the whole shared policy to the draft.
  * @param {string} text
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; root: string }>} context
  * @returns {Readonly<{ notes: ReadonlyArray<string>; problems: ReadonlyArray<string> }>}
@@ -124,7 +132,6 @@ export const draftProblems = (text, context) => {
     notes: terms.status === "unverified" ? terms.lines : [],
     problems: [
       ...objectIdentityProblems("draft", `\n\n${text}`),
-      ...homePathProblems("draft", text),
       ...(terms.status === "failed" ? terms.lines : []),
     ],
   };
