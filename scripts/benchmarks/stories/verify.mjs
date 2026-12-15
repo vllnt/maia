@@ -152,11 +152,11 @@ const EVENT_PAGE = 32;
 const MAX_EVENT_PAGES = 64;
 
 /**
- * Every event of a Session, from `after` on, page by page.
- * @param {Row} session @param {string} [after] @param {number} [page]
+ * The events of Session `id` from `after` on, page by page.
+ * @param {string} id @param {string | undefined} after @param {number} page
  * @returns {ReadonlyArray<Row>}
  */
-export const allEvents = ({ id }, after, page = 0) => {
+const eventsFrom = (id, after, page) => {
   if (page >= MAX_EVENT_PAGES)
     fail(`${id} has more events than the verifier reads`);
   const result = read(
@@ -172,11 +172,11 @@ export const allEvents = ({ id }, after, page = 0) => {
   return result.nextSessionCursor === undefined ||
     result.items.length < EVENT_PAGE
     ? result.items
-    : [
-        ...result.items,
-        ...allEvents({ id }, result.nextSessionCursor, page + 1),
-      ];
+    : [...result.items, ...eventsFrom(id, result.nextSessionCursor, page + 1)];
 };
+
+/** Every event of a Session. @param {Row} session */
+export const allEvents = ({ id }) => eventsFrom(id, undefined, 0);
 
 /**
  * No turn of the Session ended cut: a turn that a stop or an agent's exit cut
