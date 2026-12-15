@@ -1,11 +1,13 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import type {
   ProjectPageBlockDefinition,
   ProjectPagePatchOp,
 } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../../storage/transaction/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
@@ -18,6 +20,7 @@ import {
 } from "../database-operations.js";
 import { homePageId, insertHomePage } from "../home.js";
 import type {
+  NodeConnection,
   ProjectPageCaller,
   ProjectPageRequest,
   ProjectPageResult,
@@ -62,7 +65,7 @@ export const HOME_01 = homePageId("project_01");
 export const HOME_02 = homePageId("project_02");
 
 export type PageTestStore = {
-  readonly database: DatabaseSync;
+  readonly database: NodeConnection;
   readonly run: (
     request: ProjectPageRequest,
     caller?: ProjectPageCaller,
@@ -72,6 +75,8 @@ export type PageTestStore = {
     session: ProjectPageSessionPrincipal,
     request: ProjectPageRequest,
   ) => Effect.Effect<ProjectPageResult, unknown>;
+  /** The Page rows' store port on the same connection. */
+  readonly store: StoreConnection;
 };
 
 /**
@@ -98,6 +103,7 @@ export const makePageTestStore = Effect.gen(function* () {
     run: (request, caller = OPERATOR) =>
       operations.executeProjectPageRequest(caller, request),
     runAsSession: operations.executeSessionPageRequest,
+    store: storeConnection(database),
   } satisfies PageTestStore;
 });
 
@@ -181,8 +187,8 @@ export const createRelease = (
 });
 
 /** The kind and payload of each Page event, oldest first. */
-export const pageEvents = (database: DatabaseSync) =>
-  database
+export const pageEvents = (database: NodeConnection) =>
+  storeConnection(database)
     .prepare(
       `SELECT event_type AS kind, payload_json AS payload FROM domain_events
        WHERE event_type LIKE 'project.page.%' ORDER BY rowid`,

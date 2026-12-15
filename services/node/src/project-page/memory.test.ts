@@ -95,7 +95,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
             projectId: "project_01",
           }),
         ).toBe(false);
-        expect(readPageRow(store.database, AGENT_X)).toMatchObject({
+        expect(readPageRow(store.store, AGENT_X)).toMatchObject({
           pageId: AGENT_X,
           projectId: "project_01",
           revision: "1",
@@ -130,7 +130,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
             projectId: "project_01",
           }),
         ).toBe(false);
-        expect(readPageRow(store.database, AGENT_X)?.state).toBe("archived");
+        expect(readPageRow(store.store, AGENT_X)?.state).toBe("archived");
       }),
   );
 
@@ -144,7 +144,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
           { length: MAX_PROJECT_PAGES - 1 },
           (_, offset) => offset + 1,
         ).forEach((index) => {
-          insertPageRow(store.database, {
+          insertPageRow(store.store, {
             blockRevisions: {},
             createdAt: sessionTestRecordedAt,
             pageId: `page_active_${String(index)}`,
@@ -166,7 +166,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
             projectId: "project_01",
           }),
         ).toBe(false);
-        expect(readPageRow(store.database, AGENT_X)).toBeUndefined();
+        expect(readPageRow(store.store, AGENT_X)).toBeUndefined();
 
         // Archive all 31 extra pages, then add archived pages up to 128 total -> still blocked
         store.database
@@ -203,7 +203,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
             projectId: "project_01",
           }),
         ).toBe(false);
-        expect(readPageRow(store.database, AGENT_X)).toBeUndefined();
+        expect(readPageRow(store.store, AGENT_X)).toBeUndefined();
       }),
   );
 
@@ -217,7 +217,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
           sessionId: "session_legacy",
         });
         // Simulate a pre-S2 legacy Page holding agent-<X>-memory under a different page_id
-        insertPageRow(store.database, {
+        insertPageRow(store.store, {
           blockRevisions: { [AGENT_MEMORY_BLOCK_ID]: "1" },
           createdAt: sessionTestRecordedAt,
           pageId: "page_legacy_occupant",
@@ -225,7 +225,7 @@ describe("ensureAgentMemoryPage & ensureSessionAgentMemoryPage", () => {
           projectId: "project_01",
           slug: SLUG_X,
         });
-        insertRevisionRow(store.database, {
+        insertRevisionRow(store.store, {
           actor: OPERATOR.actor,
           at: sessionTestRecordedAt,
           blockIds: ["blk_memory"],

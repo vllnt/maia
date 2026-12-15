@@ -4,6 +4,8 @@ export {
   isProjectPageRead,
   isProjectPageRequest,
   MAX_PROJECT_PAGE_STATE_BYTES,
+  type NodeConnection,
+  type PageRows,
   type ProjectPageCaller,
   type ProjectPageReadRequest,
   type ProjectPageRequest,

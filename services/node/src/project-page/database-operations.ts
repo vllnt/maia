@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   projectPageArchiveParametersSchema,
@@ -20,7 +18,7 @@ import {
   wrapStoreWrite,
   wrapStoreWriteAtLock,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 import { sessionPageCaller } from "./caller.js";
 import * as memory from "./memory.js";
@@ -32,6 +30,7 @@ import {
 } from "./store.js";
 import {
   isProjectPageRead,
+  type NodeConnection,
   type ProjectPageCaller,
   type ProjectPageRequest,
   type ProjectPageResult,
@@ -78,7 +77,7 @@ export type ProjectPageDatabaseOperations = {
 };
 
 export type ProjectPageDatabaseInput = {
-  readonly database: DatabaseSync;
+  readonly database: NodeConnection;
   /** The unique part of a new Page's id; tests fix it. */
   readonly makeId?: Effect.Effect<string>;
   readonly semaphore: Semaphore.Semaphore;
@@ -131,7 +130,9 @@ const inWriteTransaction = <TValue>(
 ) =>
   wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) => {
     try {
-      return inImmediateTransaction(database, () => body(context(sampleNow())));
+      return storeConnection(database).inImmediateTransaction(() =>
+        body(context(sampleNow())),
+      );
     } catch (error) {
       throw projectPageStoreError(error);
     }
@@ -155,6 +156,7 @@ const operationWith = <TMethod extends ProjectPageWriteRequest["method"]>(
         caller: callerAtLock(),
         database: input.database,
         now,
+        store: storeConnection(input.database),
         ...newPageId,
       });
       return yield* inWriteTransaction(input, contextAt, (context) =>
@@ -234,7 +236,12 @@ const executeWith =
         isProjectPageRead(request)
           ? wrapStoreWrite(input.semaphore, Effect.void, (now) =>
               executeProjectPageStoreRequest(
-                { caller: callerAtLock(), database: input.database, now },
+                {
+                  caller: callerAtLock(),
+                  database: input.database,
+                  now,
+                  store: storeConnection(input.database),
+                },
                 request,
               ),
             )

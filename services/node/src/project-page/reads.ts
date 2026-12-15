@@ -37,7 +37,7 @@ export const listPages = (
   requireReach(context, parameters.projectId);
   const pages = pageSummaries(context, parameters).map((page) => ({
     ...page,
-    updatedBy: namedActor(context.database, page.updatedBy),
+    updatedBy: namedActor(context.store, page.updatedBy),
   }));
   return {
     method: "project.page.list",
@@ -63,8 +63,8 @@ const shownRow = (
   const { pageId, projectId, slug } = parameters;
   const row =
     pageId === undefined
-      ? readPageRowBySlug(context.database, projectId, slug ?? "")
-      : readPageRow(context.database, pageId);
+      ? readPageRowBySlug(context.store, projectId, slug ?? "")
+      : readPageRow(context.store, pageId);
   if (row?.projectId !== projectId) throw missing(pageId ?? slug ?? "");
   return row;
 };
@@ -78,7 +78,7 @@ export const showPage = (
   const stored = currentPageOf(context, shownRow(context, parameters));
   const page = {
     ...stored,
-    updatedBy: namedActor(context.database, stored.updatedBy),
+    updatedBy: namedActor(context.store, stored.updatedBy),
   };
   return {
     live: {},
@@ -96,10 +96,10 @@ export const pageHistory = (
   parameters: ProjectPageRequestOf<"project.page.history">,
 ): ProjectPageResult => {
   requireReach(context, parameters.projectId);
-  const row = readPageRow(context.database, parameters.pageId);
+  const row = readPageRow(context.store, parameters.pageId);
   if (row?.projectId !== parameters.projectId) throw missing(parameters.pageId);
   const limit = parameters.limit ?? DEFAULT_HISTORY_PAGE;
-  const rows = listRevisionRows(context.database, {
+  const rows = listRevisionRows(context.store, {
     limit,
     pageId: row.pageId,
     ...(parameters.beforeRevision === undefined
@@ -110,7 +110,7 @@ export const pageHistory = (
   return {
     entries: rows.map(({ pageId: _pageId, snapshot: _snapshot, ...entry }) => ({
       ...entry,
-      actor: namedActor(context.database, entry.actor),
+      actor: namedActor(context.store, entry.actor),
     })),
     method: "project.page.history",
     ...(rows.length === limit && oldest !== undefined && oldest !== "1"

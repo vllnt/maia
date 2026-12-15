@@ -97,7 +97,7 @@ const authorizedOrder = (
   context: ProjectPageStoreContext,
   parameters: Move["parameters"],
 ): readonly PageRow[] => {
-  const rows = listPageRows(context.database, parameters.projectId);
+  const rows = listPageRows(context.store, parameters.projectId);
   const ids = new Set([parameters.pageId, parameters.after, parameters.before]);
   rows.forEach((r) => {
     if (ids.has(r.pageId)) authorizeReservedPage(context, r.slug, "moves");
@@ -115,7 +115,7 @@ const writeOrder = (
   order: readonly PageRow[],
 ): void => {
   order.forEach((row, position) => {
-    updatePagePosition(context.database, row.pageId, position);
+    updatePagePosition(context.store, row.pageId, position);
   });
 };
 

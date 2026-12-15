@@ -1,5 +1,4 @@
 import { Buffer } from "node:buffer";
-import type { DatabaseSync } from "node:sqlite";
 
 import * as p from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -11,7 +10,7 @@ import {
 } from "../session/handoff/index.js";
 export { redactMemorySecrets } from "../session/handoff/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 import { NODE_ACTOR } from "./home.js";
 import * as stored from "./stored/index.js";
@@ -20,7 +19,7 @@ const BLK = "blk_memory";
 export const AGENT_MEMORY_BLOCK_ID = BLK;
 export const DEFAULT_AGENT_MEMORY_TEXT = "No durable memory recorded yet.";
 export const AGENT_MEMORY_MAX_BYTES = 8192;
-type Db = DatabaseSync;
+type Db = stored.NodeConnection;
 type Seed = {
   readonly agentId: string;
   readonly agentName: string;
@@ -43,12 +42,12 @@ const decodeBound = Schema.decodeUnknownSync(
   Schema.Struct({ agentId: S, agentName: S, projectId: S }),
 );
 const inTx = <T>(db: Db, f: () => T): T =>
-  db.isTransaction ? f() : inImmediateTransaction(db, f);
+  db.isTransaction ? f() : storeConnection(db).inImmediateTransaction(f);
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 const label = (db: Db, a: p.ProjectPageActor) =>
-  stored.namedActor(db, a).name ?? a.principal.id;
+  stored.namedActor(storeConnection(db), a).name ?? a.principal.id;
 const boundOf = (db: Db, sid: string) => {
-  const row = db.prepare(BOUND_SQL).get(sid);
+  const row = storeConnection(db).prepare(BOUND_SQL).get(sid);
   return row === undefined ? undefined : decodeBound(row);
 };
 const seedSnapshot = (id: string, name: string): stored.PageSnapshot => {
@@ -72,7 +71,7 @@ const seedSnapshot = (id: string, name: string): stored.PageSnapshot => {
   };
 };
 const writeSeed = (db: Db, s: Seed & { pos: number; slug: string }) => {
-  stored.insertPageRow(db, {
+  stored.insertPageRow(storeConnection(db), {
     blockRevisions: { [BLK]: "1" },
     createdAt: s.at,
     pageId: s.agentId,
@@ -80,7 +79,7 @@ const writeSeed = (db: Db, s: Seed & { pos: number; slug: string }) => {
     projectId: s.projectId,
     slug: s.slug,
   });
-  stored.insertRevisionRow(db, {
+  stored.insertRevisionRow(storeConnection(db), {
     actor: NODE_ACTOR,
     at: s.at,
     blockIds: [BLK],
@@ -96,9 +95,12 @@ export const ensureAgentMemoryPage = (db: Db, seed: Seed) =>
   inTx(db, () => {
     const { agentId: id, at, projectId: pid } = seed;
     const slug = stored.agentMemorySlug(id);
-    if (!slug || db.prepare(CONFLICT_SQL).get(id, pid, slug, TYPE, id))
+    if (
+      !slug ||
+      storeConnection(db).prepare(CONFLICT_SQL).get(id, pid, slug, TYPE, id)
+    )
       return false;
-    const pages = stored.listPageRows(db, pid);
+    const pages = stored.listPageRows(storeConnection(db), pid);
     const active = pages.filter((r) => r.state === "active").length;
     const pos = Math.max(-1, ...pages.map((r) => r.position)) + 1;
     const maxT = p.MAX_PROJECT_PAGES_TOTAL;
@@ -128,7 +130,10 @@ const eligibleBlocks = (db: Db, id: string, latest: stored.RevisionRow) =>
       x.keeper === "node" ||
       x.keeper.startsWith("person:");
     if (x.type !== "markdown" || !ok) return [];
-    const by = label(db, stored.lastWriterOf(db, id, x.id) ?? latest.actor);
+    const by = label(
+      db,
+      stored.lastWriterOf(storeConnection(db), id, x.id) ?? latest.actor,
+    );
     return [
       { id: x.id, revision: x.revision, text: x.body.text, updatedBy: by },
     ];
@@ -139,11 +144,13 @@ export const readSessionAgentMemory = (db: Db, sid: string) => {
   if (b === undefined) return;
   const { agentId: id, projectId } = b;
   const slug = stored.agentMemorySlug(id);
-  const page = slug === undefined ? undefined : stored.currentPage(db, id);
+  const rows = storeConnection(db);
+  const page = slug === undefined ? undefined : stored.currentPage(rows, id);
   if (page?.row.projectId !== projectId || page.row.slug !== slug) return;
   const { revision, state } = page.row;
-  const latest = stored.readRevisionRow(db, id, revision);
-  const seed = revision === "1" ? latest : stored.readRevisionRow(db, id, "1");
+  const latest = stored.readRevisionRow(rows, id, revision);
+  const seed =
+    revision === "1" ? latest : stored.readRevisionRow(rows, id, "1");
   if (!latest || seed?.operation !== "project.page.create") return;
   if (seed.actor.principal.kind !== "node") return;
   const archived = state === "archived";
