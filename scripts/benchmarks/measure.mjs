@@ -18,6 +18,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
 import {
   BUSY_LOAD,
@@ -47,10 +48,13 @@ import {
 import {
   at,
   cannotDrive,
+  driveFlow,
   killGroup,
+  removeFolders,
   REPOSITORY_ROOT,
   stop,
 } from "./onboarding-drive.mjs";
+import { packBuild } from "./packed-build.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -579,6 +583,78 @@ const installAndFirstRun = async ({ runs }) => {
   };
 };
 
+/**
+ * The pnpm the install lines run: the one that runs this command, so
+ * `pnpm bench:measure` gives the checkout's own pinned pnpm, whose download
+ * stays out of the clock.
+ * @param {NodeJS.ProcessEnv} environment
+ */
+export const pnpmOf = (environment) => {
+  const entry = environment.npm_execpath ?? "";
+  if (!/\/pnpm\.(?:c|m)?js$/u.test(entry))
+    throw new Error(
+      "first-run runs the install lines with the pnpm that runs it; start it as pnpm bench:measure first-run",
+    );
+  return entry;
+};
+
+/**
+ * One first run's sample and notes, or the reason it stopped.
+ * @param {import("./onboarding-drive.mjs").Install} install @param {string[]} notes
+ * @returns {Promise<{ blocked?: string; first?: number }>}
+ */
+const firstRunOnce = async (install, notes) => {
+  try {
+    const result = await driveFlow({ install });
+    notes.push(
+      ...result.adaptations,
+      ...result.substitutions,
+      `a ${result.kind} run: the shell ran ${String(result.ran)} commands, the CLI asked ${String(result.prompts)} questions, answered y, in ${String(result.terminals)} terminal`,
+    );
+    return { first: result.firstAnswerMs };
+  } catch (error) {
+    return { blocked: messageOf(error).slice(0, 300) };
+  }
+};
+
+/**
+ * KPI 1, the first run: this checkout's build, packed, goes on a fresh root
+ * through the quick start's own lines, typed in order (the onboarding
+ * drive), to the first answer of the stand-in agent. The clock starts at
+ * the flow's first line and stops at the Node's `recordedAt` of the first
+ * completed answer; the stand-in sends its answer whole, so its first token
+ * arrives with it. Packing runs once, before every clock.
+ * @param {Options} options @returns {Promise<Measured>}
+ */
+const firstRunFromPack = async ({ runs }) => {
+  const pnpm = pnpmOf(process.env);
+  const folder = await realpath(
+    await mkdtemp(join(nodeRootFolder(), "maia-first-run-")),
+  );
+  const loads = /** @type {number[]} */ ([]);
+  const notes = [
+    "the install line takes this checkout's build, packed, in place of the published canary; every other package downloads into an empty pnpm store",
+    "the install lines run the pnpm that runs the command, with a fresh HOME",
+  ];
+  try {
+    const install = { packages: await packBuild(folder), pnpm };
+    const samples = await repeat(runs, () => {
+      loads.push(load1());
+      return firstRunOnce(install, notes);
+    });
+    const [blocked] = defined(pick(samples, "blocked"));
+    return {
+      ...(blocked === undefined ? {} : { blocked }),
+      executor: STAND_IN,
+      loads,
+      notes: [...new Set(notes)],
+      series: seriesIfAny("first-answer", "ms", pick(samples, "first")),
+    };
+  } finally {
+    await removeFolders(folder);
+  }
+};
+
 /** A p95 rule. @param {string} story @param {string} budget @param {Readonly<{ series: string; toUnit: number }>} target @returns {BudgetRule} */
 const p95Of = (story, budget, { series, toUnit }) => ({
   budget,
@@ -592,6 +668,14 @@ const MS = 1000;
 
 /** The KPIs, by ID, with the story budgets that judge each. @type {Readonly<Record<string, Kpi>>} */
 export const KPIS = {
+  ["first-run"]: {
+    budgets: [
+      p95Of("first-run", "wallSeconds", { series: "first-answer", toUnit: MS }),
+    ],
+    measure: firstRunFromPack,
+    runs: 5,
+    warmup: 0,
+  },
   ["idle-footprint"]: {
     budgets: [
       p95Of("idle-footprint", "rssMiB", {
@@ -768,7 +852,7 @@ export const verdictsOf = async (kpi, measured) =>
  */
 export const redact = (text, home) => {
   const rooted = text.replaceAll(
-    /[^\s'"]*\/maia-(?:install|onboarding)-[^\s'"/]+/gu,
+    /[^\s'"]*\/maia-(?:first-run|install|onboarding)-[^\s'"/]+/gu,
     "<root>",
   );
   return home === undefined || home === ""
