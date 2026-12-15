@@ -282,6 +282,21 @@ const SKIPPED = new Map<NonNullable<SetupItem["reason"]>, string>([
 const skipText = (item: SetupItem): string =>
   `${SKIPPED.get(item.reason ?? "missing") ?? ""}${item.endpoint?.hint === undefined ? "" : `; ${item.endpoint.hint}`}`;
 
+/**
+ * Why setup skipped a CLI, with the command its plan step names for a
+ * person (`claude auth login`, say), so a `--json` refusal says what to run
+ * as the text plan does.
+ */
+const withCommand = (plan: FilePlan, item: SetupItem): string => {
+  const said = skipText(item);
+  const command = plan.steps.find(
+    (step) => step.executor === item.executor,
+  )?.command;
+  return command === undefined || said.includes(command)
+    ? said
+    : `${said}; run '${command}'`;
+};
+
 const itemText = (item: SetupItem): string => {
   if (item.reason !== undefined)
     return `  ${item.executor}: skipped, ${skipText(item)}\n`;
@@ -482,7 +497,7 @@ const settled = (context: CommandContext, plan: SetupPlan): number => {
   }
   if (!context.json) context.io.stdout(previewText(plan));
   const reasons = plan.items
-    .map((item) => `${item.executor} ${skipText(item)}`)
+    .map((item) => `${item.executor} ${withCommand(plan.plan, item)}`)
     .join("; ");
   return reportError(
     {
