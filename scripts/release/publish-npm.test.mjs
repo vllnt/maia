@@ -20,12 +20,11 @@ import {
   alignedWaitMilliseconds,
   awaitAligned,
   awaitServed,
-  latestDrift,
-  latestPackages,
   missNote,
-  movesLatestForward,
+  movesTagForward,
   movesTagsOverOidc,
   pollMilliseconds,
+  publishArguments,
   publishBudgetMilliseconds,
   publishCommandMilliseconds,
   publishOutcome,
@@ -34,9 +33,11 @@ import {
   publishTagProblem,
   publishUserConfig,
   registryReadMilliseconds,
-  rerunTagProblem,
   servedBudgetMilliseconds,
   servedStep,
+  stagingTag,
+  tagDrift,
+  tagPackages,
   timeAllowed,
   versionAlreadyHeld,
   withSystemClock,
@@ -62,6 +63,20 @@ void test("publishes each package on its channel's tag, in order", () => {
   );
 });
 
+void test("publishes under the staging tag, never the channel tag or latest", () => {
+  const [step] = publishSteps({
+    directory: "out",
+    packages,
+    version: "0.1.0-canary.4",
+  });
+  assert.ok(step);
+  const npmArguments = publishArguments(step);
+  assert.equal(stagingTag, "staged");
+  assert.deepEqual(npmArguments.slice(-2), ["--tag", "staged"]);
+  assert.ok(!npmArguments.includes("canary"));
+  assert.ok(!npmArguments.includes("latest"));
+});
+
 void test("never plans a stable, next or nightly publish", () => {
   ["0.1.0", "1.0.0", "0.1.0-rc.1", "0.1.0-nightly.20261022.2"].forEach(
     (version) => {
@@ -74,19 +89,19 @@ void test("never plans a stable, next or nightly publish", () => {
   );
 });
 
-void test("moves latest to a canary only, for every public package", () => {
+void test("moves canary and latest to a canary only, for every public package", () => {
   assert.deepEqual(
-    latestPackages("0.1.0-canary.4"),
+    tagPackages("0.1.0-canary.4"),
     RELEASE_PACKAGES.map(({ id }) => id),
   );
   ["0.1.0", "1.0.0", "0.1.0-rc.1", "0.1.0-nightly.20261022.2"].forEach(
     (version) => {
-      assert.throws(() => latestPackages(version), /D-202/u, version);
+      assert.throws(() => tagPackages(version), /D-202/u, version);
     },
   );
 });
 
-void test("moves latest forward from nothing, another channel or an older canary only", () => {
+void test("moves a tag forward from nothing, another channel or an older canary only", () => {
   const canary = "0.1.0-canary.7";
   [
     "",
@@ -97,10 +112,10 @@ void test("moves latest forward from nothing, another channel or an older canary
     "0.1.0-canary.6",
     "0.0.9-canary.40",
   ].forEach((current) => {
-    assert.equal(movesLatestForward(current, canary), true, current);
+    assert.equal(movesTagForward(current, canary), true, current);
   });
   ["0.1.0-canary.7", "0.1.0-canary.10", "0.2.0-canary.1"].forEach((current) => {
-    assert.equal(movesLatestForward(current, canary), false, current);
+    assert.equal(movesTagForward(current, canary), false, current);
   });
 });
 
@@ -120,22 +135,36 @@ const drifted = {
   ["@maiaos/sdk"]: { canary: "0.1.0-canary.302" },
 };
 
-void test("finds no drift when latest names the newest canary of every package", async () => {
-  assert.deepEqual(await latestDrift(tagReads({})), []);
+void test("finds no drift when canary and latest name one version of every package", async () => {
+  assert.deepEqual(await tagDrift(tagReads({})), []);
 });
 
 void test("names each package whose latest lags its canary or has no canary", async () => {
-  assert.deepEqual(await latestDrift(tagReads(drifted)), [
+  assert.deepEqual(await tagDrift(tagReads(drifted)), [
     "@maiaos/sdk: latest (none), canary 0.1.0-canary.302",
     "@maiaos/cli: latest 0.1.0-canary.64, canary 0.1.0-canary.302",
     "@maiaos/node: latest 0.1.0-canary.64, canary (none)",
+    "@maiaos/node: canary (none), @maiaos/cli canary 0.1.0-canary.302",
   ]);
+});
+
+void test("names each package whose canary differs from the CLI's, the mix an install from canary would get", async () => {
+  const mixed = { canary: "0.1.0-canary.303", latest: "0.1.0-canary.303" };
+  assert.deepEqual(
+    await tagDrift(
+      tagReads({ ["@maiaos/agent"]: mixed, ["@maiaos/node"]: mixed }),
+    ),
+    [
+      "@maiaos/agent: canary 0.1.0-canary.303, @maiaos/cli canary 0.1.0-canary.302",
+      "@maiaos/node: canary 0.1.0-canary.303, @maiaos/cli canary 0.1.0-canary.302",
+    ],
+  );
 });
 
 void test("reads each package's dist-tags once per attempt", async () => {
   /** @type {string[]} */
   const read = [];
-  await latestDrift((id) => {
+  await tagDrift((id) => {
     read.push(id);
     return tagReads({})(id);
   });
@@ -169,7 +198,7 @@ void test("still fails on drift that lasts past the wait, and on a read that kee
     deadline: alignedWaitMilliseconds,
     readTags: tagReads(drifted),
   });
-  assert.equal(drift.length, 3);
+  assert.equal(drift.length, 4);
   assert.equal(
     lasting.state.sleeps.reduce((sum, sleep) => sum + sleep, 0),
     alignedWaitMilliseconds,
@@ -289,7 +318,7 @@ void test("stops before npm runs when the environment holds an npm credential", 
   });
 });
 
-void test("names its four commands when one is missing its options", () => {
+void test("names its five commands when one is missing its options", () => {
   [
     ["served", "--version", "0.1.0-canary.4"],
     ["publish", "--version", "0.1.0-canary.4"],
@@ -299,7 +328,7 @@ void test("names its four commands when one is missing its options", () => {
     assert.equal(result.status, 1, scriptArguments[0]);
     assert.match(
       result.stderr,
-      /Usage: publish-npm\.mjs publish --directory D --version V \| served --directory D --version V \| latest --version V \| aligned/u,
+      /Usage: publish-npm\.mjs publish --directory D --version V \| served --directory D --version V \| canary --version V \| latest --version V \| aligned/u,
     );
     assert.equal(result.recorded, undefined);
   });
@@ -311,19 +340,6 @@ void test("needs npm 11.21.0 or later to move dist-tags over OIDC", () => {
   assert.equal(movesTagsOverOidc("12.0.0"), true);
   assert.equal(movesTagsOverOidc("11.19.1"), false);
   assert.equal(movesTagsOverOidc("10.99.0"), false);
-});
-
-void test("a rerun skips a held version once its channel tag names it or newer", () => {
-  const canary = { channel: "canary", version: "0.1.0-canary.4" };
-  assert.equal(rerunTagProblem({ ...canary, tagged: "0.1.0-canary.4" }), "");
-  assert.equal(rerunTagProblem({ ...canary, tagged: "0.1.0-canary.10" }), "");
-  [
-    { ...canary, tagged: "" },
-    { ...canary, tagged: "0.1.0-canary.3" },
-    { ...canary, tagged: "0.1.0-nightly.20261023.1" },
-  ].forEach((tags) => {
-    assert.notEqual(rerunTagProblem(tags), "");
-  });
 });
 
 void test("a missing version does not publish under a newer channel tag", () => {
@@ -564,34 +580,28 @@ void test("reports how long the wait for a published version took", async () => 
   const { state, wait } = waitOf(["", "", packed], { canary: version });
   assert.equal(
     await servedStep(wait, packedCli),
-    `${cli.id}@${version}: on canary, served after ${String((2 * pollMilliseconds) / 1000)} s`,
+    `${cli.id}@${version}: served after ${String((2 * pollMilliseconds) / 1000)} s`,
   );
   assert.deepEqual(state.sleeps, [pollMilliseconds, pollMilliseconds]);
 });
 
-void test("takes a version npm serves already, under a tag that names it or a newer release", async () => {
+void test("takes a version npm serves already, whatever its channel tag names, and reads no tag", async () => {
   await Promise.all(
-    [version, newer].map(async (tagged) => {
+    [version, newer, "0.1.0-canary.2", ""].map(async (tagged) => {
       const { state, wait } = waitOf([packed], { canary: tagged });
+      const untagged = {
+        ...wait,
+        reads: {
+          ...wait.reads,
+          tagged: () => Promise.reject(new Error("the wait read a tag")),
+        },
+      };
       assert.equal(
-        await servedStep(wait, packedCli),
-        `${cli.id}@${version}: on canary, served after 0 s`,
+        await servedStep(untagged, packedCli),
+        `${cli.id}@${version}: served after 0 s`,
         tagged,
       );
       assert.deepEqual(state.sleeps, []);
-    }),
-  );
-});
-
-void test("keeps waiting while the channel tag names an older release, another channel or nothing", async () => {
-  await Promise.all(
-    ["0.1.0-canary.2", "0.1.0-nightly.20270101.1", ""].map(async (tagged) => {
-      const { wait } = waitOf([packed], { canary: tagged }, pollMilliseconds);
-      await assert.rejects(
-        servedStep(wait, packedCli),
-        new RegExp(`npm never served ${cli.id} canary on ${version}\\.`, "u"),
-        tagged,
-      );
     }),
   );
 });
@@ -725,7 +735,7 @@ void test("fresh publish checks dist-tags and publishes directly with zero integ
   });
 });
 
-void test("idempotent rerun reads integrity only after E403/E409 held and verifies bytes and tag", async () => {
+void test("idempotent rerun reads integrity only after E403/E409 held and verifies bytes", async () => {
   await Promise.all(
     heldFailures.map((stderr) =>
       withTemporaryTarballs(async ({ packedById, steps }) => {
@@ -740,11 +750,9 @@ void test("idempotent rerun reads integrity only after E403/E409 held and verifi
           "tagged:@maiaos/protocol",
           "publish:@maiaos/protocol",
           "integrity:@maiaos/protocol",
-          "tagged:@maiaos/protocol",
           "tagged:@maiaos/cli",
           "publish:@maiaos/cli",
           "integrity:@maiaos/cli",
-          "tagged:@maiaos/cli",
         ]);
         assert.deepEqual(lines, [
           `@maiaos/protocol@${version}: already published`,
@@ -775,23 +783,18 @@ void test("held rerun fails closed on integrity mismatch before later packages",
   });
 });
 
-void test("held rerun fails closed on a stale channel tag before later packages", async () => {
+void test("held rerun takes our bytes while canary still names the previous release, which moves only after the release", async () => {
   await withTemporaryTarballs(async ({ packedById, steps }) => {
-    const staleTag = recordedPublish({
+    const rerun = recordedPublish({
       integrity: (id) => packedById.get(id) ?? "",
       publish: () => ({ status: 1, stderr: heldFailures[1] ?? "" }),
       steps,
-      tagged: () => "0.1.0-canary.3",
+      tagged: () => "0.1.0-canary.6",
     });
-    await assert.rejects(
-      staleTag.run(),
-      /@maiaos\/protocol: canary names 0\.1\.0-canary\.3, not 0\.1\.0-canary\.7 or newer\./u,
-    );
-    assert.deepEqual(staleTag.events, [
-      "tagged:@maiaos/protocol",
-      "publish:@maiaos/protocol",
-      "integrity:@maiaos/protocol",
-      "tagged:@maiaos/protocol",
+    await rerun.run();
+    assert.deepEqual(rerun.lines, [
+      `@maiaos/protocol@${version}: already published`,
+      `@maiaos/cli@${version}: already published`,
     ]);
   });
 });
