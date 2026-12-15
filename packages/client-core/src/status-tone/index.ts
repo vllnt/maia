@@ -6,6 +6,7 @@ export type {
 export {
   detectedReadinessOf,
   EXECUTOR_READINESS,
+  EXECUTOR_SIGN_IN,
   executorAccountOf,
   executorReadinessOf,
 } from "./executor.js";

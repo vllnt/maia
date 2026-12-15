@@ -63,6 +63,7 @@ import {
   storyStep,
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
+import { providerConnect } from "./provider-connect.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
 
 /**
@@ -85,7 +86,8 @@ import { assertSandboxed } from "./sandbox.mjs";
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {(options: import("./onboarding-drive.mjs").DriveOptions) => Promise<import("./onboarding-drive.mjs").DriveResult>} Drive the onboarding drive, or a test's stand-in for it
  * @typedef {Readonly<{ from?: string; idleSeconds: number; product?: Product; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options `from` and `product`: the published packages a run installed and drives (`--from`)
- * @typedef {{ blocked?: string; executor: string; failed?: string; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
+ * @typedef {import("./kpi-result.mjs").Harness} Harness
+ * @typedef {{ blocked?: string; executor: string; failed?: string; harnesses?: Harness[]; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
  * @typedef {Readonly<{ id: string; kpi: Kpi; options: Options; out: string | undefined }>} Parsed a command line's KPI and options
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
@@ -972,6 +974,14 @@ export const KPIS = {
     runs: 1,
     warmup: 0,
   },
+  ["provider-connect"]: {
+    budgets: [
+      p95Of("provider-connect", "wallSeconds", { series: "flow", toUnit: MS }),
+    ],
+    measure: providerConnect,
+    runs: 5,
+    warmup: 0,
+  },
   ["resume-after-kill"]: {
     budgets: [
       p95Of("resume-after-kill", "recoverySeconds", {
@@ -1051,8 +1061,9 @@ export const SPEC = /^[\da-z][\w.+-]*$/iu;
 
 /**
  * The published packages `--from` names, or undefined without it. A spec
- * that is no dist-tag or version, or `--from` for `install`, which installs
- * the canary itself, throws.
+ * that is no dist-tag or version throws, and so does `--from` for
+ * `install`, which installs the canary itself, or `provider-connect`,
+ * which drives this checkout's build.
  * @param {string} id @param {ReadonlyArray<string>} rest
  */
 const fromOf = (id, rest) => {
@@ -1061,6 +1072,10 @@ const fromOf = (id, rest) => {
   if (id === "install")
     throw new Error(
       "install installs the canary itself, so it takes no --from",
+    );
+  if (id === "provider-connect")
+    throw new Error(
+      "provider-connect drives this checkout's build, so it takes no --from",
     );
   if (!SPEC.test(from))
     throw new Error(
@@ -1153,7 +1168,7 @@ export const verdictsOf = async (kpi, measured) =>
  */
 export const redact = (text, home) => {
   const rooted = text.replaceAll(
-    /[^\s'"]*\/maia-(?:first-run|install|onboarding)-[^\s'"/]+/gu,
+    /[^\s'"]*\/maia-(?:first-run|install|onboarding|provider-connect)-[^\s'"/]+/gu,
     "<root>",
   );
   return home === undefined || home === ""
@@ -1163,6 +1178,17 @@ export const redact = (text, home) => {
 
 /** @param {string} text */
 const clean = (text) => redact(text, process.env.HOME);
+
+/** A harness row without a fixture root or the home folder in its words. @param {Harness} harness @returns {Harness} */
+const cleanHarness = ({ personSteps, reason, ...rest }) => ({
+  ...rest,
+  personSteps: personSteps.map(clean),
+  ...(reason === undefined ? {} : { reason: clean(reason) }),
+});
+
+/** A result's harness rows, cleaned, when the KPI has them. @param {Measured} measured */
+const harnessesOf = ({ harnesses }) =>
+  harnesses === undefined ? {} : { harnesses: harnesses.map(cleanHarness) };
 
 /**
  * Why a story stopped: `failed` when a step it judges went wrong
@@ -1239,6 +1265,7 @@ export const measureParsed = async (argv, { id, kpi, options }, installed) => {
     commit: commitOf(),
     environment: environmentOf(measured.loads),
     executor: measured.executor,
+    ...harnessesOf(measured),
     kpi: id,
     measuredAt,
     notes: measured.notes.map(clean),

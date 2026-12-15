@@ -263,6 +263,15 @@ describeContained("Skills listing through the real process host", () => {
     });
   });
 
+  it("reads a new user's home, with no Skills folder yet, as ok with no folders", async () => {
+    const home = await realpath(
+      await mkdtemp(join(tmpdir(), "maia-skills-home-")),
+    );
+    const { reading } = await Effect.runPromise(listFor(home));
+    await rm(home, { force: true, recursive: true });
+    expect(reading).toEqual({ folders: [], status: "ok" });
+  });
+
   it("lists a large Skills folder inside the request deadline", async () => {
     const home = await realpath(
       await mkdtemp(join(tmpdir(), "maia-skills-home-")),

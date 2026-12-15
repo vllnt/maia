@@ -503,6 +503,74 @@ export type SkillsPackageFiles = Omit<
   "interpreterSha256"
 >;
 
+/** The manifest without the owner and mode check, for a fix command alone. */
+const looseManifest = (fs: FileSystem.FileSystem, root: string) =>
+  fs
+    .readFileString(join(root, "package.json"))
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(manifestSchema)));
+
+const looseOwnPackage = (
+  fs: FileSystem.FileSystem,
+  folder: string,
+): Effect.Effect<string, unknown> =>
+  looseManifest(fs, folder).pipe(
+    Effect.filterOrFail((manifest) => manifest.name === NODE_PACKAGE),
+    Effect.as(folder),
+    Effect.catch(() => {
+      const parent = dirname(folder);
+      return parent === folder ? fail : looseOwnPackage(fs, parent);
+    }),
+  );
+
+const looseClosure = (
+  fs: FileSystem.FileSystem,
+  root: string,
+  seen: Set<string>,
+): Effect.Effect<void> =>
+  seen.has(root)
+    ? Effect.void
+    : Effect.gen(function* () {
+        seen.add(root);
+        const manifest = yield* looseManifest(fs, root).pipe(
+          Effect.orElseSucceed((): Manifest => ({})),
+        );
+        yield* Effect.forEach(dependencyNames(manifest), (name) =>
+          dependencyRoot(fs, root, name).pipe(
+            Effect.flatMap((folder) => looseClosure(fs, folder, seen)),
+            Effect.ignore,
+          ),
+        );
+      });
+
+/**
+ * The real folders the Skills check reads: the Node's own package, whose
+ * manifest it checks, then the bundled Skills CLI and its dependencies,
+ * found as the check finds them but with no safety check. They are the
+ * folders a fix command for a group-writable install must name, in a pnpm
+ * global store too, where each sits in its own folder behind a symlink.
+ * @param moduleFile - the Node's own module
+ * @returns the folders, or none when the package does not resolve
+ */
+export const skillsPackageFolders = (
+  moduleFile: string,
+): Effect.Effect<readonly string[], never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const own = yield* looseOwnPackage(
+      fs,
+      dirname(yield* fs.realPath(moduleFile)),
+    );
+    const modules = own.includes(`${sep}node_modules${sep}`)
+      ? dirname(dirname(own))
+      : join(own, "node_modules");
+    const root = yield* fs
+      .realPath(join(own, "node_modules", "skills"))
+      .pipe(Effect.catch(() => fs.realPath(join(modules, "skills"))));
+    const seen = new Set<string>();
+    yield* looseClosure(fs, root, seen);
+    return [own, ...seen];
+  }).pipe(Effect.orElseSucceed((): readonly string[] => []));
+
 /** Any failure, whatever its cause, reads as one refusal that names no path. */
 export const inspectSkillsFiles = (
   input: InspectInput,

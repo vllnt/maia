@@ -72,8 +72,24 @@ jobs:
             sleep 20
           done
           echo "The registry serves $version."
+      # The Node's process host puts each worker tree in its own cgroup beside
+      # the Node's, and launches nothing unless that parent is a cgroup v2
+      # subtree the Node's user owns, offering cpu, memory and pids. On a
+      # user's machine the Node's systemd unit gives it one (Delegate=yes,
+      # DelegateSubgroup=node); this job's own cgroup is the runner service's,
+      # which root owns. A system unit run as this job's user, with the same
+      # two properties, gives the stories that layout without a test setting.
+      # sudo resets the environment, so the unit gets this job's values.
       - name: Run the stories against the published packages
-        run: pnpm canary:verify --from "$FROM" --out "$OUT"
+        run: |
+          sudo systemd-run --quiet --wait --collect --pipe \
+            "--uid=$(id -u)" "--gid=$(id -g)" \
+            -p Delegate=yes -p DelegateSubgroup=node \
+            "--working-directory=$PWD" \
+            "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
+            "--setenv=LANG=$LANG" "--setenv=RUNNER_TEMP=$RUNNER_TEMP" \
+            "--setenv=DO_NOT_TRACK=$DO_NOT_TRACK" \
+            -- "$(command -v pnpm)" canary:verify --from "$FROM" --out "$OUT"
       - name: Write the job summary
         if: ${{ !cancelled() }}
         run: |

@@ -605,7 +605,7 @@ void test("setup with nothing to do confirms nothing", async () => {
   assert.match(none.out.join(""), /codex-cli: skipped, signed out/u);
   assert.match(
     none.errors.join(""),
-    /No installed CLI is usable: claude-code its custom endpoint lives in ~\/\.claude\/settings\.json, which Maia's Claude Sessions do not load; .*; codex-cli signed out; sign in with the CLI itself first\./u,
+    /No installed CLI is usable: claude-code its custom endpoint lives in ~\/\.claude\/settings\.json, which Maia's Claude Sessions do not load; .*; codex-cli signed out; sign in with the CLI itself first; run 'codex login'\./u,
   );
 
   const noneJson = fixture({
@@ -622,7 +622,7 @@ void test("setup with nothing to do confirms nothing", async () => {
   assert.deepEqual(JSON.parse(noneJson.errors.join("")), {
     error: {
       code: "resource_not_found",
-      message: `No installed CLI is usable: claude-code its custom endpoint lives in ~/.claude/settings.json, which Maia's Claude Sessions do not load; ${gatewayHint}; codex-cli signed out; sign in with the CLI itself first.`,
+      message: `No installed CLI is usable: claude-code its custom endpoint lives in ~/.claude/settings.json, which Maia's Claude Sessions do not load; ${gatewayHint}; codex-cli signed out; sign in with the CLI itself first; run 'codex login'.`,
       retryable: false,
     },
     ok: false,

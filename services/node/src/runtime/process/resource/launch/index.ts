@@ -29,6 +29,8 @@ export {
   releaseIdentityOf,
   type ResolvedManagedPiWorkerArtifact,
   verifyResolvedManagedPiWorkerArtifact,
+  writablePackageFolder,
+  writablePackagesRefusal,
 } from "./managed-pi-artifact.js";
 export {
   managedPiAuthorizationForRequest,
@@ -45,6 +47,7 @@ export {
   type ResolvedSkillsPackage,
   SKILLS_PACKAGE_VERSION,
   type SkillsPackageFiles,
+  skillsPackageFolders,
   verifySkillsPackage,
 } from "./skills-package.js";
 export {

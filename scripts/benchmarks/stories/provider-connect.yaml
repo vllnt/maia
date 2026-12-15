@@ -1,0 +1,16 @@
+# The measuring runner stops where the sign-in, this story's one
+# intervention, begins: it neither runs this verifier nor counts
+# interventions. docs/contributing/benchmarks.mdx says what it measures.
+id: provider-connect
+title: Connect the coding agents
+intent: Connect every coding agent installed on this machine, and learn for each one what still needs a person before it can work.
+setup:
+  - host: a clean machine with coding-agent CLIs installed, none of them signed in
+  - node: running, never configured
+verifier: verifiers/provider-connect.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 1
+tags:
+  - onboarding
+  - agents

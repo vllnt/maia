@@ -3,6 +3,7 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
   ManagedPiWorkerCommand,
   ManagedPiWorkerEvent,
@@ -35,6 +36,7 @@ import {
   type ProcessResourceManagerService,
   processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
+import type * as Launch from "../../runtime/process/resource/launch/index.js";
 import type {
   ManagedPiWorkerReleaseIdentity,
   ResolvedManagedPiWorkerArtifact,
@@ -78,36 +80,72 @@ const artifactUnavailable = (): NodeRuntimeError =>
     "The packaged managed Pi worker artifact is unavailable.",
   );
 
+type ArtifactModule = typeof Launch;
+
+const loadArtifactModule = Effect.tryPromise({
+  catch: artifactUnavailable,
+  try: async () => import("../../runtime/process/resource/launch/index.js"),
+});
+
+/**
+ * The refusal a person reads: the group-writable package names the chmod
+ * that fixes it, with the bundled Skills CLI's folders the same umask left
+ * writable; a missing, unreadable or changed package keeps its own message;
+ * any other cause stays generic.
+ */
+const refusalOf = Effect.fnUntraced(function* (
+  launch: ArtifactModule,
+  error: unknown,
+  paths: {
+    /** The worker entry the check read. */
+    readonly entry: string;
+    /** The entry a caller named, or this module: it names the restore step. */
+    readonly selected: string;
+    readonly skillsFrom: string;
+  },
+) {
+  const folder = launch.writablePackageFolder(error, paths.entry);
+  if (folder !== undefined) {
+    const skills = yield* launch
+      .skillsPackageFolders(paths.skillsFrom)
+      .pipe(Effect.provide(NodeFileSystem.layer));
+    return launch.writablePackagesRefusal([folder, ...skills]);
+  }
+  const named = launch.managedPiWorkerArtifactAccessError(
+    error,
+    paths.selected,
+  );
+  return named instanceof NodeRuntimeError && named.code === "path_invalid"
+    ? named
+    : artifactUnavailable();
+});
+
 export const resolveManagedPiWorkerArtifact = Effect.fn(
   "ManagedPi.resolveWorkerArtifact",
 )(function* (
   expectedRelease?: ManagedPiWorkerReleaseIdentity,
   entryPath?: string,
+  /** The Node module the bundled Skills CLI resolves from; tests point it at a stand-in install. */
+  skillsFrom: string = fileURLToPath(import.meta.url),
 ): Effect.fn.Return<ResolvedManagedPiWorkerArtifact, NodeRuntimeError> {
-  const artifactModule = yield* Effect.tryPromise({
-    catch: artifactUnavailable,
-    try: async () => import("../../runtime/process/resource/launch/index.js"),
-  });
+  const launch = yield* loadArtifactModule;
+  const entry =
+    entryPath ??
+    fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker"));
+  const release = expectedRelease === undefined ? {} : { expectedRelease };
   return yield* Effect.try({
-    // A refusal that names its cause and fix (a missing, unreadable or
-    // changed package) keeps its message; any other cause stays generic.
-    catch: (error) => {
-      const named = artifactModule.managedPiWorkerArtifactAccessError(
-        error,
-        entryPath ?? fileURLToPath(import.meta.url),
-      );
-      return named instanceof NodeRuntimeError && named.code === "path_invalid"
-        ? named
-        : artifactUnavailable();
-    },
+    catch: (error) => error,
     try: () =>
-      artifactModule.inspectManagedPiWorkerArtifact({
-        entryPath:
-          entryPath ??
-          fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker")),
-        ...(expectedRelease === undefined ? {} : { expectedRelease }),
-      }),
-  });
+      launch.inspectManagedPiWorkerArtifact({ entryPath: entry, ...release }),
+  }).pipe(
+    Effect.catch((error) =>
+      refusalOf(launch, error, {
+        entry,
+        selected: entryPath ?? fileURLToPath(import.meta.url),
+        skillsFrom,
+      }).pipe(Effect.flatMap(Effect.fail)),
+    ),
+  );
 });
 
 const assertPrivateDirectory = async (path: string): Promise<void> => {

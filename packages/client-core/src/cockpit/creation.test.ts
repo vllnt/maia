@@ -331,3 +331,27 @@ void test("an executor reads as its product name, and an unnamed kind as itself"
   assert.deepEqual(EXECUTOR_KINDS.map(executorLabel), ["Codex", "Claude Code"]);
   assert.equal(executorLabel("pi"), "pi");
 });
+
+void test("a Project with no ready Workspace is refused without naming an ID the person never gave", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation({
+        ...node.client,
+        listWorkspaces: () =>
+          Promise.resolve({ items: [], method: "workspace.list" }),
+      });
+      const unnamed = yield* Effect.flip(creation.preview(draft("a")));
+      assert.equal(
+        unnamed.message,
+        "This Project has no ready execution Workspace.",
+      );
+      const named = yield* Effect.flip(
+        creation.preview(draft("a", { workspaceId: "workspace_2" })),
+      );
+      assert.equal(
+        named.message,
+        "This Project has no ready execution Workspace by that ID.",
+      );
+    }),
+  ));

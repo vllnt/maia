@@ -373,7 +373,7 @@ describe("starting a Session with its first message", () => {
     expect(end).toStrictEqual({
       failure: {
         step: FAILED_STEP["workspace.list"],
-        text: "The Project has no ready execution Workspace by that ID.",
+        text: "The Project has no ready execution Workspace.",
       },
       status: "failed",
     });
