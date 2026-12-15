@@ -1,9 +1,17 @@
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { cpus, loadavg, release, totalmem, type } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
 import * as Schema from "effect/Schema";
+
+import { percentile } from "./onboarding-drive.mjs";
 
 /**
  * One measured KPI of a story, as `measure.mjs` writes it: every raw sample
@@ -121,16 +129,9 @@ export const decodeKpiResult = (input) => {
   }
 };
 
-/** Nearest-rank percentile. @param {ReadonlyArray<number>} samples @param {number} rank */
-export const percentile = (samples, rank) => {
-  const value = samples.toSorted((a, b) => a - b)[
-    Math.ceil((rank / 100) * samples.length) - 1
-  ];
-  if (value === undefined) throw new Error("a percentile needs samples");
-  return value;
-};
-
 /**
+ * A series with its nearest-rank p50 and p95; one without samples fails to
+ * decode.
  * @param {string} name @param {Series["unit"]} unit @param {ReadonlyArray<number>} samples
  * @returns {Series}
  */
@@ -197,21 +198,26 @@ export const environmentOf = (loads) => ({
 });
 
 /**
- * Writes the result to `<directory>/<kpi>-<UTC time>.json`, readable by its
- * owner alone: a temporary name first, then a rename, so a reader never sees
- * half a file. It decodes again first. Returns the path.
+ * Writes the result to `<directory>/<kpi>-<UTC time to the millisecond>.json`,
+ * readable by its owner alone: a temporary name first, then a hard link, so a
+ * reader never sees half a file and an existing result fails with EEXIST
+ * instead of replacing it. It decodes again first. Returns the path.
  * @param {string} directory @param {KpiResult} result
  */
 export const writeKpiResult = (directory, result) => {
   const checked = decodeKpiResult(result);
-  const stamp = checked.measuredAt.replaceAll(/[:.]/gu, "").slice(0, 15);
-  const file = join(directory, `${checked.kpi}-${stamp}Z.json`);
+  const stamp = checked.measuredAt.replaceAll(":", "");
+  const file = join(directory, `${checked.kpi}-${stamp}.json`);
   const partial = `${file}.${String(process.pid)}.partial`;
   writeFileSync(partial, `${JSON.stringify(checked, undefined, 2)}\n`, {
     flag: "wx",
     mode: 0o600,
   });
-  chmodSync(partial, 0o600);
-  renameSync(partial, file);
+  try {
+    chmodSync(partial, 0o600);
+    linkSync(partial, file);
+  } finally {
+    unlinkSync(partial);
+  }
   return file;
 };

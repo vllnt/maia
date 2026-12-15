@@ -4,18 +4,23 @@ import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
-import { clearTimeout, setTimeout } from "node:timers";
+
+import { readUsage } from "../metrics/terminal/usage.mjs";
 
 import {
   at,
-  CLI_BIN,
+  cliCommand,
+  firstAnswer,
+  guardExit,
+  isAnswer,
   killGroup,
   makeFixture,
   NODE_BIN,
   READY_LINE,
-  recordsOf,
   removeFolders,
   sandboxRuns,
+  stop,
+  withinTime,
 } from "./onboarding-drive.mjs";
 
 /**
@@ -26,10 +31,9 @@ import {
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {Readonly<{ child: ChildProcess; spawnedAt: number }>} RunningNode
- * @typedef {Readonly<{ fixture: Fixture; node: RunningNode; notes: string[]; placement: ReadonlyArray<string>; project: string }>} Ready a set-up Node and where its Sessions run
+ * @typedef {Fixture & Readonly<{ held: ChildProcess[]; release: () => void }>} Guarded a fixture whose Nodes and folders an interrupt removes, until `tearDown`
+ * @typedef {Readonly<{ fixture: Guarded; node: RunningNode; notes: string[]; placement: ReadonlyArray<string>; project: string }>} Ready a set-up Node and where its Sessions run
  */
-
-const STEP_TIMEOUT_MS = 120_000;
 
 export const ACTIVE_CAP =
   "the Node may run 64 active Sessions, not the default 8";
@@ -41,25 +45,6 @@ export const CAPACITY =
 /** @param {unknown} error */
 export const messageOf = (error) =>
   error instanceof Error ? error.message : String(error);
-
-/**
- * Rejects with `what` when `promise` has not settled in `milliseconds`.
- * @template T @param {Promise<T>} promise @param {string} what @param {number} [milliseconds]
- * @returns {Promise<T>}
- */
-export const within = (promise, what, milliseconds = STEP_TIMEOUT_MS) => {
-  /** @type {{ id?: NodeJS.Timeout }} */
-  const timer = {};
-  /** @type {Promise<never>} */
-  const deadline = new Promise((_resolve, reject) => {
-    timer.id = setTimeout(() => {
-      reject(new Error(`${what} took longer than ${String(milliseconds)} ms`));
-    }, milliseconds);
-  });
-  return Promise.race([promise, deadline]).finally(() => {
-    clearTimeout(timer.id);
-  });
-};
 
 /** A string at `path`, or a failure naming the path. @param {unknown} value @param {ReadonlyArray<string>} path */
 export const textAt = (value, path) => {
@@ -103,20 +88,6 @@ export const resultOf = (name, code, text) => {
 };
 
 /**
- * The command that runs the CLI under test: `MAIA_BENCH_CLI` from the
- * fixture's environment, as the story verifiers read it, or this checkout's
- * build.
- * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_
- * @returns {[string, string[]]}
- */
-export const cliCommand = (fixture, arguments_) => {
-  const installed = fixture.environment.MAIA_BENCH_CLI;
-  return installed === undefined
-    ? [process.execPath, [CLI_BIN, "--json", ...arguments_]]
-    : [installed, ["--json", ...arguments_]];
-};
-
-/**
  * `maia --json <arguments>` against a fixture's Node. The CLI prints its
  * body on standard output, or on standard error when it has none there.
  * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_ @param {string} [input]
@@ -149,9 +120,7 @@ export const cli = (fixture, arguments_, input) => {
         .catch(reject);
     });
   });
-  return within(done, name).finally(() => {
-    if (child.exitCode === null) child.kill("SIGKILL");
-  });
+  return withinTime(done, name, () => child.kill("SIGKILL"));
 };
 
 /**
@@ -181,10 +150,22 @@ const readyOf = (child, spawnedAt) => {
 };
 
 /**
+ * Until released, an exit, SIGINT or SIGTERM kills each Node started on the
+ * fixture and removes its folders (`guardExit`): the Node runs in its own
+ * process group, which an interrupted run would leave behind.
+ * @param {Fixture} fixture @returns {Guarded}
+ */
+export const guard = (fixture) => {
+  /** @type {ChildProcess[]} */
+  const held = [];
+  return { ...fixture, held, release: guardExit({ held }, fixture) };
+};
+
+/**
  * Starts a Node in its own process group and resolves once it printed its
  * ready line. `spawnedAt` holds the wall-clock time of the spawn.
  * `command` runs the Node: this checkout's build by default.
- * @param {Fixture} fixture @param {ReadonlyArray<string>} [command]
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} [command]
  * @returns {Promise<RunningNode>}
  */
 export const startNode = (fixture, command = [process.execPath, NODE_BIN]) => {
@@ -196,28 +177,18 @@ export const startNode = (fixture, command = [process.execPath, NODE_BIN]) => {
     env: fixture.environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  return within(readyOf(child, spawnedAt), "the Node to be ready").catch(
-    (/** @type {unknown} */ error) => {
-      killGroup(child, "SIGKILL");
-      throw error;
-    },
-  );
-};
-
-/**
- * Stops a Node this run started: SIGTERM to its group with SIGKILL after
- * 15 s, or SIGKILL at once.
- * @param {RunningNode} node @param {"SIGKILL" | "SIGTERM"} signal
- */
-export const stopNode = async ({ child }, signal) => {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  killGroup(child, signal);
-  const timer = setTimeout(() => {
+  fixture.held.push(child);
+  const stopAll = () => {
     killGroup(child, "SIGKILL");
-  }, 15_000);
-  await exited;
-  clearTimeout(timer);
+  };
+  return withinTime(
+    readyOf(child, spawnedAt),
+    "the Node to be ready",
+    stopAll,
+  ).catch((/** @type {unknown} */ error) => {
+    stopAll();
+    throw error;
+  });
 };
 
 /** The numeric entries of a /proc folder. @param {string} proc */
@@ -266,10 +237,33 @@ export const processTree = (pid, proc = "/proc") => {
   return walk(pid);
 };
 
-/** Stops the Node and anything left from it, then removes the fixture. @param {Fixture} fixture @param {RunningNode | undefined} node */
+/**
+ * The PSS of a Node, and of the Node with its descendants and the stray
+ * processes of its root. A Node that has ended throws: it measured nothing.
+ * @param {number} pid @param {string} root @param {string} [proc]
+ */
+export const pssOf = (pid, root, proc = "/proc") => {
+  const node = readUsage(pid, proc)?.pssBytes;
+  if (node === undefined)
+    throw new Error(
+      `the Node (PID ${String(pid)}) ended before the run read its PSS`,
+    );
+  const ids = new Set([
+    ...processTree(pid, proc),
+    ...strayProcesses(root, proc),
+  ]);
+  const pss = [...ids].map((id) => readUsage(id, proc)?.pssBytes ?? 0);
+  return { node, tree: pss.reduce((sum, value) => sum + value, 0) };
+};
+
+/**
+ * Stops the Node and anything left from it, removes the fixture, then
+ * releases its guard.
+ * @param {Guarded} fixture @param {RunningNode | undefined} node
+ */
 export const tearDown = async (fixture, node) => {
   try {
-    if (node !== undefined) await stopNode(node, "SIGTERM");
+    if (node !== undefined) await stop(node.child);
   } finally {
     strayProcesses(fixture.root).forEach((pid) => {
       try {
@@ -279,17 +273,24 @@ export const tearDown = async (fixture, node) => {
       }
     });
     await removeFolders(fixture.root, fixture.bin);
+    fixture.release();
   }
 };
 
 /**
  * `maia setup --yes` in the fixture's repository registers it as a Project
- * and grants it the agent's account; each account then may run 64 Sessions,
- * so earlier Sessions can stay open. Resolves with the Project's ID.
+ * and grants it the agent's account. Resolves with the Project's ID.
  * @param {Fixture} fixture
  */
-export const setUp = async (fixture) => {
-  const setup = await cli(fixture, ["setup", "--yes"]);
+export const setUp = async (fixture) =>
+  textAt(await cli(fixture, ["setup", "--yes"]), ["project", "projectId"]);
+
+/**
+ * Each agent account may run 64 Sessions, not 2, so earlier Sessions can
+ * stay open.
+ * @param {Fixture} fixture
+ */
+export const raiseCapacity = async (fixture) => {
   const connections = at(await cli(fixture, ["connection", "list"]), ["items"]);
   await Promise.all(
     (Array.isArray(connections) ? connections : []).map((connection) =>
@@ -305,7 +306,6 @@ export const setUp = async (fixture) => {
       ]),
     ),
   );
-  return textAt(setup, ["project", "projectId"]);
 };
 
 /** The text of a message item, from its text or its text parts. @param {unknown} record */
@@ -322,60 +322,16 @@ export const itemText = (record) => {
 };
 
 /**
- * A matcher of the first assistant record, of one turn when named, whose
- * text passes `text`.
+ * A matcher of the first completed assistant message (`isAnswer`), of one
+ * turn when named, whose text passes `text`.
  * @param {string} [turn] @param {(text: string) => boolean} [text]
  */
 export const answerOf =
   (turn, text = () => true) =>
   (/** @type {unknown} */ record) =>
-    at(record, ["item", "kind"]) === "message" &&
-    at(record, ["item", "role"]) === "assistant" &&
+    isAnswer(record) &&
     (turn === undefined || at(record, ["turnId"]) === turn) &&
     text(itemText(record));
-
-/** The `recordedAt` of the first record a stream chunk holds that matches. @param {string} lines @param {(record: unknown) => boolean} matches */
-const matchedTime = (lines, matches) => {
-  const record = lines
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .flatMap(recordsOf)
-    .find(matches);
-  if (record === undefined) return;
-  const time = Date.parse(String(at(record, ["recordedAt"])));
-  if (Number.isNaN(time)) throw new Error("a stream record without recordedAt");
-  return time;
-};
-
-/**
- * Resolves with the `recordedAt` of the first matching record a stream
- * prints; an end of the stream first rejects.
- * @param {ChildProcess} child @param {string} session @param {(record: unknown) => boolean} matches
- * @returns {Promise<number>}
- */
-const firstMatch = (child, session, matches) => {
-  const buffer = { text: "" };
-  return new Promise((resolve, reject) => {
-    child.stdout?.on("data", (/** @type {Buffer} */ chunk) => {
-      const lines = buffer.text + chunk.toString("utf8");
-      const end = lines.lastIndexOf("\n") + 1;
-      buffer.text = lines.slice(end);
-      try {
-        const time = matchedTime(lines.slice(0, end), matches);
-        if (time !== undefined) resolve(time);
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-    child.once("close", (code) => {
-      reject(
-        new Error(
-          `the stream of ${session} ended (${String(code)}) before the record`,
-        ),
-      );
-    });
-  });
-};
 
 /**
  * Follows a Session's stream (`maia --json session attach`) until a record
@@ -384,18 +340,11 @@ const firstMatch = (child, session, matches) => {
  * @param {Fixture} fixture @param {string} session @param {(record: unknown) => boolean} matches
  * @returns {Promise<number>}
  */
-export const recordTime = (fixture, session, matches) => {
-  const child = spawn(...cliCommand(fixture, ["session", "attach", session]), {
-    cwd: fixture.repository,
-    env: fixture.environment,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  return within(
-    firstMatch(child, session, matches),
-    `a record on ${session}`,
-  ).finally(() => {
-    child.kill("SIGTERM");
-  });
+export const recordTime = async (fixture, session, matches) => {
+  const record = await firstAnswer(session, fixture, matches);
+  const time = Date.parse(String(at(record, ["recordedAt"])));
+  if (Number.isNaN(time)) throw new Error("a stream record without recordedAt");
+  return time;
 };
 
 /**
@@ -485,7 +434,7 @@ export const sendTurn = async (fixture, session, { now = false, text }) =>
  * @returns {Promise<Ready>}
  */
 export const readyNode = async (warm = false) => {
-  const fixture = await makeFixture(false);
+  const fixture = guard(await makeFixture(false));
   /** @type {RunningNode | undefined} */
   let node;
   try {
@@ -495,9 +444,13 @@ export const readyNode = async (warm = false) => {
       config,
       settings.replace("[node]\n", "[node]\nmax_active_sessions = 64\n"),
     );
-    if (warm) await stopNode(await startNode(fixture), "SIGTERM");
+    if (warm) {
+      const first = await startNode(fixture);
+      await stop(first.child);
+    }
     node = await startNode(fixture);
     const project = await setUp(fixture);
+    await raiseCapacity(fixture);
     const notes = [HEADROOM_OFF, ACTIVE_CAP, CAPACITY];
     if (await sandboxRuns(fixture))
       return { fixture, node, notes, placement: ["--base", "HEAD"], project };

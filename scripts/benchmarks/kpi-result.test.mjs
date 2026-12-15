@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +15,6 @@ import {
   environmentOf,
   judge,
   KPI_SCHEMA,
-  percentile,
   seriesOf,
   writeKpiResult,
 } from "./kpi-result.mjs";
@@ -37,7 +42,10 @@ void test("a series keeps its raw samples and takes nearest-rank percentiles", (
   assert.deepEqual(series.samples, [30, 10, 20, 40]);
   assert.equal(series.p50, 20);
   assert.equal(series.p95, 40);
-  assert.throws(() => percentile([], 50), /needs samples/u);
+  assert.throws(
+    () => decodeKpiResult({ ...result(), series: [seriesOf("x", "ms", [])] }),
+    /start-and-send: /u,
+  );
 });
 
 void test("a series within its story budget passes and one over it fails", () => {
@@ -102,8 +110,18 @@ void test("a written result is its owner's alone and never overwritten", (contex
     rmSync(directory, { force: true, recursive: true });
   });
   const file = writeKpiResult(directory, decodeKpiResult(result()));
-  assert.equal(file, join(directory, "start-and-send-2026-12-15T0230Z.json"));
+  assert.equal(
+    file,
+    join(directory, "start-and-send-2026-12-15T023012.345Z.json"),
+  );
   assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.throws(
+    () => writeKpiResult(directory, { ...result(), runs: 7 }),
+    /EEXIST/u,
+  );
+  assert.deepEqual(readdirSync(directory), [
+    "start-and-send-2026-12-15T023012.345Z.json",
+  ]);
   /** @type {{ runs: number }} */
   const written = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(written.runs, 3);
@@ -111,4 +129,23 @@ void test("a written result is its owner's alone and never overwritten", (contex
     () => writeKpiResult(directory, { ...result(), runs: 0 }),
     /start-and-send: /u,
   );
+});
+
+void test("two results in the same minute go to two files", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "kpi-result-"));
+  context.after(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const at = (/** @type {string} */ time, /** @type {number} */ runs) =>
+    writeKpiResult(directory, { ...result(), measuredAt: time, runs });
+  const first = at("2026-12-15T02:30:01.000Z", 2);
+  const second = at("2026-12-15T02:30:59.000Z", 4);
+  assert.notEqual(first, second);
+  assert.deepEqual(readdirSync(directory).toSorted(), [
+    "start-and-send-2026-12-15T023001.000Z.json",
+    "start-and-send-2026-12-15T023059.000Z.json",
+  ]);
+  /** @type {{ runs: number }} */
+  const kept = JSON.parse(readFileSync(first, "utf8"));
+  assert.equal(kept.runs, 2);
 });

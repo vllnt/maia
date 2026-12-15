@@ -283,7 +283,7 @@ export const makeFixture = async (headroom) => {
  * @param {Promise<T>} promise @param {string} what @param {() => void} onTimeout
  * @returns {Promise<T>}
  */
-const withinTime = (promise, what, onTimeout) => {
+export const withinTime = (promise, what, onTimeout) => {
   /** @type {{ id?: NodeJS.Timeout }} */
   const timer = {};
   /** @type {Promise<T>} */
@@ -395,7 +395,7 @@ const inForeground = (line, { cwd, environment }, held) => {
 };
 
 /** Stops a held command and its process group. @param {ChildProcess} child */
-const stop = async (child) => {
+export const stop = async (child) => {
   if (ended(child)) return;
   const exited = new Promise((resolve) => child.once("exit", resolve));
   killGroup(child, "SIGTERM");
@@ -407,12 +407,26 @@ const stop = async (child) => {
 };
 
 /**
+ * The command that runs the CLI with `--json`: `MAIA_BENCH_CLI` from the
+ * fixture's environment, as the story verifiers read it, or this checkout's
+ * build.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_
+ * @returns {[string, string[]]}
+ */
+export const cliCommand = (fixture, arguments_) => {
+  const installed = fixture.environment.MAIA_BENCH_CLI;
+  return installed === undefined
+    ? [process.execPath, [CLI_BIN, "--json", ...arguments_]]
+    : [installed, ["--json", ...arguments_]];
+};
+
+/**
  * The CLI with `--json` and its standard output, for what the drive reads
  * beside the flow; it counts nothing.
  * @param {ReadonlyArray<string>} arguments_ @param {Fixture} fixture
  */
 const cliJson = (arguments_, fixture) =>
-  spawn(process.execPath, [CLI_BIN, "--json", ...arguments_], {
+  spawn(...cliCommand(fixture, arguments_), {
     cwd: fixture.root,
     env: fixture.environment,
     stdio: ["ignore", "pipe", "pipe"],
@@ -446,7 +460,7 @@ export const sandboxRuns = async (fixture) => {
 };
 
 /** @param {unknown} record */
-const isAnswer = (record) =>
+export const isAnswer = (record) =>
   at(record, ["type"]) === "item.completed" &&
   at(record, ["item", "kind"]) === "message" &&
   at(record, ["item", "role"]) === "assistant";
@@ -458,22 +472,31 @@ export const recordsOf = (line) => {
 };
 
 /**
- * Follows the Session's stream until its first answer item.
- * @param {string} session @param {Fixture} fixture
+ * The first record of complete stream lines that matches.
+ * @param {ReadonlyArray<string>} lines @param {(record: unknown) => boolean} matches
  */
-const firstAnswer = (session, fixture) => {
+const matchIn = (lines, matches) =>
+  lines
+    .filter((line) => line.trim() !== "")
+    .flatMap(recordsOf)
+    .find(matches);
+
+/**
+ * Follows the Session's stream until its first answer item, or the first
+ * record that `matches`, and resolves with that record.
+ * @param {string} session @param {Fixture} fixture @param {(record: unknown) => boolean} [matches]
+ */
+export const firstAnswer = (session, fixture, matches = isAnswer) => {
   const child = cliJson(["session", "attach", session], fixture);
   const buffer = { text: "" };
-  /** @type {Promise<true>} */
+  /** @type {Promise<unknown>} */
   const answered = new Promise((resolve, reject) => {
     child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
       const lines = (buffer.text + chunk.toString("utf8")).split("\n");
       buffer.text = lines.pop() ?? "";
       try {
-        const records = lines
-          .filter((line) => line.trim() !== "")
-          .flatMap(recordsOf);
-        if (records.some(isAnswer)) resolve(true);
+        const found = matchIn(lines, matches);
+        if (found !== undefined) resolve(found);
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -608,10 +631,10 @@ const resultOf = (tally) => ({
  * Until released, an exit, SIGINT or SIGTERM kills every held process group
  * and removes the drive's folders; the guard raises a signal again when no
  * other listener takes it.
- * @param {Tally} tally @param {Fixture} fixture
+ * @param {Pick<Tally, "held">} tally @param {Pick<Fixture, "bin" | "root">} fixture
  * @returns {() => void} the release
  */
-const guardExit = (tally, fixture) => {
+export const guardExit = (tally, fixture) => {
   const abandon = () => {
     tally.held.forEach((child) => {
       killGroup(child, "SIGKILL");
@@ -701,7 +724,7 @@ export const cannotDrive = () => {
 };
 
 /** Nearest-rank percentile. @param {ReadonlyArray<number>} samples @param {number} rank */
-const percentile = (samples, rank) =>
+export const percentile = (samples, rank) =>
   [...samples].sort((left, right) => left - right)[
     Math.ceil((rank / 100) * samples.length) - 1
   ] ?? Number.NaN;

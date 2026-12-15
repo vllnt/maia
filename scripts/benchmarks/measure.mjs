@@ -18,7 +18,6 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
-import { readUsage } from "../metrics/terminal/usage.mjs";
 
 import {
   BUSY_LOAD,
@@ -33,19 +32,25 @@ import {
 import {
   answerOf,
   createSession,
+  guard,
   messageOf,
-  processTree,
+  pssOf,
   readyNode,
   recordTime,
   sendTurn,
   sessionFailure,
   setUp,
   startNode,
-  stopNode,
   stopSession,
   tearDown,
 } from "./measure-node.mjs";
-import { at, cannotDrive, REPOSITORY_ROOT } from "./onboarding-drive.mjs";
+import {
+  at,
+  cannotDrive,
+  killGroup,
+  REPOSITORY_ROOT,
+  stop,
+} from "./onboarding-drive.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -58,13 +63,14 @@ import { at, cannotDrive, REPOSITORY_ROOT } from "./onboarding-drive.mjs";
  *
  * @typedef {import("./kpi-result.mjs").Series} Series
  * @typedef {import("./kpi-result.mjs").BudgetRule} BudgetRule
+ * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {Readonly<{ idleSeconds: number; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options
  * @typedef {{ blocked?: string; executor: string; loads: number[]; notes: string[]; series: Series[] }} Measured
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
- * @typedef {Readonly<{ fixture: Fixture; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
+ * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
 
 const STAND_IN = "codex-cli (stand-in agent)";
@@ -106,7 +112,7 @@ const answeredSession = async (ready) => {
 /**
  * KPI 2: a new Session to its first answer. The clock starts as `maia
  * session create` spawns and stops at the `recordedAt` of the first
- * assistant record. Warm-up Sessions do not count.
+ * completed assistant message. Warm-up Sessions do not count.
  * @param {Options} options @returns {Promise<Measured>}
  */
 const startAndSend = async ({ runs, warmup }) => {
@@ -140,11 +146,14 @@ const startAndSend = async ({ runs, warmup }) => {
  * One restart of the Node under a Session: the time from the new Node's
  * spawn to its ready line, and to the answer to a new message. A Session
  * that comes back failed gives its failure instead of an answer.
- * @param {{ node?: RunningNode }} state @param {Readonly<{ fixture: Fixture; session: string; signal: "SIGKILL" | "SIGTERM" }>} target @param {number} index
+ * @param {{ node?: RunningNode }} state @param {Readonly<{ fixture: Guarded; session: string; signal: "SIGKILL" | "SIGTERM" }>} target @param {number} index
  * @returns {Promise<{ back?: number; blocked?: string; ready: number }>}
  */
 const restartOnce = async (state, { fixture, session, signal }, index) => {
-  if (state.node !== undefined) await stopNode(state.node, signal);
+  if (state.node !== undefined) {
+    if (signal === "SIGKILL") killGroup(state.node.child, "SIGKILL");
+    await stop(state.node.child);
+  }
   state.node = undefined;
   const node = await startNode(fixture);
   state.node = node;
@@ -161,7 +170,8 @@ const restartOnce = async (state, { fixture, session, signal }, index) => {
 };
 
 /**
- * The restart KPI's result; a Session that came back failed blocks it.
+ * The restart KPI's result; a Session that came back failed blocks it, and
+ * a blocked result gets no budget verdict (`verdictsOf`).
  * @param {Readonly<{ loads: number[]; notes: string[]; signal: string }>} context
  * @param {ReadonlyArray<{ back?: number; blocked?: string; ready: number }>} samples
  * @returns {Measured}
@@ -217,7 +227,8 @@ const resumeAfter =
 
 /**
  * One idle-footprint run: `count` answered Sessions, `idleSeconds` of quiet,
- * then the PSS of the Node and of the Node with every descendant.
+ * then the PSS of the Node and of the Node with every descendant; a Node
+ * that ended during the wait throws, which blocks its count.
  * @param {number} count @param {number} idleSeconds @param {string[]} notes
  */
 const idleOnce = async (count, idleSeconds, notes) => {
@@ -226,12 +237,7 @@ const idleOnce = async (count, idleSeconds, notes) => {
   try {
     await repeat(count, () => answeredSession(ready));
     await sleep(idleSeconds * 1000);
-    const pid = ready.node.child.pid ?? 0;
-    const tree = processTree(pid).map((id) => readUsage(id)?.pssBytes ?? 0);
-    return {
-      node: readUsage(pid)?.pssBytes ?? 0,
-      tree: tree.reduce((sum, value) => sum + value, 0),
-    };
+    return pssOf(ready.node.child.pid ?? 0, ready.fixture.root);
   } finally {
     await tearDown(ready.fixture, ready.node);
   }
@@ -377,6 +383,9 @@ const signedInHarness = () =>
       spawnSync("sh", ["-c", `command -v ${String(program)}`]).status === 0,
   )?.[0];
 
+/** The caller's variables an install run keeps: no `MAIA_*` one reaches the CLI under test. */
+const CALLER_KEYS = ["HOME", "LANG", "PATH", "SHELL", "TERM", "USER"];
+
 const INSTALL_FOLDERS = [
   "home",
   "pnpm",
@@ -389,20 +398,25 @@ const INSTALL_FOLDERS = [
 ];
 
 /**
- * The environments of one install run under `root`: the install lines get a
- * fresh HOME, so they start from an empty pnpm store; the Node keeps the
- * caller's HOME, so the agent finds its own sign-in, while Maia's own state
- * sits under the root.
- * @param {string} root
- * @returns {Promise<Where>}
+ * The environments of one install run under `root`, from an allow-list of
+ * the caller's variables (`CALLER_KEYS`): a caller inside a Maia Session
+ * holds variables that would point the CLI at that Session's Node. The
+ * install lines get a fresh HOME, so they start from an empty pnpm store;
+ * the Node keeps the caller's HOME, so the agent finds its own sign-in, while
+ * Maia's own state sits under the root.
+ * @param {string} root @param {NodeJS.ProcessEnv} caller
  */
-const installRoot = async (root) => {
-  const folders = INSTALL_FOLDERS.map((name) => join(root, name));
-  await Promise.all(folders.map((path) => mkdir(path, { mode: 0o700 })));
+export const installEnvironments = (root, caller) => {
+  const kept = Object.fromEntries(
+    CALLER_KEYS.flatMap((key) =>
+      caller[key] === undefined ? [] : [[key, caller[key]]],
+    ),
+  );
   const pnpmHome = join(root, "pnpm");
   const bin = join(pnpmHome, "bin");
-  const path = [bin, dirname(process.execPath), process.env.PATH ?? ""];
+  const path = [bin, dirname(process.execPath), caller.PATH ?? ""];
   const maia = {
+    ...kept,
     ["PATH"]: path.join(":"),
     ["XDG_CONFIG_HOME"]: join(root, "config"),
     ["XDG_DATA_HOME"]: join(root, "data"),
@@ -411,20 +425,29 @@ const installRoot = async (root) => {
   const own = { ["MAIA_BENCH_CLI"]: join(bin, "maia"), ["TMPDIR"]: root };
   const home = { ["MAIA_HOME"]: join(root, "maia-home") };
   const run = { ["XDG_RUNTIME_DIR"]: join(root, "run") };
-  const environment = { ...process.env, ...maia, ...own, ...home, ...run };
   const install = {
-    ...process.env,
     ...maia,
     ["HOME"]: join(root, "home"),
     ["PNPM_HOME"]: pnpmHome,
     ["XDG_CACHE_HOME"]: join(root, "data"),
   };
+  return { environment: { ...maia, ...own, ...home, ...run }, install };
+};
+
+/**
+ * The folders and environments of one install run under `root`, guarded
+ * until `tearDown`.
+ * @param {string} root
+ * @returns {Promise<Where>}
+ */
+const installRoot = async (root) => {
+  const folders = INSTALL_FOLDERS.map((name) => join(root, name));
+  await Promise.all(folders.map((path) => mkdir(path, { mode: 0o700 })));
+  const pnpmHome = join(root, "pnpm");
+  const { environment, install } = installEnvironments(root, process.env);
   const repository = join(root, "repository");
-  return {
-    fixture: { bin: pnpmHome, environment, repository, root },
-    install,
-    pnpmHome,
-  };
+  const fixture = guard({ bin: pnpmHome, environment, repository, root });
+  return { fixture, install, pnpmHome };
 };
 
 /** The quick start's install lines; resolves with their seconds and the installed version. @param {Where} where */
@@ -459,8 +482,8 @@ const installLines = ({ fixture, install, pnpmHome }) => {
 
 /**
  * The first-run path of the installed build: its Node, `maia setup --yes`
- * and a first Session; resolves with the seconds from the Node's spawn to
- * the first answer.
+ * and a first Session, with the default Session limits; resolves with the
+ * seconds from the Node's spawn to the first completed answer.
  * @param {Where} where @param {string} harness @param {{ node?: RunningNode }} state
  */
 const firstRun = async ({ fixture, pnpmHome }, harness, state) => {
@@ -493,8 +516,7 @@ const firstRun = async ({ fixture, pnpmHome }, harness, state) => {
 
 /**
  * One install run on a fresh root: the install, then the first run when an
- * agent CLI exists. A failing step gives its message, with the root and HOME
- * written as placeholders.
+ * agent CLI exists. A failing step gives its message.
  * @param {string | undefined} harness @param {string[]} notes
  * @returns {Promise<{ blocked?: string; first?: number; install?: number }>}
  */
@@ -515,10 +537,7 @@ const installOnce = async (harness, notes) => {
       };
     return { first: await firstRun(where, harness, state), install: seconds };
   } catch (error) {
-    const message = messageOf(error)
-      .replaceAll(where.fixture.root, "<root>")
-      .replaceAll(process.env.HOME ?? "<none>", "$HOME");
-    return { blocked: message.slice(0, 300), install: state.install };
+    return { blocked: messageOf(error).slice(0, 300), install: state.install };
   } finally {
     await tearDown(where.fixture, state.node);
   }
@@ -537,6 +556,7 @@ const installAndFirstRun = async ({ runs }) => {
     "the install lines run with a fresh HOME and pnpm store, so every package downloads",
     "pnpm's minimum-release-age is 0 in that fresh HOME, set before the clock starts: pnpm 11 waits 7 days by default and would install an older version than the current canary",
     "maia setup runs with --yes and does not ask",
+    "the first run keeps the default Session limits: it opens one Session",
     "the installed Node's CPU headroom check is off, so a busy host cannot refuse the Session",
   ];
   const samples = await repeat(runs, () => {
@@ -644,18 +664,29 @@ export const commandOf = (argv) =>
     ),
   ].join(" ");
 
+/** The value after `flag`, undefined when absent; a flag without a value throws. @param {ReadonlyArray<string>} rest @param {string} flag */
+const valueAt = (rest, flag) => {
+  const index = rest.indexOf(flag);
+  if (index === -1) return;
+  const value = rest[index + 1];
+  if (value === undefined || value.startsWith("--"))
+    throw new Error(`${flag} needs a value`);
+  return value;
+};
+
 /** A whole number at `flag`, `fallback` when absent. @param {ReadonlyArray<string>} rest @param {string} flag @param {Readonly<{ fallback: number; least: number }>} bounds */
 const countOf = (rest, flag, { fallback, least }) => {
-  const index = rest.indexOf(flag);
-  const number = index === -1 ? fallback : Number(rest[index + 1]);
+  const value = valueAt(rest, flag);
+  const number = value === undefined ? fallback : Number(value);
   if (!Number.isInteger(number) || number < least)
     throw new Error(`${flag} takes a whole number, ${String(least)} or more`);
   return number;
 };
 
 /**
- * The KPI and its options from the command line. An unknown KPI or a bad
- * number throws and names it.
+ * The KPI and its options from the command line. An unknown KPI, a bad
+ * number, a flag without its value, or `--warmup` for a KPI that runs no
+ * warm-up throws and names it.
  * @param {ReadonlyArray<string>} argv
  */
 export const parseArguments = (argv) => {
@@ -665,15 +696,13 @@ export const parseArguments = (argv) => {
     throw new Error(
       `unknown KPI '${id}'; one of ${Object.keys(KPIS).join(", ")}`,
     );
-  const sessionsAt = rest.indexOf("--sessions");
-  const sessions = (
-    sessionsAt === -1 ? "0,1,10,16" : (rest[sessionsAt + 1] ?? "")
-  )
+  if (kpi.warmup === 0 && rest.includes("--warmup"))
+    throw new Error(`${id} runs no warm-up, so it takes no --warmup`);
+  const sessions = (valueAt(rest, "--sessions") ?? "0,1,10,16")
     .split(",")
     .map(Number);
   if (sessions.some((number) => !Number.isInteger(number) || number < 0))
     throw new Error("--sessions takes whole numbers separated by commas");
-  const outAt = rest.indexOf("--out");
   return {
     id,
     kpi,
@@ -683,7 +712,7 @@ export const parseArguments = (argv) => {
       sessions,
       warmup: countOf(rest, "--warmup", { fallback: kpi.warmup, least: 0 }),
     },
-    out: outAt === -1 ? undefined : rest[outAt + 1],
+    out: valueAt(rest, "--out"),
   };
 };
 
@@ -715,21 +744,55 @@ const budgetsOf = async (story) =>
   );
 
 /**
- * Judges the measured series against the KPI's story budgets.
+ * Judges the measured series against the KPI's story budgets. A blocked
+ * result gets none: its series miss the runs that did not finish.
  * @param {Kpi} kpi @param {Measured} measured
  */
-const verdictsOf = async (kpi, measured) =>
-  defined(
-    await Promise.all(
-      kpi.budgets.map(async (rule) =>
-        judge(measured.series, await budgetsOf(rule.story), rule),
-      ),
-    ),
+export const verdictsOf = async (kpi, measured) =>
+  measured.blocked === undefined
+    ? defined(
+        await Promise.all(
+          kpi.budgets.map(async (rule) =>
+            judge(measured.series, await budgetsOf(rule.story), rule),
+          ),
+        ),
+      )
+    : [];
+
+/**
+ * A reason or note without a fixture root or the home folder in it.
+ * @param {string} text @param {string | undefined} home
+ */
+export const redact = (text, home) => {
+  const rooted = text.replaceAll(
+    /[^\s'"]*\/maia-(?:install|onboarding)-[^\s'"/]+/gu,
+    "<root>",
   );
+  return home === undefined || home === ""
+    ? rooted
+    : rooted.replaceAll(home, "$HOME");
+};
+
+/** @param {string} text */
+const clean = (text) => redact(text, process.env.HOME);
+
+/**
+ * The KPI's measurement, or a blocked one without a series when it threw.
+ * @param {Promise<Measured>} measuring @returns {Promise<Measured>}
+ */
+export const settled = (measuring) =>
+  measuring.catch((/** @type {unknown} */ error) => ({
+    blocked: messageOf(error).slice(0, 300),
+    executor: "not reached",
+    loads: [load1()],
+    notes: [],
+    series: [],
+  }));
 
 /**
  * Measures one KPI and builds its result, judged against its stories'
- * budgets; a step that measured nothing makes the result `blocked`.
+ * budgets; a step that did not finish makes the result `blocked`, with no
+ * verdict.
  * @param {ReadonlyArray<string>} argv
  */
 export const measure = async (argv) => {
@@ -737,9 +800,11 @@ export const measure = async (argv) => {
   const reason = id === "install" ? undefined : cannotDrive();
   if (reason !== undefined) throw new Error(reason);
   const measuredAt = new Date().toISOString();
-  const measured = await kpi.measure(options);
+  const measured = await settled(kpi.measure(options));
   return decodeKpiResult({
-    ...(measured.blocked === undefined ? {} : { blocked: measured.blocked }),
+    ...(measured.blocked === undefined
+      ? {}
+      : { blocked: clean(measured.blocked) }),
     budgets: await verdictsOf(kpi, measured),
     busyHost: measured.loads.some((load) => load > BUSY_LOAD),
     command: commandOf(argv),
@@ -748,7 +813,7 @@ export const measure = async (argv) => {
     executor: measured.executor,
     kpi: id,
     measuredAt,
-    notes: measured.notes,
+    notes: measured.notes.map(clean),
     runs: options.runs,
     schema: KPI_SCHEMA,
     series: measured.series,

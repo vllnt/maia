@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -8,17 +10,31 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parse } from "yaml";
 
-import { commandOf, KPIS, parseArguments } from "./measure.mjs";
+import { seriesOf } from "./kpi-result.mjs";
+import {
+  commandOf,
+  installEnvironments,
+  KPIS,
+  parseArguments,
+  redact,
+  settled,
+  verdictsOf,
+} from "./measure.mjs";
 import {
   answerOf,
   itemText,
   processTree,
+  pssOf,
+  raiseCapacity,
   resultOf,
+  setUp,
   strayProcesses,
 } from "./measure-node.mjs";
 
@@ -70,6 +86,26 @@ void test("the arguments take the KPI's defaults and refuse a bad value", () => 
   );
 });
 
+void test("a flag without its value fails", () => {
+  assert.throws(
+    () => parseArguments(["idle-footprint", "--sessions"]),
+    /--sessions needs a value/u,
+  );
+  assert.throws(
+    () => parseArguments(["steer", "--out", "--runs", "2"]),
+    /--out needs a value/u,
+  );
+});
+
+void test("--warmup counts for a KPI that runs warm-up and fails for one that runs none", () => {
+  assert.equal(parseArguments(["steer", "--warmup", "2"]).options.warmup, 2);
+  ["install", "idle-footprint", "resume-after-kill", "resume-after-restart"]
+    .map((id) => [id, "--warmup", "3"])
+    .forEach((argv) => {
+      assert.throws(() => parseArguments(argv), /runs no warm-up/u);
+    });
+});
+
 void test("the recorded command leaves out the output folder", () => {
   assert.equal(
     commandOf(["steer", "--out", "/private/folder", "--runs", "5"]),
@@ -104,12 +140,15 @@ void test("a CLI body gives its inner result, and a refusal or text that is not 
   );
 });
 
-void test("an answer is an assistant message of the named turn whose text matches", () => {
+void test("an answer is a completed assistant message of the named turn whose text matches", () => {
   const record = {
     item: { kind: "message", role: "assistant", text: "Steered: go" },
     turnId: "turn_1",
+    type: "item.completed",
   };
   assert.equal(answerOf()(record), true);
+  assert.equal(answerOf()({ ...record, type: "item.started" }), false);
+  assert.equal(answerOf()({ ...record, type: "item.delta" }), false);
   assert.equal(
     answerOf("turn_1", (text) => text.startsWith("Steered:"))(record),
     true,
@@ -156,4 +195,173 @@ void test("the process tree follows parent IDs and a stray process names the roo
   assert.deepEqual(processTree(12, proc), [12]);
   assert.deepEqual(strayProcesses("/tmp/root-a", proc), [11]);
   assert.deepEqual(strayProcesses("/tmp/none", proc), []);
+});
+
+void test("a Node that ended before its PSS was read fails, not 0 bytes", (context) => {
+  const proc = fakeProc({ 10: [1, "node"] });
+  context.after(() => {
+    rmSync(proc, { force: true, recursive: true });
+  });
+  assert.throws(() => pssOf(99, "/tmp/root-a", proc), /PID 99\) ended/u);
+});
+
+void test("a blocked result gets no budget verdict", async () => {
+  const kpi = KPIS["resume-after-restart"];
+  assert.ok(kpi !== undefined);
+  const measured = {
+    executor: "x",
+    loads: [1],
+    notes: [],
+    series: [seriesOf("back-to-work", "ms", [10, 20])],
+  };
+  const verdicts = await verdictsOf(kpi, measured);
+  assert.equal(verdicts.length, 1);
+  assert.deepEqual(
+    await verdictsOf(kpi, { ...measured, blocked: "run 3 came back failed" }),
+    [],
+  );
+});
+
+void test("a KPI that throws gives a blocked result without a series", async () => {
+  const measured = await settled(Promise.reject(new Error("took too long")));
+  assert.equal(measured.blocked, "took too long");
+  assert.deepEqual(measured.series, []);
+  assert.equal(measured.loads.length, 1);
+});
+
+void test("a reason names no fixture root and no home folder", () => {
+  assert.equal(
+    redact(
+      "rm '/run/user/7/maia-onboarding-Ab1/x' failed; see /h/me/log",
+      "/h/me",
+    ),
+    "rm '<root>/x' failed; see $HOME/log",
+  );
+  assert.equal(redact("/t/maia-install-Zz9 gone", ""), "<root> gone");
+});
+
+void test("the install run gives the CLI no Maia variable of its caller", () => {
+  const caller = {
+    ["HOME"]: "/h/me",
+    ["LANG"]: "C.UTF-8",
+    ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:9",
+    ["MAIA_SESSION_CREDENTIAL"]: "fake-session-value",
+    ["OTHER"]: "x",
+    ["PATH"]: "/usr/bin",
+  };
+  const { environment, install } = installEnvironments("/r", caller);
+  [environment, install].forEach((variables) => {
+    assert.deepEqual(
+      Object.keys(variables).filter(
+        (key) => key.startsWith("MAIA_") || key === "OTHER",
+      ),
+      variables === environment ? ["MAIA_BENCH_CLI", "MAIA_HOME"] : [],
+    );
+    assert.equal(variables.LANG, "C.UTF-8");
+    assert.ok(variables.PATH?.endsWith(":/usr/bin"));
+  });
+  assert.equal(environment.HOME, "/h/me");
+  assert.equal(environment.MAIA_HOME, "/r/maia-home");
+  assert.equal(install.HOME, "/r/home");
+});
+
+/** A CLI that logs its arguments and answers one body for any command. @param {string} directory */
+const fakeCli = (directory) => {
+  const log = join(directory, "calls.log");
+  const program = join(directory, "maia");
+  const body = {
+    ok: true,
+    result: {
+      result: {
+        items: [{ connectionId: "conn_1", revision: 4 }],
+        project: { projectId: "project_1" },
+      },
+    },
+  };
+  writeFileSync(
+    program,
+    [
+      `#!${process.execPath}`,
+      `require("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(3).join(" ") + "\\n");`,
+      `process.stdout.write(${JSON.stringify(JSON.stringify(body))});`,
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const environment = { ["MAIA_BENCH_CLI"]: program };
+  const fixture = { bin: directory, environment, repository: directory };
+  return { fixture: { ...fixture, root: directory }, log };
+};
+
+void test("setUp registers the Project alone; raising the Session limit is its own step", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "measure-cli-"));
+  context.after(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const { fixture, log } = fakeCli(directory);
+  assert.equal(await setUp(fixture), "project_1");
+  assert.equal(readFileSync(log, "utf8"), "setup --yes\n");
+  await raiseCapacity(fixture);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n").slice(1), [
+    "connection list",
+    "connection capacity set conn_1 --max-sessions 64 --expected-revision 4",
+  ]);
+});
+
+/** Whether a process has gone, waiting up to 5 s for it. @param {number} pid @param {number} [attempts] @returns {Promise<boolean>} */
+const gone = async (pid, attempts = 50) => {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return true;
+  }
+  if (attempts === 0) return false;
+  await sleep(100);
+  return gone(pid, attempts - 1);
+};
+
+/**
+ * A script that guards a root, starts a stand-in Node on it that prints the
+ * ready line and keeps running, prints its PID and waits.
+ * @param {string} scripts @param {string} root
+ */
+const guardedRunner = (scripts, root) => {
+  const node = join(scripts, "node.mjs");
+  writeFileSync(
+    node,
+    'console.log(JSON.stringify("maia.node-api.ready")); setInterval(() => {}, 1000);',
+  );
+  const runner = join(scripts, "runner.mjs");
+  const module = pathToFileURL(join(here, "measure-node.mjs")).href;
+  writeFileSync(
+    runner,
+    [
+      `import { guard, startNode } from ${JSON.stringify(module)};`,
+      `const fixture = guard({ bin: ${JSON.stringify(root)}, environment: {}, repository: ${JSON.stringify(root)}, root: ${JSON.stringify(root)} });`,
+      `const { child } = await startNode(fixture, [process.execPath, ${JSON.stringify(node)}]);`,
+      "process.stdout.write(`${child.pid}\\n`);",
+      "setInterval(() => {}, 1000);",
+    ].join("\n"),
+  );
+  return runner;
+};
+
+void test("an interrupt stops the Node a run started and removes its root", async (context) => {
+  const scripts = mkdtempSync(join(tmpdir(), "measure-guard-"));
+  const root = mkdtempSync(join(tmpdir(), "measure-root-"));
+  context.after(() => {
+    [scripts, root].forEach((path) => {
+      rmSync(path, { force: true, recursive: true });
+    });
+  });
+  const child = spawn(process.execPath, [guardedRunner(scripts, root)], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const [first] = await child.stdout.take(1).toArray();
+  const pid = Number(String(first).trim());
+  assert.ok(pid > 0, `no Node PID: ${String(first)}`);
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGINT");
+  await exited;
+  assert.equal(await gone(pid), true, "the Node outlived the interrupt");
+  assert.equal(existsSync(root), false);
 });
