@@ -19,7 +19,10 @@ import {
   triggerSecretRef,
 } from "../secret-store/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 import { verifyBody } from "../webhooks/index.js";
 
 import { recordRequestedFire } from "./fires.js";
@@ -91,11 +94,11 @@ export const passesFilters = (
 };
 
 const priorByKey = (
-  database: DatabaseSync,
+  store: StoreConnection,
   triggerId: string,
   key: string,
 ): RoutineTriggerCallOutcome | undefined => {
-  const row = database
+  const row = store
     .prepare(
       `SELECT fire_id AS fireId FROM routine_trigger_calls
        WHERE trigger_id = ? AND idempotency_key = ?`,
@@ -111,12 +114,12 @@ const priorByKey = (
 };
 
 const requireNoReplay = (
-  database: DatabaseSync,
+  store: StoreConnection,
   triggerId: string,
   signatureDigest: string,
 ): void => {
   if (
-    database
+    store
       .prepare(
         "SELECT 1 FROM routine_trigger_calls WHERE trigger_id = ? AND signature_digest = ?",
       )
@@ -129,22 +132,22 @@ const requireNoReplay = (
 };
 
 const requireUnderRate = (
-  database: DatabaseSync,
+  store: StoreConnection,
   trigger: RoutineTrigger,
   now: string,
 ): void => {
   const since = new Date(Date.parse(now) - RATE_WINDOW_MILLISECONDS);
   const { calls } = Schema.decodeUnknownSync(
-    Schema.Struct({ calls: Schema.Number }),
+    Schema.Struct({ calls: Schema.BigInt }),
   )(
-    database
+    store
       .prepare(
         `SELECT COUNT(*) AS calls FROM routine_trigger_calls
          WHERE trigger_id = ? AND received_at > ?`,
       )
       .get(trigger.id, since.toISOString()),
   );
-  if (calls >= trigger.ratePerMinute)
+  if (calls >= BigInt(trigger.ratePerMinute))
     throw makeNodeRuntimeError(
       "saturated",
       `The trigger takes ${String(trigger.ratePerMinute)} calls a minute; retry shortly.`,
@@ -154,11 +157,11 @@ const requireUnderRate = (
 
 /** A call older than any signed timestamp cannot replay, so its row goes. */
 const pruneCalls = (
-  database: DatabaseSync,
+  store: StoreConnection,
   triggerId: string,
   now: string,
 ): void => {
-  database
+  store
     .prepare(
       "DELETE FROM routine_trigger_calls WHERE trigger_id = ? AND received_at < ?",
     )
@@ -169,14 +172,14 @@ const pruneCalls = (
 };
 
 const insertCall = (
-  database: DatabaseSync,
+  store: StoreConnection,
   call: RecordedTriggerCall & {
     readonly fireId?: string;
     readonly now: string;
   },
 ): void => {
-  pruneCalls(database, call.triggerId, call.now);
-  database
+  pruneCalls(store, call.triggerId, call.now);
+  store
     .prepare(
       `INSERT INTO routine_trigger_calls(trigger_id, signature_digest,
          idempotency_key, outcome, fire_id, received_at)
@@ -199,7 +202,7 @@ type TriggerContext = {
 
 /** A replay fails, a repeated key answers with its first outcome, and a busy minute fails; otherwise the call is new. */
 const priorOutcome = (
-  database: DatabaseSync,
+  store: StoreConnection,
   {
     call,
     now,
@@ -210,12 +213,12 @@ const priorOutcome = (
     readonly trigger: RoutineTrigger;
   },
 ): RoutineTriggerCallOutcome | undefined => {
-  requireNoReplay(database, trigger.id, call.signatureDigest);
+  requireNoReplay(store, trigger.id, call.signatureDigest);
   const prior =
     call.idempotencyKey === undefined
       ? undefined
-      : priorByKey(database, trigger.id, call.idempotencyKey);
-  if (prior === undefined) requireUnderRate(database, trigger, now);
+      : priorByKey(store, trigger.id, call.idempotencyKey);
+  if (prior === undefined) requireUnderRate(store, trigger, now);
   return prior;
 };
 
@@ -262,7 +265,7 @@ const recordFire = (
     now,
     routine,
   });
-  insertCall(database, { ...call, fireId: fire.id, now });
+  insertCall(storeConnection(database), { ...call, fireId: fire.id, now });
   appendFireRecorded(database, {
     fireId: fire.id,
     now,
@@ -283,20 +286,22 @@ const recordFire = (
 export const recordTriggerCall = (
   context: TriggerContext,
   call: RecordedTriggerCall,
-): RoutineTriggerCallOutcome =>
-  inImmediateTransaction(context.database, () => {
-    const { database, now } = context;
-    const trigger = findTrigger(database, call.triggerId);
+): RoutineTriggerCallOutcome => {
+  const store = storeConnection(context.database);
+  return store.inImmediateTransaction(() => {
+    const { now } = context;
+    const trigger = findTrigger(store, call.triggerId);
     if (trigger?.state !== "active") throw refused();
-    const routine = readRoutine(database, trigger.routineId);
-    const prior = priorOutcome(database, { call, now, trigger });
+    const routine = readRoutine(store, trigger.routineId);
+    const prior = priorOutcome(store, { call, now, trigger });
     if (prior !== undefined) return prior;
     if (!passesFilters(trigger, call.body)) {
-      insertCall(database, { ...call, now });
+      insertCall(store, { ...call, now });
       return { outcome: "filtered" };
     }
     return recordFire(context, { call, routine, trigger });
   });
+};
 
 export type TriggerIngress = {
   readonly operations: {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { appendAgentRevision, readAgent } from "../agents/index.js";
 import { listObservationRecords } from "../events/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 import {
   disableTestAgent,
   seedTestAgent,
@@ -247,7 +248,7 @@ const startedThenResumed = (database: DatabaseSync, sender: string) => {
     state: "running",
     turnId: "turn_cut",
   });
-  settleFire(database, {
+  settleFire(storeConnection(database), {
     fireId: fire.fireId,
     now: tick(),
     settlement: {
@@ -640,11 +641,11 @@ describe("routine store", () => {
         { outcome: "started", reason: "", routineId: routine.id },
         { outcome: "skipped", reason: "overlap", routineId: routine.id },
       ]);
-      expect(finishedFireSessions(database, 32)).toEqual([]);
+      expect(finishedFireSessions(storeConnection(database), 32)).toEqual([]);
       completeTurn(database, "resume_turn_cut");
-      expect(finishedFireSessions(database, 32)).toMatchObject([
-        { fireId: fire.fireId, sessionId: "session_cut" },
-      ]);
+      expect(finishedFireSessions(storeConnection(database), 32)).toMatchObject(
+        [{ fireId: fire.fireId, sessionId: "session_cut" }],
+      );
       expect(claimFirst(database, nextFireAt(database))).toMatchObject({
         routineId: routine.id,
       });
@@ -655,7 +656,7 @@ describe("routine store", () => {
       expect(claimFirst(database, nextFireAt(database))).toMatchObject({
         routineId: routine.id,
       });
-      expect(finishedFireSessions(database, 32)).toEqual([]);
+      expect(finishedFireSessions(storeConnection(database), 32)).toEqual([]);
     });
   });
 
@@ -941,7 +942,7 @@ describe("routine store", () => {
       expectRefused(() => confirmRun(database, waiting), "routine_busy", true);
       expect([firesRecorded(database), runReceipts(database)]).toEqual([1, 1]);
       claimDueFires(database, tick(), 32);
-      settleFire(database, {
+      settleFire(storeConnection(database), {
         fireId: first.fire.id,
         now: tick(),
         settlement: { outcome: "failed", reason: "launch_failed" },
@@ -1741,7 +1742,7 @@ describe("routine store", () => {
           state: "running",
           turnId: "turn_overlap",
         });
-        settleFire(database, {
+        settleFire(storeConnection(database), {
           fireId: fire.fireId,
           now: tick(),
           settlement: {
@@ -1782,7 +1783,7 @@ describe("routine store", () => {
           state: "queued",
           turnId: "turn_queued",
         });
-        settleFire(database, {
+        settleFire(storeConnection(database), {
           fireId: fire.fireId,
           now: tick(),
           settlement: {
@@ -1821,7 +1822,7 @@ describe("routine store", () => {
         };
         const finish = (fireId: string, sessionId: string, turnId: string) => {
           seedTurn(database, { sessionId, state: "completed", turnId });
-          settleFire(database, {
+          settleFire(storeConnection(database), {
             fireId,
             now: tick(),
             settlement: { outcome: "started", sessionId, turnId },
@@ -1830,7 +1831,7 @@ describe("routine store", () => {
         seedTestAgentSession(database, { agentId, sessionId: "session_fresh" });
         finish(fireOf(fresh.id).fireId, "session_fresh", "turn_fresh");
         finish(fireOf(standing.id).fireId, homeSessionId, "turn_standing");
-        expect(finishedFireSessions(database, 32)).toEqual([
+        expect(finishedFireSessions(storeConnection(database), 32)).toEqual([
           {
             fireId: fireOf(fresh.id).fireId,
             projectId: "project_01",

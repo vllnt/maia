@@ -1,4 +1,4 @@
-import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import {
   type Routine,
@@ -11,6 +11,10 @@ import { Schema } from "effect";
 
 import { journalHead } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../storage/transaction/index.js";
 
 import type { RoutineRequest } from "./contract.js";
 import { parseJsonObject } from "./proof.js";
@@ -22,12 +26,6 @@ export type RoutineStoreContext = {
   readonly now: string;
   /** The digest of a create's precheck script files, read in its Workspace before this request runs. */
   readonly precheckDigest?: string;
-};
-
-const statement = (database: DatabaseSync, sql: string): StatementSync => {
-  const value = database.prepare(sql);
-  value.setReadBigInts(true);
-  return value;
 };
 
 const nullable = Schema.NullOr(Schema.String);
@@ -117,13 +115,12 @@ export const routineFromRow = (row: unknown): Routine => {
 };
 
 export const readRoutine = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routineId: string,
 ): Routine => {
-  const row = statement(
-    database,
-    `${ROUTINE_ROW_SELECT} WHERE routine_id = ?`,
-  ).get(routineId);
+  const row = store
+    .prepare(`${ROUTINE_ROW_SELECT} WHERE routine_id = ?`)
+    .get(routineId);
   if (row === undefined)
     throw makeNodeRuntimeError(
       "resource_not_found",
@@ -205,7 +202,7 @@ export const insertRoutine = (
   database: DatabaseSync,
   routine: Routine,
 ): void => {
-  database
+  storeConnection(database)
     .prepare(
       `INSERT INTO routines(routine_id, name, cron_expression, time_zone,
          event_kind, event_cursor, once_at, interval_minutes, interval_start,
@@ -225,7 +222,7 @@ export const moveEventCursorToHead = (
   database: DatabaseSync,
   routineId: string,
 ): void => {
-  database
+  storeConnection(database)
     .prepare(
       "UPDATE routines SET event_cursor = ? WHERE routine_id = ? AND event_kind IS NOT NULL",
     )
@@ -243,12 +240,12 @@ const requireOneRoutineSet = (changes: bigint | number): void => {
 
 /** Compare-and-set from the revision the caller read; a missed row never gets a receipt. */
 export const updateRoutineState = (
-  database: DatabaseSync,
+  store: StoreConnection,
   routine: Routine,
   expectedRevision: string,
 ): void => {
   const { id, nextFireAt, revision, state, updatedAt } = routine;
-  const { changes } = database
+  const { changes } = store
     .prepare(
       `UPDATE routines SET state = ?, next_fire_at = NULLIF(?, ''), revision = ?,
          updated_at = ? WHERE routine_id = ? AND revision = ?`,
@@ -289,7 +286,7 @@ export const updateRoutineDefinition = (
 ): void => {
   const { id, nextFireAt, revision, schedule, template, updatedAt } = routine;
   requireOneRoutineSet(
-    database
+    storeConnection(database)
       .prepare(UPDATE_DEFINITION)
       .run(
         ...scheduleValues(database, schedule),
@@ -323,23 +320,24 @@ const afterSequence = (cursor: string | undefined): bigint =>
 type ListRequest = Extract<RoutineRequest, { method: "routine.list" }>;
 
 export const listRoutines = (
-  database: DatabaseSync,
+  store: StoreConnection,
   request: ListRequest,
 ): RoutineListResult => {
   const { afterCursor, limit, projectId, state } = request.parameters;
-  const rows = statement(
-    database,
-    `${ROUTINE_ROW_SELECT} WHERE sequence > ?
+  const rows = store
+    .prepare(
+      `${ROUTINE_ROW_SELECT} WHERE sequence > ?
        AND (? = '' OR project_id = ?) AND (? = '' OR state = ?)
      ORDER BY sequence LIMIT ?`,
-  ).all(
-    afterSequence(afterCursor),
-    projectId ?? "",
-    projectId ?? "",
-    state ?? "",
-    state ?? "",
-    limit + 1,
-  );
+    )
+    .all(
+      afterSequence(afterCursor),
+      projectId ?? "",
+      projectId ?? "",
+      state ?? "",
+      state ?? "",
+      limit + 1,
+    );
   const visible = rows.slice(0, limit);
   const last = visible.at(-1);
   return {

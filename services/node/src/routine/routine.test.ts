@@ -4,6 +4,7 @@ import type { RoutineSchedule } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { appendEvent } from "../events/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import type { RoutineRequest } from "./contract.js";
@@ -149,7 +150,7 @@ const finishFire = (
     state: "completed",
     turnId: `turn_${sessionId}`,
   });
-  settleFire(database, {
+  settleFire(storeConnection(database), {
     fireId,
     now: tick(),
     settlement: {
@@ -308,7 +309,7 @@ describe("routine store", () => {
         state: "running",
         turnId: "turn_own",
       });
-      settleFire(database, {
+      settleFire(storeConnection(database), {
         fireId: first.fireId,
         now: tick(),
         settlement: {
@@ -379,7 +380,7 @@ describe("routine store", () => {
         now: tick(),
         routine: other,
       });
-      expect(failStaleLaunches(database, tick())).toBe(1);
+      expect(failStaleLaunches(storeConnection(database), tick())).toBe(1);
       expect(eventFires(database)).toMatchObject([
         { outcome: "failed", reason: "outcome_unknown" },
       ]);

@@ -498,7 +498,6 @@
       "services/node/src/routine/record.ts": 1,
       "services/node/src/routine/testing/store-fixture.ts": 1,
       "services/node/src/routine/trigger-call.ts": 1,
-      "services/node/src/routine/trigger.ts": 1,
       "services/node/src/run-ledger/attention.ts": 1,
       "services/node/src/run-ledger/create.ts": 1,
       "services/node/src/run-ledger/dispatch.ts": 1,
