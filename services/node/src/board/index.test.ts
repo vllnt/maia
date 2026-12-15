@@ -12,7 +12,7 @@ const ROUTER_DEFINITION = /export const callBoardKernel\b/u;
 /** A call to `kernelCall`, plain or with type arguments. */
 const DIRECT_KERNEL_CALL = /\bkernelCall\s*[(<]/u;
 
-/** Every board source file. A test drives a kernel operation directly to prove its transaction, so it is not one. */
+/** Every board source file except the tests, which drive a kernel operation directly to prove its transaction. */
 const sources = (directory: string): readonly string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
