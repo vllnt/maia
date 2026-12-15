@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   inspectSkillsFiles,
+  skillsPackageFolders,
   skillsPackageLimits,
   verifySkillsPackage,
 } from "./skills-package.js";
@@ -34,6 +35,10 @@ const inspect = (input: Input) =>
 const verify = (artifact: Awaited<ReturnType<typeof inspect>>) =>
   Effect.runPromise(
     verifySkillsPackage(artifact).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+const folderList = (moduleFile: string) =>
+  Effect.runPromise(
+    skillsPackageFolders(moduleFile).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 /** The refusal message, or an empty string when the check passed. */
 const refusal = (input: Input) => inspect(input).then(() => "", String);
@@ -191,6 +196,42 @@ describe("bundled Skills package identity", () => {
     rmSync(join(modules, "skills/dist/extra.mjs"));
     rmSync(chunk);
     expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+  });
+
+  it("refuses an install a login umask of 002 left group-writable until chmod -R go-w clears its node_modules", async () => {
+    const { fromUrl, modules } = install();
+    chmodSync(join(modules, "tar"), 0o775);
+    chmodSync(join(modules, "skills/dist/chunk.mjs"), 0o664);
+    expect(await refusal({ fromUrl })).toMatch(/Skills/u);
+    execFileSync("chmod", ["-R", "go-w", modules]);
+    expect(await refusal({ fromUrl })).toBe("");
+  });
+
+  it("names, for a fix command, exactly the real folders whose files the check reads", async () => {
+    const { fromUrl, modules } = install();
+    const artifact = await inspect({ fromUrl });
+    const folders = await folderList(fileURLToPath(fromUrl));
+    const real = realpathSync(modules);
+
+    expect(folders.toSorted()).toEqual(
+      ["@maiaos/node", "skills", "tar", "yaml"].map((name) => join(real, name)),
+    );
+    expect(
+      artifact.files.every((file) =>
+        folders.some((folder) => file.startsWith(`${folder}/`)),
+      ),
+    ).toBe(true);
+    expect(await folderList(join(real, "missing.mjs"))).toEqual([]);
+  });
+
+  it("passes once a chmod of the named folders clears an install a login umask of 002 left writable, the Node's manifest included", async () => {
+    const { fromUrl, modules } = install();
+    chmodSync(join(modules, "@maiaos/node/package.json"), 0o664);
+    chmodSync(join(modules, "skills/dist"), 0o775);
+    expect(await refusal({ fromUrl })).toMatch(/Skills/u);
+    const folders = await folderList(fileURLToPath(fromUrl));
+    execFileSync("chmod", ["-R", "go-w", ...folders]);
+    expect(await refusal({ fromUrl })).toBe("");
   });
 
   it("binds a nested dependency that exists at the check", async () => {

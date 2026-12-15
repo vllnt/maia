@@ -686,28 +686,46 @@ const shellQuoted = (path: string): string =>
   `'${path.replaceAll("'", "'\\''")}'`;
 
 /**
- * The package refusal with the one command that fixes it: a reinstall does
- * not, since the package manager reuses the same group-writable copies, and
- * the Node knows where they are. The folder is the Node's own install,
- * and the message reaches the person who started the Node alone.
+ * The folder of the worker package when `error` is its group-writable
+ * refusal, the one refusal a chmod fixes; nothing for any other error.
+ * @param error - what the inspection threw
+ * @param entryPath - the worker entry the Node selected
+ * @returns the package folder by its real path, or nothing
  */
-const withPackageFolder = (error: unknown, entryPath: string): unknown => {
+export const writablePackageFolder = (
+  error: unknown,
+  entryPath: string,
+): string | undefined => {
   if (
     !(error instanceof NodeRuntimeError) ||
     error.message !== writableMessages.package
   ) {
-    return error;
+    return undefined;
   }
   try {
-    const folder = findPackageRoot(realpathSync.native(entryPath));
-    return makeNodeRuntimeError(
-      "path_invalid",
-      `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w ${shellQuoted(folder)}. A reinstall does not help: the package manager reuses the same copies.`,
-    );
+    return findPackageRoot(realpathSync.native(entryPath));
   } catch {
-    return error;
+    return undefined;
   }
 };
+
+/**
+ * The group-writable refusal with the one command that fixes it: a reinstall
+ * does not, since the package manager reuses the same copies. The same umask
+ * left the bundled Skills CLI writable, which the Skills check refuses, so
+ * `folders` names its folders beside the worker package's: each package
+ * folder by its real path, never a folder other software shares. The message
+ * reaches the person who started the Node alone.
+ * @param folders - the worker package folder, then the Skills closure's
+ * @returns the refusal
+ */
+export const writablePackagesRefusal = (
+  folders: readonly string[],
+): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "path_invalid",
+    `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it, and so is the bundled Skills CLI. Remove that access, then start the Node again: chmod -R go-w ${[...new Set(folders)].map(shellQuoted).join(" ")}. A reinstall does not help: the package manager reuses the same copies.`,
+  );
 
 const inspectPackage = (entryPath: string): ManagedPackageInspection => {
   const selectedEntryPath = requireAbsolutePath(entryPath);
@@ -740,19 +758,11 @@ const inspectPackage = (entryPath: string): ManagedPackageInspection => {
   };
 };
 
-const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
-  try {
-    return inspectPackage(entryPath);
-  } catch (error) {
-    throw withPackageFolder(error, entryPath);
-  }
-};
-
 const inspectManagedPackageFiles = (
   entryPath: string,
 ): ManagedPackageInspection => {
   try {
-    return inspectManagedPackage(entryPath);
+    return inspectPackage(entryPath);
   } catch (error) {
     throw managedPiWorkerArtifactAccessError(error, entryPath);
   }

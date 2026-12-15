@@ -21,6 +21,7 @@ import {
   readEmbeddedManagedPiWorkerReleaseIdentity,
   releaseIdentityOf,
   verifyResolvedManagedPiWorkerArtifact,
+  writablePackageFolder,
 } from "./managed-pi-artifact.js";
 
 const roots = new Set<string>();
@@ -130,20 +131,29 @@ describe("managed Pi worker artifact authority", () => {
     ["a file", "README.md"],
     ["the entry", "dist/managed-worker/main.js"],
   ])(
-    "names the package folder and the command that removes group write when %s is writable by group, and that command clears it",
+    "refuses the package with its folder when %s is writable by group, and passes once that is removed",
     async (_kind, path) => {
       const root = await copiedPackage();
       const folder = await realpath(root);
       const entryPath = join(root, "dist/managed-worker/main.js");
       await chmod(join(root, path), path === "dist" ? 0o775 : 0o664);
 
-      expect(() => inspectManagedPiWorkerArtifact({ entryPath })).toThrow(
-        expect.objectContaining({
-          code: "path_invalid",
-          message: expect.stringContaining(
-            `worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w '${folder}'.`,
-          ) as unknown,
-        }),
+      const failure = (() => {
+        try {
+          return inspectManagedPiWorkerArtifact({ entryPath });
+        } catch (error) {
+          return error;
+        }
+      })();
+      expect(failure).toMatchObject({
+        code: "path_invalid",
+        message: expect.stringContaining(
+          "managed Pi worker package is writable by group or others",
+        ) as unknown,
+      });
+      expect(writablePackageFolder(failure, entryPath)).toBe(folder);
+      expect(writablePackageFolder(new Error("other"), entryPath)).toBe(
+        undefined,
       );
 
       await chmod(join(root, path), path === "dist" ? 0o755 : 0o644);
