@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import type {
   ProjectPageBlockDefinition,
   ProjectPagePatchOp,
@@ -20,7 +22,6 @@ import {
 } from "../database-operations.js";
 import { homePageId, insertHomePage } from "../home.js";
 import type {
-  NodeConnection,
   ProjectPageCaller,
   ProjectPageRequest,
   ProjectPageResult,
@@ -65,7 +66,7 @@ export const HOME_01 = homePageId("project_01");
 export const HOME_02 = homePageId("project_02");
 
 export type PageTestStore = {
-  readonly database: NodeConnection;
+  readonly database: DatabaseSync;
   readonly run: (
     request: ProjectPageRequest,
     caller?: ProjectPageCaller,
@@ -87,8 +88,16 @@ export type PageTestStore = {
 export const makePageTestStore = Effect.gen(function* () {
   const database = makeSessionTestDatabase();
   seedSessionTestProject(database, "project_02");
-  insertHomePage(database, "project_01", sessionTestRecordedAt);
-  insertHomePage(database, "project_02", sessionTestRecordedAt);
+  insertHomePage(
+    storeConnection(database),
+    "project_01",
+    sessionTestRecordedAt,
+  );
+  insertHomePage(
+    storeConnection(database),
+    "project_02",
+    sessionTestRecordedAt,
+  );
   const ids = { next: 0 };
   const operations = makeProjectPageDatabaseOperations({
     database,
@@ -187,7 +196,7 @@ export const createRelease = (
 });
 
 /** The kind and payload of each Page event, oldest first. */
-export const pageEvents = (database: NodeConnection) =>
+export const pageEvents = (database: DatabaseSync) =>
   storeConnection(database)
     .prepare(
       `SELECT event_type AS kind, payload_json AS payload FROM domain_events

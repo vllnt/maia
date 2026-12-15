@@ -1,11 +1,11 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import { MAX_PROJECT_PAGE_PARENT_CHAIN } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { nodeAutomationActorId } from "../../node-automation/index.js";
 import { readSessionLineage } from "../../session-guard/index.js";
 import { storeConnection } from "../../storage/transaction/index.js";
-
-import type { NodeConnection } from "./contract.js";
 
 const agentRowSchema = Schema.Struct({ agentId: Schema.String });
 const decodeFireTurn = Schema.decodeUnknownSync(
@@ -22,7 +22,7 @@ const decodeFireTurn = Schema.decodeUnknownSync(
  * fires.
  */
 const routineDrivingSession = (
-  database: NodeConnection,
+  database: DatabaseSync,
   sessionId: string,
 ): string | undefined => {
   const row = storeConnection(database)
@@ -49,7 +49,7 @@ const routineDrivingSession = (
 
 /** The Sessions above a Session, nearest first, at most the chain an actor names. */
 const parentsOf = (
-  database: NodeConnection,
+  database: DatabaseSync,
   sessionId: string,
   depth: number,
 ): readonly string[] => {
@@ -66,7 +66,7 @@ const parentsOf = (
  * cannot claim another Agent's blocks or a routine's name.
  */
 export const sessionRecordOf = (
-  database: NodeConnection,
+  database: DatabaseSync,
   sessionId: string,
 ): {
   readonly agentId?: string;

@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   projectPageArchiveParametersSchema,
@@ -30,7 +32,6 @@ import {
 } from "./store.js";
 import {
   isProjectPageRead,
-  type NodeConnection,
   type ProjectPageCaller,
   type ProjectPageRequest,
   type ProjectPageResult,
@@ -77,7 +78,7 @@ export type ProjectPageDatabaseOperations = {
 };
 
 export type ProjectPageDatabaseInput = {
-  readonly database: NodeConnection;
+  readonly database: DatabaseSync;
   /** The unique part of a new Page's id; tests fix it. */
   readonly makeId?: Effect.Effect<string>;
   readonly semaphore: Semaphore.Semaphore;
@@ -272,6 +273,8 @@ export const makeProjectPageDatabaseOperations = (
     readSessionAgentMemory: (id) =>
       wrapStoreRead(() => memory.readSessionAgentMemory(input.database, id)),
     readSessionOperatorProfile: (id) =>
-      wrapStoreRead(() => readSessionOperatorProfile(input.database, id)),
+      wrapStoreRead(() =>
+        readSessionOperatorProfile(storeConnection(input.database), id),
+      ),
   };
 };

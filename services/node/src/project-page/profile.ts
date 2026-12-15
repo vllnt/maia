@@ -1,8 +1,6 @@
 import type { ProjectPageActor, ProjectPageBlock } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { storeConnection } from "../storage/transaction/index.js";
-
 import * as stored from "./stored/index.js";
 
 /** A Project's Operator Profile Page as stored: each block with the actor the Node recorded as its last writer. */
@@ -23,10 +21,9 @@ const decodeProject = Schema.decodeUnknownSync(
 
 /** The Operator Profile Page of a Session's Project, or nothing when the Project never had one. */
 export const readSessionOperatorProfile = (
-  database: stored.NodeConnection,
+  db: stored.PageRows,
   sessionId: string,
 ): OperatorProfilePage | undefined => {
-  const db = storeConnection(database);
   const row = db.prepare(PROJECT_SQL).get(sessionId);
   if (row === undefined) return undefined;
   const { projectId } = decodeProject(row);

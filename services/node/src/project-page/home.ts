@@ -5,12 +5,9 @@ import {
   type ProjectPageBlock,
 } from "@maiaos/protocol";
 
-import { storeConnection } from "../storage/transaction/index.js";
-
 import {
   insertPageRow,
   insertRevisionRow,
-  type NodeConnection,
   type PageRows,
   type PageSnapshot,
 } from "./stored/index.js";
@@ -108,11 +105,10 @@ const insertPageAggregate = (store: PageRows, pageId: string): void => {
  * Project's own command carries the receipt and the event.
  */
 export const insertHomePage = (
-  database: NodeConnection,
+  store: PageRows,
   projectId: string,
   at: string,
 ): void => {
-  const store = storeConnection(database);
   const pageId = homePageId(projectId);
   const blockIds = DEFAULT_HOME.blocks.map(({ id }) => id);
   insertPageRow(store, {

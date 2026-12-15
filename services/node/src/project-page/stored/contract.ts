@@ -9,13 +9,6 @@ import type {
 
 import type { StoreConnection } from "../../storage/transaction/index.js";
 
-/**
- * The Node's connection, as the journal, events and Sessions take it. A Page
- * statement or transaction runs on its store connection instead
- * (`storeConnection`).
- */
-export type NodeConnection = DatabaseSync;
-
 /** The store port's statements: each reads integers back as `bigint`. */
 export type PageRows = Pick<StoreConnection, "prepare">;
 
@@ -63,7 +56,7 @@ export type ProjectPageSession = {
 
 export type ProjectPageStoreContext = {
   readonly caller: ProjectPageCaller;
-  readonly database: NodeConnection;
+  readonly database: DatabaseSync;
   /** The id a `project.page.create` gives its Page, minted before the writer lock. */
   readonly newPageId?: string;
   readonly now: string;
