@@ -128,30 +128,28 @@ describe("managed Pi worker artifact authority", () => {
   it.each([
     ["a directory", "dist"],
     ["a file", "README.md"],
-  ])("names the umask when %s is writable by group", async (_kind, path) => {
-    const root = await copiedPackage();
-    await chmod(join(root, path), path === "dist" ? 0o775 : 0o664);
+    ["the entry", "dist/managed-worker/main.js"],
+  ])(
+    "names the package folder and the command that removes group write when %s is writable by group, and that command clears it",
+    async (_kind, path) => {
+      const root = await copiedPackage();
+      const folder = await realpath(root);
+      const entryPath = join(root, "dist/managed-worker/main.js");
+      await chmod(join(root, path), path === "dist" ? 0o775 : 0o664);
 
-    expect(() =>
-      inspectManagedPiWorkerArtifact({
-        entryPath: join(root, "dist/managed-worker/main.js"),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        code: "path_invalid",
-        message: expect.stringContaining("worker package") as unknown,
-      }),
-    );
-    expect(() =>
-      inspectManagedPiWorkerArtifact({
-        entryPath: join(root, "dist/managed-worker/main.js"),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        message: expect.stringContaining("umask 022"),
-      }),
-    );
-  });
+      expect(() => inspectManagedPiWorkerArtifact({ entryPath })).toThrow(
+        expect.objectContaining({
+          code: "path_invalid",
+          message: expect.stringContaining(
+            `worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w '${folder}'.`,
+          ) as unknown,
+        }),
+      );
+
+      await chmod(join(root, path), path === "dist" ? 0o755 : 0o644);
+      expect(() => inspectManagedPiWorkerArtifact({ entryPath })).not.toThrow();
+    },
+  );
 
   it("names the Node.js runtime when group or others can write it", async () => {
     const root = await copiedPackage();

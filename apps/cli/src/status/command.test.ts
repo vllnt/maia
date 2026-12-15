@@ -662,7 +662,7 @@ void test("status reports why a local discovery failed and the one command to ty
   assert.deepEqual(capture.stdout, []);
   assert.match(
     capture.stderr.join(""),
-    /The local Maia node is unavailable: No Maia Node is running for this profile\. Start the Node: maia-node --profile node-a\n/u,
+    /The local Maia node is unavailable: No Maia Node is running for this profile\. Start the Node: maia --profile node-a node start\n/u,
   );
 });
 

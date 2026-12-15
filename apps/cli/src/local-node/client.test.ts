@@ -186,7 +186,7 @@ void test("maps connection failures to an unavailable node without recovery", ()
 const DISCOVERY_FAILURES = [
   {
     name: "no Node running",
-    next: "Start the Node: maia-node --profile work",
+    next: "Start the Node: maia --profile work node start",
     reason: "transport_failed",
     sentence: "No Maia Node is running for this profile.",
   },
@@ -273,7 +273,7 @@ void test("a real discovery in an empty runtime folder says that no Node runs an
       error: {
         code: "node_unavailable",
         message:
-          "The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia-node",
+          "The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start",
         retryable: true,
       },
       ok: false,
