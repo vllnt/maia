@@ -238,11 +238,25 @@ export const processTree = (pid, proc = "/proc") => {
 };
 
 /**
- * The PSS of a Node, and of the Node with its descendants and the stray
- * processes of its root. A Node that has ended throws: it measured nothing.
+ * The resident set of each process (`VmRSS` in `/proc/<pid>/status`),
+ * summed; a process that has ended counts 0.
+ * @param {Iterable<number>} pids @param {string} [proc]
+ */
+export const rssOf = (pids, proc = "/proc") =>
+  [...pids].reduce((sum, pid) => {
+    const status = procFile(proc, String(pid), "status") ?? "";
+    const kib = /^VmRSS:\s+(\d+) kB$/mu.exec(status)?.[1] ?? "0";
+    return sum + Number(kib) * 1024;
+  }, 0);
+
+/**
+ * The memory of a Node and of its tree: the Node, its descendants and the
+ * stray processes of its root. `node` and `tree` are PSS, the proportional
+ * share; `treeRss` is the resident set the story's `rssMiB` budget judges.
+ * A Node that has ended throws: it measured nothing.
  * @param {number} pid @param {string} root @param {string} [proc]
  */
-export const pssOf = (pid, root, proc = "/proc") => {
+export const memoryOf = (pid, root, proc = "/proc") => {
   const node = readUsage(pid, proc)?.pssBytes;
   if (node === undefined)
     throw new Error(
@@ -253,7 +267,8 @@ export const pssOf = (pid, root, proc = "/proc") => {
     ...strayProcesses(root, proc),
   ]);
   const pss = [...ids].map((id) => readUsage(id, proc)?.pssBytes ?? 0);
-  return { node, tree: pss.reduce((sum, value) => sum + value, 0) };
+  const tree = pss.reduce((sum, value) => sum + value, 0);
+  return { node, tree, treeRss: rssOf(ids, proc) };
 };
 
 /**

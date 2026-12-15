@@ -844,12 +844,16 @@ record does not count. An answer is a completed assistant message
   its process group gets SIGKILL, while one Session is idle. The clock starts
   as the new Node spawns and stops at the answer to a message sent to that
   Session (`back-to-work`); `node-ready` is the spawn to the Node's ready line.
-- `idle-footprint`: the Node's PSS (`node-pss-<n>`) and the PSS of the Node
-  with every descendant process (`tree-pss-<n>`), after `<n>` Sessions have
-  answered and then stayed idle for `--idle-seconds`. The tree also counts
-  a process that left the Node's tree but names its root. A Node that ends
-  during the wait blocks its count. Each run is a fresh
-  root whose Node started once before, uncounted, to fill its compile cache.
+- `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
+  resident set (`VmRSS`) of the Node with every descendant process
+  (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
+  then stayed idle for `--idle-seconds`. The story's `rssMiB` budget judges
+  `tree-rss-16`; PSS, the proportional share, is never above RSS and
+  shrinks when other processes map the same pages, so it cannot stand in
+  for it. The tree also counts a process that left the Node's tree but
+  names its root. A Node that ends during the wait blocks its count. Each
+  run is a fresh root whose Node started once before, uncounted, to fill
+  its compile cache.
   When the Node refuses a count, the result is `blocked` with the Node's
   reason, the smaller counts keep their series and larger counts are
   skipped.

@@ -33,8 +33,8 @@ import {
   answerOf,
   createSession,
   guard,
+  memoryOf,
   messageOf,
-  pssOf,
   readyNode,
   recordTime,
   sendTurn,
@@ -237,7 +237,7 @@ const idleOnce = async (count, idleSeconds, notes) => {
   try {
     await repeat(count, () => answeredSession(ready));
     await sleep(idleSeconds * 1000);
-    return pssOf(ready.node.child.pid ?? 0, ready.fixture.root);
+    return memoryOf(ready.node.child.pid ?? 0, ready.fixture.root);
   } finally {
     await tearDown(ready.fixture, ready.node);
   }
@@ -261,6 +261,7 @@ const idleCount = async (count, { idleSeconds, runs }, context) => {
     return [
       ...seriesIfAny(`node-pss-${name}`, "bytes", pick(samples, "node")),
       ...seriesIfAny(`tree-pss-${name}`, "bytes", pick(samples, "tree")),
+      ...seriesIfAny(`tree-rss-${name}`, "bytes", pick(samples, "treeRss")),
     ];
   } catch (error) {
     context.blocked.push(
@@ -271,9 +272,10 @@ const idleCount = async (count, { idleSeconds, runs }, context) => {
 };
 
 /**
- * KPI 4: the Node's PSS (`node-pss-<n>`), and the PSS of the Node with every
- * descendant (`tree-pss-<n>`), once `n` Sessions have answered and stayed
- * idle. Each run starts from a fresh root whose Node has started once
+ * KPI 4: the Node's PSS (`node-pss-<n>`), and the PSS and resident set of
+ * the Node with every descendant (`tree-pss-<n>`, `tree-rss-<n>`), once `n`
+ * Sessions have answered and stayed idle. The story's `rssMiB` judges
+ * `tree-rss-16`: PSS never exceeds RSS, so it cannot stand in for it. Each run starts from a fresh root whose Node has started once
  * before, uncounted.
  * @param {Options} options @returns {Promise<Measured>}
  */
@@ -287,7 +289,7 @@ const idleFootprint = async (options) => {
   const series = await repeat(counts.length, (index) =>
     idleCount(counts[index] ?? 0, options, context),
   );
-  const idle = `PSS read after ${String(options.idleSeconds)} idle seconds`;
+  const idle = `PSS and RSS read after ${String(options.idleSeconds)} idle seconds`;
   const notes = [
     ...new Set([
       ...context.notes,
@@ -593,7 +595,7 @@ export const KPIS = {
   ["idle-footprint"]: {
     budgets: [
       p95Of("idle-footprint", "rssMiB", {
-        series: "tree-pss-16",
+        series: "tree-rss-16",
         toUnit: 1024 * 1024,
       }),
     ],

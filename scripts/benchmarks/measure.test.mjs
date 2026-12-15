@@ -30,10 +30,11 @@ import {
 import {
   answerOf,
   itemText,
+  memoryOf,
   processTree,
-  pssOf,
   raiseCapacity,
   resultOf,
+  rssOf,
   setUp,
   strayProcesses,
 } from "./measure-node.mjs";
@@ -57,6 +58,22 @@ void test("every KPI has a story of its name and budgets its stories hold", () =
   assert.ok(rules.length >= Object.keys(KPIS).length);
   rules.forEach(({ budget, story }) => {
     assert.ok(budget in budgetsOf(story), `${story} has no budget ${budget}`);
+  });
+});
+
+/** The memory metric a budget or series name holds, if any. @param {string} name */
+const memoryMetric = (name) => /rss|pss/iu.exec(name)?.[0].toLowerCase();
+
+void test("a memory budget judges a series of the same metric", () => {
+  const rules = Object.values(KPIS).flatMap(({ budgets }) => budgets);
+  const memory = rules.filter(({ budget }) => memoryMetric(budget));
+  assert.ok(memory.length > 0);
+  memory.forEach(({ budget, series }) => {
+    assert.equal(
+      memoryMetric(series),
+      memoryMetric(budget),
+      `${budget} judges ${series}`,
+    );
   });
 });
 
@@ -202,7 +219,17 @@ void test("a Node that ended before its PSS was read fails, not 0 bytes", (conte
   context.after(() => {
     rmSync(proc, { force: true, recursive: true });
   });
-  assert.throws(() => pssOf(99, "/tmp/root-a", proc), /PID 99\) ended/u);
+  assert.throws(() => memoryOf(99, "/tmp/root-a", proc), /PID 99\) ended/u);
+});
+
+void test("the tree's resident set sums VmRSS, and an ended process counts 0", (context) => {
+  const proc = fakeProc({ 10: [1, "node"], 11: [10, "worker"] });
+  context.after(() => {
+    rmSync(proc, { force: true, recursive: true });
+  });
+  writeFileSync(join(proc, "10", "status"), "Name:\tnode\nVmRSS:\t   300 kB\n");
+  writeFileSync(join(proc, "11", "status"), "VmRSS:\t20 kB\nThreads: 1\n");
+  assert.equal(rssOf([10, 11, 99], proc), 320 * 1024);
 });
 
 void test("a blocked result gets no budget verdict", async () => {
