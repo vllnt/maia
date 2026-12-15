@@ -23,7 +23,7 @@ pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
 ```
 
 To embed the library in your own process, use
-`pnpm add @maiaos/agent@canary`.
+`pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/agent@canary`.
 
 ## Usage
 
