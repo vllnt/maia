@@ -193,6 +193,15 @@ describe("bundled Skills package identity", () => {
     expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
   });
 
+  it("refuses an install a login umask of 002 left group-writable until chmod -R go-w clears its node_modules", async () => {
+    const { fromUrl, modules } = install();
+    chmodSync(join(modules, "tar"), 0o775);
+    chmodSync(join(modules, "skills/dist/chunk.mjs"), 0o664);
+    expect(await refusal({ fromUrl })).toMatch(/Skills/u);
+    execFileSync("chmod", ["-R", "go-w", modules]);
+    expect(await refusal({ fromUrl })).toBe("");
+  });
+
   it("binds a nested dependency that exists at the check", async () => {
     const { fromUrl, modules } = install();
     put(join(modules, "skills/node_modules/tar/package.json"), manifest("tar"));

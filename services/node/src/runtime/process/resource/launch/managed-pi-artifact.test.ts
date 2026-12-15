@@ -1,12 +1,15 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, openSync, truncateSync, writeFileSync } from "node:fs";
 import {
   chmod,
   cp,
+  mkdir,
   mkdtemp,
   readFile,
   realpath,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -141,7 +144,7 @@ describe("managed Pi worker artifact authority", () => {
         expect.objectContaining({
           code: "path_invalid",
           message: expect.stringContaining(
-            `worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w '${folder}'.`,
+            `worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access from the whole install, then start the Node again: chmod -R go-w '${folder}'.`,
           ) as unknown,
         }),
       );
@@ -150,6 +153,37 @@ describe("managed Pi worker artifact authority", () => {
       expect(() => inspectManagedPiWorkerArtifact({ entryPath })).not.toThrow();
     },
   );
+
+  it("names the install's node_modules folder, so the one command also clears the bundled Skills CLI beside the package", async () => {
+    const base = await realpath(
+      await mkdtemp(join(tmpdir(), "maia-managed-install-")),
+    );
+    roots.add(base);
+    const modules = join(base, "install/node_modules");
+    const agent = join(modules, ".pnpm/agent@1/node_modules/@maiaos/agent");
+    const skills = join(modules, ".pnpm/skills@1.7.0/node_modules/skills");
+    await cp(packageRoot(), agent, { recursive: true });
+    await mkdir(skills, { recursive: true });
+    await chmod(join(agent, "dist"), 0o775);
+    await chmod(skills, 0o775);
+    const entryPath = join(agent, "dist/managed-worker/main.js");
+
+    const failure = (() => {
+      try {
+        inspectManagedPiWorkerArtifact({ entryPath });
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    })();
+    const command = /chmod -R go-w '([^']+)'/u.exec(failure);
+
+    expect(command?.[1]).toBe(modules);
+    execFileSync("chmod", ["-R", "go-w", command?.[1] ?? ""]);
+    expect(() => inspectManagedPiWorkerArtifact({ entryPath })).not.toThrow();
+    const { mode } = await stat(skills);
+    expect(mode & 0o022).toBe(0);
+  });
 
   it("names the Node.js runtime when group or others can write it", async () => {
     const root = await copiedPackage();

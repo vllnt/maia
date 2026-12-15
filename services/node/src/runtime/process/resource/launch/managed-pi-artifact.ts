@@ -685,11 +685,26 @@ type ManagedPackageInspection = {
 const shellQuoted = (path: string): string =>
   `'${path.replaceAll("'", "'\\''")}'`;
 
+const MODULES_FOLDER = `${sep}node_modules${sep}`;
+
+/**
+ * The install's first `node_modules` folder, which holds every package the
+ * Node runs, the bundled Skills CLI included; a checkout has none, so its
+ * package folder stays.
+ */
+const installFolderOf = (packageFolder: string): string => {
+  const index = packageFolder.indexOf(MODULES_FOLDER);
+  return index > 0
+    ? packageFolder.slice(0, index + MODULES_FOLDER.length - 1)
+    : packageFolder;
+};
+
 /**
  * The package refusal with the one command that fixes it: a reinstall does
  * not, since the package manager reuses the same group-writable copies, and
- * the Node knows where they are. The folder is the Node's own install,
- * and the message reaches the person who started the Node alone.
+ * the Node knows where they are. The command covers the whole install, since
+ * the same umask left its other packages writable too, and the Skills check
+ * refuses them. The message reaches the person who started the Node alone.
  */
 const withPackageFolder = (error: unknown, entryPath: string): unknown => {
   if (
@@ -699,10 +714,12 @@ const withPackageFolder = (error: unknown, entryPath: string): unknown => {
     return error;
   }
   try {
-    const folder = findPackageRoot(realpathSync.native(entryPath));
+    const folder = installFolderOf(
+      findPackageRoot(realpathSync.native(entryPath)),
+    );
     return makeNodeRuntimeError(
       "path_invalid",
-      `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access, then start the Node again: chmod -R go-w ${shellQuoted(folder)}. A reinstall does not help: the package manager reuses the same copies.`,
+      `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it. Remove that access from the whole install, then start the Node again: chmod -R go-w ${shellQuoted(folder)}. A reinstall does not help: the package manager reuses the same copies.`,
     );
   } catch {
     return error;

@@ -160,7 +160,7 @@ Maia Nightly runs beside the `Maia` app (the Stable identity, which has no relea
 
 ### The Node stops with "writable by group or others"
 
-The Node printed `The managed Pi worker package is writable by group or others` and exited, or `maia node start` said `The Node did not start:` with that sentence. The package was installed under a umask of `002`, so other members of your group could rewrite it. The message ends with the one command that removes that access, `chmod -R go-w '<folder>'`, with the package's folder filled in. Run it, then start the Node again.
+The Node printed `The managed Pi worker package is writable by group or others` and exited, or `maia node start` said `The Node did not start:` with that sentence. The package was installed under a umask of `002`, so other members of your group could rewrite it. The message ends with the one command that removes that access, `chmod -R go-w '<folder>'`, with the install's `node_modules` folder filled in (in a source checkout, the package's folder). Run it, then start the Node again. The command covers the whole install because the same umask left its other packages writable too: the bundled Skills CLI among them, which `maia agents detect` would otherwise report as `user unavailable failed`.
 
 Installing again does not help: pnpm reuses the copies it already made, with the same access. For the next release, install under `umask 022` (step 1).
 
