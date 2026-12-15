@@ -162,13 +162,157 @@ void test("doctor tells a person the Node's runtime and state folders, and JSON 
   }
 });
 
+type Executor = ConnectionDetectResult["executors"][number];
+
+const ENABLED: NonNullable<Executor["connection"]> = {
+  connectionId: "connection_01",
+  name: "codex",
+  state: "enabled",
+};
+
+/** A Claude Code the Node found on its PATH, with these fields. */
+const claude = (overrides: Partial<Executor> = {}): Executor => ({
+  auth: "none",
+  binary: {
+    found: true,
+    onNodePath: true,
+    path: "/usr/local/bin/claude",
+    version: "2.1.0",
+  },
+  executableApproved: false,
+  executor: "claude-code",
+  ...overrides,
+});
+
+/** A doctor run whose Node detects this Claude Code and this Codex. */
+const withExecutors = (
+  [claudeItem, codexItem]: readonly [Executor, Executor],
+  argv: readonly string[] = ["--json", "doctor"],
+) =>
+  run(
+    {
+      detectConnections: () =>
+        Effect.succeed({
+          ok: true,
+          value: {
+            executors: [claudeItem, codexItem],
+            method: "connection.detect",
+          },
+        }),
+      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    },
+    argv,
+  );
+
+void test("doctor passes with Codex alone and reports a signed-out Claude Code as not set up, as setup does", async () => {
+  const executors: readonly [Executor, Executor] = [
+    claude(),
+    codex({ connection: ENABLED }),
+  ];
+  const json = await withExecutors(executors);
+  assert.equal(json.code, 0);
+  const result = (
+    JSON.parse(json.stdout) as {
+      readonly result: { readonly checks: readonly object[] };
+    }
+  ).result;
+  assert.deepEqual(result.checks[2], {
+    code: "claude-code",
+    detail: "signed out",
+    next: "maia login claude, then maia setup",
+    ok: true,
+    scope: "node",
+    state: "not-set-up",
+  });
+  const text = await withExecutors(executors, ["doctor"]);
+  assert.equal(text.code, 0);
+  assert.match(
+    text.stdout,
+    /^Maia doctor ok\n(?:.*\n)* {2}claude-code: not set up \(signed out\); next: maia login claude, then maia setup\n/u,
+  );
+
+  const absent = await withExecutors(
+    [
+      claude({ auth: "unknown", binary: { found: false } }),
+      codex({ connection: ENABLED }),
+    ],
+    ["doctor"],
+  );
+  assert.equal(absent.code, 0);
+  assert.match(
+    absent.stdout,
+    /claude-code: not set up \(not installed\); next: maia connection install claude-code\n/u,
+  );
+});
+
+void test("doctor fails when no harness is set up, and names how to set one up", async () => {
+  const none = await withExecutors(
+    [
+      claude({ auth: "unknown", binary: { found: false } }),
+      codex({ auth: "unknown", binary: { found: false } }),
+    ],
+    ["doctor"],
+  );
+  assert.equal(none.code, 70);
+  assert.match(
+    none.stdout,
+    /worker: failed \(no Claude Code or Codex worker is ready\); next: install Claude Code or Codex, then maia setup\n/u,
+  );
+
+  const unset = await withExecutors([claude(), codex({})], ["doctor"]);
+  assert.equal(unset.code, 70);
+  assert.match(
+    unset.stdout,
+    /codex-cli: not set up \(no account\); next: maia setup\n/u,
+  );
+  assert.match(unset.stdout, /worker: failed/u);
+});
+
+void test("doctor fails a set-up harness that is signed out or whose executable is not approved, even beside a ready one", async () => {
+  const ready = codex({ connection: ENABLED });
+  const signedOut = await withExecutors(
+    [
+      claude({
+        connection: { ...ENABLED, name: "claude" },
+        executableApproved: true,
+      }),
+      ready,
+    ],
+    ["doctor"],
+  );
+  assert.equal(signedOut.code, 70);
+  assert.match(
+    signedOut.stdout,
+    /claude-code\.account: failed \(signed out\); next: maia login claude\n/u,
+  );
+
+  const unapproved = await withExecutors(
+    [
+      claude({
+        auth: "vendor-login",
+        connection: { ...ENABLED, name: "claude" },
+      }),
+      ready,
+    ],
+    ["doctor"],
+  );
+  assert.equal(unapproved.code, 70);
+  assert.match(
+    unapproved.stdout,
+    /claude-code\.executable: failed; next: maia integration plan claude-code\n/u,
+  );
+});
+
 void test("doctor names the next command for each failure, and stops at an unreachable Node", async () => {
   const missing = await run(
     {
       detectConnections: () =>
         Effect.succeed({
           ok: true,
-          value: detected(codex({ executableApproved: false })),
+          value: detected(
+            codex({ connection: ENABLED, executableApproved: false }),
+          ),
         }),
       listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
       readStatus: () => Effect.succeed(NODE_STATUS),
@@ -176,10 +320,7 @@ void test("doctor names the next command for each failure, and stops at an unrea
     ["doctor"],
   );
   assert.equal(missing.code, 70);
-  assert.match(
-    missing.stdout,
-    /codex-cli\.account: failed; next: maia setup, or maia login codex\n/u,
-  );
+  assert.match(missing.stdout, /codex-cli\.account: ok\n/u);
   assert.match(
     missing.stdout,
     /codex-cli\.executable: failed; next: maia integration plan codex\n/u,
@@ -298,8 +439,7 @@ void test("doctor --node checks that Node and labels the checks of this machine"
       ["cli", "machine"],
       ["node", "node"],
       ["claude-code", "node"],
-      ["codex-cli.account", "node"],
-      ["codex-cli.executable", "node"],
+      ["codex-cli", "node"],
       ["worker", "node"],
     ],
   );

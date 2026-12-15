@@ -26,12 +26,17 @@ import {
   localNodeFoldersText,
 } from "../local-node/index.js";
 
-/** One check that changes nothing; a failed one names the next command to run. */
+/**
+ * One check that changes nothing; a failed one names the next command to run.
+ * A harness that was not set up passes with `state: "not-set-up"` and the
+ * command that sets it up.
+ */
 export type DoctorCheck = {
   readonly code: string;
   readonly detail?: string;
   readonly next?: string;
   readonly ok: boolean;
+  readonly state?: "not-set-up";
 };
 
 /** Where a check ran: this machine, or the Node `--node` names (the local Node by default). */
@@ -103,19 +108,56 @@ const workerPromptChecks = (
   }
 };
 
+/**
+ * A harness setup left alone, as setup decides from the same detection
+ * (`connection.detect`): why, and the command that sets it up.
+ */
+const notSetUp = (item: DetectedExecutor): DoctorCheck => {
+  const check = (detail: string, next: string): DoctorCheck => ({
+    code: item.executor,
+    detail,
+    next,
+    ok: true,
+    state: "not-set-up",
+  });
+  if (!item.binary.found)
+    return check("not installed", `maia connection install ${item.executor}`);
+  if (!item.binary.onNodePath)
+    return check(
+      "not on the Node's PATH",
+      "start the Node from a shell that finds it, then maia setup",
+    );
+  if (item.auth === "none")
+    return check(
+      "signed out",
+      `maia login ${vendorWords(item.executor).login}, then maia setup`,
+    );
+  return check("no account", "maia setup");
+};
+
+/**
+ * A harness counts as set up once it has an enabled account, which `maia
+ * setup` creates for a CLI it can use and skips for any other. Doctor
+ * reports a harness with no account as not set up, never as a failure: the
+ * `worker` check fails when no harness can work. A set-up harness fails
+ * when its CLI has no sign-in or its executable lacks approval.
+ */
 const vendorChecks = (
   item: DetectedExecutor,
   connections: ConnectionListResult | undefined,
 ): readonly DoctorCheck[] => {
   const { integration, login } = vendorWords(item.executor);
-  if (!item.binary.found)
-    return [{ code: item.executor, detail: "not installed", ok: true }];
+  if (!item.binary.found || !hasAccount(item, connections))
+    return [notSetUp(item)];
   return [
-    {
-      code: `${item.executor}.account`,
-      next: `maia setup, or maia login ${login}`,
-      ok: hasAccount(item, connections),
-    },
+    item.auth === "none"
+      ? {
+          code: `${item.executor}.account`,
+          detail: "signed out",
+          next: `maia login ${login}`,
+          ok: false,
+        }
+      : { code: `${item.executor}.account`, ok: true },
     {
       code: `${item.executor}.executable`,
       next: `maia integration plan ${integration}`,
@@ -168,6 +210,16 @@ const sessionCliChecks = (
 ): readonly DoctorCheck[] =>
   sessionCli === undefined ? [] : [sessionCliCheck(sessionCli)];
 
+/** A harness a Session can run on: installed, signed in, with an account and an approved executable. */
+const isReady = (
+  item: DetectedExecutor,
+  connections: ConnectionListResult | undefined,
+): boolean =>
+  item.binary.found &&
+  item.auth !== "none" &&
+  item.executableApproved &&
+  hasAccount(item, connections);
+
 const nodeChecks = (
   detected: ConnectionDetectResult | undefined,
   connections: ConnectionListResult | undefined,
@@ -177,12 +229,7 @@ const nodeChecks = (
   const checks = detected.executors.flatMap((item) =>
     vendorChecks(item, connections),
   );
-  const usable = detected.executors.some(
-    (item) =>
-      item.binary.found &&
-      item.executableApproved &&
-      hasAccount(item, connections),
-  );
+  const usable = detected.executors.some((item) => isReady(item, connections));
   return [
     ...checks,
     ...sessionCliChecks(detected.sessionCli),
@@ -199,11 +246,16 @@ const nodeChecks = (
   ];
 };
 
+const statusWord = (check: DoctorCheck): string => {
+  if (!check.ok) return "failed";
+  return check.state === "not-set-up" ? "not set up" : "ok";
+};
+
 const formatDoctor = (result: CliDoctorResult): string =>
   `Maia doctor ${result.ok ? "ok" : "failed"}${result.node === undefined ? "" : ` (Node ${result.node})`}\n${result.checks
     .map(
       (check) =>
-        `  ${check.code}${check.scope === "machine" ? " (this machine)" : ""}: ${check.ok ? "ok" : "failed"}${check.detail === undefined ? "" : ` (${check.detail})`}${check.ok || check.next === undefined ? "" : `; next: ${check.next}`}\n`,
+        `  ${check.code}${check.scope === "machine" ? " (this machine)" : ""}: ${statusWord(check)}${check.detail === undefined ? "" : ` (${check.detail})`}${check.next === undefined || (check.ok && check.state === undefined) ? "" : `; next: ${check.next}`}\n`,
     )
     .join("")}`;
 
