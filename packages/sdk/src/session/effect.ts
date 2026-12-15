@@ -14,14 +14,20 @@ import {
   sessionInboxCheckResultSchema,
   sessionMessageSendResultSchema,
   sessionPinResultSchema,
+  sessionPlacementShowResultSchema,
   sessionReadMarkResultSchema,
   sessionRenameResultSchema,
+  sessionSearchResultSchema,
   sessionSettingsSetResultSchema,
   sessionSnoozeClearResultSchema,
   sessionSnoozeSetResultSchema,
   sessionSwitchConfirmResultSchema,
   sessionSwitchPreviewResultSchema,
   sessionUnarchiveResultSchema,
+  type TurnSteerConfirmParameters,
+  type TurnSteerConfirmResult,
+  turnSteerConfirmResultSchema,
+  turnSteerPreviewResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -39,6 +45,8 @@ import type { SessionBranchingClient } from "./branching.js";
 import type { SessionGitClient } from "./git.js";
 import type { SessionMailboxClient } from "./mailbox.js";
 import type { SessionMarksClient } from "./marks.js";
+import type { SessionNavigationClient } from "./navigation.js";
+import type { TurnSteerClient } from "./steer.js";
 
 export const makeSessionMailboxOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
@@ -437,6 +445,94 @@ export const makeSessionBackgroundOperations = <TError>(
         "session.background.list",
         sessionBackgroundListResultSchema,
         (result) => forSession(parameters, result),
+      ),
+      options,
+    ),
+});
+
+/** Placement and search: each answer bound to the executor or the Project its request named. */
+export const makeSessionNavigationOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<SessionNavigationClient, MaiaClientError | TError> => ({
+  searchSessions: (parameters, options) =>
+    request(
+      { method: "session.search", parameters },
+      matching(
+        "session.search",
+        sessionSearchResultSchema,
+        ({ items }) =>
+          items.length <= (parameters.limit ?? items.length) &&
+          items.every(
+            (hit) =>
+              parameters.projectId === undefined ||
+              hit.projectId === parameters.projectId,
+          ),
+      ),
+      options,
+    ),
+  showSessionPlacement: (parameters, options) =>
+    request(
+      { method: "session.placement.show", parameters },
+      matching(
+        "session.placement.show",
+        sessionPlacementShowResultSchema,
+        (result) => result.executor.id === parameters.executor,
+      ),
+      options,
+    ),
+});
+
+/**
+ * A steer's receipt echoes its command and comes from the running turn it
+ * named. A native steer's own receipt targets that turn, which took the
+ * input; an interrupt-restart's is the send of the new turn, which it
+ * targets, and the named turn is the one interrupted.
+ */
+const steers = (
+  { commandId, turnId }: TurnSteerConfirmParameters,
+  { path, receipt, source, turn }: TurnSteerConfirmResult,
+): boolean => {
+  if (
+    receipt.commandId !== commandId ||
+    receipt.target.type !== "turn" ||
+    source.id !== turnId
+  )
+    return false;
+  return path === "native"
+    ? receipt.method === "turn.steer.confirm" &&
+        receipt.target.id === turnId &&
+        turn.id === turnId
+    : receipt.method === "turn.send" &&
+        receipt.target.id === turn.id &&
+        turn.id !== turnId;
+};
+
+/** A steer: its preview bound to its command, turn, revision and input, its confirmation a verified mutation. */
+export const makeTurnSteerOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<TurnSteerClient, MaiaClientError | TError> => ({
+  confirmTurnSteer: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "turn.steer.confirm", parameters },
+        matching("turn.steer.confirm", turnSteerConfirmResultSchema, (result) =>
+          steers(parameters, result),
+        ),
+        options,
+      ),
+      options,
+    ),
+  previewTurnSteer: (parameters, options) =>
+    request(
+      { method: "turn.steer.preview", parameters },
+      matching(
+        "turn.steer.preview",
+        turnSteerPreviewResultSchema,
+        (result) =>
+          result.commandId === parameters.commandId &&
+          result.turnId === parameters.turnId &&
+          result.expectedRevision === parameters.expectedRevision &&
+          result.input.text === parameters.input.text,
       ),
       options,
     ),

@@ -172,11 +172,13 @@ import type {
 } from "../session/index.js";
 import type { InteractionCliDependencies } from "../session/interaction/index.js";
 import type { SessionMarks } from "../session/marks/index.js";
+import type { SessionNavigation } from "../session/search/index.js";
 import type {
   CancelTurnInput,
   EditTurnInput,
   InterruptTurnInput,
   SendTurnInput,
+  TurnSteer,
   WaitTurnsInput,
 } from "../session/turn/index.js";
 import type { SkillsSyncCliDependencies } from "../skills-sync/index.js";
@@ -230,10 +232,12 @@ export type CliDependencies = Partial<
     RunLedgerCliDependencies &
     SecretCliDependencies &
     SessionBackground &
+    SessionNavigation &
     SessionBranching &
     SessionMarks &
     SkillsSyncCliDependencies &
     TriggerCliDependencies &
+    TurnSteer &
     McpServersCliDependencies &
     ProjectLinksCliDependencies &
     WebhooksCliDependencies

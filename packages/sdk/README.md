@@ -18,7 +18,7 @@ observe events.
 ## Install
 
 ```sh
-pnpm add @maiaos/sdk@canary
+pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/sdk@canary
 ```
 
 ## Usage

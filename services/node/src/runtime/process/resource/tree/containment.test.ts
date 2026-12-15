@@ -11,6 +11,7 @@ import {
   checkProcessTreeContainment,
   decodeProcessTreeContainment,
   linuxCgroupParentFromMembership,
+  linuxProcessGroupContainment,
   makeProcessTreeContainmentChecker,
 } from "./containment.js";
 
@@ -65,6 +66,13 @@ describe("process tree containment records", () => {
     expect(decodeProcessTreeContainment('{"kind":"windows_job"}')).toEqual({
       kind: "windows_job",
     });
+    const group = {
+      bootId: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+      kind: "linux_process_group",
+      processGroupId: 4242,
+      startTicks: 123_456,
+    };
+    expect(decodeProcessTreeContainment(JSON.stringify(group))).toEqual(group);
     const escaped = {
       kind: "linux_cgroup_parent",
       path: `/${"\\".repeat(2047)}`,
@@ -90,6 +98,16 @@ describe("process tree containment records", () => {
       '{"kind":"linux_cgroup_parent","path":"/user.slice/a b"}',
       '{"kind":"linux_cgroup_parent","path":"/user.slice/a\\"b"}',
       `{"kind":"linux_cgroup_parent","path":"/${"a".repeat(2048)}"}`,
+      JSON.stringify({ ...group, bootId: "not-a-boot" }),
+      JSON.stringify({ ...group, processGroupId: 1 }),
+      JSON.stringify({ ...group, startTicks: -1 }),
+      JSON.stringify({ ...group, startTicks: 1.5 }),
+      JSON.stringify({ ...group, extra: true }),
+      JSON.stringify({
+        bootId: group.bootId,
+        kind: group.kind,
+        processGroupId: 4242,
+      }),
     ];
     expect(invalid.map((json) => decodeProcessTreeContainment(json))).toEqual(
       invalid.map(() => void 0),
@@ -174,3 +192,150 @@ describe("Windows job checks", () => {
     await expect(check("linux")).resolves.toBe("unknown");
   });
 });
+
+/** A detached shell that leads its own group. */
+const groupLeader = (command: string) => {
+  const leader = spawn("/bin/sh", ["-c", command], {
+    detached: true,
+    stdio: "ignore",
+  });
+  const processGroupId = leader.pid;
+  if (processGroupId === undefined) throw new Error("sh did not start");
+  return { exited: once(leader, "exit"), processGroupId };
+};
+
+/** Kills the group; with no member but the leader, its reaped exit empties it. */
+const endGroup = async (leader: ReturnType<typeof groupLeader>) => {
+  try {
+    process.kill(-leader.processGroupId, "SIGKILL");
+  } catch {
+    // The group has ended.
+  }
+  await leader.exited;
+};
+
+const recordOf = async (processId: number) => {
+  const record = await Effect.runPromise(
+    linuxProcessGroupContainment(processId),
+  );
+  if (record?.kind !== "linux_process_group")
+    throw new Error("The group leader was not recorded.");
+  return record;
+};
+
+/** A /proc stand-in holding a boot ID and, when given, one process's stat line. */
+const procRoot = async (
+  bootId: string,
+  stat?: { readonly pid: number; readonly text: string },
+) => {
+  const root = await cgroupRoot();
+  const random = join(root, "sys", "kernel", "random");
+  await mkdir(random, { recursive: true });
+  await writeFile(join(random, "boot_id"), `${bootId}\n`);
+  if (stat !== undefined) {
+    await mkdir(join(root, String(stat.pid)), { recursive: true });
+    await writeFile(join(root, String(stat.pid), "stat"), stat.text);
+  }
+  return root;
+};
+
+const checkGroup = (
+  record: Parameters<typeof checkProcessTreeContainment>[0],
+  root?: string,
+) =>
+  Effect.runPromise(
+    makeProcessTreeContainmentChecker(
+      root === undefined ? {} : { procRoot: root },
+    )(record),
+  );
+
+describe.runIf(process.platform === "linux")(
+  "Linux process group checks",
+  () => {
+    it("records a group leader alone, and reads it alive until its group is gone", async () => {
+      const leader = groupLeader("exec sleep 30");
+      const record = await recordOf(leader.processGroupId).finally(() =>
+        endGroup(leader),
+      );
+      expect(record.processGroupId).toBe(leader.processGroupId);
+      await expect(checkGroup(record)).resolves.toBe("ended");
+      const member = spawn("/bin/sleep", ["30"], { stdio: "ignore" });
+      try {
+        if (member.pid === undefined) throw new Error("sleep did not start");
+        await expect(
+          Effect.runPromise(linuxProcessGroupContainment(member.pid)),
+        ).resolves.toBeUndefined();
+      } finally {
+        member.kill("SIGKILL");
+        await once(member, "exit");
+      }
+    });
+
+    it("reads a recorded leader that still runs as alive", async () => {
+      const leader = groupLeader("exec sleep 30");
+      try {
+        await expect(
+          checkGroup(await recordOf(leader.processGroupId)),
+        ).resolves.toBe("alive");
+      } finally {
+        await endGroup(leader);
+      }
+    });
+
+    it("reads a reused process ID as ended: another start is another process", async () => {
+      const leader = groupLeader("exec sleep 30");
+      try {
+        const record = await recordOf(leader.processGroupId);
+        await expect(
+          checkGroup({ ...record, startTicks: record.startTicks + 1 }),
+        ).resolves.toBe("ended");
+      } finally {
+        await endGroup(leader);
+      }
+    });
+
+    it("keeps a group whose leader ended but whose members live as alive", async () => {
+      const leader = groupLeader("sleep 30 & wait");
+      const record = await recordOf(leader.processGroupId);
+      try {
+        process.kill(leader.processGroupId, "SIGKILL");
+        await leader.exited;
+        await expect(checkGroup(record)).resolves.toBe("alive");
+      } finally {
+        process.kill(-leader.processGroupId, "SIGKILL");
+      }
+    });
+
+    it("reads another boot as ended and what /proc cannot tell as unknown", async () => {
+      const leader = groupLeader("exec sleep 30");
+      try {
+        const record = await recordOf(leader.processGroupId);
+        const otherBoot = await procRoot(
+          "00000000-0000-0000-0000-000000000000",
+        );
+        await expect(checkGroup(record, otherBoot)).resolves.toBe("ended");
+        await expect(checkGroup(record, await cgroupRoot())).resolves.toBe(
+          "unknown",
+        );
+        await expect(
+          checkGroup(record, await procRoot("not a boot id")),
+        ).resolves.toBe("unknown");
+        const unreadable = await procRoot(record.bootId, {
+          pid: leader.processGroupId,
+          text: "unreadable",
+        });
+        await expect(checkGroup(record, unreadable)).resolves.toBe("unknown");
+        const noProc = await cgroupRoot();
+        await expect(
+          Effect.runPromise(
+            linuxProcessGroupContainment(leader.processGroupId, {
+              procRoot: noProc,
+            }),
+          ),
+        ).resolves.toBeUndefined();
+      } finally {
+        await endGroup(leader);
+      }
+    });
+  },
+);

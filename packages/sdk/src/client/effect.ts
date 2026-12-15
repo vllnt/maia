@@ -165,6 +165,8 @@ import {
   makeSessionGitOperations,
   makeSessionMailboxOperations,
   makeSessionMarksOperations,
+  makeSessionNavigationOperations,
+  makeTurnSteerOperations,
 } from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
@@ -1367,6 +1369,8 @@ const makeSessionOperations = (request: LocalNodeEffectRequester) => ({
   ...makeSessionBranchingOperations(request),
   ...makeSessionGitOperations(request),
   ...makeSessionBackgroundOperations(request),
+  ...makeSessionNavigationOperations(request),
+  ...makeTurnSteerOperations(request),
 });
 
 const makeProjectNavigationOperations = (

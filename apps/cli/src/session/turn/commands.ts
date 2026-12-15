@@ -1,12 +1,13 @@
 import {
   type FailureDetail,
-  type LocalNodeCallResult,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_WAIT_IDS,
   type TurnAttachmentUpload,
   type TurnSendResult,
   type TurnShowResult,
   turnSteerConfirmParametersSchema,
+  type TurnSteerConfirmResult,
+  type TurnSteerPreviewResult,
   type TurnTokenUsage,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
@@ -33,14 +34,13 @@ import {
 } from "../../command-line/index.js";
 import {
   changeAtRevision,
-  type CliNodeCall,
   type CliNodeEffect,
   type CliNodeResult,
   commandIdentifier,
 } from "../../local-node/index.js";
 
 import { readTurnAttachments } from "./attachments.js";
-import type { WaitTurnsInput } from "./client.js";
+import type { TurnSteer, WaitTurnsInput } from "./client.js";
 import type {
   CliTurnAttachmentRead,
   CliTurnAttachments,
@@ -672,7 +672,7 @@ export const runTurnWait = (
     return result.ok ? turnWaitExitCode(result.value) : code;
   });
 
-type Confirmed = LocalNodeCallResult<"turn.steer.confirm">;
+type Confirmed = TurnSteerConfirmResult;
 
 /**
  * The prompt arrives on standard input, so no person can answer a prompt:
@@ -718,7 +718,7 @@ const summarizeSteer = (value: Confirmed): CliTurnSteer => ({
 const previewSteer = (
   parsed: ParsedOptions,
   context: CommandContext,
-  call: CliNodeCall,
+  previewTurnSteer: TurnSteer["previewTurnSteer"],
 ) =>
   Effect.gen(function* () {
     const commandId = yield* commandIdentifier(
@@ -729,7 +729,7 @@ const previewSteer = (
       "--expected-session-revision",
     );
     const prompt = yield* readTurnPrompt(context);
-    return yield* call("turn.steer.preview", {
+    return yield* previewTurnSteer({
       commandId,
       expectedRevision,
       input: { text: prompt, type: "text" },
@@ -747,7 +747,7 @@ const writeSteerConfirm = (
   });
 
 const writeSteerPreview = (
-  result: CliNodeResult<LocalNodeCallResult<"turn.steer.preview">>,
+  result: CliNodeResult<TurnSteerPreviewResult>,
   context: CommandContext,
 ) =>
   writeNodeResult(result, context, {
@@ -775,8 +775,8 @@ export const runTurnSteer = (
     new Set([...TWO_PHASE_FLAGS, "--prompt-stdin"]),
   );
   const mode = readSteerMode(parsed.flags);
-  const { call } = context.dependencies;
-  if (call === undefined)
+  const { confirmTurnSteer, previewTurnSteer } = context.dependencies;
+  if (confirmTurnSteer === undefined || previewTurnSteer === undefined)
     throw new CliArgumentError("Turn steer is unavailable.");
   if (mode === "confirm-stdin") requirePipedAlone(parsed);
   else requirePositionals(parsed.positionals, 1);
@@ -784,11 +784,11 @@ export const runTurnSteer = (
     confirm: (preview) =>
       Effect.flatMap(
         confirmParameters(turnSteerConfirmParametersSchema, preview, ["path"]),
-        (confirmation) => call("turn.steer.confirm", confirmation),
+        confirmTurnSteer,
       ),
     context,
     mode,
-    preview: () => previewSteer(parsed, context, call),
+    preview: () => previewSteer(parsed, context, previewTurnSteer),
     writeConfirm: (result) => writeSteerConfirm(result, context),
     writePreview: (result) => writeSteerPreview(result, context),
   });

@@ -4,16 +4,12 @@
  * `scripts/bound-operations.mjs --write` (`pnpm pins:write`); do not edit it.
  */
 export const CALL_BOUND_OPERATIONS = [
-  ["session.placement.show", "none"],
   ["session.defaults.show", "none"],
-  ["session.search", "none"],
   ["session.setup.preview", "none"],
   ["session.setup.confirm", "command-id"],
   ["session.tools.set.preview", "command-id"],
   ["session.tools.set.confirm", "command-id"],
   ["session.background.mark", "command-id"],
-  ["turn.steer.preview", "none"],
-  ["turn.steer.confirm", "command-id"],
   ["session.spawn.preview", "none"],
   ["session.spawn.confirm", "command-id"],
   ["session.spawn.record", "command-id"],

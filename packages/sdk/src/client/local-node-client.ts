@@ -242,6 +242,8 @@ import type {
   SessionGitClient,
   SessionMailboxClient,
   SessionMarksClient,
+  SessionNavigationClient,
+  TurnSteerClient,
 } from "../session/index.js";
 import type { SessionResumeRequest } from "../session-supervision/index.js";
 import type { SkillsSyncClient } from "../skills-sync/index.js";
@@ -294,7 +296,9 @@ export type LocalNodeClient = ExecutionRelocationClient &
   SessionGitClient &
   SessionMailboxClient &
   SessionMarksClient &
+  SessionNavigationClient &
   TeamWorkspaceClient &
+  TurnSteerClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient &
   LocalNodeCallClient & {

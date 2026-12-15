@@ -48,8 +48,7 @@ export const NOT_READY = "Its registry says it cannot serve now.";
 /** One `session.search` page, of one Project or, without one, of every Session the caller reads. */
 const searchOf = (query: string, projectId?: string) =>
   readNode((client, options) =>
-    client.call(
-      "session.search",
+    client.searchSessions(
       {
         limit: SEARCH_ROWS,
         ...(projectId === undefined ? {} : { projectId }),

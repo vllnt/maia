@@ -1,9 +1,6 @@
+import type { SessionPlacementShowResult } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol/executor";
-import type {
-  LocalNodeCallResult,
-  LocalNodeStatusResult,
-  RemoteNodeListResult,
-} from "@maiaos/sdk";
+import type { LocalNodeStatusResult, RemoteNodeListResult } from "@maiaos/sdk";
 import { Clock, Effect } from "effect";
 
 import { type Fault, FAULT_MESSAGES, readNode } from "../../connection";
@@ -29,7 +26,7 @@ const answer = <TValue, TContext>(
     }),
   );
 
-export type Placement = LocalNodeCallResult<"session.placement.show">;
+export type Placement = SessionPlacementShowResult;
 
 /** The vendor executors a placement read asks this Node about. */
 export const PLACED_EXECUTORS = [
@@ -64,7 +61,7 @@ const readStatus = Effect.all({
 /** What this Node says of one more Session of an executor (`session.placement.show`); it places nothing. */
 export const readPlacement = (executor: string) =>
   readNode((client, options) =>
-    client.call("session.placement.show", { executor }, options),
+    client.showSessionPlacement({ executor }, options),
   );
 
 /** One read of the slower parts, side by side; a refused part leaves the others. */
