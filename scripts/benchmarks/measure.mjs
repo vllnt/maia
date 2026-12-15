@@ -941,8 +941,8 @@ const packagesOf = async (from, folder) =>
 
 /**
  * The first run's opening notes and the settings each run of it has that a
- * user's default Node does not: the drive's config.toml allows host
- * authority, and this checkout's build runs in test mode.
+ * user's default Node does not: this checkout's build runs in test mode.
+ * The installed Node's config.toml keeps a user's defaults.
  * @param {string | undefined} from
  */
 const firstRunContext = (from) => ({
@@ -952,10 +952,7 @@ const firstRunContext = (from) => ({
       : `the install line takes the published ${from}; every package downloads into an empty pnpm store`,
     "the install lines run the pnpm that runs the command, with a fresh HOME",
   ],
-  settings: [
-    "the Node's config.toml allows host-authority Sessions; the documented Session asks for none",
-    ...(from === undefined ? [TEST_MODE] : []),
-  ],
+  settings: from === undefined ? [TEST_MODE] : [],
 });
 
 /**

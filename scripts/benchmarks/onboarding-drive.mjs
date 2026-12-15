@@ -64,18 +64,20 @@ import { assertSandboxed } from "./sandbox.mjs";
  * a documented run never asks for.
  *
  * With `install`, the drive runs the install lines too, with this
- * checkout's packed build (`packed-build.mjs`) in place of the published
- * packages, so `maia` and `maia-node` are the programs pnpm installed into
- * the root, and the clock starts at the flow's first line. pnpm, git and
- * script(1) come from the system folders, never another agent CLI on the
- * caller's PATH.
+ * checkout's packed build (`packed-build.mjs`) or the published packages,
+ * so `maia` and `maia-node` are the programs pnpm installed into the root,
+ * and the clock starts at the flow's first line. pnpm, git and script(1)
+ * come from the system folders, never another agent CLI on the caller's
+ * PATH. That Node keeps a user's default settings: its `config.toml`
+ * allows no host-authority Session, so on a host that cannot run the Codex
+ * sandbox the drive stops, blocked, before `maia session create`.
  *
  * What makes a run substituted, never the budget's measure
- * (`substitutions`): on a host that cannot run the Codex sandbox (no
- * bubblewrap, or user namespaces restricted), `--base HEAD` runs as
- * `--host-authority`; with `headroom: false`, the Node's load limit is
- * raised (`NO_LOAD_LIMIT`), so a busy host cannot refuse the Session; its
- * memory and disk floors stay on.
+ * (`substitutions`): without `install`, on a host that cannot run the Codex
+ * sandbox (no bubblewrap, or user namespaces restricted), `--base HEAD`
+ * runs as `--host-authority`; with `headroom: false`, the drive raises the
+ * Node's load limit (`NO_LOAD_LIMIT`), so a busy host cannot refuse the
+ * Session; its memory and disk floors stay on.
  *
  * A typed line other than an install line that exits non-zero or takes too
  * long, and a first answer that never comes, fail the story
@@ -164,6 +166,9 @@ if (cli.length > 0 && cli[0] !== "app-server") {
   process.exit(2);
 }
 `;
+
+/** The `[node]` line that lets the checkout's test-mode Node start a host-authority Session. */
+const HOST_AUTHORITY_ALLOWED = 'host_authority = "enabled"';
 
 /**
  * A thread asked for `danger-full-access`, a host-authority Session, reports
@@ -302,9 +307,13 @@ const writeFixture = async (root, bin, { headroom, install }) => {
   const source = `#!${process.execPath}\n${onboardingCodex()}`;
   await writeFile(join(root, "bin", "codex"), source, { mode: 0o700 });
   await writePrograms(bin, install);
+  const node = [
+    ...(headroom ? [] : [NO_LOAD_LIMIT]),
+    ...(install === undefined ? [HOST_AUTHORITY_ALLOWED] : []),
+  ];
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\n${headroom ? "" : `${NO_LOAD_LIMIT}\n`}host_authority = "enabled"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
+    `${node.length === 0 ? "" : `[node]\n${node.join("\n")}\n`}[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   initializeFixtureRepository(join(root, "repository"));
   runIsolatedGit({
@@ -689,6 +698,21 @@ export const withPackages = (line, adaptations, packages) =>
   });
 
 /**
+ * The Session line where it starts: `--base HEAD` as documented when the
+ * host runs the Codex sandbox, otherwise `--host-authority` on the
+ * checkout's test-mode Node, a substitution. An installed Node never gets
+ * here without the sandbox (`sandboxBlocks`).
+ * @param {string} line @param {Tally} tally
+ */
+const withPlacement = (line, tally) => {
+  if (tally.sandbox) return line;
+  tally.substitutions.push(
+    "--base HEAD ran as --host-authority: this host cannot run the Codex sandbox",
+  );
+  return line.replace("--base HEAD", "--host-authority");
+};
+
+/**
  * What the drive runs for one documented line, or undefined for an install
  * line it does not run.
  * @param {string} line @param {Tally} tally @param {string} repository
@@ -714,11 +738,7 @@ const lineToRun = (line, tally, repository) => {
     tally.adaptations.push(
       "--harness claude-code ran as --harness codex-cli, the stand-in's executor",
     );
-  if (tally.sandbox) return codex;
-  tally.substitutions.push(
-    "--base HEAD ran as --host-authority: this host cannot run the Codex sandbox",
-  );
-  return codex.replace("--base HEAD", "--host-authority");
+  return withPlacement(codex, tally);
 };
 
 /**
@@ -785,14 +805,33 @@ const runLine = async (tally, { commands, typed }, fixture) => {
 };
 
 /**
+ * Why the drive cannot start the Session of `typed`: an installed Node
+ * keeps a user's default settings, which allow no host-authority Session,
+ * so on a host that cannot run the Codex sandbox the host blocks the
+ * story, and Maia does not fail it.
+ * @param {Pick<Tally, "install" | "sandbox">} tally @param {string} typed
+ * @returns {string | undefined}
+ */
+const sandboxBlocks = (tally, typed) =>
+  !tally.sandbox &&
+  tally.install !== undefined &&
+  typed.startsWith("maia session create")
+    ? "this host cannot run the Codex sandbox (no bubblewrap, or user namespaces restricted), and the installed Node keeps its default settings, which allow no host-authority Session"
+    : undefined;
+
+/**
  * Runs one typed line: a failure fails the story, except on an install
- * line, whose failure can be the registry's.
+ * line, whose failure can be the registry's, and a Session the host keeps
+ * from starting (`sandboxBlocks`), which blocks it.
  * @param {Tally} tally @param {import("./onboarding-flow.mjs").FlowLine} line @param {Fixture} fixture
  */
-const judged = (tally, line, fixture) =>
-  programOf(line.typed) === "pnpm"
+export const judged = async (tally, line, fixture) => {
+  const blocked = sandboxBlocks(tally, line.typed);
+  if (blocked !== undefined) throw new Error(blocked);
+  return programOf(line.typed) === "pnpm"
     ? runLine(tally, line, fixture)
     : storyStep("a typed line", runLine(tally, line, fixture));
+};
 
 /**
  * Runs the lines in order, then waits for the first answer.
@@ -814,9 +853,12 @@ const runFlow = async ({ lines }, tally, fixture) => {
 
 /** @param {boolean} headroom @param {Install} [install] @returns {Tally} */
 const newTally = (headroom, install) => ({
-  adaptations: [
-    "the Node's config.toml allows a host-authority Session; a documented run asks for none",
-  ],
+  adaptations:
+    install === undefined
+      ? [
+          "the Node's config.toml allows a host-authority Session; a documented run asks for none",
+        ]
+      : [],
   held: [],
   ...(install === undefined ? {} : { install }),
   nodes: [],
