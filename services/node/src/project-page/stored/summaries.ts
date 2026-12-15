@@ -15,7 +15,7 @@ export const currentPageOf = (
   context: ProjectPageStoreContext,
   row: PageRow,
 ): ProjectPage => {
-  const revision = readRevisionRow(context.database, row.pageId, row.revision);
+  const revision = readRevisionRow(context.store, row.pageId, row.revision);
   if (revision === undefined)
     throw makeNodeRuntimeError(
       "resource_not_found",
@@ -29,7 +29,7 @@ export const pageSummaries = (
   context: ProjectPageStoreContext,
   input: { readonly includeArchived?: boolean; readonly projectId: string },
 ): readonly ProjectPageSummary[] =>
-  listPageRows(context.database, input.projectId)
+  listPageRows(context.store, input.projectId)
     .filter(({ state }) => input.includeArchived === true || state === "active")
     .map((row) => {
       const { blocks: _blocks, ...summary } = currentPageOf(context, row);
