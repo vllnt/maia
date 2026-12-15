@@ -32,10 +32,15 @@ pnpm 11 and later stop an install when a dependency has an install script
 you have neither approved nor denied. Three packages that Pi brings have one,
 and the agent needs none of them: `@google/genai`'s prints a message,
 `esbuild`'s checks its binary, which still runs without it, and
-`protobufjs`'s checks the dependencies of its command-line tool, which the
-agent does not use. On pnpm 11 and later, `--allow-build='!<name>'` denies
-each script and records that in your `pnpm-workspace.yaml`, so later installs
-succeed too. pnpm 10 skips these scripts without asking.
+`protobufjs`'s only warns when the package that depends on it pins its
+version in another way. `--allow-build='!<name>'` denies each script and
+records that in your `pnpm-workspace.yaml`, so later installs no longer stop
+on these three scripts. The release-age option is not recorded: pass it again
+to install a newer canary.
+
+On pnpm 10, leave out the three `--allow-build` options: pnpm 10 skips these
+scripts without stopping, and it would record each `!<name>` as a package
+name.
 
 ## Usage
 
