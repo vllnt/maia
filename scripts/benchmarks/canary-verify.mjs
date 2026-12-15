@@ -70,6 +70,7 @@ export const CANARY_PLAN = {
   ["provider-connect"]: ["--runs", "2"],
   ["resume-after-kill"]: ["--runs", "3"],
   ["resume-after-restart"]: ["--runs", "3"],
+  ["self-setup"]: ["--runs", "2"],
   ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
   steer: ["--runs", "5", "--warmup", "1"],
 };

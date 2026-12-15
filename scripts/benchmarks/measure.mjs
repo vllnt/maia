@@ -479,6 +479,71 @@ const steer = async ({ product, runs, warmup }) => {
   }
 };
 
+/**
+ * A judged check of the self-setup story: a refusal fails the story, in
+ * the check's own words.
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_
+ */
+const judgedCli = (fixture, arguments_) =>
+  cli(fixture, arguments_).catch((/** @type {unknown} */ error) => {
+    throw new StoryFailure(messageOf(error));
+  });
+
+/**
+ * One self-setup run on a fresh root whose Node was never configured:
+ * `maia node start` and `maia setup --yes` (`readyNode`), then `maia
+ * doctor` and `maia project list`, each with standard input closed and no
+ * terminal. A failing setup check or no Project fails the story. Resolves
+ * with the milliseconds from the fresh root to the Project list and the
+ * settings the run needed.
+ * @param {Product | undefined} product
+ * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
+ */
+const selfSetupOnce = async (product) => {
+  const began = Date.now();
+  const ready = await readyNode(productOf(product));
+  try {
+    const doctor = await judgedCli(ready.fixture, ["doctor"]);
+    if (at(doctor, ["ok"]) !== true)
+      throw new StoryFailure(
+        `maia doctor reported a failing check: ${JSON.stringify(doctor).slice(0, 400)}`,
+      );
+    const projects = at(await judgedCli(ready.fixture, ["project", "list"]), [
+      "items",
+    ]);
+    if (!Array.isArray(projects) || projects.length === 0)
+      throw new StoryFailure(
+        "maia project list named no Project after maia setup --yes",
+      );
+    return { ms: Date.now() - began, settings: ready.settings };
+  } finally {
+    await tearDown(ready.fixture, ready.node);
+  }
+};
+
+/**
+ * The self-setup KPI: `runs` runs, each on its own fresh root
+ * (`selfSetupOnce`), with the stand-in as the host's signed-in agent.
+ * @param {Options} options @returns {Promise<Measured>}
+ */
+const selfSetup = async ({ product, runs }) => {
+  const loads = /** @type {number[]} */ ([]);
+  const samples = await repeat(runs, () => {
+    loads.push(load1());
+    return selfSetupOnce(product);
+  });
+  return {
+    executor: STAND_IN,
+    loads,
+    notes: [
+      "each run is a fresh root whose Node was never configured; maia node start, maia setup --yes, maia doctor and maia project list run with standard input closed and no terminal",
+      "the clock runs from writing the fresh root to the Project list",
+    ],
+    series: [seriesOf("setup", "ms", pick(samples, "ms"))],
+    settings: [...new Set(samples.flatMap(({ settings }) => settings))],
+  };
+};
+
 /** A command's wall time in seconds and its output; a failure names the command. @param {Readonly<{ arguments: ReadonlyArray<string>; command: string; environment: NodeJS.ProcessEnv; root: string }>} run */
 const timed = ({ arguments: arguments_, command, environment, root }) => {
   const began = Date.now();
@@ -1002,6 +1067,14 @@ export const KPIS = {
     ],
     measure: resumeAfter("SIGTERM"),
     runs: 5,
+    warmup: 0,
+  },
+  ["self-setup"]: {
+    budgets: [
+      p95Of("self-setup", "wallSeconds", { series: "setup", toUnit: MS }),
+    ],
+    measure: selfSetup,
+    runs: 3,
     warmup: 0,
   },
   ["start-and-send"]: {
