@@ -13,7 +13,15 @@ import {
   realpathSync,
 } from "node:fs";
 import { builtinModules } from "node:module";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 
 import {
   makeNodeRuntimeError,
@@ -740,6 +748,16 @@ const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
   }
 };
 
+const inspectManagedPackageFiles = (
+  entryPath: string,
+): ManagedPackageInspection => {
+  try {
+    return inspectManagedPackage(entryPath);
+  } catch (error) {
+    throw managedPiWorkerArtifactAccessError(error, entryPath);
+  }
+};
+
 const releaseIdentityFrom = (
   inspected: ManagedPackageInspection,
 ): ManagedPiWorkerReleaseIdentity => ({
@@ -758,16 +776,94 @@ const sameReleaseIdentity = (
   left.packageName === right.packageName &&
   left.packageVersion === right.packageVersion;
 
+/**
+ * Where a path lives on disk: the real path of its deepest folder that still
+ * exists. A checkout reaches its agent package through a `node_modules`
+ * link, and a missing entry leaves that link unresolved in the path.
+ */
+const realLocation = (path: string): string => {
+  const parent = dirname(path);
+  if (existsSync(path) || parent === path) return realpathSync.native(path);
+  return join(realLocation(parent), basename(path));
+};
+
+/** A package whose real path is under `node_modules` came from an install. */
+const fromInstall = (entryPath: string): boolean => {
+  try {
+    return realLocation(entryPath).split(sep).includes("node_modules");
+  } catch {
+    return entryPath.split(sep).includes("node_modules");
+  }
+};
+
+/**
+ * The one step that puts the package back. A source checkout rebuilds, so the
+ * build records the package as the checkout now has it. An install ships the
+ * package and its fingerprint together, so a person installs it again.
+ */
+const restoreStep = (entryPath: string): string =>
+  fromInstall(entryPath)
+    ? "Reinstall @maiaos/node, then start the Node again."
+    : "Rebuild the Node, then start it again: pnpm --filter @maiaos/node... build";
+
+/**
+ * The build records the package's fingerprint, and any later change to a file
+ * of the package, a README included, makes the Node refuse it. In a source
+ * checkout that follows an edit or a merge; an install should never see it.
+ */
+const releaseMismatchError = (entryPath: string): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "path_invalid",
+    `The managed Pi worker package no longer matches the fingerprint this Node recorded when it was built: ${
+      fromInstall(entryPath)
+        ? "the install is damaged or mixes versions"
+        : "a file of the agent package changed after the build"
+    }. ${restoreStep(entryPath)}`,
+  );
+
 const requireExpectedRelease = (
   actual: ManagedPiWorkerReleaseIdentity,
   expected: ManagedPiWorkerReleaseIdentity | undefined,
+  entryPath: string,
 ): void => {
-  if (
-    !validReleaseIdentity(actual) ||
-    (expected !== undefined && !sameReleaseIdentity(actual, expected))
-  ) {
-    failArtifact();
+  if (!validReleaseIdentity(actual)) failArtifact();
+  if (expected !== undefined && !sameReleaseIdentity(actual, expected)) {
+    throw releaseMismatchError(entryPath);
   }
+};
+
+const errnoOf = (error: unknown): unknown =>
+  error instanceof Error ? Reflect.get(error, "code") : undefined;
+
+/**
+ * A missing or unreadable file names its cause; the generic refusal covers
+ * any other failure.
+ * @param error - what the inspection threw
+ * @param entryPath - the worker entry the Node selected
+ * @returns the named refusal, or the error unchanged
+ */
+export const managedPiWorkerArtifactAccessError = (
+  error: unknown,
+  entryPath: string,
+): unknown => {
+  const code = errnoOf(error);
+  if (
+    code === "ENOENT" ||
+    code === "ENOTDIR" ||
+    code === "ERR_MODULE_NOT_FOUND"
+  ) {
+    return makeNodeRuntimeError(
+      "path_invalid",
+      `The packaged managed Pi worker artifact is missing. ${restoreStep(entryPath)}`,
+    );
+  }
+  if (code === "EACCES" || code === "EPERM") {
+    return makeNodeRuntimeError(
+      "path_invalid",
+      "The packaged managed Pi worker artifact cannot be read. Let the user who runs the Node read the managed Pi worker package, then start the Node again.",
+    );
+  }
+  return error;
 };
 
 const resolvedArtifact = (input: {
@@ -796,9 +892,13 @@ export const inspectManagedPiWorkerArtifact = (
   input: ManagedPiWorkerArtifactInput,
 ): ResolvedManagedPiWorkerArtifact =>
   qualify(() => {
-    const inspected = inspectManagedPackage(input.entryPath);
+    const inspected = inspectManagedPackageFiles(input.entryPath);
     const releaseIdentity = releaseIdentityFrom(inspected);
-    requireExpectedRelease(releaseIdentity, input.expectedRelease);
+    requireExpectedRelease(
+      releaseIdentity,
+      input.expectedRelease,
+      input.entryPath,
+    );
     const selectedInterpreterPath = input.interpreterPath ?? process.execPath;
     const interpreter = inspectInterpreter(selectedInterpreterPath);
     return resolvedArtifact({

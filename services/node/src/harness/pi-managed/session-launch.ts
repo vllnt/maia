@@ -72,31 +72,41 @@ export const managedPiRuntimeIdentity = (sessionId: string) => ({
   runtimeThreadId: sessionId,
 });
 
+const artifactUnavailable = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "path_invalid",
+    "The packaged managed Pi worker artifact is unavailable.",
+  );
+
 export const resolveManagedPiWorkerArtifact = Effect.fn(
   "ManagedPi.resolveWorkerArtifact",
 )(function* (
   expectedRelease?: ManagedPiWorkerReleaseIdentity,
   entryPath?: string,
 ): Effect.fn.Return<ResolvedManagedPiWorkerArtifact, NodeRuntimeError> {
-  return yield* Effect.tryPromise({
-    // A refusal that already names its cause and fix keeps its message.
-    catch: (error) =>
-      error instanceof NodeRuntimeError && error.code === "path_invalid"
-        ? error
-        : makeNodeRuntimeError(
-            "path_invalid",
-            "The packaged managed Pi worker artifact is unavailable.",
-          ),
-    try: async () => {
-      const artifactModule =
-        await import("../../runtime/process/resource/launch/index.js");
-      return artifactModule.inspectManagedPiWorkerArtifact({
+  const artifactModule = yield* Effect.tryPromise({
+    catch: artifactUnavailable,
+    try: async () => import("../../runtime/process/resource/launch/index.js"),
+  });
+  return yield* Effect.try({
+    // A refusal that names its cause and fix (a missing, unreadable or
+    // changed package) keeps its message; any other cause stays generic.
+    catch: (error) => {
+      const named = artifactModule.managedPiWorkerArtifactAccessError(
+        error,
+        entryPath ?? fileURLToPath(import.meta.url),
+      );
+      return named instanceof NodeRuntimeError && named.code === "path_invalid"
+        ? named
+        : artifactUnavailable();
+    },
+    try: () =>
+      artifactModule.inspectManagedPiWorkerArtifact({
         entryPath:
           entryPath ??
           fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker")),
         ...(expectedRelease === undefined ? {} : { expectedRelease }),
-      });
-    },
+      }),
   });
 });
 
