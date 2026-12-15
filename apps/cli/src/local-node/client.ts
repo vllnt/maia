@@ -303,9 +303,14 @@ const profileOption = (profile: string | undefined): string =>
 const startNode = (profile: string | undefined): string =>
   `maia-node${profileOption(profile)}`;
 
+/** Starts the Node in the background and waits until it answers ready. */
+const startInBackground = (profile: string | undefined): string =>
+  `maia${profileOption(profile)} node start`;
+
 /**
  * The one command a person types after a discovery failure, per SDK reason.
- * A Node writes its folder, credential and descriptor again on every start,
+ * With nothing running, `maia node start` starts the Node in the background
+ * and waits until it answers ready, so the person keeps the terminal. A Node writes its folder, credential and descriptor again on every start,
  * so a restart repairs an unsafe or invalid one, or names why it cannot.
  * A Node that refused the check is running, so the command restarts it.
  */
@@ -322,7 +327,7 @@ const nextCommand = (
     case "profile_invalid":
       return `Check this machine: maia${profileOption(profile)} doctor`;
     case "transport_failed":
-      return `Start the Node: ${startNode(profile)}`;
+      return `Start the Node: ${startInBackground(profile)}`;
   }
 };
 
