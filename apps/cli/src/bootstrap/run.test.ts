@@ -208,3 +208,65 @@ void test("leaves recovery help to the product CLI", async () => {
   assert.deepEqual(forwarded, [["doctor", "--help"]]);
   assert.deepEqual(capture.stdout, []);
 });
+
+void test("reports an unsupported Node runtime in the error envelope under --json", async () => {
+  let loads = 0;
+  const dependencies: MaiaBootstrapDependencies = {
+    loadAgent: () => {
+      loads += 1;
+      return Promise.resolve({});
+    },
+    loadProductCli: () => {
+      loads += 1;
+      return Promise.resolve({});
+    },
+  };
+  const run = async (arguments_: readonly string[]) => {
+    const capture = createIo();
+    const exitCode = await Effect.runPromise(
+      runMaiaBootstrap(
+        { ...input(arguments_, capture.io), currentNodeVersion: "24.24.0" },
+        dependencies,
+      ),
+    );
+    return { exitCode, stderr: capture.stderr, stdout: capture.stdout };
+  };
+  const message = "Maia CLI requires Node 24.22.1; received 24.24.0.";
+
+  const json = await Promise.all(
+    [
+      ["--json", "version"],
+      ["version", "--json"],
+      ["--profile", "scratch-test", "--json", "status"],
+    ].map(run),
+  );
+  assert.deepEqual(
+    json.map(({ exitCode, stderr, stdout }) => ({
+      envelopes: stderr.map((line): unknown => JSON.parse(line)),
+      exitCode,
+      stdout,
+    })),
+    json.map(() => ({
+      envelopes: [
+        {
+          error: { code: "runtime_unsupported", message, retryable: false },
+          ok: false,
+        },
+      ],
+      exitCode: 69,
+      stdout: [],
+    })),
+  );
+  const text = await Promise.all(
+    [
+      ["version"],
+      ["session", "send", "s1", "--", "--json"],
+      ["agent", "--json"],
+    ].map(run),
+  );
+  assert.deepEqual(
+    text,
+    text.map(() => ({ exitCode: 69, stderr: [`${message}\n`], stdout: [] })),
+  );
+  assert.equal(loads, 0);
+});

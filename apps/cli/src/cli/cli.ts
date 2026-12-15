@@ -175,7 +175,12 @@ const fromEnvironment = (
     ? undefined
     : readGlobalValue(option, value);
 
-/** Refuses a global option the leaf does not take. */
+/**
+ * Refuses a global option the leaf does not take. A local command that
+ * reaches no Node ignores `--profile`, so one prefix serves every call;
+ * `maia agent` refuses it, because its own arguments may carry a
+ * `--profile` of their own.
+ */
 const checkGlobalOptions = (
   parsed: ParsedArguments,
   leaf: TreeNode,
@@ -187,9 +192,9 @@ const checkGlobalOptions = (
         ? `Option '--node' does not apply to 'maia ${leaf.path.join(" ")}', which manages this machine's Nodes.`
         : "Option '--node' is supported only by Node-backed commands.",
     );
-  if (parsed.profile !== undefined && !isNodeBacked(leaf))
+  if (parsed.profile !== undefined && leaf.path[0] === "agent")
     throw new CliArgumentError(
-      "Option '--profile' is supported only by Node-backed commands.",
+      "Option '--profile' does not apply to 'maia agent'; pass the agent's own options after 'agent'.",
     );
   if (parsed.json && leaf.json === false)
     throw new CliArgumentError(
@@ -216,14 +221,13 @@ const resolveOptions = (
   const node =
     parsed.node ??
     (remote ? fromEnvironment("--node", environment.node) : undefined);
-  const profile =
-    parsed.profile ??
-    (nodeBacked
-      ? fromEnvironment("--profile", environment.profile)
-      : undefined);
+  const profile = nodeBacked
+    ? (parsed.profile ?? fromEnvironment("--profile", environment.profile))
+    : undefined;
   const noInput = parsed.noInput || noInputFrom(environment.noInput);
+  const { profile: _given, ...options } = parsed;
   return {
-    ...parsed,
+    ...options,
     noInput,
     ...(node === undefined ? {} : { node }),
     ...(profile === undefined ? {} : { profile }),
