@@ -45,6 +45,15 @@ test.after(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
 const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
+/** What a published canary's CLI answered the audit-trail verifier, recorded after the story's changes. @type {World} */
+const auditTrail = /** @type {World} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/audit-trail.json"),
+      "utf8",
+    ),
+  )
+);
 const cli = join(scratch, "maia");
 writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
 const [passing = "", failing = ""] = ["passing", "failing"].map((name) => {
@@ -154,6 +163,7 @@ const healthyWorld = (count) => {
     items: [{ connectionId: "conn_1", state: "enabled" }],
   });
   return [
+    ...auditTrail,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -216,8 +226,145 @@ const verify = (id, overrides = {}) => {
   return { ...line, status };
 };
 
+/**
+ * The recorded shapes the audit-trail failures change.
+ * @typedef {{ id: string; type: string }} Target
+ * @typedef {{ method: string; receiptId: string; target: Target }} Listed
+ * @typedef {{ actorId: string; target: Target }} Shown
+ * @typedef {{ sessionCursor: string }} SessionItem
+ * @typedef {{ subject: { seq: string; type: string } }} JournalItem
+ * @typedef {Record<string, unknown>} Result
+ */
+
+/** A deep copy of recorded JSON. @template T @param {T} value @returns {T} */
+const copied = (value) => {
+  /** @type {unknown} */
+  const parsed = JSON.parse(JSON.stringify(value));
+  return /** @type {T} */ (parsed);
+};
+
+/**
+ * The recorded audit-trail reply whose arguments start with `prefix`, with
+ * `change` applied to a copy of the command's result.
+ * @param {string} prefix @param {(result: Result) => void} change
+ * @returns {readonly [string, Reply]}
+ */
+const auditReply = (prefix, change) => {
+  const found = auditTrail.find(([key]) => key.startsWith(prefix));
+  assert.ok(found !== undefined, prefix);
+  const [key, reply] = found;
+  const copy = copied(reply);
+  const outer = /** @type {{ result: Result }} */ (copy.body).result;
+  change(/** @type {Result | undefined} */ (outer.result) ?? outer);
+  return [key, copy];
+};
+
+/** The recorded receipt list with `change` applied to its items. @param {(items: Listed[]) => Listed[]} change */
+const auditReceipts = (change) =>
+  auditReply("receipt list --limit 32", (result) => {
+    result.items = change(/** @type {Listed[]} */ (result.items));
+  });
+
+/** A copy of the recorded item of a method. @param {ReadonlyArray<Listed>} items @param {string} method @returns {Listed} */
+const itemOf = (items, method) => {
+  const item = items.find((listed) => listed.method === method);
+  assert.ok(item !== undefined, method);
+  return copied(item);
+};
+
+/** A recorded receipt that `receipt show` printed. @param {Result} result */
+const shownOf = (result) => /** @type {Shown} */ (result.receipt);
+
+/** A missing receipt, a wrong target, a gap, a read that wrote a receipt: each fails the audit-trail story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const AUDIT_FAILURES = [
+  [
+    /0 project\.archive\.confirm receipts, not one/u,
+    [
+      auditReceipts((items) =>
+        items.filter(({ method }) => method !== "project.archive.confirm"),
+      ),
+    ],
+  ],
+  [
+    /2 session\.stop receipts, not one/u,
+    [auditReceipts((items) => [itemOf(items, "session.stop"), ...items])],
+  ],
+  [
+    /the project receipts name different targets/u,
+    [
+      auditReceipts((items) =>
+        items.map((item) =>
+          item.method === "project.restore.confirm"
+            ? { ...item, target: { id: "project_other", type: "project" } }
+            : item,
+        ),
+      ),
+      auditReply("receipt show audit-project-restore", (result) => {
+        shownOf(result).target.id = "project_other";
+      }),
+    ],
+  ],
+  [
+    /targets project project_other, not the project its list entry names/u,
+    [
+      auditReply("receipt show audit-project-create", (result) => {
+        shownOf(result).target.id = "project_other";
+      }),
+    ],
+  ],
+  [
+    /the receipts name different actors/u,
+    [
+      auditReply("receipt show audit-project-archive", (result) => {
+        shownOf(result).actorId = "actor_other";
+      }),
+    ],
+  ],
+  [
+    /event list has a gap: 4 then 6/u,
+    [
+      auditReply("session events list --session", (result) => {
+        result.items = /** @type {SessionItem[]} */ (result.items).filter(
+          (item) => item.sessionCursor !== "5",
+        );
+      }),
+    ],
+  ],
+  [
+    /the journal of session-activity \S+ has a gap: 1 then 3/u,
+    [
+      auditReply("events read --limit 100", (result) => {
+        result.events = /** @type {JournalItem[]} */ (result.events).filter(
+          ({ subject }) =>
+            subject.type !== "session-activity" || subject.seq !== "2",
+        );
+      }),
+    ],
+  ],
+  [
+    /the journal is out of order/u,
+    [
+      auditReply("events read --limit 100", (result) => {
+        result.events = /** @type {JournalItem[]} */ (
+          result.events
+        ).toReversed();
+      }),
+    ],
+  ],
+  [
+    /a read wrote a receipt: receipt\.get/u,
+    [
+      auditReceipts((items) => [
+        { ...itemOf(items, "session.stop"), method: "receipt.get" },
+        ...items,
+      ]),
+    ],
+  ],
+];
+
 /** What a Node with the story's outcome missing looks like: replies to swap into the healthy one. @type {ReadonlyArray<readonly [string, World]>} */
 const MUTATIONS = [
+  ["audit-trail", AUDIT_FAILURES[0]?.[1] ?? []],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
   ["first-run", [["status", flat("status", { lifecycle: "starting" })]]],
   ["fork", [[turnKey("s2", true), turn("What is the codeword?", "no idea")]]],
@@ -406,5 +553,16 @@ void test("a story with a fault is unsupported until that fault fires", () => {
     const { reason, status } = verify(id, { faults: "" });
     assert.equal(status, 3, id);
     assert.match(reason ?? "", /fault did not fire/u);
+  });
+});
+
+void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {
+  assert.equal(verify("audit-trail", { world: auditTrail }).status, 0);
+  AUDIT_FAILURES.forEach(([reason, replies]) => {
+    const { reason: said, status } = verify("audit-trail", {
+      world: patched(auditTrail, replies),
+    });
+    assert.equal(status, 1, String(reason));
+    assert.match(said ?? "", reason);
   });
 });

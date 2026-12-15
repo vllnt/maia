@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 29 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 30 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of eight stories unattended
+`pnpm bench:measure` measures the KPIs of ten stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -824,6 +824,7 @@ pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure self-setup [--runs 3]
+pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -968,6 +969,22 @@ record does not count. An answer is a completed assistant message
   finds the stand-in Codex on its `PATH` as a user's Node finds an agent
   CLI, with no test mode and no host authority.
 
+- `audit-trail` (row id.audit): each run is a fresh, set-up Node. The
+  changes of a first hour go through the public CLI: `maia project create`,
+  `maia session create` with a first message, `maia session stop` once it
+  has its answer, then `maia project archive` and `maia project restore` of
+  the new Project. The story's verifier
+  (`stories/verifiers/audit-trail.mjs`) then reads them back with
+  `receipt list`, `receipt show`, `events read` and `session events list`.
+  It passes when each change has one receipt and no more, naming its
+  operation, one actor and its target; the Project and the Session hold
+  the state the last receipt left; each Session receipt points at the
+  event its command wrote; the journal and the Session's events run in
+  order, each sequence with no gap; and no receipt names a read, nor did
+  its reads add one. A verifier failure fails the story, and a verifier
+  that cannot judge blocks it. The clock (`audit`) runs from the first
+  change to the verifier's pass.
+
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
 setting a run needs beyond a user's default Node is listed in the result's
@@ -1026,6 +1043,15 @@ from a load of 1 per CPU and not below it; and that the drive's
 `config.toml` on a crowded host sets `max_load_per_cpu = 1000` and no
 headroom setting.
 
+`verifiers.test.mjs` runs the audit-trail verifier against the CLI
+replies a published canary gave it, recorded in
+`scripts/fixtures/bench-stories/audit-trail.json`: it passes on them and
+fails, for its own reason, on a missing or doubled receipt, a wrong
+target, a second actor, a gap in the Session's events or the journal, a
+journal out of order, and a receipt that names a read.
+`audit-trail.test.mjs` proves that the KPI fails the story on a verifier
+failure and blocks it on any other verifier exit.
+
 `provider-connect.test.mjs` proves that the story covers every executor
 the protocol registers, that its clean machine keeps every folder under its
 root and takes no `MAIA_*`, bus or key variable, how it reads detection
@@ -1059,8 +1085,9 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `first-run`, `provider-connect`, `self-setup`,
-`start-and-send`, `steer`, `resume-after-restart` and `resume-after-kill`,
+By default it runs `audit-trail`, `first-run`, `provider-connect`,
+`self-setup`, `start-and-send`, `steer`, `resume-after-restart` and
+`resume-after-kill`,
 with fewer runs than `bench:measure` takes, so the whole run fits a CI job
 of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
