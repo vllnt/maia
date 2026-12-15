@@ -50,6 +50,16 @@ const startingNode = (() => {
   });
 })();
 
+/**
+ * The SDK's failure for a status read that got no answer, as a read of the
+ * descriptor a crashed Node left behind gets: its endpoint refuses the
+ * connection after the request went out.
+ */
+const noAnswer = new MaiaClientError(
+  "outcome_unknown",
+  "The Maia Node API request outcome is unknown.",
+);
+
 type Launch = {
   /** The error the launched Node wrote to its error file before it exited. */
   readonly error?: ProtocolError;
@@ -104,8 +114,12 @@ const countedReads =
  */
 const fakeMachine = (
   input: {
+    /** A Node crashed and left its descriptor: a read while none runs gets no answer. */
+    readonly crashed?: boolean;
     readonly launches?: readonly Launch[];
     readonly running?: boolean;
+    /** Reads that a running Node leaves without an answer. */
+    readonly silentReads?: number;
     readonly slowRead?: Duration.Input;
     readonly startingReads?: number;
   } = {},
@@ -115,6 +129,7 @@ const fakeMachine = (
     launched: [] as (string | undefined)[],
     reads: 0,
     running: input.running === true,
+    silentReads: input.silentReads ?? 0,
     startingReads: input.startingReads ?? 0,
   };
   const transport = scriptedTransport(() => ({ ok: true, result: {} }));
@@ -127,6 +142,11 @@ const fakeMachine = (
       }
       return Effect.fail(startingNode);
     }
+    if (state.running && state.silentReads > 0) {
+      state.silentReads -= 1;
+      return Effect.fail(noAnswer);
+    }
+    if (!state.running && input.crashed === true) return Effect.fail(noAnswer);
     return state.running
       ? Effect.succeed(
           scriptedConnection(transport, {
@@ -246,6 +266,29 @@ void test("node start launches one Node for the profile and waits until it answe
   const again = await run(["--profile", "work", "node", "start"], machine);
   assert.equal(again.code, 0);
   assert.deepEqual(machine.state.launched, ["work"]);
+});
+
+void test("node start launches a Node when the last one crashed and left its descriptor behind", async () => {
+  const machine = fakeMachine({ crashed: true });
+  const result = await run(["--json", "node", "start"], machine);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(machine.state.launched, [undefined]);
+  assert.match(result.stdout, /"instanceId":"instance_1"/u);
+  assert.match(result.stdout, /"started":true/u);
+});
+
+void test("node start keeps a live Node that gave no answer: the launch beside it loses the lock and the start reports that Node", async () => {
+  const losesTheLock = { exits: 75, serves: false };
+  const machine = fakeMachine({
+    launches: [losesTheLock, losesTheLock, losesTheLock],
+    running: true,
+    silentReads: 2,
+  });
+  const result = await run(["--json", "node", "start"], machine);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /"instanceId":"instance_1"/u);
+  assert.match(result.stdout, /"started":false/u);
+  assert.equal(machine.state.instance, 1);
 });
 
 void test("node start waits for a Node that is starting and launches none beside it", async () => {
