@@ -20,6 +20,10 @@ import {
   prUnlinkParametersSchema,
   type PrWatchParameters,
   prWatchParametersSchema,
+  type SessionGitShipConfirmParameters,
+  type SessionGitShipConfirmResult,
+  type SessionGitShipPreviewParameters,
+  type SessionGitShipPreviewResult,
   sessionShowParametersSchema,
 } from "@maiaos/sdk";
 
@@ -149,6 +153,24 @@ const mergeClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** A coding Session's ship: a preview of the commit, push and pull request, then a person's confirmation. */
+const shipClient = (node: CliNodeOperations) => ({
+  confirmSessionGitShip: (
+    input: SessionGitShipConfirmParameters,
+  ): CliNodeEffect<SessionGitShipConfirmResult> =>
+    node.runNodeClientOperation(
+      (client, options) => client.confirmSessionGitShip(input, options),
+      { commandId: input.commandId },
+    ),
+  previewSessionGitShip: (
+    input: SessionGitShipPreviewParameters,
+  ): CliNodeEffect<SessionGitShipPreviewResult> =>
+    node.runNodeClientOperation(
+      (client, options) => client.previewSessionGitShip(input, options),
+      { commandId: input.commandId },
+    ),
+});
+
 /**
  * GitHub through the public SDK: a Connection the operator creates, shows and
  * revokes, and a Session's pull request linked, read, watched and unlinked. A change
@@ -160,6 +182,7 @@ export const makeGithubCliClient = (node: CliNodeOperations) => ({
   ...linkChangeClient(node),
   ...checksClient(node),
   ...mergeClient(node),
+  ...shipClient(node),
 });
 
 export type GithubCliDependencies = ReturnType<typeof makeGithubCliClient>;

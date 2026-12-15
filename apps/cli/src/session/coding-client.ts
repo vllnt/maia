@@ -1,6 +1,8 @@
 import type {
   SessionArchiveResult,
   SessionDiffResult,
+  SessionGitStatusParameters,
+  SessionGitStatusResult,
   SessionUsageLimitSetResult,
 } from "@maiaos/sdk";
 import {
@@ -45,7 +47,17 @@ const setUsageLimit = (
     ),
   );
 
-/** Review, archive and usage-limit recovery of coding Sessions. */
+/** A coding Session worktree's Git status, as the SDK binds it to the Session named. */
+const makeGitStatusClient = (node: CliNodeOperations) => ({
+  showSessionGitStatus: (
+    parameters: SessionGitStatusParameters,
+  ): CliNodeEffect<SessionGitStatusResult> =>
+    node.runNodeClientOperation((client, options) =>
+      client.showSessionGitStatus(parameters, options),
+    ),
+});
+
+/** Review, Git status, archive and usage-limit recovery of coding Sessions. */
 export const makeCodingSessionClient = (node: CliNodeOperations) => ({
   archiveSession: (
     input: ArchiveSessionInput,
@@ -74,4 +86,5 @@ export const makeCodingSessionClient = (node: CliNodeOperations) => ({
   setSessionUsageLimit: (
     input: SetSessionUsageLimitInput,
   ): CliNodeEffect<SessionUsageLimitSetResult> => setUsageLimit(node, input),
+  ...makeGitStatusClient(node),
 });

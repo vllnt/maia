@@ -111,7 +111,7 @@ const attemptParts = ({ executor, id: sessionId, worktree }: Session) => {
       git: hasWorktree
         ? readGitPart(
             attemptNode((client, o) =>
-              client.call("session.git.status", { sessionId }, o),
+              client.showSessionGitStatus({ sessionId }, o),
             ),
           )
         : Effect.undefined,

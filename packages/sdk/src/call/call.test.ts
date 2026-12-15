@@ -343,121 +343,34 @@ void test("the typed call shows, previews and confirms a Node's spawn caps, and 
   );
 });
 
-void test("the typed call previews and confirms a ship, and refuses a receipt for another target", async () => {
-  const head = "a".repeat(40);
-  const sealed = {
-    body: "",
-    commandId: "command_ship",
-    draft: false,
-    headRevision: head,
-    inputDigest: "d".repeat(64),
-    proof: "B".repeat(43),
-    sessionId: "session_01",
-    title: "fix: the build",
-    tree: "b".repeat(40),
-    validUntil: at,
-  } as const;
-  const previewed = {
-    ...sealed,
-    branch: "maia/fix",
-    deletions: 0,
-    files: [],
-    insertions: 0,
-    method: "session.git.ship.preview",
-    pullRequest: { action: "create", base: "main" },
-    push: { branch: "maia/fix", commits: 1, repository: "o/r" },
-    totalFiles: 0,
-  } as const;
-  assert.deepEqual(
-    await clientFor(previewed).call(
-      "session.git.ship.preview",
-      { commandId: "command_ship", sessionId: "session_01" },
-      options,
-    ),
-    previewed,
-  );
-  const shipped = {
-    branch: "maia/fix",
-    commandId: "command_ship",
-    committed: false,
-    delivery: "new",
-    method: "session.git.ship.confirm",
-    pullRequest: {
-      action: "created",
-      number: 7,
-      url: "https://github.com/o/r/pull/7",
-    },
-    receipt: {
-      ...renamed.receipt,
-      commandId: "command_ship",
-      method: "session.git.ship.confirm",
-    },
-    repository: "o/r",
-    revision: head,
-    sessionId: "session_01",
-  } as const;
-  assert.deepEqual(
-    await clientFor(shipped).call("session.git.ship.confirm", sealed, options),
-    shipped,
-  );
-  await assert.rejects(
-    clientFor(shipped).call(
-      "session.git.ship.confirm",
-      { ...sealed, sessionId: "session_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
-  );
-});
-
-void test("the typed call verifies the receipt of a background stop and a mark for the Session it names", async () => {
+void test("the typed call verifies the receipt of a background mark for the Session it names", async () => {
   const command = {
     commandId: "command_bg",
     jobId: "task_01",
     sessionId: "session_01",
   };
-  const confirmation = {
-    inputDigest: "a".repeat(64),
-    proof: "B".repeat(43),
-    validUntil: at,
-  };
-  const receiptFor = (method: string) => ({
-    ...renamed.receipt,
-    commandId: command.commandId,
-    method,
-    target: { id: "session_01", type: "session-background" },
-  });
-  const confirmed = {
-    ...command,
-    delivery: "new",
-    method: "session.background.cancel.confirm",
-    receipt: receiptFor("session.background.cancel.confirm"),
-  } as const;
-  assert.deepEqual(
-    await clientFor(confirmed).call(
-      "session.background.cancel.confirm",
-      { ...command, ...confirmation },
-      options,
-    ),
-    confirmed,
-  );
-  await assert.rejects(
-    clientFor(confirmed).call(
-      "session.background.cancel.confirm",
-      { ...command, ...confirmation, sessionId: "session_other" },
-      options,
-    ),
-    hasCode("outcome_unknown"),
-  );
   const marked = {
     ...command,
     delivery: "new",
     method: "session.background.mark",
-    receipt: receiptFor("session.background.mark"),
+    receipt: {
+      ...renamed.receipt,
+      commandId: command.commandId,
+      method: "session.background.mark",
+      target: { id: "session_01", type: "session-background" },
+    },
   } as const;
   assert.deepEqual(
     await clientFor(marked).call("session.background.mark", command, options),
     marked,
+  );
+  await assert.rejects(
+    clientFor(marked).call(
+      "session.background.mark",
+      { ...command, sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
   );
 });
 

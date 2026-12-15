@@ -1,4 +1,7 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type {
+  SessionGitStatusParameters,
+  SessionGitStatusResult,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -9,14 +12,18 @@ import {
   parseOptions,
   requirePositionals,
 } from "../command-line/input/index.js";
-import type { CliNodeCall } from "../local-node/index.js";
+import type { CliNodeEffect } from "../local-node/index.js";
+
+type Status = SessionGitStatusResult;
 
 /** What `session git status` needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: {
+    readonly showSessionGitStatus?: (
+      parameters: SessionGitStatusParameters,
+    ) => CliNodeEffect<Status>;
+  };
 };
-
-type Status = LocalNodeCallResult<"session.git.status">;
 
 const counts = (value: {
   readonly ahead?: number;
@@ -48,11 +55,11 @@ export const runSessionGitStatus = (
 ) => {
   const parsed = parseOptions(tokens, new Set());
   requirePositionals(parsed.positionals, 1);
-  const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.die(new Error("Missing the typed Node call."));
+  const { showSessionGitStatus } = context.dependencies;
+  if (showSessionGitStatus === undefined)
+    return Effect.die(new Error("Missing the Session Git status operation."));
   return Effect.map(
-    call("session.git.status", { sessionId: parsed.positionals[0] ?? "" }),
+    showSessionGitStatus({ sessionId: parsed.positionals[0] ?? "" }),
     (result) =>
       writeNodeResult(result, context, {
         toResult: (value: Status) => ({

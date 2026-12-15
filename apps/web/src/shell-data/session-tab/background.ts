@@ -19,7 +19,7 @@ export const readBackgroundJobs = (
   sessionId: string,
 ): Effect.Effect<SessionBackgroundListResult, Fault, Connection> =>
   readNode((client, options) =>
-    client.call("session.background.list", { sessionId }, options),
+    client.listSessionBackgroundJobs({ sessionId }, options),
   );
 
 /** The count of the Session's jobs that run now; 0 when the Node sees no harness of it. */
@@ -38,8 +38,7 @@ export const previewJobStop = (
   Connection
 > =>
   writeNode((client, { commandId, options }) =>
-    client.call(
-      "session.background.cancel.preview",
+    client.previewSessionBackgroundCancel(
       { commandId, jobId, sessionId },
       options,
     ),
@@ -59,8 +58,7 @@ export const confirmJobStop = (
 > =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "session.background.cancel.confirm",
+      client.confirmSessionBackgroundCancel(
         {
           commandId,
           inputDigest: sealed.inputDigest,

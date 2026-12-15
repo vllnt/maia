@@ -1,6 +1,8 @@
 import {
-  type LocalNodeCallResult,
   sessionBackgroundCancelConfirmParametersSchema,
+  type SessionBackgroundCancelConfirmResult,
+  type SessionBackgroundCancelPreviewResult,
+  type SessionBackgroundListResult,
 } from "@maiaos/sdk";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -26,15 +28,17 @@ import {
   runTwoPhase,
   TWO_PHASE_FLAGS,
 } from "../../command-line/two-phase/index.js";
-import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
 
-type Listed = LocalNodeCallResult<"session.background.list">;
-type Previewed = LocalNodeCallResult<"session.background.cancel.preview">;
-type Confirmed = LocalNodeCallResult<"session.background.cancel.confirm">;
+import type { SessionBackground } from "./client.js";
+
+type Listed = SessionBackgroundListResult;
+type Previewed = SessionBackgroundCancelPreviewResult;
+type Confirmed = SessionBackgroundCancelConfirmResult;
 
 /** The part of the CLI's context the background leaves read: where they write and the Node they address. */
 export type BackgroundContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<SessionBackground>;
 };
 
 const LIST_OPTIONS: OptionSpec = {
@@ -56,11 +60,23 @@ const sessionOf = (parsed: ParsedOptions): string => {
   return sessionId;
 };
 
-const callOf = (context: BackgroundContext): CliNodeCall => {
-  const { call } = context.dependencies;
-  if (call === undefined)
+const backgroundOf = (context: BackgroundContext): SessionBackground => {
+  const {
+    confirmSessionBackgroundCancel,
+    listSessionBackgroundJobs,
+    previewSessionBackgroundCancel,
+  } = context.dependencies;
+  if (
+    confirmSessionBackgroundCancel === undefined ||
+    listSessionBackgroundJobs === undefined ||
+    previewSessionBackgroundCancel === undefined
+  )
     throw new CliArgumentError("Background jobs are unavailable.");
-  return call;
+  return {
+    confirmSessionBackgroundCancel,
+    listSessionBackgroundJobs,
+    previewSessionBackgroundCancel,
+  };
 };
 
 type Job = Listed["jobs"][number];
@@ -154,7 +170,7 @@ export const runSessionBackgroundList = (
   Effect.gen(function* () {
     const parsed = parseOptionsWith(tokens, LIST_OPTIONS);
     requirePositionals(parsed.positionals, 0);
-    const result = yield* callOf(context)("session.background.list", {
+    const result = yield* backgroundOf(context).listSessionBackgroundJobs({
       sessionId: sessionOf(parsed),
     });
     return writeNodeResult(result, context, listed);
@@ -173,14 +189,14 @@ const readStopMode = (parsed: ParsedOptions, context: BackgroundContext) => {
   return mode;
 };
 
-const previewStop = (call: CliNodeCall, parsed: ParsedOptions) => {
+const previewStop = (node: SessionBackground, parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 1);
   const sessionId = sessionOf(parsed);
   const [jobId = ""] = parsed.positionals;
   return Effect.flatMap(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) =>
-      call("session.background.cancel.preview", {
+      node.previewSessionBackgroundCancel({
         commandId,
         jobId,
         sessionId,
@@ -199,7 +215,7 @@ export const runSessionBackgroundStop = (
 ): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> => {
   const parsed = parseOptionsWith(tokens, STOP_OPTIONS);
   const mode = readStopMode(parsed, context);
-  const call = callOf(context);
+  const node = backgroundOf(context);
   return runTwoPhase({
     confirm: (preview) =>
       Effect.flatMap(
@@ -208,12 +224,11 @@ export const runSessionBackgroundStop = (
           preview,
           ["job"],
         ),
-        (confirmation) =>
-          call("session.background.cancel.confirm", confirmation),
+        node.confirmSessionBackgroundCancel,
       ),
     context,
     mode,
-    preview: () => previewStop(call, parsed),
+    preview: () => previewStop(node, parsed),
     prompt: {
       describe: previewText,
       question: "Stop this background job?",

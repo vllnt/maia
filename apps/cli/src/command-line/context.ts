@@ -156,6 +156,7 @@ import type { RoutineCliDependencies } from "../routine/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type { SecretCliDependencies } from "../secret/index.js";
 import type { ApprovalCliDependencies } from "../session/approval/index.js";
+import type { SessionBackground } from "../session/background/index.js";
 import type { SessionBranching } from "../session/fork/index.js";
 import type {
   ArchiveSessionInput,
@@ -226,6 +227,7 @@ export type CliDependencies = Partial<
     RoutineCliDependencies &
     RunLedgerCliDependencies &
     SecretCliDependencies &
+    SessionBackground &
     SessionBranching &
     SessionMarks &
     SkillsSyncCliDependencies &
@@ -483,6 +485,7 @@ export type CliDependencies = Partial<
     includeWorktreePath?: true,
     includeContextBreakdown?: true,
   ) => CliNodeEffect<SessionShowResult>;
+  readonly showSessionGitStatus?: SessionClient["showSessionGitStatus"];
   readonly showTask: (input: {
     readonly runId: string;
     readonly taskId: string;

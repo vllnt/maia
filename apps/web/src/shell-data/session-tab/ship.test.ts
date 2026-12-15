@@ -1,9 +1,9 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { SessionGitShipPreviewResult } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { shipReceipt, shipReview } from "./ship";
 
-const PREVIEW: LocalNodeCallResult<"session.git.ship.preview"> = {
+const PREVIEW: SessionGitShipPreviewResult = {
   body: "",
   branch: "maia/workspace_01",
   commandId: "command_ship",

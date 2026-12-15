@@ -2,7 +2,10 @@
 
 import { useRef } from "react";
 
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type {
+  SessionGitShipConfirmResult,
+  SessionGitShipPreviewResult,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { writeNode } from "../../connection";
@@ -11,13 +14,13 @@ import type { ChangeFlow } from "../../preview-shell/node-flow";
 import type { ShipRequest } from "../../preview-shell/session-tab";
 import type { Review } from "../../preview-shell/skills";
 
-type ShipPreview = LocalNodeCallResult<"session.git.ship.preview">;
-type Shipped = LocalNodeCallResult<"session.git.ship.confirm">;
+type ShipPreview = SessionGitShipPreviewResult;
+type Shipped = SessionGitShipConfirmResult;
 
 /** What shipping a Session would do (`session.git.ship.preview`): the Node fills the commit message, title and body. Nothing changes yet. */
 export const previewShip = ({ sessionId }: ShipRequest) =>
   writeNode((client, { commandId, options }) =>
-    client.call("session.git.ship.preview", { commandId, sessionId }, options),
+    client.previewSessionGitShip({ commandId, sessionId }, options),
   );
 
 /**
@@ -28,8 +31,7 @@ export const previewShip = ({ sessionId }: ShipRequest) =>
 export const confirmShip = (preview: ShipPreview) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "session.git.ship.confirm",
+      client.confirmSessionGitShip(
         {
           body: preview.body,
           commandId,

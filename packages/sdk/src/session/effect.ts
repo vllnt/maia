@@ -1,8 +1,15 @@
 import {
   type CommandReceipt,
   type LocalNodeRequestPayload,
+  SESSION_BACKGROUND_TARGET_TYPE,
+  sessionBackgroundCancelConfirmResultSchema,
+  sessionBackgroundCancelPreviewResultSchema,
+  sessionBackgroundListResultSchema,
   sessionForkConfirmResultSchema,
   sessionForkPreviewResultSchema,
+  sessionGitShipConfirmResultSchema,
+  sessionGitShipPreviewResultSchema,
+  sessionGitStatusResultSchema,
   sessionInboxAckResultSchema,
   sessionInboxCheckResultSchema,
   sessionMessageSendResultSchema,
@@ -27,7 +34,9 @@ import {
   MaiaClientError,
 } from "../request/index.js";
 
+import type { SessionBackgroundClient } from "./background.js";
 import type { SessionBranchingClient } from "./branching.js";
+import type { SessionGitClient } from "./git.js";
 import type { SessionMailboxClient } from "./mailbox.js";
 import type { SessionMarksClient } from "./marks.js";
 
@@ -319,4 +328,116 @@ export const makeSessionBranchingOperations = <TError>(
 ): SessionBranchingOperations<TError> => ({
   ...makeSessionForkOperations(request),
   ...makeSessionSwitchOperations(request),
+});
+
+/** An answer for the Session the request named. */
+const forSession = (
+  parameters: { readonly sessionId: string },
+  result: { readonly sessionId: string },
+): boolean => result.sessionId === parameters.sessionId;
+
+/** A receipt of this command and method that targets the Session's background jobs. */
+const stopNames = (
+  receipt: CommandReceipt,
+  { commandId, sessionId }: Named,
+): boolean =>
+  receipt.commandId === commandId &&
+  receipt.method === "session.background.cancel.confirm" &&
+  receipt.target.type === SESSION_BACKGROUND_TARGET_TYPE &&
+  receipt.target.id === sessionId;
+
+type SessionGitOperations<TError> = EffectClient<
+  SessionGitClient,
+  MaiaClientError | TError
+>;
+
+/** A ship: its preview bound to its command and Session, its confirmation a verified mutation. */
+const makeSessionShipOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Omit<SessionGitOperations<TError>, "showSessionGitStatus"> => ({
+  confirmSessionGitShip: (parameters, options) =>
+    verifiedWith(request, options)(
+      { method: "session.git.ship.confirm", parameters },
+      sessionGitShipConfirmResultSchema,
+      (result) =>
+        previews(parameters, result) &&
+        receiptNames(result.receipt, {
+          commandId: parameters.commandId,
+          method: "session.git.ship.confirm",
+          sessionId: parameters.sessionId,
+        }),
+    ),
+  previewSessionGitShip: (parameters, options) =>
+    request(
+      { method: "session.git.ship.preview", parameters },
+      matching(
+        "session.git.ship.preview",
+        sessionGitShipPreviewResultSchema,
+        (result) => previews(parameters, result),
+      ),
+      options,
+    ),
+});
+
+/** Status and ship: each read bound to its Session, the ship a verified mutation. */
+export const makeSessionGitOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): SessionGitOperations<TError> => ({
+  ...makeSessionShipOperations(request),
+  showSessionGitStatus: (parameters, options) =>
+    request(
+      { method: "session.git.status", parameters },
+      matching("session.git.status", sessionGitStatusResultSchema, (result) =>
+        forSession(parameters, result),
+      ),
+      options,
+    ),
+});
+
+type SessionBackgroundOperations<TError> = EffectClient<
+  SessionBackgroundClient,
+  MaiaClientError | TError
+>;
+
+/** A job's stop: its preview bound to its command, Session and job, its confirmation a verified mutation. */
+const makeSessionBackgroundStopOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Omit<SessionBackgroundOperations<TError>, "listSessionBackgroundJobs"> => ({
+  confirmSessionBackgroundCancel: (parameters, options) =>
+    verifiedWith(request, options)(
+      { method: "session.background.cancel.confirm", parameters },
+      sessionBackgroundCancelConfirmResultSchema,
+      (result) =>
+        previews(parameters, result) &&
+        result.jobId === parameters.jobId &&
+        stopNames(result.receipt, parameters),
+    ),
+  previewSessionBackgroundCancel: (parameters, options) =>
+    request(
+      { method: "session.background.cancel.preview", parameters },
+      matching(
+        "session.background.cancel.preview",
+        sessionBackgroundCancelPreviewResultSchema,
+        (result) =>
+          previews(parameters, result) && result.jobId === parameters.jobId,
+      ),
+      options,
+    ),
+});
+
+/** Background jobs: the list bound to its Session, the stop a preview a person confirms. */
+export const makeSessionBackgroundOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): SessionBackgroundOperations<TError> => ({
+  ...makeSessionBackgroundStopOperations(request),
+  listSessionBackgroundJobs: (parameters, options) =>
+    request(
+      { method: "session.background.list", parameters },
+      matching(
+        "session.background.list",
+        sessionBackgroundListResultSchema,
+        (result) => forSession(parameters, result),
+      ),
+      options,
+    ),
 });
