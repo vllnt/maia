@@ -96,7 +96,7 @@ const SOURCE_TREES = [
   "services/node/src",
 ];
 
-const READY_LINE = '"maia.node-api.ready"';
+export const READY_LINE = '"maia.node-api.ready"';
 const STEP_TIMEOUT_MS = 60_000;
 const EXIT_TIMEOUT_MS = 15_000;
 const QUESTION = "[y/N] ";
@@ -243,7 +243,7 @@ const writeFixture = async (root, bin, headroom) => {
  * after script(1) exits; `rm` retries until it has stopped.
  * @param {ReadonlyArray<string>} folders
  */
-const removeFolders = (...folders) =>
+export const removeFolders = (...folders) =>
   Promise.all(
     folders.map((path) =>
       rm(path, {
@@ -256,7 +256,7 @@ const removeFolders = (...folders) =>
   );
 
 /** @param {boolean} headroom @returns {Promise<Fixture>} */
-const makeFixture = async (headroom) => {
+export const makeFixture = async (headroom) => {
   const root = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-onboarding-")),
   );
@@ -310,7 +310,7 @@ const ended = (child) => child.exitCode !== null || child.signalCode !== null;
  * stop.
  * @param {ChildProcess} child @param {NodeJS.Signals} signal
  */
-const killGroup = (child, signal) => {
+export const killGroup = (child, signal) => {
   if (child.pid === undefined) return;
   try {
     process.kill(-child.pid, signal);
@@ -419,7 +419,7 @@ const cliJson = (arguments_, fixture) =>
   });
 
 /** @param {unknown} value @param {ReadonlyArray<string>} path @returns {unknown} */
-const at = (value, path) =>
+export const at = (value, path) =>
   path.reduce(
     (/** @type {unknown} */ current, key) =>
       typeof current === "object" && current !== null
@@ -432,7 +432,7 @@ const at = (value, path) =>
  * Whether this Node's host can run the Codex sandbox, by its status.
  * @param {Fixture} fixture @returns {Promise<boolean>}
  */
-const sandboxRuns = async (fixture) => {
+export const sandboxRuns = async (fixture) => {
   const child = cliJson(["status"], fixture);
   const chunks = await withinTime(child.stdout.toArray(), "maia status", () =>
     child.kill("SIGKILL"),
@@ -452,7 +452,7 @@ const isAnswer = (record) =>
   at(record, ["item", "role"]) === "assistant";
 
 /** The stream records one JSON line of `session attach` holds. @param {string} line @returns {unknown[]} */
-const recordsOf = (line) => {
+export const recordsOf = (line) => {
   const records = at(JSON.parse(line), ["data", "records"]);
   return Array.isArray(records) ? records : [];
 };
