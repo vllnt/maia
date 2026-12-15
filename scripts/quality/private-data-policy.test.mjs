@@ -20,7 +20,7 @@ import {
 import { assertPublicMarkdown } from "../release/npm-packages.mjs";
 
 import { runGenericity } from "./genericity.mjs";
-import { locationExempt, privateDataMatcher } from "./private-data-policy.mjs";
+import { privateDataMatcher } from "./private-data-policy.mjs";
 
 /**
  * Made-up values, one per class, built from plainly fake parts: none names a
@@ -87,15 +87,76 @@ void test("passes every placeholder, documentation range and loopback", () => {
   });
 });
 
-void test("test and reviewed files skip the location classes, never the terms", () => {
+void test("flags an address a URL path, a host prefix or set host bits follow", () => {
+  [
+    `http://${fakeClassC}/admin`,
+    `curl ${fakeRfc1918}/v1/health`,
+    `${fakeRfc1918}/32`,
+    `${fakeCgnat}/32`,
+    `${fakeRfc1918}/8`,
+    `${fakeUla}/128`,
+    `${fakeUla}/64`,
+  ].forEach((line) => {
+    assert.deepEqual(
+      matches(line),
+      [{ kind: "private address", line: 1 }],
+      line,
+    );
+  });
+  [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "100.64.0.0/10",
+    "fd00::/8",
+    "fe80::/10",
+  ].forEach((range) => {
+    assert.deepEqual(matches(`the range ${range}`), [], range);
+  });
+});
+
+void test("only the runner's own home passes, not a lookalike", () => {
+  ["runner-x", "runner.x", "runnerx"].forEach((name) => {
+    assert.deepEqual(
+      matches(`/home/${name}/notes`),
+      [{ kind: "user-home path", line: 1 }],
+      name,
+    );
+  });
+  assert.deepEqual(matches("/home/runner/work, /home/runner."), []);
+});
+
+void test("test files and test folders skip the location classes, never the terms", () => {
   const text = classes.map(([, value]) => value).join("\n");
-  assert.equal(locationExempt("apps/cli/src/x.test.ts"), true);
-  assert.equal(locationExempt("services/node/src/testing/facts.ts"), true);
-  assert.equal(locationExempt("docs/guide.mdx"), false);
-  assert.deepEqual(matches(text, "apps/cli/src/x.test.ts"), [
+  const termOnly = [{ kind: "private term", line: 3 }];
+  [
+    "apps/cli/src/x.test.ts",
+    "scripts/hooks/run.test.mjs",
+    "apps/web/src/x.spec.tsx",
+    "services/node/src/testing/facts.ts",
+    "scripts/quality/fixtures/case.json",
+  ].forEach((path) => {
+    assert.deepEqual(matches(text, path), termOnly, path);
+  });
+  [
+    "docs/guide.mdx",
+    "docs/notes-test.md",
+    "docs/latest.md",
+    "src/contest.ts",
+  ].forEach((path) => {
+    assert.equal(matches(text, path).length, 3, path);
+  });
+});
+
+void test("a reviewed file skips its one reviewed class alone", () => {
+  const text = `${fakeHome}\n${fakeRfc1918}\n${fakeTerm}`;
+  assert.deepEqual(matches(text, "apps/desktop/src-tauri/src/node_setup.rs"), [
+    { kind: "private address", line: 2 },
     { kind: "private term", line: 3 },
   ]);
-  assert.deepEqual(matches(text, "docs/guide.mdx").length, 3);
+  assert.deepEqual(matches(text, "apps/cli/src/reach/commands.ts"), [
+    { kind: "user-home path", line: 1 },
+    { kind: "private term", line: 3 },
+  ]);
 });
 
 /** @param {import("node:test").TestContext} context */
@@ -180,6 +241,26 @@ void test("without a term list, a home path or address still fails the scan", (c
   assert.equal(
     runGenericity({}, { environment: {}, root: clean }).status,
     "unverified",
+  );
+});
+
+void test("an unreadable term list still fails on a home path or address", (context) => {
+  const root = fixtureRepository(context, {
+    "docs/guide.md": `${fakeHome}\n${fakeRfc1918}\n`,
+  });
+  const missing = {
+    ["MAIA_GEN_DENYLIST_FILE"]: join(root, "no-such-list.txt"),
+  };
+  const broken = runGenericity({}, { environment: missing, root });
+  assert.equal(broken.status, "failed");
+  assert.deepEqual(broken.lines.slice(0, 2), [
+    "docs/guide.md:1 holds a user-home path",
+    "docs/guide.md:2 holds a private address",
+  ]);
+  const clean = fixtureRepository(context, { "docs/guide.md": "clean\n" });
+  assert.match(
+    runGenericity({}, { environment: missing, root: clean }).lines[0] ?? "",
+    /^GEN unverified: MAIA_GEN_DENYLIST_FILE names no readable text file$/u,
   );
 });
 

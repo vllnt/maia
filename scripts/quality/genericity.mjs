@@ -52,6 +52,21 @@ export const plantedFixture = "scripts/quality/genericity-fixtures/planted.txt";
 
 const unsetTerms = "GEN unverified: MAIA_GEN_DENYLIST is empty or unset";
 
+/**
+ * The terms, and why the term class cannot run when it cannot: a list that
+ * fails to load skips that class alone, so the other classes still run.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+const loadTerms = (environment) => {
+  try {
+    const terms = readTerms(environment);
+    return { terms, unverified: terms.length === 0 ? unsetTerms : "" };
+  } catch (error) {
+    if (!(error instanceof Unverified)) throw error;
+    return { terms: [], unverified: `GEN unverified: ${error.message}` };
+  }
+};
+
 /** @param {Status} status @param {...string} lines @returns {Verdict} */
 const result = (status, ...lines) => ({ lines, status });
 
@@ -329,9 +344,9 @@ const selfTest = (root, matches) => {
  * Failed on a finding; else clean, or unverified without a term: the term
  * class could not run, so the scan never passes.
  * @param {Scan} scan
- * @param {Readonly<{ matches: Matcher; root: string; termCount: number; tracked: ReadonlyArray<string> }>} context
+ * @param {Readonly<{ matches: Matcher; root: string; tracked: ReadonlyArray<string>; unverified: string }>} context
  */
-const scanTargets = (scan, { matches, root, termCount, tracked }) => {
+const scanTargets = (scan, { matches, root, tracked, unverified }) => {
   const files = scan.paths ?? tracked;
   const findings = [
     ...fileFindings(root, files, matches),
@@ -353,12 +368,12 @@ const scanTargets = (scan, { matches, root, termCount, tracked }) => {
       `GEN failed: ${String(findings.length)} match(es); what matched stays out of the log`,
     );
   }
-  return termCount === 0
-    ? result("unverified", unsetTerms)
-    : result(
+  return unverified === ""
+    ? result(
         "clean",
         `GEN ok: no match (${String(files.length)} file(s) scanned)`,
-      );
+      )
+    : result("unverified", unverified);
 };
 
 /**
@@ -368,9 +383,9 @@ const scanTargets = (scan, { matches, root, termCount, tracked }) => {
  */
 export const runGenericity = (scan, { environment, root }) => {
   try {
-    const terms = readTerms(environment);
-    if (terms.length === 0 && scan.selfTest === true) {
-      return result("unverified", unsetTerms);
+    const { terms, unverified } = loadTerms(environment);
+    if (unverified !== "" && scan.selfTest === true) {
+      return result("unverified", unverified);
     }
     const tracked = gitOutput(root, ["ls-files", "-z"])
       .split("\0")
@@ -384,8 +399,8 @@ export const runGenericity = (scan, { environment, root }) => {
       : scanTargets(scan, {
           matches,
           root,
-          termCount: terms.length,
           tracked,
+          unverified,
         });
   } catch (error) {
     const reason =

@@ -303,6 +303,26 @@ void test("refuses an attribution trailer or home path in a draft without a term
   assert.ok(unset.problems.every((line) => !line.includes("alice")));
 });
 
+void test("refuses a home path or address in a draft when the term list cannot be read", () => {
+  const draft = [
+    "fix: a",
+    "",
+    "Seen in /home/alice/x.",
+    "At 10.20.30.40.",
+  ].join("\n");
+  const { notes, problems } = draftProblems(draft, {
+    environment: {
+      ["MAIA_GEN_DENYLIST_FILE"]: join(tmpdir(), "maia-no-such-term-list.txt"),
+    },
+    root: repositoryRoot,
+  });
+  assert.deepEqual(notes, []);
+  assert.deepEqual(problems.slice(0, 2), [
+    "draft: line 3 holds a user-home path",
+    "draft: line 4 holds a private address",
+  ]);
+});
+
 void test("pnpm public:check-text reads a draft from standard input and exits 1 on a finding", () => {
   const script = fileURLToPath(new URL("outgoing.mjs", import.meta.url));
   /** @param {string} input @param {string} terms */
