@@ -21,22 +21,24 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 /**
  * Publishes the verified tarballs of one release to npm, without provenance,
  * through trusted publishing (OIDC, no stored token), which npm accepts from a
- * GitHub-hosted runner alone (D-276). `publish` writes: dependencies first, on
- * the channel's dist-tag, and it does not wait for npm to serve them. `served`
- * waits, for all packages at the same time, until the registry serves the same
- * bytes with the channel tag on them: npm can take up to twenty minutes to
+ * GitHub-hosted runner alone (D-276). `publish` writes: dependencies first,
+ * under the `staged` dist-tag, never the channel's, and it does not wait for
+ * npm to serve them. `served` waits, for all packages at the same time, until
+ * the registry serves the same bytes: npm can take up to twenty minutes to
  * serve a version it accepted. It needs no credential and no npm, so it runs in
  * a job of its own and the publish job lasts as long as the writes. Each
  * command has one budget from its start, which bounds every publish, registry
- * read and wait. `publish` never moves `latest`; the separate `latest`
- * command does, once the release has installed from npm and has its tag
- * (D-202), and `aligned` fails unless `latest` then names the newest canary
- * of every public package. A stable, next or nightly
- * version never gets here: `publishedChannelOf` refuses it. A rerun skips a
- * version npm already holds with the same bytes once its channel tag names it
- * or a newer release, and fails on different bytes. It waits for a version npm
- * holds but does not serve yet, and checks its bytes before it publishes any
- * later package, which may depend on it.
+ * read and wait. The channel tag moves once the release has installed
+ * from npm and has its tag and GitHub release: the `canary` command moves it
+ * for every public package in one batch, then `latest` does the same for
+ * `latest` (D-202), and `aligned` fails unless `canary` names one version for
+ * every package and `latest` names it too. Until then `canary` keeps the
+ * previous release for every package, so an install from it never mixes two
+ * releases. A stable, next or nightly version never gets here:
+ * `publishedChannelOf` refuses it. A rerun skips a version npm already holds
+ * with the same bytes, and fails on different bytes. It waits for a version
+ * npm holds but does not serve yet, and checks its bytes before it publishes
+ * any later package, which may depend on it.
  * @typedef {Readonly<{ id: string; tag: string; tarball: string }>} PublishStep
  * @typedef {Readonly<{ cwd: string; environment: Readonly<NodeJS.ProcessEnv> }>} NpmContext
  * @typedef {Readonly<{ now: () => number; sleep: (milliseconds: number) => Promise<void> }>} Clock
@@ -45,7 +47,9 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * @typedef {Readonly<{ expected: string; step: PublishStep }>} Packed
  * @typedef {Packed & Readonly<{ status: "held" | "published" | "served" }>} Pending
  * @typedef {Readonly<{ clock: Clock; deadline: number; reads: Reads; version: string }>} Wait
- * @typedef {Readonly<{ clock: Clock; lookups: Lookups; report: (line: string) => void; tagLatest: (spec: string) => Readonly<{ status: number; stderr: string }>; version: string }>} Latest
+ * @typedef {Readonly<{ addTag: (spec: string, tag: string) => Readonly<{ status: number; stderr: string }>; clock: Clock; lookups: Lookups; report: (line: string) => void; tag: MovedTag; version: string }>} TagMove
+ * @typedef {"canary" | "latest"} MovedTag
+ * @typedef {Readonly<{ id: string; previous: string }>} TagState
  * @typedef {Readonly<{ clock: Clock; deadline: number; lookups: Lookups; report: (line: string) => void; version: string }>} Served
  * @typedef {Served & Readonly<{ publish: (step: PublishStep, timeoutMilliseconds: number) => Readonly<{ status: number; stderr: string }> }>} Release
  */
@@ -57,11 +61,20 @@ export const publishBudgetMilliseconds = 540_000;
 export const servedBudgetMilliseconds = 2_280_000;
 export const publishCommandMilliseconds = 300_000;
 export const registryReadMilliseconds = 15_000;
-const latestWaitMilliseconds = 180_000;
+const tagWaitMilliseconds = 180_000;
 export const alignedWaitMilliseconds = 60_000;
 
 /**
- * The publish steps for verified packages, in their publishing order.
+ * The dist-tag every package publishes under. It names the newest version npm
+ * accepted, which may not have installed or have a release yet, so no install
+ * line uses it; the channel tag moves to the version later.
+ */
+export const stagingTag = "staged";
+
+/**
+ * The publish steps for verified packages, in their publishing order. `tag` is
+ * the channel tag the release later moves, which the publish guards but does
+ * not write.
  * @param {Readonly<{ directory: string; packages: ReadonlyArray<{ file: string; id: string }>; version: string }>} input
  * @returns {ReadonlyArray<PublishStep>}
  */
@@ -75,10 +88,11 @@ export const publishSteps = ({ directory, packages, version }) => {
 };
 
 /**
- * The packages whose `latest` moves to `version`, which must be a canary.
+ * The packages whose `canary` and `latest` move to `version`, which must be a
+ * canary.
  * @param {string} version
  */
-export const latestPackages = (version) => {
+export const tagPackages = (version) => {
   publishedChannelOf(version);
   return RELEASE_PACKAGES.map(({ id }) => id);
 };
@@ -103,13 +117,13 @@ const channelOrder = (version) => {
 };
 
 /**
- * Whether `latest` moves from `current` to the canary `version`: unless it
+ * Whether a tag moves from `current` to the canary `version`: unless it
  * already names that canary or a newer one, so a rerun of an older run never
- * takes it back. Any other tag, such as the nightly `latest` held before
+ * takes it back. Any other version, such as the nightly `latest` held before
  * D-202, gives way.
  * @param {string} current @param {string} version
  */
-export const movesLatestForward = (current, version) => {
+export const movesTagForward = (current, version) => {
   if (current === "") return true;
   try {
     return (
@@ -335,34 +349,25 @@ export const publishOutcome = ({ status, stderr }) => {
   throw new Error(stderr.trim());
 };
 
+/**
+ * The `npm publish` arguments for one step: under the staging tag, never the
+ * channel tag, which moves once the release installs.
+ * @param {PublishStep} step
+ */
+export const publishArguments = (step) => [
+  "publish",
+  step.tarball,
+  "--access",
+  "public",
+  "--ignore-scripts",
+  "--provenance=false",
+  "--tag",
+  stagingTag,
+];
+
 /** @param {NpmContext} context @returns {Release["publish"]} */
 const npmPublish = (context) => (step, timeoutMilliseconds) =>
-  npm(
-    context,
-    [
-      "publish",
-      step.tarball,
-      "--access",
-      "public",
-      "--ignore-scripts",
-      "--provenance=false",
-      "--tag",
-      step.tag,
-    ],
-    timeoutMilliseconds,
-  );
-
-/**
- * Why a rerun may not skip a version npm already holds, or "" when it may:
- * the channel tag names it or a newer release of its channel.
- * @param {Readonly<{ channel: string; tagged: string; version: string }>} tags
- */
-export const rerunTagProblem = ({ channel, tagged, version }) =>
-  tagged === "" ||
-  channelOf(tagged) !== channel ||
-  !isAtLeast(channelOrder(tagged), channelOrder(version))
-    ? `${channel} names ${tagged || "nothing"}, not ${version} or newer.`
-    : "";
+  npm(context, publishArguments(step), timeoutMilliseconds);
 
 /**
  * Why a version npm lacks may not publish, or "" when it may: the channel tag
@@ -375,20 +380,6 @@ export const publishTagProblem = ({ channel, tagged, version }) =>
   !isAtLeast(channelOrder(version), channelOrder(tagged))
     ? `${channel} names ${tagged}, newer than ${version}; publishing would move it back.`
     : "";
-
-/**
- * Checks that the channel tag names `version` or a newer release of its
- * channel before skipping a served package; a failed read fails the step.
- * @param {Reads} reads @param {PublishStep} step @param {string} version
- */
-const assertRerunTags = async (reads, step, version) => {
-  const problem = rerunTagProblem({
-    channel: step.tag,
-    tagged: await reads.tagged(step.id, step.tag),
-    version,
-  });
-  if (problem !== "") throw new Error(`${step.id}: ${problem}`);
-};
 
 /** @param {string} served @param {string} expected @param {string} spec */
 const packedOrEmpty = (served, expected, spec) => {
@@ -447,9 +438,7 @@ const publishOrVerifyHeld = async (release, reads, { expected, step }) => {
     expected,
     `${step.id}@${release.version}`,
   );
-  if (served === "") return "held";
-  await assertRerunTags(reads, step, release.version);
-  return "served";
+  return served === "" ? "held" : "served";
 };
 
 /**
@@ -488,26 +477,17 @@ const awaitIntegrity = ({ clock, deadline, reads, version }, packed) => {
 };
 
 /**
- * Waits until npm serves one version of the release with the packed integrity
- * and a channel tag that names it or a newer release, and returns its report
- * line. Other bytes fail at once.
+ * Waits until npm serves one version of the release with the packed integrity,
+ * and returns its report line. Other bytes fail at once. It reads no tag: the
+ * channel tag moves after the release installs.
  * @param {Wait} wait @param {Packed} packed
  */
 export const servedStep = async (wait, packed) => {
-  const { clock, deadline, reads, version } = wait;
-  const { step } = packed;
+  const { clock, version } = wait;
   const start = clock.now();
   await awaitIntegrity(wait, packed);
-  await awaitServed({
-    accept: (tagged) =>
-      rerunTagProblem({ channel: step.tag, tagged, version }) === "",
-    clock,
-    deadline,
-    read: () => reads.tagged(step.id, step.tag),
-    what: `${step.id} ${step.tag} on ${version}`,
-  });
   const seconds = Math.round((clock.now() - start) / 1000);
-  return `${step.id}@${version}: on ${step.tag}, served after ${String(seconds)} s`;
+  return `${packed.step.id}@${version}: served after ${String(seconds)} s`;
 };
 
 /**
@@ -561,80 +541,138 @@ export const publishRelease = async (release, steps) => {
 };
 
 /**
- * Moves `latest` of one package to the canary `version`, which npm must
- * already serve, unless it names that canary or a newer one.
- * @param {Latest} latest @param {string} id
+ * Reads, for every public package, that npm serves `version` and what `tag`
+ * names now. Every read comes before the first move, so a failed read or a
+ * version npm does not serve moves nothing.
+ * @param {TagMove} move
+ * @returns {Promise<ReadonlyArray<TagState>>}
  */
-const latestStep = async (latest, id) => {
-  const { clock, lookups, tagLatest, version } = latest;
-  const spec = `${id}@${version}`;
-  if ((await lookups.integrity(id, version, registryReadMilliseconds)) === "") {
-    throw new Error(`npm does not serve ${spec}; publish it first.`);
-  }
-  const current = await lookups.tagged(id, "latest", registryReadMilliseconds);
-  if (!movesLatestForward(current, version)) {
-    return `${spec}: latest stays on ${current}`;
-  }
-  const moved = tagLatest(spec);
-  if (moved.status !== 0) {
-    throw new Error(
-      `${moved.stderr.trim()}\nMoving latest through OIDC needs dist-tag changes allowed on the package's npm trusted publisher.`,
-    );
-  }
-  await awaitServed({
-    accept: (tagged) => tagged === version,
-    clock,
-    deadline: clock.now() + latestWaitMilliseconds,
-    read: () => lookups.tagged(id, "latest", registryReadMilliseconds),
-    what: `${id} latest on ${version}`,
-  });
-  return `${spec}: now latest`;
+const tagStates = ({ lookups, tag, version }) =>
+  Promise.all(
+    tagPackages(version).map(async (id) => {
+      const spec = `${id}@${version}`;
+      if (
+        (await lookups.integrity(id, version, registryReadMilliseconds)) === ""
+      ) {
+        throw new Error(`npm does not serve ${spec}; publish it first.`);
+      }
+      return {
+        id,
+        previous: await lookups.tagged(id, tag, registryReadMilliseconds),
+      };
+    }),
+  );
+
+/**
+ * Puts `tag` back on the version it named before, for the packages a failed
+ * batch already moved, and says what it could not put back.
+ * @param {TagMove} move @param {ReadonlyArray<TagState>} moved
+ */
+const restoreTags = ({ addTag, tag }, moved) => {
+  const stuck = moved
+    .filter(
+      ({ id, previous }) =>
+        previous === "" || addTag(`${id}@${previous}`, tag).status !== 0,
+    )
+    .map(({ id }) => id);
+  return stuck.length === 0
+    ? `${tag} is back on its previous version for every package.`
+    : `${tag} still names the new version for ${stuck.join(", ")}; rerun this job to move the rest.`;
 };
 
 /**
- * Moves `latest` of every public package to the canary `latest.version`, one
- * package at a time. A failure stops there: the packages after it keep their
- * `latest`, and a rerun moves the rest.
- * @param {Latest} latest
+ * Moves `tag` of each package in `moving` to `move.version`, back to back with
+ * no wait between them. When npm refuses one, the packages already moved go
+ * back to their previous version, so a failure leaves no mix of two releases.
+ * @param {TagMove} move @param {ReadonlyArray<TagState>} moving
+ * @param {number} [index]
  */
-export const latestRelease = async (latest) => {
-  await latestPackages(latest.version).reduce(async (previous, id) => {
-    await previous;
-    latest.report(await latestStep(latest, id));
-  }, Promise.resolve());
+const moveEach = (move, moving, index = 0) => {
+  const next = moving[index];
+  if (next === undefined) return;
+  const moved = move.addTag(`${next.id}@${move.version}`, move.tag);
+  if (moved.status !== 0) {
+    throw new Error(
+      `${moved.stderr.trim()}\nMoving ${move.tag} through OIDC needs dist-tag changes allowed on the package's npm trusted publisher.\n${restoreTags(move, moving.slice(0, index))}`,
+    );
+  }
+  moveEach(move, moving, index + 1);
+};
+
+/**
+ * Moves `tag` of every public package to the canary `version`, which npm must
+ * already serve for every one of them, unless it names that canary or a newer
+ * one. All reads come first and the moves follow back to back, so packages
+ * disagree for the seconds of the moves and no longer. It then waits
+ * until npm serves the tag on every package.
+ * @param {TagMove} move
+ */
+export const moveTag = async (move) => {
+  const { clock, lookups, report, tag, version } = move;
+  const states = await tagStates(move);
+  const moving = states.filter(({ previous }) =>
+    movesTagForward(previous, version),
+  );
+  moveEach(move, moving);
+  await Promise.all(
+    moving.map(({ id }) =>
+      awaitServed({
+        accept: (tagged) => tagged === version,
+        clock,
+        deadline: clock.now() + tagWaitMilliseconds,
+        read: () => lookups.tagged(id, tag, registryReadMilliseconds),
+        what: `${id} ${tag} on ${version}`,
+      }),
+    ),
+  );
+  states.forEach(({ id, previous }) => {
+    report(
+      moving.some((state) => state.id === id)
+        ? `${id}@${version}: now ${tag}`
+        : `${id}@${version}: ${tag} stays on ${previous}`,
+    );
+  });
 };
 
 /** @param {unknown} value */
 const tagText = (value) =>
   typeof value === "string" && value !== "" ? value : "(none)";
 
+/** The package whose `canary` every other package's must match. */
+const referencePackage = "@maiaos/cli";
+
 /**
- * The public packages whose `latest` names another version than their
- * `canary`, the newest canary, each as one line; empty when they agree. Both
- * tags come from one read of the package's dist-tags, so a tag moving
- * between two reads never shows as drift. A package with no `canary` tag
- * drifts too.
+ * The dist-tag disagreements of the public packages, each as one line; empty
+ * when they agree. A package drifts when it has no `canary`, when its `latest`
+ * names another version than its `canary`, or when its `canary` names another
+ * version than the CLI's, which is what an install from `canary` would mix.
+ * Each package's tags come from one read of its dist-tags, so a tag moving
+ * between two reads never shows as drift.
  * @param {(id: string) => Promise<Readonly<Record<string, unknown>>>} readTags
  * @returns {Promise<ReadonlyArray<string>>}
  */
-export const latestDrift = async (readTags) => {
+export const tagDrift = async (readTags) => {
   const tags = await Promise.all(
     RELEASE_PACKAGES.map(async ({ id }) => ({ id, tags: await readTags(id) })),
   );
-  return tags
-    .filter(
-      ({ tags: { canary, latest } }) =>
-        tagText(canary) === "(none)" || latest !== canary,
-    )
-    .map(
-      ({ id, tags: { canary, latest } }) =>
-        `${id}: latest ${tagText(latest)}, canary ${tagText(canary)}`,
-    );
+  const reference = tagText(
+    tags.find(({ id }) => id === referencePackage)?.tags.canary,
+  );
+  return tags.flatMap(({ id, tags: { canary, latest } }) => [
+    ...(tagText(canary) === "(none)" || latest !== canary
+      ? [`${id}: latest ${tagText(latest)}, canary ${tagText(canary)}`]
+      : []),
+    ...(tagText(canary) === reference
+      ? []
+      : [
+          `${id}: canary ${tagText(canary)}, ${referencePackage} canary ${reference}`,
+        ]),
+  ]);
 };
 
 /**
- * Reads the dist-tags until `latest` names the newest canary of every public
- * package or the deadline passes, every `pollMilliseconds`, so a registry
+ * Reads the dist-tags until every public package's `canary` and `latest` name
+ * one version or the deadline passes, every `pollMilliseconds`, so a registry
  * that answers late or fails once does not fail the run. Returns the drift
  * left, a failed read included; empty when aligned.
  * @param {Readonly<{ clock: Clock; deadline: number; readTags: (id: string) => Promise<Readonly<Record<string, unknown>>> }>} wait
@@ -642,7 +680,7 @@ export const latestDrift = async (readTags) => {
  */
 export const awaitAligned = async (wait) => {
   const { clock, deadline, readTags } = wait;
-  const drift = await latestDrift(readTags).catch(
+  const drift = await tagDrift(readTags).catch(
     (/** @type {unknown} */ error) => [
       `the registry read failed: ${error instanceof Error ? error.message : String(error)}`,
     ],
@@ -707,22 +745,23 @@ const report = (line) => {
   process.stdout.write(`${line}\n`);
 };
 
-/** @param {string} version */
-const latestCommand = async (version) => {
-  latestPackages(version); // refuses a version that is not a canary before npm runs
+/** @param {MovedTag} tag @param {string} version */
+const tagCommand = async (tag, version) => {
+  tagPackages(version); // refuses a version that is not a canary before npm runs
   const context = publishContext();
   await withSystemClock((clock) =>
-    latestRelease({
+    moveTag({
+      addTag: (spec, name) => npm(context, ["dist-tag", "add", spec, name]),
       clock,
       lookups: npmLookups,
       report,
-      tagLatest: (spec) => npm(context, ["dist-tag", "add", spec, "latest"]),
+      tag,
       version,
     }),
   );
 };
 
-/** Fails unless `latest` names the newest canary of every public package. */
+/** Fails unless `canary` and `latest` name one version of every public package. */
 const alignedCommand = async () => {
   const drift = await withSystemClock((clock) =>
     awaitAligned({
@@ -733,10 +772,10 @@ const alignedCommand = async () => {
   );
   if (drift.length > 0) {
     throw new Error(
-      `latest is not the newest canary:\n${drift.join("\n")}\nThe next canary publish moves it.`,
+      `The dist-tags of the public packages disagree:\n${drift.join("\n")}\nRerun the job that moves canary and latest, or the next canary publish moves them.`,
     );
   }
-  report("latest names the newest canary of every public package.");
+  report("canary and latest name one version of every public package.");
 };
 
 /** @param {string} directory @param {string} version */
@@ -784,11 +823,13 @@ const directoryCommands = new Map([
 const runCommandLine = async (command, { directory, version }) => {
   if (command === "aligned") return alignedCommand();
   if (version === undefined) throw new Error("Expected --version.");
-  if (command === "latest") return latestCommand(version);
+  if (command === "canary" || command === "latest") {
+    return tagCommand(command, version);
+  }
   const run = directoryCommands.get(command ?? "");
   if (run === undefined || directory === undefined) {
     throw new Error(
-      "Usage: publish-npm.mjs publish --directory D --version V | served --directory D --version V | latest --version V | aligned",
+      "Usage: publish-npm.mjs publish --directory D --version V | served --directory D --version V | canary --version V | latest --version V | aligned",
     );
   }
   return run(directory, version);
