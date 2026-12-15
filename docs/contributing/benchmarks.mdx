@@ -964,8 +964,15 @@ the CLI no `MAIA_*` variable of its caller, and that every KPI's budget
 exists in its story. `story-steps.test.mjs` proves, with installed
 programs that log each call, that a story starts its Node with
 `maia node start` and the PID `maia status` names, that a failing
-`maia node start` fails the story without spawning `maia-node` itself,
-and that a typed quick-start line exiting non-zero fails the first run.
+`maia node start` fails the story without spawning `maia-node` itself.
+It also proves that the onboarding drive throws a story failure when a
+typed line exits non-zero, when the session line prints no session and
+when the first answer never comes; that the first-run KPI, given a
+stand-in for the drive, ends `failed` and names the step on such a
+failure and `blocked` on any other error; that a host counts as crowded
+from a load of 1 per CPU and not below it; and that the drive's
+`config.toml` on a crowded host sets `max_load_per_cpu = 1000` and no
+headroom setting.
 
 ### Canary verification
 

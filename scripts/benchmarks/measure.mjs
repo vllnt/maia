@@ -83,6 +83,7 @@ import { assertSandboxed } from "./sandbox.mjs";
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
+ * @typedef {(options: import("./onboarding-drive.mjs").DriveOptions) => Promise<import("./onboarding-drive.mjs").DriveResult>} Drive the onboarding drive, or a test's stand-in for it
  * @typedef {Readonly<{ from?: string; idleSeconds: number; product?: Product; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options `from` and `product`: the published packages a run installed and drives (`--from`)
  * @typedef {{ blocked?: string; executor: string; failed?: string; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
@@ -840,12 +841,12 @@ export const pnpmOf = (environment) => {
  * typed line or the first answer that went wrong fails it. On a host whose
  * load has reached a default Node's limit (`crowdedHost`), the drive raises
  * that limit and its substitutions say so.
- * @param {import("./onboarding-drive.mjs").Install} install @param {Readonly<{ notes: string[]; settings: string[] }>} context
+ * @param {import("./onboarding-drive.mjs").Install} install @param {Readonly<{ drive: Drive; notes: string[]; settings: string[] }>} context
  * @returns {Promise<{ blocked?: string; failed?: string; first?: number }>}
  */
-const firstRunOnce = async (install, { notes, settings }) => {
+const firstRunOnce = async (install, { drive, notes, settings }) => {
   try {
-    const result = await driveFlow({ headroom: !crowdedHost(), install });
+    const result = await drive({ headroom: !crowdedHost(), install });
     settings.push(...result.substitutions);
     notes.push(
       ...result.adaptations,
@@ -898,9 +899,10 @@ const firstRunContext = (from) => ({
  * completed answer; the stand-in sends its answer whole, so its first token
  * arrives with it. Packing runs once, before every clock. With `from`, the
  * install line takes that published version instead of a packed build.
- * @param {Options} options @returns {Promise<Measured>}
+ * `drive` stands in for the onboarding drive in a test.
+ * @param {Options} options @param {Drive} [drive] @returns {Promise<Measured>}
  */
-const firstRunFromPack = async ({ from, runs }) => {
+export const firstRunFromPack = async ({ from, runs }, drive = driveFlow) => {
   const pnpm = pnpmOf(process.env);
   const folder = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-first-run-")),
@@ -911,7 +913,7 @@ const firstRunFromPack = async ({ from, runs }) => {
     const install = { packages: await packagesOf(from, folder), pnpm };
     const samples = await repeat(runs, () => {
       loads.push(load1());
-      return firstRunOnce(install, { notes, settings });
+      return firstRunOnce(install, { drive, notes, settings });
     });
     const [blocked] = defined(pick(samples, "blocked"));
     const [failed] = defined(pick(samples, "failed"));

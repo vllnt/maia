@@ -9,23 +9,33 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
-import { stoppedBy } from "./measure.mjs";
+import { firstRunFromPack, stoppedBy } from "./measure.mjs";
 import {
+  crowdedHost,
   forget,
   readyNode,
   sandboxFixture,
   startDocumented,
   tearDown,
 } from "./measure-node.mjs";
-import { driveFlow, StoryFailure } from "./onboarding-drive.mjs";
+import {
+  driveFlow,
+  makeFixture,
+  removeFolders,
+  StoryFailure,
+} from "./onboarding-drive.mjs";
 
 /**
  * Installed programs that log each call: `maia node start` exits with
  * `startCode`, `maia --json status` names `pid`, and `maia-node` itself
  * logs and exits 1, so a story that spawns it in place of `maia node start` shows
- * in the log.
+ * in the log. `maia` reads its standard input to the end first, so the
+ * pipe stays open until the runner's write of the empty input lands: a
+ * shell that exits at once can close it first, and the write then fails
+ * with EPIPE.
  * @param {import("node:test").TestContext} context
  * @param {Readonly<{ pid: number; startCode: number }>} behaviour
  */
@@ -38,7 +48,7 @@ const loggedProduct = (context, { pid, startCode }) => {
   writeFileSync(
     join(folder, "maia"),
     [
-      "#!/bin/sh",
+      "#!/bin/sh\ncat > /dev/null",
       `echo "maia $*" >> '${log}'`,
       'case "$*" in',
       `  "node start") echo "the Node did not answer ready" >&2; exit ${String(startCode)} ;;`,
@@ -119,4 +129,102 @@ void test("a typed quick-start line that exits non-zero fails the first run inst
   assert.deepEqual(stoppedBy(new Error("no agent CLI on this PATH")), {
     blocked: "no agent CLI on this PATH",
   });
+});
+
+void test("a host is crowded from a load of 1 per CPU, a default Node's limit, and not below it", () => {
+  assert.equal(crowdedHost(0.99, 1), false);
+  assert.equal(crowdedHost(1, 1), true);
+  assert.equal(crowdedHost(11.88, 12), false);
+  assert.equal(crowdedHost(12, 12), true);
+});
+
+void test("on a crowded host the Node's config raises only the load limit and keeps its memory and disk floors", async () => {
+  const fixture = await makeFixture(false);
+  try {
+    const config = readFileSync(
+      join(fixture.root, "maia-home", "config.toml"),
+      "utf8",
+    );
+    assert.match(config, /^\[node\]\nmax_load_per_cpu = 1000\n/u);
+    assert.doesNotMatch(config, /headroom/u);
+  } finally {
+    await removeFolders(fixture.root, fixture.bin);
+  }
+  const calm = await makeFixture(true);
+  try {
+    assert.doesNotMatch(
+      readFileSync(join(calm.root, "maia-home", "config.toml"), "utf8"),
+      /max_load_per_cpu|headroom/u,
+    );
+  } finally {
+    await removeFolders(calm.root, calm.bin);
+  }
+});
+
+/**
+ * A quick start of one step whose line runs `line`; the flow ends at its
+ * `maia session create --text` command.
+ * @param {string} line
+ */
+const flowOf = (line) =>
+  ["## 1. Send", "", "```sh", line, "```", ""].join("\n");
+
+void test("a session line that prints no session fails the first run", async () => {
+  const refused = await driveFlow({
+    markdown: flowOf("true || maia session create --project p --text hi"),
+  }).catch((/** @type {unknown} */ error) => error);
+  assert.ok(refused instanceof StoryFailure, String(refused));
+  assert.equal(refused.message, "'maia session create' printed no session");
+});
+
+void test("a first answer that never comes fails the first run", async () => {
+  const refused = await driveFlow({
+    markdown: flowOf(
+      "echo 'session: s-none' || maia session create --project p --text hi",
+    ),
+  }).catch((/** @type {unknown} */ error) => error);
+  assert.ok(refused instanceof StoryFailure, String(refused));
+  assert.match(refused.message, /^the first answer: /u);
+});
+
+/**
+ * The first-run KPI on a published version, with `drive` in place of the
+ * onboarding drive, which then installs nothing.
+ * @param {import("node:test").TestContext} context @param {() => Promise<never>} drive
+ */
+const firstRunWith = (context, drive) => {
+  const pnpm = process.env.npm_execpath;
+  process.env.npm_execpath = "/usr/lib/pnpm/bin/pnpm.cjs";
+  context.after(() => {
+    if (pnpm === undefined) delete process.env.npm_execpath;
+    else process.env.npm_execpath = pnpm;
+  });
+  return firstRunFromPack(
+    {
+      from: "0.0.0-test",
+      idleSeconds: 0,
+      runs: 1,
+      sessions: [],
+      warmup: 0,
+    },
+    drive,
+  );
+};
+
+void test("a drive step that goes wrong ends the first-run result failed, naming the step", async (context) => {
+  const step = "a typed line: 'maia doctor' exited with 1";
+  const measured = await firstRunWith(context, () =>
+    Promise.reject(new StoryFailure(step)),
+  );
+  assert.equal(measured.failed, step);
+  assert.equal(measured.blocked, undefined);
+  assert.deepEqual(measured.series, []);
+});
+
+void test("a drive that could not run a step ends the first-run result blocked", async (context) => {
+  const measured = await firstRunWith(context, () =>
+    Promise.reject(new Error("the registry did not answer")),
+  );
+  assert.equal(measured.blocked, "the registry did not answer");
+  assert.equal(measured.failed, undefined);
 });

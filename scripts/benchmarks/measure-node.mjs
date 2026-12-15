@@ -661,8 +661,10 @@ const configure = async (
  * Whether the host's load has reached 1 per CPU, a default Node's
  * `max_load_per_cpu`, at or above which it refuses new Sessions. The load
  * counts the run's own earlier steps as well as the host's other work.
+ * @param {number} [load] the one-minute load @param {number} [cpus]
  */
-export const crowdedHost = () => load1() / availableParallelism() >= 1;
+export const crowdedHost = (load = load1(), cpus = availableParallelism()) =>
+  load / cpus >= 1;
 
 export const HOST_AUTHORITY =
   "the Node allows host-authority Sessions and they run with --host-authority: this host cannot run the agent sandbox";
