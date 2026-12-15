@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  routineDisableConfirmParametersSchema,
+  routineRunConfirmParametersSchema,
   type RoutineTemplate,
   routineTransitionParametersSchema,
   type RoutineTrigger,
@@ -10,7 +12,11 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect, type Semaphore } from "effect";
 
-import { kernelCall, type KernelOperation } from "../kernel/index.js";
+import {
+  kernelCall,
+  type KernelCommand,
+  type KernelOperation,
+} from "../kernel/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -52,6 +58,7 @@ import {
   fireExecutor,
   replayRoutineCommand,
   requireRoutineCreate,
+  spendRoutineConfirmation,
   templateExecutor,
 } from "./store.js";
 import { findTrigger } from "./trigger.js";
@@ -85,9 +92,13 @@ export type RoutineDatabaseOperations = {
   readonly claimDueRoutineFires: (
     limit: number,
   ) => Effect.Effect<DueClaims, NodeRuntimeError>;
+  /** The one disable confirmation path, through the kernel. */
+  readonly confirmRoutineDisable: RoutineKernelOperation<"routine.disable.confirm">;
+  /** The one run confirmation path, through the kernel. */
+  readonly confirmRoutineRun: RoutineKernelOperation<"routine.run.confirm">;
   /** The one trigger disable path, through the kernel. */
   readonly disableRoutineTrigger: RoutineKernelOperation<"routine.trigger.disable">;
-  /** `precheckDigest` is the digest of a create's precheck script files, read before the request; a pause, a resume or a trigger disable runs through the kernel. */
+  /** `precheckDigest` is the digest of a create's precheck script files, read before the request; a kernel change runs through the kernel. */
   readonly executeRoutineRequest: (
     actorId: string,
     request: RoutineRequest,
@@ -176,38 +187,55 @@ const readOperations = (
     wrapStoreRead(() => templateExecutor(database, template)),
 });
 
+/** A routine change the kernel runs: its method, schema and request; a confirmation spends its preview's proof after the lookup misses. */
+type RoutineChange<TMethod extends RoutineKernelRequest["method"]> = {
+  readonly confirms?: true;
+  readonly method: TMethod;
+  readonly parameters: RuntimeSchema<KernelRequest<TMethod>["parameters"]>;
+  readonly request: (
+    parameters: KernelRequest<TMethod>["parameters"],
+  ) => KernelRequest<TMethod>;
+};
+
+/** The change's command inside the kernel's transaction, at its context. */
+const commandOf = <TMethod extends RoutineKernelRequest["method"]>(
+  context: Parameters<typeof applyRoutineCommand>[0],
+  { confirms, request }: RoutineChange<TMethod>,
+): KernelCommand<KernelRequest<TMethod>["parameters"], RoutineResult> => ({
+  apply: (decoded) => applyRoutineCommand(context, request(decoded)),
+  replay: (decoded) => replayRoutineCommand(context, request(decoded)),
+  ...(confirms === undefined
+    ? {}
+    : {
+        verify: (decoded) => {
+          spendRoutineConfirmation(context, request(decoded));
+        },
+      }),
+});
+
 /**
  * One routine change for the kernel. The operator alone reaches a routine
- * operation, and the kernel's caller check adds nothing; the lookup and the
- * change share one immediate transaction, whose clock reads after the
- * writer lock.
+ * operation, and the kernel's caller check adds nothing; the lookup, the
+ * spend of a confirmation's proof and the change share one immediate
+ * transaction, whose clock reads after the writer lock.
  */
 const kernelOperationWith = <TMethod extends RoutineKernelRequest["method"]>(
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  change: {
-    readonly method: TMethod;
-    readonly parameters: RuntimeSchema<KernelRequest<TMethod>["parameters"]>;
-    readonly request: (
-      parameters: KernelRequest<TMethod>["parameters"],
-    ) => KernelRequest<TMethod>;
-  },
+  change: RoutineChange<TMethod>,
 ): RoutineKernelOperation<TMethod> => ({
   authorize: () => Effect.void,
   method: change.method,
   parameters: change.parameters,
   transact: (caller, body) =>
     wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
-      inImmediateTransaction(database, () => {
-        const context = { ...caller, database, now: sampleNow() };
-        return body({
-          apply: (decoded) =>
-            applyRoutineCommand(context, change.request(decoded)),
-          replay: (decoded) =>
-            replayRoutineCommand(context, change.request(decoded)),
-        });
-      }),
+      inImmediateTransaction(database, () =>
+        body(commandOf({ ...caller, database, now: sampleNow() }, change)),
+      ),
     ),
+  ...(change.confirms === undefined
+    ? {}
+    : { verify: "in-transaction" as const }),
 });
 
 const INVALID_REQUEST = "The routine request is invalid.";
@@ -226,7 +254,11 @@ const decodeKernelRequest = (request: RoutineKernelRequest) =>
 
 type RoutineKernel = Pick<
   RoutineDatabaseOperations,
-  "disableRoutineTrigger" | "pauseRoutine" | "resumeRoutine"
+  | "confirmRoutineDisable"
+  | "confirmRoutineRun"
+  | "disableRoutineTrigger"
+  | "pauseRoutine"
+  | "resumeRoutine"
 >;
 
 /** Runs a kernel change for the operator `actorId`. */
@@ -240,6 +272,10 @@ const callKernel = (
     input: request.parameters,
   };
   switch (request.method) {
+    case "routine.disable.confirm":
+      return kernelCall(kernel.confirmRoutineDisable, call);
+    case "routine.run.confirm":
+      return kernelCall(kernel.confirmRoutineRun, call);
     case "routine.pause":
       return kernelCall(kernel.pauseRoutine, call);
     case "routine.resume":
@@ -249,7 +285,7 @@ const callKernel = (
   }
 };
 
-/** A pause, a resume or a trigger disable runs through the kernel; every other request keeps the store path. */
+/** A kernel change runs through the kernel; every other request keeps the store path. */
 const executeWith =
   (
     database: DatabaseSync,
@@ -304,11 +340,34 @@ const writeOperations = (
     }),
 });
 
-/** The pause, the resume and the trigger disable, each through the kernel. */
+/** The disable and run confirmations through the kernel, each spending its preview's proof in its transaction. */
+const confirmationsWith = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<RoutineKernel, "confirmRoutineDisable" | "confirmRoutineRun"> => ({
+  confirmRoutineDisable: kernelOperationWith(database, semaphore, {
+    confirms: true,
+    method: "routine.disable.confirm",
+    parameters: routineDisableConfirmParametersSchema,
+    request: (parameters) => ({
+      method: "routine.disable.confirm",
+      parameters,
+    }),
+  }),
+  confirmRoutineRun: kernelOperationWith(database, semaphore, {
+    confirms: true,
+    method: "routine.run.confirm",
+    parameters: routineRunConfirmParametersSchema,
+    request: (parameters) => ({ method: "routine.run.confirm", parameters }),
+  }),
+});
+
+/** The disable and run confirmations, the pause, the resume and the trigger disable, each through the kernel. */
 const kernelWith = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): RoutineKernel => ({
+  ...confirmationsWith(database, semaphore),
   disableRoutineTrigger: kernelOperationWith(database, semaphore, {
     method: "routine.trigger.disable",
     parameters: routineTriggerDisableParametersSchema,

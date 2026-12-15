@@ -380,7 +380,7 @@ export const previewConfirmed = (
     return value;
   });
 
-/** A disable or run confirmation spends the one-time proof of its own preview. */
+/** A disable or run confirmation spends the one-time proof of its own preview, inside the kernel's transaction after its lookup misses. */
 export const spendConfirmationProof = (
   context: RoutineStoreContext,
   { method, parameters }: ConfirmRequest,
@@ -397,17 +397,14 @@ export const spendConfirmationProof = (
 
 /**
  * Pause, resume and a confirmed disable compare-and-set the revision the caller
- * read, inside the write transaction their caller holds: the kernel's for a
- * pause or a resume, the store's for a disable. A resume moves an event
- * routine to the journal's head, so the events of its pause never fire it,
- * its own `routine.resumed` event included.
+ * read, inside the kernel's write transaction; a disable's proof is already
+ * spent in it. A resume moves an event routine to the journal's head, so the
+ * events of its pause never fire it, its own `routine.resumed` event included.
  */
 export const commitTransition = (
   context: RoutineStoreContext,
   request: TransitionRequest,
 ): PersistedCommandResult => {
-  if (request.method === "routine.disable.confirm")
-    spendConfirmationProof(context, request);
   const routine = transitioned(
     context,
     readRoutine(context.database, request.parameters.routineId),
