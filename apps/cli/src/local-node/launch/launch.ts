@@ -50,6 +50,17 @@ export type StartLocalNode = (
 ) => Effect.Effect<LaunchedNode, LocalNodeLaunchError, Scope.Scope>;
 
 const NODE_EXECUTABLE = "maia-node";
+
+/**
+ * The install line of the documentation for the Node, naming `version` in
+ * place of `canary`. `--ignore-scripts` keeps pnpm 11 and later from stopping
+ * to ask about install scripts Maia does not need, and the exclusion keeps it
+ * from skipping a release published within the last day. The pages under
+ * `docs/` and the Node's README show this line, and a test reads them.
+ */
+export const nodeInstallCommand = (version: string) =>
+  `pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@${version}`;
+
 /** `launchctl` and `systemctl` each get 30 s from `maia-node service start`. */
 const SERVICE_DEADLINE = "35 seconds";
 const EXIT_USAGE = 64;
@@ -244,7 +255,7 @@ const matchingNode = (found: string | undefined, version: string) =>
     ? Effect.void
     : Effect.fail(
         failure(
-          `The '${NODE_EXECUTABLE}' first on the PATH is ${found === undefined || found === "" ? "of an unknown version" : `version ${found}`}, not ${version} like this maia, so this command starts no Node. Install the matching Node with 'pnpm add -g @maiaos/node@${version}', or put the folder of the matching ${NODE_EXECUTABLE} first on the PATH.`,
+          `The '${NODE_EXECUTABLE}' first on the PATH is ${found === undefined || found === "" ? "of an unknown version" : `version ${found}`}, not ${version} like this maia, so this command starts no Node. Install the matching Node with\n  ${nodeInstallCommand(version)}\nor put the folder of the matching ${NODE_EXECUTABLE} first on the PATH.`,
         ),
       );
 
