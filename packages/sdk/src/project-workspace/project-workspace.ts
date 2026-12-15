@@ -13,6 +13,8 @@ import type {
   ProjectCreateConfirmResult,
   ProjectCreatePreviewParameters,
   ProjectCreatePreviewResult,
+  ProjectDiscoverParameters,
+  ProjectDiscoverResult,
   ProjectInstructionsChangeConfirmParameters,
   ProjectInstructionsChangeConfirmResult,
   ProjectInstructionsChangePreviewParameters,
@@ -33,6 +35,12 @@ import type {
   ProjectRestorePreviewResult,
   ProjectShowParameters,
   ProjectShowResult,
+  WorkspaceCodeHostAccessShowParameters,
+  WorkspaceCodeHostAccessShowResult,
+  WorkspaceCodeHostIssuesListParameters,
+  WorkspaceCodeHostIssuesListResult,
+  WorkspaceCodeHostPullRequestsListParameters,
+  WorkspaceCodeHostPullRequestsListResult,
   WorkspaceContextShowParameters,
   WorkspaceContextShowResult,
   WorkspaceListParameters,
@@ -84,6 +92,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectRestoreConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectRestoreConfirmResult>;
+  readonly discoverProjects: (
+    parameters: ProjectDiscoverParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectDiscoverResult>;
   readonly listProjectContext: (
     parameters: ProjectContextListParameters,
     options: LocalNodeRequestOptions,
@@ -92,6 +104,14 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectListResult>;
+  readonly listWorkspaceCodeHostIssues: (
+    parameters: WorkspaceCodeHostIssuesListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<WorkspaceCodeHostIssuesListResult>;
+  readonly listWorkspaceCodeHostPullRequests: (
+    parameters: WorkspaceCodeHostPullRequestsListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<WorkspaceCodeHostPullRequestsListResult>;
   readonly listWorkspaces: (
     parameters: WorkspaceListParameters,
     options: LocalNodeRequestOptions,
@@ -144,6 +164,10 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceShowResult>;
+  readonly showWorkspaceCodeHostAccess: (
+    parameters: WorkspaceCodeHostAccessShowParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<WorkspaceCodeHostAccessShowResult>;
   readonly showWorkspaceContext: (
     parameters: WorkspaceContextShowParameters,
     options: LocalNodeRequestOptions,

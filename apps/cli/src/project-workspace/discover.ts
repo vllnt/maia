@@ -1,4 +1,3 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -8,14 +7,20 @@ import {
   writeNodeResult,
 } from "../command-line/emit/index.js";
 import { CliArgumentError, parseOptions } from "../command-line/input/index.js";
-import type { CliNodeCall } from "../local-node/index.js";
+
+import type {
+  ProjectLookupCliDependencies,
+  ProjectLookupResult,
+} from "./lookup-client.js";
 
 /** What discovery needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: Partial<
+    Pick<ProjectLookupCliDependencies, "discoverProjects">
+  >;
 };
 
-type Discovered = LocalNodeCallResult<"project.discover">;
+type Discovered = ProjectLookupResult<"discoverProjects">;
 type Repository = Discovered["repositories"][number];
 
 const MAX_ROOTS = 8;
@@ -69,10 +74,10 @@ export const runProjectDiscover = (
   context: CommandContext,
 ) => {
   const input = readRoots(tokens);
-  const { call } = context.dependencies;
-  if (call === undefined)
+  const { discoverProjects } = context.dependencies;
+  if (discoverProjects === undefined)
     return Effect.die(new Error("Missing the typed Node call."));
-  return Effect.map(call("project.discover", input), (result) =>
+  return Effect.map(discoverProjects(input), (result) =>
     writeNodeResult(result, context, {
       toResult: (value: Discovered) => ({
         command: "project.discover" as const,

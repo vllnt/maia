@@ -49,8 +49,7 @@ const refreshOf = (refresh: boolean | undefined) =>
  */
 export const readGithubAccess = (workspaceId: string, refresh?: boolean) =>
   readNode((client, options) =>
-    client.call(
-      "workspace.code-host.access.show",
+    client.showWorkspaceCodeHostAccess(
       { workspaceId, ...refreshOf(refresh) },
       options,
     ),
@@ -110,15 +109,10 @@ export const readGithubList = (
   const { draft, ...filters } = filtersOf(query);
   return query.kind === "issues"
     ? readNode((client, options) =>
-        client.call(
-          "workspace.code-host.issues.list",
-          { ...paging, ...filters },
-          options,
-        ),
+        client.listWorkspaceCodeHostIssues({ ...paging, ...filters }, options),
       ).pipe(Effect.map(listOf))
     : readNode((client, options) =>
-        client.call(
-          "workspace.code-host.pull-requests.list",
+        client.listWorkspaceCodeHostPullRequests(
           { ...paging, ...filters, ...(draft === undefined ? {} : { draft }) },
           options,
         ),

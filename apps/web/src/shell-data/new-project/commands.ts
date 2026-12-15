@@ -77,7 +77,7 @@ export const listGithubRepositories = (query: string) =>
 
 /** The Git repositories the Node finds on its machine that are no Project yet (`project.discover`). */
 export const discoverRepositories = readNode((client, options) =>
-  client.call("project.discover", {}, options),
+  client.discoverProjects({}, options),
 );
 
 /**
