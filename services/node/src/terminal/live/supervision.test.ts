@@ -167,15 +167,14 @@ const acquireDatabase = (paths: ResolvedProfilePaths) =>
 
 /** Prints, exits and settles one terminal on a real database file; returns what a reader sees. */
 const printAndSettle = Effect.fn("LiveTerminalOutputTest.printAndSettle")(
-  function* (paths: ResolvedProfilePaths) {
+  function* (
+    paths: ResolvedProfilePaths,
+    process_: ManagedInteractiveTerminalProcess = printingTerminalProcess(),
+  ) {
     const database = yield* acquireDatabase(paths);
     seedTerminal(paths);
     const state = yield* makeState(database);
-    yield* superviseLiveTerminalProcess(
-      state,
-      terminalId,
-      printingTerminalProcess(),
-    );
+    yield* superviseLiveTerminalProcess(state, terminalId, process_);
     yield* FiberSet.awaitEmpty(state.fibers);
     const { terminal } = yield* database.showTerminal(terminalId);
     const read = yield* state.output.read(terminal, {
@@ -377,10 +376,12 @@ const loseOneHelper = Effect.fn("LiveTerminalOutputTest.loseOneHelper")(
       }),
       (page) => page.items.length === 2,
     );
+    const { terminal: lost } = yield* database.showTerminal(terminalId);
     return {
       active: [...state.active.keys()],
       fatal: yield* Deferred.isDone(state.fatal),
       lost: storedTerminal(paths, terminalId),
+      lostCleanup: "cleanup" in lost ? lost.cleanup : undefined,
       other: {
         chunks: read.items.length,
         ...storedTerminal(paths, otherTerminalId),
@@ -605,6 +606,13 @@ describe("live Terminal supervision", () => {
           active: [otherTerminalId],
           fatal: false,
           lost: { cleanupState: "unknown", state: "disconnected" },
+          lostCleanup: expect.objectContaining({
+            failure: {
+              message: "The Maia native process-host protocol failed closed.",
+              step: "run",
+            },
+            reason: "host_failed",
+          }),
           other: { chunks: 2, cleanupState: "pending", state: "running" },
           recorded: [otherTerminalId],
         });
@@ -612,6 +620,45 @@ describe("live Terminal supervision", () => {
         expect(log[0]).toMatch(/^warn/i);
         expect(log[0]).toContain("maia.node.terminal_helper_lost");
         expect(log[0]).toContain(`"terminalId":"${terminalId}"`);
+      }),
+    30_000,
+  );
+
+  it.live(
+    "keeps the host's reason when a Terminal's shell fails at launch",
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* temporaryPaths;
+        const { terminal } = yield* Effect.scoped(
+          printAndSettle(paths, {
+            ...printingTerminalProcess(),
+            cleanup: Effect.succeed({
+              reason: "cleanup_unknown",
+              state: "unknown",
+            }),
+            exit: Effect.succeed({
+              hostFailure: {
+                code: "internal",
+                diagnostic: "target_exec_failed",
+                phase: "launch",
+              },
+              reason: "host_failed",
+              state: "failed",
+            }),
+          }),
+        ).pipe(Effect.provide(inspectorLayer));
+
+        expect(terminal).toMatchObject({
+          cleanup: {
+            failure: {
+              message: "internal: target_exec_failed",
+              step: "launch",
+            },
+            reason: "host_failed",
+            state: "unknown",
+          },
+          state: "disconnected",
+        });
       }),
     30_000,
   );

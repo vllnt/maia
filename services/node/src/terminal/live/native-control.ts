@@ -380,6 +380,7 @@ const attemptedNativeControl = (
         mutation: attempted,
         requestDigest: context.requestDigest,
         state: context.state,
+        step: "run",
       }),
     ),
     Effect.map((result) => decodeNativeResult(context.method, result)),
