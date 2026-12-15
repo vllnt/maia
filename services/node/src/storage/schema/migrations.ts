@@ -193,6 +193,7 @@ import {
   migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
   migrationOneHundredFiftyOneSql,
+  migrationOneHundredFiftySixSql,
   migrationOneHundredFiftySql,
   migrationOneHundredFiftyThreeSql,
   migrationOneHundredFiftyTwoSql,
@@ -1149,6 +1150,12 @@ const migrations: readonly Migration[] = [
     name: "board-task-model",
     sql: migrationOneHundredFiftyFiveSql,
     version: 155,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftySixSql),
+    name: "terminal-cleanup-failure",
+    sql: migrationOneHundredFiftySixSql,
+    version: 156,
   },
 ];
 

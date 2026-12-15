@@ -1,4 +1,7 @@
-import { MAX_TERMINAL_CLOSE_WAIT_MS } from "@maiaos/protocol";
+import {
+  type LiveTerminalFailure,
+  MAX_TERMINAL_CLOSE_WAIT_MS,
+} from "@maiaos/protocol";
 import {
   Data,
   Deferred,
@@ -18,6 +21,7 @@ import {
   type ActiveTerminal,
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,
+  terminalFailure,
 } from "./runtime-state.js";
 
 type SupervisionInput = {
@@ -26,8 +30,9 @@ type SupervisionInput = {
   readonly terminalId: string;
 };
 
-/** How a Terminal's output ended: read to its end, or cut off by a lost helper. */
-type DrainOutcome = "drained" | "helper_lost";
+/** How a Terminal's output ended: read to its end, or cut off by a lost helper, with its error. */
+type DrainOutcome =
+  "drained" | { readonly lost: ReturnType<typeof makeNodeRuntimeError> };
 
 type DrainInput = SupervisionInput & {
   readonly done: Deferred.Deferred<
@@ -52,10 +57,7 @@ const reportLostHelper = (
       ["code", lost.code],
       ["terminalId", input.terminalId],
     ]),
-  ).pipe(
-    Effect.andThen(Deferred.succeed(input.done, "helper_lost")),
-    Effect.asVoid,
-  );
+  ).pipe(Effect.andThen(Deferred.succeed(input.done, { lost })), Effect.asVoid);
 
 const failOutput = (
   input: DrainInput,
@@ -116,8 +118,22 @@ type SpawnCleanupSettlement = {
   readonly cleanup: "known_identity_members_complete" | "unknown";
   readonly exit:
     | { readonly code: null | number; readonly signal: null | string }
-    | { readonly failed: true };
+    | { readonly failed: true; readonly failure?: LiveTerminalFailure };
 };
+
+/** A failed exit, with the host's reason when there is one. */
+const failedExit = (failure: LiveTerminalFailure | undefined) =>
+  failure === undefined
+    ? { failed: true as const }
+    : { failed: true as const, failure };
+
+/** A lost helper's Terminal: cleanup unknown, and the error that lost it as the failure. */
+const lostHelperCleanup = (
+  lost: ReturnType<typeof makeNodeRuntimeError>,
+): SpawnCleanupSettlement => ({
+  cleanup: "unknown",
+  exit: failedExit(terminalFailure("run", lost.message)),
+});
 
 const unknownSpawnCleanup = (): SpawnCleanupSettlement => ({
   cleanup: "unknown",
@@ -143,7 +159,14 @@ const reportedSettlement = Effect.fn("LiveTerminal.reportedSettlement")(
       exit:
         exit.state === "exited"
           ? { code: exit.code, signal: exit.signal }
-          : { failed: true },
+          : failedExit(
+              exit.hostFailure === undefined
+                ? undefined
+                : terminalFailure(
+                    exit.hostFailure.phase,
+                    `${exit.hostFailure.code}: ${exit.hostFailure.diagnostic}`,
+                  ),
+            ),
     };
   },
 );
@@ -154,10 +177,11 @@ const reportedSettlement = Effect.fn("LiveTerminal.reportedSettlement")(
  */
 const settleObservedExit = Effect.fn("LiveTerminal.settleObservedExit")(
   function* (input: DrainInput) {
+    const outcome = yield* Deferred.await(input.done);
     const settlement =
-      (yield* Deferred.await(input.done)) === "helper_lost"
-        ? unknownSpawnCleanup()
-        : yield* reportedSettlement(input.entry.process);
+      outcome === "drained"
+        ? yield* reportedSettlement(input.entry.process)
+        : lostHelperCleanup(outcome.lost);
     yield* input.state.database.recordLiveTerminalProcessSettlement({
       ...settlement,
       generation: input.entry.generation,
