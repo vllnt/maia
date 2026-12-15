@@ -8,7 +8,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 
 import { captureCliOutput, spoolDiagnostics } from "./built-cli-output.js";
-import { builtNodeConfig } from "./built-node-environment.js";
+import { builtNodeHomeEnvironment } from "./built-node-environment.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
 
 /**
@@ -36,9 +36,9 @@ export type KillRestartRoot = {
 };
 
 const environmentOf = (path: KillRestartRoot["path"]) => ({
+  ...builtNodeHomeEnvironment(path("home/.maia")),
   ["HOME"]: path("home"),
   ["LANG"]: "C.UTF-8",
-  ["MAIA_HOME"]: path("home/.maia"),
   ["PATH"]: `${path("bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
   ["TMPDIR"]: "/tmp",
   ["XDG_CACHE_HOME"]: path("cache"),
@@ -145,7 +145,6 @@ export const createKillRestartRoot = Effect.gen(function* () {
     fs.makeDirectory(path(name), { recursive: true }),
   );
   yield* fs.makeDirectory(path("run"), { mode: 0o700 });
-  yield* fs.writeFileString(path("home/.maia/config.toml"), builtNodeConfig);
   yield* fs.writeFileString(path("codex.mjs"), FAKE_CODEX_APP_SERVER_SOURCE);
   yield* fs.writeFileString(path("bin/codex"), standInCodex(path), {
     mode: 0o755,
