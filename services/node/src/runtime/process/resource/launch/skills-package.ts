@@ -414,10 +414,11 @@ const looseClosure = (
       });
 
 /**
- * The real folders of the bundled Skills CLI and its dependencies, found as
- * the check finds them from the Node's own module but with no safety check:
- * the folders a fix command for a group-writable install must name, in a
- * pnpm global store too, where each sits in its own folder behind a symlink.
+ * The real folders the Skills check reads: the Node's own package, whose
+ * manifest it checks, then the bundled Skills CLI and its dependencies,
+ * found as the check finds them but with no safety check. They are the
+ * folders a fix command for a group-writable install must name, in a pnpm
+ * global store too, where each sits in its own folder behind a symlink.
  * @param moduleFile - the Node's own module
  * @returns the folders, or none when the package does not resolve
  */
@@ -438,7 +439,7 @@ export const skillsPackageFolders = (
       .pipe(Effect.catch(() => fs.realPath(join(modules, "skills"))));
     const seen = new Set<string>();
     yield* looseClosure(fs, root, seen);
-    return [...seen];
+    return [own, ...seen];
   }).pipe(Effect.orElseSucceed((): readonly string[] => []));
 
 /** Any failure, whatever its cause, reads as one refusal that names no path. */

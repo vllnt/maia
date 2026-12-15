@@ -207,14 +207,14 @@ describe("bundled Skills package identity", () => {
     expect(await refusal({ fromUrl })).toBe("");
   });
 
-  it("names, for a fix command, exactly the real folders whose files the check binds", async () => {
+  it("names, for a fix command, exactly the real folders whose files the check reads", async () => {
     const { fromUrl, modules } = install();
     const artifact = await inspect({ fromUrl });
     const folders = await folderList(fileURLToPath(fromUrl));
     const real = realpathSync(modules);
 
     expect(folders.toSorted()).toEqual(
-      ["skills", "tar", "yaml"].map((name) => join(real, name)),
+      ["@maiaos/node", "skills", "tar", "yaml"].map((name) => join(real, name)),
     );
     expect(
       artifact.files.every((file) =>
@@ -222,6 +222,16 @@ describe("bundled Skills package identity", () => {
       ),
     ).toBe(true);
     expect(await folderList(join(real, "missing.mjs"))).toEqual([]);
+  });
+
+  it("passes once a chmod of the named folders clears an install a login umask of 002 left writable, the Node's manifest included", async () => {
+    const { fromUrl, modules } = install();
+    chmodSync(join(modules, "@maiaos/node/package.json"), 0o664);
+    chmodSync(join(modules, "skills/dist"), 0o775);
+    expect(await refusal({ fromUrl })).toMatch(/Skills/u);
+    const folders = await folderList(fileURLToPath(fromUrl));
+    execFileSync("chmod", ["-R", "go-w", ...folders]);
+    expect(await refusal({ fromUrl })).toBe("");
   });
 
   it("binds a nested dependency that exists at the check", async () => {

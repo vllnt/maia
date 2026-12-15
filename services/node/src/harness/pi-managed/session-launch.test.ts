@@ -12,8 +12,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +28,7 @@ import {
 } from "../../runtime/process/resource/contract/index.js";
 import {
   inspectManagedPiWorkerArtifact,
+  inspectSkillsFiles,
   releaseIdentityOf,
 } from "../../runtime/process/resource/launch/index.js";
 
@@ -93,32 +95,30 @@ const SKILLS_MANIFEST = {
 
 type Layout = {
   readonly agent: string;
-  /** The Node's own module, which the Skills CLI resolves from. */
-  readonly nodeModule: string;
-  /** A global package of another tool, which the command must leave alone. */
+  /** The Node's own package, whose manifest the Skills check reads. */
+  readonly node: string;
+  /** A package of another tool, which the command must leave alone. */
   readonly other: string;
   /** The Skills package and its dependencies, by real path. */
   readonly skills: readonly string[];
+  /** Whether the Skills check accepts this layout once its folders are safe. */
+  readonly skillsChecked: boolean;
 };
 
-/** pnpm 11 `add -g`: every package in its own store folder, dependencies joined by symlinks. */
-const pnpmGlobalStore = async (base: string): Promise<Layout> => {
-  const links = join(base, "store/v11/links");
-  const inStore = (name: string, version: string) =>
-    join(
-      links,
-      name.includes("/") ? name : `@/${name}`,
-      version,
-      "h",
-      "node_modules",
-      name,
-    );
-  const node = inStore("@maiaos/node", "1.0.0");
-  const agent = inStore("@maiaos/agent", "1.0.0");
-  const skills = inStore("skills", "1.7.0");
-  const tar = inStore("tar", "7.0.0");
-  const yaml = inStore("yaml", "2.0.0");
-  const other = inStore("other-tool", "1.0.0");
+/** Where pnpm puts one package: its own folder, dependencies as sibling links. */
+type PackageFolder = (name: string, version: string) => string;
+
+/** A pnpm layout: every package in its own folder, joined by symlinks. */
+const pnpmLayout = async (
+  folderOf: PackageFolder,
+  skillsChecked: boolean,
+): Promise<Layout> => {
+  const node = folderOf("@maiaos/node", "1.0.0");
+  const agent = folderOf("@maiaos/agent", "1.0.0");
+  const skills = folderOf("skills", "1.7.0");
+  const tar = folderOf("tar", "7.0.0");
+  const yaml = folderOf("yaml", "2.0.0");
+  const other = folderOf("other-tool", "1.0.0");
   await writePackage(node, { name: "@maiaos/node", version: "1.0.0" });
   await cp(agentPackage(), agent, { recursive: true });
   await writePackage(skills, SKILLS_MANIFEST);
@@ -128,24 +128,49 @@ const pnpmGlobalStore = async (base: string): Promise<Layout> => {
   await symlink(skills, join(dirname(dirname(node)), "skills"));
   await symlink(tar, join(dirname(skills), "tar"));
   await symlink(yaml, join(dirname(skills), "yaml"));
-  return {
-    agent,
-    nodeModule: join(node, "index.js"),
-    other,
-    skills: [skills, tar, yaml],
-  };
+  return { agent, node, other, skills: [skills, tar, yaml], skillsChecked };
 };
 
-/** npm `install -g`: dependencies nested under the Node's own package, beside other global tools. */
-const npmGlobal = async (base: string): Promise<Layout> => {
-  const global = join(base, "prefix/lib/node_modules");
-  const node = join(global, "@maiaos/node");
+/** pnpm `add -g`: a global store whose packages sit in hashed folders. */
+const pnpmGlobalStore = async (base: string): Promise<Layout> =>
+  pnpmLayout(
+    (name, version) =>
+      join(
+        base,
+        "store/v11/links",
+        name.includes("/") ? name : `@/${name}`,
+        version,
+        "h",
+        "node_modules",
+        name,
+      ),
+    false,
+  );
+
+/** pnpm in a project: the virtual store under the project's `node_modules`. */
+const pnpmProject = async (base: string): Promise<Layout> =>
+  pnpmLayout(
+    (name, version) =>
+      join(
+        base,
+        "project/node_modules/.pnpm",
+        `${name.replace("/", "+")}@${version}`,
+        "node_modules",
+        name,
+      ),
+    true,
+  );
+
+/** Dependencies nested under the Node's own package, beside another tool's package. */
+const nestedInstall = async (base: string): Promise<Layout> => {
+  const modules = join(base, "prefix/lib/node_modules");
+  const node = join(modules, "@maiaos/node");
   const nested = join(node, "node_modules");
   const agent = join(nested, "@maiaos/agent");
   const skills = join(nested, "skills");
   const tar = join(nested, "tar");
   const yaml = join(skills, "node_modules/yaml");
-  const other = join(global, "other-tool");
+  const other = join(modules, "other-tool");
   await writePackage(node, { name: "@maiaos/node", version: "1.0.0" });
   await cp(agentPackage(), agent, { recursive: true });
   await writePackage(skills, SKILLS_MANIFEST);
@@ -154,11 +179,22 @@ const npmGlobal = async (base: string): Promise<Layout> => {
   await writePackage(other, { name: "other-tool", version: "1.0.0" });
   return {
     agent,
-    nodeModule: join(node, "index.js"),
+    node,
     other,
     skills: [skills, tar, yaml],
+    skillsChecked: true,
   };
 };
+
+/** The Skills check's refusal for the Node module, or an empty string when it passes. */
+const skillsRefusal = (nodeModule: string) =>
+  Effect.runPromise(
+    inspectSkillsFiles({ fromUrl: pathToFileURL(nodeModule).href }).pipe(
+      Effect.provide(NodeFileSystem.layer),
+      Effect.as(""),
+      Effect.catch((error) => Effect.succeed(String(error))),
+    ),
+  );
 
 const refusal = async (
   ...input: Parameters<typeof resolveManagedPiWorkerArtifact>
@@ -358,13 +394,11 @@ describe("managed Pi worker launch", () => {
   });
 
   it.each([
-    [
-      "a pnpm global store, each package in its own folder behind a symlink",
-      pnpmGlobalStore,
-    ],
-    ["an npm global install, beside another global tool", npmGlobal],
+    ["a pnpm global store, each package behind a symlink", pnpmGlobalStore],
+    ["a pnpm project install", pnpmProject],
+    ["a nested install beside another tool's package", nestedInstall],
   ])(
-    "names the real folders of the agent and the Skills closure in %s, and that command clears them alone",
+    "names the real folders the agent and Skills checks read in %s, and that command clears them alone",
     async (_layout, layout) => {
       const base = await realpath(
         await mkdtemp(join(tmpdir(), "maia-managed-layout-")),
@@ -372,21 +406,25 @@ describe("managed Pi worker launch", () => {
       roots.add(base);
       const built = await layout(base);
       const entryPath = join(built.agent, "dist/managed-worker/main.js");
-      const allFolders = [built.agent, ...built.skills, built.other];
-      await Promise.all(allFolders.map((folder) => chmod(folder, 0o775)));
-      const skillsFrom = built.nodeModule;
+      const nodeModule = join(built.node, "index.js");
+      const folders = [built.agent, built.node, ...built.skills, built.other];
+      await Promise.all(folders.map((folder) => chmod(folder, 0o775)));
+      await chmod(join(built.node, "package.json"), 0o664);
 
       const named = commandFolders(
-        await refusal(undefined, entryPath, skillsFrom),
+        await refusal(undefined, entryPath, nodeModule),
       );
 
       expect(named.toSorted()).toEqual(
-        [built.agent, ...built.skills].toSorted(),
+        [built.agent, built.node, ...built.skills].toSorted(),
       );
       execFileSync("chmod", ["-R", "go-w", ...named]);
       expect(() => inspectManagedPiWorkerArtifact({ entryPath })).not.toThrow();
       expect(await groupWritable(built.skills)).toEqual([]);
       expect(await groupWritable([built.other])).toEqual([built.other]);
+      if (built.skillsChecked) {
+        expect(await skillsRefusal(nodeModule)).toBe("");
+      }
     },
   );
 
