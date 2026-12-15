@@ -451,7 +451,7 @@ export const turnRequestServices = (
  * Wakes an opted-in parent Session each time a turn of one of its children
  * ends (SELF-3), for the life of the caller's scope: through the same turn
  * path as every client, after each journal commit. The Node reads a child
- * on another Node over the bridge its registered Node opens (row 15), and a
+ * on another Node over the bridge its registered Node opens, and a
  * read that finds a wake nudges the sender.
  */
 export const startParentWake = (services: ControlServices) =>

@@ -5,7 +5,7 @@ import {
 } from "../feature/descriptor/index.js";
 
 /**
- * The MCP servers a Node registers for its Sessions (T3 row 24): a person
+ * The MCP servers a Node registers for its Sessions: a person
  * adds or removes one with a previewed, confirmed change on the Node's own
  * machine, since a stdio server is a command the Node's harnesses start. An
  * Agent or a Session selects registered servers by name; Claude Code and

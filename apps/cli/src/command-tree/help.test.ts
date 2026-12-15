@@ -185,7 +185,7 @@ const NODE_HELP_BUDGET_BYTES = 6528;
  * issue leaves (PROJECT-GH; tree help 127,847 B).
  * 5 Dec: +1 KiB for the `session pin` leaf (tree help 128,167 B).
  * 5 Dec: the `pr unlink` leaf and the address `pr link` takes fit within it
- * (T3-13; tree help 128,493 B).
+ * (tree help 128,493 B).
  * 5 Dec: +1 KiB for the `session unarchive` leaf on top of `pr unlink`
  * (tree help 129,196 B).
  * 5 Dec: +2 KiB for BROWSER-1's six `session browser` leaves (tree help

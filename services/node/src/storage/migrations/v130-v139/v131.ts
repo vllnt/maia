@@ -1,5 +1,5 @@
 /**
- * Unlinking a pull request (T3 row 13). `unlinked_at` marks a link `pr.unlink`
+ * Unlinking a pull request. `unlinked_at` marks a link `pr.unlink`
  * ended; the row stays, with its events and receipts, and is never watched.
  * The Session may link the same pull request again, so the one-link-per-target
  * index now covers live links alone.

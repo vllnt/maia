@@ -17,7 +17,7 @@ const maximumDeclarationBytes = 256 * 1024;
  * results name their access, item and freshness types the same way;
  * `session.pin`'s result expands the Session as every Session result does.
  * With `session.search`, linking and unlinking a Session's pull requests
- * (T3 row 13) measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
+ * measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
  * Session tool projections and the address and summary contract types.
  * `session.unarchive` on top of it measures 2,193,071 B: its result expands
  * the Session as every Session result does. The goal's versions and history
@@ -38,7 +38,7 @@ const maximumDeclarationBytes = 256 * 1024;
  * Project Pages (KNOWLEDGE K1) and each harness's copy of the Maia skills
  * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
  * The MCP server registry scope and the per-Session tool and server
- * selection on Agents and `session.create` (T3 row 24) bring it to
+ * selection on Agents and `session.create` bring it to
  * 2,302,127 B.
  * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
  * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
