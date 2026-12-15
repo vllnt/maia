@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -36,6 +42,7 @@ import {
   setUp,
   startNode,
   stopNode,
+  stopSession,
   tearDown,
 } from "./measure-node.mjs";
 import { at, cannotDrive, REPOSITORY_ROOT } from "./onboarding-drive.mjs";
@@ -110,11 +117,13 @@ const startAndSend = async ({ runs, warmup }) => {
       loads.push(load1());
       const began = Date.now();
       const { session } = await createSession(ready, KUMQUAT);
-      return (await recordTime(ready.fixture, session, answerOf())) - began;
+      const answered = await recordTime(ready.fixture, session, answerOf());
+      await stopSession(ready.fixture, session);
+      return answered - began;
     });
     const notes = [
       ...ready.notes,
-      "each run opens a new Session on the same Node, and earlier Sessions stay open and idle",
+      "each run opens a new Session on the same Node and stops it once it has answered",
     ];
     return {
       executor: STAND_IN,
@@ -281,6 +290,7 @@ const steerOnce = async (ready, index) => {
     session,
     answerOf(undefined, (text) => text.startsWith(`Steered: ${words}`)),
   );
+  await stopSession(ready.fixture, session);
   return seen - began;
 };
 
@@ -319,7 +329,7 @@ const timed = ({ arguments: arguments_, command, environment, root }) => {
   });
   if (result.status !== 0)
     throw new Error(
-      `${command} ${arguments_.join(" ")} exited ${String(result.status)}`,
+      `${command} ${arguments_.join(" ")} exited ${String(result.status)}: ${result.stderr.trim().slice(-300)}`,
     );
   return { seconds: (Date.now() - began) / 1000, stdout: result.stdout };
 };
@@ -357,20 +367,18 @@ const installRoot = async (root) => {
   const folders = INSTALL_FOLDERS.map((name) => join(root, name));
   await Promise.all(folders.map((path) => mkdir(path, { mode: 0o700 })));
   const pnpmHome = join(root, "pnpm");
-  const path = [pnpmHome, dirname(process.execPath), process.env.PATH ?? ""];
+  const bin = join(pnpmHome, "bin");
+  const path = [bin, dirname(process.execPath), process.env.PATH ?? ""];
   const maia = {
     ["PATH"]: path.join(":"),
     ["XDG_CONFIG_HOME"]: join(root, "config"),
     ["XDG_DATA_HOME"]: join(root, "data"),
     ["XDG_STATE_HOME"]: join(root, "state"),
   };
-  const environment = {
-    ...process.env,
-    ...maia,
-    ["MAIA_HOME"]: join(root, "maia-home"),
-    ["TMPDIR"]: root,
-    ["XDG_RUNTIME_DIR"]: join(root, "run"),
-  };
+  const own = { ["MAIA_BENCH_CLI"]: join(bin, "maia"), ["TMPDIR"]: root };
+  const home = { ["MAIA_HOME"]: join(root, "maia-home") };
+  const run = { ["XDG_RUNTIME_DIR"]: join(root, "run") };
+  const environment = { ...process.env, ...maia, ...own, ...home, ...run };
   const install = {
     ...process.env,
     ...maia,
@@ -379,31 +387,39 @@ const installRoot = async (root) => {
     ["XDG_CACHE_HOME"]: join(root, "data"),
   };
   const repository = join(root, "repository");
-  const fixture = { bin: pnpmHome, environment, repository, root };
-  return { fixture, install, pnpmHome };
+  return {
+    fixture: { bin: pnpmHome, environment, repository, root },
+    install,
+    pnpmHome,
+  };
 };
 
 /** The quick start's install lines; resolves with their seconds and the installed version. @param {Where} where */
 const installLines = ({ fixture, install, pnpmHome }) => {
-  const lines = [
-    [
-      "pnpm",
-      ["config", "set", "package-import-method", "clone-or-copy", "--global"],
-    ],
-    ["pnpm", ["add", "-g", "@maiaos/cli@canary"]],
-    ["pnpm", ["add", "-g", "@maiaos/node@canary"]],
-    [join(pnpmHome, "maia"), ["version"]],
-  ];
-  const ran = lines.map(([command, arguments_]) =>
+  /** @param {string} command @param {ReadonlyArray<string>} arguments_ */
+  const run = (command, arguments_) =>
     timed({
-      arguments: /** @type {string[]} */ (arguments_),
-      command: String(command),
+      arguments: arguments_,
+      command,
       environment: install,
       root: fixture.root,
-    }),
-  );
+    });
+  run("pnpm", ["config", "set", "minimum-release-age", "0", "--global"]);
+  const ran = [
+    run("pnpm", [
+      "config",
+      "set",
+      "package-import-method",
+      "clone-or-copy",
+      "--global",
+    ]),
+    run("pnpm", ["add", "-g", "@maiaos/cli@canary"]),
+    run("pnpm", ["add", "-g", "@maiaos/node@canary"]),
+    run(join(pnpmHome, "bin", "maia"), ["version"]),
+  ];
+  const total = ran.reduce((sum, line) => sum + line.seconds, 0);
   return {
-    seconds: ran.reduce((sum, { seconds }) => sum + seconds, 0),
+    seconds: Math.round(total * 1000) / 1000,
     version: ran.at(-1)?.stdout.trim().split("\n")[0] ?? "unknown",
   };
 };
@@ -420,7 +436,9 @@ const firstRun = async ({ fixture, pnpmHome }, harness, state) => {
     arguments: ["commit", "--quiet", "--allow-empty", "-m", "Start"],
     cwd: fixture.repository,
   });
-  const node = await startNode(fixture, join(pnpmHome, "maia-node"));
+  const settings = "[node]\nheadroom_enabled = false\n";
+  await writeFile(join(fixture.root, "maia-home", "config.toml"), settings);
+  const node = await startNode(fixture, [join(pnpmHome, "bin", "maia-node")]);
   state.node = node;
   const project = await setUp(fixture);
   const ready = {
@@ -451,10 +469,11 @@ const installOnce = async (harness, notes) => {
   const where = await installRoot(
     await realpath(await mkdtemp(join(tmpdir(), "maia-install-"))),
   );
-  /** @type {{ node?: RunningNode }} */
+  /** @type {{ install?: number; node?: RunningNode }} */
   const state = {};
   try {
     const { seconds, version } = installLines(where);
+    state.install = seconds;
     notes.push(`installed ${version}`);
     if (harness === undefined)
       return {
@@ -466,7 +485,7 @@ const installOnce = async (harness, notes) => {
     const message = messageOf(error)
       .replaceAll(where.fixture.root, "<root>")
       .replaceAll(process.env.HOME ?? "<none>", "$HOME");
-    return { blocked: message.slice(0, 300) };
+    return { blocked: message.slice(0, 300), install: state.install };
   } finally {
     await tearDown(where.fixture, state.node);
   }
@@ -483,7 +502,9 @@ const installAndFirstRun = async ({ runs }) => {
   const loads = /** @type {number[]} */ ([]);
   const notes = [
     "the install lines run with a fresh HOME and pnpm store, so every package downloads",
+    "pnpm's minimum-release-age is 0 in that fresh HOME, set before the clock starts: pnpm 11 waits 7 days by default and would install an older version than the current canary",
     "maia setup runs with --yes and does not ask",
+    "the installed Node's CPU headroom check is off, so a busy host cannot refuse the Session",
   ];
   const samples = await repeat(runs, () => {
     loads.push(load1());

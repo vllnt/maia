@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -30,6 +31,8 @@ import {
 
 const STEP_TIMEOUT_MS = 120_000;
 
+export const ACTIVE_CAP =
+  "the Node may run 64 active Sessions, not the default 8";
 export const HEADROOM_OFF =
   "the Node's CPU headroom check is off, so a busy host cannot refuse a Session; busyHost and load1 say how busy the host was";
 export const CAPACITY =
@@ -100,6 +103,20 @@ export const resultOf = (name, code, text) => {
 };
 
 /**
+ * The command that runs the CLI under test: `MAIA_BENCH_CLI` from the
+ * fixture's environment, as the story verifiers read it, or this checkout's
+ * build.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_
+ * @returns {[string, string[]]}
+ */
+export const cliCommand = (fixture, arguments_) => {
+  const installed = fixture.environment.MAIA_BENCH_CLI;
+  return installed === undefined
+    ? [process.execPath, [CLI_BIN, "--json", ...arguments_]]
+    : [installed, ["--json", ...arguments_]];
+};
+
+/**
  * `maia --json <arguments>` against a fixture's Node. The CLI prints its
  * body on standard output, or on standard error when it has none there.
  * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_ @param {string} [input]
@@ -107,7 +124,7 @@ export const resultOf = (name, code, text) => {
  */
 export const cli = (fixture, arguments_, input) => {
   const name = `maia ${arguments_.join(" ")}`;
-  const child = spawn(process.execPath, [CLI_BIN, "--json", ...arguments_], {
+  const child = spawn(...cliCommand(fixture, arguments_), {
     cwd: fixture.repository,
     env: fixture.environment,
     stdio: ["pipe", "pipe", "pipe"],
@@ -166,12 +183,14 @@ const readyOf = (child, spawnedAt) => {
 /**
  * Starts a Node in its own process group and resolves once it printed its
  * ready line. `spawnedAt` holds the wall-clock time of the spawn.
- * @param {Fixture} fixture @param {string} [binary]
+ * `command` runs the Node: this checkout's build by default.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} [command]
  * @returns {Promise<RunningNode>}
  */
-export const startNode = (fixture, binary = NODE_BIN) => {
+export const startNode = (fixture, command = [process.execPath, NODE_BIN]) => {
   const spawnedAt = Date.now();
-  const child = spawn(process.execPath, [binary, "--desktop"], {
+  const [program = "", ...arguments_] = command;
+  const child = spawn(program, [...arguments_, "--desktop"], {
     cwd: fixture.root,
     detached: true,
     env: fixture.environment,
@@ -366,15 +385,11 @@ const firstMatch = (child, session, matches) => {
  * @returns {Promise<number>}
  */
 export const recordTime = (fixture, session, matches) => {
-  const child = spawn(
-    process.execPath,
-    [CLI_BIN, "--json", "session", "attach", session],
-    {
-      cwd: fixture.repository,
-      env: fixture.environment,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
+  const child = spawn(...cliCommand(fixture, ["session", "attach", session]), {
+    cwd: fixture.repository,
+    env: fixture.environment,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   return within(
     firstMatch(child, session, matches),
     `a record on ${session}`,
@@ -393,6 +408,23 @@ export const sessionFailure = async (fixture, session) => {
   return failure === undefined || failure === null
     ? undefined
     : `${String(at(failure, ["code"]))}: ${String(at(failure, ["message"]))}`;
+};
+
+/**
+ * Stops a Session at its current revision, so the next run starts with no
+ * Session running.
+ * @param {Fixture} fixture @param {string} session
+ */
+export const stopSession = async (fixture, session) => {
+  const shown = await cli(fixture, ["session", "show", session]);
+  const revision = String(at(shown, ["session", "revision"]));
+  await cli(fixture, [
+    "session",
+    "stop",
+    session,
+    "--expected-revision",
+    revision,
+  ]);
 };
 
 /**
@@ -457,10 +489,16 @@ export const readyNode = async (warm = false) => {
   /** @type {RunningNode | undefined} */
   let node;
   try {
+    const config = join(fixture.root, "maia-home", "config.toml");
+    const settings = await readFile(config, "utf8");
+    await writeFile(
+      config,
+      settings.replace("[node]\n", "[node]\nmax_active_sessions = 64\n"),
+    );
     if (warm) await stopNode(await startNode(fixture), "SIGTERM");
     node = await startNode(fixture);
     const project = await setUp(fixture);
-    const notes = [HEADROOM_OFF, CAPACITY];
+    const notes = [HEADROOM_OFF, ACTIVE_CAP, CAPACITY];
     if (await sandboxRuns(fixture))
       return { fixture, node, notes, placement: ["--base", "HEAD"], project };
     notes.push(
