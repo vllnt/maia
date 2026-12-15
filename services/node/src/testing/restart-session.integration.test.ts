@@ -1274,6 +1274,160 @@ const recorded = <
     return { ...run, cleared, written: JSON.parse(text) as unknown };
   });
 
+/** The program of the crash-loop case: it runs through the update, the crashes and the rollback; the scenario closes its Terminal. */
+const CRASH_RUN = { id: "crash", lines: 4000 } as const;
+const CRASH_RULE = { crashLimit: 3, crashWindowMinutes: 10 } as const;
+const CRASH_DEADLINE = "600 seconds";
+const CRASH_TIMEOUT_MILLISECONDS = 660_000;
+
+/** The main process of a test Node's unit, as its service manager reports it; 0 while none runs. */
+const mainProcessOf = (profile: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner;
+    const text = yield* spawner.string(
+      ChildProcess.make("systemctl", [
+        "--user",
+        "show",
+        "--property=MainPID",
+        "--value",
+        `maia-node-${profile}.service`,
+      ]),
+    );
+    return Number(text.trim());
+  });
+
+/**
+ * Kills the Node's main process as a crash does, then waits until its
+ * service manager restarted it: a new main process, or a Node the service
+ * manager no longer restarts. The kill is the crash; the unit's own stop
+ * command records it in the crash ledger.
+ */
+const crashNode = (profile: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner;
+    const killed = yield* mainProcessOf(profile);
+    if (killed === 0) return yield* Effect.die(`No Node runs for ${profile}.`);
+    yield* spawner.string(ChildProcess.make("kill", ["-KILL", String(killed)]));
+    yield* reaches(
+      Effect.map(mainProcessOf(profile), (pid) => pid !== 0 && pid !== killed),
+      60,
+    );
+    return killed;
+  });
+
+/**
+ * A crash loop after an update, on Nodes of a real service manager: the
+ * updater installs the packed canary on the first test Node, which holds a
+ * live Session; the Node's main process is then killed `crashLimit` times,
+ * and the unit records each crash. The next updater run reads the crashes
+ * and returns the Node to the previous build. The rollback kept the Session
+ * when the process its READY line named still runs and its output is whole
+ * and still arriving.
+ */
+const crashLoopScenario = (planText: string) =>
+  Effect.gen(function* () {
+    const filesystem = yield* FileSystem.FileSystem;
+    const { evaluateOutput, processIdentity } = yield* loadDummySession;
+    const scratch = yield* filesystem.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix: "maia-ship-updater-",
+    });
+    const rig = yield* packedRig(planText);
+    const [host] = rig.hosts;
+    const [node] = rig.nodes;
+    if (host === undefined || node === undefined || !("local" in node)) {
+      return yield* Effect.die("The packed rig has no local test Node.");
+    }
+    const profile = node.profile ?? "";
+    const client = yield* host.connect;
+    const terminalId = yield* startProgram(
+      client,
+      host.workspaceId,
+      programOf(CRASH_RUN, rig.intervalMilliseconds),
+    );
+    const follow = {
+      read: yield* readUntilShown(
+        pagesOf(client),
+        readerAfter(terminalId),
+        (text) => numberedLineCount(text) >= SHIP_LINES,
+      ),
+    };
+    const ready = printedIdentity(follow.read.text, "READY", CRASH_RUN.id);
+    const readUpTo = () =>
+      Effect.gen(function* () {
+        follow.read = yield* readFrom(
+          pagesOf(yield* host.connect),
+          follow.read,
+        );
+      }).pipe(Effect.mapError(asInstallError));
+    const operations = rig.operations(readUpTo);
+    const config = {
+      ...CRASH_RULE,
+      idleWaitMinutes: 0,
+      nodes: [node],
+      // The crash watch ends with the soak, and the crashes come after the first run.
+      soakMinutes: 60,
+    };
+    const stateFile = join(scratch, "state.json");
+    const updated = yield* runUpdate({ config, operations, stateFile });
+    const killed = yield* Effect.forEach(
+      Array.from({ length: CRASH_RULE.crashLimit }),
+      () => crashNode(profile),
+    );
+    const crashes = yield* operations.crashes(node);
+    yield* readUpTo();
+    const rolledBack = yield* runUpdate({ config, operations, stateFile });
+    const after = {
+      answered: yield* operations.ready(node, "0.0.0-canary.1").pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      ),
+      crashes: yield* operations.crashes(node),
+      installed: yield* operations.installedVersion(node),
+    };
+
+    const reached = yield* host.connect;
+    const running = yield* Effect.try({
+      catch: (cause) => cause,
+      try: () => processIdentity(Number(ready?.split(".")[0])),
+    }).pipe(Effect.orElseSucceed(() => "no such process"));
+    const sameProcess = ready !== undefined && running === ready;
+    const resumed = readerAfter(follow.read.terminalId, follow.read.cursor);
+    const later = sameProcess
+      ? yield* readOn(
+          pagesOf(reached),
+          resumed,
+          (text) => numberedLineCount(text) >= SHIP_LINES,
+        ).pipe(
+          Effect.timeout("20 seconds"),
+          Effect.catch(() =>
+            readFrom(pagesOf(reached), resumed).pipe(
+              Effect.orElseSucceed(() => resumed),
+            ),
+          ),
+        )
+      : resumed;
+    yield* closeProgram(reached, terminalId).pipe(Effect.ignore);
+    const output = evaluateOutput(
+      programOutput(follow.read.text + later.text),
+      CRASH_RUN,
+      { final: false },
+    );
+    return {
+      after,
+      crashes,
+      killed,
+      reports: [reportLine(updated), reportLine(rolledBack)],
+      session: {
+        detail: output.detail,
+        gaps: [follow.read.gap, later.gap],
+        linesAfterTheRollback: numberedLineCount(later.text) >= SHIP_LINES,
+        output: output.kind,
+        sameProcess,
+      },
+    };
+  });
+
 /** Runs a scenario once, under the platform the in-process Node and the CLI need. */
 const runScenario = <TValue, TError>(
   scenario: Effect.Effect<
@@ -1333,6 +1487,9 @@ const packedShip = once(() =>
     recorded(shipScenario(packedRig(canaryPlanText ?? ""))),
     PACKED_DEADLINE,
   ),
+);
+const packedCrashLoop = once(() =>
+  runScenario(crashLoopScenario(canaryPlanText ?? ""), CRASH_DEADLINE),
 );
 
 describeHost("What a Node stop and start keeps", () => {
@@ -1670,5 +1827,39 @@ describePacked("What a packed canary installed by the updater keeps", () => {
         });
       }),
     PACKED_TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "rolls a canary that crashes 3 times under its service manager back to the previous build, and keeps the Session: the unit records each crash, the next updater run returns the Node, and the program is the same process, its output whole and still arriving",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* Effect.promise(packedCrashLoop);
+        expect(
+          {
+            after: run.after,
+            crashesRecorded: run.crashes.length >= CRASH_RULE.crashLimit,
+            killed: run.killed.length,
+            reports: run.reports.map((line) => line.split(" (")[0]),
+            session: { ...run.session, detail: undefined },
+          },
+          `${run.reports.join("; ")}; ${run.session.detail}`,
+        ).toEqual({
+          after: { answered: true, crashes: [], installed: "0.0.0-canary.1" },
+          crashesRecorded: true,
+          killed: CRASH_RULE.crashLimit,
+          reports: ["a:updated", "a:failed"],
+          session: {
+            detail: undefined,
+            gaps: [undefined, undefined],
+            linesAfterTheRollback: true,
+            output: "ok",
+            sameProcess: true,
+          },
+        });
+        expect(run.reports[1]).toContain(
+          "Rolled back 0.0.0-canary.2 to 0.0.0-canary.1 after 3 crashes in 10 min.",
+        );
+      }),
+    CRASH_TIMEOUT_MILLISECONDS,
   );
 });
