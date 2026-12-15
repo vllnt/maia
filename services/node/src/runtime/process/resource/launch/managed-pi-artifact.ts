@@ -13,7 +13,15 @@ import {
   realpathSync,
 } from "node:fs";
 import { builtinModules } from "node:module";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 
 import {
   makeNodeRuntimeError,
@@ -768,9 +776,25 @@ const sameReleaseIdentity = (
   left.packageName === right.packageName &&
   left.packageVersion === right.packageVersion;
 
-/** A package under `node_modules` came from an install, not a checkout. */
-const fromInstall = (entryPath: string): boolean =>
-  entryPath.split(sep).includes("node_modules");
+/**
+ * Where a path lives on disk: the real path of its deepest folder that still
+ * exists. A checkout reaches its agent package through a `node_modules`
+ * link, and a missing entry leaves that link unresolved in the path.
+ */
+const realLocation = (path: string): string => {
+  const parent = dirname(path);
+  if (existsSync(path) || parent === path) return realpathSync.native(path);
+  return join(realLocation(parent), basename(path));
+};
+
+/** A package whose real path is under `node_modules` came from an install. */
+const fromInstall = (entryPath: string): boolean => {
+  try {
+    return realLocation(entryPath).split(sep).includes("node_modules");
+  } catch {
+    return entryPath.split(sep).includes("node_modules");
+  }
+};
 
 /**
  * The one step that puts the package back. A source checkout rebuilds, so the

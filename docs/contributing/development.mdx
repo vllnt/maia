@@ -3049,9 +3049,10 @@ helper unit ended it.
   ([a worktree another tool made](#a-worktree-another-tool-made)).
 - **A built Node stops with "no longer matches the fingerprint this Node
   recorded when it was built":** the build records a fingerprint of the
-  agent package, and any later change under `packages/agent`, a README or a
-  merge of `origin/main` included, changes it. The Node refuses the package
-  until you rebuild it: `pnpm --filter @maiaos/node... build`.
+  agent package's `package.json`, `README.md` and `dist/`. A later change
+  to one of them, such as a README edit, a merge of `origin/main` or an
+  agent rebuild after a source edit, changes it. The Node refuses the
+  package until you rebuild it: `pnpm --filter @maiaos/node... build`.
 - **A hook says the dependencies are not installed, or a Git client cannot
   find `node`:** run `pnpm dev:setup`; the hooks run `node` from the `PATH`
   that Git sees, so a desktop Git client needs Node on its `PATH`.

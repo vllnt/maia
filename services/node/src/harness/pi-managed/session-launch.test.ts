@@ -1,4 +1,13 @@
-import { chmod, cp, mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import {
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  stat,
+  symlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,6 +171,24 @@ describe("managed Pi worker launch", () => {
       const entry = join(copy, "dist/managed-worker/main.js");
       await rm(entry);
       const failure = await refusal(otherRelease(), entry);
+
+      expect(failure).toMatchObject({
+        code: "path_invalid",
+        message:
+          "The packaged managed Pi worker artifact is missing. Rebuild the Node, then start it again: pnpm --filter @maiaos/node... build",
+      });
+    });
+
+    it("names the rebuild for a missing artifact a checkout links through node_modules", async () => {
+      const copy = await copiedAgent(false);
+      await rm(join(copy, "dist/managed-worker/main.js"));
+      const link = join(dirname(copy), "node", "node_modules", "@maiaos");
+      await mkdir(link, { recursive: true });
+      await symlink(copy, join(link, "agent"), "dir");
+      const failure = await refusal(
+        otherRelease(),
+        join(link, "agent/dist/managed-worker/main.js"),
+      );
 
       expect(failure).toMatchObject({
         code: "path_invalid",
