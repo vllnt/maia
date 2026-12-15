@@ -461,6 +461,7 @@ const spawnAttemptedTerminal = (
         mutation: attempted,
         requestDigest: input.requestDigest,
         state: input.runtime,
+        step: "launch",
       }).pipe(Effect.map((result) => ({ result, state: "unknown" as const }))),
     ),
     Effect.onInterrupt(() =>

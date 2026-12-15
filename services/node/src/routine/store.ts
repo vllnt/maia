@@ -68,6 +68,7 @@ export {
   requireRoutineCreate,
   templateExecutor,
 } from "./preview.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 type ShowRequest = Extract<RoutineRequest, { method: "routine.show" }>;
 
@@ -94,7 +95,7 @@ const commitRun = (
     fireId: manualFireIdOf(actorId, commandId),
     kind: "manual",
     now,
-    routine: readRoutine(database, routineId),
+    routine: readRoutine(storeConnection(database), routineId),
   });
   const event = { fireId: fire.id, routineId: fire.routineId };
   return commitCommandInCurrentTransaction(
@@ -156,12 +157,15 @@ const showRoutine = (
   request: ShowRequest,
 ): RoutineResult => ({
   fires: recentFires(
-    context.database,
+    storeConnection(context.database),
     request.parameters.routineId,
     MAX_ROUTINE_SHOWN_FIRES,
   ),
   method: "routine.show",
-  routine: readRoutine(context.database, request.parameters.routineId),
+  routine: readRoutine(
+    storeConnection(context.database),
+    request.parameters.routineId,
+  ),
 });
 
 type TriggerRequest = Extract<
@@ -176,7 +180,10 @@ const executeTriggerRequest = (
   switch (request.method) {
     case "routine.trigger.list":
       return parseRoutineResult(
-        listTriggers(context.database, request.parameters.routineId),
+        listTriggers(
+          storeConnection(context.database),
+          request.parameters.routineId,
+        ),
       );
     case "routine.trigger.create.preview":
       return previewTriggerCreate(context, request);
@@ -194,9 +201,13 @@ const executeReadRequest = (
 ): RoutineResult => {
   switch (request.method) {
     case "routine.list":
-      return parseRoutineResult(listRoutines(context.database, request));
+      return parseRoutineResult(
+        listRoutines(storeConnection(context.database), request),
+      );
     case "routine.runs":
-      return parseRoutineResult(listFires(context.database, request));
+      return parseRoutineResult(
+        listFires(storeConnection(context.database), request),
+      );
     case "routine.show":
       return parseRoutineResult(showRoutine(context, request));
   }

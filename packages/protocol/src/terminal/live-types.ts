@@ -23,8 +23,19 @@ export type LiveTerminalExecutionCapability = {
   readonly tier: "local_user_interactive_terminal";
 };
 
+/**
+ * Why the process host failed a Terminal, when it said: the step that failed
+ * (`launch` before the shell ran, `run` after) and the host's words, capped
+ * and with secrets redacted.
+ */
+export type LiveTerminalFailure = {
+  readonly message: string;
+  readonly step: "cleanup" | "launch" | "prepare" | "protocol" | "run";
+};
+
 export type LiveTerminalCleanup =
   | {
+      readonly failure?: LiveTerminalFailure;
       readonly reason:
         | "cleanup_deadline"
         | "containment_lost"

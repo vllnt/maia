@@ -104,7 +104,7 @@ describe(`migration ${String(VERSION)} board task model`, () => {
     using database = migrated();
     expect(storageCompatibilityOf(database)).toEqual({
       schemaVersion: VERSION,
-      verdict: "readable",
+      verdict: "migrates",
     });
     expect(
       database

@@ -13,6 +13,7 @@ import {
   MAX_TERMINAL_COLUMNS,
   MAX_TERMINAL_CONTROLLER_LEASE_MS,
   MAX_TERMINAL_CONTROLLER_REQUESTS_PER_TERMINAL,
+  MAX_TERMINAL_FAILURE_MESSAGE_LENGTH,
   MAX_TERMINAL_GENERATION,
   MAX_TERMINAL_INPUT_CHUNK_BYTES,
   MAX_TERMINAL_INPUT_SEQUENCE,
@@ -98,7 +99,16 @@ const completeCleanupEffectSchema = Schema.Struct({
   unknownSurvivorExclusion: Schema.Literal("unavailable"),
 });
 
+const terminalFailureEffectSchema = Schema.Struct({
+  message: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_TERMINAL_FAILURE_MESSAGE_LENGTH),
+  ),
+  step: Schema.Literals(["cleanup", "launch", "prepare", "protocol", "run"]),
+});
+
 const unknownCleanupEffectSchema = Schema.Struct({
+  failure: Schema.optional(terminalFailureEffectSchema),
   reason: Schema.Literals([
     "cleanup_deadline",
     "containment_lost",

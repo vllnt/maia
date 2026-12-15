@@ -23,6 +23,7 @@ import {
   installEnvironments,
   KPIS,
   parseArguments,
+  pnpmOf,
   redact,
   settled,
   verdictsOf,
@@ -116,11 +117,34 @@ void test("a flag without its value fails", () => {
 
 void test("--warmup counts for a KPI that runs warm-up and fails for one that runs none", () => {
   assert.equal(parseArguments(["steer", "--warmup", "2"]).options.warmup, 2);
-  ["install", "idle-footprint", "resume-after-kill", "resume-after-restart"]
+  [
+    "first-run",
+    "install",
+    "idle-footprint",
+    "resume-after-kill",
+    "resume-after-restart",
+  ]
     .map((id) => [id, "--warmup", "3"])
     .forEach((argv) => {
       assert.throws(() => parseArguments(argv), /runs no warm-up/u);
     });
+});
+
+void test("first-run takes the pnpm that runs it, and refuses to start without one", () => {
+  assert.equal(
+    pnpmOf({ ["npm_execpath"]: "/cache/pnpm/11.20.0/bin/pnpm.mjs" }),
+    "/cache/pnpm/11.20.0/bin/pnpm.mjs",
+  );
+  assert.deepEqual(parseArguments(["first-run"]).options.runs, 5);
+  [
+    {},
+    { ["npm_execpath"]: "/usr/lib/node_modules/npm/bin/npm-cli.js" },
+  ].forEach((environment) => {
+    assert.throws(
+      () => pnpmOf(environment),
+      /start it as pnpm bench:measure first-run/u,
+    );
+  });
 });
 
 void test("the recorded command leaves out the output folder", () => {
@@ -265,6 +289,10 @@ void test("a reason names no fixture root and no home folder", () => {
     "rm '<root>/x' failed; see $HOME/log",
   );
   assert.equal(redact("/t/maia-install-Zz9 gone", ""), "<root> gone");
+  assert.equal(
+    redact("/c/maia-first-run-Ab1/packed/x.tgz", ""),
+    "<root>/packed/x.tgz",
+  );
 });
 
 void test("the install run gives the CLI no Maia variable of its caller", () => {

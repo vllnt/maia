@@ -25,12 +25,15 @@ type ProtocolChunk = TerminalReadResult["items"][number];
 
 export type CliOutputAudience = "human" | "json";
 
+type ProtocolUnknownCleanup = Extract<
+  ProtocolCleanup,
+  { readonly state: "unknown" }
+>;
+
 type CliTerminalCleanup =
   | {
-      readonly reason: Extract<
-        ProtocolCleanup,
-        { readonly state: "unknown" }
-      >["reason"];
+      readonly failure?: ProtocolUnknownCleanup["failure"];
+      readonly reason: ProtocolUnknownCleanup["reason"];
       readonly state: "unknown";
     }
   | { readonly state: Exclude<ProtocolCleanup["state"], "unknown"> };
@@ -196,7 +199,18 @@ export type CliTerminalReadResult = {
 
 const projectCleanup = (cleanup: ProtocolCleanup): CliTerminalCleanup =>
   cleanup.state === "unknown"
-    ? { reason: cleanup.reason, state: cleanup.state }
+    ? {
+        ...(cleanup.failure === undefined
+          ? {}
+          : {
+              failure: {
+                message: cleanup.failure.message,
+                step: cleanup.failure.step,
+              },
+            }),
+        reason: cleanup.reason,
+        state: cleanup.state,
+      }
     : { state: cleanup.state };
 
 const projectOptionalCleanup = (

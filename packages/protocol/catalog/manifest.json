@@ -49,7 +49,7 @@
     "skills-sync.lock.json": "sha256:f0b2b0c8974cc6985b2df3c4d7b826507b86d115cc22e9f63de977d1bc97aca9",
     "source-control.lock.json": "sha256:1cd8b0c232b3b91ac5fbbf3929570edbc78a0c9c4cefc91a7fc36e948c843670",
     "team-workspace.lock.json": "sha256:d09068d82b4d488fc8e9668705ba92803e8aea15500ff071279f558c88bb49c6",
-    "terminal.lock.json": "sha256:0e43332dc3c63aaccea56617e7099b7fe26f96a4a2e468b40f1121224abcdcc9",
+    "terminal.lock.json": "sha256:6a6634a080c920ff712b77231e70a036d7f359eee74ae66694d814781fa981be",
     "trigger.lock.json": "sha256:6e3ca92856a24fdfe0f488fc5c7e6fad086bd3bdf6200d9fd2c1e90ad400d005",
     "voice.lock.json": "sha256:777ec67e6ba34a7a2c1d9d3a155770fb1610151fb4d2fe8fea37af749b8e46f0",
     "webhooks.lock.json": "sha256:3ee47e4f132230de51fd8f8aff2472c1a6aa689a6f03c6420b6ca928e6feb0a2"

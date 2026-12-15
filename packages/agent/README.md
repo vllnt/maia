@@ -19,7 +19,7 @@ Node.js 24.22.1.
 `maia agent` ships with the `maia` CLI:
 
 ```sh
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
 ```
 
 To embed the library in your own process, add it to your project:

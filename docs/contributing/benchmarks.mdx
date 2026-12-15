@@ -763,7 +763,7 @@ Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 29 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of seven stories unattended
+`pnpm bench:measure` measures the KPIs of eight stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -815,6 +815,7 @@ stops that Node and removes the folder. It never touches a running Node or
 `~/.maia`. Build first, as for the onboarding drive.
 
 ```sh
+pnpm bench:measure first-run [--runs 5]
 pnpm bench:measure start-and-send [--runs 20] [--warmup 3]
 pnpm bench:measure resume-after-restart [--runs 5]
 pnpm bench:measure resume-after-kill [--runs 5]
@@ -837,6 +838,21 @@ number: what is left is Maia's own time. Times come from the Node's own
 record does not count. An answer is a completed assistant message
 (`item.completed`), as in the onboarding drive.
 
+- `first-run`: from the first line of the quick start's numbered steps to
+  the first completed answer, in one clock: the install, `maia node start`,
+  `maia setup` and the first Session. Before the clock, this checkout's
+  build is packed into the public packages, each pointing its dependencies
+  on the others at their tarballs (`packed-build.mjs`); the onboarding
+  drive then types the page's own lines in order on a fresh root, with the
+  tarballs in place of `@maiaos/cli@canary` and `@maiaos/node@canary`, and
+  answers each `[y/N]` question with `y`, which the notes count. pnpm is
+  the one running the command, so start it as `pnpm bench:measure`; every
+  other package downloads into an empty store. The PATH holds the stand-in
+  Codex, the installed programs, `node`, `pnpm` and the system folders
+  alone, so no other agent CLI is found. The stand-in sends its answer
+  whole, so the first token arrives with it. A Node built before a change
+  to the agent package's `README.md` or `package.json` refuses that agent,
+  so the build counts as stale then.
 - `start-and-send`: from `maia session create` with a first message to the
   first completed answer of the new Session. Each run opens a new Session on
   the same Node and stops it once it has answered; warm-up Sessions do not

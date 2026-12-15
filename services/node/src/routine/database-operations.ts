@@ -28,7 +28,7 @@ import {
   wrapStoreWrite,
   wrapStoreWriteAtLock,
 } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { storeConnection } from "../storage/transaction/index.js";
 
 import {
   isRoutineKernelRequest,
@@ -177,7 +177,7 @@ const readOperations = (
 > => ({
   checkRoutineCreate: checkCreate(database),
   finishedRoutineSessions: (limit) =>
-    wrapStoreRead(() => finishedFireSessions(database, limit)),
+    wrapStoreRead(() => finishedFireSessions(storeConnection(database), limit)),
   fireExecutor: (template) =>
     wrapStoreRead(() => fireExecutor(database, template)),
   judgeRoutineFire: (fire) =>
@@ -185,7 +185,7 @@ const readOperations = (
   readPrecheckWorkspace: (projectId) =>
     wrapStoreRead(() => readPrecheckWorkspace(database, projectId)),
   readRoutineTrigger: (triggerId) =>
-    wrapStoreRead(() => findTrigger(database, triggerId)),
+    wrapStoreRead(() => findTrigger(storeConnection(database), triggerId)),
   templateExecutor: (template) =>
     wrapStoreRead(() => templateExecutor(database, template)),
 });
@@ -232,7 +232,7 @@ const kernelOperationWith = <TMethod extends RoutineKernelRequest["method"]>(
   parameters: change.parameters,
   transact: (caller, body) =>
     wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
-      inImmediateTransaction(database, () =>
+      storeConnection(database).inImmediateTransaction(() =>
         body(commandOf({ ...caller, database, now: sampleNow() }, change)),
       ),
     ),
@@ -326,7 +326,7 @@ const writeOperations = (
 ): WriteOperations => ({
   attachRoutineFireSession: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
-      attachFireSession(database, input, now);
+      attachFireSession(storeConnection(database), input, now);
     }),
   claimDueRoutineFires: (limit) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
@@ -334,7 +334,7 @@ const writeOperations = (
     ),
   failStaleRoutineLaunches: () =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
-      failStaleLaunches(database, now),
+      failStaleLaunches(storeConnection(database), now),
     ),
   recordRoutineTriggerCall: (call) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
@@ -342,7 +342,7 @@ const writeOperations = (
     ),
   settleRoutineFire: (fireId, settlement) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
-      settleFire(database, { fireId, now, settlement });
+      settleFire(storeConnection(database), { fireId, now, settlement });
     }),
 });
 

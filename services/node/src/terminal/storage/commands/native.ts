@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   type LiveTerminalCloseResult,
   liveTerminalCloseResultSchema,
+  type LiveTerminalFailure,
   type LiveTerminalMutationOutcomeUnknown,
   liveTerminalMutationOutcomeUnknownSchema,
   type LiveTerminalResizeResult,
@@ -915,6 +916,8 @@ const writeUnknownFields = (mutation: LiveTerminalMutationRecord) => {
 
 type RecordNativeUnknownInput = {
   readonly commandId: string;
+  /** Why the host failed, when it said; kept on a Terminal it disconnects. */
+  readonly failure?: LiveTerminalFailure;
   readonly reason:
     | "deadline_exceeded"
     | "host_failed"
@@ -1061,7 +1064,8 @@ const updateCleanCreateSession = (
     .prepare(
       `UPDATE terminal_live_sessions SET state = 'exited',
         cleanup_state = 'known_identity_members_complete',
-        cleanup_reason = NULL, exit_code = ?, exit_signal = ?,
+        cleanup_reason = NULL, cleanup_failure = NULL,
+        exit_code = ?, exit_signal = ?,
         exit_observed_at = ?, revision = ?,
         updated_at = ? WHERE terminal_id = ? AND state = 'creating'`,
     )
@@ -1178,11 +1182,12 @@ const disconnectUnknownTerminal = (
   database
     .prepare(
       `UPDATE terminal_live_sessions SET state = 'disconnected',
-        cleanup_state = 'unknown', cleanup_reason = ?, revision = ?,
-        updated_at = ? WHERE terminal_id = ?`,
+        cleanup_state = 'unknown', cleanup_reason = ?, cleanup_failure = ?,
+        revision = ?, updated_at = ? WHERE terminal_id = ?`,
     )
     .run(
       unknownCleanupReason(input.reason),
+      input.failure === undefined ? nullValue : JSON.stringify(input.failure),
       sessionRevision,
       input.recordedAt,
       authority.mutation.terminalId,

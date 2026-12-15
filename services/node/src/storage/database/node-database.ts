@@ -16,6 +16,7 @@ import type {
   LiveTerminalControllerRequestShowResult,
   LiveTerminalCreateParameters,
   LiveTerminalCreateResult,
+  LiveTerminalFailure,
   LiveTerminalMutationOutcomeUnknown,
   NodeApiObservationRecord,
   OrchestrationDispatchSettleTerminalParameters,
@@ -1012,6 +1013,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     }) => Effect.Effect<void, NodeRuntimeError>;
     readonly recordLiveTerminalNativeOutcomeUnknown: (input: {
       readonly commandId: string;
+      readonly failure?: LiveTerminalFailure;
       readonly reason:
         | "deadline_exceeded"
         | "host_failed"

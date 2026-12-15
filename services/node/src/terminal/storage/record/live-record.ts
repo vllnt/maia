@@ -7,7 +7,7 @@ import {
   type LiveTerminalSession,
   liveTerminalSessionSchema,
 } from "@maiaos/protocol";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
@@ -41,6 +41,7 @@ export const LIVE_TERMINAL_EXECUTION_CAPABILITY: LiveTerminalExecutionCapability
   });
 
 const liveSessionRowSchema = Schema.Struct({
+  cleanupFailure: Schema.NullOr(Schema.String),
   cleanupReason: Schema.NullOr(Schema.String),
   cleanupState: Schema.String,
   columns: Schema.Number,
@@ -68,6 +69,7 @@ const decodeLiveSessionRow = Schema.decodeUnknownSync(liveSessionRowSchema);
 const liveSessionSelect = `SELECT session.terminal_id AS id,
   session.generation, session.state, session.cleanup_state AS cleanupState,
   session.cleanup_reason AS cleanupReason,
+  session.cleanup_failure AS cleanupFailure,
   CAST(session.revision AS TEXT) AS revision,
   CAST(session.event_head AS TEXT) AS eventHead,
   CAST(session.mutation_head AS TEXT) AS mutationHead,
@@ -126,6 +128,34 @@ export const readLiveTerminalSessions = (
   );
 };
 
+const decodeStoredFailure = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown),
+);
+
+/** The stored failure of an unknown cleanup; the session schema checks its shape. */
+const failureFromRow = (row: LiveSessionRow): unknown => {
+  if (row.cleanupFailure === null) return;
+  const failure = decodeStoredFailure(row.cleanupFailure);
+  if (Option.isNone(failure)) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The live Terminal cleanup failure is invalid.",
+    );
+  }
+  return failure.value;
+};
+
+/** An unknown cleanup, with the host's failure when the Terminal kept one. */
+const unknownCleanupFromRow = (row: LiveSessionRow, reason: string) => {
+  const failure = failureFromRow(row);
+  return {
+    ...(failure === undefined ? {} : { failure }),
+    reason,
+    semantic: "known_identity_members" as const,
+    state: "unknown" as const,
+  };
+};
+
 const cleanupFromRow = (row: LiveSessionRow) => {
   if (row.cleanupState === "pending" && row.cleanupReason === null) {
     return {
@@ -144,11 +174,7 @@ const cleanupFromRow = (row: LiveSessionRow) => {
     };
   }
   if (row.cleanupState === "unknown" && row.cleanupReason !== null) {
-    return {
-      reason: row.cleanupReason,
-      semantic: "known_identity_members" as const,
-      state: "unknown" as const,
-    };
+    return unknownCleanupFromRow(row, row.cleanupReason);
   }
   throw makeNodeRuntimeError(
     "storage_corrupt",

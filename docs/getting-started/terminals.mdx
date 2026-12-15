@@ -39,6 +39,17 @@ If `--until` is omitted, it defaults to `pattern` when `--pattern` is set, `quie
 - **Already-ended terminals.** A terminal that has already exited or disconnected answers immediately with `reason: "exit"` (unless a buffered `--pattern` matched first) and its recorded `exitCode` or `signal` when known.
 - **Global concurrency bound.** A Node serves at most 32 active terminal long-polls at once and fails closed with `saturated` when full. Cancelling or interrupting a wait releases its slot immediately.
 
+## See why a terminal failed
+
+When the Node's process host fails a terminal, at launch or while it runs, the terminal ends `disconnected` with cleanup `unknown` and reason `host_failed`. When the host said why, the terminal keeps that reason, and `maia terminal show` prints it as a row after the terminal's own:
+
+```text
+terminal_01	disconnected	local_user_interactive_terminal	workspace_01
+failure	launch	The native process host could not join the helper unit's cgroup: the helper is not a member after the move.
+```
+
+The row holds the step that failed, `launch` before the shell ran or `run` after it (the host can also name `prepare`, `protocol` or `cleanup`), then the host's words. With `--json`, the same reason is `cleanup.failure`, with `step` and `message`. The Node caps the message at 512 characters, turns control characters into spaces and redacts values shaped like secrets before it stores it. A terminal create the Node could not confirm answers `outcome_unknown`; run `maia terminal show` on its `terminalId` for the reason. A shell that exits on its own is not a host failure: the terminal ends `exited` with its exit code, and its last output stays readable with `maia terminal read`.
+
 ## Read the rendered screen
 
 The `maia-screen` sidecar is a Rust **source candidate**. It stays in use until the planned web terminal engine replaces it ([target architecture](../contributing/architecture.mdx#terminals)).
