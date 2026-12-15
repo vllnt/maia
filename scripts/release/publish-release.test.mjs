@@ -8,7 +8,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
-  latestRelease,
+  moveTag,
   publishBudgetMilliseconds,
   publishCommandMilliseconds,
   publishRelease,
@@ -21,7 +21,7 @@ import {
  * @typedef {Readonly<{ already?: Readonly<{ other?: boolean; tag?: string; visibleAt: number }>; lag?: number; refusal?: string; tagged?: string }>} Script
  * @typedef {{ sleepers: Array<{ wake: number; wakeUp: () => void }>; time: number }} Time
  * @typedef {import("./publish-npm.mjs").Release} Release
- * @typedef {import("./publish-npm.mjs").Latest} Latest
+ * @typedef {import("./publish-npm.mjs").TagMove} TagMove
  * @typedef {Map<string, { integrity: string; visibleAt: number }>} Documents
  * @typedef {{ lines: string[]; publishes: Array<{ at: number; id: string; timeoutMilliseconds: number }>; reads: Array<{ at: number; id: string; kind: "integrity" | "tagged"; timeoutMilliseconds: number }> }} Seen
  * @typedef {Readonly<{ documents: Documents; publishMilliseconds: number; readMilliseconds: number; scripts: Readonly<Record<string, Script>>; seen: Seen; state: Time; tags: Map<string, Record<string, string>> }>} World
@@ -174,7 +174,7 @@ const npmOf =
       integrity: packedOf(step),
       visibleAt: state.time + (script?.lag ?? 0),
     });
-    tags.set(step.id, { canary: version });
+    tags.set(step.id, { ...tags.get(step.id), staged: version });
     return { status: 0, stderr: "" };
   };
 
@@ -219,6 +219,7 @@ const simulate = (scripts, publishMilliseconds = 0, readMilliseconds = 0) => {
     run: () => finish(world.state, publishRelease(release, steps)),
     seen: world.seen,
     state: world.state,
+    tags: world.tags,
     wait: () => finish(world.state, servedRelease(served, steps)),
   };
 };
@@ -283,12 +284,48 @@ void test("with nothing held, publishes every tarball without waiting or pre-rea
   assert.equal(world.state.time, 20_000);
   await world.wait();
   assert.deepEqual(world.seen.lines.slice(steps.length).toSorted(), [
-    `${cli.id}@${version}: on canary, served after 150 s`,
-    `${node.id}@${version}: on canary, served after 50 s`,
-    `${protocol.id}@${version}: on canary, served after 90 s`,
-    `${sdk.id}@${version}: on canary, served after 190 s`,
+    `${cli.id}@${version}: served after 150 s`,
+    `${node.id}@${version}: served after 50 s`,
+    `${protocol.id}@${version}: served after 90 s`,
+    `${sdk.id}@${version}: served after 190 s`,
   ]);
   assert.equal(world.state.time, 210_000);
+});
+
+void test("the publish and the wait leave canary on the previous release for every package", async () => {
+  const previous = "0.1.0-canary.6";
+  const world = simulate(
+    Object.fromEntries(
+      steps.map(({ id }) => [id, { lag: 30_000, tagged: previous }]),
+    ),
+  );
+  await world.run();
+  await world.wait();
+  assert.deepEqual(
+    steps.map(({ id }) => world.tags.get(id)),
+    steps.map(() => ({ canary: previous, staged: version })),
+  );
+});
+
+void test("when npm never serves one package, the wait fails and canary stays on the previous release for every package", async () => {
+  const previous = "0.1.0-canary.6";
+  const world = simulate(
+    Object.fromEntries(
+      steps.map(({ id }) => [
+        id,
+        {
+          lag: id === cli.id ? 100 * servedBudgetMilliseconds : 0,
+          tagged: previous,
+        },
+      ]),
+    ),
+  );
+  await world.run();
+  await assert.rejects(world.wait(), /npm never served @maiaos\/cli@/u);
+  assert.deepEqual(
+    steps.map(({ id }) => world.tags.get(id)?.canary),
+    steps.map(() => previous),
+  );
 });
 
 void test("the wait alone takes a release npm serves already, and publishes nothing", async () => {
@@ -300,7 +337,7 @@ void test("the wait alone takes a release npm serves already, and publishes noth
   await world.wait();
   assert.deepEqual(
     world.seen.lines,
-    steps.map(({ id }) => `${id}@${version}: on canary, served after 0 s`),
+    steps.map(({ id }) => `${id}@${version}: served after 0 s`),
   );
   assert.deepEqual(world.seen.publishes, []);
 });
@@ -328,24 +365,29 @@ void test("publishes nothing after a held package turns out to hold other bytes"
   assert.equal(world.state.time, 300_000);
 });
 
-void test("refuses a held served package that fails the byte or tag checks, before publishing any later package", async () => {
-  const cases = [
-    { already: { other: true, visibleAt: 0 }, failure: /with other bytes/u },
-    {
-      already: { tag: "0.1.0-canary.3", visibleAt: 0 },
-      failure:
-        /@maiaos\/protocol: canary names 0\.1\.0-canary\.3, not 0\.1\.0-canary\.7 or newer\./u,
-    },
-  ];
-  await Promise.all(
-    cases.map(async ({ already, failure }) => {
-      const world = simulate({ [protocol.id]: { already } });
-      await assert.rejects(world.run(), failure);
-      assert.deepEqual(
-        world.seen.publishes.map(({ id }) => id),
-        [protocol.id],
-      );
-    }),
+void test("refuses a held served package with other bytes, before publishing any later package", async () => {
+  const world = simulate({
+    [protocol.id]: { already: { other: true, visibleAt: 0 } },
+  });
+  await assert.rejects(world.run(), /with other bytes/u);
+  assert.deepEqual(
+    world.seen.publishes.map(({ id }) => id),
+    [protocol.id],
+  );
+});
+
+void test("a rerun takes a held package with our bytes while canary still names the previous release", async () => {
+  const world = simulate({
+    [protocol.id]: { already: { tag: "0.1.0-canary.3", visibleAt: 0 } },
+  });
+  await world.run();
+  assert.deepEqual(
+    world.seen.publishes.map(({ id }) => id),
+    steps.map(({ id }) => id),
+  );
+  assert.equal(
+    world.seen.lines[0],
+    `${protocol.id}@${version}: already published`,
   );
 });
 
@@ -475,21 +517,22 @@ void test("bounds every registry read by the time the budget has left", async ()
 });
 
 /**
- * @typedef {Readonly<{ latest?: Readonly<Record<string, string>>; refuse?: Readonly<Record<string, string>>; served?: boolean; tagLag?: number; version?: string }>} LatestScript
+ * @typedef {Readonly<{ current?: Readonly<Record<string, string>>; refuse?: Readonly<Record<string, string>>; served?: boolean; tag?: "canary" | "latest"; tagLag?: number; version?: string }>} TagScript
  */
 
 const nightly = "0.1.0-nightly.20261027.2";
+const previousCanary = "0.1.0-canary.6";
 const packageIds = RELEASE_PACKAGES.map(({ id }) => id);
 
 /**
- * @typedef {Map<string, { at: number; version: string }>} LatestTags
+ * @typedef {Map<string, { at: number; version: string }>} MovedTags
  */
 
-/** @param {Readonly<Record<string, string>>} latest */
-const latestTagsOf = (latest) =>
-  /** @type {LatestTags} */ (
+/** @param {Readonly<Record<string, string>>} current */
+const tagsOf = (current) =>
+  /** @type {MovedTags} */ (
     new Map(
-      Object.entries(latest).map(([id, tagged]) => [
+      Object.entries(current).map(([id, tagged]) => [
         id,
         { at: 0, version: tagged },
       ]),
@@ -497,10 +540,10 @@ const latestTagsOf = (latest) =>
   );
 
 /**
- * @param {LatestTags} tags @param {Time} state @param {boolean} served
- * @returns {Latest["lookups"]}
+ * @param {MovedTags} tags @param {Time} state @param {boolean} served
+ * @returns {TagMove["lookups"]}
  */
-const latestLookups = (tags, state, served) => ({
+const tagLookups = (tags, state, served) => ({
   integrity: () => Promise.resolve(served ? "sha512-served" : ""),
   tagged: (id) => {
     const tag = tags.get(id);
@@ -513,32 +556,39 @@ const latestLookups = (tags, state, served) => ({
 /**
  * An npm whose dist-tag move takes `tagLag` ms of the virtual clock to show,
  * and which refuses the packages named in `refuse`.
- * @param {LatestScript} script
- * @param {Readonly<{ moves: string[]; state: Time; tags: LatestTags }>} world
- * @returns {Latest["tagLatest"]}
+ * @param {TagScript} script
+ * @param {Readonly<{ moves: string[]; state: Time; tags: MovedTags }>} world
+ * @returns {TagMove["addTag"]}
  */
-const latestNpm =
-  ({ refuse = {}, tagLag = 0, version: moved = version }, world) =>
-  (spec) => {
+const tagNpm =
+  ({ refuse = {}, tag: moved = "latest", tagLag = 0 }, world) =>
+  (spec, tag) => {
     const { moves, state, tags } = world;
-    moves.push(spec);
-    const id = spec.slice(0, spec.lastIndexOf("@"));
+    assert.equal(tag, moved);
+    moves.push(`${spec} at ${String(state.time)}`);
+    const at = spec.lastIndexOf("@");
+    const id = spec.slice(0, at);
     const refusal = refuse[id];
     if (refusal !== undefined) return { status: 1, stderr: refusal };
-    tags.set(id, { at: state.time + tagLag, version: moved });
+    tags.set(id, { at: state.time + tagLag, version: spec.slice(at + 1) });
     return { status: 0, stderr: "" };
   };
 
 /**
- * A registry that serves the canary and holds a `latest` per package, and an
- * npm that moves it after `tagLag` ms of the virtual clock.
- * @param {LatestScript} script
+ * A registry that serves the canary and holds one tag per package, and an npm
+ * that moves it after `tagLag` ms of the virtual clock.
+ * @param {TagScript} script
  */
-const simulateLatest = (script = {}) => {
-  const { latest = {}, served = true, version: moved = version } = script;
+const simulateTag = (script = {}) => {
+  const {
+    current = {},
+    served = true,
+    tag = "latest",
+    version: moved = version,
+  } = script;
   /** @type {Time} */
   const state = { sleepers: [], time: 0 };
-  const tags = latestTagsOf(latest);
+  const tags = tagsOf(current);
   /** @type {string[]} */
   const moves = [];
   /** @type {string[]} */
@@ -546,73 +596,84 @@ const simulateLatest = (script = {}) => {
   const run = () =>
     finish(
       state,
-      latestRelease({
+      moveTag({
+        addTag: tagNpm(script, { moves, state, tags }),
         clock: clockOf(state),
-        lookups: latestLookups(tags, state, served),
+        lookups: tagLookups(tags, state, served),
         report: (line) => {
           lines.push(line);
         },
-        tagLatest: latestNpm(script, { moves, state, tags }),
+        tag,
         version: moved,
       }),
     );
-  return { lines, moves, run, state };
+  return { lines, moves, run, state, tags };
 };
 
+/** @param {string} id */
+const at0 = (id) => `${id}@${version} at 0`;
+
+/** @param {Readonly<{ tags: MovedTags }>} world */
+const namedVersions = ({ tags }) =>
+  packageIds.map((id) => tags.get(id)?.version ?? "");
+
 void test("moves latest of every package to the canary, from nothing, a nightly or an older canary", async () => {
-  const world = simulateLatest({
-    latest: {
+  const world = simulateTag({
+    current: {
       [packageIds[1] ?? ""]: nightly,
       [packageIds[2] ?? ""]: "0.1.0-canary.3",
     },
   });
   await world.run();
-  assert.deepEqual(
-    world.moves,
-    packageIds.map((id) => `${id}@${version}`),
-  );
+  assert.deepEqual(world.moves, packageIds.map(at0));
   assert.deepEqual(
     world.lines,
     packageIds.map((id) => `${id}@${version}: now latest`),
   );
 });
 
-void test("leaves latest on the same canary or a newer one, so a rerun never takes it back", async () => {
-  const world = simulateLatest({
-    latest: {
+void test("moves canary of every package back to back before any wait, so packages disagree for seconds, not minutes", async () => {
+  const world = simulateTag({
+    current: Object.fromEntries(packageIds.map((id) => [id, previousCanary])),
+    tag: "canary",
+    tagLag: 60_000,
+  });
+  await world.run();
+  assert.deepEqual(world.moves, packageIds.map(at0));
+  assert.deepEqual(
+    namedVersions(world),
+    packageIds.map(() => version),
+  );
+  assert.deepEqual(
+    world.lines,
+    packageIds.map((id) => `${id}@${version}: now canary`),
+  );
+  assert.ok(world.state.time >= 60_000 && world.state.time < 2 * 60_000);
+});
+
+void test("leaves a tag on the same canary or a newer one, so a rerun never takes it back", async () => {
+  const world = simulateTag({
+    current: {
       [packageIds[0] ?? ""]: version,
       [packageIds[1] ?? ""]: "0.1.0-canary.9",
     },
   });
   await world.run();
-  assert.deepEqual(
-    world.moves,
-    packageIds.slice(2).map((id) => `${id}@${version}`),
-  );
+  assert.deepEqual(world.moves, packageIds.slice(2).map(at0));
   assert.deepEqual(world.lines.slice(0, 2), [
     `${packageIds[0] ?? ""}@${version}: latest stays on ${version}`,
     `${packageIds[1] ?? ""}@${version}: latest stays on 0.1.0-canary.9`,
   ]);
 });
 
-void test("waits until npm serves the new latest tag", async () => {
-  const world = simulateLatest({ tagLag: 60_000 });
-  await world.run();
-  assert.equal(world.lines.length, packageIds.length);
-  assert.ok(world.state.time >= 60_000 * packageIds.length);
+void test("fails when npm never serves the new tag", async () => {
+  const world = simulateTag({ tagLag: 100 * publishBudgetMilliseconds });
+  await assert.rejects(world.run(), /npm never served @maiaos\/.* latest/u);
+  assert.equal(world.moves.length, packageIds.length);
 });
 
-void test("fails when npm never serves the new latest tag", async () => {
-  const world = simulateLatest({ tagLag: 100 * publishBudgetMilliseconds });
-  await assert.rejects(
-    world.run(),
-    /npm never served @maiaos\/protocol latest/u,
-  );
-  assert.equal(world.moves.length, 1);
-});
-
-void test("moves nothing for a canary npm does not serve", async () => {
-  const world = simulateLatest({ served: false });
+void test("moves nothing unless npm serves the canary of every package", async () => {
+  const world = simulateTag({ served: false, tag: "canary" });
   await assert.rejects(
     world.run(),
     /npm does not serve @maiaos\/protocol@0\.1\.0-canary\.7; publish it first\./u,
@@ -620,25 +681,46 @@ void test("moves nothing for a canary npm does not serve", async () => {
   assert.deepEqual(world.moves, []);
 });
 
-void test("stops at a refused dist-tag move and names the trusted publisher", async () => {
+void test("at a refused move, puts canary back on the previous release for the packages already moved", async () => {
+  const refused = packageIds[2] ?? "";
+  const world = simulateTag({
+    current: Object.fromEntries(packageIds.map((id) => [id, previousCanary])),
+    refuse: { [refused]: "npm error code E403\nnpm error 403 Forbidden" },
+    tag: "canary",
+  });
+  await assert.rejects(
+    world.run(),
+    /E403[\s\S]*dist-tag changes allowed on the package's npm trusted publisher\.\ncanary is back on its previous version for every package\./u,
+  );
+  assert.deepEqual(world.moves, [
+    ...packageIds.slice(0, 3).map(at0),
+    ...packageIds.slice(0, 2).map((id) => `${id}@${previousCanary} at 0`),
+  ]);
+  assert.deepEqual(
+    namedVersions(world),
+    packageIds.map(() => previousCanary),
+  );
+});
+
+void test("names the packages it cannot put back, such as one that had no tag", async () => {
   const refused = packageIds[1] ?? "";
-  const world = simulateLatest({
+  const world = simulateTag({
     refuse: { [refused]: "npm error code E403\nnpm error 403 Forbidden" },
   });
   await assert.rejects(
     world.run(),
-    /E403[\s\S]*dist-tag changes allowed on the package's npm trusted publisher/u,
+    new RegExp(
+      `latest still names the new version for ${packageIds[0] ?? ""}; rerun this job to move the rest\\.`,
+      "u",
+    ),
   );
-  assert.deepEqual(world.moves, [
-    `${packageIds[0] ?? ""}@${version}`,
-    `${refused}@${version}`,
-  ]);
+  assert.deepEqual(world.moves, packageIds.slice(0, 2).map(at0));
 });
 
 void test("moves nothing to a version that is not a canary", async () => {
   await Promise.all(
     ["0.1.0", "0.1.0-rc.1", nightly].map(async (other) => {
-      const world = simulateLatest({ version: other });
+      const world = simulateTag({ tag: "canary", version: other });
       await assert.rejects(world.run(), /canary builds only.*D-202/u);
       assert.deepEqual(world.moves, []);
     }),

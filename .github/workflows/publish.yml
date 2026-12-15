@@ -5,9 +5,13 @@
 # holds no npm token. Those two jobs only write to npm; every job runs on a
 # GitHub-hosted runner. It publishes without provenance, which npm does not
 # make for a private repository. It publishes canary builds only (D-202):
-# the release scripts refuse every other version. Every canary becomes latest
-# in the last job, once it has installed from npm and has its tag and release,
-# and that job fails unless latest then names the newest canary.
+# the release scripts refuse every other version. Each package publishes under
+# the `staged` dist-tag; `canary` and then `latest` move to the new version for
+# every package at once in the last job, once the release has installed from
+# npm and has its tag and GitHub release. Until then `canary` keeps the
+# previous release for every package, so an install from it never mixes two
+# releases, and that job fails unless both tags then name one version of
+# every package.
 # Only a real run of main publishes, and only a commit main holds that no
 # canary carries yet: main often moves on before CI on a commit finishes, so
 # the green commit need not be the tip, and an older one never takes canary
@@ -501,7 +505,7 @@ jobs:
         timeout-minutes: 1
         working-directory: .artifacts/npm
         run: sha256sum --check --strict SHA256SUMS
-      - name: Publish on the channel tag
+      - name: Publish under the staging tag
         timeout-minutes: 10
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
 
@@ -550,7 +554,7 @@ jobs:
         timeout-minutes: 1
         working-directory: .artifacts/npm
         run: sha256sum --check --strict SHA256SUMS
-      - name: Wait for the packed bytes and the channel tag
+      - name: Wait for the packed bytes
         timeout-minutes: 40
         run: node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"
       - name: Install pnpm
@@ -700,14 +704,16 @@ jobs:
           fi
 
   latest:
-    name: Move latest to the canary
+    name: Move canary and latest to the release
     needs: [plan, release]
-    # latest follows the canary tag: it names the canary of main that just
-    # installed from npm and got its tag and release, then checks that latest
-    # names the newest canary of every public package, so a drift fails the
-    # run instead of going unseen. Moving a dist-tag goes through OIDC too, so
-    # this job runs on a GitHub-hosted runner, in the environment npm trusts,
-    # and runs no third-party code (D-276).
+    # The release has installed from npm and has its tag and GitHub release, so
+    # canary moves now, for every public package in one batch, and latest
+    # follows it. A failed job before this one leaves both tags on the
+    # previous release for every package. The last step checks that both tags
+    # name one version of every package, so a drift fails the run instead of
+    # going unseen. Moving a dist-tag goes through OIDC too, so this job runs
+    # on a GitHub-hosted runner, in the environment npm trusts, and runs no
+    # third-party code (D-276).
     if: "!cancelled() && needs.release.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     environment: npm-publish
@@ -731,9 +737,11 @@ jobs:
           package-manager-cache: false
       - name: Install npm with OIDC dist-tag support
         run: npm install --global --ignore-scripts npm@11.21.0
+      - name: Move canary
+        run: node scripts/release/publish-npm.mjs canary --version "$VERSION"
       - name: Move latest
         run: node scripts/release/publish-npm.mjs latest --version "$VERSION"
-      - name: Check latest names the newest canary
+      - name: Check canary and latest name one version of every package
         run: node scripts/release/publish-npm.mjs aligned
 
   desktop:
