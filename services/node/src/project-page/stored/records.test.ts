@@ -35,9 +35,9 @@ describe("Project page records", () => {
         patch("command_3", [setText("blk_about", "second", "2")]),
         SESSION_OF_PROJECT_01,
       );
-      const { database } = store;
+      const rows = store.store;
       const at = (revision: string, depth: number) =>
-        blockAtRevision(database, {
+        blockAtRevision(rows, {
           blockId: "blk_about",
           depth,
           pageId: HOME_01,
@@ -46,12 +46,12 @@ describe("Project page records", () => {
       expect(at("2", 2)?.body).toEqual({ text: "first" });
       expect(at("1", 1)).toBeUndefined();
       expect(at("9", 64)).toBeUndefined();
-      expect(currentPage(database, HOME_01)?.row.revision).toBe("3");
-      expect(lastWriterOf(database, HOME_01, "blk_about")).toMatchObject({
+      expect(currentPage(rows, HOME_01)?.row.revision).toBe("3");
+      expect(lastWriterOf(rows, HOME_01, "blk_about")).toMatchObject({
         agent: "builder",
         sessionId: "session_child",
       });
-      expect(lastWriterOf(database, HOME_01, "blk_goal")).toMatchObject({
+      expect(lastWriterOf(rows, HOME_01, "blk_goal")).toMatchObject({
         principal: { id: "node", kind: "node" },
       });
     }),
@@ -59,11 +59,16 @@ describe("Project page records", () => {
 
   it.effect("lists a Project's Pages and scopes a Session to its Project", () =>
     Effect.gen(function* () {
-      const { database } = yield* makePageTestStore;
-      const context = { caller: SESSION_OF_PROJECT_01, database, now: AT };
-      expect(
-        listPageRows(database, "project_02").map(({ slug }) => slug),
-      ).toEqual(["home"]);
+      const { database, store } = yield* makePageTestStore;
+      const context = {
+        caller: SESSION_OF_PROJECT_01,
+        database,
+        now: AT,
+        store,
+      };
+      expect(listPageRows(store, "project_02").map(({ slug }) => slug)).toEqual(
+        ["home"],
+      );
       expect(() => {
         requireReach(context, "project_01");
       }).not.toThrow();

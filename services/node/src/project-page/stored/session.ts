@@ -5,6 +5,7 @@ import { Schema } from "effect";
 
 import { nodeAutomationActorId } from "../../node-automation/index.js";
 import { readSessionLineage } from "../../session-guard/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
 
 const agentRowSchema = Schema.Struct({ agentId: Schema.String });
 const decodeFireTurn = Schema.decodeUnknownSync(
@@ -24,7 +25,7 @@ const routineDrivingSession = (
   database: DatabaseSync,
   sessionId: string,
 ): string | undefined => {
-  const row = database
+  const row = storeConnection(database)
     .prepare(
       `SELECT f.routine_id AS routineId, c.actor_id AS actorId
        FROM (SELECT session_id, command_id FROM session_turns
@@ -72,7 +73,7 @@ export const sessionRecordOf = (
   readonly parentChain: readonly string[];
   readonly routineId?: string;
 } => {
-  const row = database
+  const row = storeConnection(database)
     .prepare(
       "SELECT agent_id AS agentId FROM session_agents WHERE session_id = ?",
     )

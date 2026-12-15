@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import type { ProjectPageActor, ProjectPageBlock } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -23,7 +21,7 @@ const decodeProject = Schema.decodeUnknownSync(
 
 /** The Operator Profile Page of a Session's Project, or nothing when the Project never had one. */
 export const readSessionOperatorProfile = (
-  db: DatabaseSync,
+  db: stored.PageRows,
   sessionId: string,
 ): OperatorProfilePage | undefined => {
   const row = db.prepare(PROJECT_SQL).get(sessionId);

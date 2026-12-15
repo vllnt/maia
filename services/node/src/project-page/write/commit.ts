@@ -67,9 +67,9 @@ export const writtenPage = (
   context: ProjectPageStoreContext,
   persisted: PersistedCommandResult,
 ): { readonly entry: ProjectPageHistoryEntry; readonly page: ProjectPage } => {
-  const row = readPageRow(context.database, persisted.targetId);
+  const row = readPageRow(context.store, persisted.targetId);
   const revision = readRevisionRow(
-    context.database,
+    context.store,
     persisted.targetId,
     persisted.aggregateRevision,
   );
@@ -78,7 +78,7 @@ export const writtenPage = (
       "storage_corrupt",
       "The Page a receipt names is missing.",
     );
-  const actor = namedActor(context.database, revision.actor);
+  const actor = namedActor(context.store, revision.actor);
   return {
     entry: { ...revision, actor },
     page: { ...pageOf(row, revision), updatedBy: actor },
@@ -155,7 +155,7 @@ const advanceOrInsert = (
   target: PageTarget,
   next: Pick<PageRow, "blockRevisions" | "state">,
 ): void => {
-  if ("row" in target) updatePageRow(context.database, target.row.pageId, next);
+  if ("row" in target) updatePageRow(context.store, target.row.pageId, next);
   else target.insert();
 };
 
@@ -259,7 +259,7 @@ export const commitPageRevision = (
     blockRevisions: write.blockRevisions,
     state: write.snapshot.state,
   });
-  insertRevisionRow(context.database, revisionRow(context, plan, context.now));
+  insertRevisionRow(context.store, revisionRow(context, plan, context.now));
   return commitCommandInCurrentTransaction(
     context.database,
     journalInput(plan),

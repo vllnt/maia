@@ -745,7 +745,7 @@ describe("Project Pages store", () => {
            FROM projects WHERE project_id = 'project_01'`,
         )
         .run(projectId);
-      insertHomePage(store.database, projectId, "2026-12-03T09:00:00.000Z");
+      insertHomePage(store.store, projectId, "2026-12-03T09:00:00.000Z");
       const home = as(
         "project.page.show",
         yield* store.run({

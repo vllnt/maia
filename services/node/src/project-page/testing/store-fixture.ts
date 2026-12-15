@@ -7,6 +7,10 @@ import type {
 import { Effect, Semaphore } from "effect";
 
 import {
+  type StoreConnection,
+  storeConnection,
+} from "../../storage/transaction/index.js";
+import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   sessionTestRecordedAt,
@@ -72,6 +76,8 @@ export type PageTestStore = {
     session: ProjectPageSessionPrincipal,
     request: ProjectPageRequest,
   ) => Effect.Effect<ProjectPageResult, unknown>;
+  /** The Page rows' store port on the same connection. */
+  readonly store: StoreConnection;
 };
 
 /**
@@ -82,8 +88,16 @@ export type PageTestStore = {
 export const makePageTestStore = Effect.gen(function* () {
   const database = makeSessionTestDatabase();
   seedSessionTestProject(database, "project_02");
-  insertHomePage(database, "project_01", sessionTestRecordedAt);
-  insertHomePage(database, "project_02", sessionTestRecordedAt);
+  insertHomePage(
+    storeConnection(database),
+    "project_01",
+    sessionTestRecordedAt,
+  );
+  insertHomePage(
+    storeConnection(database),
+    "project_02",
+    sessionTestRecordedAt,
+  );
   const ids = { next: 0 };
   const operations = makeProjectPageDatabaseOperations({
     database,
@@ -98,6 +112,7 @@ export const makePageTestStore = Effect.gen(function* () {
     run: (request, caller = OPERATOR) =>
       operations.executeProjectPageRequest(caller, request),
     runAsSession: operations.executeSessionPageRequest,
+    store: storeConnection(database),
   } satisfies PageTestStore;
 });
 
@@ -182,7 +197,7 @@ export const createRelease = (
 
 /** The kind and payload of each Page event, oldest first. */
 export const pageEvents = (database: DatabaseSync) =>
-  database
+  storeConnection(database)
     .prepare(
       `SELECT event_type AS kind, payload_json AS payload FROM domain_events
        WHERE event_type LIKE 'project.page.%' ORDER BY rowid`,

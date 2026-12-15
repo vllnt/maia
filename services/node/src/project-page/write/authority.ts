@@ -61,7 +61,7 @@ const createdBy = (
   session: ProjectPageSession,
   pageId: string,
 ): boolean => {
-  const actor = readRevisionRow(context.database, pageId, "1")?.actor;
+  const actor = readRevisionRow(context.store, pageId, "1")?.actor;
   return (
     actor !== undefined &&
     (actor.sessionId === session.sessionId ||

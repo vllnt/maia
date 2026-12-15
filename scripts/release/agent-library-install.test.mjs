@@ -8,11 +8,14 @@ import { parse } from "yaml";
 
 /**
  * pnpm 11 and later stop `pnpm add` when a dependency has an install script
- * the person has neither approved nor denied. The documented line that adds
- * `@maiaos/agent` to a project denies, by name, each such script in the
- * package's run-time closure, as this repository's own `allowBuilds` does:
- * the agent runs without them. A new dependency with an install script fails
- * here until both name it.
+ * the person has neither approved nor denied. Before the line that adds
+ * `@maiaos/agent` to a project, the README has the person deny, by name in
+ * `allowBuilds`, each such script in the package's run-time closure, as this
+ * repository's own `allowBuilds` does: the agent runs without them. A new
+ * dependency with an install script fails here until both name it.
+ *
+ * The line itself passes no `--allow-build='!<name>'`: pnpm 11.0 to 11.25
+ * and 12.0 to 12.3 read `!<name>` as a package name and stop the install.
  */
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -100,18 +103,36 @@ const packagesWithInstallScripts = (directory) => [
 ];
 
 /**
- * The packages whose install scripts a documented `pnpm add` line for
- * `@maiaos/agent` denies with `--allow-build='!<name>'`.
+ * The packages whose install scripts the README's library install denies: the
+ * `false` entries of the `allowBuilds` block before its `pnpm add` line for
+ * `@maiaos/agent`. That line must deny nothing itself.
  * @param {string} markdown
  * @returns {string[]}
  */
 const deniedBuilds = (markdown) => {
-  const line = markdown
-    .split("\n")
-    .find((text) => /^pnpm add (?!-g ).*@maiaos\/agent@canary$/.test(text));
-  assert.ok(line, "the README documents the library install line");
-  return [...line.matchAll(/--allow-build='!([^']+)'/g)]
-    .map((match) => match[1] ?? "")
+  const lines = markdown.split("\n");
+  const addLine = lines.findIndex((text) =>
+    /^pnpm add (?!-g ).*@maiaos\/agent@canary$/.test(text),
+  );
+  assert.ok(addLine >= 0, "the README documents the library install line");
+  assert.doesNotMatch(
+    lines[addLine] ?? "",
+    /--allow-build/,
+    "pnpm 11.0 to 11.25 and 12.0 to 12.3 do not read --allow-build='!<name>' as a denial",
+  );
+  const blocks = lines
+    .slice(0, addLine)
+    .join("\n")
+    .split(/^```yaml\n/m)
+    .slice(1)
+    .map((block) => block.split(/^```$/m)[0] ?? "");
+  const settings = blocks.findLast((block) => /^allowBuilds:/m.test(block));
+  assert.ok(settings, "the README denies the install scripts in allowBuilds");
+  /** @type {{ allowBuilds: Record<string, unknown> }} */
+  const parsed = parse(settings);
+  return Object.entries(parsed.allowBuilds)
+    .filter(([, allowed]) => allowed === false)
+    .map(([name]) => name)
     .sort();
 };
 
@@ -131,17 +152,32 @@ void test("the documented library install denies every install script in @maiaos
   );
 });
 
-void test("reads the denied builds from the documented line alone", () => {
-  assert.deepEqual(
+void test("reads the denied builds from the allowBuilds block before the library line", () => {
+  const library = [
+    "```yaml",
+    "allowBuilds:",
+    "  b-package: false",
+    "  '@scope/a-package': false",
+    "  allowed-package: true",
+    "```",
+    "```sh",
+    "pnpm add -g @maiaos/agent@canary",
+    "pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/agent@canary",
+    "```",
+  ];
+  assert.deepEqual(deniedBuilds(library.join("\n")), [
+    "@scope/a-package",
+    "b-package",
+  ]);
+  assert.throws(() => deniedBuilds("pnpm add other@canary\n"));
+  assert.throws(() => deniedBuilds(library.slice(6).join("\n")));
+  assert.throws(() =>
     deniedBuilds(
       [
-        "```sh",
-        "pnpm add -g --allow-build='!left-out' @maiaos/agent@canary",
-        "pnpm add --allow-build='!b-package' --allow-build='!@scope/a-package' @maiaos/agent@canary",
+        ...library.slice(0, 8),
+        "pnpm add --allow-build='!b-package' @maiaos/agent@canary",
         "```",
       ].join("\n"),
     ),
-    ["@scope/a-package", "b-package"],
   );
-  assert.throws(() => deniedBuilds("pnpm add other@canary\n"));
 });

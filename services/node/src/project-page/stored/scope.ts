@@ -20,7 +20,7 @@ export const requireReach = (
       SESSION_ROLE_DENIED_ERROR_CODE,
       "A Session reaches the Pages of its own Project only.",
     );
-  const found = context.database
+  const found = context.store
     .prepare("SELECT 1 AS found FROM projects WHERE project_id = ?")
     .get(projectId);
   if (found === undefined)
@@ -45,7 +45,7 @@ export const requirePage = (
   context: ProjectPageStoreContext,
   input: { readonly pageId: string; readonly projectId: string },
 ): { readonly row: PageRow; readonly snapshot: PageSnapshot } => {
-  const page = currentPage(context.database, input.pageId);
+  const page = currentPage(context.store, input.pageId);
   if (page?.row.projectId !== input.projectId)
     throw makeNodeRuntimeError(
       "resource_not_found",
