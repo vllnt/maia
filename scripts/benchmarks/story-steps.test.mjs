@@ -23,6 +23,7 @@ import {
 } from "./measure-node.mjs";
 import {
   driveFlow,
+  judged,
   makeFixture,
   removeFolders,
   StoryFailure,
@@ -270,4 +271,38 @@ void test("a first run of a published version lists no setting beyond a user's d
   assert.equal(measured.blocked, undefined);
   assert.equal(measured.failed, undefined);
   assert.deepEqual(measured.settings, []);
+});
+
+/** A first-run tally of an installed Node on a host whose sandbox does not run. @returns {import("./onboarding-drive.mjs").Tally} */
+const sandboxlessInstall = () => ({
+  adaptations: [],
+  held: [],
+  install: { packages: new Map(), pnpm: "/usr/lib/pnpm/bin/pnpm.cjs" },
+  nodes: [],
+  notRun: 0,
+  questions: 0,
+  ran: 0,
+  sandbox: false,
+  session: "",
+  substitutions: [],
+  umask: "",
+  values: new Map(),
+});
+
+void test("an installed Node's first run on a host that cannot run the Codex sandbox is blocked by the host, not failed", async () => {
+  const typed = "maia session create --base HEAD --text hi";
+  const refused = await judged(
+    sandboxlessInstall(),
+    { commands: [typed], step: 1, typed },
+    {
+      bin: "/nonexistent",
+      environment: {},
+      repository: "/nonexistent",
+      root: "/nonexistent",
+    },
+  ).catch((/** @type {unknown} */ error) => error);
+  assert.ok(!(refused instanceof StoryFailure), String(refused));
+  const stopped = stoppedBy(refused);
+  assert.match(String(stopped.blocked), /cannot run the Codex sandbox/u);
+  assert.equal(stopped.failed, undefined);
 });

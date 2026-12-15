@@ -699,17 +699,13 @@ export const withPackages = (line, adaptations, packages) =>
 
 /**
  * The Session line where it starts: `--base HEAD` as documented when the
- * host runs the Codex sandbox. Otherwise the checkout's test-mode Node
- * starts it with `--host-authority`, a substitution, and an installed Node,
- * which keeps a user's defaults, cannot start it, so the drive stops.
+ * host runs the Codex sandbox, otherwise `--host-authority` on the
+ * checkout's test-mode Node, a substitution. An installed Node never gets
+ * here without the sandbox (`sandboxBlocks`).
  * @param {string} line @param {Tally} tally
  */
 const withPlacement = (line, tally) => {
   if (tally.sandbox) return line;
-  if (tally.install !== undefined)
-    throw new Error(
-      "this host cannot run the Codex sandbox (no bubblewrap, or user namespaces restricted), and the installed Node keeps its default settings, which allow no host-authority Session",
-    );
   tally.substitutions.push(
     "--base HEAD ran as --host-authority: this host cannot run the Codex sandbox",
   );
@@ -809,14 +805,33 @@ const runLine = async (tally, { commands, typed }, fixture) => {
 };
 
 /**
+ * Why the drive cannot start the Session of `typed`: an installed Node
+ * keeps a user's default settings, which allow no host-authority Session,
+ * so on a host that cannot run the Codex sandbox the host blocks the
+ * story, and Maia does not fail it.
+ * @param {Pick<Tally, "install" | "sandbox">} tally @param {string} typed
+ * @returns {string | undefined}
+ */
+const sandboxBlocks = (tally, typed) =>
+  !tally.sandbox &&
+  tally.install !== undefined &&
+  typed.startsWith("maia session create")
+    ? "this host cannot run the Codex sandbox (no bubblewrap, or user namespaces restricted), and the installed Node keeps its default settings, which allow no host-authority Session"
+    : undefined;
+
+/**
  * Runs one typed line: a failure fails the story, except on an install
- * line, whose failure can be the registry's.
+ * line, whose failure can be the registry's, and a Session the host keeps
+ * from starting (`sandboxBlocks`), which blocks it.
  * @param {Tally} tally @param {import("./onboarding-flow.mjs").FlowLine} line @param {Fixture} fixture
  */
-const judged = (tally, line, fixture) =>
-  programOf(line.typed) === "pnpm"
+export const judged = async (tally, line, fixture) => {
+  const blocked = sandboxBlocks(tally, line.typed);
+  if (blocked !== undefined) throw new Error(blocked);
+  return programOf(line.typed) === "pnpm"
     ? runLine(tally, line, fixture)
     : storyStep("a typed line", runLine(tally, line, fixture));
+};
 
 /**
  * Runs the lines in order, then waits for the first answer.
