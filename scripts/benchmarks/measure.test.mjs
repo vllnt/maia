@@ -138,6 +138,13 @@ void test("--from names published packages by dist-tag or version, and install r
   );
 });
 
+void test("provider-connect drives this checkout's build and takes no --from", () => {
+  assert.throws(
+    () => parseArguments(["provider-connect", "--from", "canary"]),
+    /provider-connect drives this checkout's build/u,
+  );
+});
+
 void test("the registry install plan runs the quick start's lines for both packages at one spec", () => {
   const plan = registryInstallPlan("0.1.0-canary.7");
   assert.deepEqual(plan.before, [

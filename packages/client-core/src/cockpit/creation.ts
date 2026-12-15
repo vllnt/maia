@@ -381,7 +381,9 @@ const chooseWorkspace = (client: CockpitClient, draft: CreationDraft) =>
         : ready.find((workspace) => workspace.id === draft.workspaceId);
     return chosen === undefined
       ? Effect.fail(
-          invalid("This Project has no ready execution Workspace by that ID."),
+          invalid(
+            `This Project has no ready execution Workspace${draft.workspaceId === undefined ? "" : " by that ID"}.`,
+          ),
         )
       : Effect.succeed(chosen);
   });

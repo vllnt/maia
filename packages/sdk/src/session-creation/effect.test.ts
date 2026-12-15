@@ -306,3 +306,46 @@ void test("a Project's Workspace past the first page of its list is found by its
   assert.equal(planned.workspaceId, "workspace_late");
   assert.deepEqual(asked, ["0", "100"]);
 });
+
+void test("a Project with no ready Workspace is refused without naming an ID the caller never gave", async () => {
+  const node = makeNode();
+  const client: SessionCreationEffectClient = {
+    ...node.client,
+    listWorkspaces: () =>
+      Effect.succeed(
+        workspaceListResultSchema.parse({
+          items: [],
+          method: "workspace.list",
+        }),
+      ),
+  };
+  /** @param input the Project, and the Workspace the caller names, if any */
+  const refusal = (input: Pick<SessionCreationInput, "workspaceId">) =>
+    Effect.runPromise(
+      Effect.flip(
+        planSessionCreationWith(
+          client,
+          {
+            projectId: "project_app",
+            session: {},
+            split: "whole",
+            text: "Fix the build.",
+            ...input,
+          },
+          ids(),
+        ),
+      ),
+    );
+  const unnamed = await refusal({});
+  assert.ok(unnamed instanceof MaiaClientError);
+  assert.equal(
+    unnamed.message,
+    "The Project has no ready execution Workspace.",
+  );
+  const named = await refusal({ workspaceId: "workspace_gone" });
+  assert.ok(named instanceof MaiaClientError);
+  assert.equal(
+    named.message,
+    "The Project has no ready execution Workspace by that ID.",
+  );
+});

@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 29 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of seven stories unattended
+`pnpm bench:measure` measures the KPIs of eight stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -822,6 +822,7 @@ pnpm bench:measure resume-after-kill [--runs 5]
 pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seconds 60]
 pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
+pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -919,8 +920,45 @@ record does not count. An answer is a completed assistant message
   runner finds the agent by its CLI on `PATH`: an agent that has not signed
   in shows up as a timeout. With no agent CLI, or when a step fails, the
   result says `blocked` and why.
+- `provider-connect`: how a new person connects each agent CLI Maia
+  supports. Each run starts this checkout's Node on a fresh root whose HOME
+  and XDG folders are empty, so no CLI is signed in and no credential is
+  read; the CLIs come from the caller's `PATH`, and the Node gets no
+  `MAIA_*`, desktop bus or key variable of the caller. The run takes the
+  documented path: `maia connection detect` (series `detect`),
+  `maia setup --dry-run` and `--yes` when it has work
+  (`setup`), `maia project register` when setup registered no Project
+  (`project`), then per harness `maia integration plan` and `apply`
+  (`connect-<harness>`, skipped when setup approved it) and
+  `maia doctor --smoke` (`verify-<harness>`, only on a connected harness).
+  `flow` runs from the first command to the last, and the story's
+  `wallSeconds` judges it. The result's `harnesses` holds one row per
+  harness: `detected`, `connected` (Maia approved its executable),
+  `verified` (`yes` when a smoke Session answered, `needs-sign-in`,
+  `unsupported` when the Node refuses the harness on this platform,
+  `refused` when it refuses it on every platform, or `no`), and
+  `personSteps`, the steps left to a person in the Node's own words. A
+  harness outside `maia setup` counts as detected when its integration plan
+  succeeds or the Node refuses an executable it found
+  (`configuration_invalid`); `resource_not_found` and
+  `command_not_implemented` count as not found. A control run on the
+  stand-in Codex of the onboarding drive shows the signed-in path: its row
+  says `standIn: true`, its series start with `stand-in-`, and a control
+  that does not verify blocks the run. A harness whose outcome changed
+  between runs gets a note naming the runs. Its root follows
+  `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
+  Node whose runtime folder lies there. The runner stops where the story's
+  one intervention, the sign-in, begins: it does not run the story's
+  verifier, which checks the signed-in end state, and does not count
+  interventions. Each smoke may wait 45 s, so a run whose smokes time out
+  exceeds `wallSeconds` and fails its budget. The clean machine runs a
+  default Node outside test mode and raises its load limit only on a
+  crowded host; the stand-in control runs in test mode; `settings` says
+  which a run used. It drives this checkout's build and takes no
+  `--from`.
 
-Every Node starts with `maia node start`, as the quick start does. Each
+Every Node starts with `maia node start`, as the quick start does, apart
+from `provider-connect`'s, which the runner spawns as `maia-node`. Each
 setting a run needs beyond a user's default Node is listed in the result's
 `settings`. This checkout's build runs in test mode, with
 `max_load_per_cpu = 1000` in place of the default 1, so host load cannot
@@ -973,6 +1011,13 @@ failure and `blocked` on any other error; that a host counts as crowded
 from a load of 1 per CPU and not below it; and that the drive's
 `config.toml` on a crowded host sets `max_load_per_cpu = 1000` and no
 headroom setting.
+
+`provider-connect.test.mjs` proves that the story covers every executor
+the protocol registers, that its clean machine keeps every folder under its
+root and takes no `MAIA_*`, bus or key variable, how it reads detection
+from the Node's error codes, a smoke's verdict and setup's person steps,
+that a stand-in control that does not verify blocks the run, and that a
+harness row with an unknown verdict or field fails to decode.
 
 ### Canary verification
 
