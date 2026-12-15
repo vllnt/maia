@@ -181,6 +181,15 @@ pnpm remove -g @maiaos/node
 pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary --store-dir <new-empty-directory>
 ```
 
+### `maia agents detect` reports `user unavailable failed`
+
+To list your Skills folders, the Node runs the `skills` CLI of its own install, version 1.7.0. Before each run it checks that package and every package it depends on, file by file, and refuses the run when one of them is not where the Node expects it or someone else could change it. A package counts in one of two places:
+
+- Inside the Node's own install: the folder above the first `node_modules` of the Node's package, or the workspace root of a checkout.
+- In its own folder of the pnpm 11 store that holds the Node, as a global install puts it: `<store>/v11/links/<scope or @>/<name>/<version>/<hash>/node_modules/<name>`. Such a folder counts when the package's `package.json` names that same package and version, when the package that depends on it reaches it through a link in its own folder that points straight at it, and when every folder from the package, and from that link, up to `links` is owned by you or root and writable by neither your group nor others. The Node's own package sits in the same `links` folder, so whoever could change that folder could already change the Node.
+
+Anything else refuses the run: a link to any other place or through a second link, a file or folder your group or others can write, a link or special file inside a package, and a file that changes or disappears between the check and the run.
+
 ### `maia` says the local Maia node is unavailable
 
 A `maia` command that cannot find this machine's Node exits with 69 and one line: `The local Maia node is unavailable:`, the reason, and one command to type. For example:

@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { type BigIntStats, lstatSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect, FileSystem, Schema } from "effect";
@@ -144,18 +152,28 @@ const listFiles = (
     Effect.map((lists) => lists.flat()),
   );
 
-/** The folder of a declared dependency, found as Node finds it: up the real path. */
+/** The path where the check met a declared dependency, and the real folder it names. */
+type Found = { readonly link: string; readonly root: string };
+
+/** A lookup from `from` that never climbs above `top`, the trusted folder that holds the dependent package. */
+type Lookup = { readonly from: string; readonly top: string };
+
+/** A declared dependency, found as Node finds it: up the real path, within the lookup's bound. */
 const dependencyRoot = (
   fs: FileSystem.FileSystem,
-  from: string,
+  { from, top }: Lookup,
   name: string,
-): Effect.Effect<string, NodeRuntimeError> =>
-  fs.realPath(join(from, "node_modules", name)).pipe(
-    Effect.catch(() => {
-      const parent = dirname(from);
-      return parent === from ? fail : dependencyRoot(fs, parent, name);
-    }),
+): Effect.Effect<Found, NodeRuntimeError> => {
+  const link = join(from, "node_modules", name);
+  return fs.realPath(link).pipe(
+    Effect.map((root) => ({ link, root })),
+    Effect.catch(() =>
+      insideDirectory(top, from)
+        ? dependencyRoot(fs, { from: dirname(from), top }, name)
+        : fail,
+    ),
   );
+};
 
 type Closure = {
   entries: number;
@@ -167,8 +185,89 @@ type Closure = {
 type Walk = {
   readonly closure: Closure;
   readonly fs: FileSystem.FileSystem;
-  readonly prefix: string;
+  readonly trust: Trust;
 };
+
+/**
+ * The folders the check trusts: the Node's own install, and, when the Node
+ * sits in a pnpm 11 global virtual store, that store's `links` folder.
+ */
+type Trust = { readonly links?: string; readonly prefix: string };
+
+/** pnpm's folder name for a store entry's content hash. */
+const STORE_HASH = /^[0-9a-f]+$/u;
+
+/** A package as its dependent declares it and as its manifest names its version. */
+type StorePackage = { readonly name: string; readonly version: unknown };
+
+/**
+ * The store folder of `name@version`, or nothing when `root` is not that
+ * package's own folder: `links/<scope or @>/<name>/<version>/<hash>/node_modules/<name>`.
+ */
+const storeFolder = (
+  links: string,
+  root: string,
+  { name, version }: StorePackage,
+): string | undefined => {
+  const parts = relative(links, root).split(sep);
+  const hash = parts[3] ?? "";
+  const expected = [
+    ...(name.startsWith("@") ? name.split("/") : ["@", name]),
+    String(version),
+    hash,
+    "node_modules",
+    ...name.split("/"),
+  ];
+  return typeof version === "string" &&
+    STORE_HASH.test(hash) &&
+    parts.length === expected.length &&
+    parts.every((part, index) => part === expected[index])
+    ? join(links, ...parts.slice(0, 4))
+    : undefined;
+};
+
+/** Every folder from `folder` up to `top`, both included, is a safe directory. */
+const safeFolders = (
+  folder: string,
+  top: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  inspectNode(folder, "directory").pipe(
+    Effect.flatMap(() => {
+      if (folder === top) return Effect.void;
+      return insideDirectory(top, folder)
+        ? safeFolders(dirname(folder), top)
+        : fail;
+    }),
+  );
+
+/**
+ * The trusted folder that holds a package the check reached through `link`:
+ * the Node's install when the package sits inside it, or else the package's
+ * own store folder. A store folder counts for the declared name at its own
+ * version alone, through one link from a trusted folder straight to it, with
+ * every folder up to the store's `links` folder safe.
+ */
+const trustedFolder = (
+  walk: Pick<Walk, "fs" | "trust">,
+  { link, root }: Found,
+  name: string,
+) =>
+  Effect.gen(function* () {
+    const { fs, trust } = walk;
+    if (insideDirectory(trust.prefix, root)) return trust.prefix;
+    if (trust.links === undefined) return yield* fail;
+    yield* safeFolders(dirname(link), trust.links);
+    yield* safeFolders(root, trust.links);
+    if (resolve(dirname(link), yield* fs.readLink(link)) !== root) {
+      return yield* fail;
+    }
+    const manifest = yield* readManifest(fs, root);
+    const folder =
+      manifest.name === name
+        ? storeFolder(trust.links, root, { name, version: manifest.version })
+        : undefined;
+    return folder ?? (yield* fail);
+  });
 
 const addFile = (walk: Walk, root: string, path: string) =>
   Effect.gen(function* () {
@@ -205,8 +304,7 @@ const addOwnFiles = (walk: Walk, root: string) =>
 
 const enterPackage = (walk: Walk, root: string) =>
   Effect.gen(function* () {
-    const { closure, fs, prefix } = walk;
-    if (!insideDirectory(prefix, root)) return yield* fail;
+    const { closure, fs } = walk;
     closure.seen.add(root);
     yield* inspectNode(root, "directory");
     const manifest = yield* readManifest(fs, root);
@@ -216,9 +314,11 @@ const enterPackage = (walk: Walk, root: string) =>
     return manifest;
   });
 
+/** One package of the closure; `top` is the trusted folder that holds it. */
 const addPackage = (
   walk: Walk,
   root: string,
+  top: string,
 ): Effect.Effect<string[], unknown> =>
   Effect.gen(function* () {
     if (walk.closure.seen.has(root)) return [];
@@ -227,8 +327,12 @@ const addPackage = (
     const dependencies = yield* Effect.forEach(
       dependencyNames(manifest),
       (name) =>
-        dependencyRoot(walk.fs, root, name).pipe(
-          Effect.flatMap((path) => addPackage(walk, path)),
+        dependencyRoot(walk.fs, { from: root, top }, name).pipe(
+          Effect.flatMap((found) =>
+            trustedFolder(walk, found, name).pipe(
+              Effect.flatMap((folder) => addPackage(walk, found.root, folder)),
+            ),
+          ),
         ),
     );
     return [...own, ...dependencies.flat()];
@@ -266,9 +370,28 @@ const workspaceRoot = (
   );
 
 /**
+ * The store's `links` folder when the Node's own package sits in a pnpm 11
+ * global virtual store, at `links/@maiaos/node/<version>/<hash>`.
+ */
+const storeLinks = (fs: FileSystem.FileSystem, own: string, prefix: string) =>
+  readManifest(fs, own).pipe(
+    Effect.map((manifest) => {
+      const links = join(prefix, "..", "..", "..", "..");
+      return basename(links) === "links" &&
+        storeFolder(links, own, {
+          name: NODE_PACKAGE,
+          version: manifest.version,
+        }) === prefix
+        ? links
+        : undefined;
+    }),
+  );
+
+/**
  * The folder of the Node's own install: the part before the first
  * `node_modules` of its own package, or the workspace root of a checkout. The
- * Skills package must sit inside it; a copy beside or above it never counts.
+ * Skills package must sit inside it, or in its own folder of the store that
+ * holds the Node; a copy beside or above it never counts.
  */
 const installPrefix = (fs: FileSystem.FileSystem, moduleFile: string) =>
   Effect.gen(function* () {
@@ -280,7 +403,9 @@ const installPrefix = (fs: FileSystem.FileSystem, moduleFile: string) =>
     // scope), or the `node_modules` of a checkout's package.
     const modules =
       index > 0 ? dirname(dirname(own)) : join(own, "node_modules");
-    return { modules, own, prefix };
+    const links = index > 0 ? yield* storeLinks(fs, own, prefix) : undefined;
+    const trust: Trust = links === undefined ? { prefix } : { links, prefix };
+    return { modules, own, trust };
   });
 
 const entryOf = (root: string, manifest: Manifest) => {
@@ -299,23 +424,27 @@ type InspectInput = {
   readonly interpreterPath?: string;
 };
 
-const closureOf = (walk: Walk, root: string) =>
-  addPackage(walk, root).pipe(
+const closureOf = (walk: Walk, root: string, top: string) =>
+  addPackage(walk, root, top).pipe(
     Effect.map((files) => ({ files, sha256: walk.closure.hash.digest("hex") })),
   );
 
-/** Where the package sits: its folder, the install prefix and its real entry file. */
+const realLink = (fs: FileSystem.FileSystem, link: string) =>
+  fs.realPath(link).pipe(Effect.map((root): Found => ({ link, root })));
+
+/** Where the package sits: its folder, the trusted folders and its real entry file. */
 const locate = (fs: FileSystem.FileSystem, input: InspectInput) =>
   Effect.gen(function* () {
-    const { modules, own, prefix } = yield* installPrefix(
+    const { modules, own, trust } = yield* installPrefix(
       fs,
       yield* fs.realPath(fileURLToPath(input.fromUrl)),
     );
     // Two places count: the Node package's nested dependency folder, and the
     // folder beside it. A copy above the install never does.
-    const root = yield* fs
-      .realPath(join(own, "node_modules", "skills"))
-      .pipe(Effect.catch(() => fs.realPath(join(modules, "skills"))));
+    const found = yield* realLink(fs, join(own, "node_modules", "skills")).pipe(
+      Effect.catch(() => realLink(fs, join(modules, "skills"))),
+    );
+    const { root } = found;
     const manifest = yield* readManifest(fs, root);
     if (
       manifest.name !== "skills" ||
@@ -323,12 +452,12 @@ const locate = (fs: FileSystem.FileSystem, input: InspectInput) =>
     ) {
       return yield* fail;
     }
-    if (!insideDirectory(prefix, root)) return yield* fail;
+    const top = yield* trustedFolder({ fs, trust }, found, "skills");
     const entryPath = yield* fs.realPath(yield* entryOf(root, manifest));
-    return { entryPath, prefix, root };
+    return { entryPath, root, top, trust };
   });
 
-const newWalk = (fs: FileSystem.FileSystem, prefix: string): Walk => ({
+const newWalk = (fs: FileSystem.FileSystem, trust: Trust): Walk => ({
   closure: {
     entries: 0,
     hash: createHash("sha256"),
@@ -336,16 +465,16 @@ const newWalk = (fs: FileSystem.FileSystem, prefix: string): Walk => ({
     total: 0,
   },
   fs,
-  prefix,
+  trust,
 });
 
 /** Everything the files decide; the interpreter's digest comes after. */
 const inspectFiles = (input: InspectInput) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const { entryPath, prefix, root } = yield* locate(fs, input);
-    const walk = newWalk(fs, prefix);
-    const { files, sha256 } = yield* closureOf(walk, root);
+    const { entryPath, root, top, trust } = yield* locate(fs, input);
+    const walk = newWalk(fs, trust);
+    const { files, sha256 } = yield* closureOf(walk, root, top);
     // One at a time, the 254 files of the pinned closure took 0.4 to 0.7 s on a loaded host.
     const realFiles = yield* Effect.forEach(
       files,

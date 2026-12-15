@@ -16,7 +16,7 @@ import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Effect } from "effect";
+import { Effect, FileSystem, Layer } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -380,3 +380,193 @@ describe("bundled Skills package identity", () => {
     ).toMatch(/Skills/u);
   });
 });
+
+/**
+ * A pnpm 11 global install: every package in its own store folder,
+ * `links/<scope or @>/<name>/<version>/<hash>/node_modules/<name>`, its
+ * dependencies linked beside it by relative links.
+ */
+const storeInstall = () => {
+  const base = mkdtempSync(join(tmpdir(), "maia-skills-store-"));
+  roots.push(base);
+  const links = join(base, "store/v11/links");
+  const folder = (name: string, version: string, hash: string): string =>
+    join(
+      links,
+      ...(name.startsWith("@") ? name.split("/") : ["@", name]),
+      version,
+      hash,
+      "node_modules",
+    );
+  const node = folder("@maiaos/node", "0.1.0", "aa11");
+  const skills = folder("skills", "1.7.0", "bb22");
+  const tar = folder("tar", "1.0.0", "cc33");
+  const yaml = folder("yaml", "1.0.0", "dd44");
+  put(
+    join(node, "@maiaos/node/package.json"),
+    manifest("@maiaos/node", { version: "0.1.0" }),
+  );
+  put(join(node, "@maiaos/node/main.mjs"), "");
+  put(
+    join(skills, "skills/package.json"),
+    manifest("skills", {
+      bin: { skills: "bin/cli.mjs" },
+      dependencies: { tar: "^1", yaml: "^1" },
+    }),
+  );
+  put(join(skills, "skills/bin/cli.mjs"), "import '../dist/cli.mjs';\n", 0o755);
+  put(join(skills, "skills/dist/cli.mjs"), "export const a = 1;\n");
+  [
+    [tar, "tar"],
+    [yaml, "yaml"],
+  ].forEach(([modules = "", name = ""]) => {
+    put(join(modules, name, "package.json"), manifest(name));
+    put(join(modules, name, "index.js"), "module.exports = {};\n");
+  });
+  const link = (target: string, path: string): void => {
+    symlinkSync(relative(join(path, ".."), target), path);
+  };
+  link(join(skills, "skills"), join(node, "skills"));
+  link(join(tar, "tar"), join(skills, "tar"));
+  link(join(yaml, "yaml"), join(skills, "yaml"));
+  return {
+    folder,
+    fromUrl: pathToFileURL(join(node, "@maiaos/node/main.mjs")).href,
+    links,
+    skills,
+    tar,
+  };
+};
+
+/** A copy of the `tar` package in a new folder, writable by its owner alone, like the store. */
+const tarCopy = (folder: string): string => {
+  put(join(folder, "tar/package.json"), manifest("tar"));
+  put(join(folder, "tar/index.js"), "module.exports = {};\n");
+  return join(folder, "tar");
+};
+
+const relink = (target: string, path: string): void => {
+  rmSync(path);
+  symlinkSync(relative(join(path, ".."), target), path);
+};
+
+describe("bundled Skills package in a pnpm 11 global install", () => {
+  it("accepts the packages in their own store folders and binds them", async () => {
+    const { fromUrl, tar } = storeInstall();
+    const artifact = await inspect({ fromUrl });
+    expect(artifact.entryPath.endsWith("skills/bin/cli.mjs")).toBe(true);
+    expect(artifact.files).toContain(
+      join(realpathSync(tar), "tar", "index.js"),
+    );
+    expect(await verifyRefusal(artifact)).toBe("");
+  });
+
+  it.each([
+    [
+      "a folder outside the store",
+      ({ skills }: StoreInstall) => {
+        const outside = mkdtempSync(join(tmpdir(), "maia-skills-outside-"));
+        roots.push(outside);
+        relink(tarCopy(outside), join(skills, "tar"));
+      },
+    ],
+    [
+      "the store folder of another package",
+      ({ folder, skills }: StoreInstall) => {
+        relink(
+          join(folder("yaml", "1.0.0", "dd44"), "yaml"),
+          join(skills, "tar"),
+        );
+      },
+    ],
+    [
+      "a store folder whose package names itself otherwise",
+      ({ tar }: StoreInstall) => {
+        put(join(tar, "tar/package.json"), manifest("yaml"));
+      },
+    ],
+    [
+      "a store folder whose version is not the package's",
+      ({ folder, skills }: StoreInstall) => {
+        relink(tarCopy(folder("tar", "9.9.9", "ee55")), join(skills, "tar"));
+      },
+    ],
+    [
+      "a store folder through a second link",
+      ({ folder, links, skills }: StoreInstall) => {
+        const alias = join(links, "@/tar/1.0.0/ff66");
+        symlinkSync("cc33", alias);
+        relink(join(alias, "node_modules/tar"), join(skills, "tar"));
+        expect(realpathSync(join(skills, "tar"))).toBe(
+          realpathSync(join(folder("tar", "1.0.0", "cc33"), "tar")),
+        );
+      },
+    ],
+    [
+      "a link above the dependent's store folder",
+      ({ links, skills, tar }: StoreInstall) => {
+        rmSync(join(skills, "tar"));
+        const above = join(links, "@/skills/1.7.0/node_modules");
+        mkdirSync(above, { mode: 0o755 });
+        symlinkSync(relative(above, join(tar, "tar")), join(above, "tar"));
+      },
+    ],
+  ])("refuses a store link to %s", async (_name, damage) => {
+    const layout = storeInstall();
+    damage(layout);
+    expect(await refusal({ fromUrl: layout.fromUrl })).toMatch(/Skills/u);
+  });
+
+  it.each([
+    ["the package's hash folder", "@/tar/1.0.0/cc33"],
+    ["the package's version folder", "@/tar/1.0.0"],
+    ["the store's links folder", ""],
+    ["the folder that holds the link", "@/skills/1.7.0/bb22/node_modules"],
+    ["the Node's own store folder", "@maiaos/node/0.1.0/aa11"],
+  ])("refuses a group-writable store folder: %s", async (_name, path) => {
+    const { fromUrl, links } = storeInstall();
+    chmodSync(join(links, path), 0o775);
+    expect(await refusal({ fromUrl })).toMatch(/Skills/u);
+  });
+
+  it("refuses a store link swapped during the check", async () => {
+    const { fromUrl, skills } = storeInstall();
+    const outside = mkdtempSync(join(tmpdir(), "maia-skills-outside-"));
+    roots.push(outside);
+    const copy = tarCopy(outside);
+    const path = join(skills, "tar");
+    let swapped = false;
+    // The link moves right after the check resolved it.
+    const swapping = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (fs) => ({
+        ...fs,
+        realPath: (target: string) =>
+          fs.realPath(target).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (target !== path || swapped) return;
+                swapped = true;
+                relink(copy, path);
+              }),
+            ),
+          ),
+      })),
+    ).pipe(Layer.provide(NodeFileSystem.layer));
+    const outcome = await Effect.runPromise(
+      inspectSkillsFiles({ fromUrl }).pipe(Effect.provide(swapping)),
+    ).then(() => "", String);
+    expect(swapped).toBe(true);
+    expect(outcome).toMatch(/Skills/u);
+  });
+
+  it("refuses a store link moved after the check to an identical copy", async () => {
+    const { folder, fromUrl, skills } = storeInstall();
+    const artifact = await inspect({ fromUrl });
+    relink(tarCopy(folder("tar", "1.0.0", "ab12")), join(skills, "tar"));
+    expect(await refusal({ fromUrl })).toBe("");
+    expect(await verifyRefusal(artifact)).toMatch(/Skills/u);
+  });
+});
+
+type StoreInstall = ReturnType<typeof storeInstall>;
