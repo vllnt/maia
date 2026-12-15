@@ -161,6 +161,30 @@ void test("on a crowded host the Node's config raises only the load limit and ke
   }
 });
 
+void test("an installed Node keeps a user's default settings: its config.toml allows no host-authority Session, while the checkout's test-mode Node still does", async () => {
+  const installed = await makeFixture(true, {
+    packages: new Map(),
+    pnpm: "/usr/lib/pnpm/bin/pnpm.cjs",
+  });
+  try {
+    assert.doesNotMatch(
+      readFileSync(join(installed.root, "maia-home", "config.toml"), "utf8"),
+      /host_authority|\[node\]/u,
+    );
+  } finally {
+    await removeFolders(installed.root, installed.bin);
+  }
+  const checkout = await makeFixture(true);
+  try {
+    assert.match(
+      readFileSync(join(checkout.root, "maia-home", "config.toml"), "utf8"),
+      /^host_authority = "enabled"$/mu,
+    );
+  } finally {
+    await removeFolders(checkout.root, checkout.bin);
+  }
+});
+
 /**
  * A quick start of one step whose line runs `line`; the flow ends at its
  * `maia session create --text` command.
@@ -190,7 +214,7 @@ void test("a first answer that never comes fails the first run", async () => {
 /**
  * The first-run KPI on a published version, with `drive` in place of the
  * onboarding drive, which then installs nothing.
- * @param {import("node:test").TestContext} context @param {() => Promise<never>} drive
+ * @param {import("node:test").TestContext} context @param {import("./measure.mjs").Drive} drive
  */
 const firstRunWith = (context, drive) => {
   const pnpm = process.env.npm_execpath;
@@ -227,4 +251,23 @@ void test("a drive that could not run a step ends the first-run result blocked",
   );
   assert.equal(measured.blocked, "the registry did not answer");
   assert.equal(measured.failed, undefined);
+});
+
+void test("a first run of a published version lists no setting beyond a user's default when its drive substituted nothing", async (context) => {
+  const measured = await firstRunWith(context, () =>
+    Promise.resolve({
+      adaptations: [],
+      firstAnswerMs: 1,
+      firstAnswerSeconds: 0,
+      kind: "documented",
+      notRun: 0,
+      prompts: 0,
+      ran: 3,
+      substitutions: [],
+      terminals: 1,
+    }),
+  );
+  assert.equal(measured.blocked, undefined);
+  assert.equal(measured.failed, undefined);
+  assert.deepEqual(measured.settings, []);
 });
