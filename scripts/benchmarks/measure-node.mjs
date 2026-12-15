@@ -19,12 +19,14 @@ import {
   isAnswer,
   killGroup,
   makeFixture,
+  NO_LOAD_LIMIT,
   NODE_BIN,
   READY_LINE,
   removeFolders,
   sandboxRuns,
   stop,
   stopNode,
+  StoryFailure,
   withinTime,
   withoutTestMode,
 } from "./onboarding-drive.mjs";
@@ -44,8 +46,7 @@ import {
 
 export const ACTIVE_CAP =
   "the Node may run 64 active Sessions, not the default 8";
-export const HEADROOM_OFF =
-  "the Node's CPU headroom check is off, so a busy host cannot refuse a Session; busyHost and load1 say how busy the host was";
+export const LOAD_LIMIT_OFF = `the Node runs with ${NO_LOAD_LIMIT}, not the default 1, so host load cannot refuse a Session; its memory and disk floors stay on, and busyHost and load1 say how busy the host was`;
 export const CAPACITY =
   "the stand-in account may run 64 Sessions, not the default 2, so earlier Sessions stay open";
 
@@ -55,22 +56,6 @@ export const TEST_MODE =
 /** @param {unknown} error */
 export const messageOf = (error) =>
   error instanceof Error ? error.message : String(error);
-
-/**
- * A story step that did not do what the story expects of Maia: it fails the
- * story. Any other error blocks it, since the run could not judge it.
- */
-export class StoryFailure extends Error {}
-
-/**
- * Runs one step the story judges: an error it throws fails the story,
- * naming the step.
- * @template T @param {string} what @param {Promise<T>} step @returns {Promise<T>}
- */
-export const storyStep = (what, step) =>
-  step.catch((/** @type {unknown} */ error) => {
-    throw new StoryFailure(`${what}: ${messageOf(error)}`.slice(0, 600));
-  });
 
 /** A string at `path`, or a failure naming the path. @param {unknown} value @param {ReadonlyArray<string>} path */
 export const textAt = (value, path) => {
@@ -193,7 +178,9 @@ export const guard = (fixture, nodeCommand = [process.execPath, NODE_BIN]) => {
     held,
     nodeCommand,
     nodes,
-    release: guardExit({ held, nodes }, fixture),
+    release: guardExit({ held, nodes }, fixture, () =>
+      strayProcesses(fixture.root),
+    ),
   };
 };
 
@@ -318,7 +305,10 @@ export const memoryOf = (pid, root, proc = "/proc") => {
 export const tearDown = async (fixture, node) => {
   try {
     if (node?.child !== undefined) await stop(node.child);
-    else if (node !== undefined) await stopNode(node.pid);
+    else if (node !== undefined) {
+      await stopNode(node.pid);
+      forget(fixture, node.pid);
+    }
   } finally {
     fixture.nodes.forEach((pid) => {
       try {
@@ -573,6 +563,16 @@ export const startDocumented = async (fixture) => {
   return { pid, spawnedAt };
 };
 
+/**
+ * Drops a Node that has exited from the ones an interrupt or `tearDown`
+ * kills, so a reused PID never takes their SIGKILL.
+ * @param {Guarded} fixture @param {number} pid
+ */
+export const forget = (fixture, pid) => {
+  const index = fixture.nodes.indexOf(pid);
+  if (index !== -1) fixture.nodes.splice(index, 1);
+};
+
 /** Whether a process still runs. @param {number} pid */
 const running = (pid) => {
   try {
@@ -621,15 +621,15 @@ export const signalNode = async ({ pid }, signal) => {
  * The Node's `config.toml` and the settings a run needs beyond a user's
  * default. This checkout's build keeps the settings it always had; the
  * published packages run a default Node, the runtime folder aside; `wide`
- * lets 64 Sessions stay open, and `headroomOff` turns the CPU headroom
- * check off (`crowdedHost`).
- * @param {Guarded} fixture @param {boolean} published @param {Readonly<{ headroomOff: boolean; hostAuthority: boolean; wide: boolean }>} options
+ * lets 64 Sessions stay open, and `loadLimitOff` keeps host load from
+ * refusing a Session (`crowdedHost`).
+ * @param {Guarded} fixture @param {boolean} published @param {Readonly<{ hostAuthority: boolean; loadLimitOff: boolean; wide: boolean }>} options
  * @returns {Promise<string[]>} the settings
  */
 const configure = async (
   fixture,
   published,
-  { headroomOff, hostAuthority, wide },
+  { hostAuthority, loadLimitOff, wide },
 ) => {
   const config = join(fixture.root, "maia-home", "config.toml");
   if (!published) {
@@ -638,10 +638,10 @@ const configure = async (
       config,
       settings.replace("[node]\n", "[node]\nmax_active_sessions = 64\n"),
     );
-    return [HEADROOM_OFF, ACTIVE_CAP, CAPACITY, TEST_MODE];
+    return [LOAD_LIMIT_OFF, ACTIVE_CAP, CAPACITY, TEST_MODE];
   }
   const node = [
-    ...(headroomOff ? ["headroom_enabled = false"] : []),
+    ...(loadLimitOff ? [NO_LOAD_LIMIT] : []),
     ...(wide ? ["max_active_sessions = 64"] : []),
     ...(hostAuthority ? ['host_authority = "enabled"'] : []),
   ];
@@ -651,18 +651,18 @@ const configure = async (
     node.length === 0 ? runtime : `[node]\n${node.join("\n")}\n${runtime}`,
   );
   return [
-    ...(headroomOff ? [HEADROOM_OFF] : []),
+    ...(loadLimitOff ? [LOAD_LIMIT_OFF] : []),
     ...(wide ? [ACTIVE_CAP, CAPACITY] : []),
     ...(hostAuthority ? [HOST_AUTHORITY] : []),
   ];
 };
 
 /**
- * Whether the host already runs near one load per CPU, where a default
- * Node's CPU headroom check refuses new Sessions: a shared machine's other
- * work, not Maia's, so a run there turns the check off and says so.
+ * Whether the host's load has reached 1 per CPU, a default Node's
+ * `max_load_per_cpu`, at or above which it refuses new Sessions. The load
+ * counts the run's own earlier steps as well as the host's other work.
  */
-export const crowdedHost = () => load1() / availableParallelism() >= 0.8;
+export const crowdedHost = () => load1() / availableParallelism() >= 1;
 
 export const HOST_AUTHORITY =
   "the Node allows host-authority Sessions and they run with --host-authority: this host cannot run the agent sandbox";
@@ -676,6 +676,7 @@ const startWarm = async (fixture, warm) => {
   if (warm) {
     const first = await startDocumented(fixture);
     await stopNode(first.pid);
+    forget(fixture, first.pid);
   }
   return startDocumented(fixture);
 };
@@ -686,18 +687,25 @@ const startWarm = async (fixture, warm) => {
  * that now differ from a user's default. This checkout's build allows them
  * from the start.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state
- * @param {Readonly<{ headroomOff: boolean; published: boolean; settings: ReadonlyArray<string>; wide: boolean }>} options
+ * @param {Readonly<{ loadLimitOff: boolean; published: boolean; settings: ReadonlyArray<string>; wide: boolean }>} options
  * @returns {Promise<{ node: RunningNode; settings: string[] }>}
  */
 const allowHostAuthority = async (
   fixture,
   state,
-  { headroomOff, published, settings, wide },
+  { loadLimitOff, published, settings, wide },
 ) => {
-  if (state.node !== undefined) await stopNode(state.node.pid);
+  if (state.node !== undefined) {
+    await stopNode(state.node.pid);
+    forget(fixture, state.node.pid);
+  }
   state.node = undefined;
   const allowed = published
-    ? await configure(fixture, true, { headroomOff, hostAuthority: true, wide })
+    ? await configure(fixture, true, {
+        hostAuthority: true,
+        loadLimitOff,
+        wide,
+      })
     : [...settings, HOST_AUTHORITY];
   const node = await startDocumented(fixture);
   state.node = node;
@@ -712,10 +720,10 @@ const allowHostAuthority = async (
  * @returns {Promise<Ready>}
  */
 const setUpNode = async (fixture, state, { published, warm, wide }) => {
-  const headroomOff = published && crowdedHost();
+  const loadLimitOff = published && crowdedHost();
   const settings = await configure(fixture, published, {
-    headroomOff,
     hostAuthority: false,
+    loadLimitOff,
     wide,
   });
   state.node = await startWarm(fixture, warm);
@@ -730,7 +738,7 @@ const setUpNode = async (fixture, state, { published, warm, wide }) => {
       settings,
     };
   const allowed = await allowHostAuthority(fixture, state, {
-    headroomOff,
+    loadLimitOff,
     published,
     settings,
     wide,

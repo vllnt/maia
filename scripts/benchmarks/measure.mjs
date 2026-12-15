@@ -35,8 +35,9 @@ import {
   cli,
   createSession,
   crowdedHost,
+  forget,
   guard,
-  HEADROOM_OFF,
+  LOAD_LIMIT_OFF,
   memoryOf,
   messageOf,
   readyNode,
@@ -48,8 +49,6 @@ import {
   startDocumented,
   startNode,
   stopSession,
-  StoryFailure,
-  storyStep,
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
@@ -57,8 +56,11 @@ import {
   at,
   cannotDrive,
   driveFlow,
+  NO_LOAD_LIMIT,
   removeFolders,
   REPOSITORY_ROOT,
+  StoryFailure,
+  storyStep,
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
@@ -218,8 +220,10 @@ const queueMessage = (fixture, session, text) =>
 const restartOnce = async (state, { fixture, session, signal }, index) => {
   const pending = await queueBehindWork(fixture, session, String(index + 1));
   const { node } = state;
-  if (node !== undefined)
+  if (node !== undefined) {
     await storyStep(`stopping on ${signal}`, signalNode(node, signal));
+    forget(fixture, node.pid);
+  }
   state.node = undefined;
   const restarted = await storyStep(
     `maia node start after ${signal}`,
@@ -724,7 +728,7 @@ const firstRun = async ({ fixture, pnpmHome }, harness, state) => {
     arguments: ["commit", "--quiet", "--allow-empty", "-m", "Start"],
     cwd: fixture.repository,
   });
-  const settings = "[node]\nheadroom_enabled = false\n";
+  const settings = `[node]\n${NO_LOAD_LIMIT}\n`;
   await writeFile(join(fixture.root, "maia-home", "config.toml"), settings);
   const node = await startNode(fixture, [join(pnpmHome, "bin", "maia-node")]);
   state.node = node;
@@ -812,7 +816,7 @@ const installAndFirstRun = async ({ runs }) => {
       ...seriesIfAny("install", "s", pick(samples, "install")),
       ...seriesIfAny("first-run", "s", pick(samples, "first")),
     ],
-    settings: [HEADROOM_OFF],
+    settings: [LOAD_LIMIT_OFF],
   };
 };
 
@@ -832,11 +836,12 @@ export const pnpmOf = (environment) => {
 };
 
 /**
- * One first run's sample and notes, or the reason it stopped. On a host
- * crowded by other work (`crowdedHost`), the drive turns the Node's CPU
- * headroom check off and its substitutions say so.
+ * One first run's sample and notes, or why it stopped (`stoppedBy`): a
+ * typed line or the first answer that went wrong fails it. On a host whose
+ * load has reached a default Node's limit (`crowdedHost`), the drive raises
+ * that limit and its substitutions say so.
  * @param {import("./onboarding-drive.mjs").Install} install @param {Readonly<{ notes: string[]; settings: string[] }>} context
- * @returns {Promise<{ blocked?: string; first?: number }>}
+ * @returns {Promise<{ blocked?: string; failed?: string; first?: number }>}
  */
 const firstRunOnce = async (install, { notes, settings }) => {
   try {
@@ -849,7 +854,7 @@ const firstRunOnce = async (install, { notes, settings }) => {
     );
     return { first: result.firstAnswerMs };
   } catch (error) {
-    return { blocked: messageOf(error).slice(0, 300) };
+    return stoppedBy(error);
   }
 };
 
@@ -909,9 +914,11 @@ const firstRunFromPack = async ({ from, runs }) => {
       return firstRunOnce(install, { notes, settings });
     });
     const [blocked] = defined(pick(samples, "blocked"));
+    const [failed] = defined(pick(samples, "failed"));
     return {
       ...(blocked === undefined ? {} : { blocked }),
       executor: STAND_IN,
+      ...(failed === undefined ? {} : { failed }),
       loads,
       notes: [...new Set(notes)],
       series: seriesIfAny("first-answer", "ms", pick(samples, "first")),
@@ -1156,15 +1163,25 @@ export const redact = (text, home) => {
 const clean = (text) => redact(text, process.env.HOME);
 
 /**
- * The KPI's measurement, or one without a series when it threw: `failed`
- * when a step the story judges went wrong (`StoryFailure`), else `blocked`.
+ * Why a story stopped: `failed` when a step it judges went wrong
+ * (`StoryFailure`), else `blocked`, since the run could not judge it.
+ * @param {unknown} error @returns {{ blocked?: string; failed?: string }}
+ */
+export const stoppedBy = (error) => {
+  const reason = messageOf(error).slice(0, 600);
+  return error instanceof StoryFailure
+    ? { failed: reason }
+    : { blocked: reason };
+};
+
+/**
+ * The KPI's measurement, or one without a series when it threw
+ * (`stoppedBy`).
  * @param {Promise<Measured>} measuring @returns {Promise<Measured>}
  */
 export const settled = (measuring) =>
   measuring.catch((/** @type {unknown} */ error) => ({
-    [error instanceof StoryFailure ? "failed" : "blocked"]: messageOf(
-      error,
-    ).slice(0, 600),
+    ...stoppedBy(error),
     executor: "not reached",
     loads: [load1()],
     notes: [],

@@ -29,8 +29,9 @@ import { changedConfig, providerConfigDigest } from "./sandbox.mjs";
  * every step did what the story expects and every budget that judges it
  * holds; a step that went wrong or a missed budget fails it, and a step
  * that could not run blocks it. Each story keeps the Node settings it
- * needed beyond a user's default, so coverage counts the stories passed on
- * defaults apart, out of the whole story catalogue, and by tag.
+ * needed beyond a user's default. A pass on a default Node proves the
+ * story; a pass with such a setting does not, and coverage counts it apart,
+ * out of the whole story catalogue, and by tag.
  *
  * The run reads the real home's coding-agent configuration
  * (`providerConfigDigest`) before it starts and after each story: a change
@@ -52,7 +53,7 @@ import { changedConfig, providerConfigDigest } from "./sandbox.mjs";
  * @typedef {Readonly<{ product: Product; runs: ReadonlyArray<StoryRun>; startedAt: string }>} Verified
  * @typedef {Readonly<{ budgets: ReadonlyArray<Verdict>; id: string; reason?: string; result?: string; seconds: number; settings: ReadonlyArray<string>; tags: ReadonlyArray<string>; title: string; verdict: Outcome }>} CoveredStory
  * @typedef {Readonly<{ id: string; tags: ReadonlyArray<string> }>} CatalogueStory
- * @typedef {Readonly<{ measurable: number; passed: number; passedOnDefaults: number; run: number; total: number }>} Counts `total` the catalogue's stories, `measurable` those with a KPI, `run` those this run ran, `passedOnDefaults` those that passed with no setting beyond a user's default
+ * @typedef {Readonly<{ measurable: number; passed: number; proven: number; run: number; total: number }>} Counts `total` the catalogue's stories, `measurable` those with a KPI, `run` those this run ran, `proven` those that passed with no setting beyond a user's default
  * @typedef {Readonly<{ busyHost: boolean; capabilities: ReadonlyArray<Counts & Readonly<{ tag: string }>>; counts: Counts; product: Product; providerConfig: "changed" | "unchanged"; schema: "maia.bench.coverage/v1"; scripts: string; startedAt: string; stories: ReadonlyArray<CoveredStory> }>} Coverage `scripts` the commit whose stories and runner ran, which may differ from the build's
  */
 
@@ -223,8 +224,7 @@ export const countsOf = (stories, runs) => {
   return {
     measurable: stories.filter(({ id }) => KPIS[id] !== undefined).length,
     passed: passed.length,
-    passedOnDefaults: passed.filter(({ settings }) => settings.length === 0)
-      .length,
+    proven: passed.filter(({ settings }) => settings.length === 0).length,
     run: ran.length,
     total: stories.length,
   };
@@ -320,8 +320,8 @@ const rowOf = ({ budgets, id, reason, result, seconds, settings, verdict }) => {
 };
 
 /** The counts as a sentence. @param {Counts} counts */
-const countLine = ({ measurable, passed, passedOnDefaults, run, total }) =>
-  `${String(run)} of ${String(total)} catalogue stories ran (${String(measurable)} have a KPI); ${String(passed)} passed, ${String(passedOnDefaults)} of them on a default Node.`;
+const countLine = ({ measurable, passed, proven, run, total }) =>
+  `${String(run)} of ${String(total)} catalogue stories ran (${String(measurable)} have a KPI); ${String(proven)} proven on a default Node, ${String(passed - proven)} more passed only with a setting beyond a user's default.`;
 
 /** The settings beyond a user's default, each once. @param {ReadonlyArray<StoryRun>} runs */
 const settingLines = (runs) => {
@@ -343,13 +343,13 @@ const settingLines = (runs) => {
 
 /** The tags with a story that ran, as a table. @param {Coverage["capabilities"]} capabilities */
 const tagLines = (capabilities) => [
-  "| Tag | Stories | Ran | Passed | On defaults |",
+  "| Tag | Stories | Ran | Proven | Passed with settings |",
   "| --- | --- | --- | --- | --- |",
   ...capabilities
     .filter(({ run }) => run > 0)
     .map(
-      ({ passed, passedOnDefaults, run, tag, total }) =>
-        `| ${tag} | ${String(total)} | ${String(run)} | ${String(passed)} | ${String(passedOnDefaults)} |`,
+      ({ passed, proven, run, tag, total }) =>
+        `| ${tag} | ${String(total)} | ${String(run)} | ${String(proven)} | ${String(passed - proven)} |`,
     ),
   "",
   `No story ran for: ${capabilities

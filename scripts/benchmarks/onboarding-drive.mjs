@@ -73,8 +73,13 @@ import { assertSandboxed } from "./sandbox.mjs";
  * What makes a run substituted, never the budget's measure
  * (`substitutions`): on a host that cannot run the Codex sandbox (no
  * bubblewrap, or user namespaces restricted), `--base HEAD` runs as
- * `--host-authority`; with `headroom: false`, the Node's CPU headroom check
- * is off, so a busy host cannot refuse the Session.
+ * `--host-authority`; with `headroom: false`, the Node's load limit is
+ * raised (`NO_LOAD_LIMIT`), so a busy host cannot refuse the Session; its
+ * memory and disk floors stay on.
+ *
+ * A typed line other than an install line that exits non-zero or takes too
+ * long, and a first answer that never comes, fail the story
+ * (`StoryFailure`); any other error means the drive could not judge it.
  *
  *   node scripts/benchmarks/onboarding-drive.mjs [--runs <n>]
  *
@@ -84,7 +89,7 @@ import { assertSandboxed } from "./sandbox.mjs";
  * @typedef {"documented" | "substituted"} RunKind
  * @typedef {Readonly<{ adaptations: ReadonlyArray<string>; firstAnswerMs: number; firstAnswerSeconds: number; kind: RunKind; notRun: number; prompts: number; ran: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed: `ran` commands the shell traced, `notRun` commands of the install lines it skipped, `firstAnswerMs` the clock's start to the Node's `recordedAt` of the first answer
  * @typedef {Readonly<{ packages: ReadonlyMap<string, string>; pnpm: string }>} Install what the install lines take, package ID to tarball path or registry spec, and the pnpm entry script they run
- * @typedef {Readonly<{ headroom?: boolean; install?: Install; markdown?: string }>} DriveOptions `headroom: false` turns the Node's CPU headroom check off, which makes the run substituted
+ * @typedef {Readonly<{ headroom?: boolean; install?: Install; markdown?: string }>} DriveOptions `headroom: false` raises the Node's load limit (`NO_LOAD_LIMIT`), which makes the run substituted
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
  * @typedef {{ adaptations: string[]; answeredAt?: number; began?: number; held: ChildProcess[]; install?: Install; nodes: number[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; umask: string; values: Map<string, string> }} Tally
@@ -107,6 +112,30 @@ const SOURCE_TREES = [
 ];
 
 export const READY_LINE = '"maia.node-api.ready"';
+
+/**
+ * The Node setting that keeps host load from refusing a Session, the
+ * schema's top value in place of the default 1 per CPU; the memory and disk
+ * floors stay on, unlike `headroom_enabled = false`.
+ */
+export const NO_LOAD_LIMIT = "max_load_per_cpu = 1000";
+
+/**
+ * A story step that did not do what the story expects of Maia: it fails the
+ * story. Any other error blocks it, since the run could not judge it.
+ */
+export class StoryFailure extends Error {}
+
+/**
+ * Runs one step the story judges: an error it throws fails the story,
+ * naming the step.
+ * @template T @param {string} what @param {Promise<T>} step @returns {Promise<T>}
+ */
+export const storyStep = (what, step) =>
+  step.catch((/** @type {unknown} */ error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new StoryFailure(`${what}: ${message}`.slice(0, 600));
+  });
 const STEP_TIMEOUT_MS = 60_000;
 const EXIT_TIMEOUT_MS = 15_000;
 const QUESTION = "[y/N] ";
@@ -275,7 +304,7 @@ const writeFixture = async (root, bin, { headroom, install }) => {
   await writePrograms(bin, install);
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\n${headroom ? "" : "headroom_enabled = false\n"}host_authority = "enabled"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
+    `[node]\n${headroom ? "" : `${NO_LOAD_LIMIT}\n`}host_authority = "enabled"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   initializeFixtureRepository(join(root, "repository"));
   runIsolatedGit({
@@ -756,17 +785,30 @@ const runLine = async (tally, { commands, typed }, fixture) => {
 };
 
 /**
+ * Runs one typed line: a failure fails the story, except on an install
+ * line, whose failure can be the registry's.
+ * @param {Tally} tally @param {import("./onboarding-flow.mjs").FlowLine} line @param {Fixture} fixture
+ */
+const judged = (tally, line, fixture) =>
+  programOf(line.typed) === "pnpm"
+    ? runLine(tally, line, fixture)
+    : storyStep("a typed line", runLine(tally, line, fixture));
+
+/**
  * Runs the lines in order, then waits for the first answer.
  * @param {import("./onboarding-flow.mjs").Flow} flow @param {Tally} tally @param {Fixture} fixture
  */
 const runFlow = async ({ lines }, tally, fixture) => {
   await lines.reduce(
-    (previous, line) => previous.then(() => runLine(tally, line, fixture)),
+    (previous, line) => previous.then(() => judged(tally, line, fixture)),
     Promise.resolve(),
   );
   if (tally.session === "")
-    throw new Error("'maia session create' printed no session");
-  const answer = await firstAnswer(tally.session, fixture);
+    throw new StoryFailure("'maia session create' printed no session");
+  const answer = await storyStep(
+    "the first answer",
+    firstAnswer(tally.session, fixture),
+  );
   tally.answeredAt = Date.parse(String(at(answer, ["recordedAt"])));
 };
 
@@ -786,7 +828,7 @@ const newTally = (headroom, install) => ({
   substitutions: headroom
     ? []
     : [
-        "the Node's CPU headroom check was off, so a busy host could not refuse the Session",
+        `the Node ran with ${NO_LOAD_LIMIT}, not the default 1, so host load could not refuse the Session; its memory and disk floors stayed on`,
       ],
   umask: "",
   values: new Map(),
@@ -811,18 +853,19 @@ const resultOf = (tally) => ({
 });
 
 /**
- * Until released, an exit, SIGINT or SIGTERM kills every held process group
- * and removes the drive's folders; the guard raises a signal again when no
- * other listener takes it.
+ * Until released, an exit, SIGINT or SIGTERM kills every held process group,
+ * every Node and every process `strays` names, and removes the drive's
+ * folders; the guard raises a signal again when no other listener takes it.
  * @param {Pick<Tally, "held" | "nodes">} tally @param {Pick<Fixture, "bin" | "root">} fixture
+ * @param {() => ReadonlyArray<number>} [strays] processes outside the held groups, read when the guard fires
  * @returns {() => void} the release
  */
-export const guardExit = (tally, fixture) => {
+export const guardExit = (tally, fixture, strays = () => []) => {
   const abandon = () => {
     tally.held.forEach((child) => {
       killGroup(child, "SIGKILL");
     });
-    tally.nodes.forEach((pid) => {
+    [...tally.nodes, ...strays()].forEach((pid) => {
       signalNode(pid, "SIGKILL");
     });
     [fixture.root, fixture.bin].forEach((path) => {

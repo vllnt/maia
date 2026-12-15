@@ -217,7 +217,7 @@ void test("the counts take the whole catalogue as total, and a pass with a setti
   assert.deepEqual(countsOf(STORIES, runs), {
     measurable: 3,
     passed: 2,
-    passedOnDefaults: 1,
+    proven: 1,
     run: 3,
     total: 4,
   });
@@ -230,7 +230,7 @@ void test("the counts take the whole catalogue as total, and a pass with a setti
 const counted = (tag, [total, measurable, run, passed, onDefaults]) => ({
   measurable,
   passed,
-  passedOnDefaults: onDefaults,
+  proven: onDefaults,
   run,
   tag,
   total,
@@ -278,7 +278,7 @@ void test("the coverage counts out of the catalogue and names each result file a
   assert.deepEqual(covered.counts, {
     measurable: 3,
     passed: 1,
-    passedOnDefaults: 1,
+    proven: 1,
     run: 2,
     total: 4,
   });
@@ -297,7 +297,7 @@ void test("the summary tables each story's verdict, budget, settings and time, a
   assert.match(summary, /commit `cccccccccccc` with uncommitted changes/u);
   assert.match(
     summary,
-    /2 of 4 catalogue stories ran \(3 have a KPI\); 1 passed, 1 of them on a default Node\./u,
+    /2 of 4 catalogue stories ran \(3 have a KPI\); 1 proven on a default Node, 0 more passed only with a setting beyond a user's default\./u,
   );
   assert.match(
     summary,
@@ -308,7 +308,7 @@ void test("the summary tables each story's verdict, budget, settings and time, a
     /\| steer \| blocked \| the Node exited \| 1 \| 12 s \|/u,
   );
   assert.match(summary, /- the Node allows host-authority Sessions \(steer\)/u);
-  assert.match(summary, /\| sessions \| 3 \| 2 \| 1 \| 1 \|/u);
+  assert.match(summary, /\| sessions \| 3 \| 2 \| 1 \| 0 \|/u);
   assert.match(summary, /No story ran for: resilience\./u);
 });
 

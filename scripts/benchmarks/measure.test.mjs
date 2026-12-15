@@ -40,10 +40,10 @@ import {
   rssOf,
   sandboxFixture,
   setUp,
-  storyStep,
   strayProcesses,
   tearDown,
 } from "./measure-node.mjs";
+import { storyStep } from "./onboarding-drive.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
