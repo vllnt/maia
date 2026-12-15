@@ -1,4 +1,11 @@
 import {
+  detectedReadinessOf,
+  EXECUTOR_SIGN_IN,
+  type ExecutorAccount,
+  executorAccountOf,
+  type ExecutorReadiness,
+} from "@maiaos/client-core/status-tone";
+import {
   type ConnectionDetectResult,
   type ConnectionListResult,
   type DetectedExecutor,
@@ -7,6 +14,7 @@ import {
   type SessionCreationOutcome,
   sessionExecutorKindSchema,
 } from "@maiaos/sdk";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -26,12 +34,17 @@ import {
   localNodeFoldersText,
 } from "../local-node/index.js";
 
-/** One check that changes nothing; a failed one names the next command to run. */
+/**
+ * One check that changes nothing; a failed one names the next command to run.
+ * A harness that was not set up passes with `state: "not-set-up"` and the
+ * command that sets it up.
+ */
 export type DoctorCheck = {
   readonly code: string;
   readonly detail?: string;
   readonly next?: string;
   readonly ok: boolean;
+  readonly state?: "not-set-up";
 };
 
 /** Where a check ran: this machine, or the Node `--node` names (the local Node by default). */
@@ -65,15 +78,14 @@ const answer = <TValue>(effect: CliNodeEffect<TValue> | undefined) =>
         (result) => (result.ok ? result.value : undefined),
       );
 
-const hasAccount = (
-  item: DetectedExecutor,
-  connections: ConnectionListResult | undefined,
-): boolean =>
-  item.connection?.state === "enabled" ||
-  (connections?.items ?? []).some(
-    (connection) =>
-      connection.executor === item.executor && connection.state === "enabled",
-  );
+type Account = ExecutorAccount &
+  Partial<Pick<ConnectionListResult["items"][number], "revision">>;
+
+/** The command that changes an account's state, or the list that shows its revision. */
+const connectionCommand = (verb: "disable" | "enable", account: Account) =>
+  account.revision === undefined
+    ? "maia connection list"
+    : `maia connection ${verb} ${account.connectionId} --expected-revision ${account.revision}`;
 
 /**
  * The Node's render of Codex's prompt with the worker keys (D-105): a Codex
@@ -103,30 +115,132 @@ const workerPromptChecks = (
   }
 };
 
-const vendorChecks = (
-  item: DetectedExecutor,
-  connections: ConnectionListResult | undefined,
-): readonly DoctorCheck[] => {
-  const { integration, login } = vendorWords(item.executor);
+/**
+ * A CLI with no account, with the reason `maia setup` skips it, from the same
+ * detection, and the step that helps: install it, put it on the Node's PATH,
+ * sign in with the CLI itself, or run setup.
+ */
+const notSetUp = (item: DetectedExecutor): DoctorCheck => {
+  const check = (detail: string, next: string): DoctorCheck => ({
+    code: item.executor,
+    detail,
+    next,
+    ok: true,
+    state: "not-set-up",
+  });
+  const { login: signIn, status: signInStatus } =
+    EXECUTOR_SIGN_IN[item.executor];
   if (!item.binary.found)
-    return [{ code: item.executor, detail: "not installed", ok: true }];
+    return check("not installed", `maia connection install ${item.executor}`);
+  if (!item.binary.onNodePath)
+    return check(
+      "not on the Node's PATH",
+      "start the Node from a shell that finds it, then maia setup",
+    );
+  if (item.auth === "none")
+    return check("signed out", `${signIn}, then maia setup`);
+  if (item.auth === "unknown")
+    return check("sign-in unknown", `${signInStatus}, then maia setup`);
+  if (item.endpoint?.credential === "env-key")
+    return check(
+      "custom endpoint reads a key variable",
+      item.endpoint.hint ?? "maia setup --dry-run",
+    );
+  return check("no account", "maia setup");
+};
+
+/** A turned-off account: a person's choice, never a failure. */
+const accountOff = (item: DetectedExecutor, account: Account): DoctorCheck => ({
+  code: item.executor,
+  detail: "account off",
+  next: connectionCommand("enable", account),
+  ok: true,
+  state: "not-set-up",
+});
+
+/** The account check of a set-up CLI, from the shared readiness. */
+const accountCheck = (
+  item: DetectedExecutor,
+  account: Account,
+  readiness: ExecutorReadiness,
+): DoctorCheck => {
+  const code = `${item.executor}.account`;
+  if (readiness === "account-off")
+    return {
+      code,
+      detail: `limited until ${account.limitedUntil ?? ""}`,
+      ok: true,
+    };
+  if (readiness !== "signed-out") return { code, ok: true };
+  return {
+    code,
+    detail: "signed out",
+    next:
+      account.configRoot.kind === "system-default"
+        ? EXECUTOR_SIGN_IN[item.executor].login
+        : `maia login ${vendorWords(item.executor).login}`,
+    ok: false,
+  };
+};
+
+/** The executable checks of a set-up CLI: installed and approved, and Codex's worker prompt. */
+const executableChecks = (
+  item: DetectedExecutor,
+  account: Account,
+): readonly DoctorCheck[] => {
+  const code = `${item.executor}.executable`;
+  if (!item.binary.found)
+    return [
+      {
+        code,
+        detail: "not installed",
+        next: `maia connection install ${item.executor}, or ${connectionCommand("disable", account)}`,
+        ok: false,
+      },
+    ];
   return [
-    {
-      code: `${item.executor}.account`,
-      next: `maia setup, or maia login ${login}`,
-      ok: hasAccount(item, connections),
-    },
-    {
-      code: `${item.executor}.executable`,
-      next: `maia integration plan ${integration}`,
-      ok: item.executableApproved,
-    },
+    item.executableApproved
+      ? { code, ok: true }
+      : {
+          code,
+          next: `maia integration plan ${vendorWords(item.executor).integration}`,
+          ok: false,
+        },
     ...workerPromptChecks(item, item.binary.version),
-  ].map((check) =>
-    check.ok && check.detail === undefined
-      ? { code: check.code, ok: true }
-      : check,
-  );
+  ];
+};
+
+/** One CLI's checks, and whether a Session can run on it now. */
+type Harness = {
+  readonly checks: readonly DoctorCheck[];
+  readonly ready: boolean;
+};
+
+/**
+ * A CLI counts as set up once it has an account, which `maia setup` or
+ * `maia login` made. Its readiness comes from the mapping web and `maia
+ * connection detect` share: a set-up CLI fails when its account has no
+ * sign-in, or its executable is missing or lacks approval. A CLI with no
+ * account, or with turned-off accounts alone, passes as not set up: the
+ * `worker` check fails when no CLI is ready.
+ */
+const harnessOf = (
+  item: DetectedExecutor,
+  accounts: readonly Account[],
+  now: number,
+): Harness => {
+  const account = executorAccountOf(item, accounts);
+  if (account === undefined) return { checks: [notSetUp(item)], ready: false };
+  if (account.state !== "enabled")
+    return { checks: [accountOff(item, account)], ready: false };
+  const readiness = detectedReadinessOf(item, account, now);
+  return {
+    checks: [
+      accountCheck(item, account, readiness),
+      ...executableChecks(item, account),
+    ],
+    ready: readiness === "ready" || readiness === "update-available",
+  };
 };
 
 /** A failed `session-cli` check: why, in one sentence, and the fix. */
@@ -171,22 +285,19 @@ const sessionCliChecks = (
 const nodeChecks = (
   detected: ConnectionDetectResult | undefined,
   connections: ConnectionListResult | undefined,
+  now: number,
 ): readonly DoctorCheck[] => {
   if (detected === undefined)
     return [{ code: "vendors", next: "maia connection detect", ok: false }];
-  const checks = detected.executors.flatMap((item) =>
-    vendorChecks(item, connections),
-  );
-  const usable = detected.executors.some(
-    (item) =>
-      item.binary.found &&
-      item.executableApproved &&
-      hasAccount(item, connections),
+  if (connections === undefined)
+    return [{ code: "accounts", next: "maia connection list", ok: false }];
+  const harnesses = detected.executors.map((item) =>
+    harnessOf(item, connections.items, now),
   );
   return [
-    ...checks,
+    ...harnesses.flatMap(({ checks }) => checks),
     ...sessionCliChecks(detected.sessionCli),
-    ...(usable
+    ...(harnesses.some(({ ready }) => ready)
       ? []
       : [
           {
@@ -199,11 +310,16 @@ const nodeChecks = (
   ];
 };
 
+const statusWord = (check: DoctorCheck): string => {
+  if (!check.ok) return "failed";
+  return check.state === "not-set-up" ? "not set up" : "ok";
+};
+
 const formatDoctor = (result: CliDoctorResult): string =>
   `Maia doctor ${result.ok ? "ok" : "failed"}${result.node === undefined ? "" : ` (Node ${result.node})`}\n${result.checks
     .map(
       (check) =>
-        `  ${check.code}${check.scope === "machine" ? " (this machine)" : ""}: ${check.ok ? "ok" : "failed"}${check.detail === undefined ? "" : ` (${check.detail})`}${check.ok || check.next === undefined ? "" : `; next: ${check.next}`}\n`,
+        `  ${check.code}${check.scope === "machine" ? " (this machine)" : ""}: ${statusWord(check)}${check.detail === undefined ? "" : ` (${check.detail})`}${check.next === undefined || (check.ok && check.state === undefined) ? "" : `; next: ${check.next}`}\n`,
     )
     .join("")}`;
 
@@ -436,7 +552,11 @@ const readNodeChecks = (dependencies: CommandContext["dependencies"]) =>
         integration: EXECUTOR_IDS.antigravity,
       }),
     );
-    return [...nodeChecks(detected, connections), ...antigravityChecks(agy)];
+    const now = yield* Clock.currentTimeMillis;
+    return [
+      ...nodeChecks(detected, connections, now),
+      ...antigravityChecks(agy),
+    ];
   });
 
 /** Every check; the vendor checks, or the smoke when asked, need a Node that answers. */

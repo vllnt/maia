@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { EXECUTOR_SIGN_IN } from "@maiaos/client-core/status-tone";
 import { type ConnectionSystemPreviewResult, EXECUTOR_IDS } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -193,16 +194,12 @@ const digestOf = (
     )
     .digest("hex")}`;
 
-/** The vendor's own sign-in and its status: a browser sign-in needs a person. */
-const SIGN_IN = {
-  [EXECUTOR_IDS.claudeCode]: ["claude auth login", "claude auth status"],
-  [EXECUTOR_IDS.codex]: ["codex login", "codex login status"],
-} as const;
-
 /** The command a person runs for a CLI setup must leave alone, where one exists. */
 const personCommand = (item: SetupItem): string | undefined => {
-  if (item.reason === "signed-out") return SIGN_IN[item.executor][0];
-  if (item.reason === "auth-unknown") return SIGN_IN[item.executor][1];
+  if (item.reason === "signed-out")
+    return EXECUTOR_SIGN_IN[item.executor].login;
+  if (item.reason === "auth-unknown")
+    return EXECUTOR_SIGN_IN[item.executor].status;
   if (item.reason === "name-taken") return "maia connection list";
   return item.reason === "settings-endpoint" ||
     item.reason === "env-key-endpoint"

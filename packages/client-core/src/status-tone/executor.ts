@@ -1,4 +1,8 @@
-import type { ConnectionListResult, DetectedExecutor } from "@maiaos/sdk";
+import {
+  type ConnectionListResult,
+  type DetectedExecutor,
+  EXECUTOR_IDS,
+} from "@maiaos/sdk";
 
 import type { StatusWords } from "./tone.js";
 
@@ -123,3 +127,18 @@ export const detectedReadinessOf = (
           account.configRoot.kind === "system-default")),
     updateAvailable: found.upkeep?.proposal?.kind === "update-available",
   });
+
+/**
+ * A CLI's own sign-in and its status check, the step a person takes when
+ * the CLI reports no sign-in or Maia cannot read it: a browser sign-in
+ * needs a person.
+ */
+export const EXECUTOR_SIGN_IN = {
+  [EXECUTOR_IDS.claudeCode]: {
+    login: "claude auth login",
+    status: "claude auth status",
+  },
+  [EXECUTOR_IDS.codex]: { login: "codex login", status: "codex login status" },
+} as const satisfies Readonly<
+  Record<DetectedExecutor["executor"], { login: string; status: string }>
+>;
