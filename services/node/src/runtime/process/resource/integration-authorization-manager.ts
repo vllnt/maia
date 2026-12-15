@@ -487,11 +487,14 @@ const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
  * where it kept it: the macOS host notices within 100 ms (its parent changes
  * or its control pipe closes), gives SIGTERM 1 second and then kills; the
  * Linux host's cleanup and its reaper's drain take at most 8 seconds; a
- * Windows host's job ends with its last handle, within its cleanup window.
+ * Windows host's job ends with its last handle, within its cleanup window. A
+ * cooperative Linux target has no host: it ends once it reads the end of the
+ * input its Node held, which the macOS host's grace also covers.
  */
 const containmentGraceMillis = {
   ["darwin_process_group"]: 5000,
   ["linux_cgroup_parent"]: 8000,
+  ["linux_process_group"]: 5000,
   ["windows_job"]: 8000,
 } as const satisfies Record<ProcessTreeContainment["kind"], number>;
 

@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { Writable } from "node:stream";
 
 import * as NodeStream from "@effect/platform-node-shared/NodeStream";
 import { Deferred, Effect, Ref } from "effect";
@@ -20,6 +21,7 @@ import {
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerService,
   processResourcePolicy,
+  type ProcessTreeContainment,
   type ResourceValue,
 } from "./contract/index.js";
 import {
@@ -28,6 +30,7 @@ import {
   unsampledProcessResourceObservations,
 } from "./health.js";
 import {
+  linuxProcessGroupContainment,
   OwnedProcessTreeTermination,
   type ProcessGroupKill,
 } from "./tree/index.js";
@@ -146,21 +149,52 @@ const retainOutput = (child: ChildProcess): ChildProcess => {
   return child;
 };
 
-const spawnTestChild = (request: ProcessResourceLaunchRequest) =>
-  retainOutput(
-    spawn(request.executable, request.arguments_, {
-      cwd: request.workingDirectory,
-      detached: process.platform !== "win32",
-      env: request.environment,
-      shell: false,
-      stdio: [
-        request.standardInput === "pipe" ? "pipe" : "ignore",
-        "pipe",
-        "pipe",
-      ],
-      windowsHide: true,
-    }),
+/**
+ * On Linux an authorized target starts behind a gate: a shell that leads a
+ * new process group, waits for one line on descriptor 3 and then becomes
+ * the target. The manager records the group with START before it
+ * opens the gate, so a Node that dies at any point leaves either a record
+ * that can prove the tree ended, or a target that never ran: a closed gate
+ * ends the shell.
+ */
+const LAUNCH_GATE = 'read -r _ <&3 || exit 125; exec 3<&-; exec "$0" "$@"';
+
+const gatedTestLaunch = process.platform === "linux";
+
+const spawnTestChild = (
+  request: ProcessResourceLaunchRequest,
+  gated: boolean,
+) => {
+  const options = {
+    cwd: request.workingDirectory,
+    detached: process.platform !== "win32",
+    env: request.environment,
+    shell: false,
+    windowsHide: true,
+  };
+  const input = request.standardInput === "pipe" ? "pipe" : "ignore";
+  return retainOutput(
+    gated
+      ? spawn(
+          "/bin/sh",
+          ["-c", LAUNCH_GATE, request.executable, ...request.arguments_],
+          { ...options, stdio: [input, "pipe", "pipe", "pipe"] },
+        )
+      : spawn(request.executable, request.arguments_, {
+          ...options,
+          stdio: [input, "pipe", "pipe"],
+        }),
   );
+};
+
+/** Opens the gate, or closes it so the shell ends without running the target. */
+const releaseLaunchGate = (child: ChildProcess | undefined, open: boolean) =>
+  Effect.sync(() => {
+    const gate = child?.stdio[3];
+    if (!(gate instanceof Writable)) return;
+    if (open) gate.end("\n");
+    else gate.destroy();
+  });
 
 const observeTestExit = (child: ChildProcess) => {
   const exit = Deferred.makeUnsafe<ManagedProcessExit, NodeRuntimeError>();
@@ -397,10 +431,16 @@ const requireAdmittedTestSpawn = Effect.fn(
   return yield* Effect.fail(admitted.failure);
 });
 
+/** How a test child starts: its prepared tree ID, and whether behind the gate. */
+type TestChildStart = {
+  readonly gated?: boolean;
+  readonly preparedTreeId?: string;
+};
+
 const startTestChild = (
   context: TestSpawnContext,
   request: ProcessResourceLaunchRequest,
-  preparedTreeId?: string,
+  start: TestChildStart,
 ) =>
   Effect.try({
     catch: () =>
@@ -408,12 +448,12 @@ const startTestChild = (
         "transport_failed",
         "The test managed process could not be started.",
       ),
-    try: () => spawnTestChild(request),
+    try: () => spawnTestChild(request, start.gated === true),
   }).pipe(
     Effect.map((child) => ({
       child,
       treeId:
-        preparedTreeId ??
+        start.preparedTreeId ??
         (child.pid === undefined
           ? `unavailable-${String(context.processes.size + 1)}`
           : String(child.pid)),
@@ -425,9 +465,9 @@ const trackSpawnedTestProcess = Effect.fn(
 )(function* (
   context: TestSpawnContext,
   request: ProcessResourceLaunchRequest,
-  preparedTreeId?: string,
+  start: TestChildStart = {},
 ) {
-  const started = yield* startTestChild(context, request, preparedTreeId);
+  const started = yield* startTestChild(context, request, start);
   if (started.child.stderr === null || started.child.stdout === null) {
     return yield* unavailableTestOutput(started.child);
   }
@@ -518,11 +558,25 @@ const failAuthorizedPreparation = Effect.fn(
   return yield* Effect.fail(failure);
 });
 
+/** Records START; a vendor launch also records where its tree lives. */
+const recordPreparedToStart = (
+  lifecycle: TestAuthorizationLifecycle,
+  treeId: string,
+  containment?: ProcessTreeContainment,
+) =>
+  "vouchTarget" in lifecycle
+    ? lifecycle.onPreparedToStart(treeId, containment)
+    : lifecycle.onPreparedToStart(treeId);
+
 const prepareAuthorizedTestLaunch = Effect.fn(
   "TestProcessResourceManager.prepareAuthorizedLaunch",
-)(function* (launch: TestAuthorizedLaunch, treeId: string) {
+)(function* (
+  launch: TestAuthorizedLaunch,
+  treeId: string,
+  containment?: ProcessTreeContainment,
+) {
   const prepared = yield* Effect.result(
-    launch.lifecycle.onPreparedToStart(treeId),
+    recordPreparedToStart(launch.lifecycle, treeId, containment),
   );
   if (prepared._tag === "Failure") {
     return yield* failAuthorizedPreparation(
@@ -580,6 +634,61 @@ const requireAuthorizedAdmission = Effect.fn(
   );
 });
 
+const spawnAuthorizedTestTree = Effect.fn(
+  "TestProcessResourceManager.spawnAuthorizedTree",
+)(function* (
+  launch: TestAuthorizedLaunch,
+  request: ProcessResourceLaunchRequest,
+  options: {
+    readonly gated: boolean;
+    /** Settles the permit when the spawn fails. */
+    readonly settlement: Effect.Effect<void, NodeRuntimeError>;
+    readonly treeId: string;
+  },
+) {
+  const launched = yield* Effect.result(
+    trackSpawnedTestProcess(launch.context, request, {
+      gated: options.gated,
+      preparedTreeId: options.treeId,
+    }),
+  );
+  if (launched._tag === "Success") return launched.success;
+  return yield* failAuthorizedPreparation(
+    launch,
+    options.settlement,
+    launched.failure,
+  );
+});
+
+/**
+ * Starts the gated shell, records START with its group, then opens the gate;
+ * a refused START closes it, so the target never runs.
+ */
+const launchGatedTestProcess = Effect.fn(
+  "TestProcessResourceManager.launchGated",
+)(function* (
+  launch: TestAuthorizedLaunch,
+  request: ProcessResourceLaunchRequest,
+  treeId: string,
+) {
+  const process_ = yield* spawnAuthorizedTestTree(launch, request, {
+    gated: true,
+    settlement: launch.lifecycle.onLaunchFailed("failed"),
+    treeId,
+  });
+  const child = launch.context.processes.get(treeId);
+  const containment =
+    child?.pid === undefined
+      ? undefined
+      : yield* linuxProcessGroupContainment(child.pid);
+  yield* prepareAuthorizedTestLaunch(launch, treeId, containment).pipe(
+    Effect.onError(() => releaseLaunchGate(child, false)),
+    Effect.andThen(releaseLaunchGate(child, true)),
+    Effect.uninterruptible,
+  );
+  return process_;
+});
+
 const launchAuthorizedTestProcess = Effect.fn(
   "TestProcessResourceManager.launchAuthorized",
 )(function* (
@@ -588,16 +697,14 @@ const launchAuthorizedTestProcess = Effect.fn(
 ) {
   const admitted = yield* requireAuthorizedAdmission(launch, request);
   const treeId = nextAuthorizedTreeId(launch.context);
+  if (gatedTestLaunch)
+    return yield* launchGatedTestProcess(launch, admitted, treeId);
   yield* prepareAuthorizedTestLaunch(launch, treeId);
-  const launched = yield* Effect.result(
-    trackSpawnedTestProcess(launch.context, admitted, treeId),
-  );
-  if (launched._tag === "Success") return launched.success;
-  return yield* failAuthorizedPreparation(
-    launch,
-    launch.lifecycle.onTreeSettled("failed"),
-    launched.failure,
-  );
+  return yield* spawnAuthorizedTestTree(launch, admitted, {
+    gated: false,
+    settlement: launch.lifecycle.onTreeSettled("failed"),
+    treeId,
+  });
 });
 
 const requireAuthorizedLifecycle = Effect.fn(

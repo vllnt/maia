@@ -2,6 +2,7 @@ export {
   checkProcessTreeContainment,
   decodeProcessTreeContainment,
   linuxCgroupParentFromMembership,
+  linuxProcessGroupContainment,
   type ProcessTreeContainmentCheck,
   type ProcessTreeContainmentChecker,
 } from "./containment.js";
