@@ -70,6 +70,8 @@ export type NodeServiceResult =
       readonly command: "service.start";
       readonly profile: string;
       readonly schema: typeof SERVICE_SCHEMA;
+      /** This `maia-node`'s version, so a caller that starts it needs no `--version` run. */
+      readonly version: string;
     })
   | (ServiceResult & {
       readonly command: "service.install" | "service.remove";
@@ -172,13 +174,17 @@ export const parseServiceCommandLine = (
     : INVALID_PROFILE_MESSAGE;
 };
 
-const runStart = (request: ServiceHost & { readonly profile: string }) =>
+const runStart = (
+  request: ServiceHost & { readonly profile: string },
+  version: string,
+) =>
   startMachineService(request).pipe(
     Effect.map((start): NodeServiceResult => ({
       ...start,
       command: "service.start",
       profile: request.profile,
       schema: SERVICE_SCHEMA,
+      version,
     })),
   );
 
@@ -186,9 +192,10 @@ const runStart = (request: ServiceHost & { readonly profile: string }) =>
 export const runServiceCommand = (
   command: ServiceCommandLine,
   host: ServiceHost,
+  version: string,
 ): Effect.Effect<NodeServiceResult, ServiceError, ServiceServices> => {
   const request = { ...host, ...command };
-  if (command.command === "start") return runStart(request);
+  if (command.command === "start") return runStart(request, version);
   if (command.command === "show") {
     return showService(request).pipe(
       Effect.map((status) => ({
@@ -408,6 +415,8 @@ type ServiceCommandLineOptions = {
   readonly host?: ServiceHost;
   readonly io: Io;
   readonly services?: Layer.Layer<ServiceServices>;
+  /** This `maia-node`'s version, which `service start` reports. */
+  readonly version: string;
 };
 
 /**
@@ -421,6 +430,7 @@ export const runServiceCommandLine = (
     host,
     io,
     services = serviceServicesLayer,
+    version,
   }: ServiceCommandLineOptions,
 ): Effect.Effect<number> => {
   const parsed = parseServiceCommandLine(arguments_);
@@ -430,7 +440,7 @@ export const runServiceCommandLine = (
     return Effect.sync(() => reportError(error, EXIT_USAGE, output));
   }
   return (host === undefined ? currentHost(home) : Effect.succeed(host)).pipe(
-    Effect.flatMap((machine) => runServiceCommand(parsed, machine)),
+    Effect.flatMap((machine) => runServiceCommand(parsed, machine, version)),
     Effect.provide(services),
     Effect.map((result) => reportSuccess(result, output)),
     Effect.catch((error) => Effect.sync(() => reportFailure(error, output))),
