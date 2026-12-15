@@ -194,7 +194,7 @@ const digestOf = (
     .digest("hex")}`;
 
 /** The vendor's own sign-in and its status: a browser sign-in needs a person. */
-const SIGN_IN = {
+export const SIGN_IN = {
   [EXECUTOR_IDS.claudeCode]: ["claude auth login", "claude auth status"],
   [EXECUTOR_IDS.codex]: ["codex login", "codex login status"],
 } as const;

@@ -60,6 +60,29 @@ const accounts = (
   items: ConnectionListResult["items"],
 ): ConnectionListResult => ({ items, method: "connection.list" });
 
+const nil: null = JSON.parse("null");
+
+type Listed = ConnectionListResult["items"][number];
+
+/** An account in `connection.list`, by default Codex's system-default one. */
+const listed = (overrides: Partial<Listed> = {}): Listed => ({
+  configRoot: { kind: "system-default" },
+  connectionId: "connection_01",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  executor: "codex-cli",
+  limitedUntil: nil,
+  maxConcurrentSessions: 2,
+  name: "codex",
+  revision: "3",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  ...overrides,
+});
+
+/** The list a Node with Codex's system-default account answers. */
+const CODEX_LISTED = accounts([listed()]);
+
 const run = async (
   dependencies: Partial<CliDependencies>,
   argv: readonly string[] = ["--json", "doctor"],
@@ -104,7 +127,7 @@ void test("doctor passes when the Node runs and a worker has an account and an a
           }),
         ),
       }),
-    listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+    listConnections: () => Effect.succeed({ ok: true, value: CODEX_LISTED }),
     readStatus: () => Effect.succeed(NODE_STATUS),
   });
   assert.equal(code, 0);
@@ -184,10 +207,39 @@ const claude = (overrides: Partial<Executor> = {}): Executor => ({
   ...overrides,
 });
 
-/** A doctor run whose Node detects this Claude Code and this Codex. */
+/** A Claude Code account in `connection.list`, by default one `maia login` made. */
+const claudeAccount = (overrides: Partial<Listed> = {}): Listed =>
+  listed({
+    configRoot: {
+      kind: "maia-managed",
+      path: "/home/example/.maia/accounts/c1",
+    },
+    connectionId: "connection_claude",
+    executor: "claude-code",
+    name: "claude",
+    ...overrides,
+  });
+
+/** The system-default accounts a Node lists for the Connections detection names. */
+const systemAccounts = (items: readonly Executor[]): readonly Listed[] =>
+  items.flatMap((item) =>
+    item.connection === undefined
+      ? []
+      : [
+          listed({
+            connectionId: item.connection.connectionId,
+            executor: item.executor,
+            name: item.connection.name,
+            state: item.connection.state,
+          }),
+        ],
+  );
+
+/** A doctor run whose Node detects this Claude Code and this Codex, and lists these accounts. */
 const withExecutors = (
   [claudeItem, codexItem]: readonly [Executor, Executor],
   argv: readonly string[] = ["--json", "doctor"],
+  extra: ConnectionListResult["items"] = [],
 ) =>
   run(
     {
@@ -199,7 +251,14 @@ const withExecutors = (
             method: "connection.detect",
           },
         }),
-      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      listConnections: () =>
+        Effect.succeed({
+          ok: true,
+          value: accounts([
+            ...systemAccounts([claudeItem, codexItem]),
+            ...extra,
+          ]),
+        }),
       readStatus: () => Effect.succeed(NODE_STATUS),
     },
     argv,
@@ -220,7 +279,7 @@ void test("doctor passes with Codex alone and reports a signed-out Claude Code a
   assert.deepEqual(result.checks[2], {
     code: "claude-code",
     detail: "signed out",
-    next: "maia login claude, then maia setup",
+    next: "claude auth login, then maia setup",
     ok: true,
     scope: "node",
     state: "not-set-up",
@@ -229,7 +288,7 @@ void test("doctor passes with Codex alone and reports a signed-out Claude Code a
   assert.equal(text.code, 0);
   assert.match(
     text.stdout,
-    /^Maia doctor ok\n(?:.*\n)* {2}claude-code: not set up \(signed out\); next: maia login claude, then maia setup\n/u,
+    /^Maia doctor ok\n(?:.*\n)* {2}claude-code: not set up \(signed out\); next: claude auth login, then maia setup\n/u,
   );
 
   const absent = await withExecutors(
@@ -284,7 +343,7 @@ void test("doctor fails a set-up harness that is signed out or whose executable 
   assert.equal(signedOut.code, 70);
   assert.match(
     signedOut.stdout,
-    /claude-code\.account: failed \(signed out\); next: maia login claude\n/u,
+    /claude-code\.account: failed \(signed out\); next: claude auth login\n/u,
   );
 
   const unapproved = await withExecutors(
@@ -302,6 +361,96 @@ void test("doctor fails a set-up harness that is signed out or whose executable 
     unapproved.stdout,
     /claude-code\.executable: failed; next: maia integration plan claude-code\n/u,
   );
+
+  const uninstalled = await withExecutors(
+    [claude({ auth: "unknown", binary: { found: false } }), ready],
+    ["doctor"],
+    [claudeAccount()],
+  );
+  assert.equal(uninstalled.code, 70);
+  assert.match(
+    uninstalled.stdout,
+    /claude-code\.executable: failed \(not installed\); next: maia connection install claude-code, or maia connection disable connection_claude --expected-revision 3\n/u,
+  );
+});
+
+void test("doctor passes an account maia login made although the CLI's own sign-in is out", async () => {
+  const managed = await withExecutors(
+    [
+      claude({ executableApproved: true }),
+      codex({ auth: "unknown", binary: { found: false } }),
+    ],
+    ["doctor"],
+    [claudeAccount()],
+  );
+  assert.equal(managed.code, 0);
+  assert.match(managed.stdout, /claude-code\.account: ok\n/u);
+  assert.match(managed.stdout, /claude-code\.executable: ok\n/u);
+
+  const refused = await withExecutors(
+    [claude({ executableApproved: true }), codex({ connection: ENABLED })],
+    ["doctor"],
+    [
+      claudeAccount({
+        usage: {
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          unavailable: { reason: "signed_out" },
+          windows: [],
+        },
+      }),
+    ],
+  );
+  assert.equal(refused.code, 70);
+  assert.match(
+    refused.stdout,
+    /claude-code\.account: failed \(signed out\); next: maia login claude\n/u,
+  );
+});
+
+void test("doctor fails closed when the Node does not list its accounts", async () => {
+  const { code, stdout } = await run(
+    {
+      detectConnections: () =>
+        Effect.succeed({ ok: true, value: detected(codex({})) }),
+      listConnections: () =>
+        Effect.succeed({
+          error: {
+            code: "node_unavailable",
+            message: "The Node refused.",
+            retryable: true,
+          },
+          ok: false,
+        }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    },
+    ["doctor"],
+  );
+  assert.equal(code, 70);
+  assert.match(stdout, /accounts: failed; next: maia connection list\n/u);
+});
+
+void test("doctor names why setup skips a CLI and reports a turned-off account as off", async () => {
+  const ready = codex({ connection: ENABLED });
+  const unknown = await withExecutors(
+    [claude({ auth: "unknown" }), ready],
+    ["doctor"],
+  );
+  assert.equal(unknown.code, 0);
+  assert.match(
+    unknown.stdout,
+    /claude-code: not set up \(sign-in unknown\); next: claude auth status, then maia setup\n/u,
+  );
+
+  const off = await withExecutors(
+    [claude({ auth: "vendor-login", executableApproved: true }), ready],
+    ["doctor"],
+    [claudeAccount({ state: "disabled" })],
+  );
+  assert.equal(off.code, 0);
+  assert.match(
+    off.stdout,
+    /claude-code: not set up \(account off\); next: maia connection enable connection_claude --expected-revision 3\n/u,
+  );
 });
 
 void test("doctor names the next command for each failure, and stops at an unreachable Node", async () => {
@@ -314,7 +463,7 @@ void test("doctor names the next command for each failure, and stops at an unrea
             codex({ connection: ENABLED, executableApproved: false }),
           ),
         }),
-      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      listConnections: () => Effect.succeed({ ok: true, value: CODEX_LISTED }),
       readStatus: () => Effect.succeed(NODE_STATUS),
     },
     ["doctor"],
@@ -369,7 +518,7 @@ const withPrompt = (
             }),
           ),
         }),
-      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      listConnections: () => Effect.succeed({ ok: true, value: CODEX_LISTED }),
       readStatus: () => Effect.succeed(NODE_STATUS),
     },
     ["doctor"],
@@ -475,7 +624,7 @@ const withSessionCli = (
           },
         });
       },
-      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      listConnections: () => Effect.succeed({ ok: true, value: CODEX_LISTED }),
       readStatus: () => Effect.succeed(NODE_STATUS),
     },
     ["doctor"],
@@ -703,7 +852,7 @@ const antigravityDoctorNode = (
         }),
       ),
     }),
-  listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+  listConnections: () => Effect.succeed({ ok: true, value: CODEX_LISTED }),
   readStatus: () => Effect.succeed(NODE_STATUS),
   statusAntigravityIntegration: (input) => {
     asked.push(input);
