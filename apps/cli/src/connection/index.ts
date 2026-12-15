@@ -38,7 +38,6 @@ export {
   ConnectionNodeError,
   findConnectionByName,
 } from "./resolve.js";
-export { SIGN_IN } from "./setup-file.js";
 export {
   runConnectionDetect,
   runConnectionInstall,

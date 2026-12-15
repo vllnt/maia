@@ -1,5 +1,6 @@
 import {
   detectedReadinessOf,
+  EXECUTOR_SIGN_IN,
   type ExecutorAccount,
   executorAccountOf,
   type ExecutorReadiness,
@@ -28,7 +29,6 @@ import {
   readDuration,
   writeSuccess,
 } from "../command-line/index.js";
-import { SIGN_IN } from "../connection/index.js";
 import {
   type CliNodeEffect,
   localNodeFoldersText,
@@ -128,7 +128,8 @@ const notSetUp = (item: DetectedExecutor): DoctorCheck => {
     ok: true,
     state: "not-set-up",
   });
-  const [signIn, signInStatus] = SIGN_IN[item.executor];
+  const { login: signIn, status: signInStatus } =
+    EXECUTOR_SIGN_IN[item.executor];
   if (!item.binary.found)
     return check("not installed", `maia connection install ${item.executor}`);
   if (!item.binary.onNodePath)
@@ -176,7 +177,7 @@ const accountCheck = (
     detail: "signed out",
     next:
       account.configRoot.kind === "system-default"
-        ? SIGN_IN[item.executor][0]
+        ? EXECUTOR_SIGN_IN[item.executor].login
         : `maia login ${vendorWords(item.executor).login}`,
     ok: false,
   };
