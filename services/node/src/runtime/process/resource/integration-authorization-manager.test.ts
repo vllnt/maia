@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -768,6 +769,51 @@ describe("codex integration authorization manager", () => {
       state: "terminal",
     });
     expect(observed.authorizationState).toBe("active");
+  });
+
+  it("keeps one storage connection through a launch, closes it with its scope, and settles a tree that ends after that", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    // SQLite deletes the log when the last connection to the file closes: between steps, the log stays while the manager keeps its connection.
+    const logHeld = () => existsSync(`${databasePath}-wal`);
+    const { authorization, held } = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          const afterRecovery = logHeld();
+          yield* wrapped.spawn(baseRequest());
+          const afterLaunch = logHeld();
+          const launched = (yield* Ref.get(authorizedCalls))[0]?.authorization
+            ?.codex;
+          if (launched === undefined) {
+            throw new Error("expected codex authorization");
+          }
+          yield* launched.onPreparedToStart("process_held_connection", {
+            ...darwinTree,
+            processGroupId: 6001,
+          });
+          return {
+            authorization: launched,
+            held: [afterRecovery, afterLaunch, logHeld()],
+          };
+        }),
+      ),
+    );
+    const afterScope = logHeld();
+    const settled = await Effect.runPromise(
+      Effect.result(authorization.onTreeSettled("completed")),
+    );
+
+    expect(held).toEqual([true, true, true]);
+    expect(afterScope).toBe(false);
+    expect(settled).toMatchObject({ _tag: "Success" });
+    expect(logHeld()).toBe(false);
+    expect(readPermitTerminal(databasePath, authorization.permitId)).toEqual({
+      reason: "completed",
+      state: "terminal",
+    });
+    expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
   it("settles a late START as expired and keeps the authorization usable", async () => {
