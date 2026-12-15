@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Deferred, Effect, FileSystem, Schedule, Schema, Stream } from "effect";
+import { Deferred, Effect, FileSystem, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 
@@ -26,14 +26,6 @@ const cliBin = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const PROFILE = "kill-restart";
-/** The stand-in streams this answer in chunks 50 ms apart. */
-export const STREAMED_CHUNKS = 80;
-/** The kill lands once the stand-in streamed this part of its answer. */
-export const CHUNKS_BEFORE_KILL = 10;
-export const KILL_RESTART_TIMEOUT_MILLISECONDS = 150_000;
-const POLL = Schedule.spaced("50 millis");
-/** 20 seconds of polls: a Node start or a stream on a loaded host. */
-const POLLS = 400;
 
 /** A private root outside /tmp, which a Linux Node refuses for Codex: Codex's sandbox hides /tmp. */
 export type KillRestartRoot = {
@@ -220,6 +212,20 @@ const spawnNode = (root: KillRestartRoot) =>
     },
   );
 
+/** A failure naming how a Node that never became ready ended, with the end of its output. */
+const nodeEnded = (root: KillRestartRoot, tag: string, code: number) =>
+  Effect.forEach(["stdout", "stderr"], (stream) =>
+    FileSystem.FileSystem.use((fs) =>
+      fs.readFileString(root.path(`${tag}-${stream}.log`)),
+    ).pipe(Effect.map((text) => `${stream}: ${text.slice(-1500)}`)),
+  ).pipe(
+    Effect.flatMap((output) =>
+      Effect.fail(
+        new Error(`The ${tag} exited ${String(code)}. ${output.join("\n")}`),
+      ),
+    ),
+  );
+
 /**
  * Starts the built `maia-node` as a person does, in its own cgroup, and
  * waits for its readiness line. Its own process alone: a kill signals that
@@ -232,17 +238,14 @@ export const startProductNode = (root: KillRestartRoot, tag: string) =>
     yield* Deferred.await(ready).pipe(
       Effect.raceFirst(
         handle.exitCode.pipe(
-          Effect.andThen(Effect.fail(new Error(`The ${tag} ended.`))),
+          Effect.tap(() => Effect.sleep("200 millis")),
+          Effect.flatMap((code) => nodeEnded(root, tag, code)),
         ),
       ),
       Effect.timeout("20 seconds"),
     );
     return handle;
   });
-
-const cliEnvelope = Schema.Struct({
-  result: Schema.Struct({ result: Schema.Unknown }),
-});
 
 /** The built CLI under this Node's profile, with `--json`. */
 const cliCommand = (
@@ -256,8 +259,8 @@ const cliCommand = (
   ...arguments_,
 ];
 
-/** One CLI call as a person types it: its `--json` result, or a failure that names what it printed. */
-const cli = (
+/** One CLI call as a person types it: what it printed, or a failure that names it. */
+export const cli = (
   root: KillRestartRoot,
   arguments_: readonly string[],
   input?: string,
@@ -272,136 +275,4 @@ const cli = (
             ),
           ),
     ),
-    Effect.map(
-      (stdout) =>
-        Schema.decodeUnknownSync(cliEnvelope)(JSON.parse(stdout)).result.result,
-    ),
-  );
-
-const planResult = Schema.Struct({
-  plan: Schema.Struct({ planId: Schema.String }),
-});
-const projectResult = Schema.Struct({ projectId: Schema.String });
-const workspaceResult = Schema.Struct({
-  items: Schema.Tuple([Schema.Struct({ id: Schema.String })]),
-});
-const sessionResult = Schema.Struct({
-  items: Schema.Tuple([Schema.Struct({ sessionId: Schema.String })]),
-});
-
-/** Approves the stand-in Codex: plan, then apply that plan. */
-const approveCodex = (root: KillRestartRoot) =>
-  cli(root, ["integration", "plan", "codex"]).pipe(
-    Effect.map(Schema.decodeUnknownSync(planResult)),
-    Effect.flatMap(({ plan }) =>
-      cli(root, ["integration", "apply", "codex", "--plan", plan.planId]),
-    ),
-  );
-
-const GRANT = ["connection", "grant", "set"];
-
-/** Adds a Codex account and grants it to the Project: preview, then confirm the preview. */
-const grantCodexAccount = (root: KillRestartRoot, projectId: string) =>
-  Effect.gen(function* () {
-    yield* cli(root, [
-      "connection",
-      "create",
-      "--name",
-      "codex-1",
-      "--harness",
-      "codex-cli",
-      "--root",
-      "maia-managed",
-    ]);
-    const preview = yield* run(
-      root.environment,
-      cliCommand([...GRANT, "codex-1", "--project", projectId, "--dry-run"]),
-    );
-    yield* cli(root, [...GRANT, "--confirm-stdin"], preview.stdout);
-  });
-
-/**
- * What a person does once: approve Codex, add the repository and a Codex
- * account. Answers the Workspace the Project made.
- */
-export const setUpAsPerson = (root: KillRestartRoot) =>
-  Effect.gen(function* () {
-    yield* approveCodex(root);
-    const { projectId } = Schema.decodeUnknownSync(projectResult)(
-      yield* cli(root, ["project", "register", root.path("repo")]),
-    );
-    yield* grantCodexAccount(root, projectId);
-    const { items } = Schema.decodeUnknownSync(workspaceResult)(
-      yield* cli(root, ["workspace", "list", "--project", projectId]),
-    );
-    return items[0].id;
-  });
-
-/** Starts a Codex Session whose first turn streams a long answer. */
-export const startCodexSession = (root: KillRestartRoot, workspaceId: string) =>
-  cli(root, [
-    "session",
-    "create",
-    "--workspace",
-    workspaceId,
-    "--harness",
-    "codex-cli",
-    "--text",
-    "Stream a long answer.",
-  ]).pipe(
-    Effect.map(Schema.decodeUnknownSync(sessionResult)),
-    Effect.map(({ items }) => items[0].sessionId),
-  );
-
-/** Sends the person's next message and waits until its turn ends. */
-export const sendTurn = (
-  root: KillRestartRoot,
-  sessionId: string,
-  message: string,
-) =>
-  cli(
-    root,
-    [
-      "session",
-      "turn",
-      "send",
-      "--session",
-      sessionId,
-      "--prompt-stdin",
-      "--wait",
-    ],
-    message,
-  );
-
-const lines = (root: KillRestartRoot, name: string) =>
-  FileSystem.FileSystem.use((fs) => fs.readFileString(root.path(name))).pipe(
-    Effect.map((text) => text.split("\n").filter((line) => line !== "")),
-    Effect.orElseSucceed((): readonly string[] => []),
-  );
-
-/** The chunks the stand-in streamed so far. */
-export const streamedChunks = (root: KillRestartRoot) =>
-  Effect.map(lines(root, "codex.log.emitted"), (all) => all.length);
-
-/** The process of each stand-in turn, as it wrote it when the turn began. */
-export const standInProcesses = (root: KillRestartRoot) =>
-  Effect.map(lines(root, "codex.log.pids"), (all) => all.map(Number));
-
-/** Retries `check` every 50 ms for 20 seconds; fails naming `what` after that. */
-export const until = <TError, TRequirements>(
-  check: Effect.Effect<boolean, TError, TRequirements>,
-  what: string,
-) =>
-  check.pipe(
-    Effect.flatMap((holds) =>
-      holds ? Effect.void : Effect.fail(new Error(`Not yet: ${what}.`)),
-    ),
-    Effect.retry({ schedule: POLL, times: POLLS }),
-  );
-
-/** Whether a process of that ID runs; signal 0 delivers nothing. */
-export const running = (processId: number) =>
-  Effect.try(() => process.kill(processId, 0)).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
   );
