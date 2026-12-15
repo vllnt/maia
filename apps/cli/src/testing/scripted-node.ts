@@ -35,6 +35,10 @@ import {
   makeSessionMarksClient,
   type SessionMarks,
 } from "../session/marks/index.js";
+import {
+  makeSessionNavigationClient,
+  type SessionNavigation,
+} from "../session/search/index.js";
 
 import { NODE_STATUS } from "./node-status.js";
 
@@ -278,4 +282,16 @@ export const scriptedSessionBranching = (
     ...makeSessionBranchingClient(node),
     ...makeSessionMarksClient(node),
   };
+};
+
+/**
+ * The typed call, which resolves references, and Session search and
+ * placement, both through the real SDK client over one scripted transport.
+ */
+export const scriptedSessionNavigation = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[] = [],
+): Pick<CliDependencies, "call"> & SessionNavigation => {
+  const node = scriptedOperations(answer, requests);
+  return { ...makeCallClient(node), ...makeSessionNavigationClient(node) };
 };

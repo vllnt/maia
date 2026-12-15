@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from "react";
 
 import {
-  type LocalNodeCallResult,
   type LocalNodeClient,
   MAX_TURN_INPUT_BYTES,
+  type TurnSteerConfirmResult,
+  type TurnSteerPreviewResult,
 } from "@maiaos/sdk";
 
 import {
@@ -15,9 +16,9 @@ import {
 import { useHost } from "../../../host/index.js";
 import { Meta, Moment } from "../../../screens/index.js";
 
-type SteerPreview = LocalNodeCallResult<"turn.steer.preview">;
+type SteerPreview = TurnSteerPreviewResult;
 
-type Steered = LocalNodeCallResult<"turn.steer.confirm">;
+type Steered = TurnSteerConfirmResult;
 
 type SteerState = PreviewConfirmState<SteerPreview, Steered>;
 
@@ -31,7 +32,7 @@ export type SteerDraft = {
 };
 
 /**
- * The two requests of a steer, on the SDK's typed call: the preview of a draft,
+ * The two requests of a steer, on the SDK's typed methods: the preview of a draft,
  * then the confirmation that sends back what the preview bound (its input,
  * digest, proof and expiry) under the same command ID.
  */
@@ -39,8 +40,7 @@ export const steerRun = (
   client: LocalNodeClient,
 ): PreviewConfirmRun<SteerDraft, SteerPreview, Steered> => ({
   confirm: (_draft, preview, { commandId, options }) =>
-    client.call(
-      "turn.steer.confirm",
+    client.confirmTurnSteer(
       {
         commandId,
         expectedRevision: preview.expectedRevision,
@@ -53,8 +53,7 @@ export const steerRun = (
       options,
     ),
   preview: ({ sessionRevision, text, turnId }, { commandId, options }) =>
-    client.call(
-      "turn.steer.preview",
+    client.previewTurnSteer(
       {
         commandId,
         expectedRevision: sessionRevision,

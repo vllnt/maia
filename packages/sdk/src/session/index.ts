@@ -6,3 +6,5 @@ export {
   type SessionMailboxClient,
 } from "./mailbox.js";
 export { type SessionMarksClient } from "./marks.js";
+export { type SessionNavigationClient } from "./navigation.js";
+export { type TurnSteerClient } from "./steer.js";

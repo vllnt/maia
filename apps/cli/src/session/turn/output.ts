@@ -1,6 +1,5 @@
 import type {
   FailureDetail,
-  LocalNodeCallResult,
   TurnAttachmentPolicyResult,
   TurnAttachmentReadResult,
   TurnCancelResult,
@@ -10,6 +9,8 @@ import type {
   TurnQueuePromoteResult,
   TurnSendResult,
   TurnShowResult,
+  TurnSteerConfirmResult,
+  TurnSteerPreviewResult,
   TurnTokenUsage,
   TurnWaitResult,
 } from "@maiaos/sdk";
@@ -23,8 +24,8 @@ import {
 } from "../../command-line/index.js";
 import { formatFailure } from "../output/index.js";
 
-type SteerPreview = LocalNodeCallResult<"turn.steer.preview">;
-type SteerConfirmed = LocalNodeCallResult<"turn.steer.confirm">;
+type SteerPreview = TurnSteerPreviewResult;
+type SteerConfirmed = TurnSteerConfirmResult;
 
 export type CliTurnMutation = {
   readonly command:
