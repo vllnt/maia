@@ -162,6 +162,12 @@ The Node printed `The managed Pi worker package is writable by group or others` 
 
 Installing again does not help: pnpm reuses the copies it already made, with the same access. For the next release, install under `umask 022` (step 1).
 
+### The Node stops with "no longer matches the fingerprint"
+
+The Node printed `The managed Pi worker package no longer matches the fingerprint this Node recorded when it was built` and exited. A release ships the Node with the fingerprint of its managed Pi worker package, and the package on disk no longer matches it: the install is damaged, or it mixes packages of two releases. Install `@maiaos/node` again, then start the Node. The Node refuses the package until it matches; it never runs a package it cannot vouch for.
+
+`The packaged managed Pi worker artifact is missing` names the same fix: the package's worker file is gone, so install the Node again. `cannot be read` means the user who runs the Node lacks read access to the package.
+
 ### The Node stops with "native process-host artifact is not qualified"
 
 The Node printed `The Maia native process-host artifact is not qualified.` and exited. A common cause on Linux is a process host with a second hard link, because pnpm installed it before you set the import method (step 1).

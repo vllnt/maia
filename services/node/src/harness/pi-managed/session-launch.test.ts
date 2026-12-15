@@ -37,6 +37,35 @@ afterEach(async () => {
   roots.clear();
 });
 
+const workspaceEntry = (): string =>
+  fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker"));
+
+const refusal = async (
+  ...input: Parameters<typeof resolveManagedPiWorkerArtifact>
+) => Effect.runPromise(Effect.flip(resolveManagedPiWorkerArtifact(...input)));
+
+const otherRelease = () => ({
+  ...releaseIdentityOf(
+    inspectManagedPiWorkerArtifact({ entryPath: workspaceEntry() }),
+  ),
+  entrySha256: "0".repeat(64),
+});
+
+/** A copy of the agent package, under `node_modules` when `installed`. */
+const copiedAgent = async (installed: boolean): Promise<string> => {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "maia-managed-refusal-")),
+  );
+  roots.add(root);
+  const copy = installed
+    ? join(root, "node_modules", "@maiaos", "agent")
+    : join(root, "agent");
+  await cp(dirname(dirname(dirname(workspaceEntry()))), copy, {
+    recursive: true,
+  });
+  return copy;
+};
+
 describe("managed Pi worker launch", () => {
   it("uses process.execPath, the canonical entry, curated environment, strict limits, and manager-owned attribution", () => {
     // Pi 0.99.2 and later read these for Anthropic workload identity federation.
@@ -103,25 +132,67 @@ describe("managed Pi worker launch", () => {
     expect(resolved.packageClosureSha256).toMatch(/^[0-9a-f]{64}$/u);
   });
 
-  it("keeps the generic refusal for a release it does not match", async () => {
-    const entryPath = new URL(
-      import.meta.resolve("@maiaos/agent/managed-worker"),
-    ).pathname;
-    const identity = releaseIdentityOf(
-      inspectManagedPiWorkerArtifact({ entryPath }),
-    );
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        resolveManagedPiWorkerArtifact({
-          ...identity,
-          entrySha256: "0".repeat(64),
-        }),
-      ),
+  describe("a refusal that names its cause", () => {
+    it("names a changed package and the rebuild in a source checkout", async () => {
+      const failure = await refusal(otherRelease());
+
+      expect(failure).toMatchObject({
+        code: "path_invalid",
+        message:
+          "The managed Pi worker package no longer matches the fingerprint this Node recorded when it was built: a file of the agent package changed after the build. Rebuild the Node, then start it again: pnpm --filter @maiaos/node... build",
+      });
+    });
+
+    it("names a changed package and the reinstall in an install", async () => {
+      const copy = await copiedAgent(true);
+      const failure = await refusal(
+        otherRelease(),
+        join(copy, "dist/managed-worker/main.js"),
+      );
+
+      expect(failure).toMatchObject({
+        code: "path_invalid",
+        message:
+          "The managed Pi worker package no longer matches the fingerprint this Node recorded when it was built: the install is damaged or mixes versions. Reinstall @maiaos/node, then start the Node again.",
+      });
+    });
+
+    it("names a missing artifact apart from a changed one", async () => {
+      const copy = await copiedAgent(false);
+      const entry = join(copy, "dist/managed-worker/main.js");
+      await rm(entry);
+      const failure = await refusal(otherRelease(), entry);
+
+      expect(failure).toMatchObject({
+        code: "path_invalid",
+        message:
+          "The packaged managed Pi worker artifact is missing. Rebuild the Node, then start it again: pnpm --filter @maiaos/node... build",
+      });
+    });
+
+    it.skipIf(process.getuid?.() === 0)(
+      "names an artifact the Node cannot read",
+      async () => {
+        const copy = await copiedAgent(false);
+        const entry = join(copy, "dist/managed-worker/main.js");
+        await chmod(entry, 0o000);
+        const failure = await refusal(undefined, entry);
+
+        expect(failure).toMatchObject({
+          code: "path_invalid",
+          message:
+            "The packaged managed Pi worker artifact cannot be read. Let the user who runs the Node read the managed Pi worker package, then start the Node again.",
+        });
+      },
     );
 
-    expect(failure).toMatchObject({
-      code: "path_invalid",
-      message: "The packaged managed Pi worker artifact is unavailable.",
+    it("keeps the generic refusal for any other cause", async () => {
+      const failure = await refusal(undefined, "relative/managed-worker.js");
+
+      expect(failure).toMatchObject({
+        code: "path_invalid",
+        message: "The packaged managed Pi worker artifact is unavailable.",
+      });
     });
   });
 
