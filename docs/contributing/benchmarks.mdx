@@ -899,8 +899,8 @@ record does not count. An answer is a completed assistant message
   and XDG folders are empty, so no CLI is signed in and no credential is
   read; the CLIs come from the caller's `PATH`, and the Node gets no
   `MAIA_*`, desktop bus or key variable of the caller. The run takes the
-  documented path: `maia connection detect` and `maia executors list`
-  (series `detect`), `maia setup --dry-run` and `--yes` when it has work
+  documented path: `maia connection detect` (series `detect`),
+  `maia setup --dry-run` and `--yes` when it has work
   (`setup`), `maia project register` when setup registered no Project
   (`project`), then per harness `maia integration plan` and `apply`
   (`connect-<harness>`, skipped when setup approved it) and
@@ -909,14 +909,23 @@ record does not count. An answer is a completed assistant message
   `wallSeconds` judges it. The result's `harnesses` holds one row per
   harness: `detected`, `connected` (Maia approved its executable),
   `verified` (`yes` when a smoke Session answered, `needs-sign-in`,
-  `unsupported` when the Node refuses the harness on this platform, or
-  `no`), and `personSteps`, the steps left to a person in the Node's own
-  words. A control run on the stand-in Codex of the onboarding drive shows
-  the signed-in path: its row says `standIn: true` and its series start
-  with `stand-in-`. A harness whose outcome changed between runs gets a
-  note naming the runs. Its root follows `nodeRootFolder`, out of /tmp on
-  Linux, because Codex's sandbox refuses a Node whose runtime folder lies
-  there.
+  `unsupported` when the Node refuses the harness on this platform,
+  `refused` when it refuses it on every platform, or `no`), and
+  `personSteps`, the steps left to a person in the Node's own words. A
+  harness outside `maia setup` counts as detected when its integration plan
+  succeeds or the Node refuses an executable it found
+  (`configuration_invalid`); `resource_not_found` and
+  `command_not_implemented` count as not found. A control run on the
+  stand-in Codex of the onboarding drive shows the signed-in path: its row
+  says `standIn: true`, its series start with `stand-in-`, and a control
+  that does not verify blocks the run. A harness whose outcome changed
+  between runs gets a note naming the runs. Its root follows
+  `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
+  Node whose runtime folder lies there. The runner stops where the story's
+  one intervention, the sign-in, begins: it does not run the story's
+  verifier, which checks the signed-in end state, and does not count
+  interventions. Each smoke may wait 45 s, so a run whose smokes time out
+  exceeds `wallSeconds` and fails its budget.
 
 Some settings differ from a default Node, and every result's `notes` says
 so: the CPU headroom check is off, so a busy host cannot refuse a Session;

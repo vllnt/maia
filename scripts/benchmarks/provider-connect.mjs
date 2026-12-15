@@ -23,9 +23,11 @@ import {
   at,
   CLI_BIN,
   cliCommand,
+  killGroup,
   makeFixture,
   NODE_BIN,
   removeFolders,
+  shimOf,
   withinTime,
 } from "./onboarding-drive.mjs";
 
@@ -116,10 +118,6 @@ const inOrder = (items, step) =>
     Promise.resolve(/** @type {R[]} */ ([])),
   );
 
-/** @param {string} script */
-const shimOf = (script) =>
-  `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`;
-
 /**
  * Writes the root's folders, the `maia` and `maia-node` programs, a Node
  * config with the headroom check off, and a repository with one commit.
@@ -176,9 +174,19 @@ const parsed = (text) => {
   }
 };
 
+/** The JSON on standard output, else on standard error. @param {Buffer[]} out @param {Buffer[]} error */
+const bodyOf = (out, error) => {
+  const text = Buffer.concat(out).toString("utf8").trim();
+  return parsed(
+    text === "" ? Buffer.concat(error).toString("utf8").trim() : text,
+  );
+};
+
 /**
  * `maia --json <arguments>` on the fixture's Node, timed. A refusal is a
- * result, never a throw: the story reads what the Node said.
+ * result, never a throw: the story reads what the Node said. The command
+ * runs in its own process group, held by the fixture, so an interrupt
+ * stops it and every agent CLI it started.
  * @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_
  * @returns {Promise<Ran>}
  */
@@ -186,9 +194,12 @@ const timedCli = (fixture, arguments_) => {
   const began = Date.now();
   const child = spawn(...cliCommand(fixture, arguments_), {
     cwd: fixture.repository,
+    detached: true,
     env: fixture.environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  fixture.held.push(child);
+  /** @type {[Promise<Buffer[]>, Promise<Buffer[]>]} */
   const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
   /** @type {Promise<Ran>} */
   const done = new Promise((resolve, reject) => {
@@ -196,21 +207,14 @@ const timedCli = (fixture, arguments_) => {
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
-          const text = Buffer.concat(out).toString("utf8").trim();
-          resolve({
-            body: parsed(
-              text === "" ? Buffer.concat(error).toString("utf8").trim() : text,
-            ),
-            code,
-            ms: Date.now() - began,
-          });
+          resolve({ body: bodyOf(out, error), code, ms: Date.now() - began });
         })
         .catch(reject);
     });
   });
-  return withinTime(done, `maia ${arguments_.join(" ")}`, () =>
-    child.kill("SIGKILL"),
-  );
+  return withinTime(done, `maia ${arguments_.join(" ")}`, () => {
+    killGroup(child, "SIGKILL");
+  });
 };
 
 /** A body's result, the inner one when the CLI nests it. @param {unknown} body */
@@ -228,15 +232,24 @@ const refusalOf = (ran) =>
 /** @param {unknown} value @returns {ReadonlyArray<unknown>} */
 const listAt = (value) => (Array.isArray(value) ? value : []);
 
-/** The words in which the Node says a harness's executable is missing. */
-const NOT_FOUND =
-  /no executable \S+ was found|not found on|not on the Node's PATH/iu;
+/** The error code of a refused call, when its body carries one. @param {Ran | undefined} ran */
+export const codeOf = (ran) => {
+  const code = at(ran?.body, ["error", "code"]);
+  return typeof code === "string" ? code : undefined;
+};
+
+/** The code the Node gives a plan whose executable it found but will not approve, a forwarding shim say. */
+const FOUND_BUT_REFUSED = "configuration_invalid";
+/** The code the Node gives a plan this platform cannot approve. */
+const PLATFORM_REFUSED = "command_not_implemented";
 
 /**
  * Whether Maia found the harness's CLI: `maia connection detect` for the
- * CLIs `maia setup` handles, and the integration plan for the others,
- * whose refusal names a missing executable. A CLI found but refused (a
- * forwarding shim, say) counts as detected.
+ * CLIs `maia setup` handles, and the integration plan for the others. A
+ * plan counts when it succeeded, or when the Node found the executable and
+ * refused it (`configuration_invalid`). Any other refusal, such as
+ * `resource_not_found` for a missing executable or `command_not_implemented`
+ * on a platform that approves none, counts as not found.
  * @param {Spec} spec @param {Readonly<{ detect: unknown; plan?: Ran }>} seen
  */
 export const detectedOf = (spec, { detect, plan }) => {
@@ -247,20 +260,27 @@ export const detectedOf = (spec, { detect, plan }) => {
         at(item, ["binary", "found"]) === true,
     );
   if (plan === undefined) return false;
-  return plan.code === 0 || !NOT_FOUND.test(refusalOf(plan));
+  return plan.code === 0 || codeOf(plan) === FOUND_BUT_REFUSED;
 };
 
-/** A smoke that needs an account, a provider key or a sign-in. */
+/**
+ * A smoke check carries the Node's message without its code, so these
+ * match the Node's own sentences: no account granted to the Project, no
+ * vendor account to pick, or a signed-out account or CLI.
+ */
 const NEEDS_SIGN_IN =
-  /\baccount\b|\bsign(?:ed)?[ -]?(?:in|out)\b|\blog[ -]?in\b|\bgateway\b/iu;
-/** A harness the Node refuses on this platform whatever the person does. */
-const REFUSED_HERE =
-  /runs no Session|cannot \S.* on (?:linux|darwin|win32)\b/iu;
+  /account is granted to Project|has no vendor account to pick|\bsigned out\b/iu;
+/** A harness the Node refuses on this platform and runs on another. */
+const PLATFORM_ONLY =
+  /cannot \S.* on (?:linux|darwin|win32), so it runs no Session/iu;
+/** A harness the Node refuses on every platform. */
+const RUNS_NONE = /\bso it runs no Session\b/iu;
 
 /**
  * The verdict of `maia doctor --smoke`: `yes` when every check passed;
- * otherwise the first failed check's detail, read as a missing sign-in, a
- * harness this platform refuses, or a plain failure.
+ * otherwise the first failed check's detail, read as a harness this
+ * platform refuses, a harness every platform refuses, a missing sign-in,
+ * or a plain failure.
  * @param {unknown} checks the smoke's checks
  * @returns {Readonly<{ reason?: string; verified: Harness["verified"] }>}
  */
@@ -269,7 +289,8 @@ export const verdictOf = (checks) => {
   const failed = all.find((check) => at(check, ["ok"]) !== true);
   if (all.length > 0 && failed === undefined) return { verified: "yes" };
   const reason = String(at(failed, ["detail"]) ?? "the smoke gave no checks");
-  if (REFUSED_HERE.test(reason)) return { reason, verified: "unsupported" };
+  if (PLATFORM_ONLY.test(reason)) return { reason, verified: "unsupported" };
+  if (RUNS_NONE.test(reason)) return { reason, verified: "refused" };
   if (NEEDS_SIGN_IN.test(reason)) return { reason, verified: "needs-sign-in" };
   return { reason, verified: "no" };
 };
@@ -345,7 +366,13 @@ const approve = async (fixture, spec) => {
   ]);
   const planId = at(payloadOf(plan.body), ["plan", "planId"]);
   if (plan.code !== 0 || typeof planId !== "string")
-    return { applied: false, ms: plan.ms, plan, reason: refusalOf(plan) };
+    return {
+      applied: false,
+      ms: plan.ms,
+      plan,
+      reason: refusalOf(plan),
+      unsupported: codeOf(plan) === PLATFORM_REFUSED,
+    };
   const apply = await timedCli(fixture, [
     "integration",
     "apply",
@@ -358,17 +385,19 @@ const approve = async (fixture, spec) => {
     ms: plan.ms + apply.ms,
     plan,
     ...(apply.code === 0 ? {} : { reason: refusalOf(apply) }),
+    unsupported: false,
   };
 };
 
 /**
  * The row of a harness Maia did not connect: setup's steps, the install
- * step when the CLI is missing, and the reason.
+ * step when the CLI is missing, and the reason. Its verdict says `unsupported` when
+ * this platform approves no such executable, else `no`.
  * @param {Readonly<{ connected: boolean; detected: boolean; harness: string; standIn: boolean }>} base
- * @param {Readonly<{ reason?: string; steps: ReadonlyArray<string>; vendor: boolean }>} why
+ * @param {Readonly<{ reason?: string; steps: ReadonlyArray<string>; unsupported: boolean; vendor: boolean }>} why
  * @returns {Harness}
  */
-const unconnected = (base, { reason, steps, vendor }) => {
+const unconnected = (base, { reason, steps, unsupported, vendor }) => {
   const said =
     reason ?? (base.detected ? "not connected" : "not on the Node's PATH");
   const install =
@@ -379,7 +408,7 @@ const unconnected = (base, { reason, steps, vendor }) => {
     ...base,
     personSteps: [...new Set([...steps, ...install, said])],
     reason: said,
-    verified: "no",
+    verified: unsupported ? "unsupported" : "no",
   };
 };
 
@@ -445,6 +474,7 @@ const connectHarness = async (fixture, spec, context) => {
     return unconnected(base, {
       ...(approval?.reason === undefined ? {} : { reason: approval.reason }),
       steps,
+      unsupported: approval?.unsupported === true,
       vendor,
     });
   const verdict = await smokeOf(fixture, { harness, project });
@@ -453,9 +483,9 @@ const connectHarness = async (fixture, spec, context) => {
 };
 
 /**
- * One run on a fixture whose Node is ready: detect (`maia connection detect`
- * and `maia executors list`), `maia setup`, then each harness in turn.
- * `flow` runs from the first command to the last.
+ * One run on a fixture whose Node is ready: detect (`maia connection
+ * detect`), `maia setup`, then each harness in turn. `flow` runs from the
+ * first command to the last.
  * @param {Guarded} fixture @param {ReadonlyArray<Spec>} specs @param {boolean} standIn
  * @returns {Promise<Run>}
  */
@@ -465,8 +495,7 @@ const connectRun = async (fixture, specs, standIn) => {
   const times = new Map();
   const began = Date.now();
   const detect = await timedCli(fixture, ["connection", "detect"]);
-  const listed = await timedCli(fixture, ["executors", "list"]);
-  times.set(`${prefix}detect`, detect.ms + listed.ms);
+  times.set(`${prefix}detect`, detect.ms);
   const setup = await setUpVendors(fixture, times, prefix);
   const entries = await inOrder(specs, (spec) =>
     connectHarness(fixture, spec, {
@@ -501,12 +530,26 @@ const onNode = async (fixture, step) => {
 
 const CODEX = HARNESSES.filter(({ harness }) => harness === "codex-cli");
 
-/** One run: the clean machine, then the stand-in control. @returns {Promise<Run>} */
+/**
+ * Throws when a stand-in control row did not verify, or none ran: the run's
+ * own machinery failed, and its rows would say nothing about the harnesses.
+ * @param {ReadonlyArray<Harness>} entries the control's rows
+ */
+export const requireControl = (entries) => {
+  const broken = entries.find(({ verified }) => verified !== "yes");
+  if (entries.length === 0 || broken !== undefined)
+    throw new Error(
+      `the stand-in control did not verify: ${broken?.reason ?? broken?.verified ?? "it gave no row"}`,
+    );
+};
+
+/** One run: the clean machine, then the stand-in control, which must verify. @returns {Promise<Run>} */
 const connectOnce = async () => {
   const real = await cleanMachine();
   const clean = await onNode(real, () => connectRun(real, HARNESSES, false));
   const control = guard(await makeFixture(false));
   const standIn = await onNode(control, () => connectRun(control, CODEX, true));
+  requireControl(standIn.entries);
   return {
     entries: [...clean.entries, ...standIn.entries],
     times: new Map([...clean.times, ...standIn.times]),
@@ -559,13 +602,14 @@ export const seriesOfTimes = (times) =>
 export const NOTES = [
   "each run starts a fresh Node on a fresh root with a fresh HOME and XDG folders, so no CLI is signed in and no credential is read",
   "the agent CLIs come from the caller's PATH; the Node gets no MAIA_*, desktop bus or credential variable",
-  "detect is one clock for every harness: maia connection detect and maia executors list",
+  "detect is one clock for every harness: maia connection detect; another harness counts as detected when its integration plan succeeds or the Node found its executable and refused it",
   "setup is maia setup --dry-run, then --yes when it has work; project is maia project register when setup registered none",
   "connect-<harness> is maia integration plan and apply; a harness maia setup approved has none",
   "verify-<harness> is maia doctor --smoke with a 45 s timeout, run only on a connected harness",
   "flow runs from the first detect command to the last verify",
-  "connected means Maia approved the harness's executable; verified yes means a smoke Session answered",
-  "rows with standIn true and stand-in-* series run on the stand-in Codex of the onboarding drive, which reports itself signed in",
+  "connected means Maia approved the harness's executable; verified yes means a smoke Session answered, unsupported that this platform refuses the harness, refused that every platform does",
+  "maia-agent resolves the maia on the run's PATH, which is this checkout's CLI",
+  "rows with standIn true and stand-in-* series run on the stand-in Codex of the onboarding drive, which reports itself signed in; a control that does not verify blocks the run",
   HEADROOM_OFF,
 ];
 

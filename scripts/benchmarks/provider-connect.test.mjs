@@ -9,6 +9,7 @@ import {
   connectEnvironment,
   detectedOf,
   HARNESSES,
+  requireControl,
   seriesOfTimes,
   setupStepsOf,
   summarize,
@@ -95,32 +96,91 @@ void test("a CLI setup handles is detected by its binary", () => {
   assert.equal(detectedOf(CODEX, { detect: DETECT }), false);
 });
 
-/** Whether `pi` counts as detected when the Node refuses its plan with `message`. @param {string} message */
-const refused = (message) =>
-  PI !== undefined &&
-  detectedOf(PI, {
+/**
+ * Whether `harness` counts as detected when the Node refuses its plan with
+ * `code` and `message`.
+ * @param {string} harness @param {string} code @param {string} message
+ */
+const refused = (harness, code, message) => {
+  const spec = HARNESSES.find((item) => item.harness === harness);
+  assert.ok(spec !== undefined);
+  return detectedOf(spec, {
     detect: DETECT,
-    plan: ran(70, { error: { message }, ok: false }),
+    plan: ran(70, { error: { code, message }, ok: false }),
   });
+};
 
-void test("another harness is detected by its plan, and a refusal for a missing executable is not", () => {
+void test("another harness is detected by a plan that succeeds, and by none when it has no plan", () => {
   assert.ok(PI !== undefined);
   assert.equal(detectedOf(PI, { detect: DETECT }), false);
   assert.equal(
     detectedOf(PI, { detect: DETECT, plan: ran(0, { ok: true, result: {} }) }),
     true,
   );
+});
+
+void test("a Pi RPC plan the Node refuses for a missing executable is not detected", () => {
   assert.equal(
     refused(
+      "pi",
+      "resource_not_found",
       "No executable pi was found on the Node's PATH for the pi integration.",
     ),
     false,
   );
   assert.equal(
     refused(
+      "maia-agent",
+      "resource_not_found",
+      "No executable maia was found on the Node's PATH for the maia-agent integration.",
+    ),
+    false,
+  );
+});
+
+void test("a closed-catalog plan the Node refuses for a missing executable is not detected", () => {
+  assert.equal(
+    refused(
+      "grok-cli",
+      "resource_not_found",
+      "The closed-catalog Grok CLI integration target is unavailable.",
+    ),
+    false,
+  );
+  assert.equal(
+    refused(
+      "antigravity",
+      "resource_not_found",
+      "The closed-catalog Antigravity integration target is unavailable.",
+    ),
+    false,
+  );
+});
+
+void test("a platform that approves no executable detects none, and a found executable the Node refuses is detected", () => {
+  assert.equal(
+    refused(
+      "grok-cli",
+      "command_not_implemented",
+      "Grok CLI integration authorization is unsupported on this platform.",
+    ),
+    false,
+  );
+  assert.equal(
+    refused(
+      "antigravity",
+      "configuration_invalid",
       "The Antigravity executable at $HOME/.local/bin/agy is a script or forwarding shim.",
     ),
     true,
+  );
+  assert.ok(PI !== undefined);
+  assert.equal(
+    detectedOf(PI, {
+      detect: DETECT,
+      plan: ran(1, { text: "a crash with no JSON" }),
+    }),
+    false,
   );
 });
 
@@ -157,9 +217,26 @@ void test("a smoke that needs an account or a provider key waits on a sign-in", 
     ),
     "needs-sign-in",
   );
+  assert.equal(
+    startVerdict(
+      "Every codex-cli account is disabled or signed out: sign one in with 'maia login codex --name <name>'.",
+    ),
+    "needs-sign-in",
+  );
 });
 
-void test("a harness this platform refuses is unsupported, and any other failure is a plain no", () => {
+void test("an account that is full or a gateway failure is a plain no, not a sign-in", () => {
+  assert.equal(
+    startVerdict("The codex-cli account reached its Session capacity."),
+    "no",
+  );
+  assert.equal(
+    startVerdict("The gateway account answered 502 Bad Gateway."),
+    "no",
+  );
+});
+
+void test("a harness this platform refuses is unsupported, one every platform refuses is refused, and any other failure is a plain no", () => {
   assert.equal(
     startVerdict(
       "The antigravity executor cannot enforce an OS-level read-only workspace on linux, so it runs no Session.",
@@ -170,7 +247,7 @@ void test("a harness this platform refuses is unsupported, and any other failure
     startVerdict(
       "The grok-cli executor cannot keep a reading Session read-only, so it runs no Session.",
     ),
-    "unsupported",
+    "refused",
   );
   const sandbox = verdictOf(
     start(
@@ -219,6 +296,25 @@ void test("the summary keeps the last run's rows and names a harness whose outco
   );
   assert.equal(changed.harnesses[0]?.verified, "no");
   assert.deepEqual(summarize([]), { harnesses: [], notes: [] });
+});
+
+void test("a stand-in control that does not verify, or gives no row, blocks the run", () => {
+  const control = { harness: "codex-cli", standIn: true };
+  assert.doesNotThrow(() => {
+    requireControl([row({ ...control, verified: "yes" })]);
+  });
+  const blocking = { message: /^the stand-in control did not verify: /u };
+  assert.throws(
+    () => {
+      requireControl([
+        row({ ...control, reason: "the Node refused", verified: "no" }),
+      ]);
+    },
+    { message: /the Node refused$/u },
+  );
+  assert.throws(() => {
+    requireControl([]);
+  }, blocking);
 });
 
 void test("each phase gets one series over the runs that reached it", () => {

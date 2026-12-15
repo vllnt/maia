@@ -181,7 +181,7 @@ const plain = (text) => stripVTControlCharacters(text).replaceAll("\r", "");
 const tracesIn = (text) => text.split(TRACE).length - 1;
 
 /** @param {string} script */
-const shimOf = (script) =>
+export const shimOf = (script) =>
   `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`;
 
 /**
