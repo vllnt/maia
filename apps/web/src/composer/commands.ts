@@ -1,9 +1,9 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type { TurnSteerPreviewResult } from "@maiaos/protocol";
 
 import { writeNode } from "../connection";
 
 /** The Node's preview of a steer: the path it takes and what a confirmation repeats. */
-export type SteerPreview = LocalNodeCallResult<"turn.steer.preview">;
+export type SteerPreview = TurnSteerPreviewResult;
 
 /** A file as `turn.send` carries it: its name, media type and bytes in base64. */
 export type MessageFile = {
@@ -72,8 +72,7 @@ export const previewSteer = (
 ) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "turn.steer.preview",
+      client.previewTurnSteer(
         {
           commandId,
           expectedRevision: revision,
@@ -92,8 +91,7 @@ export const previewSteer = (
 export const confirmSteer = (preview: SteerPreview) =>
   writeNode(
     (client, { commandId, options }) =>
-      client.call(
-        "turn.steer.confirm",
+      client.confirmTurnSteer(
         {
           commandId,
           expectedRevision: preview.expectedRevision,
