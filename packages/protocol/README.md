@@ -16,7 +16,7 @@ Node.js 24.22.1.
 ## Install
 
 ```sh
-pnpm add @maiaos/protocol@canary
+pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/protocol@canary
 ```
 
 ## Usage

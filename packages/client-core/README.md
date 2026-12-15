@@ -27,7 +27,7 @@ installs with this package.
 ## Install
 
 ```sh
-pnpm add @maiaos/client-core@canary   # or an exact version
+pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/client-core@canary   # or an exact version
 ```
 
 ## Usage

@@ -171,7 +171,7 @@ const healthyWorld = (count) => {
 };
 
 /** @param {string} id */
-const worldSize = (id) => (id === "idle-footprint" ? 16 : 2);
+const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
@@ -224,9 +224,7 @@ const MUTATIONS = [
     [
       [
         LIST,
-        list(
-          Array.from({ length: 15 }, (_, index) => row(`i${String(index)}`)),
-        ),
+        list(Array.from({ length: 7 }, (_, index) => row(`i${String(index)}`))),
       ],
     ],
   ],

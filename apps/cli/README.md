@@ -18,7 +18,7 @@ terminal, a script or another agent.
 ## Install
 
 ```sh
-pnpm add -g @maiaos/cli@canary
+pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
 ```
 
 From a source checkout, `pnpm dev:cli` installs `maia` for that checkout and
