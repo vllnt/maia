@@ -20,6 +20,7 @@ import {
 import type {
   RoutineCaller,
   RoutineKernelRequest,
+  RoutineRequest,
   RoutineResult,
 } from "./contract.js";
 import {
@@ -29,10 +30,10 @@ import {
 import { actorId, create, run } from "./testing/store-fixture.js";
 
 /**
- * A pause, a resume and a trigger disable through the kernel: the command
- * lookup, the routine's or trigger's compare-and-set, its event and its
- * receipt share one immediate transaction under the Node's writer lock,
- * after strict decoding.
+ * Routine changes through the kernel: the command lookup, a confirmation's
+ * proof spend, the routine's or trigger's change, its event and its receipt
+ * share one immediate transaction under the Node's writer lock, after strict
+ * decoding.
  */
 
 /** A day after the fixture's clock, so every seeded row is older than the kernel's now. */
@@ -295,29 +296,93 @@ const seedTrigger = (database: DatabaseSync): string => {
   return created.trigger.id;
 };
 
-type ConfirmMethod = "routine.disable.confirm" | "routine.run.confirm";
+type ConfirmMethod =
+  | "routine.disable.confirm"
+  | "routine.run.confirm"
+  | "routine.trigger.create.confirm";
 type ConfirmationRequest = Extract<
   RoutineKernelRequest,
   { readonly method: ConfirmMethod }
 >;
 
-/** The confirmation of a disable or run preview `previewed` issued, for `commandId`. */
-const confirmationOf = (
+const TRIGGER_FILTERS = [{ equals: "opened", path: "action" }];
+
+/** The preview that leads to `method`'s confirmation, for one routine and command id. */
+const previewRequestOf = (
   method: ConfirmMethod,
+  routineId: string,
+  commandId: string,
+): RoutineRequest => {
+  switch (method) {
+    case "routine.disable.confirm":
+      return {
+        method: "routine.disable.preview",
+        parameters: transitionOf(routineId, commandId),
+      };
+    case "routine.run.confirm":
+      return {
+        method: "routine.run.preview",
+        parameters: transitionOf(routineId, commandId),
+      };
+    case "routine.trigger.create.confirm":
+      return {
+        method: "routine.trigger.create.preview",
+        parameters: {
+          commandId,
+          filters: TRIGGER_FILTERS,
+          ratePerMinute: 6,
+          routineId,
+        },
+      };
+  }
+};
+
+/** The confirmation of the preview `previewed` issued, for `commandId`. */
+const confirmationOf = (
   previewed: RoutineResult,
   commandId: string,
 ): ConfirmationRequest => {
+  if (previewed.method === "routine.trigger.create.preview") {
+    const { filters, inputDigest, proof, ratePerMinute, routineId } = previewed;
+    return {
+      method: "routine.trigger.create.confirm",
+      parameters: {
+        commandId,
+        filters,
+        inputDigest,
+        proof,
+        ratePerMinute,
+        routineId,
+        signingSecret: FAKE_SIGNING_SECRET,
+      },
+    };
+  }
   if (
     previewed.method !== "routine.disable.preview" &&
     previewed.method !== "routine.run.preview"
   )
     throw new Error(previewed.method);
-  const { expectedRevision, inputDigest, proof, routineId } = previewed;
-  return {
-    method,
-    parameters: { commandId, expectedRevision, inputDigest, proof, routineId },
+  const { expectedRevision, inputDigest, method, proof, routineId } = previewed;
+  const parameters = {
+    commandId,
+    expectedRevision,
+    inputDigest,
+    proof,
+    routineId,
   };
+  return method === "routine.run.preview"
+    ? { method: "routine.run.confirm", parameters }
+    : { method: "routine.disable.confirm", parameters };
 };
+
+/** The confirmation with some of its parameters changed. */
+const withParameters = <TRequest extends ConfirmationRequest>(
+  request: TRequest,
+  changed: Partial<TRequest["parameters"]>,
+): TRequest => ({
+  ...request,
+  parameters: { ...request.parameters, ...changed },
+});
 
 /**
  * Previews `method`'s change of one active routine at START, once per
@@ -327,20 +392,13 @@ const confirming =
   (method: ConfirmMethod) =>
   (database: DatabaseSync): ((commandId: string) => ConfirmationRequest) => {
     const { routine } = create(database, `command_create_${method}`);
-    const previewMethod =
-      method === "routine.run.confirm"
-        ? "routine.run.preview"
-        : "routine.disable.preview";
     const issued = new Map<string, RoutineResult>();
     const previewOf = (commandId: string) => {
       const known = issued.get(commandId);
       if (known !== undefined) return known;
       const previewed = run(
         database,
-        {
-          method: previewMethod,
-          parameters: transitionOf(routine.id, commandId),
-        },
+        previewRequestOf(method, routine.id, commandId),
         new Date(START).toISOString(),
       );
       issued.set(commandId, previewed);
@@ -348,7 +406,6 @@ const confirming =
     };
     return (commandId) =>
       confirmationOf(
-        method,
         previewOf(commandId === "" ? "command_malformed" : commandId),
         commandId,
       );
@@ -371,6 +428,15 @@ const KERNEL_CASES: readonly KernelCase[] = [
       if (result.method !== "routine.run.confirm")
         throw new Error(result.method);
       return result.fire.recordedAt;
+    },
+  },
+  {
+    method: "routine.trigger.create.confirm",
+    prepare: confirming("routine.trigger.create.confirm"),
+    updatedAt: (result) => {
+      if (result.method !== "routine.trigger.create.confirm")
+        throw new Error(result.method);
+      return result.trigger.updatedAt;
     },
   },
   {
@@ -641,23 +707,82 @@ const confirmSnapshot = (database: DatabaseSync) => ({
   ...snapshot(database),
   fires: count(database, "routine_fires"),
   previews: count(database, "routine_previews"),
+  triggers: count(database, "routine_triggers"),
 });
 
-describe.each(["routine.disable.confirm", "routine.run.confirm"] as const)(
-  "%s spends its proof inside the kernel's transaction",
-  (method) => {
+/** A digest no preview issued, in the protocol's format. */
+const OTHER_DIGEST = `sha256:${"0".repeat(64)}`;
+
+/**
+ * A confirmation and how its routine moves after the preview so that the
+ * confirmed change no longer applies: the code that refusal answers.
+ */
+type ConfirmCase = {
+  readonly method: ConfirmMethod;
+  readonly move: (database: DatabaseSync, routineId: string) => void;
+  readonly refusal: string;
+};
+
+const AT_START = new Date(START).toISOString();
+
+/** A pause after the preview advances the routine past the revision it bound. */
+const pauseAfterPreview = (database: DatabaseSync, routineId: string) => {
+  run(
+    database,
+    {
+      method: "routine.pause",
+      parameters: transitionOf(routineId, "command_pause_first"),
+    },
+    AT_START,
+  );
+};
+
+const CONFIRM_CASES: readonly ConfirmCase[] = [
+  {
+    method: "routine.disable.confirm",
+    move: pauseAfterPreview,
+    refusal: "storage_conflict",
+  },
+  {
+    method: "routine.run.confirm",
+    move: pauseAfterPreview,
+    refusal: "storage_conflict",
+  },
+  {
+    method: "routine.trigger.create.confirm",
+    move: (database, routineId) => {
+      const previewed = run(
+        database,
+        previewRequestOf(
+          "routine.disable.confirm",
+          routineId,
+          "command_disable_first",
+        ),
+        AT_START,
+      );
+      run(
+        database,
+        confirmationOf(previewed, "command_disable_first"),
+        AT_START,
+      );
+    },
+    refusal: "routine_not_active",
+  },
+];
+
+describe.each(CONFIRM_CASES)(
+  "$method spends its proof inside the kernel's transaction",
+  ({ method, move, refusal }) => {
     /** One active routine, its operations, and a confirmation of `method` previewed at START per command id. */
     const confirmSetup = Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const database = makeSessionTestDatabase();
       const requestOf = confirming(method)(database);
-      const operations = makeRoutineDatabaseOperations(
-        database,
-        yield* Semaphore.make(1),
-      );
+      const semaphore = yield* Semaphore.make(1);
+      const operations = makeRoutineDatabaseOperations(database, semaphore);
       const execute = (request: RoutineKernelRequest, actor = actorId) =>
         operations.executeRoutineRequest(actor, request);
-      return { database, execute, requestOf };
+      return { database, execute, requestOf, semaphore };
     });
 
     it.effect(
@@ -678,38 +803,79 @@ describe.each(["routine.disable.confirm", "routine.run.confirm"] as const)(
         }),
     );
 
+    it.effect(
+      "spends the proof once for ten synchronized duplicates: one commit, nine replays",
+      () =>
+        Effect.gen(function* () {
+          const { database, execute, requestOf, semaphore } =
+            yield* confirmSetup;
+          const request = requestOf("command_confirm");
+          const before = confirmSnapshot(database);
+          const results = yield* semaphore
+            .withPermit(
+              Effect.gen(function* () {
+                const fibers = yield* Effect.forEach(
+                  Array.from({ length: 10 }),
+                  () => Effect.forkChild(execute(request)),
+                );
+                yield* Effect.yieldNow;
+                return fibers;
+              }),
+            )
+            .pipe(Effect.flatMap((fibers) => Fiber.joinAll(fibers)));
+          expect(results.map(deliveryOf).sort()).toEqual([
+            ...Array.from({ length: 9 }, () => "duplicate"),
+            "new",
+          ]);
+          const after = confirmSnapshot(database);
+          expect(after.receipts).toBe(before.receipts + 1);
+          expect(after.events).toBe(before.events + 1);
+          expect(after.previews).toBe(before.previews - 1);
+        }),
+    );
+
     it.effect("refuses a proof another command spent, and writes nothing", () =>
       Effect.gen(function* () {
         const { database, execute, requestOf } = yield* confirmSetup;
         const spent = requestOf("command_confirm");
         yield* execute(spent);
         const after = confirmSnapshot(database);
-        const reused = {
-          ...spent,
-          parameters: { ...spent.parameters, commandId: "command_other" },
-        };
+        const reused = withParameters(spent, { commandId: "command_other" });
         expect(yield* codeOf(execute(reused))).toBe("storage_conflict");
         expect(confirmSnapshot(database)).toEqual(after);
       }),
     );
 
     it.effect(
-      "refuses an expired proof and one for another revision, writes nothing and keeps the proof",
+      "refuses a mismatched input digest, another actor and an expired proof, writes nothing and keeps the proof",
       () =>
         Effect.gen(function* () {
           const { database, execute, requestOf } = yield* confirmSetup;
           const request = requestOf("command_confirm");
           const before = confirmSnapshot(database);
-          const otherRevision = {
-            ...request,
-            parameters: { ...request.parameters, expectedRevision: "2" },
-          };
-          expect(yield* codeOf(execute(otherRevision))).toBe(
+          const otherDigest = withParameters(request, {
+            inputDigest: OTHER_DIGEST,
+          });
+          expect(yield* codeOf(execute(otherDigest))).toBe("storage_conflict");
+          expect(yield* codeOf(execute(request, "actor_other"))).toBe(
             "storage_conflict",
           );
           expect(confirmSnapshot(database)).toEqual(before);
           yield* TestClock.adjust("2 minutes");
           expect(yield* codeOf(execute(request))).toBe("storage_conflict");
+          expect(confirmSnapshot(database)).toEqual(before);
+        }),
+    );
+
+    it.effect(
+      "refuses a confirmation whose routine moved after the preview, writes nothing and keeps the proof",
+      () =>
+        Effect.gen(function* () {
+          const { database, execute, requestOf } = yield* confirmSetup;
+          const request = requestOf("command_confirm");
+          move(database, request.parameters.routineId);
+          const before = confirmSnapshot(database);
+          expect(yield* codeOf(execute(request))).toBe(refusal);
           expect(confirmSnapshot(database)).toEqual(before);
         }),
     );
