@@ -219,11 +219,23 @@ const sharedReadDenialOf = ({ code, diagnostic, phase }: HostFailure) =>
     ? new SharedReadDenialError(diagnostic.slice(sharedReadDenial.length + 1))
     : undefined;
 
+/**
+ * What a person can do when the helper refuses a launch for want of a
+ * delegated cgroup: the fix `maia status` names for the same blocker.
+ */
+const cgroupDelegationFix =
+  "Run the Node in a cgroup delegated to its user: a systemd user unit with Delegate=yes and DelegateSubgroup=node, or systemd-run --user -p Delegate=yes -p DelegateSubgroup=node. Without a user manager, run loginctl enable-linger for the user first.";
+
+const nextStepOf = ({ diagnostic }: HostFailure): string =>
+  diagnostic === "cgroup_delegation_unavailable"
+    ? `. ${cgroupDelegationFix}`
+    : "";
+
 const hostFailure = (failure: HostFailure): NodeRuntimeError =>
   sharedReadDenialOf(failure) ??
   makeNodeRuntimeError(
     failure.code === "outcome_unknown" ? "outcome_unknown" : "transport_failed",
-    `The Maia native process host reported ${failure.phase}/${failure.code}: ${failure.diagnostic}`,
+    `The Maia native process host reported ${failure.phase}/${failure.code}: ${failure.diagnostic}${nextStepOf(failure)}`,
   );
 
 const reportedHostExit = (

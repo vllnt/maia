@@ -987,7 +987,13 @@ workflow, and when a person starts it with a dist-tag or version. It runs
 the stories and runner of the default branch's own commit, never a commit
 the triggering event names, since a `workflow_run` head can come from a
 fork; `coverage.json` and the summary name that scripts' commit next to the
-build's, so a run that verified an older build says so.
+build's, so a run that verified an older build says so. The Node's process
+host launches nothing unless the parent of the Node's cgroup is a cgroup v2
+subtree its user owns, with cpu, memory and pids, which a user's machine
+gets from the Node's systemd unit. The runner job's own cgroup belongs to
+root, so the workflow runs the command in a system unit started as the
+job's user with `Delegate=yes` and `DelegateSubgroup=node`, the layout of
+that Node unit, and sets no test setting for it.
 
 ```sh
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
@@ -1034,8 +1040,8 @@ catalogue counts, settings, coverage and summary, that the
 sandbox refuses a folder outside its root, a missing HOME and a link that
 leads out, that the digest notices a changed file, and that the workflow
 follows the publish, checks out no commit an event names, holds no secret,
-runs one hosted job under 30 minutes and uses the pinned actions of
-`ci.yml`.
+runs one hosted job under 30 minutes, runs the stories in that delegated
+unit with no test setting and uses the pinned actions of `ci.yml`.
 
 ### Adapter
 
