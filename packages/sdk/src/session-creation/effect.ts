@@ -108,7 +108,9 @@ const pickWorkspace = (
       : ready.find((workspace) => workspace.id === workspaceId);
   return chosen === undefined
     ? Effect.fail(
-        invalid("The Project has no ready execution Workspace by that ID."),
+        invalid(
+          `The Project has no ready execution Workspace${workspaceId === undefined ? "" : " by that ID"}.`,
+        ),
       )
     : Effect.succeed(chosen.id);
 };
