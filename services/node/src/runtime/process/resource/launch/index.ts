@@ -23,6 +23,7 @@ export { openInvocationAttachmentNativeLease } from "./invocation-attachment-lea
 export {
   embeddedManagedPiWorkerDefines,
   inspectManagedPiWorkerArtifact,
+  managedPiWorkerArtifactAccessError,
   type ManagedPiWorkerReleaseIdentity,
   readEmbeddedManagedPiWorkerReleaseIdentity,
   releaseIdentityOf,

@@ -206,7 +206,7 @@
       "services/node/src/harness/claude/prompt-queue.ts": 1,
       "services/node/src/harness/codex/probe.ts": 2,
       "services/node/src/harness/installed/resolver.ts": 7,
-      "services/node/src/harness/pi-managed/session-launch.ts": 16,
+      "services/node/src/harness/pi-managed/session-launch.ts": 15,
       "services/node/src/harness/pi-rpc/auth-file.ts": 3,
       "services/node/src/harness/pi-rpc/probe.ts": 13,
       "services/node/src/harness/pi-rpc/session-open.ts": 13,

@@ -1,3 +1,5 @@
+import process from "node:process";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
@@ -53,6 +55,8 @@ const SERVICE_DEADLINE = "35 seconds";
 const EXIT_USAGE = 64;
 /** The longest stderr text of a refusal this command passes on. */
 const MAX_RELAYED_TEXT = 900;
+/** The signals that end a command, as the dashboard takes them. */
+const SHUTDOWN_SIGNALS = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
 
 const profileArguments = (profile?: string): readonly string[] =>
   profile === undefined ? [] : ["--profile", profile];
@@ -268,15 +272,37 @@ const nodeExit = (
   });
 
 /**
+ * While the scope is open, Ctrl-C or another shutdown signal interrupts the
+ * fiber that opened it instead of ending the process at once, so the scope
+ * still closes and the command exits 130, as an interrupted command does.
+ * The signals' default handling comes back once the scope has closed.
+ */
+const interruptOnShutdown = Effect.withFiber((fiber) => {
+  const interrupt = () => {
+    fiber.interruptUnsafe();
+  };
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      SHUTDOWN_SIGNALS.forEach((signal) => process.on(signal, interrupt));
+    }),
+    () =>
+      Effect.sync(() => {
+        SHUTDOWN_SIGNALS.forEach((signal) => process.off(signal, interrupt));
+      }),
+  );
+});
+
+/**
  * Starts `maia-node` detached, with no standard streams, and lets it go. It
  * inherits this command's environment, so it reads the same `config.toml`
  * and serves the `runtime.root` this command looks in. Its `--error-file`
- * lies in a private folder that the scope removes; the Node opens the file
- * as it starts, so a later failure never reaches a file someone else made
- * there.
+ * lies in a private folder that the scope removes, after Ctrl-C too; the
+ * Node opens the file as it starts, so a later failure never reaches a file
+ * someone else made there.
  */
 const spawnNode = (profile: string | undefined) =>
   Effect.gen(function* () {
+    yield* interruptOnShutdown;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const folder = yield* fileSystem.makeTempDirectoryScoped({
