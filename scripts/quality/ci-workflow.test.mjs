@@ -2120,7 +2120,9 @@ void test("canary verification is one lean hosted job that runs the shared comma
   assert.ok(Number(job["timeout-minutes"]) < 30);
   const steps = workflowSteps(job);
   assert.ok(
-    steps.some(({ run }) => String(run).startsWith("pnpm canary:verify ")),
+    steps.some(({ run }) =>
+      /canary:verify --from "\$FROM" --out "\$OUT"$/mu.test(String(run)),
+    ),
   );
   assert.ok(
     steps.some(({ run }) => String(run).includes("GITHUB_STEP_SUMMARY")),
@@ -2129,6 +2131,21 @@ void test("canary verification is one lean hosted job that runs the shared comma
     steps.some(({ uses }) =>
       String(uses).startsWith("actions/upload-artifact@"),
     ),
+  );
+});
+
+void test("canary verification runs the stories in a cgroup delegated to the job's user, as a user's Node unit does, with no test setting", () => {
+  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
+  const run = String(
+    workflowStep(job, "Run the stories against the published packages").run,
+  );
+  assert.match(run, /^sudo systemd-run /u);
+  assert.match(run, /"--uid=\$\(id -u\)" "--gid=\$\(id -g\)"/u);
+  assert.match(run, /-p Delegate=yes -p DelegateSubgroup=node/u);
+  assert.match(run, /-- "\$\(command -v pnpm\)" canary:verify /u);
+  assert.doesNotMatch(
+    JSON.stringify(canaryVerify),
+    /MAIA_TEST_MODE|MAIA_NODE_TEST_|host_authority|--host-authority/u,
   );
 });
 

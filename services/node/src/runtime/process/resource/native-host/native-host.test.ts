@@ -197,6 +197,41 @@ describe("native process-host bounded output", () => {
     }
   });
 
+  it.each([
+    ["cgroup_delegation_unavailable", true],
+    ["random_unavailable", false],
+  ])(
+    "names a fix for %s only when a person can act on it",
+    async (diagnostic, named) => {
+      const refusal = await Effect.runPromise(
+        Effect.gen(function* () {
+          const output = yield* makeNativeProcessHostOutput(4);
+          const state = yield* NativeProcessHostState.make(output, Effect.void);
+          yield* state.handle(
+            {
+              body: { code: "path_invalid", diagnostic, phase: "prepare" },
+              type: processHostMessageType.failed,
+            },
+            Effect.succeed(false),
+          );
+          return yield* Effect.flip(state.prepared);
+        }),
+      );
+      expect(refusal.message).toContain(
+        `The Maia native process host reported prepare/path_invalid: ${diagnostic}`,
+      );
+      const fix = [
+        "Delegate=yes and DelegateSubgroup=node",
+        "systemd-run --user -p Delegate=yes -p DelegateSubgroup=node",
+        "loginctl enable-linger",
+      ];
+      fix.forEach((step) => {
+        if (named) expect(refusal.message).toContain(step);
+        else expect(refusal.message).not.toContain(step);
+      });
+    },
+  );
+
   it("fails explicitly before bytes can exceed the combined pending budget", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
