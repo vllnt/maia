@@ -1309,7 +1309,14 @@ const crashNode = (profile: string) =>
     if (killed === 0) return yield* Effect.die(`No Node runs for ${profile}.`);
     yield* spawner.string(ChildProcess.make("kill", ["-KILL", String(killed)]));
     yield* reaches(
-      Effect.map(mainProcessOf(profile), (pid) => pid !== 0 && pid !== killed),
+      Effect.map(
+        Effect.provideService(
+          mainProcessOf(profile),
+          ChildProcessSpawner,
+          spawner,
+        ),
+        (pid) => pid !== 0 && pid !== killed,
+      ),
       60,
     );
     return killed;
