@@ -5,6 +5,7 @@ import { describe, expect } from "vitest";
 import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 
 import {
+  killAgentWhileStreaming,
   RESTART_TIMEOUT_MILLISECONDS,
   type RestartResult,
   restartWhileStreaming,
@@ -140,6 +141,82 @@ describe("A turn that runs while the Node restarts", () => {
     () =>
       runRestart(
         Effect.map(restartWhileStreaming("codex-cli"), expectSettledOnce).pipe(
+          Effect.provideService(CurrentNodeSettings, {
+            ...defaultNodeSettings,
+            autoResumeLimit: 0,
+          }),
+        ),
+      ),
+    RESTART_TIMEOUT_MILLISECONDS,
+  );
+});
+
+const turnRecords = ({ stream }: RestartResult) =>
+  stream
+    .filter(({ type }) => type.startsWith("turn."))
+    .map(({ status, type }) => [type, status]);
+
+describe("A turn whose agent process is killed while it runs", () => {
+  it.live(
+    "continues as the same turn, with its output, the note and one completion",
+    () =>
+      runRestart(
+        Effect.map(killAgentWhileStreaming, (result) => {
+          const { events, requests, stream, turns } = result;
+          expect(turns.map(({ resumes, state }) => [state, resumes])).toEqual([
+            ["completed", 1],
+          ]);
+          expect(events.map(({ eventType }) => eventType)).toEqual([
+            "turn.queued",
+            "turn.dispatching",
+            "turn.started",
+            "turn.queued",
+            "turn.dispatching",
+            "turn.started",
+            "turn.completed",
+          ]);
+          expect(turnRecords(result)).toEqual([
+            ["turn.started", undefined],
+            ["turn.started", undefined],
+            ["turn.completed", "completed"],
+          ]);
+          const items = stream.filter(({ type }) => type === "item.completed");
+          expect(items.map(({ status }) => status)).toEqual([
+            "interrupted",
+            "completed",
+          ]);
+          expect(items[0]?.item?.text).toContain("chunk 10;");
+          expect(items[1]?.item?.text).toBe("streamed 80 chunks");
+          const note = requests.findLast((line) =>
+            line.includes('"turn/start"'),
+          );
+          expect(note).toContain("Agent restarted, turn resumed");
+          expect(
+            requests.some((line) => line.includes('"thread/resume"')),
+          ).toBe(true);
+        }),
+      ),
+    RESTART_TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "settles the turn as cut, once, when automatic resumes are off",
+    () =>
+      runRestart(
+        Effect.map(killAgentWhileStreaming, (result) => {
+          expect(result.turns.map(({ state }) => state)).toEqual([
+            "outcome-unknown",
+          ]);
+          expect(
+            result.events.filter(
+              ({ eventType }) => eventType === "turn.failed",
+            ),
+          ).toHaveLength(1);
+          expect(turnRecords(result)).toEqual([
+            ["turn.started", undefined],
+            ["turn.completed", "failed"],
+          ]);
+        }).pipe(
           Effect.provideService(CurrentNodeSettings, {
             ...defaultNodeSettings,
             autoResumeLimit: 0,

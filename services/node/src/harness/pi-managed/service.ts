@@ -129,9 +129,10 @@ export type PiManagedSessionActivationInput = {
   /**
    * Records that the runtime process of a started Session ended while the Node
    * runs, so the Session is recovering instead of failed. Without it that exit
-   * fails the Session.
+   * fails the Session. Answers the cut turns that continue as themselves, which
+   * stay open; every other in-flight turn it settles as cut.
    */
-  readonly onRecovering?: Effect.Effect<void, NodeRuntimeError>;
+  readonly onRecovering?: Effect.Effect<readonly string[], NodeRuntimeError>;
   readonly onStarted: (
     binding: PiManagedSessionBinding,
   ) => Effect.Effect<void, NodeRuntimeError>;

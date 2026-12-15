@@ -53,6 +53,24 @@ describe("automatic resume note", () => {
     expect(note).not.toContain("stopped while");
   });
 
+  it("says that the agent restarted when its process ended while the Node ran", () => {
+    const note = resumeNote({
+      actions: [],
+      answered: [],
+      limit: 3,
+      resumeNumber: 1,
+      stop: "agentExited",
+    });
+    const lines = note.split("\n");
+    expect(lines[0]).toBe(
+      "Agent restarted, turn resumed: automatic resume 1 of 3 allowed in the last hour.",
+    );
+    expect(lines[2]).toBe(
+      "The agent's process ended while your turn was running. Your work on it was cut off, so the result of what was running is unknown. Nobody has written to this Session since.",
+    );
+    expect(note).not.toContain("Maia Node");
+  });
+
   it("admits that actions without approval are not recorded", () => {
     const note = resumeNote({
       actions: [],

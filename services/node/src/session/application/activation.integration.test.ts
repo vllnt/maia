@@ -16,6 +16,10 @@ import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/i
 import { makeProcessExitError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
+import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
@@ -605,5 +609,140 @@ describe("session activation retries after a runtime process ends", () => {
     expect(outcomes).not.toEqual(["resumed"]);
     expect(cancelled).toEqual([]);
     expect(opens).toBe(1);
+  });
+});
+
+/**
+ * A running Session whose agent process ends `kills` times in the middle of
+ * its one turn, under an automatic resume cap of `limit`: each process
+ * accepts the prompt, then ends a second later, until the last one finishes
+ * the turn.
+ */
+const killedMidTurn = async ({
+  kills,
+  limit,
+}: {
+  readonly kills: number;
+  readonly limit: number;
+}) => {
+  if (database === undefined || paths === undefined) throw new Error("setup");
+  await Effect.runPromise(database.release);
+  const settings = { ...defaultNodeSettings, autoResumeLimit: limit };
+  const activeDatabase = await Effect.runPromise(
+    nodeDatabaseInternals
+      .acquireAtVersion(paths, nodeDatabaseInternals.latestSchemaVersion)
+      .pipe(Effect.provideService(CurrentNodeSettings, settings)),
+  );
+  database = activeDatabase;
+  const activePaths = paths;
+  const workspaceId = await registerWorkspace(activeDatabase);
+  const { sessionId } = await createReadySession(
+    activeDatabase,
+    workspaceId,
+    "agent_killed",
+  );
+  const [turnId = ""] = await Effect.runPromise(
+    sendTurns(activeDatabase, sessionId, 1),
+  );
+  const messages: string[] = [];
+  let opens = 0;
+  const conversationFor = (open: number): SessionConversation => ({
+    binding: {
+      runtimeSessionId: "runtime_session_agent_killed",
+      runtimeThreadId: "runtime_thread_agent_killed",
+    },
+    failure:
+      open <= kills
+        ? Effect.sleep("1 second").pipe(
+            Effect.andThen(
+              Effect.fail(makeProcessExitError("The process ended.")),
+            ),
+          )
+        : Effect.never,
+    prompt: ({ message, requestId }) =>
+      Effect.sync(() => {
+        messages.push(message);
+        return {
+          requestId,
+          settled:
+            open <= kills
+              ? Effect.never
+              : Effect.succeed({ responseText: "done" }),
+        };
+      }),
+  });
+  const run = Effect.scoped(
+    Effect.gen(function* () {
+      const pi =
+        yield* makeConversationRuntimeService<PiManagedSessionActivationInput>(
+          {
+            executableVersion: "0.147.0",
+            openConversation: () =>
+              Effect.sync(() => {
+                opens += 1;
+                return conversationFor(opens);
+              }),
+            runtimeName: "test_runtime",
+          },
+          { requestIdFor: (id) => `runtime.${id}` },
+        );
+      yield* reconcileSessionActivations({
+        database: activeDatabase,
+        inspector: healthyInspector,
+        pi,
+        runtime: runtime(activePaths),
+      });
+      yield* Effect.forEach(Array.from({ length: 16 }), () =>
+        Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("2 seconds"))),
+      );
+    }),
+  ).pipe(
+    Effect.provide(TestClock.layer()),
+    Effect.provideService(CurrentNodeSettings, settings),
+  );
+  await Effect.runPromise(run);
+  const shown = await Effect.runPromise(activeDatabase.showTurn(turnId));
+  return { messages, opens, turn: shown.turn };
+};
+
+describe("a turn whose agent process ends in the middle", () => {
+  it("continues as the same turn with the resume note and completes", async () => {
+    const { messages, opens, turn } = await killedMidTurn({
+      kills: 1,
+      limit: 3,
+    });
+    expect(opens).toBe(2);
+    expect(turn.state).toBe("completed");
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toBe("Prompt 0");
+    expect(messages[1]).toMatch(
+      /^Agent restarted, turn resumed: automatic resume 1 of 3 allowed in the last hour\.\n\nThe agent's process ended while your turn was running\./u,
+    );
+    expect(messages[1]).toContain("Do not repeat an action");
+  });
+
+  it("settles the turn as cut when automatic resumes are off", async () => {
+    const { messages, turn } = await killedMidTurn({ kills: 1, limit: 0 });
+    expect(turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(messages).toEqual(["Prompt 0"]);
+  });
+
+  it("settles the turn as cut once the Session reached its cap", async () => {
+    const { messages, opens, turn } = await killedMidTurn({
+      kills: 2,
+      limit: 1,
+    });
+    expect(opens).toBe(3);
+    expect(turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatch(
+      /^Agent restarted, turn resumed: automatic resume 1 of 1 /u,
+    );
   });
 });

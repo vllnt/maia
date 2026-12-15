@@ -51,6 +51,11 @@ export type SessionStreamIngest = {
     failure?: FailureDetail,
   ) => void;
   readonly turnStarted: (turnId: string) => void;
+  /**
+   * Closes the open items of a turn whose agent process ended, with what they
+   * streamed, and leaves the turn open: it continues as itself.
+   */
+  readonly turnSuspended: () => void;
 };
 
 /** An attachment fell further behind than its queue bounds allow. */
@@ -533,6 +538,26 @@ const resumedMark = (
 ): "node_restart" | undefined =>
   context.resumable.delete(turnId) ? "node_restart" : undefined;
 
+/** How the scheduler reports a turn's start, end or suspension to the stream. */
+const turnReports = (
+  context: HubContext,
+  entry: Entry,
+  after: () => void,
+): Omit<SessionStreamIngest, "items" | "settled"> => ({
+  turnCompleted: (status, failure) => {
+    entry.state.turnCompleted(status, failure);
+    after();
+  },
+  turnStarted: (turnId) => {
+    entry.state.turnStarted(turnId, resumedMark(context, turnId));
+    after();
+  },
+  turnSuspended: () => {
+    entry.state.suspend();
+    after();
+  },
+});
+
 const ingestFor = (context: HubContext, entry: Entry): SessionStreamIngest => {
   const after = (): void => {
     markDirty(context, entry);
@@ -552,14 +577,7 @@ const ingestFor = (context: HubContext, entry: Entry): SessionStreamIngest => {
         after();
       },
     },
-    turnCompleted: (status, failure) => {
-      entry.state.turnCompleted(status, failure);
-      after();
-    },
-    turnStarted: (turnId) => {
-      entry.state.turnStarted(turnId, resumedMark(context, turnId));
-      after();
-    },
+    ...turnReports(context, entry, after),
   };
 };
 
