@@ -163,6 +163,26 @@ const exitedEarly = (profile: string | undefined, { code, error }: NodeExit) =>
       );
 
 /**
+ * A user's home folder at the start of a path: its last part names the
+ * account.
+ */
+const HOME_FOLDER = /(?<=^|[\s'"=:(])\/(?:home|Users)\/[^/\s'"]+/gu;
+
+/**
+ * The failure for `--json` output, which programs keep and pass on: each
+ * home folder in the relayed Node's sentence, such as the install path in a
+ * `chmod` it names, reads `~`. Human output keeps the whole path, for the
+ * person at the terminal to paste.
+ */
+export const withoutHomeFolder = (failure: LifecycleError): LifecycleError =>
+  new LifecycleError({
+    error: {
+      ...failure.error,
+      message: failure.error.message.replaceAll(HOME_FOLDER, "~"),
+    },
+  });
+
+/**
  * One look and, while nothing is there, one launch: the Node it ends with, or
  * nothing once the backoff after a launch that lost the profile lock passed.
  */
