@@ -45,7 +45,7 @@ maia node start
 
 `maia node start` starts the Node in the background and waits until it is ready, so you keep this terminal. It prints `Started the Node of profile default`, and on a Node that already runs it changes nothing and says so. The Node takes this shell's `PATH`, so start it from a shell that finds your coding-agent CLI: a Session runs that CLI only when the Node's own `PATH` resolves its name.
 
-If it says that `maia-node` exited before it was ready, run `maia-node` to see why; [the install page](./install.mdx#troubleshooting) lists the fixes.
+If it says `The Node did not start:`, the rest of the line is the Node's own reason; [the install page](./install.mdx#troubleshooting) lists the fixes.
 
 ## 3. Set up a worker account and your repository
 
