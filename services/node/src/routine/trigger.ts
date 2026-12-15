@@ -22,13 +22,11 @@ import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { parseRoutineResult, type RoutineRequest } from "./contract.js";
 import {
-  consumePreview,
   hash,
   issuance,
-  readPreview,
-  requireFreshProof,
   retainPreview,
   routineConflict,
+  spendProof,
 } from "./proof.js";
 import { readRoutine, type RoutineStoreContext } from "./record.js";
 
@@ -259,20 +257,19 @@ const insertTrigger = (database: DatabaseSync, trigger: RoutineTrigger) => {
     );
 };
 
-/** The trigger a confirmed preview creates: active at revision 1, with the intent the preview bound. */
+/** The trigger a confirmation creates: active at revision 1, with the intent its spent proof bound. */
 const newTrigger = (
-  actorId: string,
-  now: string,
-  preview: RoutineTriggerCreatePreviewResult,
+  { actorId, now }: Pick<RoutineStoreContext, "actorId" | "now">,
+  parameters: TriggerConfirmRequest["parameters"],
 ): RoutineTrigger =>
   routineTriggerSchema.parse({
     confirmedBy: actorId,
     createdAt: now,
-    filters: normalFilters(preview),
-    id: preview.triggerId,
-    ratePerMinute: preview.ratePerMinute,
+    filters: normalFilters(parameters),
+    id: triggerIdOf(actorId, parameters.commandId),
+    ratePerMinute: parameters.ratePerMinute,
     revision: "1",
-    routineId: preview.routineId,
+    routineId: parameters.routineId,
     schemaVersion: ROUTINE_TRIGGER_SCHEMA_VERSION,
     state: "active",
     updatedAt: now,
@@ -306,36 +303,48 @@ const createCommand = (
   };
 };
 
-/** One transaction stores the trigger, spends the proof and records the receipt and event. */
+/**
+ * Inside the kernel's transaction, after its lookup misses: checks the
+ * confirmation against its stored preview and spends the one-time proof. The
+ * preview bound the routine, filters, rate and trigger id, so the create that
+ * follows reads them from the request.
+ */
+export const spendTriggerCreateProof = (
+  context: RoutineStoreContext,
+  { parameters }: TriggerConfirmRequest,
+): void => {
+  spendProof(context, {
+    binding: createBinding(
+      context.actorId,
+      parameters,
+      triggerIdOf(context.actorId, parameters.commandId),
+    ),
+    method: "routine.trigger.create.preview",
+    parameters,
+  });
+};
+
+/**
+ * Inside the kernel's transaction, after it spent the proof: stores the
+ * trigger and records its receipt and event. A refusal rolls the proof back
+ * with the rest, so a retry before it expires may reuse it.
+ */
 export const commitTriggerCreate = (
   context: RoutineStoreContext,
   request: TriggerConfirmRequest,
-): PersistedCommandResult =>
-  inImmediateTransaction(context.database, () => {
-    const { actorId, database, now } = context;
-    const { parameters } = request;
-    const preview = readPreview(
-      database,
-      parameters.proof,
-      "routine.trigger.create.preview",
-    );
-    requireFreshProof({
-      binding: createBinding(actorId, parameters, preview.triggerId),
-      context,
-      preview,
-      request: parameters,
-    });
-    requireTriggerable(database, preview.routineId);
-    requireTriggerCapacity(database, preview.routineId);
-    const trigger = newTrigger(actorId, now, preview);
-    insertTrigger(database, trigger);
-    consumePreview(database, parameters.proof);
-    return commitCommandInCurrentTransaction(
-      database,
-      createCommand(actorId, request, trigger),
-      now,
-    );
-  });
+): PersistedCommandResult => {
+  const { actorId, database, now } = context;
+  const { parameters } = request;
+  requireTriggerable(database, parameters.routineId);
+  requireTriggerCapacity(database, parameters.routineId);
+  const trigger = newTrigger(context, parameters);
+  insertTrigger(database, trigger);
+  return commitCommandInCurrentTransaction(
+    database,
+    createCommand(actorId, request, trigger),
+    now,
+  );
+};
 
 export const triggerDisableIdentity = (
   actorId: string,
