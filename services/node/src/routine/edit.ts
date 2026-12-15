@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import {
   type Routine,
   ROUTINE_AGGREGATE_TYPE,
@@ -32,7 +34,6 @@ import {
 } from "./proof.js";
 import {
   moveEventCursorToHead,
-  type NodeConnection,
   readRoutine,
   type RoutineStoreContext,
   updateRoutineDefinition,
@@ -52,7 +53,7 @@ import {
 export type EditContext = RoutineStoreContext & {
   readonly requireCapacity: (store: StoreConnection, projectId: string) => void;
   readonly requireTargets: (
-    database: NodeConnection,
+    database: DatabaseSync,
     template: Routine["template"],
   ) => void;
 };

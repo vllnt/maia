@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import {
   MAX_LIVE_ROUTINES_PER_PROJECT,
   MAX_ROUTINE_PREVIEW_FIRES,
@@ -33,7 +35,7 @@ import {
   retainPreview,
   routineConflict,
 } from "./proof.js";
-import type { NodeConnection, RoutineStoreContext } from "./record.js";
+import type { RoutineStoreContext } from "./record.js";
 import {
   admitSchedule,
   requirePrecheckOnTimeSchedule,
@@ -113,7 +115,7 @@ export const createBinding = (
 
 /** An active Agent of the routine's Project whose harness starts a Session, and its home Session when the routine continues it. */
 const requireAgent = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
   agentId: string,
 ): void => {
@@ -144,7 +146,7 @@ const requireAgent = (
  * revision's to name, so a fire checks it, not the create.
  */
 export const requireTemplateTargets = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
 ): void => {
   if (
@@ -171,7 +173,7 @@ export const requireTemplateTargets = (
  * An Agent supplies its own route, so a template with one names none.
  */
 export const templateExecutor = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
 ): string | undefined => {
   if (template.connectionId === undefined) return template.executor;
@@ -183,7 +185,7 @@ export const templateExecutor = (
 
 /** The executor a fire launches: its Agent's harness, since an Agent supplies the route, or the template's own. */
 export const fireExecutor = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
 ): string | undefined =>
   template.agentId === undefined

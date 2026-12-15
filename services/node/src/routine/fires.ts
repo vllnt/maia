@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 
 import {
   type AgentRecord,
@@ -45,7 +46,6 @@ import {
   targetSessionOf,
 } from "./home-session/index.js";
 import {
-  type NodeConnection,
   readRoutine,
   ROUTINE_ROW_SELECT,
   routineFromRow,
@@ -290,7 +290,7 @@ export type Judgement = {
  * targets, or else the Agent's home Session.
  */
 const sessionOfFire = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
   agent: AgentRecord | undefined,
 ): string | undefined => {
@@ -307,7 +307,7 @@ const sessionOfFire = (
  * current revision, so the template's own route never applies to it. A routine
  * that continues sends to its target Session or the Agent's home Session instead.
  */
-const routeOf = (database: NodeConnection, template: RoutineTemplate) => {
+const routeOf = (database: DatabaseSync, template: RoutineTemplate) => {
   const agent =
     template.agentId === undefined
       ? undefined
@@ -325,7 +325,7 @@ const routeOf = (database: NodeConnection, template: RoutineTemplate) => {
  * fails any fire of the routine now.
  */
 const judge = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
 ): Judgement => {
   const { agent, connectionId, homeSessionId } = routeOf(database, template);
@@ -348,7 +348,7 @@ const judge = (
  * A person can also archive the Project after the claim.
  */
 export const judgeClaimedFire = (
-  database: NodeConnection,
+  database: DatabaseSync,
   { homeSessionId, template }: ClaimedFire,
 ): Judgement => {
   requireActiveProject(database, template.projectId);
@@ -360,7 +360,7 @@ export const judgeClaimedFire = (
 };
 
 /** Holds and a disabled Connection fail the fire; an unsettled previous fire skips it. */
-const admit = (database: NodeConnection, routine: Routine): Verdict => {
+const admit = (database: DatabaseSync, routine: Routine): Verdict => {
   const { blocker, homeSessionId } = judge(database, routine.template);
   if (blocker !== undefined) return { outcome: "failed", reason: blocker };
   if (previousFireUnsettled(storeConnection(database), routine.id))
@@ -459,7 +459,7 @@ const moveToNextSlot = (
  * caller's transaction. The caller launches a fire that comes back launching.
  */
 const claimOne = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routine: Routine,
   now: string,
 ): readonly ClaimedFire[] => {
@@ -492,7 +492,7 @@ export const manualFireIdOf = (actorId: string, commandId: string): string =>
 
 /** The refusals of `judge`, as a manual run reports them. */
 const requireOpenRoute = (
-  database: NodeConnection,
+  database: DatabaseSync,
   template: RoutineTemplate,
 ): void => {
   const { agent, connectionId, homeSessionId } = routeOf(database, template);
@@ -518,7 +518,7 @@ const requireOpenRoute = (
  * skip now, a manual run refuses and records nothing.
  */
 export const requireRunnable = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routine: Routine,
   expectedRevision: string,
 ): void => {
@@ -550,7 +550,7 @@ export type RequestedFireKind = "manual" | "webhook";
  * scheduler's next tick claims and launches it.
  */
 export const recordRequestedFire = (
-  database: NodeConnection,
+  database: DatabaseSync,
   input: {
     readonly expectedRevision: string;
     readonly fireId: string;
@@ -630,7 +630,7 @@ const decodeUnclaimed = Schema.decodeUnknownSync(
  * overlap.
  */
 const claimRequested = (
-  database: NodeConnection,
+  database: DatabaseSync,
   fire: ReturnType<typeof decodeUnclaimed>,
   now: string,
 ): readonly ClaimedFire[] => {
@@ -669,7 +669,7 @@ const OPEN_PROJECT_SQL = `project_id NOT IN (${ARCHIVED_PROJECTS_SQL})`;
 
 /** Claims the oldest requested fires no tick has claimed yet, at most `limit`, each in its savepoint. */
 const claimRequestedFires = (
-  database: NodeConnection,
+  database: DatabaseSync,
   now: string,
   limit: number,
 ): DueClaims =>
@@ -693,7 +693,7 @@ const claimRequestedFires = (
 
 /** Claims the routines due at `now`, the oldest first, at most `limit`, each in its savepoint. */
 const claimDueRoutines = (
-  database: NodeConnection,
+  database: DatabaseSync,
   now: string,
   limit: number,
 ): DueClaims =>
@@ -762,7 +762,7 @@ const concernsOwnSession = (
  * created never counts, so a routine cannot start itself.
  */
 const newestMatch = (
-  database: NodeConnection,
+  database: DatabaseSync,
   { cursor, kind, routineId }: EventRoutine,
   head: bigint,
 ): EventMatch | undefined => {
@@ -785,7 +785,7 @@ const newestMatch = (
 
 /** Records the event fire under the verdict a cron fire would get now, which is never an overlap: the caller found the previous fire settled. */
 const recordEventFire = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routine: Routine,
   read: { readonly match: EventMatch; readonly now: string },
 ): readonly ClaimedFire[] => {
@@ -819,7 +819,7 @@ const recordEventFire = (
  * its cursor: the events wait and fold into the next fire once that one ends.
  */
 const claimEvent = (
-  database: NodeConnection,
+  database: DatabaseSync,
   target: EventRoutine,
   read: { readonly head: bigint; readonly now: string },
 ): readonly ClaimedFire[] => {
@@ -841,7 +841,7 @@ const claimEvent = (
  * later tick reads it.
  */
 const claimEventRoutines = (
-  database: NodeConnection,
+  database: DatabaseSync,
   now: string,
   limit: number,
 ): DueClaims => {
@@ -876,7 +876,7 @@ const claimEventRoutines = (
  * overlap and makes an event routine wait without recording a fire.
  */
 export const claimDueFires = (
-  database: NodeConnection,
+  database: DatabaseSync,
   now: string,
   limit: number,
 ): DueClaims => {
@@ -1133,7 +1133,7 @@ const precheckWorkspaceSelect = `SELECT workspace.workspace_id AS workspaceId,
  * worktree record holds.
  */
 export const readPrecheckWorkspace = (
-  database: NodeConnection,
+  database: DatabaseSync,
   projectId: string,
 ): PrecheckWorkspace => {
   requireActiveProject(database, projectId);

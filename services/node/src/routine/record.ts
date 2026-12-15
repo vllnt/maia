@@ -19,17 +19,10 @@ import {
 import type { RoutineRequest } from "./contract.js";
 import { parseJsonObject } from "./proof.js";
 
-/**
- * The Node's connection, as the journal, events, holds, Agents and
- * Connections take it. A routine statement or transaction runs on its store
- * connection instead (`storeConnection`).
- */
-export type NodeConnection = DatabaseSync;
-
 /** What one routine store request runs with: its actor, the Node's connection and the clock it read. */
 export type RoutineStoreContext = {
   readonly actorId: string;
-  readonly database: NodeConnection;
+  readonly database: DatabaseSync;
   readonly now: string;
   /** The digest of a create's precheck script files, read in its Workspace before this request runs. */
   readonly precheckDigest?: string;
@@ -155,7 +148,7 @@ type ScheduleValues = readonly [
  * and 0 for the step stand for an absent column.
  */
 const scheduleValues = (
-  database: NodeConnection,
+  database: DatabaseSync,
   schedule: RoutineSchedule,
 ): ScheduleValues => {
   if ("event" in schedule)
@@ -176,7 +169,7 @@ const scheduleValues = (
 
 /** Column values in INSERT order; an empty string stands for an absent column that `NULLIF` stores as NULL. */
 const insertValues = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routine: Routine,
 ): readonly (bigint | string)[] => [
   routine.id,
@@ -206,7 +199,7 @@ const insertValues = (
 ];
 
 export const insertRoutine = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routine: Routine,
 ): void => {
   storeConnection(database)
@@ -226,7 +219,7 @@ export const insertRoutine = (
 
 /** A resume moves an event routine to the journal's head, so the events of its pause never fire it. */
 export const moveEventCursorToHead = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routineId: string,
 ): void => {
   storeConnection(database)
@@ -287,7 +280,7 @@ const UPDATE_DEFINITION = `UPDATE routines SET cron_expression = NULLIF(?1, ''),
  * starts at the journal's head.
  */
 export const updateRoutineDefinition = (
-  database: NodeConnection,
+  database: DatabaseSync,
   routine: Routine,
   expectedRevision: string,
 ): void => {

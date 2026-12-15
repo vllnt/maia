@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 
 import {
   isPrivateAddress,
@@ -26,7 +27,7 @@ import { verifyBody } from "../webhooks/index.js";
 
 import { recordRequestedFire } from "./fires.js";
 import { hash } from "./proof.js";
-import { type NodeConnection, readRoutine } from "./record.js";
+import { readRoutine } from "./record.js";
 import { findTrigger } from "./trigger.js";
 
 /** The ingress keeps the digest of an authenticated call's signature, never the signature. */
@@ -195,7 +196,7 @@ const insertCall = (
 };
 
 type TriggerContext = {
-  readonly database: NodeConnection;
+  readonly database: DatabaseSync;
   readonly now: string;
 };
 
@@ -222,7 +223,7 @@ const priorOutcome = (
 };
 
 const appendFireRecorded = (
-  database: NodeConnection,
+  database: DatabaseSync,
   {
     fireId,
     now,
