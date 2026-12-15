@@ -10,8 +10,9 @@ import { canonicalJson, hash } from "../../canonical-json/index.js";
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
-  commitCommandWithMutation,
+  commitCommandInCurrentTransaction,
   findPersistedCommand,
+  getAggregateRevision,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import {
@@ -179,7 +180,6 @@ const journalInput = (plan: RevisionPlan) => ({
     revision: plan.revision,
   }),
   eventType: "project.page.changed",
-  expectedRevision: plan.expected,
   resultJson: JSON.stringify({ pageId: plan.pageId, revision: plan.revision }),
   targetId: plan.pageId,
   targetType: PROJECT_PAGE_AGGREGATE_TYPE,
@@ -219,10 +219,28 @@ const planOf = (input: {
   };
 };
 
+/** The Page's stream stands at the revision its row records. */
+const requireStream = (
+  context: ProjectPageStoreContext,
+  plan: RevisionPlan,
+): void => {
+  const stream = getAggregateRevision(context.database, {
+    aggregateId: plan.pageId,
+    aggregateType: PROJECT_PAGE_AGGREGATE_TYPE,
+  });
+  if (BigInt(stream ?? "0") !== plan.expected)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The aggregate revision changed before the command was committed.",
+      true,
+    );
+};
+
 /**
  * Journals one Page revision with its receipt and `project.page.changed`
- * event in one transaction. The journal compares the Page's revision: 0 for
- * a new Page, which its insert writes, the current one for any other.
+ * event in the transaction the kernel holds. The Page's stream must stand
+ * at the row's revision: 0 for a new Page, which its insert writes, the
+ * current one for any other.
  */
 export const commitPageRevision = (
   context: ProjectPageStoreContext,
@@ -236,19 +254,15 @@ export const commitPageRevision = (
   requireStateSize(write.snapshot);
   const plan = planOf(input);
   requireProjectBindings(write, plan.projectId);
-  return commitCommandWithMutation({
-    database: context.database,
-    input: journalInput(plan),
-    mutate: (recordedAt) => {
-      advanceOrInsert(context, target, {
-        blockRevisions: write.blockRevisions,
-        state: write.snapshot.state,
-      });
-      insertRevisionRow(
-        context.database,
-        revisionRow(context, plan, recordedAt),
-      );
-    },
-    recordedAt: context.now,
+  requireStream(context, plan);
+  advanceOrInsert(context, target, {
+    blockRevisions: write.blockRevisions,
+    state: write.snapshot.state,
   });
+  insertRevisionRow(context.database, revisionRow(context, plan, context.now));
+  return commitCommandInCurrentTransaction(
+    context.database,
+    journalInput(plan),
+    context.now,
+  );
 };

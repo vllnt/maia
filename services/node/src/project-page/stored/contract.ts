@@ -63,8 +63,19 @@ export const isProjectPageRequest = (
   request: LocalNodeRequestPayload,
 ): request is ProjectPageRequest => METHOD_SET.has(request.method);
 
+/** The reads: the store answers them; every write runs through the kernel. */
+export type ProjectPageReadRequest = Extract<
+  ProjectPageRequest,
+  {
+    readonly method:
+      "project.page.history" | "project.page.list" | "project.page.show";
+  }
+>;
+
 /** The reads; every other method writes a revision or the order. */
-export const isProjectPageRead = (request: ProjectPageRequest): boolean =>
+export const isProjectPageRead = (
+  request: ProjectPageRequest,
+): request is ProjectPageReadRequest =>
   request.method === "project.page.history" ||
   request.method === "project.page.list" ||
   request.method === "project.page.show";
