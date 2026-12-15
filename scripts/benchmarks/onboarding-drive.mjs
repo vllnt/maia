@@ -8,6 +8,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
@@ -61,6 +62,13 @@ import {
  * executor; the Node's `config.toml` allows a host-authority Session, which
  * a documented run never asks for.
  *
+ * With `install`, the drive runs the install lines too, with this
+ * checkout's packed build (`packed-build.mjs`) in place of the published
+ * packages, so `maia` and `maia-node` are the programs pnpm installed into
+ * the root, and the clock starts at the flow's first line. pnpm, git and
+ * script(1) come from the system folders, never another agent CLI on the
+ * caller's PATH.
+ *
  * What makes a run substituted, never the budget's measure
  * (`substitutions`): on a host that cannot run the Codex sandbox (no
  * bubblewrap, or user namespaces restricted), `--base HEAD` runs as
@@ -73,11 +81,12 @@ import {
  *
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {"documented" | "substituted"} RunKind
- * @typedef {Readonly<{ adaptations: ReadonlyArray<string>; firstAnswerSeconds: number; kind: RunKind; notRun: number; prompts: number; ran: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed: `ran` commands the shell traced, `notRun` commands of the install lines it skipped
- * @typedef {Readonly<{ headroom?: boolean; markdown?: string }>} DriveOptions `headroom: false` turns the Node's CPU headroom check off, which makes the run substituted
+ * @typedef {Readonly<{ adaptations: ReadonlyArray<string>; firstAnswerMs: number; firstAnswerSeconds: number; kind: RunKind; notRun: number; prompts: number; ran: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed: `ran` commands the shell traced, `notRun` commands of the install lines it skipped, `firstAnswerMs` the clock's start to the Node's `recordedAt` of the first answer
+ * @typedef {Readonly<{ packages: ReadonlyMap<string, string>; pnpm: string }>} Install the packed build the install lines take, package ID to tarball path, and the pnpm entry script they run
+ * @typedef {Readonly<{ headroom?: boolean; install?: Install; markdown?: string }>} DriveOptions `headroom: false` turns the Node's CPU headroom check off, which makes the run substituted
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
- * @typedef {{ adaptations: string[]; held: ChildProcess[]; nodes: number[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; values: Map<string, string> }} Tally
+ * @typedef {{ adaptations: string[]; answeredAt?: number; began?: number; held: ChildProcess[]; install?: Install; nodes: number[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; umask: string; values: Map<string, string> }} Tally
  */
 
 export const REPOSITORY_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -176,6 +185,28 @@ const shimOf = (script) =>
   `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`;
 
 /**
+ * What an install run adds to the environment: pnpm's folders under the
+ * root, and a PATH of the stand-in Codex, the programs pnpm installs, the
+ * drive's `node` and `pnpm`, and the system folders alone.
+ * @param {string} root @param {string} bin
+ * @returns {NodeJS.ProcessEnv}
+ */
+const installEnvironment = (root, bin) => ({
+  ["MAIA_BENCH_CLI"]: join(root, "pnpm", "bin", "maia"),
+  ["PATH"]: [
+    join(root, "bin"),
+    join(root, "pnpm", "bin"),
+    bin,
+    "/usr/bin",
+    "/bin",
+  ].join(":"),
+  ["PNPM_HOME"]: join(root, "pnpm"),
+  ["XDG_CACHE_HOME"]: join(root, "cache"),
+  ["XDG_CONFIG_HOME"]: join(root, "config"),
+  ["XDG_DATA_HOME"]: join(root, "data"),
+});
+
+/**
  * The Node's environment: everything it and the CLI write sits under the
  * root, and its PATH finds the stand-in Codex first.
  * @param {string} root @param {string} bin @param {string} source the stand-in, as written
@@ -211,13 +242,28 @@ const environmentOf = (root, bin, source) => ({
 });
 
 /**
- * Writes the root: the stand-in Codex inside it (the Node takes a test
- * executable there and nowhere else, its owner's alone), the `maia` and
- * `maia-node` programs outside it, where a Session cannot write, and a
- * repository with one commit.
- * @param {string} root @param {string} bin @param {boolean} headroom
+ * Writes the programs outside the root, where a Session cannot write: the
+ * `maia` and `maia-node` of this checkout's build, or for an install run
+ * the `node` and `pnpm` the install lines and the installed programs run.
+ * @param {string} bin @param {Install} [install]
  */
-const writeFixture = async (root, bin, headroom) => {
+const writePrograms = async (bin, install) => {
+  if (install === undefined) {
+    await writeFile(join(bin, "maia"), shimOf(CLI_BIN), { mode: 0o700 });
+    await writeFile(join(bin, "maia-node"), shimOf(NODE_BIN), { mode: 0o700 });
+    return;
+  }
+  await symlink(process.execPath, join(bin, "node"));
+  await writeFile(join(bin, "pnpm"), shimOf(install.pnpm), { mode: 0o700 });
+};
+
+/**
+ * Writes the root: the stand-in Codex inside it (the Node takes a test
+ * executable there and nowhere else, its owner's alone), the programs
+ * outside it (`writePrograms`), and a repository with one commit.
+ * @param {string} root @param {string} bin @param {Readonly<{ headroom: boolean; install?: Install }>} options
+ */
+const writeFixture = async (root, bin, { headroom, install }) => {
   await Promise.all(
     ["bin", "maia-home", "repository", "run", "state"].map((name) =>
       mkdir(join(root, name), { mode: 0o700 }),
@@ -225,8 +271,7 @@ const writeFixture = async (root, bin, headroom) => {
   );
   const source = `#!${process.execPath}\n${onboardingCodex()}`;
   await writeFile(join(root, "bin", "codex"), source, { mode: 0o700 });
-  await writeFile(join(bin, "maia"), shimOf(CLI_BIN), { mode: 0o700 });
-  await writeFile(join(bin, "maia-node"), shimOf(NODE_BIN), { mode: 0o700 });
+  await writePrograms(bin, install);
   await writeFile(
     join(root, "maia-home", "config.toml"),
     `[node]\n${headroom ? "" : "headroom_enabled = false\n"}host_authority = "enabled"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
@@ -257,23 +302,27 @@ export const removeFolders = (...folders) =>
     ),
   );
 
-/** @param {boolean} headroom @returns {Promise<Fixture>} */
-export const makeFixture = async (headroom) => {
+/** @param {boolean} headroom @param {Install} [install] @returns {Promise<Fixture>} */
+export const makeFixture = async (headroom, install) => {
   const root = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-onboarding-")),
   );
   const bin = await realpath(
     await mkdtemp(join(tmpdir(), "maia-onboarding-bin-")),
   );
-  const source = await writeFixture(root, bin, headroom).catch(
-    async (/** @type {unknown} */ error) => {
-      await removeFolders(root, bin);
-      throw error;
-    },
-  );
+  const source = await writeFixture(root, bin, {
+    headroom,
+    ...(install === undefined ? {} : { install }),
+  }).catch(async (/** @type {unknown} */ error) => {
+    await removeFolders(root, bin);
+    throw error;
+  });
   return {
     bin,
-    environment: environmentOf(root, bin, source),
+    environment: {
+      ...environmentOf(root, bin, source),
+      ...(install === undefined ? {} : installEnvironment(root, bin)),
+    },
     repository: join(root, "repository"),
     root,
   };
@@ -562,12 +611,32 @@ export const firstAnswer = (session, fixture, matches = isAnswer) => {
   });
 };
 
+/** A package spec of the install line, such as `@maiaos/cli@canary`. */
+const PACKAGE_SPEC = /(?<=^|\s)(@maiaos\/[a-z-]+)@\S+/gu;
+
+/**
+ * An install line with the packed build's tarballs in place of the
+ * published packages it names, each noted in `adaptations`; a package
+ * without a tarball throws.
+ * @param {string} line @param {string[]} adaptations @param {ReadonlyMap<string, string>} packages
+ */
+export const withPackages = (line, adaptations, packages) =>
+  line.replaceAll(PACKAGE_SPEC, (spec, /** @type {string} */ id) => {
+    const tarball = packages.get(id);
+    if (tarball === undefined)
+      throw new Error(`'${line}': no packed build of ${id}`);
+    adaptations.push(`${spec} ran as this checkout's packed build of ${id}`);
+    return tarball;
+  });
+
 /**
  * What the drive runs for one documented line, or undefined for an install
  * line it does not run.
  * @param {string} line @param {Tally} tally @param {string} repository
  */
 const lineToRun = (line, tally, repository) => {
+  if (programOf(line) === "pnpm" && tally.install !== undefined)
+    return withPackages(line, tally.adaptations, tally.install.packages);
   if (programOf(line) === "pnpm") {
     tally.adaptations.push(
       `'${line}' did not run: the Node and the CLI are this checkout's build`,
@@ -594,12 +663,22 @@ const lineToRun = (line, tally, repository) => {
 };
 
 /**
+ * Starts the clock once, on the performance clock for `firstAnswerSeconds`
+ * and the wall clock the Node's `recordedAt` compares with.
+ * @param {Tally} tally
+ */
+const startClock = (tally) => {
+  tally.started ??= performance.now();
+  tally.began ??= Date.now();
+};
+
+/**
  * Runs `maia node start`, which returns once the Node answers ready, and
  * keeps the PID the Node's status names, so the drive stops that Node.
  * @param {Tally} tally @param {string} traced @param {Fixture} fixture
  */
 const startInBackground = async (tally, traced, fixture) => {
-  tally.started ??= performance.now();
+  startClock(tally);
   const { ran } = await onTerminal(traced, {
     cwd: fixture.repository,
     environment: fixture.environment,
@@ -617,19 +696,21 @@ const startInBackground = async (tally, traced, fixture) => {
  * @param {Tally} tally @param {import("./onboarding-flow.mjs").FlowLine} line @param {Fixture} fixture
  */
 const runLine = async (tally, { commands, typed }, fixture) => {
+  if (tally.install !== undefined) startClock(tally);
   const run = lineToRun(typed, tally, fixture.repository);
   if (run === undefined) {
     tally.notRun += commands.length;
     return;
   }
-  const traced = `set -x; ${run}`;
+  const traced = `${tally.umask}set -x; ${run}`;
+  if (programOf(run) === "umask") tally.umask = `${run}; `;
   const where = { cwd: fixture.repository, environment: fixture.environment };
   if (STARTS_NODE.test(run)) {
     await startInBackground(tally, traced, fixture);
     return;
   }
   if (HOLDS_TERMINAL.has(programOf(run))) {
-    tally.started ??= performance.now();
+    startClock(tally);
     tally.ran += await inForeground(traced, where, tally.held);
     tally.sandbox = await sandboxRuns(fixture);
     return;
@@ -655,15 +736,17 @@ const runFlow = async ({ lines }, tally, fixture) => {
   );
   if (tally.session === "")
     throw new Error("'maia session create' printed no session");
-  await firstAnswer(tally.session, fixture);
+  const answer = await firstAnswer(tally.session, fixture);
+  tally.answeredAt = Date.parse(String(at(answer, ["recordedAt"])));
 };
 
-/** @param {boolean} headroom @returns {Tally} */
-const newTally = (headroom) => ({
+/** @param {boolean} headroom @param {Install} [install] @returns {Tally} */
+const newTally = (headroom, install) => ({
   adaptations: [
     "the Node's config.toml allows a host-authority Session; a documented run asks for none",
   ],
   held: [],
+  ...(install === undefined ? {} : { install }),
   nodes: [],
   notRun: 0,
   questions: 0,
@@ -675,6 +758,7 @@ const newTally = (headroom) => ({
     : [
         "the Node's CPU headroom check was off, so a busy host could not refuse the Session",
       ],
+  umask: "",
   values: new Map(),
 });
 
@@ -685,6 +769,7 @@ const newTally = (headroom) => ({
  */
 const resultOf = (tally) => ({
   adaptations: [...new Set(tally.adaptations)],
+  firstAnswerMs: (tally.answeredAt ?? Number.NaN) - (tally.began ?? Number.NaN),
   firstAnswerSeconds:
     Math.round((performance.now() - (tally.started ?? Number.NaN)) / 10) / 100,
   kind: tally.substitutions.length === 0 ? "documented" : "substituted",
@@ -743,12 +828,16 @@ const cleanUp = async (tally, fixture) => {
  * @param {DriveOptions} [options] the quick start is the committed one by default, and the headroom check on
  * @returns {Promise<DriveResult>}
  */
-export const driveFlow = async ({ headroom = true, markdown } = {}) => {
+export const driveFlow = async ({
+  headroom = true,
+  install,
+  markdown,
+} = {}) => {
   const flow = parseFlow(
     markdown ?? (await readFile(join(REPOSITORY_ROOT, FLOW_DOCUMENT), "utf8")),
   );
-  const fixture = await makeFixture(headroom);
-  const tally = newTally(headroom);
+  const fixture = await makeFixture(headroom, install);
+  const tally = newTally(headroom, install);
   const release = guardExit(tally, fixture);
   try {
     await runFlow(flow, tally, fixture);
@@ -759,8 +848,27 @@ export const driveFlow = async ({ headroom = true, markdown } = {}) => {
   }
 };
 
+/**
+ * Files the agent package ships beside its build: the Node's build embeds
+ * the digest of the whole package, so a Node built before a change to one
+ * of them refuses that agent.
+ */
+const PACKAGE_FILES = [
+  "packages/agent/README.md",
+  "packages/agent/package.json",
+];
+
 /** The newest modification time of a build's sources, tests aside. */
 const newestSource = () =>
+  Math.max(
+    ...PACKAGE_FILES.map(
+      (file) => statSync(join(REPOSITORY_ROOT, file)).mtimeMs,
+    ),
+    newestTree(),
+  );
+
+/** The newest modification time of the source trees, tests aside. */
+const newestTree = () =>
   SOURCE_TREES.flatMap((tree) =>
     readdirSync(join(REPOSITORY_ROOT, tree), {
       recursive: true,

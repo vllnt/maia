@@ -33,11 +33,13 @@ Skip this step on macOS.
 ## 2. Install the CLI and the Node
 
 ```sh
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
 maia version    # prints the installed canary version
 ```
 
 By default, pnpm 11 and later skip a version published within the last day (the `minimumReleaseAge` setting), so a plain `@canary` install gets an older canary. `--config.minimum-release-age-exclude='@maiaos/*'` lifts that wait for Maia's own packages in this one command; every other package keeps it, and your pnpm configuration does not change. Keep the quotes, so the shell does not expand the `*`. pnpm 10 accepts the same option.
+
+`--ignore-scripts` skips the install scripts of the packages Maia depends on. In a terminal, pnpm 11 and later otherwise stop the install to ask which of them may run, and Maia needs none of them: three packages its agent brings have one, `@google/genai`'s prints a message, `esbuild`'s checks its binary, which still runs without it, and `protobufjs`'s only warns about a version pin. Maia's own packages have no install script, and each release is checked installed this way. pnpm 10 accepts the same option. Pass it again when you install a newer canary: pnpm does not record it.
 
 `@maiaos/node` carries the CLI bundle of its own version, and runs Sessions' tools from that copy. `@maiaos/cli` still matters: it puts `maia` on your `PATH`.
 
@@ -176,7 +178,7 @@ Setting the method now is not enough, because pnpm reuses the copy it already ha
 
 ```sh
 pnpm remove -g @maiaos/node
-pnpm add -g --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary --store-dir <new-empty-directory>
+pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary --store-dir <new-empty-directory>
 ```
 
 ### `maia` says the local Maia node is unavailable
