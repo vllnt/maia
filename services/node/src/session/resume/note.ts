@@ -6,8 +6,11 @@ export type UncertainAction = {
   readonly summary: string;
 };
 
-/** An update restart that went ahead with the Session busy, or any other stop. */
-export type ResumeStop = "unplanned" | "update";
+/**
+ * What cut the turn: an update restart that went ahead with the Session busy,
+ * any other Node stop, or the end of the agent's process while the Node ran.
+ */
+export type ResumeStop = "agentExited" | "unplanned" | "update";
 
 export type ResumeNoteInput = {
   /** The actions approved before the stop, at most one more than the note lists. */
@@ -18,7 +21,7 @@ export type ResumeNoteInput = {
   readonly limit: number;
   /** This resume's place in the rolling hour, from 1. */
   readonly resumeNumber: number;
-  /** What cut the turn: an update that restarted the busy Node, or a stop nobody planned. */
+  /** What cut the turn: an update that restarted the busy Node, a stop nobody planned, or the agent's process ending. */
   readonly stop: ResumeStop;
 };
 
@@ -73,19 +76,24 @@ const answeredLines = (
       ];
 
 const STOP_LINES: Readonly<Record<ResumeStop, string>> = {
+  agentExited: "The agent's process ended while your turn was running.",
   unplanned: "The Maia Node stopped while your turn was running.",
   update:
     "An update restarted the Maia Node while this Session was busy with your turn.",
 };
 
+/** Who restarted: the agent alone, or the Maia Node with it. */
+const restarted = (stop: ResumeStop): string =>
+  stop === "agentExited" ? "Agent restarted" : "Maia Node restarted";
+
 /**
- * What a turn a Node stop cut gives its runtime when it continues: what
- * happened, what is unknown and what not to repeat. Its first line is the
- * marker the transcript shows where the turn resumed.
+ * What a cut turn gives its runtime when it continues: what happened, what is
+ * unknown and what not to repeat. Its first line is the marker the transcript
+ * shows where the turn resumed.
  */
 export const resumeNote = (input: ResumeNoteInput): string =>
   [
-    `Maia Node restarted, turn resumed: automatic resume ${String(input.resumeNumber)} of ${String(input.limit)} allowed in the last hour.`,
+    `${restarted(input.stop)}, turn resumed: automatic resume ${String(input.resumeNumber)} of ${String(input.limit)} allowed in the last hour.`,
     "",
     `${STOP_LINES[input.stop]} Your work on it was cut off, so the result of what was running is unknown. Nobody has written to this Session since.`,
     "",

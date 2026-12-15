@@ -68,6 +68,14 @@ const ingestFor = (trace: Trace, session: string): SessionStreamIngest => {
       current.turn = turn;
       trace.add({ event: "turn-started", saw: "stream", session, turn });
     },
+    turnSuspended: () => {
+      trace.add({
+        event: "turn-suspended",
+        saw: "stream",
+        session,
+        turn: current.turn,
+      });
+    },
   };
 };
 

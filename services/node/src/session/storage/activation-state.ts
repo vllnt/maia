@@ -7,6 +7,7 @@ import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
 } from "../../storage/journal/index.js";
+import type { AutoResumeOutcome } from "../resume/index.js";
 import {
   failSessionInFlightTurns,
   rejectPendingSessionTurns,
@@ -329,6 +330,28 @@ export const claimReadySessionRecovery = (
   inTransaction(database, () =>
     writeRecoveryClaim(database, sessionId, recordedAt),
   );
+
+/**
+ * Claims the recovery of a ready Session whose agent process ended while the
+ * Node runs. `continueCut` runs first, in the same transaction: it continues
+ * the in-flight turns that may resume and answers its decisions; the claim
+ * settles the rest as cut. A Session that is not ready changes nothing.
+ */
+export const claimRecoveryAfterExit = (
+  database: DatabaseSync,
+  input: {
+    readonly continueCut: () => readonly AutoResumeOutcome[];
+    readonly recordedAt: string;
+    readonly sessionId: string;
+  },
+): readonly AutoResumeOutcome[] =>
+  inTransaction(database, () => {
+    const activation = readSessionActivation(database, input.sessionId);
+    if (activation?.status !== "ready") return [];
+    const outcomes = input.continueCut();
+    writeRecoveryClaim(database, input.sessionId, input.recordedAt);
+    return outcomes;
+  });
 
 /** Claim the replacement when the tool set is stale and the runtime is between turns. */
 export const claimSessionToolRefresh = (

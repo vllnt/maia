@@ -319,6 +319,8 @@ type ResumeContext = {
   readonly answered: boolean;
   readonly limit: number;
   readonly now: string;
+  /** What cut the turn, when the caller knows; otherwise the Node's last stop tells. */
+  readonly stop?: ResumeStop;
   readonly windowStart: string;
   readonly writers: ResumeWriters;
 };
@@ -344,14 +346,20 @@ const noteFor = (
     limit,
     now,
     resumeNumber,
-  }: { limit: number; now: string; resumeNumber: number },
+    stop,
+  }: {
+    limit: number;
+    now: string;
+    resumeNumber: number;
+    stop?: ResumeStop;
+  },
 ): string =>
   resumeNote({
     actions: approvedActions(database, cut),
     answered: answeredActions(database, cut),
     limit,
     resumeNumber,
-    stop: stopOf(database, cut.turnId, now),
+    stop: stop ?? stopOf(database, cut.turnId, now),
   });
 
 /**
@@ -513,6 +521,35 @@ export const queueResumesAfterStop = (
     ),
     ...waiting,
   ];
+};
+
+/**
+ * Continues the in-flight turn of one Session whose agent process ended while
+ * the Node runs, under the rules and cap of {@link queueResumesAfterStop},
+ * with a note that says the agent's process ended. Call it before the
+ * recovery settles the Session's in-flight turns: a turn it does not continue
+ * stays in flight for that settle.
+ */
+export const queueResumesAfterAgentExit = (
+  database: DatabaseSync,
+  input: {
+    readonly limit: number;
+    readonly recordedAt: string;
+    readonly sessionId: string;
+  },
+  writers: ResumeWriters,
+): readonly AutoResumeOutcome[] => {
+  const context = {
+    ...contextAt(input, writers),
+    stop: "agentExited" as const,
+  };
+  return readCutTurns(
+    database,
+    "turn.session_id = ? AND turn.state = 'running'",
+    input.sessionId,
+  ).map((cut) =>
+    resumeOrQueued(database, { ...cut, cutAt: input.recordedAt }, context),
+  );
 };
 
 /**

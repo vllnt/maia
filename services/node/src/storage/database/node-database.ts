@@ -283,7 +283,9 @@ import {
 import {
   AUTO_RESUME_ACTOR_ID,
   type AutoResumeOperation,
+  type AutoResumeOutcome,
   logAutoResumeOutcome,
+  queueResumesAfterAgentExit,
   queueResumesAfterStop,
   type ResumeSender,
   resumeWaitingTurn,
@@ -296,6 +298,7 @@ import {
 import {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
+  claimRecoveryAfterExit,
   claimSessionToolRefresh,
   completeSessionActivation,
   createSession,
@@ -713,6 +716,16 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly claimReadySessionRecovery: (
       sessionId: string,
     ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
+    /**
+     * Claims the recovery of a started Session whose agent process ended
+     * while the Node runs: it first continues the in-flight turns that may
+     * resume, within `limit` automatic resumes an hour, and settles the rest
+     * as cut. Answers each resume decision and the turns that continue.
+     */
+    readonly claimSessionRecoveryAfterExit: (input: {
+      readonly limit: number;
+      readonly sessionId: string;
+    }) => Effect.Effect<RecoveryAfterExit, NodeRuntimeError>;
     readonly claimSessionToolRefresh: (
       sessionId: string,
       refresh: Omit<
@@ -1522,6 +1535,7 @@ type SessionActivationOperations = Pick<
   NodeDatabaseResource,
   | "claimQueuedSessionActivation"
   | "claimReadySessionRecovery"
+  | "claimSessionRecoveryAfterExit"
   | "claimSessionToolRefresh"
   | "completeSessionActivation"
   | "failSessionActivation"
@@ -1546,6 +1560,60 @@ type SessionActivationMutationOperations = Omit<
   | "readSessionStopRevision"
   | "readSessionWorkingDirectory"
 >;
+
+/** What the recovery of a Session whose agent process ended decided. */
+export type RecoveryAfterExit = {
+  /** The cut turns that continue as themselves, now queued. */
+  readonly continued: readonly string[];
+  readonly outcomes: readonly AutoResumeOutcome[];
+};
+
+/** A cut turn that continues waits in its queue with its note. */
+const queuedAgain = (database: DatabaseSync, turnId: string): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM session_turns
+       WHERE turn_id = ? AND state = 'queued' AND resume_text IS NOT NULL`,
+    )
+    .get(turnId) !== undefined;
+
+const recoverAfterExit = (
+  database: DatabaseSync,
+  input: { limit: number; recordedAt: string; sessionId: string },
+): RecoveryAfterExit => {
+  const outcomes = claimRecoveryAfterExit(database, {
+    continueCut: () =>
+      queueResumesAfterAgentExit(
+        database,
+        input,
+        resumeWritersOf(database, input.recordedAt),
+      ),
+    recordedAt: input.recordedAt,
+    sessionId: input.sessionId,
+  });
+  return {
+    continued: outcomes
+      .map(({ turnId }) => turnId)
+      .filter((turnId) => queuedAgain(database, turnId)),
+    outcomes,
+  };
+};
+
+const makeSessionRecoveryAfterExitOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionActivationMutationOperations,
+  "claimSessionRecoveryAfterExit"
+> => ({
+  claimSessionRecoveryAfterExit: ({ limit, sessionId }) =>
+    withSessionWrite(
+      semaphore,
+      "The session recovery could not be claimed.",
+      (recordedAt) =>
+        recoverAfterExit(database, { limit, recordedAt, sessionId }),
+    ),
+});
 
 const makeSessionActivationClaimOperations = (
   database: DatabaseSync,
@@ -1697,6 +1765,7 @@ const makeSessionActivationOperations = (
   semaphore: Semaphore.Semaphore,
 ): SessionActivationOperations => ({
   ...makeSessionActivationClaimOperations(database, semaphore),
+  ...makeSessionRecoveryAfterExitOperation(database, semaphore),
   ...makeSessionActivationCompletionOperations(database, semaphore),
   ...makeSessionActivationRejectionOperation(database, semaphore),
   ...makeSessionRecoveryOperations(database, semaphore),
