@@ -1,11 +1,11 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
   MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH,
   type ProjectPageActor,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
+
+import type { PageRows } from "./contract.js";
 
 const decodeTitle = Schema.decodeUnknownSync(
   Schema.Struct({ title: Schema.NullOr(Schema.String) }),
@@ -20,15 +20,15 @@ const oneLine = (text: null | string | undefined): string | undefined => {
   return line === "" ? undefined : line;
 };
 
-const sessionTitle = (database: DatabaseSync, sessionId: string) => {
-  const row = database
+const sessionTitle = (store: PageRows, sessionId: string) => {
+  const row = store
     .prepare("SELECT title FROM sessions WHERE session_id = ?")
     .get(sessionId);
   return row === undefined ? undefined : oneLine(decodeTitle(row).title);
 };
 
-const routineName = (database: DatabaseSync, routineId: string) => {
-  const row = database
+const routineName = (store: PageRows, routineId: string) => {
+  const row = store
     .prepare("SELECT name FROM routines WHERE routine_id = ?")
     .get(routineId);
   return row === undefined ? undefined : oneLine(decodeName(row).name);
@@ -36,14 +36,14 @@ const routineName = (database: DatabaseSync, routineId: string) => {
 
 /** A Session by its title now, else its Agent; with the routine whose fire drove it. */
 const sessionName = (
-  database: DatabaseSync,
+  store: PageRows,
   actor: ProjectPageActor & { readonly sessionId: string },
 ): string => {
   const base =
-    sessionTitle(database, actor.sessionId) ??
+    sessionTitle(store, actor.sessionId) ??
     (actor.agent === undefined ? "A Session" : `Agent ${actor.agent}`);
   if (actor.routineId === undefined) return base;
-  return `${base} via routine ${routineName(database, actor.routineId) ?? actor.routineId}`;
+  return `${base} via routine ${routineName(store, actor.routineId) ?? actor.routineId}`;
 };
 
 const principalName = ({ principal }: ProjectPageActor): string => {
@@ -65,7 +65,7 @@ const bounded = (name: string): string =>
  * else the person, a bot or the Node. A read adds it; no revision stores it.
  */
 export const namedActor = (
-  database: DatabaseSync,
+  store: PageRows,
   actor: ProjectPageActor,
 ): ProjectPageActor => {
   const { sessionId } = actor;
@@ -74,7 +74,7 @@ export const namedActor = (
     name: bounded(
       sessionId === undefined
         ? principalName(actor)
-        : sessionName(database, { ...actor, sessionId }),
+        : sessionName(store, { ...actor, sessionId }),
     ),
   };
 };

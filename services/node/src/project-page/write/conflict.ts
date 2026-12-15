@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   PROJECT_PAGE_REVISION_CONFLICT,
   type ProjectPageBlock,
@@ -10,6 +8,7 @@ import {
 
 import {
   CONFLICT_HISTORY_DEPTH,
+  type PageRows,
   type ProjectPageRequestOf,
 } from "../stored/index.js";
 import {
@@ -34,7 +33,7 @@ const isGuarded = (op: ProjectPagePatchOp): op is Guarded =>
 
 /** The fields that changed since the expected revision, while the recent history still holds it. */
 const changedFields = (
-  database: DatabaseSync,
+  store: PageRows,
   pageId: string,
   change: {
     readonly current: ProjectPageBlock;
@@ -42,7 +41,7 @@ const changedFields = (
   },
 ): readonly string[] => {
   const { current, op } = change;
-  const before = blockAtRevision(database, {
+  const before = blockAtRevision(store, {
     blockId: op.blockId,
     depth: CONFLICT_HISTORY_DEPTH,
     pageId,
@@ -56,7 +55,7 @@ const changedFields = (
  * (none once archived), its last writer and the fields that differ.
  */
 const blockConflict =
-  (database: DatabaseSync, page: PageRow, snapshot: PageSnapshot) =>
+  (store: PageRows, page: PageRow, snapshot: PageSnapshot) =>
   (op: Guarded): readonly ProjectPageBlockConflict[] => {
     const current = snapshot.blocks.find(({ id }) => id === op.blockId);
     if (current?.revision === op.expectedRevision) return [];
@@ -65,9 +64,9 @@ const blockConflict =
       !Object.hasOwn(page.blockRevisions, op.blockId)
     )
       return [];
-    const writer = lastWriterOf(database, page.pageId, op.blockId);
+    const writer = lastWriterOf(store, page.pageId, op.blockId);
     const changedBy =
-      writer === undefined ? undefined : namedActor(database, writer);
+      writer === undefined ? undefined : namedActor(store, writer);
     return [
       {
         blockId: op.blockId,
@@ -76,7 +75,7 @@ const blockConflict =
         diff:
           current === undefined
             ? []
-            : changedFields(database, page.pageId, { current, op }),
+            : changedFields(store, page.pageId, { current, op }),
         expectedRevision: op.expectedRevision,
       },
     ];
@@ -99,7 +98,7 @@ const structureConflict = (parameters: Patch, snapshot: PageSnapshot) => {
  * unknown block is not a conflict: the patch fails on it instead.
  */
 export const patchConflict = (
-  database: DatabaseSync,
+  store: PageRows,
   input: {
     readonly page: PageRow;
     readonly parameters: Patch;
@@ -109,7 +108,7 @@ export const patchConflict = (
   const { page, parameters, snapshot } = input;
   const conflicts = parameters.ops
     .filter(isGuarded)
-    .flatMap(blockConflict(database, page, snapshot));
+    .flatMap(blockConflict(store, page, snapshot));
   const structure = structureConflict(parameters, snapshot);
   if (conflicts.length === 0 && !("structure" in structure)) return undefined;
   return {
