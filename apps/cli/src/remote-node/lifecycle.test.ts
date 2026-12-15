@@ -335,6 +335,68 @@ void test("node start shows the reason a Node that exits before it is ready wrot
   assert.doesNotMatch(human.stderr, /exited with code/u);
 });
 
+/** The same refusal for a package installed under the person's home folder. */
+const homeInstall = (home: string): ProtocolError => ({
+  ...WRITABLE_PACKAGE,
+  message: `The managed Pi worker package is writable by group or others. Remove that access, then start the Node again: chmod -R go-w '${home}/.local/share/pnpm/global/5/node_modules/@maiaos/agent'.`,
+});
+
+/** Runs a start whose Node refuses with a path under `home`, as JSON and for a person. */
+const refusesUnder = async (home: string) => {
+  const launch = { error: homeInstall(home), exits: 70, serves: false };
+  const json = await run(
+    ["--json", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.equal(json.code, 69);
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: {
+      code: "node_unavailable",
+      message:
+        "The Node did not start: The managed Pi worker package is writable by group or others. Remove that access, then start the Node again: chmod -R go-w '~/.local/share/pnpm/global/5/node_modules/@maiaos/agent'.",
+      retryable: false,
+    },
+    ok: false,
+  });
+  assert.doesNotMatch(json.stderr, /someone/u);
+  const human = await run(
+    ["node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.match(
+    human.stderr,
+    new RegExp(`chmod -R go-w '${home}/\\.local/share/pnpm/`, "u"),
+  );
+};
+
+void test("node start names the home folder of a relayed path ~ in JSON and keeps the whole path for a person", async () => {
+  await refusesUnder("/home/someone");
+  await refusesUnder("/Users/someone");
+});
+
+void test("node start keeps a path that only holds a home-like folder further down", async () => {
+  const launch = {
+    error: {
+      ...WRITABLE_PACKAGE,
+      message: "chmod -R go-w '/srv/home/x/agent'",
+    },
+    exits: 70,
+    serves: false,
+  };
+  const json = await run(
+    ["--json", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: {
+      code: "node_unavailable",
+      message: "The Node did not start: chmod -R go-w '/srv/home/x/agent'",
+      retryable: false,
+    },
+    ok: false,
+  });
+});
+
 void test("node start gives up on a Node that never answers ready at the 60 s deadline", async () => {
   const machine = fakeMachine({ launches: [{ serves: false }] });
   const result = await run(
