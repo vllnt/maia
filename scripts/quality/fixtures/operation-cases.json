@@ -130,8 +130,8 @@
               "events": { "excessBytes": 0, "oldestAgeMs": "<ignored>" },
               "integrity": "ok",
               "journalMode": "wal",
-              "schemaTag": "maia.node-storage/v156",
-              "schemaVersion": 156
+              "schemaTag": "maia.node-storage/v157",
+              "schemaVersion": 157
             },
             "version": "<ignored>"
           }
