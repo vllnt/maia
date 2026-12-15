@@ -823,6 +823,7 @@ pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seco
 pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
+pnpm bench:measure self-setup [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -887,6 +888,12 @@ record does not count. An answer is a completed assistant message
   finish by itself; after either, the queued message must get its answer.
   The clock starts as `maia node start` runs and stops at that answer
   (`back-to-work`); `node-ready` runs until `maia node start` returns.
+- `self-setup`: each run is a fresh root whose Node was never configured.
+  `maia node start`, `maia setup --yes`, `maia doctor` and
+  `maia project list` run with standard input closed and no terminal, and
+  the stand-in is the host's signed-in agent. A doctor that reports a
+  failing check, or no registered Project, fails the story. The clock (`setup`) runs from
+  writing the fresh root to the Project list.
 - `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
   resident set (`VmRSS`) of the Node with every descendant process
   (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
@@ -1044,12 +1051,15 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `first-run`, `start-and-send`, `steer`,
+By default it runs `first-run`, `self-setup`, `start-and-send`, `steer`,
 `resume-after-restart` and `resume-after-kill`, with fewer runs than
 `bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
-there. Each story runs its own steps, as its YAML file says. A story passes
+there. `provider-connect` stays out: it runs this checkout's build, not the
+published packages, needs the real agent CLIs on the PATH, and its
+stand-in control runs in test mode. Each story runs its own steps, as its
+YAML file says. A story passes
 when every step did what the story expects and every budget that judges it
 holds. It fails when a judged step goes wrong or a budget is missed, and is
 blocked when a step could not run; a step that cannot run never passes.
