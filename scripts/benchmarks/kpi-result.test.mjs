@@ -104,6 +104,24 @@ void test("a result decodes, and one missing a field or adding one fails naming 
   );
 });
 
+void test("a result may record the published packages it ran, and nothing else of them", () => {
+  const product = {
+    commit: "c".repeat(40),
+    from: "canary",
+    versions: { cli: "0.1.0-canary.7", node: "0.1.0-canary.7" },
+  };
+  assert.deepEqual(decodeKpiResult({ ...result(), product }).product, product);
+  assert.throws(
+    () =>
+      decodeKpiResult({ ...result(), product: { ...product, commit: "x" } }),
+    /start-and-send: /u,
+  );
+  assert.throws(
+    () => decodeKpiResult({ ...result(), product: { ...product, host: "x" } }),
+    /start-and-send: .*host/u,
+  );
+});
+
 void test("a written result is its owner's alone and never overwritten", (context) => {
   const directory = mkdtempSync(join(tmpdir(), "kpi-result-"));
   context.after(() => {

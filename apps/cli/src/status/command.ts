@@ -16,10 +16,12 @@ import { discoveryError, localNodeFoldersText } from "../local-node/index.js";
 
 import { formatHumanStatus, projectStatusResult } from "./output/index.js";
 
-const createUnavailableError = (): ProtocolError => ({
+/** A Node that gave no answer, as after a crash: `maia node start` starts it again. */
+const createUnavailableError = (
+  profile: string | undefined,
+): ProtocolError => ({
   code: "node_unavailable",
-  message:
-    "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+  message: `The local Maia node is unavailable: start it with 'maia${profile === undefined ? "" : ` --profile ${profile}`} node start', then retry.`,
   retryable: true,
 });
 
@@ -28,7 +30,10 @@ const createUnavailableError = (): ProtocolError => ({
  * Node has that name; a failed local discovery reports its reason and the
  * command to type.
  */
-const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
+const unavailableError = (
+  cause: Cause.Cause<unknown>,
+  profile: string | undefined,
+): ProtocolError => {
   const error = Cause.squash(cause);
   const remote = Predicate.hasProperty(error, "remoteError")
     ? protocolErrorSchema.safeParse(error.remoteError)
@@ -37,8 +42,19 @@ const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
     (remote.data.code === "node_unavailable" ||
       remote.data.code === "invalid_argument")
     ? remote.data
-    : (discoveryError(error) ?? createUnavailableError());
+    : (discoveryError(error) ?? createUnavailableError(profile));
 };
+
+/** Reports a failed status read as an unavailable Node; an interrupt stays one. */
+const reportUnavailable = (
+  cause: Cause.Cause<unknown>,
+  context: CommandContext,
+) =>
+  Cause.hasInterruptsOnly(cause)
+    ? Effect.interrupt
+    : Effect.sync(() =>
+        reportError(unavailableError(cause, context.profile), context),
+      );
 
 /**
  * `maia node status`, and its shortcut `maia status`: JSON is the compact
@@ -69,11 +85,7 @@ export const runNodeStatus = (
         },
       ),
     ),
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.interrupt
-        : Effect.sync(() => reportError(unavailableError(cause), context)),
-    ),
+    Effect.catchCause((cause) => reportUnavailable(cause, context)),
   );
 
 /** Prints a one-time loopback URL that opens the Node's admin page. */
