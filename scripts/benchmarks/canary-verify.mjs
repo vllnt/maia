@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import { parse } from "yaml";
 
 import { writeKpiResult } from "./kpi-result.mjs";
 import {
+  commitOf,
   installProduct,
   KPIS,
   measureParsed,
@@ -24,10 +25,12 @@ import { changedConfig, providerConfigDigest } from "./sandbox.mjs";
  * `--from` (the `canary` dist-tag by default) installs `@maiaos/cli` and
  * `@maiaos/node` from the registry into a sandbox once, and each story's KPI
  * (`measure.mjs`) then runs that exact version against the stand-in agent,
- * each on its own fresh root. A story passes when it finished and every
- * budget that judges it holds; a missed budget fails it, and a step that
- * did not finish blocks it. Each story keeps its tags, so the summary
- * lists the capabilities every story of that tag proved.
+ * each on its own fresh root, through its own steps. A story passes when
+ * every step did what the story expects and every budget that judges it
+ * holds; a step that went wrong or a missed budget fails it, and a step
+ * that could not run blocks it. Each story keeps the Node settings it
+ * needed beyond a user's default, so coverage counts the stories passed on
+ * defaults apart, out of the whole story catalogue, and by tag.
  *
  * The run reads the real home's coding-agent configuration
  * (`providerConfigDigest`) before it starts and after each story: a change
@@ -43,12 +46,14 @@ import { changedConfig, providerConfigDigest } from "./sandbox.mjs";
  * @typedef {"blocked" | "fail" | "pass"} Outcome
  * @typedef {import("./kpi-result.mjs").Product} Product
  * @typedef {import("./measure.mjs").Installed} Installed
- * @typedef {Readonly<{ budgets: ReadonlyArray<Verdict>; changed: ReadonlyArray<string>; id: string; reason?: string; result?: KpiResult; seconds: number; tags: ReadonlyArray<string>; title: string; verdict: Outcome }>} StoryRun one story's outcome, its evidence, and the provider files that changed during it
+ * @typedef {Readonly<{ budgets: ReadonlyArray<Verdict>; changed: ReadonlyArray<string>; id: string; reason?: string; result?: KpiResult; seconds: number; settings: ReadonlyArray<string>; tags: ReadonlyArray<string>; title: string; verdict: Outcome }>} StoryRun one story's outcome, its evidence, the Node settings it needed beyond a user's default, and the provider files that changed during it
  * @typedef {Readonly<{ from: string; out: string | undefined; runs?: string; stories: ReadonlyArray<string> }>} VerifyOptions
  * @typedef {Readonly<{ before: ReadonlyMap<string, string>; installed: Installed; runs?: string | undefined }>} StoryContext the provider digest before the run, the installed build and the `--runs` override
  * @typedef {Readonly<{ product: Product; runs: ReadonlyArray<StoryRun>; startedAt: string }>} Verified
- * @typedef {Readonly<{ budgets: ReadonlyArray<Verdict>; id: string; reason?: string; result?: string; seconds: number; tags: ReadonlyArray<string>; title: string; verdict: Outcome }>} CoveredStory
- * @typedef {Readonly<{ busyHost: boolean; capabilities: Readonly<{ proven: ReadonlyArray<string>; unproven: ReadonlyArray<string> }>; passed: number; product: Product; providerConfig: "changed" | "unchanged"; schema: "maia.bench.coverage/v1"; startedAt: string; stories: ReadonlyArray<CoveredStory>; total: number }>} Coverage
+ * @typedef {Readonly<{ budgets: ReadonlyArray<Verdict>; id: string; reason?: string; result?: string; seconds: number; settings: ReadonlyArray<string>; tags: ReadonlyArray<string>; title: string; verdict: Outcome }>} CoveredStory
+ * @typedef {Readonly<{ id: string; tags: ReadonlyArray<string> }>} CatalogueStory
+ * @typedef {Readonly<{ measurable: number; passed: number; passedOnDefaults: number; run: number; total: number }>} Counts `total` the catalogue's stories, `measurable` those with a KPI, `run` those this run ran, `passedOnDefaults` those that passed with no setting beyond a user's default
+ * @typedef {Readonly<{ busyHost: boolean; capabilities: ReadonlyArray<Counts & Readonly<{ tag: string }>>; counts: Counts; product: Product; providerConfig: "changed" | "unchanged"; schema: "maia.bench.coverage/v1"; scripts: string; startedAt: string; stories: ReadonlyArray<CoveredStory> }>} Coverage `scripts` the commit whose stories and runner ran, which may differ from the build's
  */
 
 export const COVERAGE_SCHEMA = /** @type {const} */ ("maia.bench.coverage/v1");
@@ -140,11 +145,14 @@ export const storyArguments = (id, version, runs) => {
 };
 
 /**
- * A finished KPI's outcome: blocked when a step did not finish or no budget
- * applied, failed when the KPI missed a budget.
+ * A finished KPI's outcome: failed when a step went wrong, blocked when a
+ * step could not run or no budget applied, failed when the KPI missed a
+ * budget.
  * @param {KpiResult} result @returns {Readonly<{ reason?: string; verdict: Outcome }>}
  */
 export const outcomeOf = (result) => {
+  if (result.failed !== undefined)
+    return { reason: result.failed, verdict: "fail" };
   if (result.blocked !== undefined)
     return { reason: result.blocked, verdict: "blocked" };
   if (result.budgets.length === 0)
@@ -176,66 +184,112 @@ export const storyOutcome = (changed, result, failure) => {
     : outcomeOf(result);
 };
 
+const STORIES = join(REPOSITORY_ROOT, "scripts/benchmarks/stories");
+
+/** A story's YAML. @param {string} id @returns {unknown} */
+const storyYaml = (id) =>
+  parse(readFileSync(join(STORIES, `${id}.yaml`), "utf8"));
+
+/** A story's tags. @param {unknown} story */
+const tagsOf = (story) => {
+  const tags = at(story, ["tags"]);
+  return Array.isArray(tags) ? tags.map(String) : [];
+};
+
 /** A story's title and tags. @param {string} id */
 const storyOf = (id) => {
-  /** @type {unknown} */
-  const story = parse(
-    readFileSync(
-      join(REPOSITORY_ROOT, "scripts/benchmarks/stories", `${id}.yaml`),
-      "utf8",
-    ),
-  );
-  const tags = at(story, ["tags"]);
+  const story = storyYaml(id);
+  return { tags: tagsOf(story), title: String(at(story, ["title"])) };
+};
+
+/** Every story of the catalogue, with its tags. @returns {CatalogueStory[]} */
+export const catalogue = () =>
+  readdirSync(STORIES)
+    .filter((name) => name.endsWith(".yaml"))
+    .map((name) => name.slice(0, -".yaml".length))
+    .toSorted()
+    .map((id) => ({ id, tags: tagsOf(storyYaml(id)) }));
+
+/**
+ * The counts of a set of catalogue stories: those with a KPI, those that
+ * ran, passed, and passed on a user's default Node.
+ * @param {ReadonlyArray<CatalogueStory>} stories @param {ReadonlyArray<StoryRun>} runs
+ * @returns {Counts}
+ */
+export const countsOf = (stories, runs) => {
+  const ids = new Set(stories.map(({ id }) => id));
+  const ran = runs.filter(({ id }) => ids.has(id));
+  const passed = ran.filter(({ verdict }) => verdict === "pass");
   return {
-    tags: Array.isArray(tags) ? tags.map(String) : [],
-    title: String(at(story, ["title"])),
+    measurable: stories.filter(({ id }) => KPIS[id] !== undefined).length,
+    passed: passed.length,
+    passedOnDefaults: passed.filter(({ settings }) => settings.length === 0)
+      .length,
+    run: ran.length,
+    total: stories.length,
   };
 };
 
 /**
- * The capabilities, by tag: proven when every story with that tag passed.
- * @param {ReadonlyArray<Pick<StoryRun, "tags" | "verdict">>} runs
+ * The counts of each tag of the catalogue.
+ * @param {ReadonlyArray<CatalogueStory>} stories @param {ReadonlyArray<StoryRun>} runs
  */
-export const capabilitiesOf = (runs) => {
-  const tags = [...new Set(runs.flatMap((run) => run.tags))].toSorted();
-  const proven = tags.filter((tag) =>
-    runs
-      .filter((run) => run.tags.includes(tag))
-      .every(({ verdict }) => verdict === "pass"),
-  );
-  return { proven, unproven: tags.filter((tag) => !proven.includes(tag)) };
-};
+export const capabilitiesOf = (stories, runs) =>
+  [...new Set(stories.flatMap(({ tags }) => tags))].toSorted().map((tag) => ({
+    tag,
+    ...countsOf(
+      stories.filter(({ tags }) => tags.includes(tag)),
+      runs,
+    ),
+  }));
 
 /**
- * The run's coverage: the build, each story with its outcome and evidence
- * (its budget verdicts and result file), stories passed over total, and the
- * capabilities proven.
- * @param {Readonly<{ files: ReadonlyMap<string, string>; product: Product; runs: ReadonlyArray<StoryRun>; startedAt: string }>} run
+ * One story of the coverage: its run without the result itself, which
+ * `files` names.
+ * @param {StoryRun} run @param {ReadonlyMap<string, string>} files
+ * @returns {CoveredStory}
+ */
+const coveredStory = (
+  { budgets, id, reason, seconds, settings, tags, title, verdict },
+  files,
+) => ({
+  budgets,
+  id,
+  ...(reason === undefined ? {} : { reason }),
+  ...(files.has(id) ? { result: files.get(id) } : {}),
+  seconds,
+  settings,
+  tags,
+  title,
+  verdict,
+});
+
+/**
+ * The run's coverage: the build and the scripts' commit, each story with
+ * its outcome, evidence (its budget verdicts and result file) and settings,
+ * and the counts out of the whole catalogue, in all and by tag.
+ * @param {Readonly<{ files: ReadonlyMap<string, string>; product: Product; runs: ReadonlyArray<StoryRun>; scripts: string; startedAt: string; stories: ReadonlyArray<CatalogueStory> }>} run
  * @returns {Coverage}
  */
-export const coverageOf = ({ files, product, runs, startedAt }) => ({
+export const coverageOf = ({
+  files,
+  product,
+  runs,
+  scripts,
+  startedAt,
+  stories,
+}) => ({
   busyHost: runs.some(({ result }) => result?.busyHost === true),
-  capabilities: capabilitiesOf(runs),
-  passed: runs.filter(({ verdict }) => verdict === "pass").length,
+  capabilities: capabilitiesOf(stories, runs),
+  counts: countsOf(stories, runs),
   product,
   providerConfig: runs.some(({ changed }) => changed.length > 0)
     ? "changed"
     : "unchanged",
   schema: COVERAGE_SCHEMA,
+  scripts,
   startedAt,
-  stories: runs.map(
-    ({ budgets, id, reason, seconds, tags, title, verdict }) => ({
-      budgets,
-      id,
-      ...(reason === undefined ? {} : { reason }),
-      ...(files.has(id) ? { result: files.get(id) } : {}),
-      seconds,
-      tags,
-      title,
-      verdict,
-    }),
-  ),
-  total: runs.length,
+  stories: runs.map((run) => coveredStory(run, files)),
 });
 
 /**
@@ -256,36 +310,82 @@ const budgetCell = (verdict, result) => {
 };
 
 /** One story's table row. @param {StoryRun} run */
-const rowOf = ({ budgets, id, reason, result, seconds, verdict }) => {
+const rowOf = ({ budgets, id, reason, result, seconds, settings, verdict }) => {
   const budget =
     budgets.length === 0
       ? (reason ?? "")
       : budgets.map((item) => budgetCell(item, result)).join("; ");
-  return `| ${id} | ${verdict} | ${budget.replaceAll("|", "/")} | ${seconds.toFixed(0)} s |`;
+  const node = settings.length === 0 ? "default" : String(settings.length);
+  return `| ${id} | ${verdict} | ${budget.replaceAll("|", "/")} | ${node} | ${seconds.toFixed(0)} s |`;
 };
 
-/** @param {ReadonlyArray<string>} tags */
-const listOf = (tags) => (tags.length === 0 ? "none" : tags.join(", "));
+/** The counts as a sentence. @param {Counts} counts */
+const countLine = ({ measurable, passed, passedOnDefaults, run, total }) =>
+  `${String(run)} of ${String(total)} catalogue stories ran (${String(measurable)} have a KPI); ${String(passed)} passed, ${String(passedOnDefaults)} of them on a default Node.`;
+
+/** The settings beyond a user's default, each once. @param {ReadonlyArray<StoryRun>} runs */
+const settingLines = (runs) => {
+  const settings = [...new Set(runs.flatMap((run) => run.settings))];
+  return settings.length === 0
+    ? ["Every story ran on a default Node."]
+    : [
+        "Node settings beyond a user's default (the Node column counts them):",
+        "",
+        ...settings.map(
+          (setting) =>
+            `- ${setting} (${runs
+              .filter((run) => run.settings.includes(setting))
+              .map(({ id }) => id)
+              .join(", ")})`,
+        ),
+      ];
+};
+
+/** The tags with a story that ran, as a table. @param {Coverage["capabilities"]} capabilities */
+const tagLines = (capabilities) => [
+  "| Tag | Stories | Ran | Passed | On defaults |",
+  "| --- | --- | --- | --- | --- |",
+  ...capabilities
+    .filter(({ run }) => run > 0)
+    .map(
+      ({ passed, passedOnDefaults, run, tag, total }) =>
+        `| ${tag} | ${String(total)} | ${String(run)} | ${String(passed)} | ${String(passedOnDefaults)} |`,
+    ),
+  "",
+  `No story ran for: ${capabilities
+    .filter(({ run }) => run === 0)
+    .map(({ tag }) => tag)
+    .join(", ")}.`,
+];
+
+/** The build and the scripts' commit. @param {Product} product @param {string} scripts */
+const buildLine = (product, scripts) =>
+  `\`@maiaos/cli\` ${product.versions.cli} and \`@maiaos/node\` ${product.versions.node} from \`${product.from}\`, built from commit \`${product.commit.slice(0, 12)}\`; the stories and runner ran from commit \`${scripts.slice(0, 12)}\`${scripts.endsWith("-dirty") ? " with uncommitted changes" : ""}.`;
 
 /**
- * The run as Markdown: the build, a table of story, verdict against budget
- * and time, and the capabilities.
+ * The run as Markdown: the build and the scripts' commit, the counts, a
+ * table of story, verdict against budget, settings and time, the settings
+ * themselves, and the counts by tag.
  * @param {Coverage} coverage @param {ReadonlyArray<StoryRun>} runs
  */
 export const summaryOf = (
-  { busyHost, capabilities, passed, product, providerConfig, total },
+  { busyHost, capabilities, counts, product, providerConfig, scripts },
   runs,
 ) =>
   [
     `## Canary verification: ${product.versions.cli}`,
     "",
-    `\`@maiaos/cli\` ${product.versions.cli} and \`@maiaos/node\` ${product.versions.node} from \`${product.from}\`, commit \`${product.commit.slice(0, 12)}\`. ${String(passed)} of ${String(total)} stories passed${busyHost ? "; the host was busy" : ""}.`,
+    buildLine(product, scripts),
     "",
-    "| Story | Verdict | Budget | Time |",
-    "| --- | --- | --- | --- |",
+    `${countLine(counts)}${busyHost ? " The host was busy." : ""}`,
+    "",
+    "| Story | Verdict | Budget or reason | Node | Time |",
+    "| --- | --- | --- | --- | --- |",
     ...runs.map(rowOf),
     "",
-    `Capabilities proven: ${listOf(capabilities.proven)}. Not proven: ${listOf(capabilities.unproven)}.`,
+    ...settingLines(runs),
+    "",
+    ...tagLines(capabilities),
     ...(providerConfig === "changed"
       ? [
           "",
@@ -327,6 +427,7 @@ const runStory = async (id, { before, installed, runs }) => {
     id,
     ...(result === undefined ? {} : { result }),
     seconds: (Date.now() - began) / 1000,
+    settings: result?.settings ?? [],
     ...storyOutcome(changed, result, failure),
   };
 };
@@ -380,7 +481,14 @@ const written = ({ product, runs, startedAt }, out) => {
         files.set(id, basename(writeKpiResult(out, result)));
     });
   }
-  const coverage = coverageOf({ files, product, runs, startedAt });
+  const coverage = coverageOf({
+    files,
+    product,
+    runs,
+    scripts: commitOf(),
+    startedAt,
+    stories: catalogue(),
+  });
   const summary = summaryOf(coverage, runs);
   if (out !== undefined) {
     const json = `${JSON.stringify(coverage, undefined, 2)}\n`;
@@ -391,7 +499,7 @@ const written = ({ product, runs, startedAt }, out) => {
   return { coverage, summary };
 };
 
-/** Runs the stories, prints the summary, writes the files with `--out`, and exits 1 unless every story passed. */
+/** Runs the stories, prints the summary, writes the files with `--out`, and exits 1 unless every story it ran passed. */
 const main = async () => {
   const options = parseVerifyArguments(process.argv.slice(2));
   const { coverage, summary } = written(
@@ -399,7 +507,7 @@ const main = async () => {
     options.out,
   );
   process.stdout.write(summary);
-  if (coverage.passed !== coverage.total) process.exitCode = 1;
+  if (coverage.counts.passed !== coverage.counts.run) process.exitCode = 1;
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

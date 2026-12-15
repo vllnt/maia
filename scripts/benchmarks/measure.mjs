@@ -32,8 +32,11 @@ import {
 } from "./kpi-result.mjs";
 import {
   answerOf,
+  cli,
   createSession,
+  crowdedHost,
   guard,
+  HEADROOM_OFF,
   memoryOf,
   messageOf,
   readyNode,
@@ -41,18 +44,21 @@ import {
   sendTurn,
   sessionFailure,
   setUp,
+  signalNode,
+  startDocumented,
   startNode,
   stopSession,
+  StoryFailure,
+  storyStep,
   tearDown,
+  TEST_MODE,
 } from "./measure-node.mjs";
 import {
   at,
   cannotDrive,
   driveFlow,
-  killGroup,
   removeFolders,
   REPOSITORY_ROOT,
-  stop,
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
@@ -76,14 +82,15 @@ import { assertSandboxed } from "./sandbox.mjs";
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {Readonly<{ from?: string; idleSeconds: number; product?: Product; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options `from` and `product`: the published packages a run installed and drives (`--from`)
- * @typedef {{ blocked?: string; executor: string; loads: number[]; notes: string[]; series: Series[] }} Measured
+ * @typedef {{ blocked?: string; executor: string; failed?: string; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
  * @typedef {Readonly<{ id: string; kpi: Kpi; options: Options; out: string | undefined }>} Parsed a command line's KPI and options
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
 
 const STAND_IN = "codex-cli (stand-in agent)";
-const KUMQUAT = "Reply with the word kumquat.";
+const KUMQUAT = "Reply with the single word kumquat.";
+const FIRST_MESSAGE = "Describe this repository in five lines.";
 
 /** Runs `count` steps in order. @template T @param {number} count @param {(index: number) => Promise<T>} step @returns {Promise<T[]>} */
 const repeat = (count, step) =>
@@ -119,104 +126,178 @@ const answeredSession = async (ready) => {
 };
 
 /**
- * KPI 2: a new Session to its first answer. The clock starts as `maia
- * session create` spawns and stops at the `recordedAt` of the first
- * completed assistant message. Warm-up Sessions do not count.
+ * One start-and-send run, as the story has it: a new Session with a first
+ * message, then a second message asking for the word kumquat, whose reply
+ * must name it. Resolves with the times from `maia session create` to the
+ * first answer and to the kumquat reply.
+ * @param {Ready} ready
+ */
+const sendOnce = async (ready) => {
+  const began = Date.now();
+  const { session } = await createSession(ready, FIRST_MESSAGE);
+  const first = await storyStep(
+    "the first answer",
+    recordTime(ready.fixture, session, answerOf()),
+  );
+  const turn = await sendTurn(ready.fixture, session, { text: KUMQUAT });
+  const replied = await storyStep(
+    "a reply naming kumquat",
+    recordTime(
+      ready.fixture,
+      session,
+      answerOf(turn, (text) => /\bkumquat\b/iu.test(text)),
+    ),
+  );
+  await stopSession(ready.fixture, session);
+  return { first: first - began, replied: replied - began };
+};
+
+/**
+ * KPI 2: a new Session with a first message, then a second message whose
+ * reply must name kumquat. The clock starts as `maia session create` spawns
+ * and stops at the `recordedAt` of the first answer (`first-answer`) and of
+ * the kumquat reply (`kumquat-reply`, the whole story). Warm-up Sessions do
+ * not count.
  * @param {Options} options @returns {Promise<Measured>}
  */
 const startAndSend = async ({ product, runs, warmup }) => {
-  const ready = await readyNode(true, product);
+  const ready = await readyNode({ ...productOf(product), warm: true });
   const loads = /** @type {number[]} */ ([]);
   try {
-    const samples = await repeat(warmup + runs, async () => {
+    const samples = await repeat(warmup + runs, () => {
       loads.push(load1());
-      const began = Date.now();
-      const { session } = await createSession(ready, KUMQUAT);
-      const answered = await recordTime(ready.fixture, session, answerOf());
-      await stopSession(ready.fixture, session);
-      return answered - began;
+      return sendOnce(ready);
     });
+    const counted = samples.slice(warmup);
     const notes = [
       ...ready.notes,
-      "each run opens a new Session on the same Node and stops it once it has answered",
+      "each run opens a new Session on the same Node, sends it a second message and stops it once that has its reply",
     ];
     return {
       executor: STAND_IN,
       loads,
       notes,
-      series: [seriesOf("first-answer", "ms", samples.slice(warmup))],
+      series: [
+        seriesOf("first-answer", "ms", pick(counted, "first")),
+        seriesOf("kumquat-reply", "ms", pick(counted, "replied")),
+      ],
+      settings: ready.settings,
     };
   } finally {
     await tearDown(ready.fixture, ready.node);
   }
 };
 
+/** The options of `readyNode` for an installed build. @param {Product | undefined} product */
+const productOf = (product) => (product === undefined ? {} : { product });
+
 /**
- * One restart of the Node under a Session: the time from the new Node's
- * spawn to its ready line, and to the answer to a new message. A Session
- * that comes back failed gives its failure instead of an answer.
+ * Sends a message to a Session whose turn still runs, so the Node queues it.
+ * @param {Guarded} fixture @param {string} session @param {string} text
+ */
+const queueMessage = (fixture, session, text) =>
+  cli(
+    fixture,
+    ["session", "turn", "send", "--session", session, "--prompt-stdin"],
+    text,
+  );
+
+/**
+ * One restart of the Node under a Session at work, the story's fault: a
+ * turn runs (the stand-in's 20-second `Wait:`), a second message waits in
+ * the queue behind it, and the Node gets SIGTERM (a restart, which it must
+ * answer by draining) or SIGKILL with every descendant (a crash, the agent
+ * included). `maia node start` brings it back. After a crash the running
+ * turn must finish by itself; after either, the queued message must get
+ * its answer. Every step of that fails the story when it goes wrong.
+ * Resolves with the time from `maia node start` to the Node's ready answer
+ * and to the queued message's answer.
  * @param {{ node?: RunningNode }} state @param {Readonly<{ fixture: Guarded; session: string; signal: "SIGKILL" | "SIGTERM" }>} target @param {number} index
- * @returns {Promise<{ back?: number; blocked?: string; ready: number }>}
+ * @returns {Promise<{ back: number; ready: number }>}
  */
 const restartOnce = async (state, { fixture, session, signal }, index) => {
-  if (state.node !== undefined) {
-    if (signal === "SIGKILL") killGroup(state.node.child, "SIGKILL");
-    await stop(state.node.child);
-  }
+  const pending = await queueBehindWork(fixture, session, String(index + 1));
+  const { node } = state;
+  if (node !== undefined)
+    await storyStep(`stopping on ${signal}`, signalNode(node, signal));
   state.node = undefined;
-  const node = await startNode(fixture);
-  state.node = node;
-  const ready = Date.now() - node.spawnedAt;
-  const failure = await sessionFailure(fixture, session);
-  if (failure !== undefined) return { blocked: failure, ready };
-  const turn = await sendTurn(fixture, session, {
-    text: `Reply with the word kumquat, run ${String(index + 1)}.`,
-  });
-  return {
-    back: (await recordTime(fixture, session, answerOf(turn))) - node.spawnedAt,
-    ready,
-  };
+  const restarted = await storyStep(
+    `maia node start after ${signal}`,
+    startDocumented(fixture),
+  );
+  state.node = restarted;
+  const ready = Date.now() - restarted.spawnedAt;
+  const answered = await backToWork(fixture, session, { ...pending, signal });
+  return { back: Math.max(answered - restarted.spawnedAt, ready), ready };
 };
 
 /**
- * The restart KPI's result; a Session that came back failed blocks it, and
- * a blocked result gets no budget verdict (`verdictsOf`).
- * @param {Readonly<{ loads: number[]; notes: string[]; signal: string }>} context
- * @param {ReadonlyArray<{ back?: number; blocked?: string; ready: number }>} samples
- * @returns {Measured}
+ * Starts a working turn (the stand-in's 20-second `Wait:`) and, once it has
+ * its first record, queues a message behind it.
+ * @param {Guarded} fixture @param {string} session @param {string} run
+ * @returns {Promise<{ queued: string; working: string }>}
  */
-const resumeMeasured = ({ loads, notes, signal }, samples) => {
-  const [failure] = defined(pick(samples, "blocked"));
-  const blocked = `after ${signal} the Session came back failed and needs a person: ${String(failure).slice(0, 300)}`;
-  return {
-    ...(failure === undefined ? {} : { blocked }),
-    executor: STAND_IN,
-    loads,
-    notes,
-    series: [
-      ...seriesIfAny("back-to-work", "ms", pick(samples, "back")),
-      ...seriesIfAny("node-ready", "ms", pick(samples, "ready")),
-    ],
-  };
+const queueBehindWork = async (fixture, session, run) => {
+  const working = await sendTurn(fixture, session, {
+    text: `Wait: keep working, run ${run}.`,
+  });
+  await recordTime(
+    fixture,
+    session,
+    (record) => at(record, ["turnId"]) === working,
+  );
+  const queued = `Reply with the word kumquat, run ${run}.`;
+  await storyStep("queueing a message", queueMessage(fixture, session, queued));
+  return { queued, working };
+};
+
+/**
+ * The Session after the Node came back: not failed, the killed turn
+ * finished by itself after a crash, and the queued message answered.
+ * Resolves with the `recordedAt` of that answer.
+ * @param {Guarded} fixture @param {string} session
+ * @param {Readonly<{ queued: string; signal: "SIGKILL" | "SIGTERM"; working: string }>} pending
+ */
+const backToWork = async (fixture, session, { queued, signal, working }) => {
+  const failure = await sessionFailure(fixture, session);
+  if (failure !== undefined)
+    throw new StoryFailure(
+      `after ${signal} the Session came back failed: ${failure}`,
+    );
+  if (signal === "SIGKILL")
+    await storyStep(
+      "the killed turn finishing by itself",
+      recordTime(fixture, session, answerOf(working)),
+    );
+  return storyStep(
+    "the queued message's answer",
+    recordTime(
+      fixture,
+      session,
+      answerOf(undefined, (text) => text.includes(queued)),
+    ),
+  );
 };
 
 /** The note for how the Node stops. @param {"SIGKILL" | "SIGTERM"} signal */
 const stopNote = (signal) =>
   signal === "SIGKILL"
-    ? "the Node's process group, the agent included, gets SIGKILL while the Session is idle"
-    : "the Node gets SIGTERM and drains while the Session is idle";
+    ? "the Node and every descendant, the agent included, get SIGKILL in the middle of a turn, with a message queued behind it; maia node start brings it back"
+    : "the Node gets SIGTERM in the middle of a turn, with a message queued behind it, and drains; maia node start brings it back";
 
 /**
- * KPI 3: back to work after the Node restarts (SIGTERM) or gets killed
- * (SIGKILL to its process group). The clock starts as the new Node spawns
- * and stops at the `recordedAt` of the answer to a message sent to the
- * Session opened before. `node-ready` runs to the Node's ready line.
+ * KPI 3: back to work after the Node restarts (SIGTERM) or crashes (SIGKILL
+ * to it and every descendant) in the middle of a turn (`restartOnce`). The
+ * clock starts as `maia node start` spawns and stops at the `recordedAt` of
+ * the answer to the message queued before the stop (`back-to-work`), or at
+ * the Node's ready answer when that came first; `node-ready` runs to the
+ * ready answer.
  * @param {"SIGKILL" | "SIGTERM"} signal @returns {(options: Options) => Promise<Measured>}
  */
 const resumeAfter =
   (signal) =>
   async ({ product, runs }) => {
-    const ready = await readyNode(true, product);
+    const ready = await readyNode({ ...productOf(product), warm: true });
     /** @type {{ node?: RunningNode }} */
     const state = { node: ready.node };
     const loads = /** @type {number[]} */ ([]);
@@ -227,8 +308,16 @@ const resumeAfter =
         loads.push(load1());
         return restartOnce(state, target, index);
       });
-      const notes = [...ready.notes, stopNote(signal)];
-      return resumeMeasured({ loads, notes, signal }, samples);
+      return {
+        executor: STAND_IN,
+        loads,
+        notes: [...ready.notes, stopNote(signal)],
+        series: [
+          seriesOf("back-to-work", "ms", pick(samples, "back")),
+          seriesOf("node-ready", "ms", pick(samples, "ready")),
+        ],
+        settings: ready.settings,
+      };
     } finally {
       await tearDown(ready.fixture, state.node);
     }
@@ -238,15 +327,24 @@ const resumeAfter =
  * One idle-footprint run: `count` answered Sessions, `idleSeconds` of quiet,
  * then the PSS of the Node and of the Node with every descendant; a Node
  * that ended during the wait throws, which blocks its count.
- * @param {number} count @param {Options} options @param {string[]} notes
+ * @param {number} count @param {Options} options @param {Readonly<{ notes: string[]; settings: string[] }>} context
  */
-const idleOnce = async (count, { idleSeconds, product }, notes) => {
-  const ready = await readyNode(true, product);
+const idleOnce = async (
+  count,
+  { idleSeconds, product },
+  { notes, settings },
+) => {
+  const ready = await readyNode({
+    ...productOf(product),
+    warm: true,
+    wide: true,
+  });
   notes.push(...ready.notes);
+  settings.push(...ready.settings);
   try {
     await repeat(count, () => answeredSession(ready));
     await sleep(idleSeconds * 1000);
-    return memoryOf(ready.node.child.pid ?? 0, ready.fixture.root);
+    return memoryOf(ready.node.pid, ready.fixture.root);
   } finally {
     await tearDown(ready.fixture, ready.node);
   }
@@ -256,7 +354,7 @@ const idleOnce = async (count, { idleSeconds, product }, notes) => {
  * One count's two series, or the reason the Node refused that count of idle
  * Sessions. A count above a refused one gets skipped.
  * @param {number} count @param {Options} options
- * @param {Readonly<{ blocked: string[]; loads: number[]; notes: string[] }>} context
+ * @param {Readonly<{ blocked: string[]; loads: number[]; notes: string[]; settings: string[] }>} context
  * @returns {Promise<Series[]>}
  */
 const idleCount = async (count, options, context) => {
@@ -264,7 +362,7 @@ const idleCount = async (count, options, context) => {
   try {
     const samples = await repeat(options.runs, () => {
       context.loads.push(load1());
-      return idleOnce(count, options, context.notes);
+      return idleOnce(count, options, context);
     });
     const name = String(count);
     return [
@@ -293,6 +391,7 @@ const idleFootprint = async (options) => {
     blocked: /** @type {string[]} */ ([]),
     loads: /** @type {number[]} */ ([]),
     notes: /** @type {string[]} */ ([]),
+    settings: /** @type {string[]} */ ([]),
   };
   const counts = options.sessions.toSorted((left, right) => left - right);
   const series = await repeat(counts.length, (index) =>
@@ -312,6 +411,7 @@ const idleFootprint = async (options) => {
     loads: context.loads,
     notes,
     series: series.flat(),
+    settings: [...new Set(context.settings)],
   };
 };
 
@@ -335,10 +435,13 @@ const steerOnce = async (ready, index) => {
   const words = `take the second fix, run ${String(index + 1)}`;
   const began = Date.now();
   await sendTurn(ready.fixture, session, { now: true, text: words });
-  const seen = await recordTime(
-    ready.fixture,
-    session,
-    answerOf(undefined, (text) => text.startsWith(`Steered: ${words}`)),
+  const seen = await storyStep(
+    "the answer to the steer",
+    recordTime(
+      ready.fixture,
+      session,
+      answerOf(undefined, (text) => text.startsWith(`Steered: ${words}`)),
+    ),
   );
   await stopSession(ready.fixture, session);
   return seen - began;
@@ -346,7 +449,7 @@ const steerOnce = async (ready, index) => {
 
 /** KPI 5: a steer to the agent's answer to the steer. @param {Options} options @returns {Promise<Measured>} */
 const steer = async ({ product, runs, warmup }) => {
-  const ready = await readyNode(true, product);
+  const ready = await readyNode({ ...productOf(product), warm: true });
   const loads = /** @type {number[]} */ ([]);
   try {
     const samples = await repeat(warmup + runs, (index) => {
@@ -362,6 +465,7 @@ const steer = async ({ product, runs, warmup }) => {
       loads,
       notes,
       series: [seriesOf("steer-seen", "ms", samples.slice(warmup))],
+      settings: ready.settings,
     };
   } finally {
     await tearDown(ready.fixture, ready.node);
@@ -631,6 +735,7 @@ const firstRun = async ({ fixture, pnpmHome }, harness, state) => {
     notes: [],
     placement: ["--base", "HEAD"],
     project,
+    settings: [],
   };
   const { session } = await createSession(
     ready,
@@ -692,7 +797,6 @@ const installAndFirstRun = async ({ runs }) => {
     "pnpm's minimum-release-age is 0 in that fresh HOME, set before the clock starts: pnpm 11 waits 7 days by default and would install an older version than the current canary",
     "maia setup runs with --yes and does not ask",
     "the first run keeps the default Session limits: it opens one Session",
-    "the installed Node's CPU headroom check is off, so a busy host cannot refuse the Session",
   ];
   const samples = await repeat(runs, () => {
     loads.push(load1());
@@ -708,6 +812,7 @@ const installAndFirstRun = async ({ runs }) => {
       ...seriesIfAny("install", "s", pick(samples, "install")),
       ...seriesIfAny("first-run", "s", pick(samples, "first")),
     ],
+    settings: [HEADROOM_OFF],
   };
 };
 
@@ -727,13 +832,16 @@ export const pnpmOf = (environment) => {
 };
 
 /**
- * One first run's sample and notes, or the reason it stopped.
- * @param {import("./onboarding-drive.mjs").Install} install @param {string[]} notes
+ * One first run's sample and notes, or the reason it stopped. On a host
+ * crowded by other work (`crowdedHost`), the drive turns the Node's CPU
+ * headroom check off and its substitutions say so.
+ * @param {import("./onboarding-drive.mjs").Install} install @param {Readonly<{ notes: string[]; settings: string[] }>} context
  * @returns {Promise<{ blocked?: string; first?: number }>}
  */
-const firstRunOnce = async (install, notes) => {
+const firstRunOnce = async (install, { notes, settings }) => {
   try {
-    const result = await driveFlow({ install });
+    const result = await driveFlow({ headroom: !crowdedHost(), install });
+    settings.push(...result.substitutions);
     notes.push(
       ...result.adaptations,
       ...result.substitutions,
@@ -759,6 +867,25 @@ const packagesOf = async (from, folder) =>
       );
 
 /**
+ * The first run's opening notes and the settings each run of it has that a
+ * user's default Node does not: the drive's config.toml allows host
+ * authority, and this checkout's build runs in test mode.
+ * @param {string | undefined} from
+ */
+const firstRunContext = (from) => ({
+  notes: [
+    from === undefined
+      ? "the install line takes this checkout's build, packed, in place of the published canary; every other package downloads into an empty pnpm store"
+      : `the install line takes the published ${from}; every package downloads into an empty pnpm store`,
+    "the install lines run the pnpm that runs the command, with a fresh HOME",
+  ],
+  settings: [
+    "the Node's config.toml allows host-authority Sessions; the documented Session asks for none",
+    ...(from === undefined ? [TEST_MODE] : []),
+  ],
+});
+
+/**
  * KPI 1, the first run: this checkout's build, packed, goes on a fresh root
  * through the quick start's own lines, typed in order (the onboarding
  * drive), to the first answer of the stand-in agent. The clock starts at
@@ -774,17 +901,12 @@ const firstRunFromPack = async ({ from, runs }) => {
     await mkdtemp(join(nodeRootFolder(), "maia-first-run-")),
   );
   const loads = /** @type {number[]} */ ([]);
-  const notes = [
-    from === undefined
-      ? "the install line takes this checkout's build, packed, in place of the published canary; every other package downloads into an empty pnpm store"
-      : `the install line takes the published ${from}; every package downloads into an empty pnpm store`,
-    "the install lines run the pnpm that runs the command, with a fresh HOME",
-  ];
+  const { notes, settings } = firstRunContext(from);
   try {
     const install = { packages: await packagesOf(from, folder), pnpm };
     const samples = await repeat(runs, () => {
       loads.push(load1());
-      return firstRunOnce(install, notes);
+      return firstRunOnce(install, { notes, settings });
     });
     const [blocked] = defined(pick(samples, "blocked"));
     return {
@@ -793,6 +915,7 @@ const firstRunFromPack = async ({ from, runs }) => {
       loads,
       notes: [...new Set(notes)],
       series: seriesIfAny("first-answer", "ms", pick(samples, "first")),
+      settings: [...new Set(settings)],
     };
   } finally {
     await removeFolders(folder);
@@ -865,7 +988,7 @@ export const KPIS = {
   ["start-and-send"]: {
     budgets: [
       p95Of("start-and-send", "wallSeconds", {
-        series: "first-answer",
+        series: "kumquat-reply",
         toUnit: MS,
       }),
     ],
@@ -980,7 +1103,7 @@ const git = (arguments_) =>
   }).stdout.trim();
 
 /** The checkout's commit, with `-dirty` for uncommitted changes. */
-const commitOf = () => {
+export const commitOf = () => {
   const head = git(["rev-parse", "HEAD"]);
   return git(["status", "--porcelain"]) === "" ? head : `${head}-dirty`;
 };
@@ -1000,12 +1123,12 @@ const budgetsOf = async (story) =>
   );
 
 /**
- * Judges the measured series against the KPI's story budgets. A blocked
- * result gets none: its series miss the runs that did not finish.
+ * Judges the measured series against the KPI's story budgets. A blocked or
+ * failed result gets none: its series miss the runs that did not finish.
  * @param {Kpi} kpi @param {Measured} measured
  */
 export const verdictsOf = async (kpi, measured) =>
-  measured.blocked === undefined
+  measured.blocked === undefined && measured.failed === undefined
     ? defined(
         await Promise.all(
           kpi.budgets.map(async (rule) =>
@@ -1033,17 +1156,31 @@ export const redact = (text, home) => {
 const clean = (text) => redact(text, process.env.HOME);
 
 /**
- * The KPI's measurement, or a blocked one without a series when it threw.
+ * The KPI's measurement, or one without a series when it threw: `failed`
+ * when a step the story judges went wrong (`StoryFailure`), else `blocked`.
  * @param {Promise<Measured>} measuring @returns {Promise<Measured>}
  */
 export const settled = (measuring) =>
   measuring.catch((/** @type {unknown} */ error) => ({
-    blocked: messageOf(error).slice(0, 300),
+    [error instanceof StoryFailure ? "failed" : "blocked"]: messageOf(
+      error,
+    ).slice(0, 600),
     executor: "not reached",
     loads: [load1()],
     notes: [],
     series: [],
+    settings: [],
   }));
+
+/**
+ * A result's `blocked` or `failed` reason, without a fixture root or the
+ * home folder in it.
+ * @param {Measured} measured
+ */
+const outcomeFields = ({ blocked, failed }) => ({
+  ...(blocked === undefined ? {} : { blocked: clean(blocked) }),
+  ...(failed === undefined ? {} : { failed: clean(failed) }),
+});
 
 /**
  * The options with the installed build: its exact version, so `first-run`
@@ -1076,9 +1213,7 @@ export const measureParsed = async (argv, { id, kpi, options }, installed) => {
     kpi.measure(withInstalled(options, installed)),
   );
   return decodeKpiResult({
-    ...(measured.blocked === undefined
-      ? {}
-      : { blocked: clean(measured.blocked) }),
+    ...outcomeFields(measured),
     budgets: await verdictsOf(kpi, measured),
     busyHost: measured.loads.some((load) => load > BUSY_LOAD),
     command: commandOf(argv),
@@ -1092,6 +1227,7 @@ export const measureParsed = async (argv, { id, kpi, options }, installed) => {
     runs: options.runs,
     schema: KPI_SCHEMA,
     series: measured.series,
+    settings: measured.settings.map(clean),
     story: id,
     warmup: options.warmup,
   });
@@ -1125,6 +1261,7 @@ const main = async () => {
     process.stderr.write(`wrote ${writeKpiResult(out, result)}\n`);
   if (
     result.blocked !== undefined ||
+    result.failed !== undefined ||
     result.budgets.some(({ within }) => !within)
   )
     process.exitCode = 1;

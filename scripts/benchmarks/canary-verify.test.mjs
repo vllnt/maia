@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   CANARY_PLAN,
   capabilitiesOf,
+  catalogue,
+  countsOf,
   coverageOf,
   outcomeOf,
   parseVerifyArguments,
@@ -78,6 +80,7 @@ const storyRun = (fields) => ({
   changed: [],
   id: "start-and-send",
   seconds: 12,
+  settings: [],
   tags: ["sessions"],
   title: "Start and send",
   verdict: "pass",
@@ -172,6 +175,10 @@ void test("a story passes within its budgets, fails over one and is blocked with
     verdict: "blocked",
   });
   assert.equal(outcomeOf(result({ budgets: [] })).verdict, "blocked");
+  assert.deepEqual(
+    outcomeOf(result({ budgets: [], failed: "maia node start exited 74" })),
+    { reason: "maia node start exited 74", verdict: "fail" },
+  );
 });
 
 void test("a changed provider configuration fails a story that passed, and a KPI that threw blocks it", () => {
@@ -186,15 +193,60 @@ void test("a changed provider configuration fails a story that passed, and a KPI
   });
 });
 
-void test("a capability is proven only when every story with its tag passed", () => {
-  assert.deepEqual(
-    capabilitiesOf([
-      { tags: ["sessions"], verdict: "pass" },
-      { tags: ["sessions", "control"], verdict: "fail" },
-      { tags: ["resilience"], verdict: "pass" },
-    ]),
-    { proven: ["resilience"], unproven: ["control", "sessions"] },
-  );
+const STORIES = [
+  { id: "start-and-send", tags: ["sessions"] },
+  { id: "steer", tags: ["sessions", "control"] },
+  { id: "fork", tags: ["sessions"] },
+  { id: "resume-after-kill", tags: ["resilience"] },
+];
+
+void test("the catalogue holds every story file, the measured ones among them", () => {
+  const ids = catalogue().map(({ id }) => id);
+  Object.keys(CANARY_PLAN).forEach((id) => {
+    assert.ok(ids.includes(id), id);
+  });
+  assert.ok(ids.length > Object.keys(KPIS).length);
+});
+
+void test("the counts take the whole catalogue as total, and a pass with a setting is not one on defaults", () => {
+  const runs = [
+    storyRun({}),
+    storyRun({ id: "steer", settings: ["host authority"] }),
+    storyRun({ id: "resume-after-kill", verdict: "fail" }),
+  ];
+  assert.deepEqual(countsOf(STORIES, runs), {
+    measurable: 3,
+    passed: 2,
+    passedOnDefaults: 1,
+    run: 3,
+    total: 4,
+  });
+});
+
+/**
+ * A tag's counts: catalogue stories, with a KPI, ran, passed, on defaults.
+ * @param {string} tag @param {ReadonlyArray<number>} counts
+ */
+const counted = (tag, [total, measurable, run, passed, onDefaults]) => ({
+  measurable,
+  passed,
+  passedOnDefaults: onDefaults,
+  run,
+  tag,
+  total,
+});
+
+void test("each tag counts its own catalogue stories", () => {
+  const runs = [
+    storyRun({}),
+    storyRun({ id: "steer", settings: ["host authority"] }),
+    storyRun({ id: "resume-after-kill", verdict: "fail" }),
+  ];
+  assert.deepEqual(capabilitiesOf(STORIES, runs), [
+    counted("control", [1, 1, 1, 1, 0]),
+    counted("resilience", [1, 1, 1, 0, 0]),
+    counted("sessions", [3, 2, 2, 2, 1]),
+  ]);
 });
 
 const RUNS = [
@@ -202,55 +254,68 @@ const RUNS = [
   storyRun({
     id: "steer",
     reason: "the Node exited",
+    settings: ["the Node allows host-authority Sessions"],
     tags: ["sessions", "control"],
     title: "Steer",
     verdict: "blocked",
   }),
 ];
 
-void test("the coverage counts stories passed over total and names each result file", () => {
-  const coverage = coverageOf({
+/** @param {ReadonlyArray<import("./canary-verify.mjs").StoryRun>} runs */
+const coverage = (runs) =>
+  coverageOf({
     files: new Map([["start-and-send", "start-and-send-x.json"]]),
     product: PRODUCT,
-    runs: RUNS,
+    runs,
+    scripts: `${"c".repeat(40)}-dirty`,
     startedAt: "2026-12-15T00:00:00.000Z",
+    stories: STORIES,
   });
-  assert.equal(coverage.schema, "maia.bench.coverage/v1");
-  assert.equal(coverage.passed, 1);
-  assert.equal(coverage.total, 2);
-  assert.equal(coverage.providerConfig, "unchanged");
-  assert.equal(coverage.stories[0]?.result, "start-and-send-x.json");
-  assert.equal(coverage.stories[1]?.result, undefined);
-  assert.deepEqual(coverage.capabilities, {
-    proven: [],
-    unproven: ["control", "sessions"],
+
+void test("the coverage counts out of the catalogue and names each result file and setting", () => {
+  const covered = coverage(RUNS);
+  assert.equal(covered.schema, "maia.bench.coverage/v1");
+  assert.deepEqual(covered.counts, {
+    measurable: 3,
+    passed: 1,
+    passedOnDefaults: 1,
+    run: 2,
+    total: 4,
   });
+  assert.equal(covered.providerConfig, "unchanged");
+  assert.equal(covered.scripts, `${"c".repeat(40)}-dirty`);
+  assert.equal(covered.stories[0]?.result, "start-and-send-x.json");
+  assert.equal(covered.stories[1]?.result, undefined);
+  assert.deepEqual(covered.stories[1]?.settings, [
+    "the Node allows host-authority Sessions",
+  ]);
 });
 
-void test("the summary tables each story's verdict against its budget and its time", () => {
-  const coverage = coverageOf({
-    files: new Map(),
-    product: PRODUCT,
-    runs: RUNS,
-    startedAt: "2026-12-15T00:00:00.000Z",
-  });
-  const summary = summaryOf(coverage, RUNS);
+void test("the summary tables each story's verdict, budget, settings and time, and the counts", () => {
+  const summary = summaryOf(coverage(RUNS), RUNS);
   assert.match(summary, /0\.1\.0-canary\.7/u);
-  assert.match(summary, /1 of 2 stories passed/u);
+  assert.match(summary, /commit `cccccccccccc` with uncommitted changes/u);
   assert.match(
     summary,
-    /\| start-and-send \| pass \| wallSeconds p95 4\.0 s of 90\.0 s \| 12 s \|/u,
+    /2 of 4 catalogue stories ran \(3 have a KPI\); 1 passed, 1 of them on a default Node\./u,
   );
-  assert.match(summary, /\| steer \| blocked \| the Node exited \| 12 s \|/u);
+  assert.match(
+    summary,
+    /\| start-and-send \| pass \| wallSeconds p95 4\.0 s of 90\.0 s \| default \| 12 s \|/u,
+  );
+  assert.match(
+    summary,
+    /\| steer \| blocked \| the Node exited \| 1 \| 12 s \|/u,
+  );
+  assert.match(summary, /- the Node allows host-authority Sessions \(steer\)/u);
+  assert.match(summary, /\| sessions \| 3 \| 2 \| 1 \| 1 \|/u);
+  assert.match(summary, /No story ran for: resilience\./u);
 });
 
 void test("the coverage and the summary say when a provider configuration changed", () => {
-  const changed = coverageOf({
-    files: new Map(),
-    product: PRODUCT,
-    runs: [storyRun({ changed: [".codex/auth.json"], verdict: "fail" })],
-    startedAt: "2026-12-15T00:00:00.000Z",
-  });
+  const changed = coverage([
+    storyRun({ changed: [".codex/auth.json"], verdict: "fail" }),
+  ]);
   assert.equal(changed.providerConfig, "changed");
   assert.match(summaryOf(changed, []), /configuration under the real home/u);
 });

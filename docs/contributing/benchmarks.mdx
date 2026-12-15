@@ -869,14 +869,20 @@ record does not count. An answer is a completed assistant message
   whole, so the first token arrives with it. A Node built before a change
   to the agent package's `README.md` or `package.json` refuses that agent,
   so the build counts as stale then.
-- `start-and-send`: from `maia session create` with a first message to the
-  first completed answer of the new Session. Each run opens a new Session on
-  the same Node and stops it once it has answered; warm-up Sessions do not
-  count.
-- `resume-after-restart` and `resume-after-kill`: the Node gets SIGTERM, or
-  its process group gets SIGKILL, while one Session is idle. The clock starts
-  as the new Node spawns and stops at the answer to a message sent to that
-  Session (`back-to-work`); `node-ready` is the spawn to the Node's ready line.
+- `start-and-send`: `maia session create` with a first message, then a
+  second message asking for the single word kumquat, whose reply must name
+  it. The clock starts at `maia session create` and stops at the first
+  answer (`first-answer`) and at the kumquat reply (`kumquat-reply`, which
+  the story's budget judges). Each run opens a new Session on the same Node
+  and stops it once it has its reply; warm-up Sessions do not count.
+- `resume-after-restart` and `resume-after-kill`: a Session runs a turn (the
+  stand-in's 20-second `Wait:`) with a second message queued behind it, and
+  the Node gets SIGTERM, which it must answer by draining and exiting within
+  a minute, or SIGKILL to it and every descendant, the agent included.
+  `maia node start` brings it back. After a kill, the killed turn must
+  finish by itself; after either, the queued message must get its answer.
+  The clock starts as `maia node start` runs and stops at that answer
+  (`back-to-work`); `node-ready` runs until `maia node start` returns.
 - `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
   resident set (`VmRSS`) of the Node with every descendant process
   (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
@@ -911,11 +917,19 @@ record does not count. An answer is a completed assistant message
   in shows up as a timeout. With no agent CLI, or when a step fails, the
   result says `blocked` and why.
 
-Some settings differ from a default Node, and every result's `notes` says
-so: the CPU headroom check is off, so a busy host cannot refuse a Session;
-outside `install`, the Node may run 64 active Sessions instead of 8, and
-the stand-in account may run 64 Sessions instead of 2, so idle Sessions can
-stay open.
+Every Node starts with `maia node start`, as the quick start does. Each
+setting a run needs beyond a user's default Node is listed in the result's
+`settings`. This checkout's build runs in test mode, with the CPU headroom
+check off, 64 active Sessions instead of 8 and 64 Sessions for the stand-in
+account instead of 2. The published packages (`--from`) run a default Node
+apart from its runtime folder. `idle-footprint` adds the two Session limits
+so idle Sessions stay open. On a host that cannot run the agent sandbox,
+the Node allows host-authority Sessions and they run with
+`--host-authority`. On a host whose load is already above 0.8 per CPU
+from other work, the headroom check is off so it cannot refuse the
+Session. `install` turns the headroom check off. The onboarding drive's
+`config.toml` allows host-authority Sessions, which a documented run never
+asks for.
 
 A result is `maia.bench.kpi/v1` (`scripts/benchmarks/kpi-result.mjs`, Effect
 Schema, strict). It holds each series' raw samples with their p50 and p95
@@ -926,16 +940,20 @@ version and the one-minute load average before each run. It names no host,
 user, address or path. `busyHost` is true when a load average passed 10.
 `budgets` judges the p95 against the story's budget (`wallSeconds`,
 `recoverySeconds` or `rssMiB`); the command exits 1 when a budget is missed
-or a step was blocked. A run that did not finish makes the result
-`blocked`, with no budget verdict: its series would miss that run. A KPI
-that fails part way also gives a `blocked` result. A reason or note names
+or a step failed or was blocked. A step the story judges that goes wrong,
+such as `maia node start` exiting non-zero after a kill or a queued
+message left unanswered, makes the result `failed`, naming the step. A step
+the run could not take, such as the Node refusing a Session on a busy host,
+makes it `blocked`. Neither gets a budget verdict: its series would miss
+that run. A reason or note names
 no temporary folder or home folder. Measured values stay out of this repository: write
 them to a private folder with `--out`.
 
 `kpi-result.test.mjs` and `measure.test.mjs` in `pnpm test:tooling` prove a
 result decodes, that a missing or unknown field fails naming the KPI, that a
 series over its budget fails it, that a written result is its owner's alone
-and never replaced, that a blocked result gets no verdict, that an
+and never replaced, that a blocked or failed result gets no verdict, that a
+judged step that throws fails the result, that an
 interrupt stops the Node and removes its folder, that the install run gives
 the CLI no `MAIA_*` variable of its caller, and that every KPI's budget
 exists in its story.
@@ -949,7 +967,10 @@ installs `--from` (the `canary` dist-tag by default) once, as
 version, every story on its own fresh root, with the stand-in agent. The
 post-publish workflow `.github/workflows/canary-verify.yml` runs the same
 command on a GitHub-hosted runner after each successful run of the publish
-workflow, and when a person starts it with a dist-tag or version.
+workflow, with the stories and runner of the commit that publish built, and
+when a person starts it with a dist-tag or version, with those of the
+branch it runs on. `coverage.json` and the summary name the scripts' commit
+next to the build's.
 
 ```sh
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
@@ -960,10 +981,11 @@ By default it runs `first-run`, `start-and-send`, `steer`,
 `bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
-there. A story passes when it finished and every budget that judges it
-holds, fails on a missed budget and is blocked when a step did not finish;
-`first-run` keeps the CPU headroom check on, as a documented run does, so a
-busy host blocks it. The command exits 1 unless every story passed. In CI
+there. Each story runs its own steps, as its YAML file says. A story passes
+when every step did what the story expects and every budget that judges it
+holds. It fails when a judged step goes wrong or a budget is missed, and is
+blocked when a step could not run; a step that cannot run never passes.
+The command exits 1 unless every story it ran passed. In CI
 that fails the verification run alone: the publish has finished by then and
 never waits for it, and it is no required check.
 
@@ -976,20 +998,26 @@ No step runs a sign-in or a configuration command; the agent the stories
 drive is the stand-in inside the sandbox.
 
 With `--out` it writes each KPI result, `coverage.json`
-(`maia.bench.coverage/v1`: the installed versions and commit, each story's
-verdict, reason, budget verdicts, result file, seconds and tags, stories
-passed over total, and the tags proven, those whose every story passed)
-and `summary.md`, the table the workflow puts in its job summary and
-uploads with the rest as an artifact. A story's `tags` in its YAML file are
+(`maia.bench.coverage/v1`: the installed versions and commit, the scripts'
+commit, each story's verdict, reason, budget verdicts, result file, seconds,
+settings and tags, and the counts) and `summary.md`. The counts take the
+whole story catalogue, every YAML file under `stories/`, as their total:
+how many stories have a KPI, how many ran, how many passed and how many of
+those passed on a default Node, with no setting beyond a user's default.
+The same counts appear for each tag. The summary lists each setting with
+the stories that needed it. `summary.md` is the table the workflow puts in
+its job summary and uploads with the rest as an artifact. A story's `tags` in its YAML file are
 its capabilities: covering a new feature means adding or extending a story
 with a KPI, never a new runner.
 
 `canary-verify.test.mjs`, `sandbox.test.mjs` and `ci-workflow.test.mjs`
-prove the arguments, the verdicts, the coverage and the summary, that the
+prove the arguments, the verdicts (a failed step fails a story), the
+catalogue counts, settings, coverage and summary, that the
 sandbox refuses a folder outside its root, a missing HOME and a link that
 leads out, that the digest notices a changed file, and that the workflow
-follows the publish, holds no secret, runs one hosted job under 30 minutes
-and uses the pinned actions of `ci.yml`.
+follows the publish, checks out the commit it built, holds no secret,
+runs one hosted job under 30 minutes and uses the pinned actions of
+`ci.yml`.
 
 ### Adapter
 

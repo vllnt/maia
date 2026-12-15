@@ -40,6 +40,7 @@ import {
   rssOf,
   sandboxFixture,
   setUp,
+  storyStep,
   strayProcesses,
   tearDown,
 } from "./measure-node.mjs";
@@ -342,11 +343,16 @@ void test("a blocked result gets no budget verdict", async () => {
     loads: [1],
     notes: [],
     series: [seriesOf("back-to-work", "ms", [10, 20])],
+    settings: [],
   };
   const verdicts = await verdictsOf(kpi, measured);
   assert.equal(verdicts.length, 1);
   assert.deepEqual(
     await verdictsOf(kpi, { ...measured, blocked: "run 3 came back failed" }),
+    [],
+  );
+  assert.deepEqual(
+    await verdictsOf(kpi, { ...measured, failed: "maia node start exited 74" }),
     [],
   );
 });
@@ -356,6 +362,18 @@ void test("a KPI that throws gives a blocked result without a series", async () 
   assert.equal(measured.blocked, "took too long");
   assert.deepEqual(measured.series, []);
   assert.equal(measured.loads.length, 1);
+});
+
+void test("a KPI whose judged step went wrong gives a failed result, not a blocked one", async () => {
+  const measured = await settled(
+    storyStep(
+      "the queued message's answer",
+      Promise.reject(new Error("timed out")),
+    ),
+  );
+  assert.equal(measured.failed, "the queued message's answer: timed out");
+  assert.equal(measured.blocked, undefined);
+  assert.deepEqual(measured.series, []);
 });
 
 void test("a reason names no fixture root and no home folder", () => {
@@ -507,6 +525,14 @@ void test("a fixture for published packages runs their programs, with every fold
   try {
     assertSandboxed(fixture.environment, fixture.root);
     assert.equal(fixture.environment.MAIA_BENCH_CLI, join(fixture.bin, "maia"));
+    assert.equal(fixture.environment.MAIA_TEST_MODE, undefined);
+    assert.equal(fixture.environment.NODE_ENV, undefined);
+    assert.ok(
+      Object.keys(fixture.environment).every(
+        (key) => !key.startsWith("MAIA_NODE_TEST_"),
+      ),
+      "a release build runs without test switches",
+    );
     assert.deepEqual(fixture.nodeCommand, [join(fixture.bin, "maia-node")]);
     assert.match(
       readFileSync(join(fixture.bin, "maia-node"), "utf8"),

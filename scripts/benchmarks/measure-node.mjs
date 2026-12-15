@@ -2,11 +2,15 @@ import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { clearTimeout, setTimeout } from "node:timers";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { readUsage } from "../metrics/terminal/usage.mjs";
 
+import { load1 } from "./kpi-result.mjs";
 import {
   at,
   cliCommand,
@@ -20,9 +24,10 @@ import {
   removeFolders,
   sandboxRuns,
   stop,
+  stopNode,
   withinTime,
+  withoutTestMode,
 } from "./onboarding-drive.mjs";
-import { assertSandboxed } from "./sandbox.mjs";
 
 /**
  * The Node side of `measure.mjs`: start a throwaway Node, drive it through
@@ -31,10 +36,10 @@ import { assertSandboxed } from "./sandbox.mjs";
  *
  * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
- * @typedef {Readonly<{ child: ChildProcess; spawnedAt: number }>} RunningNode
- * @typedef {Fixture & Readonly<{ held: ChildProcess[]; nodeCommand: ReadonlyArray<string>; release: () => void }>} Guarded a fixture whose Nodes and folders an interrupt removes, until `tearDown`, and the command that runs its Node
+ * @typedef {Readonly<{ child?: ChildProcess; pid: number; spawnedAt: number }>} RunningNode a Node and the wall-clock time its start spawned; `child` when the runner spawned the Node itself, not through `maia node start`
+ * @typedef {Fixture & Readonly<{ held: ChildProcess[]; nodeCommand: ReadonlyArray<string>; nodes: number[]; release: () => void }>} Guarded a fixture whose Nodes and folders an interrupt removes, until `tearDown`, and the command that runs its Node
  * @typedef {Readonly<{ cli: string; node: string }>} Product the installed `maia` and `maia-node` programs a run drives in place of this checkout's build
- * @typedef {Readonly<{ fixture: Guarded; node: RunningNode; notes: string[]; placement: ReadonlyArray<string>; project: string }>} Ready a set-up Node and where its Sessions run
+ * @typedef {Readonly<{ fixture: Guarded; node: RunningNode; notes: string[]; placement: ReadonlyArray<string>; project: string; settings: string[] }>} Ready a set-up Node, where its Sessions run, and each setting of the run that a user's default Node does not have
  */
 
 export const ACTIVE_CAP =
@@ -44,9 +49,28 @@ export const HEADROOM_OFF =
 export const CAPACITY =
   "the stand-in account may run 64 Sessions, not the default 2, so earlier Sessions stay open";
 
+export const TEST_MODE =
+  "the Node and the CLI run in test mode (MAIA_TEST_MODE, NODE_ENV=test) and take the stand-in through its test switch";
+
 /** @param {unknown} error */
 export const messageOf = (error) =>
   error instanceof Error ? error.message : String(error);
+
+/**
+ * A story step that did not do what the story expects of Maia: it fails the
+ * story. Any other error blocks it, since the run could not judge it.
+ */
+export class StoryFailure extends Error {}
+
+/**
+ * Runs one step the story judges: an error it throws fails the story,
+ * naming the step.
+ * @template T @param {string} what @param {Promise<T>} step @returns {Promise<T>}
+ */
+export const storyStep = (what, step) =>
+  step.catch((/** @type {unknown} */ error) => {
+    throw new StoryFailure(`${what}: ${messageOf(error)}`.slice(0, 600));
+  });
 
 /** A string at `path`, or a failure naming the path. @param {unknown} value @param {ReadonlyArray<string>} path */
 export const textAt = (value, path) => {
@@ -129,7 +153,7 @@ export const cli = (fixture, arguments_, input) => {
  * Resolves once a starting Node prints its ready line; an exit first
  * rejects with the end of its standard error.
  * @param {ChildProcess} child @param {number} spawnedAt
- * @returns {Promise<RunningNode>}
+ * @returns {Promise<{ child: ChildProcess; spawnedAt: number }>}
  */
 const readyOf = (child, spawnedAt) => {
   const seen = { stderr: "", stdout: "" };
@@ -162,11 +186,14 @@ const readyOf = (child, spawnedAt) => {
 export const guard = (fixture, nodeCommand = [process.execPath, NODE_BIN]) => {
   /** @type {ChildProcess[]} */
   const held = [];
+  /** @type {number[]} */
+  const nodes = [];
   return {
     ...fixture,
     held,
     nodeCommand,
-    release: guardExit({ held, nodes: [] }, fixture),
+    nodes,
+    release: guardExit({ held, nodes }, fixture),
   };
 };
 
@@ -194,10 +221,13 @@ export const startNode = (fixture, command = fixture.nodeCommand) => {
     readyOf(child, spawnedAt),
     "the Node to be ready",
     stopAll,
-  ).catch((/** @type {unknown} */ error) => {
-    stopAll();
-    throw error;
-  });
+  ).then(
+    (node) => ({ ...node, pid: child.pid ?? 0 }),
+    (/** @type {unknown} */ error) => {
+      stopAll();
+      throw error;
+    },
+  );
 };
 
 /** The numeric entries of a /proc folder. @param {string} proc */
@@ -287,8 +317,16 @@ export const memoryOf = (pid, root, proc = "/proc") => {
  */
 export const tearDown = async (fixture, node) => {
   try {
-    if (node !== undefined) await stop(node.child);
+    if (node?.child !== undefined) await stop(node.child);
+    else if (node !== undefined) await stopNode(node.pid);
   } finally {
+    fixture.nodes.forEach((pid) => {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The Node has ended.
+      }
+    });
     strayProcesses(fixture.root).forEach((pid) => {
       try {
         process.kill(pid, "SIGKILL");
@@ -454,17 +492,17 @@ export const sendTurn = async (fixture, session, { now = false, text }) =>
 const execShim = (program) => `#!/bin/sh\nexec "${program}" "$@"\n`;
 
 /**
- * A new fixture, refused unless every folder it names sits inside its root
- * (`assertSandboxed`). With a product, its `maia` and `maia-node` run the
+ * A new fixture (`makeFixture`, which refuses a folder outside its root).
+ * With a product, its `maia` and `maia-node` run the
  * installed programs: the fixture's programs and `MAIA_BENCH_CLI` lead to
- * them, and so does its Node command. The stand-in Codex stays first on the
- * PATH, so an installed Node finds it as a user's Node finds an agent CLI.
+ * them, and so does its Node command. Its environment drops test mode, and
+ * the stand-in Codex stays first on the PATH, so an installed Node finds it
+ * as a user's Node finds an agent CLI.
  * @param {Product} [product] @returns {Promise<Guarded>}
  */
 export const sandboxFixture = async (product) => {
   const made = await makeFixture(false);
   try {
-    assertSandboxed(made.environment, made.root);
     if (product === undefined) return guard(made);
     const programs = /** @type {const} */ ([
       ["maia", product.cli],
@@ -475,12 +513,11 @@ export const sandboxFixture = async (product) => {
         writeFile(join(made.bin, name), execShim(program), { mode: 0o700 }),
       ),
     );
-    const cliProgram = join(made.bin, "maia");
-    const fixture = {
-      ...made,
-      environment: { ...made.environment, ["MAIA_BENCH_CLI"]: cliProgram },
+    const environment = {
+      ...withoutTestMode(made.environment),
+      ["MAIA_BENCH_CLI"]: join(made.bin, "maia"),
     };
-    return guard(fixture, [join(made.bin, "maia-node")]);
+    return guard({ ...made, environment }, [join(made.bin, "maia-node")]);
   } catch (error) {
     await removeFolders(made.root, made.bin);
     throw error;
@@ -488,40 +525,245 @@ export const sandboxFixture = async (product) => {
 };
 
 /**
- * A fresh fixture with a running, set-up Node. `warm` starts the Node once
- * first, uncounted, to fill its compile cache. Sessions get their own
- * worktree, or run on the host when the host cannot run the agent sandbox.
- * `product` runs installed programs in place of this checkout's build.
- * @param {boolean} [warm] @param {Product} [product]
- * @returns {Promise<Ready>}
+ * Runs one of the fixture's programs in its repository; resolves with the
+ * exit code and the end of its output. A program still running after two
+ * minutes gets SIGKILL.
+ * @param {Guarded} fixture @param {string} program @param {ReadonlyArray<string>} arguments_
+ * @returns {Promise<{ code: number | null; output: string }>}
  */
-export const readyNode = async (warm = false, product) => {
-  const fixture = await sandboxFixture(product);
-  /** @type {RunningNode | undefined} */
-  let node;
+const runProgram = (fixture, program, arguments_) => {
+  const child = spawn(join(fixture.bin, program), arguments_, {
+    cwd: fixture.repository,
+    env: fixture.environment,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const seen = { output: "" };
+  const collect = (/** @type {Buffer} */ chunk) => {
+    seen.output = (seen.output + chunk.toString("utf8")).slice(-4000);
+  };
+  child.stdout.on("data", collect);
+  child.stderr.on("data", collect);
+  const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+  return new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, output: seen.output });
+    });
+  });
+};
+
+/**
+ * Starts the fixture's Node the documented way, `maia node start`, which
+ * returns once the Node answers ready, and keeps the PID its status names.
+ * A non-zero exit fails the story with the command's own words.
+ * @param {Guarded} fixture @returns {Promise<RunningNode>}
+ */
+export const startDocumented = async (fixture) => {
+  const spawnedAt = Date.now();
+  const { code, output } = await runProgram(fixture, "maia", ["node", "start"]);
+  if (code !== 0)
+    throw new StoryFailure(
+      `maia node start exited ${String(code)}: ${output.trim().slice(-400)}`,
+    );
+  const pid = at(await cli(fixture, ["status"]), ["pid"]);
+  if (typeof pid !== "number")
+    throw new StoryFailure("maia status named no PID after maia node start");
+  fixture.nodes.push(pid);
+  return { pid, spawnedAt };
+};
+
+/** Whether a process still runs. @param {number} pid */
+const running = (pid) => {
   try {
-    const config = join(fixture.root, "maia-home", "config.toml");
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Resolves once the process has exited, or throws after `seconds`.
+ * @param {number} pid @param {number} seconds @param {string} what
+ * @returns {Promise<void>}
+ */
+const exitWithin = async (pid, seconds, what) => {
+  if (!running(pid)) return;
+  if (seconds <= 0) throw new StoryFailure(`${what} did not exit`);
+  await sleep(250);
+  await exitWithin(pid, seconds - 0.25, what);
+};
+
+/**
+ * Stops a Node as a restart or a crash does: SIGTERM, which it must answer
+ * by draining and exiting within a minute, or SIGKILL to the Node and every
+ * descendant, its agents included.
+ * @param {RunningNode} node @param {"SIGKILL" | "SIGTERM"} signal
+ */
+export const signalNode = async ({ pid }, signal) => {
+  if (signal === "SIGTERM") {
+    process.kill(pid, "SIGTERM");
+    await exitWithin(pid, 60, "the Node, a minute after SIGTERM,");
+    return;
+  }
+  processTree(pid).forEach((id) => {
+    try {
+      process.kill(id, "SIGKILL");
+    } catch {
+      // The process has ended.
+    }
+  });
+  await exitWithin(pid, 10, "the Node, after SIGKILL,");
+};
+
+/**
+ * The Node's `config.toml` and the settings a run needs beyond a user's
+ * default. This checkout's build keeps the settings it always had; the
+ * published packages run a default Node, the runtime folder aside; `wide`
+ * lets 64 Sessions stay open, and `headroomOff` turns the CPU headroom
+ * check off (`crowdedHost`).
+ * @param {Guarded} fixture @param {boolean} published @param {Readonly<{ headroomOff: boolean; hostAuthority: boolean; wide: boolean }>} options
+ * @returns {Promise<string[]>} the settings
+ */
+const configure = async (
+  fixture,
+  published,
+  { headroomOff, hostAuthority, wide },
+) => {
+  const config = join(fixture.root, "maia-home", "config.toml");
+  if (!published) {
     const settings = await readFile(config, "utf8");
     await writeFile(
       config,
       settings.replace("[node]\n", "[node]\nmax_active_sessions = 64\n"),
     );
-    if (warm) {
-      const first = await startNode(fixture);
-      await stop(first.child);
-    }
-    node = await startNode(fixture);
-    const project = await setUp(fixture);
-    await raiseCapacity(fixture);
-    const notes = [HEADROOM_OFF, ACTIVE_CAP, CAPACITY];
-    if (await sandboxRuns(fixture))
-      return { fixture, node, notes, placement: ["--base", "HEAD"], project };
-    notes.push(
-      "--base HEAD ran as --host-authority: this host cannot run the agent sandbox",
-    );
-    return { fixture, node, notes, placement: ["--host-authority"], project };
+    return [HEADROOM_OFF, ACTIVE_CAP, CAPACITY, TEST_MODE];
+  }
+  const node = [
+    ...(headroomOff ? ["headroom_enabled = false"] : []),
+    ...(wide ? ["max_active_sessions = 64"] : []),
+    ...(hostAuthority ? ['host_authority = "enabled"'] : []),
+  ];
+  const runtime = `[runtime]\nroot = ${JSON.stringify(fixture.root)}\n`;
+  await writeFile(
+    config,
+    node.length === 0 ? runtime : `[node]\n${node.join("\n")}\n${runtime}`,
+  );
+  return [
+    ...(headroomOff ? [HEADROOM_OFF] : []),
+    ...(wide ? [ACTIVE_CAP, CAPACITY] : []),
+    ...(hostAuthority ? [HOST_AUTHORITY] : []),
+  ];
+};
+
+/**
+ * Whether the host already runs near one load per CPU, where a default
+ * Node's CPU headroom check refuses new Sessions: a shared machine's other
+ * work, not Maia's, so a run there turns the check off and says so.
+ */
+export const crowdedHost = () => load1() / availableParallelism() >= 0.8;
+
+export const HOST_AUTHORITY =
+  "the Node allows host-authority Sessions and they run with --host-authority: this host cannot run the agent sandbox";
+
+/**
+ * Starts the fixture's Node with `maia node start`; `warm` starts and stops
+ * it once first, uncounted, to fill its compile cache.
+ * @param {Guarded} fixture @param {boolean} warm @returns {Promise<RunningNode>}
+ */
+const startWarm = async (fixture, warm) => {
+  if (warm) {
+    const first = await startDocumented(fixture);
+    await stopNode(first.pid);
+  }
+  return startDocumented(fixture);
+};
+
+/**
+ * Restarts the Node of a host that cannot run the agent sandbox so it
+ * allows host-authority Sessions, and resolves with it and the settings
+ * that now differ from a user's default. This checkout's build allows them
+ * from the start.
+ * @param {Guarded} fixture @param {{ node?: RunningNode }} state
+ * @param {Readonly<{ headroomOff: boolean; published: boolean; settings: ReadonlyArray<string>; wide: boolean }>} options
+ * @returns {Promise<{ node: RunningNode; settings: string[] }>}
+ */
+const allowHostAuthority = async (
+  fixture,
+  state,
+  { headroomOff, published, settings, wide },
+) => {
+  if (state.node !== undefined) await stopNode(state.node.pid);
+  state.node = undefined;
+  const allowed = published
+    ? await configure(fixture, true, { headroomOff, hostAuthority: true, wide })
+    : [...settings, HOST_AUTHORITY];
+  const node = await startDocumented(fixture);
+  state.node = node;
+  return { node, settings: allowed };
+};
+
+/**
+ * Configures, starts and sets up the fixture's Node for `readyNode`,
+ * keeping the running Node in `state` so a failure can stop it.
+ * @param {Guarded} fixture @param {{ node?: RunningNode }} state
+ * @param {Readonly<{ published: boolean; warm: boolean; wide: boolean }>} options
+ * @returns {Promise<Ready>}
+ */
+const setUpNode = async (fixture, state, { published, warm, wide }) => {
+  const headroomOff = published && crowdedHost();
+  const settings = await configure(fixture, published, {
+    headroomOff,
+    hostAuthority: false,
+    wide,
+  });
+  state.node = await startWarm(fixture, warm);
+  const project = await setUp(fixture);
+  if (!published || wide) await raiseCapacity(fixture);
+  const ready = { fixture, notes: [], project };
+  if (await sandboxRuns(fixture))
+    return {
+      ...ready,
+      node: state.node,
+      placement: ["--base", "HEAD"],
+      settings,
+    };
+  const allowed = await allowHostAuthority(fixture, state, {
+    headroomOff,
+    published,
+    settings,
+    wide,
+  });
+  return { ...ready, ...allowed, placement: ["--host-authority"] };
+};
+
+/**
+ * A fresh fixture with a running, set-up Node, started with `maia node
+ * start` (`startWarm`). Sessions get their own worktree, or run on the host
+ * when the host cannot run the agent sandbox; for the published packages,
+ * the Node then starts again with host authority allowed, and the settings
+ * say so. `product` runs installed programs in place of this checkout's
+ * build; `wide` lets 64 Sessions stay open.
+ * @param {Readonly<{ product?: Product; warm?: boolean; wide?: boolean }>} [options]
+ * @returns {Promise<Ready>}
+ */
+export const readyNode = async ({
+  product,
+  warm = false,
+  wide = false,
+} = {}) => {
+  const fixture = await sandboxFixture(product);
+  /** @type {{ node?: RunningNode }} */
+  const state = {};
+  try {
+    return await setUpNode(fixture, state, {
+      published: product !== undefined,
+      warm,
+      wide,
+    });
   } catch (error) {
-    await tearDown(fixture, node);
+    await tearDown(fixture, state.node);
     throw error;
   }
 };

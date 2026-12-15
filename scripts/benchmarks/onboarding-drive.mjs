@@ -39,6 +39,7 @@ import {
   placeholdersOf,
   programOf,
 } from "./onboarding-flow.mjs";
+import { assertSandboxed } from "./sandbox.mjs";
 
 /**
  * Drives the quick start's flow (`onboarding-flow.mjs`) against the built
@@ -302,7 +303,26 @@ export const removeFolders = (...folders) =>
     ),
   );
 
-/** @param {boolean} headroom @param {Install} [install] @returns {Promise<Fixture>} */
+/** A variable a release build never reads: test mode and its switches. */
+const TEST_VARIABLE = /^(?:MAIA_TEST_MODE|NODE_ENV|MAIA_NODE_TEST_\w+)$/u;
+
+/**
+ * The environment without test mode and its switches, as a user's shell
+ * has it: the installed packages find the stand-in as an agent CLI on the
+ * PATH.
+ * @param {NodeJS.ProcessEnv} environment @returns {NodeJS.ProcessEnv}
+ */
+export const withoutTestMode = (environment) =>
+  Object.fromEntries(
+    Object.entries(environment).filter(([key]) => !TEST_VARIABLE.test(key)),
+  );
+
+/**
+ * A new fixture, refused unless every folder its environment names sits
+ * inside its root (`assertSandboxed`). An install run's environment has no
+ * test mode (`withoutTestMode`).
+ * @param {boolean} headroom @param {Install} [install] @returns {Promise<Fixture>}
+ */
 export const makeFixture = async (headroom, install) => {
   const root = await realpath(
     await mkdtemp(join(nodeRootFolder(), "maia-onboarding-")),
@@ -317,15 +337,20 @@ export const makeFixture = async (headroom, install) => {
     await removeFolders(root, bin);
     throw error;
   });
-  return {
-    bin,
-    environment: {
-      ...environmentOf(root, bin, source),
-      ...(install === undefined ? {} : installEnvironment(root, bin)),
-    },
-    repository: join(root, "repository"),
-    root,
-  };
+  const environment =
+    install === undefined
+      ? environmentOf(root, bin, source)
+      : withoutTestMode({
+          ...environmentOf(root, bin, source),
+          ...installEnvironment(root, bin),
+        });
+  try {
+    assertSandboxed(environment, root);
+  } catch (error) {
+    await removeFolders(root, bin);
+    throw error;
+  }
+  return { bin, environment, repository: join(root, "repository"), root };
 };
 
 /**
@@ -476,7 +501,7 @@ const exitOf = async (pid, deadline) => {
  * status named: SIGTERM, then SIGKILL when it has not exited in time.
  * @param {number} pid
  */
-const stopNode = async (pid) => {
+export const stopNode = async (pid) => {
   signalNode(pid, "SIGTERM");
   await exitOf(pid, performance.now() + EXIT_TIMEOUT_MS);
   signalNode(pid, "SIGKILL");
