@@ -896,7 +896,7 @@ export const commandOf = (argv) =>
   ].join(" ");
 
 /** The value after `flag`, undefined when absent; a flag without a value throws. @param {ReadonlyArray<string>} rest @param {string} flag */
-const valueAt = (rest, flag) => {
+export const valueAt = (rest, flag) => {
   const index = rest.indexOf(flag);
   if (index === -1) return;
   const value = rest[index + 1];

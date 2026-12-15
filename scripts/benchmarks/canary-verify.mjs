@@ -13,6 +13,7 @@ import {
   parseArguments,
   redact,
   SPEC,
+  valueAt,
 } from "./measure.mjs";
 import { messageOf } from "./measure-node.mjs";
 import { at, REPOSITORY_ROOT } from "./onboarding-drive.mjs";
@@ -64,16 +65,6 @@ export const CANARY_PLAN = {
   ["resume-after-restart"]: ["--runs", "3"],
   ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
   steer: ["--runs", "5", "--warmup", "1"],
-};
-
-/** The value after `flag`, undefined when absent. @param {ReadonlyArray<string>} argv @param {string} flag */
-const valueAt = (argv, flag) => {
-  const index = argv.indexOf(flag);
-  if (index === -1) return;
-  const value = argv[index + 1];
-  if (value === undefined || value.startsWith("--"))
-    throw new Error(`${flag} needs a value`);
-  return value;
 };
 
 const FLAGS = new Set(["--from", "--out", "--runs", "--stories"]);
