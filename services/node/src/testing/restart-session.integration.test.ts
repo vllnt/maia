@@ -943,6 +943,8 @@ const canaryPlan = Schema.Struct({
   runtime: Schema.String,
 });
 const PACKED_NODES = ["a", "b"] as const;
+/** The crash-loop case's own test Node: the update case leaves its Nodes on the canary. */
+const CRASH_NODES = ["c"] as const;
 /** A line every 200 ms: an install takes tens of seconds, and the helper replays the last 4,096 chunks its Node took (13 minutes of these lines) to the next Node. */
 const PACKED_INTERVAL_MILLISECONDS = 200;
 const PACKED_DEADLINE = "330 seconds";
@@ -983,9 +985,10 @@ const installedCli = (root: string, profile: string) =>
  * Nodes run as units of the run's own user service manager, under its scratch
  * home, and the rig refuses any other home or manager. A first install that
  * fails ends the case with the installer's own words, which name each blocker
- * of a host it refuses.
+ * of a host it refuses. `names` names the test Nodes; each case of a run
+ * takes its own, since a run's cases share its scratch home.
  */
-const packedRig = (planText: string) =>
+const packedRig = (planText: string, names: readonly string[] = PACKED_NODES) =>
   Effect.gen(function* () {
     const filesystem = yield* FileSystem.FileSystem;
     const plan = Schema.decodeUnknownSync(Schema.fromJsonString(canaryPlan))(
@@ -1002,7 +1005,7 @@ const packedRig = (planText: string) =>
     }
     const config = {
       idleWaitMinutes: 0,
-      nodes: PACKED_NODES.map((name) => ({
+      nodes: names.map((name) => ({
         local: true as const,
         name,
         profile: `${plan.run}${name}`,
@@ -1324,7 +1327,7 @@ const crashNode = (profile: string) =>
 
 /**
  * A crash loop after an update, on Nodes of a real service manager: the
- * updater installs the packed canary on the first test Node, which holds a
+ * updater installs the packed canary on its own test Node, which holds a
  * live Session; the Node's main process is then killed `crashLimit` times,
  * and the unit records each crash. The next updater run reads the crashes
  * and returns the Node to the previous build. The rollback kept the Session
@@ -1339,7 +1342,7 @@ const crashLoopScenario = (planText: string) =>
       directory: "/tmp",
       prefix: "maia-ship-updater-",
     });
-    const rig = yield* packedRig(planText);
+    const rig = yield* packedRig(planText, CRASH_NODES);
     const [host] = rig.hosts;
     const [node] = rig.nodes;
     if (host === undefined || node === undefined || !("local" in node)) {
@@ -1854,7 +1857,7 @@ describePacked("What a packed canary installed by the updater keeps", () => {
           after: { answered: true, crashes: [], installed: "0.0.0-canary.1" },
           crashesRecorded: true,
           killed: CRASH_RULE.crashLimit,
-          reports: ["a:updated", "a:failed"],
+          reports: ["c:updated", "c:failed"],
           session: {
             detail: undefined,
             gaps: [undefined, undefined],
