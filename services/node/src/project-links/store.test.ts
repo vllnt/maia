@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { listAggregateEvents } from "../events/index.js";
 import { kernelCall } from "../kernel/index.js";
 import { NodeRuntimeError } from "../runtime/errors/index.js";
+import { onBeforeCommit } from "../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import {
@@ -167,6 +168,20 @@ const list = (database: DatabaseSync, scope: Scope) => {
   );
 };
 
+/** Every table one confirmation writes: the link, its event and receipt, and the preview it consumes. */
+const rowsWritten = (target: DatabaseSync) =>
+  Object.fromEntries(
+    [
+      "command_receipts",
+      "domain_events",
+      "project_link_previews",
+      "project_links",
+    ].map((table) => [
+      table,
+      Number(target.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n),
+    ]),
+  );
+
 let database: DatabaseSync;
 let local: Scope;
 beforeEach(() => {
@@ -232,6 +247,27 @@ describe("Project link store", () => {
     const again = confirmOf(database, shown);
     expect(again.delivery).toBe("duplicate");
     expect(again.receipt.receiptId).toBe(first.receipt.receiptId);
+  });
+
+  it("rolls back a confirmation that fails before commit, with no partial rows, and a retry then commits it", () => {
+    const shown = preview(database, local, { kind: "link", target: repo });
+    const before = rowsWritten(database);
+    let failNext = true;
+    onBeforeCommit(database, () => {
+      if (!failNext) return;
+      failNext = false;
+      throw new Error("disk full");
+    });
+    expect(refused(() => confirmOf(database, shown))).toContain(
+      "storage_failed",
+    );
+    expect(rowsWritten(database)).toEqual(before);
+    expect(list(database, local)).toEqual([]);
+    expect(confirmOf(database, shown)).toMatchObject({
+      delivery: "new",
+      link: { revision: "1", state: "active", target: repo },
+    });
+    expect(list(database, local)).toEqual(["example-org/app@1"]);
   });
 
   it("refuses a wrong digest, actor, Project or time, and changes nothing", () => {
