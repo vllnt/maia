@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
@@ -91,15 +92,18 @@ const settledIdentity = (launch: {
   dirty: false,
   gitCommonDirectory: launch.expectedGitCommonDirectory,
   gitCommonDirectoryIdentity: launch.expectedGitCommonDirectoryIdentity,
-  gitDirectory: `${gitCommonDirectory}/worktrees/storage-test`,
+  gitDirectory: `${gitCommonDirectory}/worktrees/${basename(launch.plannedPath)}`,
   gitDirectoryIdentity: { device: 1n, inode: 5n },
   headRevision: "a".repeat(40),
   rootIdentity: { device: 1n, inode: 4n },
   rootPath: launch.plannedPath,
 });
 
-const createReadyWorktree = (database: DatabaseSync) => {
-  const prepared = prepareCreate(database, "command_worktree_create");
+const createReadyWorktree = (
+  database: DatabaseSync,
+  commandId = "command_worktree_create",
+) => {
+  const prepared = prepareCreate(database, commandId);
   const claim = claimPreparedExecutionWorktreeOperation(
     database,
     prepared.operation.id,
@@ -506,6 +510,54 @@ describe("execution worktree storage", () => {
       readExecutionInstanceLaunchIdentity(database, instanceId),
     ).toThrow(/worktree execution identity is unavailable/u);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    database.close();
+  });
+
+  it("creates a worktree whose folder reuses a removed worktree's device and inode, never two live ones", () => {
+    const database = makeDatabase();
+    const first = createReadyWorktree(database, "command_worktree_first");
+    const workspaceId = first.prepared.workspace.id;
+    const { plan } = planExecutionWorktreeRemove(database, workspaceId);
+    const parameters = {
+      commandId: "command_worktree_first_remove",
+      expectedWorkspaceRevision: plan.workspaceRevision,
+      planDigest: plan.digest,
+      planId: plan.id,
+      workspaceId,
+    };
+    const removal = prepareExecutionWorktreeRemove(database, {
+      parameters,
+      recordedAt: "2026-08-22T00:00:03.000Z",
+      requestDigest: digest(parameters),
+    });
+    const claim = claimPreparedExecutionWorktreeOperation(
+      database,
+      removal.operation.id,
+      "2026-08-22T00:00:04.000Z",
+    );
+    if (claim.kind !== "claimed") throw new Error("Removal was not claimed.");
+    settleExecutionWorktreeOperation(database, {
+      operationId: removal.operation.id,
+      recordedAt: "2026-08-22T00:00:05.000Z",
+      settlement: {
+        identity: settledIdentity(claim.launch),
+        state: "succeeded",
+      },
+    });
+    const second = createReadyWorktree(database, "command_worktree_second");
+    expect(second.operation).toMatchObject({ state: "succeeded" });
+    expect(
+      database
+        .prepare(
+          `SELECT lifecycle_state AS state FROM execution_worktree_identities
+           WHERE root_device = '1' AND root_inode = '4'
+           ORDER BY lifecycle_state`,
+        )
+        .all(),
+    ).toEqual([{ state: "ready" }, { state: "removed" }]);
+    expect(() =>
+      createReadyWorktree(database, "command_worktree_third"),
+    ).toThrow(/UNIQUE constraint failed/u);
     database.close();
   });
 
