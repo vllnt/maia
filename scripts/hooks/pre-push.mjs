@@ -617,7 +617,7 @@ export const genericityStep = (root, base, { environment, outgoing }) =>
     return Promise.resolve(
       status === "failed"
         ? {
-            fix: `remove the term at each place named above: in a file, edit it and add a commit; in a commit message, write a <message> without it and ${carryToNewBranch(root, ["HEAD"])}; the log never prints a term, so look it up in your denylist; push again`,
+            fix: `remove the private data at each place named above (a term, or the user-home path or private address the finding names; use $HOME, /home/<user> or a documentation range such as 192.0.2.1): in a file, edit it and add a commit; in a commit message, write a <message> without it and ${carryToNewBranch(root, ["HEAD"])}; the log never prints what matched, so look a term up in your denylist; push again`,
             problems: shown,
           }
         : { notes: status === "unverified" ? shown : [], problems: [] },

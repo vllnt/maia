@@ -25,13 +25,8 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import {
-  lineMatcher,
-  packageScopes,
-  plantedFixture,
-  readTerms,
-  runGenericity,
-} from "./genericity.mjs";
+import { packageScopes, plantedFixture, runGenericity } from "./genericity.mjs";
+import { lineMatcher, readTerms } from "./private-data-policy.mjs";
 
 /** Fake identifiers: none belongs to a real deployment. */
 const term = "node-zeta-private";

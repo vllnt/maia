@@ -892,6 +892,52 @@ void test("rejects sensitive packed guidance", () => {
   });
 });
 
+/**
+ * Packs the canary tarballs with `value` in the protocol package's README
+ * and asserts the check names `kind` at line 3, never the value.
+ * @param {string} kind @param {string} value @param {string} term
+ */
+const assertPackedClassRejected = (kind, value, term) => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === "@maiaos/protocol"
+        ? (packageDirectory) => {
+            writeFileSync(
+              join(packageDirectory, "README.md"),
+              `# Protocol\n\nseen at ${value}\n`,
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () =>
+        verifyNpmTarballs({ directory, terms: [term], version: canaryVersion }),
+      (error) =>
+        error instanceof Error &&
+        error.message.endsWith(
+          `package/README.md contains a ${kind} (line 3).`,
+        ) &&
+        !error.message.includes(value),
+      kind,
+    );
+  });
+};
+
+void test("rejects each class of private data in a packed README, naming the class alone", () => {
+  const term = "zeta-fixture-private";
+  assertPackedClassRejected(
+    "user-home path",
+    ["", "home", "fixture-account", "x"].join("/"),
+    term,
+  );
+  assertPackedClassRejected(
+    "private address",
+    ["10", "20", "30", "40"].join("."),
+    term,
+  );
+  assertPackedClassRejected("private term", term, term);
+});
+
 void test("accepts the six current canary package READMEs", () => {
   RELEASE_PACKAGES.forEach(({ directory, id }) => {
     assertPublicMarkdown(
