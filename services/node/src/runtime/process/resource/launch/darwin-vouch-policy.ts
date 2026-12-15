@@ -32,7 +32,11 @@ import {
 
 /** Bounds the targets Maia ships or picks: Git, the terminal, Pi's interpreter. */
 const maximumVouchedTargetBytes = 256 * 1024 * 1024;
-const targetDigestChunkBytes = 64 * 1024;
+/**
+ * One read per mebibyte: a 122 MB Node binary hashed in 64 KiB reads took
+ * 0.9 to 1.4 s on a loaded 12-core host, and 0.6 to 0.7 s in 1 MiB reads.
+ */
+const targetDigestChunkBytes = 1024 * 1024;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/u;
 const POSIX_EXECUTABLE = 0o100;
 const POSIX_PERMISSIONS = 0o7777;
