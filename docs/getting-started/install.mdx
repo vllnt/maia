@@ -14,9 +14,15 @@ Maia is pre-release: it publishes `canary` builds to npm only, and `latest` foll
 - pnpm, with its global bin directory on your `PATH`. If pnpm says that directory is not in `PATH`, run `pnpm setup`.
 - A supported coding-agent CLI, if you want the Node to run workers. The Node starts without one.
 
-## 1. On Linux, set the pnpm import method
+## 1. On Linux, set the umask and the pnpm import method
 
-The Node refuses a process host file that has more than one hard link. On common Linux file systems such as ext4, pnpm's default import method makes a second link, so set the method once, before you install:
+The Node refuses a package file that another user could rewrite. Many Linux systems give each new file group write (a umask of `002`), so set the umask to `022` in the shell you install from:
+
+```sh
+umask 022
+```
+
+The Node also refuses a process host file that has more than one hard link. On common Linux file systems such as ext4, pnpm's default import method makes a second link, so set the method once, before you install:
 
 ```sh
 pnpm config set package-import-method clone-or-copy --global
@@ -27,30 +33,29 @@ Skip this step on macOS.
 ## 2. Install the CLI and the Node
 
 ```sh
-pnpm add -g @maiaos/cli@canary
-pnpm add -g @maiaos/node@canary
+pnpm add -g @maiaos/cli@canary @maiaos/node@canary
 maia version    # prints the installed canary version
 ```
 
-`@maiaos/node` carries the CLI bundle of its own version, and runs Sessions' tools from that copy. The first command still matters: it puts `maia` on your `PATH`.
+`@maiaos/node` carries the CLI bundle of its own version, and runs Sessions' tools from that copy. `@maiaos/cli` still matters: it puts `maia` on your `PATH`.
 
 `maia --json version` and `maia-node --json version` also name the `commit` the release was built from, the full Git commit hash; `maia status` prints the name the Node's host goes by, the Node's version and commit, and `maia doctor` the client's. A build from a checkout names no commit. The text of `maia --version` and `maia-node --version` stays the version alone.
 
 ## 3. Start a Node
 
 ```sh
-maia-node --profile node-a
-```
-
-The Node runs in the foreground and prints its log, so leave this terminal open. Each profile has its own directory for Node state, and `--profile` defaults to `default`.
-
-To keep your terminal, start the Node in the background instead (source candidate):
-
-```sh
 maia --profile node-a node start
 ```
 
-`maia node start` starts the Node and waits until it answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. When the profile has a background service (step 6 on macOS, `maia-node remote install --local` on Linux), the start asks that service's manager to start it, through `maia-node service start`, and launches nothing beside it; if the manager refuses, the command says so and prints the one command to run by hand. Without a service it launches `maia-node` in the background, but only the `maia-node` of this `maia`'s own version: it runs `maia-node --version` first, and when the first `maia-node` on your `PATH` reports another version (an older global install, for example) or none, it starts nothing and names the matching install, `pnpm add -g @maiaos/node@<version>`. A Node that does not answer ready within 60 s ends the command with code 74; one that exits first ends it with code 69. There is no `maia node restart` yet: stop the Node, then start it.
+`maia node start` starts the Node in the background and waits until it answers ready, so you keep your terminal (source candidate). Each profile has its own directory for Node state, and `--profile` defaults to `default`. The Node takes this shell's `PATH`, so start it from a shell that finds your coding-agent CLI.
+
+To watch the Node's log instead, run it in the foreground and leave that terminal open:
+
+```sh
+maia-node --profile node-a
+```
+
+`maia node start` waits until the Node answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. When the profile has a background service (step 6 on macOS, `maia-node remote install --local` on Linux), the start asks that service's manager to start it, through `maia-node service start`, and launches nothing beside it; if the manager refuses, the command says so and prints the one command to run by hand. On Linux, when no systemd user manager answers (in a container, or a login with no user bus), the profile has a service only if `maia-node remote install --local` wrote its unit file; with no such file the start goes on without a service, and with one it refuses and names the command to run. Without a service it launches `maia-node` in the background, but only the `maia-node` of this `maia`'s own version: it runs `maia-node --version` first, and when the first `maia-node` on your `PATH` reports another version (an older global install, for example) or none, it starts nothing and names the matching install, `pnpm add -g @maiaos/node@<version>`. A Node that does not answer ready within 60 s ends the command with code 74; one that exits first ends it with code 69, and `maia-node` run in the foreground prints why. There is no `maia node restart` yet: stop the Node, then start it.
 
 ## 4. Check that it is ready
 
@@ -67,7 +72,7 @@ Maia node ready
   profile: node-a
 ```
 
-If the answer starts with `The local Maia node is unavailable`, it goes on to say why and names one command to type. `No Maia Node is running for this profile` means the Node from step 3 is not running: start it and try again. For the other reasons, see [`maia` says the local Maia node is unavailable](#maia-says-the-local-maia-node-is-unavailable).
+If the answer starts with `The local Maia node is unavailable`, it goes on to say why and names one command to type. `No Maia Node is running for this profile` means the Node from step 3 is not running: start it with `maia node start` and try again. For the other reasons, see [`maia` says the local Maia node is unavailable](#maia-says-the-local-maia-node-is-unavailable).
 
 ## 5. Add a worker
 
@@ -149,6 +154,12 @@ Maia Nightly runs beside the `Maia` app (the Stable identity, which has no relea
 
 ## Troubleshooting
 
+### The Node stops with "writable by group or others"
+
+The Node printed `The managed Pi worker package is writable by group or others` and exited, or `maia node start` said that `maia-node` exited with code 70. The package was installed under a umask of `002`, so other members of your group could rewrite it. The message ends with the one command that removes that access, `chmod -R go-w '<folder>'`, with the package's folder filled in. Run it, then start the Node again.
+
+Installing again does not help: pnpm reuses the copies it already made, with the same access. For the next release, install under `umask 022` (step 1).
+
 ### The Node stops with "native process-host artifact is not qualified"
 
 The Node printed `The Maia native process-host artifact is not qualified.` and exited. A common cause on Linux is a process host with a second hard link, because pnpm installed it before you set the import method (step 1).
@@ -165,14 +176,14 @@ pnpm add -g @maiaos/node@canary --store-dir <new-empty-directory>
 A `maia` command that cannot find this machine's Node exits with 69 and one line: `The local Maia node is unavailable:`, the reason, and one command to type. For example:
 
 ```text
-The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia-node --profile node-a
+The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia --profile node-a node start
 ```
 
 The command carries `--profile` when you passed one. The reason never names a path or shows a credential.
 
 | The reason says                                                                                         | What it means                                                                                                                       | The command it names                 |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `No Maia Node is running for this profile.`, or `The discovered Maia local node is unavailable.`        | No Node started for the profile, or the one that started no longer answers.                                                         | `maia-node`, to start it             |
+| `No Maia Node is running for this profile.`, or `The discovered Maia local node is unavailable.`        | No Node started for the profile, or the one that started no longer answers.                                                         | `maia node start`, to start it       |
 | A connection directory, a connection descriptor or a local credential is unsafe, not private or invalid | A file the Node writes for `maia` to find it is open to other users, linked or damaged.                                             | `maia-node`, to restart it           |
 | `The discovered Maia local node identity did not match.`                                                | The Node that answered is not the ready Node the descriptor names: it is stopping, or it was replaced.                              | `maia-node`, to restart it           |
 | `The Maia Node rejected this profile's local credential.`                                               | The Node at the saved address did not accept the saved credential: the credential is stale, or another Node holds the port.         | `maia-node`, to restart it           |

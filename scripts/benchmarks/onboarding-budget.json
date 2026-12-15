@@ -2,10 +2,10 @@
   "schema": "maia.onboarding-budget/v1",
   "flow": "docs/getting-started/quick-start.mdx",
   "counts": {
-    "commands": 10,
+    "commands": 9,
     "prompts": 1,
-    "copiedValues": 1,
-    "terminals": 2
+    "copiedValues": 0,
+    "terminals": 1
   },
   "firstAnswer": {
     "ci": "unmeasured",

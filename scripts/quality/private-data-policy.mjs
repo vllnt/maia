@@ -28,12 +28,13 @@ export class Unverified extends Error {}
 /** @typedef {(text: string, path?: string) => ReadonlyArray<PrivateDataHit>} Matcher */
 
 /**
- * A home folder path, which names an account; a template (`/home/<user>/`),
- * a bare mention of the folder itself (`` `/home/` ``), the CI runner's own
+ * A home folder path, which names an account; a template (`/home/<user>/`,
+ * `/home/$USER`), the placeholder words `me` and `you` as a whole segment, a
+ * bare mention of the folder itself (`` `/home/` ``), the CI runner's own
  * home and a URL's `/home/` are none.
  */
 export const homePathPattern =
-  /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%`\s]|runner(?![\w-]|\.\w))[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%`\s])[^\\\r\n]+/iu;
+  /(?<![\w.~-])(?:\/Users\/|\/home\/)(?![<${%`\s]|runner(?![\w-]|\.\w)|(?:me|you)(?=[/\s"'`]|$))[^/\r\n]+|[A-Za-z]:\\Users\\(?![<${%`\s]|(?:me|you)(?=[\\\s"'`]|$))[^\\\r\n]+/iu;
 
 /**
  * The private and internal IPv4 ranges, in CIDR notation.

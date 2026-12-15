@@ -608,12 +608,16 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
   );
 
   it.effect(
-    "fails closed on Linux when the systemd user manager does not answer, so no Node starts beside a unit",
+    "fails closed on Linux when the systemd user manager does not answer and Maia's unit file exists, so no Node starts beside the unit",
     () =>
       Effect.gen(function* () {
         const made = yield* serviceWorld({ platform: "linux" });
         const manager = fakeServiceManager();
         const unit = "maia-node-work.service";
+        const fileSystem = yield* FileSystem.FileSystem;
+        const units = join(made.request.userHome, ".config/systemd/user");
+        yield* fileSystem.makeDirectory(units, { recursive: true });
+        yield* fileSystem.writeFileString(join(units, unit), "[Unit]\n");
         const systemd = fakeSystemd({}, false, true);
         const unread = yield* cliOn(systemd)(made, manager, [
           "service",
@@ -627,6 +631,33 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         expect(unread.stderr).toContain(
           `did not say whether ${unit} is installed, so nothing was started. Start it by hand: systemctl --user start '${unit}'`,
         );
+        expect(
+          systemd.scripts.some((script) =>
+            script.startsWith("systemctl --user start"),
+          ),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "reports no service on Linux when the systemd user manager does not answer and Maia never wrote the unit file",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld({ platform: "linux" });
+        const manager = fakeServiceManager();
+        const systemd = fakeSystemd({}, false, true);
+        const none = yield* cliOn(systemd)(made, manager, [
+          "service",
+          "start",
+          "--profile",
+          "work",
+          "--json",
+        ]);
+        expect(none.exitCode).toBe(0);
+        expect(yield* jsonOf(none.stdout)).toMatchObject({
+          ok: true,
+          result: { installed: false, manager: "none", started: false },
+        });
         expect(
           systemd.scripts.some((script) =>
             script.startsWith("systemctl --user start"),

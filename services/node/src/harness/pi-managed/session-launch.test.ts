@@ -147,7 +147,7 @@ describe("managed Pi worker launch", () => {
 
     expect(failure).toMatchObject({
       code: "path_invalid",
-      message: expect.stringContaining("umask 022") as unknown,
+      message: expect.stringContaining(`chmod -R go-w '${copy}'`) as unknown,
     });
   });
 
