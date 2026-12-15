@@ -44,7 +44,7 @@ export type ProjectLinksConfirmOperation = KernelOperation<
 
 export type ProjectLinksDatabaseOperations = {
   /** The one confirm path; tests drive the kernel with it directly. */
-  readonly confirm: ProjectLinksConfirmOperation;
+  readonly confirmProjectLinksChange: ProjectLinksConfirmOperation;
   /** A list or a preview at the Node's single writer lock. */
   readonly executeProjectLinksRequest: (
     actorId: string,
@@ -107,7 +107,7 @@ export const makeProjectLinksDatabaseOperations = (
     sampleNow,
   });
   return {
-    confirm: confirmWith(semaphore, contextOf),
+    confirmProjectLinksChange: confirmWith(semaphore, contextOf),
     executeProjectLinksRequest: (actorId, request) =>
       wrapStoreWriteAtLock(semaphore, Effect.void, (sampleNow) =>
         executeProjectLinksStoreRequest(contextOf(actorId, sampleNow), request),
@@ -209,7 +209,7 @@ export const executeProjectLinksRequest = Effect.fn(
   const request = yield* decodeRequest(input);
   const authenticate = operatorCaller(services, invocationCredential);
   if (request.method === "project.links.change.confirm")
-    return yield* kernelCall(services.database.confirm, {
+    return yield* kernelCall(services.database.confirmProjectLinksChange, {
       authenticate,
       input: request.parameters,
     });

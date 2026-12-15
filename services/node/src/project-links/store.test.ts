@@ -82,7 +82,7 @@ const run = (
   const store = operationsOf(database);
   const call =
     request.method === "project.links.change.confirm"
-      ? kernelCall(store.confirm, {
+      ? kernelCall(store.confirmProjectLinksChange, {
           authenticate: Effect.succeed({ actorId: actor }),
           input: request.parameters,
         })
