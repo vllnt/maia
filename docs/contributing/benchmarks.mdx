@@ -967,10 +967,11 @@ installs `--from` (the `canary` dist-tag by default) once, as
 version, every story on its own fresh root, with the stand-in agent. The
 post-publish workflow `.github/workflows/canary-verify.yml` runs the same
 command on a GitHub-hosted runner after each successful run of the publish
-workflow, with the stories and runner of the commit that publish built, and
-when a person starts it with a dist-tag or version, with those of the
-branch it runs on. `coverage.json` and the summary name the scripts' commit
-next to the build's.
+workflow, and when a person starts it with a dist-tag or version. It runs
+the stories and runner of the default branch's own commit, never a commit
+the triggering event names, since a `workflow_run` head can come from a
+fork; `coverage.json` and the summary name that scripts' commit next to the
+build's, so a run that verified an older build says so.
 
 ```sh
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
@@ -1015,7 +1016,7 @@ prove the arguments, the verdicts (a failed step fails a story), the
 catalogue counts, settings, coverage and summary, that the
 sandbox refuses a folder outside its root, a missing HOME and a link that
 leads out, that the digest notices a changed file, and that the workflow
-follows the publish, checks out the commit it built, holds no secret,
+follows the publish, checks out no commit an event names, holds no secret,
 runs one hosted job under 30 minutes and uses the pinned actions of
 `ci.yml`.
 

@@ -2132,14 +2132,15 @@ void test("canary verification is one lean hosted job that runs the shared comma
   );
 });
 
-void test("canary verification runs the stories of the commit the publish built", () => {
+void test("canary verification runs the default branch's own stories, never a commit an event names", () => {
   const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
   const checkout = requireRecord(workflowStep(job, "Check out source").with);
-  assert.equal(
-    checkout.ref,
-    "${{ github.event.workflow_run.head_sha || github.sha }}",
-  );
+  assert.equal(checkout.ref, undefined);
   assert.equal(checkout["persist-credentials"], false);
+  assert.doesNotMatch(
+    JSON.stringify(canaryVerify),
+    /workflow_run\.head_|github\.head_ref|pull_request\.head/u,
+  );
 });
 
 void test("canary verification uses ci.yml's pinned actions", () => {

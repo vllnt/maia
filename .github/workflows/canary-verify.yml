@@ -42,14 +42,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      # After a publish, the stories and runner come from the commit that
-      # publish built; on dispatch, from the branch it ran on. coverage.json
-      # and the summary name that commit next to the build's own.
+      # The stories and runner come from the default branch's own commit,
+      # never from a commit an event names: a workflow_run's head can come
+      # from a fork. coverage.json and the summary name that commit next to
+      # the build's own, so a run that verified an older build says so.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           set-safe-directory: false
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
