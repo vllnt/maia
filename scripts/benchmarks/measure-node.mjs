@@ -515,24 +515,26 @@ export const sandboxFixture = async (product) => {
 };
 
 /**
- * Runs one of the fixture's programs in its repository; resolves with the
- * exit code and the end of its output. A program still running after two
- * minutes gets SIGKILL.
- * @param {Guarded} fixture @param {string} program @param {ReadonlyArray<string>} arguments_
+ * Runs one of the fixture's programs in its repository, `command` its name
+ * and arguments, with `input` on its standard input when given; resolves
+ * with the exit code and the end of its output. A program still running
+ * after two minutes gets SIGKILL.
+ * @param {Guarded} fixture @param {readonly [string, ...string[]]} command @param {string} [input]
  * @returns {Promise<{ code: number | null; output: string }>}
  */
-const runProgram = (fixture, program, arguments_) => {
+export const runProgram = (fixture, [program, ...arguments_], input) => {
   const child = spawn(join(fixture.bin, program), arguments_, {
     cwd: fixture.repository,
     env: fixture.environment,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
+  child.stdin?.end(input);
   const seen = { output: "" };
   const collect = (/** @type {Buffer} */ chunk) => {
     seen.output = (seen.output + chunk.toString("utf8")).slice(-4000);
   };
-  child.stdout.on("data", collect);
-  child.stderr.on("data", collect);
+  child.stdout?.on("data", collect);
+  child.stderr?.on("data", collect);
   const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
   return new Promise((resolve, reject) => {
     child.once("error", reject);
@@ -551,7 +553,7 @@ const runProgram = (fixture, program, arguments_) => {
  */
 export const startDocumented = async (fixture) => {
   const spawnedAt = Date.now();
-  const { code, output } = await runProgram(fixture, "maia", ["node", "start"]);
+  const { code, output } = await runProgram(fixture, ["maia", "node", "start"]);
   if (code !== 0)
     throw new StoryFailure(
       `maia node start exited ${String(code)}: ${output.trim().slice(-400)}`,
@@ -626,7 +628,7 @@ export const signalNode = async ({ pid }, signal) => {
  * @param {Guarded} fixture @param {boolean} published @param {Readonly<{ hostAuthority: boolean; loadLimitOff: boolean; wide: boolean }>} options
  * @returns {Promise<string[]>} the settings
  */
-const configure = async (
+export const configure = async (
   fixture,
   published,
   { hostAuthority, loadLimitOff, wide },
