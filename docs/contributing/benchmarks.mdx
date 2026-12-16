@@ -890,7 +890,8 @@ record does not count. An answer is a completed assistant message
   it. The clock starts at `maia session create` and stops at the first
   answer (`first-answer`) and at the kumquat reply (`kumquat-reply`, which
   the story's budget judges). Each run opens a new Session on the same Node
-  and stops it once it has its reply; warm-up Sessions do not count. The
+  and stops it once it has its reply, except the last, which stays idle
+  until the story's verifier has counted it; warm-up Sessions do not count. The
   stand-in echoes each message (`Heard: <words>`), so this check and the
   resume stories' queued-answer check prove that a message went through
   and its answer came back, not what a model would answer.
@@ -934,7 +935,8 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   `turn.completed`, and its transcript, with the agent's answer; Node A's
   Session returns the same events in the same order, the working turn
   among them, and the same input and answer in its turn and transcript.
-  Without a record the verifier checks the first part only. The Session
+  Without a record the verifier answers `unsupported`, so a Node that
+  merely settled never passes. The Session
   must then answer a new message naming kumquat. Each check is judged on
   its own, so a failed run names every broken one. The clock (`restore`)
   runs from the snapshot to the verifier's verdict.
@@ -1107,6 +1109,15 @@ canary` installed; that each switch applied and `release status`
   skipped.
 - `steer`: a Session holds its turn running, and a message goes to it with
   `session turn send --now`. The clock stops at the agent's answer to it.
+  As with `start-and-send`, the last Session stays idle until the verifier
+  has counted it. The stand-in edits no repository, so the story's fixture
+  (`stories/fixtures/steer/check.mjs`, given to the verifier as
+  `MAIA_BENCH_FIXTURE`) reads the Node instead: every Session's last answer
+  must take the second fix, the steer's direction. The verifier then needs
+  a Session whose completed turn took the steer: the send's receipt names
+  that running turn (`sourceTurnId`) on the `native` path, as the Session
+  messages page documents for a `--now` send, so a message that waited
+  behind the turn never counts.
 - `install`: the quick start's install lines put the published canary into
   an empty pnpm home with an empty store, then its first-run path runs to a
   first answer from a coding-agent CLI already signed in on the machine.
@@ -1155,9 +1166,9 @@ canary` installed; that each switch applied and `release status`
   between runs gets a note naming the runs. Its root follows
   `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
   Node whose runtime folder lies there. The runner stops where the story's
-  one intervention, the sign-in, begins: it does not run the story's
-  verifier, which checks the signed-in end state, and does not count
-  interventions. Each smoke may wait 45 s, so a run whose smokes time out
+  one intervention, the sign-in, begins: it runs the story's verifier on
+  the stand-in control's Node, where a failure fails the run, and does not
+  count interventions. Each smoke may wait 45 s, so a run whose smokes time out
   exceeds `wallSeconds` and fails its budget. The clean machine runs a
   default Node outside test mode and raises its load limit only on a
   crowded host; the stand-in control runs in test mode on this checkout's
@@ -1414,6 +1425,10 @@ publishes the next canary as soon as anything installs.
 fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
+Every story in the canary's default plan runs its own verifier on the
+Node it measured: a measure that returns a result without running it
+fails the story with "the `<id>` verifier never ran".
+`canary-verify.test.mjs` checks this for each story of the plan.
 
 `provider-connect.test.mjs` proves that the story covers every executor
 the protocol registers, that its clean machine keeps every folder under its

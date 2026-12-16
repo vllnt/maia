@@ -111,6 +111,8 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["browser.close", held("session", "sessionId")],
     ["browser.navigate", held("session", "sessionId")],
     ["browser.open", held("session", "sessionId")],
+    ["browser.preview.start", held("session", "sessionId")],
+    ["browser.preview.stop", held("session", "sessionId")],
     ["browser.screenshot", held("session", "sessionId")],
     ["browser.snapshot", held("session", "sessionId")],
     ["connection.detect", LOCAL],

@@ -48,6 +48,30 @@ The agent cites the pair by its receipt, for example in a pull request descripti
 
 Every capture uses the same 1280 by 800 viewport. To reach a local development server, the Project's guard must allow private addresses ([The network the browser reaches](#the-network-the-browser-reaches)).
 
+## Preview the Project's dev server
+
+A coding Session's agent can start the Project's dev server in its own worktree and open it in its browser, to look at a change or take a pair of screenshots of it:
+
+1. It leases a port with `port_lease_acquire`.
+2. It calls `browser_preview_start` with that lease's `leaseId`. The Node starts the Project's dev command and answers once the server listens, with the URL: `http://127.0.0.1:<port>/`.
+3. It opens the browser and navigates to that URL, then reads, acts and takes screenshots as on any page.
+4. It calls `browser_preview_stop` when it is done.
+
+The Project names the dev command in `.maia/worktree.json`, and a person confirms it with the setup ([Name a dev command](./session-worktrees.mdx#name-a-dev-command)). There is no other confirmation. The server runs in the Session's worktree inside the same sandbox as setup, with `PORT` set to the leased port and `HOST` set to `127.0.0.1`.
+
+- With no dev command, or before the Session's setup ran, the preview is refused with `configuration_invalid`, naming the next step. A dev command or a script it names that changed since the Session's setup ran is refused the same way, and asks for a new Session.
+- The lease must be the Session's own and active; otherwise `resource_not_found`. If something already listens on its port, the preview is refused with `browser_preview_failed`.
+- The server has 60 seconds to listen on `127.0.0.1` and the leased port; otherwise `deadline_exceeded`, and the Node stops it. A server that exits first is refused with `browser_preview_failed`, naming its exit code.
+
+The browser admits exactly `http://127.0.0.1:<port>/` on the leased port, whatever the Project's guard says; `localhost` and every other loopback port stay refused under the default guard. Every request is still checked hop by hop, so a redirect from the preview to another loopback port, or to any private address, fails with `browser_navigation_blocked`, unless the Project's guard is `private`. A redirect to a public address loads as any public page does.
+
+The server belongs to the Session and never outlives it:
+
+- `browser_preview_stop` stops it and its whole process tree. Starting a preview again stops the earlier one first.
+- When the Session stops, the Node stops its preview and records a `browser.preview.stopped` event with the reason `session_ended`.
+- When the server exits by itself, the Node stops admitting its URL and records a `browser.preview.exited` event with its exit code.
+- A preview runs at most 12 hours.
+
 ## What you do
 
 The same operations, for any Session on the Node:
@@ -60,6 +84,8 @@ maia session browser act session_0123 click e12
 maia session browser act session_0123 type e15 --text "hello" --submit
 maia session browser screenshot session_0123 --out page.png
 maia session browser screenshot session_0123 --before artifact_0123 --out after.png
+maia session browser preview start session_0123 --lease-id port_lease_0123
+maia session browser preview stop session_0123
 maia session browser close session_0123
 ```
 
@@ -96,7 +122,7 @@ The Node closes a browser for one of these reasons itself and records a `browser
 
 ## Receipts and events
 
-Each change has a receipt on the Session's browser, which `maia receipt show <command-id>` reads, and an event: `browser.opened`, `browser.navigated`, `browser.acted`, `browser.screenshot.taken` and `browser.closed`. Events carry the action and ref, never page text. A snapshot is a read and has no receipt.
+Each change has a receipt on the Session's browser, which `maia receipt show <command-id>` reads, and an event: `browser.opened`, `browser.navigated`, `browser.acted`, `browser.screenshot.taken`, `browser.preview.started`, `browser.preview.stopped` and `browser.closed`. A preview that ended without a request records `browser.preview.exited` or `browser.preview.stopped`. Events carry the action and ref, never page text. A snapshot is a read and has no receipt.
 
 ## The external automation CLI
 
@@ -122,4 +148,4 @@ The browser lives in the Node's user cache, outside the Maia home.
 
 ## Not yet
 
-Attaching a pair's screenshots to a pull request, a preview of a development server the Node starts for the Session, a live view of the browser in the app, taking it over by hand, a visible (headed) browser, video recording and remote or sandbox browsers are not part of this release.
+Attaching a pair's screenshots to a pull request, a live view of the browser in the app, taking it over by hand, a visible (headed) browser, video recording and remote or sandbox browsers are not part of this release.

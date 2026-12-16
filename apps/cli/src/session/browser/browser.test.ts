@@ -249,3 +249,69 @@ void test("session browser screenshot --before records a before and after pair",
   assert.match(text, /After:\s+artifact_02 b{64}/u);
   assert.match(text, /Viewport:\s+1280x800/u);
 });
+
+void test("session browser preview start sends the lease and prints the preview URL; stop says whether one ran", async () => {
+  const started = answering({
+    ok: true,
+    result: {
+      commandId: "preview-1",
+      delivery: "new",
+      method: "browser.preview.start",
+      preview: {
+        leaseId: "port_lease_01",
+        port: 41_234,
+        url: "http://127.0.0.1:41234/",
+      },
+      receipt: receipt("browser.preview.start", "preview-1"),
+      sessionId: "session_01",
+    },
+  });
+  const start = [
+    "session",
+    "browser",
+    "preview",
+    "start",
+    "session_01",
+    "--lease-id",
+    "port_lease_01",
+    "--command-id",
+    "preview-1",
+  ];
+  assert.equal(await started.run(start), 0);
+  assert.deepEqual(started.requests, [
+    {
+      method: "browser.preview.start",
+      parameters: {
+        commandId: "preview-1",
+        leaseId: "port_lease_01",
+        sessionId: "session_01",
+      },
+    },
+  ]);
+  assert.match(
+    started.stdout.join(""),
+    /URL:\s+http:\/\/127\.0\.0\.1:41234\/\n/u,
+  );
+  const stopped = answering({
+    ok: true,
+    result: {
+      commandId: "stop-1",
+      delivery: "new",
+      method: "browser.preview.stop",
+      receipt: receipt("browser.preview.stop", "stop-1"),
+      sessionId: "session_01",
+      stopped: false,
+    },
+  });
+  const stop = [
+    "session",
+    "browser",
+    "preview",
+    "stop",
+    "session_01",
+    "--command-id",
+    "stop-1",
+  ];
+  assert.equal(await stopped.run(stop), 0);
+  assert.match(stopped.stdout.join(""), /Stopped:\s+no preview was running\n/u);
+});

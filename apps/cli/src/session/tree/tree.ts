@@ -29,6 +29,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session", "Sessions in a Workspace."],
     ["session background", "Work a Session still runs after its turn."],
     ["session browser", "Node-owned headless browser."],
+    ["session browser preview", "The Project's dev server in the browser."],
     ["session events", "Session events."],
     ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
@@ -301,6 +302,28 @@ export const SESSION_TREE: TreeFragment = {
       "browser.close",
       "Close the Session's browser.",
       { route: "<session-id>", run: [browser, "runSessionBrowserClose"] },
+    ],
+    [
+      "session browser preview start <session-id> --lease-id <id> [--command-id <id>]",
+      1,
+      "browser.preview.start",
+      "Serve the Project's confirmed dev server on a leased port.",
+      {
+        example:
+          "maia --json session browser preview start session_01 --lease-id port_lease_01",
+        route: "<session-id>",
+        run: [browser, "runSessionBrowserPreviewStart"],
+      },
+    ],
+    [
+      "session browser preview stop <session-id> [--command-id <id>]",
+      1,
+      "browser.preview.stop",
+      "Stop the Session's dev server preview.",
+      {
+        route: "<session-id>",
+        run: [browser, "runSessionBrowserPreviewStop"],
+      },
     ],
     [
       "session spawn-caps show",

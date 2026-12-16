@@ -26,21 +26,41 @@ import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
 export const verifierOf = (story) =>
   join(REPOSITORY_ROOT, `scripts/benchmarks/stories/verifiers/${story}.mjs`);
 
+/** A verifier's last output line, parsed, or nothing when the line holds no JSON. @param {string} stdout @returns {unknown} */
+const lastLineOf = (stdout) => {
+  try {
+    return JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+  } catch {
+    return;
+  }
+};
+
 /**
- * The verifier's verdict from its exit code and JSON line: a pass resolves,
- * a failure fails the story, anything else blocks it.
+ * Why a verifier's exit code 0 is no pass, or nothing when its last line
+ * is `{ "result": "pass", "story": <story> }`. An empty output, other JSON
+ * or another story's line never passes a story.
+ * @param {string} story @param {string} stdout @returns {string | undefined}
+ */
+export const unpassed = (story, stdout) => {
+  const parsed = lastLineOf(stdout);
+  if (at(parsed, ["result"]) === "pass" && at(parsed, ["story"]) === story)
+    return;
+  return `the ${story} verifier exited 0 without its pass line: ${stdout.trim().slice(-200)}`;
+};
+
+/**
+ * The verifier's verdict from its exit code and JSON line: its own pass
+ * line with exit code 0 resolves, a failure fails the story, anything else
+ * blocks it.
  * @param {string} story @param {Readonly<{ code: number | null; stderr: string; stdout: string }>} exit
  */
 export const verdictOf = (story, { code, stderr, stdout }) => {
-  if (code === 0) return;
-  const line = stdout.trim().split("\n").at(-1) ?? "";
-  /** @type {unknown} */
-  let parsed;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    parsed = undefined;
+  if (code === 0) {
+    const missing = unpassed(story, stdout);
+    if (missing === undefined) return;
+    throw new StoryFailure(missing);
   }
+  const parsed = lastLineOf(stdout);
   const reason = String(at(parsed, ["reason"]) ?? stderr.trim().slice(-300));
   if (code === 1 && at(parsed, ["result"]) === "fail")
     throw new StoryFailure(`the ${story} verifier: ${reason}`);
@@ -49,13 +69,53 @@ export const verdictOf = (story, { code, stderr, stdout }) => {
   );
 };
 
+/** The count of each story's verifier runs in this process. @type {Map<string, number>} */
+const verifierRuns = new Map();
+
+/** Counts one run of a story's verifier. @param {string} story */
+export const recordVerifierRun = (story) => {
+  verifierRuns.set(story, (verifierRuns.get(story) ?? 0) + 1);
+};
+
+/** The story each measure that `verifying` made checks. @type {WeakMap<Function, string>} */
+const verifyingStories = new WeakMap();
+
+/**
+ * A KPI's measure that must run its story's verifier: a run that measured
+ * the story, neither blocked nor failed, without running the verifier
+ * fails the story.
+ * It also names the story it verifies (`verifies`), as the pre-critic
+ * check reads.
+ * @param {string} story @param {(options: Options) => Promise<Measured>} measure
+ * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
+ */
+export const verifying = (story, measure) => {
+  const checked = async (/** @type {Options} */ options) => {
+    const before = verifierRuns.get(story) ?? 0;
+    const measured = await measure(options);
+    const judged =
+      measured.blocked === undefined && measured.failed === undefined;
+    if (judged && (verifierRuns.get(story) ?? 0) === before)
+      throw new StoryFailure(`the ${story} verifier never ran`);
+    return measured;
+  };
+  verifyingStories.set(checked, story);
+  return Object.assign(checked, { verifies: story });
+};
+
+/** The story whose verifier a KPI's measure must run, if `verifying` made it. @param {Function | undefined} measure */
+export const verifyingStory = (measure) =>
+  measure === undefined ? undefined : verifyingStories.get(measure);
+
 /**
  * Runs a story's verifier against the fixture's Node, with the fixture's
- * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own.
- * @param {Guarded} fixture @param {string} story
- * @param {Readonly<Record<string, string>>} own @returns {Promise<void>}
+ * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own. A
+ * failure fails the story; a verifier that cannot judge blocks it.
+ * @param {Pick<Guarded, "environment" | "repository">} fixture @param {string} story
+ * @param {Readonly<Record<string, string>>} [own] @returns {Promise<void>}
  */
-const verified = (fixture, story, own) => {
+export const runVerifier = (fixture, story, own = {}) => {
+  recordVerifierRun(story);
   const child = spawn(process.execPath, [verifierOf(story)], {
     cwd: fixture.repository,
     env: { ...fixture.environment, ...own },
@@ -116,7 +176,7 @@ const once = async ({ act, prepare, story }, product) => {
   try {
     const began = Date.now();
     const own = await act(ready);
-    await verified(ready.fixture, story, own ?? {});
+    await runVerifier(ready.fixture, story, own ?? {});
     return { ms: Date.now() - began, settings: ready.settings };
   } finally {
     await tearDown(ready.fixture, ready.node);
@@ -131,30 +191,27 @@ const once = async ({ act, prepare, story }, product) => {
  * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
  */
 export const verifiedKpi = (story) =>
-  Object.assign(
-    async (/** @type {Options} */ { product, runs }) => {
-      const loads = /** @type {number[]} */ ([]);
-      const samples = await Array.from({ length: runs }).reduce(
-        (/** @type {Promise<Sample[]>} */ previous) =>
-          previous.then(async (done) => {
-            loads.push(load1());
-            return [...done, await once(story, product)];
-          }),
-        Promise.resolve([]),
-      );
-      return {
-        executor: "codex-cli (stand-in agent)",
-        loads,
-        notes: [story.note],
-        series: [
-          seriesOf(
-            story.series,
-            "ms",
-            samples.map(({ ms }) => ms),
-          ),
-        ],
-        settings: [...new Set(samples.flatMap(({ settings }) => settings))],
-      };
-    },
-    { verifies: story.story },
-  );
+  verifying(story.story, async ({ product, runs }) => {
+    const loads = /** @type {number[]} */ ([]);
+    const samples = await Array.from({ length: runs }).reduce(
+      (/** @type {Promise<Sample[]>} */ previous) =>
+        previous.then(async (done) => {
+          loads.push(load1());
+          return [...done, await once(story, product)];
+        }),
+      Promise.resolve([]),
+    );
+    return {
+      executor: "codex-cli (stand-in agent)",
+      loads,
+      notes: [story.note],
+      series: [
+        seriesOf(
+          story.series,
+          "ms",
+          samples.map(({ ms }) => ms),
+        ),
+      ],
+      settings: [...new Set(samples.flatMap(({ settings }) => settings))],
+    };
+  });

@@ -13,6 +13,11 @@ import {
   browserOpenParametersEffectSchema,
   browserOpenResultEffectSchema,
   browserPageEffectSchema,
+  browserPreviewEffectSchema,
+  browserPreviewStartParametersEffectSchema,
+  browserPreviewStartResultEffectSchema,
+  browserPreviewStopParametersEffectSchema,
+  browserPreviewStopResultEffectSchema,
   browserScreenshotParametersEffectSchema,
   browserScreenshotResultEffectSchema,
   browserSnapshotParametersEffectSchema,
@@ -103,6 +108,74 @@ export type BrowserCloseResult = InferRuntimeSchema<
   typeof browserCloseResultSchema
 >;
 
+export const browserPreviewStartParametersSchema = makeEffectRuntimeSchema(
+  browserPreviewStartParametersEffectSchema,
+);
+export type BrowserPreviewStartParameters = InferRuntimeSchema<
+  typeof browserPreviewStartParametersSchema
+>;
+
+export const browserPreviewStartResultSchema = makeEffectRuntimeSchema(
+  browserPreviewStartResultEffectSchema,
+);
+export type BrowserPreviewStartResult = InferRuntimeSchema<
+  typeof browserPreviewStartResultSchema
+>;
+
+export const browserPreviewStopParametersSchema = makeEffectRuntimeSchema(
+  browserPreviewStopParametersEffectSchema,
+);
+export type BrowserPreviewStopParameters = InferRuntimeSchema<
+  typeof browserPreviewStopParametersSchema
+>;
+
+export const browserPreviewStopResultSchema = makeEffectRuntimeSchema(
+  browserPreviewStopResultEffectSchema,
+);
+export type BrowserPreviewStopResult = InferRuntimeSchema<
+  typeof browserPreviewStopResultSchema
+>;
+
+/** Every browser request the Node API takes: its method and parameters. */
+export type BrowserRequestPayload =
+  | {
+      readonly method: "browser.act";
+      readonly parameters: BrowserActParameters;
+    }
+  | {
+      readonly method: "browser.close";
+      readonly parameters: BrowserCloseParameters;
+    }
+  | {
+      readonly method: "browser.navigate";
+      readonly parameters: BrowserNavigateParameters;
+    }
+  | {
+      readonly method: "browser.open";
+      readonly parameters: BrowserOpenParameters;
+    }
+  | {
+      readonly method: "browser.preview.start";
+      readonly parameters: BrowserPreviewStartParameters;
+    }
+  | {
+      readonly method: "browser.preview.stop";
+      readonly parameters: BrowserPreviewStopParameters;
+    }
+  | {
+      readonly method: "browser.screenshot";
+      readonly parameters: BrowserScreenshotParameters;
+    }
+  | {
+      readonly method: "browser.snapshot";
+      readonly parameters: BrowserSnapshotParameters;
+    };
+
+export const browserPreviewSchema = makeEffectRuntimeSchema(
+  browserPreviewEffectSchema,
+);
+export type BrowserPreview = InferRuntimeSchema<typeof browserPreviewSchema>;
+
 export const browserPageSchema = makeEffectRuntimeSchema(
   browserPageEffectSchema,
 );
@@ -124,5 +197,7 @@ export type BrowserResult =
   | BrowserCloseResult
   | BrowserNavigateResult
   | BrowserOpenResult
+  | BrowserPreviewStartResult
+  | BrowserPreviewStopResult
   | BrowserScreenshotResult
   | BrowserSnapshotResult;

@@ -41,6 +41,8 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["browser.close", false, false],
   ["browser.navigate", false, false],
   ["browser.open", false, false],
+  ["browser.preview.start", false, false],
+  ["browser.preview.stop", false, false],
   ["browser.screenshot", false, false],
   ["browser.snapshot", true, false],
   ["connection.detect", true, false],

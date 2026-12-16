@@ -79,6 +79,7 @@ import {
 } from "./self-host.mjs";
 import { sessionWorktrees } from "./session-worktrees-story.mjs";
 import { teamRoles } from "./team-roles.mjs";
+import { runVerifier, verifying } from "./verified-story.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -119,6 +120,29 @@ const repeat = (count, step) =>
     Promise.resolve(/** @type {T[]} */ ([])),
   );
 
+/**
+ * Runs `count` samples in turn, each on a Session it opens, then `judge`,
+ * the story's verifier: each Session but the last stops once its sample
+ * ends, and the last stays idle after its completed turn until `judge` has
+ * read the Node, then stops. A verifier that counts Sessions idle after a
+ * completed turn so sees one, and one whose turn never completed still
+ * fails it.
+ * @template T
+ * @param {Readonly<{ count: number; judge: () => Promise<void>; sample: (index: number) => Promise<Readonly<{ session: string; value: T }>>; stop: (session: string) => Promise<void> }>} run
+ * @returns {Promise<T[]>}
+ */
+export const judgedSamples = async ({ count, judge, sample, stop }) => {
+  const runs = await repeat(count, async (index) => {
+    const run = await sample(index);
+    if (index < count - 1) await stop(run.session);
+    return run;
+  });
+  await judge();
+  const last = runs.at(-1);
+  if (last !== undefined) await stop(last.session);
+  return runs.map(({ value }) => value);
+};
+
 /** The values present, without `undefined`. @template T @param {ReadonlyArray<T | undefined>} values @returns {T[]} */
 const defined = (values) =>
   values.flatMap((value) => (value === undefined ? [] : [value]));
@@ -144,11 +168,15 @@ const answeredSession = async (ready) => {
   return session;
 };
 
+/** How a start-and-send run samples the Node. */
+const SEND_NOTE =
+  "each run opens a new Session on the same Node, sends it a second message and stops it once that has its reply; the last stops after the verifier counts it";
+
 /**
  * One start-and-send run, as the story has it: a new Session with a first
  * message, then a second message asking for the word kumquat, whose reply
- * must name it. Resolves with the times from `maia session create` to the
- * first answer and to the kumquat reply.
+ * must name it. Resolves with the Session, left idle, and the times from
+ * `maia session create` to the first answer and to the kumquat reply.
  * @param {Ready} ready
  */
 const sendOnce = async (ready) => {
@@ -167,8 +195,7 @@ const sendOnce = async (ready) => {
       answerOf(turn, (text) => /\bkumquat\b/iu.test(text)),
     ),
   );
-  await stopSession(ready.fixture, session);
-  return { first: first - began, replied: replied - began };
+  return { session, value: { first: first - began, replied: replied - began } };
 };
 
 /**
@@ -183,19 +210,20 @@ const startAndSend = async ({ product, runs, warmup }) => {
   const ready = await readyNode({ ...productOf(product), warm: true });
   const loads = /** @type {number[]} */ ([]);
   try {
-    const samples = await repeat(warmup + runs, () => {
-      loads.push(load1());
-      return sendOnce(ready);
+    const samples = await judgedSamples({
+      count: warmup + runs,
+      judge: () => runVerifier(ready.fixture, "start-and-send"),
+      sample: () => {
+        loads.push(load1());
+        return sendOnce(ready);
+      },
+      stop: (session) => stopSession(ready.fixture, session),
     });
     const counted = samples.slice(warmup);
-    const notes = [
-      ...ready.notes,
-      "each run opens a new Session on the same Node, sends it a second message and stops it once that has its reply",
-    ];
     return {
       executor: STAND_IN,
       loads,
-      notes,
+      notes: [...ready.notes, SEND_NOTE],
       series: [
         seriesOf("first-answer", "ms", pick(counted, "first")),
         seriesOf("kumquat-reply", "ms", pick(counted, "replied")),
@@ -300,6 +328,16 @@ const backToWork = async (fixture, session, { queued, signal, working }) => {
   );
 };
 
+/** The story of each way the Node stops, and the fault its runner injects. */
+const STORY_OF_SIGNAL = {
+  ["SIGKILL"]: "resume-after-kill",
+  ["SIGTERM"]: "resume-after-restart",
+};
+const FAULT_OF_SIGNAL = {
+  ["SIGKILL"]: "kill-mid-turn",
+  ["SIGTERM"]: "service-restart",
+};
+
 /** The note for how the Node stops. @param {"SIGKILL" | "SIGTERM"} signal */
 const stopNote = (signal) =>
   signal === "SIGKILL"
@@ -328,6 +366,9 @@ const resumeAfter =
       const samples = await repeat(runs, (index) => {
         loads.push(load1());
         return restartOnce(state, target, index);
+      });
+      await runVerifier(ready.fixture, STORY_OF_SIGNAL[signal], {
+        ["MAIA_BENCH_FAULTS"]: FAULT_OF_SIGNAL[signal],
       });
       return {
         executor: STAND_IN,
@@ -440,6 +481,7 @@ const idleFootprint = async (options) => {
  * One steer: a Session holds its turn running (`Hold:`), the steer goes with
  * `session turn send --now` half a second after the turn's first record, and
  * the clock stops at the `recordedAt` of the agent's answer to the steer.
+ * Resolves with the Session, left idle, and that time.
  * @param {Ready} ready @param {number} index
  */
 const steerOnce = async (ready, index) => {
@@ -464,27 +506,48 @@ const steerOnce = async (ready, index) => {
       answerOf(undefined, (text) => text.startsWith(`Steered: ${words}`)),
     ),
   );
-  await stopSession(ready.fixture, session);
-  return seen - began;
+  return { session, value: seen - began };
 };
+
+/**
+ * The steer story's fixture with the stand-in agent, which edits no
+ * repository: its check accepts a Session when its held turn ended on the
+ * second direction, the steer's, and refuses every other ending.
+ */
+const STEER_FIXTURE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "stories",
+  "fixtures",
+  "steer",
+);
+
+/** How a steer run samples the Node. */
+const STEER_NOTES = [
+  "the steer goes 0.5 s after the held turn's first record, so the agent holds the turn",
+  "each steered Session stops once it answers the steer; the last stops after the verifier counts it",
+];
 
 /** KPI 5: a steer to the agent's answer to the steer. @param {Options} options @returns {Promise<Measured>} */
 const steer = async ({ product, runs, warmup }) => {
   const ready = await readyNode({ ...productOf(product), warm: true });
   const loads = /** @type {number[]} */ ([]);
   try {
-    const samples = await repeat(warmup + runs, (index) => {
-      loads.push(load1());
-      return steerOnce(ready, index);
+    const samples = await judgedSamples({
+      count: warmup + runs,
+      judge: () =>
+        runVerifier(ready.fixture, "steer", {
+          ["MAIA_BENCH_FIXTURE"]: STEER_FIXTURE,
+        }),
+      sample: (index) => {
+        loads.push(load1());
+        return steerOnce(ready, index);
+      },
+      stop: (session) => stopSession(ready.fixture, session),
     });
-    const notes = [
-      ...ready.notes,
-      "the steer goes 0.5 s after the held turn's first record, so the agent holds the turn",
-    ];
     return {
       executor: STAND_IN,
       loads,
-      notes,
+      notes: [...ready.notes, ...STEER_NOTES],
       series: [seriesOf("steer-seen", "ms", samples.slice(warmup))],
       settings: ready.settings,
     };
@@ -529,7 +592,9 @@ const selfSetupOnce = async (product) => {
       throw new StoryFailure(
         "maia project list named no Project after maia setup --yes",
       );
-    return { ms: Date.now() - began, settings: ready.settings };
+    const ms = Date.now() - began;
+    await runVerifier(ready.fixture, "self-setup");
+    return { ms, settings: ready.settings };
   } finally {
     await tearDown(ready.fixture, ready.node);
   }
@@ -927,7 +992,11 @@ export const pnpmOf = (environment) => {
  */
 const firstRunOnce = async (install, { drive, notes, settings }) => {
   try {
-    const result = await drive({ headroom: !crowdedHost(), install });
+    const result = await drive({
+      headroom: !crowdedHost(),
+      install,
+      verify: (fixture) => runVerifier(fixture, "first-run"),
+    });
     settings.push(...result.substitutions);
     notes.push(
       ...result.adaptations,
@@ -1037,7 +1106,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: backupAndRestore,
+    measure: verifying("backup-and-restore", backupAndRestore),
     runs: 1,
     warmup: 0,
   },
@@ -1056,7 +1125,7 @@ export const KPIS = {
     budgets: [
       p95Of("first-run", "wallSeconds", { series: "first-answer", toUnit: MS }),
     ],
-    measure: firstRunFromPack,
+    measure: verifying("first-run", firstRunFromPack),
     runs: 5,
     warmup: 0,
   },
@@ -1101,7 +1170,7 @@ export const KPIS = {
     budgets: [
       p95Of("provider-connect", "wallSeconds", { series: "flow", toUnit: MS }),
     ],
-    measure: providerConnect,
+    measure: verifying("provider-connect", providerConnect),
     runs: 5,
     warmup: 0,
   },
@@ -1123,7 +1192,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: remoteNode,
+    measure: verifying("remote-node", remoteNode),
     runs: 3,
     warmup: 0,
   },
@@ -1134,7 +1203,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: restoreSourceStopped,
+    measure: verifying("restore-source-stopped", restoreSourceStopped),
     runs: 1,
     warmup: 0,
   },
@@ -1145,7 +1214,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: resumeAfter("SIGKILL"),
+    measure: verifying("resume-after-kill", resumeAfter("SIGKILL")),
     runs: 5,
     warmup: 0,
   },
@@ -1156,7 +1225,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: resumeAfter("SIGTERM"),
+    measure: verifying("resume-after-restart", resumeAfter("SIGTERM")),
     runs: 5,
     warmup: 0,
   },
@@ -1180,7 +1249,7 @@ export const KPIS = {
     budgets: [
       p95Of("self-setup", "wallSeconds", { series: "setup", toUnit: MS }),
     ],
-    measure: selfSetup,
+    measure: verifying("self-setup", selfSetup),
     runs: 3,
     warmup: 0,
   },
@@ -1202,7 +1271,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: startAndSend,
+    measure: verifying("start-and-send", startAndSend),
     runs: 20,
     warmup: 3,
   },
@@ -1210,7 +1279,7 @@ export const KPIS = {
     budgets: [
       p95Of("steer", "wallSeconds", { series: "steer-seen", toUnit: MS }),
     ],
-    measure: steer,
+    measure: verifying("steer", steer),
     runs: 20,
     warmup: 3,
   },
