@@ -80,6 +80,7 @@ export const CANARY_PLAN = {
   ["self-setup"]: ["--runs", "2"],
   ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
   steer: ["--runs", "5", "--warmup", "1"],
+  ["team-roles"]: ["--runs", "1"],
 };
 
 const FLAGS = new Set(["--from", "--out", "--runs", "--stories"]);

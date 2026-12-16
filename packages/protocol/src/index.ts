@@ -2768,6 +2768,15 @@ export {
   terminalWaitResultSchema,
 } from "./terminal/index.js";
 export {
+  MAX_TOOL_RULE_MATCH_BYTES,
+  MAX_TOOL_RULES,
+  TOOL_RULES_PATH,
+  type ToolRule,
+  toolRuleSchema,
+  type ToolRulesFile,
+  toolRulesFileSchema,
+} from "./tool-rules/index.js";
+export {
   DEFAULT_REPEATING_TRIGGER_FIRES,
   DEFAULT_TRIGGER_EXPIRY_MINUTES,
   DEFAULT_TRIGGER_LIST,

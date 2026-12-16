@@ -74,6 +74,7 @@ import {
   remoteNode,
   restoreSourceStopped,
 } from "./self-host.mjs";
+import { teamRoles } from "./team-roles.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -1169,6 +1170,17 @@ export const KPIS = {
     measure: steer,
     runs: 20,
     warmup: 3,
+  },
+  ["team-roles"]: {
+    budgets: [
+      p95Of("team-roles", "wallSeconds", {
+        series: "team",
+        toUnit: MS,
+      }),
+    ],
+    measure: teamRoles,
+    runs: 3,
+    warmup: 0,
   },
 };
 

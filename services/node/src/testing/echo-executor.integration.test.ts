@@ -639,3 +639,52 @@ it.live.skipIf(linuxOrArm())(
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );
+
+it.live.skipIf(linuxOrArm())(
+  "an invalid tool rules file refuses to start a Session, naming the file and key and never the value",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-tool-rules-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      yield* fs.makeDirectory(`${root}/repository/.maia`);
+      yield* fs.writeFileString(
+        `${root}/repository/.maia/tool-rules.json`,
+        JSON.stringify({
+          rules: [{ action: "deny", kind: "command", prefix: "SECRET\u0007" }],
+          schemaVersion: 1,
+        }),
+      );
+      const { connectionId, workspaceId } = yield* gatewayWorkspace(root);
+      const refused = yield* createOnGateway(root, {
+        connectionId,
+        executor: ECHO_EXECUTOR_ID,
+        message: "ping",
+        workspaceId,
+      });
+      expect(refused.code).not.toBe(0);
+      expect(`${refused.stdout}${refused.stderr}`).not.toContain("SECRET");
+      expect(JSON.parse(refused.stdout)).toMatchObject({
+        result: {
+          result: {
+            items: [
+              {
+                error: {
+                  code: "configuration_invalid",
+                  message:
+                    "The Project's .maia/tool-rules.json is invalid: check rule 1's 'prefix'; it takes schemaVersion 1 and a 'rules' list of allow, ask or deny rules.",
+                  operationId: "session.start",
+                },
+                stage: "refused",
+              },
+            ],
+          },
+        },
+      });
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
