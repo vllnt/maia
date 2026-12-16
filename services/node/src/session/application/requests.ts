@@ -33,10 +33,10 @@ import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
   hostAuthorityWiderForChildren,
-  isHostAuthoritySession,
+  type LaunchCheckServices,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
-  requireOperatorForHostSession,
+  requireLaunchAllowed,
   requirePermissionForExecutor,
 } from "../host-authority/index.js";
 import {
@@ -169,6 +169,7 @@ export type SessionRequestServices = SessionSettingsServices &
     };
     /** The synced Skills a Session launching now gets; absent without a skills sync. */
     readonly syncedSkills?: SessionActivationServices["syncedSkills"];
+    readonly woken?: LaunchCheckServices["woken"];
     /** Coding Sessions; a Node without it refuses them. */
     readonly worktrees?: SessionWorktreeService;
   };
@@ -1446,24 +1447,6 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
       actorId,
       requestDigest,
     });
-  },
-);
-
-/**
- * Start and resume of a host-authority Session answer to the operator alone and
- * refuse while the Node's owner has the mode off; the persisted mode decides.
- * An invalid tool rules file in the Project refuses either.
- */
-const requireLaunchAllowed = Effect.fn("Session.requireLaunchAllowed")(
-  function* (
-    services: SessionRequestServices,
-    sessionId: string,
-    actorId: string,
-  ) {
-    yield* requireOperatorForHostSession(services.database, sessionId, actorId);
-    if (yield* isHostAuthoritySession(services.database, sessionId))
-      yield* requireHostAuthorityEnabled(services.hostAuthority);
-    yield* services.database.toolRules.check(sessionId);
   },
 );
 
