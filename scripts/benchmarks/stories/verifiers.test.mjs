@@ -764,28 +764,23 @@ const restoredEvents = (rows) =>
       sessionCursor,
     })),
   });
+/** The Session Node A recorded right before its snapshot. */
+const SOURCE_SESSION = {
+  events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
+    eventType,
+    sessionCursor,
+    turnId,
+  })),
+  id: "s1",
+  turn: {
+    answer: "Noted",
+    id: "turn_1",
+    input: "Remember the codeword marigold",
+  },
+  working: "turn_2",
+};
 const recordedSource = join(scratch, "expected.json");
-writeFileSync(
-  recordedSource,
-  JSON.stringify({
-    sessions: [
-      {
-        events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
-          eventType,
-          sessionCursor,
-          turnId,
-        })),
-        id: "s1",
-        turn: {
-          answer: "Noted",
-          id: "turn_1",
-          input: "Remember the codeword marigold",
-        },
-        working: "turn_2",
-      },
-    ],
-  }),
-);
+writeFileSync(recordedSource, JSON.stringify({ sessions: [SOURCE_SESSION] }));
 /** A restored Node that holds what Node A recorded for s1. @type {World} */
 const restoredWorld = patched(healthyWorld(2), [
   [
@@ -1797,6 +1792,47 @@ void test("backup-and-restore passes on a restored Node that reads back, and fai
   );
 });
 
+/** A restore record file holding `record`, under `name`. @param {string} name @param {object} record */
+const restoreRecord = (name, record) => {
+  const path = join(scratch, `restore-${name}.json`);
+  writeFileSync(path, JSON.stringify(record));
+  return path;
+};
+
+/** The healthy record with its one Session patched. @param {object} patch */
+const partialSource = (patch) => ({
+  sessions: [{ ...SOURCE_SESSION, ...patch }],
+});
+
+/** Records that leave a restore nothing to judge: each name, record and the reason the verifier must give. @type {ReadonlyArray<readonly [string, object, RegExp]>} */
+const RESTORE_GAPS = [
+  ["no-sessions", { sessions: [] }, /no Session/u],
+  ["no-list", {}, /no Session/u],
+  ["no-events", partialSource({ events: [] }), /no events/u],
+  ["no-working", partialSource({ working: undefined }), /no working turn/u],
+  ["empty-working", partialSource({ working: "" }), /no working turn/u],
+  ["no-turn", partialSource({ turn: undefined }), /no finished turn/u],
+  [
+    "no-answer",
+    partialSource({ turn: { ...SOURCE_SESSION.turn, answer: "" } }),
+    /no finished turn/u,
+  ],
+];
+
+void test("a restore story fails on an empty or partial record of the source Node, so a restore is never judged against nothing", () => {
+  RESTORE_GAPS.forEach(([name, record, reason]) => {
+    ["backup-and-restore", "restore-source-stopped"].forEach((id) => {
+      const result = verify(id, { expected: restoreRecord(name, record) });
+      assert.equal(
+        result.status,
+        1,
+        `${id} ${name}: ${result.reason ?? "no reason"}`,
+      );
+      assert.match(result.reason ?? "", reason, `${id} ${name}`);
+    });
+  });
+});
+
 void test("a restore story without the source Node's record cannot be judged, so it never passes on a Node that merely settled", () => {
   ["backup-and-restore", "restore-source-stopped"].forEach((id) => {
     const { reason, status } = verify(id, { expected: undefined });
@@ -2442,6 +2478,9 @@ void test("the session-worktrees story passes on two coding Sessions in their ow
   assert.equal(verify("session-worktrees", { expected: undefined }).status, 3);
 });
 
+/** A null as a record read from JSON holds it. @type {unknown} */
+const JSON_NULL = JSON.parse("null");
+
 /**
  * The fork story's failures, each the reason the verifier must give and
  * what differs from the healthy run: its record or the Node's replies.
@@ -2584,6 +2623,28 @@ const FORK_FAILURES = [
         before: { ...FORK_SOURCE, latestTurnId: "" },
       },
     },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision undefined, newest turn fk_t3/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, revision: undefined },
+        before: { ...FORK_SOURCE, revision: undefined },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision 15, newest turn null/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, latestTurnId: JSON_NULL },
+        before: { ...FORK_SOURCE, latestTurnId: JSON_NULL },
+      },
+    },
+  ],
+  [
+    /the source after the forks names no revision or newest turn: revision 15, newest turn undefined/u,
+    { record: { afterForks: { ...FORK_SOURCE, latestTurnId: undefined } } },
   ],
   [
     /a fork changed the source: revision 15 to 16/u,

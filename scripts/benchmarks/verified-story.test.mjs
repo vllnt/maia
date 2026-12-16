@@ -16,6 +16,29 @@ void test("a verifier's pass passes the story", () => {
   });
 });
 
+void test("a verifier that exits 0 without its own pass line fails the story", () => {
+  /** @type {ReadonlyArray<readonly [string, string]>} */ ([
+    ["", "no output"],
+    ["not json\n", "no output"],
+    ['{"result":"fail","story":"audit-trail"}\n', "other JSON"],
+    ['{"result":"pass"}\n', "no story"],
+    ['{"result":"pass","story":"secrets"}\n', "another story"],
+    ['{"result":"unsupported","story":"audit-trail"}\n', "other JSON"],
+  ]).forEach(([stdout, what]) => {
+    assert.throws(
+      () => {
+        verdictOf("audit-trail", { code: 0, stderr: "", stdout });
+      },
+      (error) =>
+        error instanceof StoryFailure &&
+        error.message.includes(
+          "the audit-trail verifier exited 0 without its pass line",
+        ),
+      what,
+    );
+  });
+});
+
 void test("a verifier failure fails the story in the verifier's words", () => {
   assert.throws(
     () => {

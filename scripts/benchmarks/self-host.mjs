@@ -29,7 +29,7 @@ import {
   storyStep,
   withinTime,
 } from "./onboarding-drive.mjs";
-import { recordVerifierRun } from "./verified-story.mjs";
+import { recordVerifierRun, unpassed } from "./verified-story.mjs";
 
 /**
  * The self-hosting stories (plat.selfhost), each on two fresh roots with
@@ -109,10 +109,13 @@ const verifierFailures = async (fixture, id, environment = {}) => {
   const code = await withinTime(exited, `the ${id} verifier`, () =>
     child.kill("SIGKILL"),
   );
-  if (code === 0) return [];
   const line = Buffer.concat(await output)
     .toString("utf8")
     .trim();
+  if (code === 0) {
+    const missing = unpassed(id, line);
+    return missing === undefined ? [] : [missing];
+  }
   try {
     return [String(at(JSON.parse(line.split("\n").at(-1) ?? ""), ["reason"]))];
   } catch {

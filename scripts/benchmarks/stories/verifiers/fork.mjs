@@ -109,8 +109,12 @@ const handedOff = (what, { held, last, left, session, source }) => {
   soleHandoff(what, { last, session, source });
 };
 
-/** A value the runner read from the Node, not a missing one written as text. @param {string} value */
-const named = (value) => value !== "" && value !== "undefined";
+/** A value the runner read from the Node: a non-empty text, not a missing one or one written as text. @param {unknown} value */
+const named = (value) =>
+  typeof value === "string" &&
+  value !== "" &&
+  value !== "undefined" &&
+  value !== "null";
 
 /**
  * The source as the runner read it before the forks: its three turns and
@@ -138,6 +142,10 @@ const fullSnapshot = ({ latestTurnId, messages, revision }) => {
  */
 const sourceKept = ({ afterForks, before, source }) => {
   fullSnapshot(before);
+  expect(
+    named(afterForks.revision) && named(afterForks.latestTurnId),
+    `the source after the forks names no revision or newest turn: revision ${afterForks.revision}, newest turn ${afterForks.latestTurnId}`,
+  );
   expect(
     afterForks.revision === before.revision &&
       afterForks.latestTurnId === before.latestTurnId,

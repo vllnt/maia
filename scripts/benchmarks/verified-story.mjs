@@ -26,21 +26,41 @@ import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
 export const verifierOf = (story) =>
   join(REPOSITORY_ROOT, `scripts/benchmarks/stories/verifiers/${story}.mjs`);
 
+/** A verifier's last output line, parsed, or nothing when the line holds no JSON. @param {string} stdout @returns {unknown} */
+const lastLineOf = (stdout) => {
+  try {
+    return JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+  } catch {
+    return;
+  }
+};
+
 /**
- * The verifier's verdict from its exit code and JSON line: a pass resolves,
- * a failure fails the story, anything else blocks it.
+ * Why a verifier's exit code 0 is no pass, or nothing when its last line
+ * is `{ "result": "pass", "story": <story> }`. An empty output, other JSON
+ * or another story's line never passes a story.
+ * @param {string} story @param {string} stdout @returns {string | undefined}
+ */
+export const unpassed = (story, stdout) => {
+  const parsed = lastLineOf(stdout);
+  if (at(parsed, ["result"]) === "pass" && at(parsed, ["story"]) === story)
+    return;
+  return `the ${story} verifier exited 0 without its pass line: ${stdout.trim().slice(-200)}`;
+};
+
+/**
+ * The verifier's verdict from its exit code and JSON line: its own pass
+ * line with exit code 0 resolves, a failure fails the story, anything else
+ * blocks it.
  * @param {string} story @param {Readonly<{ code: number | null; stderr: string; stdout: string }>} exit
  */
 export const verdictOf = (story, { code, stderr, stdout }) => {
-  if (code === 0) return;
-  const line = stdout.trim().split("\n").at(-1) ?? "";
-  /** @type {unknown} */
-  let parsed;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    parsed = undefined;
+  if (code === 0) {
+    const missing = unpassed(story, stdout);
+    if (missing === undefined) return;
+    throw new StoryFailure(missing);
   }
+  const parsed = lastLineOf(stdout);
   const reason = String(at(parsed, ["reason"]) ?? stderr.trim().slice(-300));
   if (code === 1 && at(parsed, ["result"]) === "fail")
     throw new StoryFailure(`the ${story} verifier: ${reason}`);
