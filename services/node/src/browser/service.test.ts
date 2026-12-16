@@ -544,6 +544,27 @@ describe.skipIf(!installed).each(drivers)(
           expect(readdirSync(folder)).toContain(
             `${before.image.artifactId}.png`,
           );
+
+          const [paired] = yield* Effect.all(
+            [
+              Effect.result(shoot("c_raced", before.image.artifactId)),
+              ...Array.from({ length: 4 }, (_, index) =>
+                shoot(`c_race_${String(index)}`),
+              ),
+            ],
+            { concurrency: "unbounded" },
+          );
+          const last = database
+            .prepare(
+              "SELECT command_id AS id FROM command_receipts WHERE method = 'browser.screenshot' ORDER BY aggregate_revision DESC LIMIT 1",
+            )
+            .get();
+          if (paired._tag === "Failure")
+            expect(paired.failure.code).toBe("resource_not_found");
+          else if (last?.id === "c_raced")
+            expect(readdirSync(folder)).toContain(
+              `${before.image.artifactId}.png`,
+            );
         }).pipe(Effect.scoped),
       120_000,
     );

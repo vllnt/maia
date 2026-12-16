@@ -22,6 +22,7 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
 import { auditTrail } from "./audit-trail.mjs";
 import { confirmBeforeChange } from "./confirm-before-change.mjs";
+import { fork } from "./fork-story.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -65,6 +66,7 @@ import {
   storyStep,
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
+import { parallelSessions } from "./parallel-sessions.mjs";
 import { providerConnect } from "./provider-connect.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
 import { sandbox } from "./sandbox-story.mjs";
@@ -1057,6 +1059,12 @@ export const KPIS = {
     runs: 5,
     warmup: 0,
   },
+  fork: {
+    budgets: [p95Of("fork", "wallSeconds", { series: "fork", toUnit: MS })],
+    measure: fork,
+    runs: 3,
+    warmup: 0,
+  },
   ["idle-footprint"]: {
     budgets: [
       p95Of("idle-footprint", "rssMiB", {
@@ -1075,6 +1083,17 @@ export const KPIS = {
     ],
     measure: installAndFirstRun,
     runs: 1,
+    warmup: 0,
+  },
+  ["parallel-sessions"]: {
+    budgets: [
+      p95Of("parallel-sessions", "wallSeconds", {
+        series: "parallel",
+        toUnit: MS,
+      }),
+    ],
+    measure: parallelSessions,
+    runs: 3,
     warmup: 0,
   },
   ["provider-connect"]: {

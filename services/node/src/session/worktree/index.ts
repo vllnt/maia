@@ -11,9 +11,13 @@ export {
 export {
   bubblewrapContainment,
   bubblewrapReady,
+  type ContainedProcess,
   type ContainedScriptRunner,
+  type ContainedServer,
   makeBubblewrapScriptRunner,
+  makeBubblewrapServer,
   makeContainedScriptRunner,
+  makeContainedServer,
   makeSessionWorktreeSetupRunner,
   readSetupScript,
   type SessionWorktreeSetupRunner,

@@ -60,6 +60,8 @@ void test("each verified story's KPI runs its own verifier", () => {
   [
     "audit-trail",
     "confirm-before-change",
+    "fork",
+    "parallel-sessions",
     "sandbox",
     "secrets",
     "session-worktrees",

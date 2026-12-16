@@ -236,10 +236,11 @@ const NODE_HELP_BUDGET_BYTES = 6656;
  * 151,158 B).
  * 10 Dec: +1 KiB for the `board tasks delegate` leaf (TASK-FLOW-1; tree
  * help 151,631 B).
- * 16 Dec: +1 KiB for the `session checkpoint` group's `list` and `restore`
- * leaves (sess.checkpoint; tree help 152,611 B).
+ * 16 Dec: +2 KiB for the `session browser preview` group's `start` and
+ * `stop` leaves (sess.visualverify): main measures 152,110 B, this change
+ * 152,935 B, and 153,886 B with the `session checkpoint` group (#561).
  */
-const TREE_HELP_BUDGET_BYTES = 150 * 1024;
+const TREE_HELP_BUDGET_BYTES = 151 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

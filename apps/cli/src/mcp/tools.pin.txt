@@ -7,6 +7,8 @@ browser_act
 browser_close
 browser_navigate
 browser_open
+browser_preview_start
+browser_preview_stop
 browser_screenshot
 browser_snapshot
 connection_detect

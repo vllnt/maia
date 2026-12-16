@@ -2105,7 +2105,15 @@ void test("canary verification follows each publish, holds no secret, and blocks
   });
   assert.deepEqual(canaryVerify.permissions, { contents: "read" });
   assert.doesNotMatch(JSON.stringify(canaryVerify), /secrets\./u);
-  assert.equal(requireRecord(canaryVerify.concurrency).group, "canary-verify");
+  // Post-publish runs share one queue, so each published canary waits its
+  // turn. A dispatch gets a group of its own: GitHub keeps one pending run
+  // per group and a newer one replaces it, so a shared group would let a
+  // branch dispatch drop a pending post-publish verification.
+  assert.deepEqual(canaryVerify.concurrency, {
+    "cancel-in-progress": false,
+    group:
+      "${{ github.event_name == 'workflow_dispatch' && format('canary-verify-dispatch-{0}', github.run_id) || 'canary-verify' }}",
+  });
   assert.ok(!jobNames.includes("verify"));
   assert.ok(
     !JSON.stringify(publish).includes("canary-verify"),

@@ -34,6 +34,7 @@ const CLASSIFICATIONS = [
 ];
 
 const SOURCE_PATHS = {
+  browserContract: "packages/protocol/src/browser/contract.ts",
   compactAggregate: "apps/cli/src/orchestration/output/compact-aggregate.ts",
   compactReceipt: "apps/cli/src/command-receipt/compact-list.ts",
   compactRunList: "apps/cli/src/orchestration/output/compact-run-list.ts",
@@ -466,6 +467,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
+ *   browserContract: RequiredSource;
  *   contract: RequiredSource;
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<PathedSource>;
@@ -2810,6 +2812,7 @@ const loadTreeSources = (root, read) => {
 const loadRegistrySources = (root) => {
   const read = (/** @type {string} */ path) => readRequiredSource(root, path);
   return {
+    browserContract: read(SOURCE_PATHS.browserContract),
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map((path) => ({ ...read(path), path })),
@@ -2965,6 +2968,7 @@ const parseCliSources = (required) => {
 const parseContractSources = (required) =>
   [
     required.contract,
+    required.browserContract,
     required.githubContract,
     required.mergeContract,
     required.mcpServersContract,

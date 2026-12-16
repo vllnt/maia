@@ -51,6 +51,7 @@ type ScriptView = {
 /** What a person reviews: the scripts with their one digest, their Project and the approval the Project holds. */
 type Review = {
   readonly approved: boolean;
+  readonly dev?: ScriptView;
   readonly previousDigest?: string;
   readonly script: ScriptView & { readonly digest: string };
   readonly sourceWorkspaceId: string;
@@ -152,6 +153,7 @@ const previewSetup = Effect.fn("Session.setupPreview")(function* (
   return {
     ...bound,
     approved: review.approved,
+    ...(review.dev === undefined ? {} : { dev: review.dev }),
     inputDigest,
     method: "session.setup.preview" as const,
     proof: services.database.previewProofs.seal(binding),

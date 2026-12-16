@@ -15,6 +15,9 @@ import {
   browserNavigateResultSchema as navigateResult,
   browserOpenParametersSchema as open,
   browserOpenResultSchema as openResult,
+  browserPreviewStartParametersSchema as previewStart,
+  browserPreviewStartResultSchema as previewStartResult,
+  browserPreviewStopResultSchema as previewStopResult,
   browserScreenshotParametersSchema as screenshot,
   browserScreenshotResultSchema as screenshotResult,
   browserSnapshotParametersSchema as snapshot,
@@ -248,6 +251,35 @@ describe("browser results", () => {
     ).toBe(false);
   });
 
+  it("names a preview on the Session's leased loopback port and nothing else", () => {
+    expect(
+      previewStart.safeParse({ commandId: "c1", leaseId: "lease_01" }).success,
+    ).toBe(true);
+    expect(previewStart.safeParse({ commandId: "c1" }).success).toBe(false);
+    const preview = {
+      leaseId: "lease_01",
+      port: 41_234,
+      url: "http://127.0.0.1:41234/",
+    };
+    const started = { ...mutation("browser.preview.start"), preview };
+    expect(previewStartResult.safeParse(started).success).toBe(true);
+    [
+      { ...preview, url: "http://0.0.0.0:41234/" },
+      { ...preview, url: "http://localhost:41234/" },
+      { ...preview, port: 0 },
+    ].forEach((bad) => {
+      expect(
+        previewStartResult.safeParse({ ...started, preview: bad }).success,
+      ).toBe(false);
+    });
+    expect(
+      previewStopResult.safeParse({
+        ...mutation("browser.preview.stop"),
+        stopped: false,
+      }).success,
+    ).toBe(true);
+  });
+
   it("bounds a snapshot to 65536 UTF-8 bytes", () => {
     const read = {
       method: "browser.snapshot",
@@ -270,6 +302,8 @@ describe("browser exposure", () => {
     "browser.close",
     "browser.navigate",
     "browser.open",
+    "browser.preview.start",
+    "browser.preview.stop",
     "browser.screenshot",
     "browser.snapshot",
   ];
@@ -289,12 +323,14 @@ describe("browser exposure", () => {
       "browser_close",
       "browser_navigate",
       "browser_open",
+      "browser_preview_start",
+      "browser_preview_stop",
       "browser_screenshot",
       "browser_snapshot",
     ]);
     expect(
       BROWSER_FEATURE_OPERATIONS.map(({ projections }) => projections.session),
-    ).toEqual(Array.from({ length: 6 }, () => ({ group: "browser" })));
+    ).toEqual(Array.from({ length: 8 }, () => ({ group: "browser" })));
   });
 
   it("tells an agent how to record a before and after pair with browser_screenshot", () => {
@@ -316,6 +352,7 @@ describe("browser exposure", () => {
       "browser_not_installed",
       "browser_not_open",
       "browser_pair_mismatch",
+      "browser_preview_failed",
       "browser_ref_not_found",
       "browser_unavailable",
     ]);

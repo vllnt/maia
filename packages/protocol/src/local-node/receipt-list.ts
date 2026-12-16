@@ -38,6 +38,8 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "browser.close",
   "browser.navigate",
   "browser.open",
+  "browser.preview.start",
+  "browser.preview.stop",
   "browser.screenshot",
   "connection.capacity.set",
   "connection.create",

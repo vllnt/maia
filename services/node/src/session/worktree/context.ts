@@ -17,7 +17,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
 import type { SessionGit } from "./git.js";
-import type { SessionWorktreeSetupRunner } from "./setup.js";
+import type { ContainedServer, SessionWorktreeSetupRunner } from "./setup.js";
 
 export type SessionWorktreeServiceInput = {
   readonly database: Pick<
@@ -31,6 +31,8 @@ export type SessionWorktreeServiceInput = {
   readonly nodePrivateRoot: string;
   readonly pruneDelayMilliseconds?: number;
   readonly pruneIntervalMilliseconds?: number;
+  /** Runs a Project's dev command until its scope closes; a Node without it runs no dev server. */
+  readonly serve?: ContainedServer;
   /** The Node's contained script runner; it refuses each setup where this host cannot run it. */
   readonly setup: SessionWorktreeSetupRunner;
   readonly worktrees: ExecutionWorktreeGitAdapter["Service"];

@@ -42,6 +42,7 @@ import {
 import {
   approveSessionWorktreeSetup,
   readSetupApproval,
+  readSetupRunDigest,
   replaySetupApproval,
   type SetupApprovalInput,
 } from "./setup-approval.js";
@@ -73,6 +74,10 @@ export type SessionWorktreeStore = {
   /** The script digest a person confirmed for the Project's canonical Workspace, none before any. */
   readonly readSetupApproval: (
     sourceWorkspaceId: string,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+  /** The digest a Session's setup ran under, none before its process started. */
+  readonly readSetupRunDigest: (
+    sessionId: string,
   ) => Effect.Effect<string | undefined, NodeRuntimeError>;
   readonly readSource: (
     workspaceId: string,
@@ -200,9 +205,14 @@ const approveSetup =
 /** Reads and replays of the Project's setup approval. */
 const setupApprovals = (
   database: DatabaseSync,
-): Pick<SessionWorktreeStore, "readSetupApproval" | "replaySetupApproval"> => ({
+): Pick<
+  SessionWorktreeStore,
+  "readSetupApproval" | "readSetupRunDigest" | "replaySetupApproval"
+> => ({
   readSetupApproval: (sourceWorkspaceId) =>
     read(() => readSetupApproval(database, sourceWorkspaceId)),
+  readSetupRunDigest: (sessionId) =>
+    read(() => readSetupRunDigest(database, sessionId)),
   replaySetupApproval: (input) =>
     read(() => replaySetupApproval(database, input)),
 });
