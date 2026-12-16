@@ -1,4 +1,8 @@
-export { matchToolRules, type ToolRuleMatch } from "./match.js";
+export {
+  matchToolRules,
+  type ToolRuleMatch,
+  type ToolRuleSubject,
+} from "./match.js";
 export {
   makeToolRulesService,
   type ToolRulesService,

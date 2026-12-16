@@ -2,14 +2,7 @@ import type { Approval, ApprovalQuestion } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { SessionItemSink } from "../../session/stream/index.js";
-
-/**
- * What a request asks, as a Project's tool rules read it: the command it
- * runs, or the files it writes. A request without one meets no rule.
- */
-export type ApprovalSubject =
-  | { readonly command: string; readonly kind: "command" }
-  | { readonly kind: "file_change"; readonly paths: readonly string[] };
+import type { ToolRuleSubject } from "../../tool-rules/index.js";
 
 /** One request a worker's harness raises for a person during a turn. */
 export type WorkerApprovalAsk = Pick<
@@ -24,7 +17,7 @@ export type WorkerApprovalAsk = Pick<
   | "summary"
   | "turnId"
   | "workspaceId"
-> & { readonly subject?: ApprovalSubject };
+> & { readonly subject?: ToolRuleSubject };
 
 /** What the adapter tells the vendor: anything but a person's yes denies. */
 export type WorkerApprovalOutcome =

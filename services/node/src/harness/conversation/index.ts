@@ -1,5 +1,4 @@
 export type {
-  ApprovalSubject,
   WorkerApprovalAsk,
   WorkerApprovalOutcome,
   WorkerApprovals,

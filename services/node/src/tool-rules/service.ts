@@ -1,7 +1,6 @@
 import { TOOL_RULES_PATH, type ToolRule } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
-import type { WorkerApprovalAsk } from "../harness/conversation/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -10,7 +9,11 @@ import { wrapStoreRead } from "../storage/journal/index.js";
 import type { StoreStatement } from "../storage/transaction/index.js";
 
 import { readToolRulesFile } from "./file.js";
-import { matchToolRules, type ToolRuleMatch } from "./match.js";
+import {
+  matchToolRules,
+  type ToolRuleMatch,
+  type ToolRuleSubject,
+} from "./match.js";
 
 /** A rule's automatic decision, with the words its receipt and the worker read. */
 export type ToolRuleVerdict = ToolRuleMatch & { readonly reason: string };
@@ -20,13 +23,19 @@ export type ToolRulesDatabase = {
   readonly prepare: (sql: string) => Pick<StoreStatement, "get">;
 };
 
+/** The request a rule may decide: its Session and what it asks. */
+export type ToolRuleRequest = {
+  readonly sessionId: string;
+  readonly subject?: ToolRuleSubject;
+};
+
 /** A Project's allow, ask and deny rules, read from its versioned rules file. */
 export type ToolRulesService = {
   /** Fails, naming the file and key, when the Session's Project holds an invalid rules file. */
   readonly check: (sessionId: string) => Effect.Effect<void, NodeRuntimeError>;
   /** The rule that decides the request, if one does; none leaves it to a person. */
   readonly verdict: (
-    request: WorkerApprovalAsk,
+    request: ToolRuleRequest,
   ) => Effect.Effect<ToolRuleVerdict | undefined, NodeRuntimeError>;
 };
 
@@ -84,7 +93,7 @@ const verdictOf = (match: ToolRuleMatch): ToolRuleVerdict => ({
 
 const verdictWith =
   (sessionRoots: ReturnType<typeof rootsReader>) =>
-  ({ sessionId, subject }: WorkerApprovalAsk) =>
+  ({ sessionId, subject }: ToolRuleRequest) =>
     subject === undefined
       ? Effect.undefined
       : Effect.gen(function* () {

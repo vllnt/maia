@@ -2,7 +2,13 @@ import { posix } from "node:path";
 
 import type { ToolRule } from "@maiaos/protocol";
 
-import type { ApprovalSubject } from "../harness/conversation/index.js";
+/**
+ * What a request asks, as a Project's tool rules read it: the command it
+ * runs, or the files it writes. A request without one meets no rule.
+ */
+export type ToolRuleSubject =
+  | { readonly command: string; readonly kind: "command" }
+  | { readonly kind: "file_change"; readonly paths: readonly string[] };
 
 /** A rule's automatic decision: its 1-based number in the file, and the rule. */
 export type ToolRuleMatch = {
@@ -65,7 +71,7 @@ const matches = (rule: ToolRule, item: string): boolean =>
     : globMatches(pathSegments(rule.path), pathSegments(item));
 
 /** The command's parts, or each written path relative to the worktree root. */
-const itemsOf = (subject: ApprovalSubject, root: string): string[] =>
+const itemsOf = (subject: ToolRuleSubject, root: string): string[] =>
   subject.kind === "command"
     ? subject.command
         .split(SEPARATORS)
@@ -84,7 +90,7 @@ const itemsOf = (subject: ApprovalSubject, root: string): string[] =>
  */
 export const matchToolRules = (
   rules: readonly ToolRule[],
-  subject: ApprovalSubject,
+  subject: ToolRuleSubject,
   root: string,
 ): ToolRuleMatch | undefined => {
   const items = itemsOf(subject, root);

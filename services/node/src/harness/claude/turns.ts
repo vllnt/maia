@@ -15,8 +15,8 @@ import {
   makeSaturatedError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import type { ToolRuleSubject } from "../../tool-rules/index.js";
 import {
-  type ApprovalSubject,
   type BackgroundJobSink,
   ConversationActivityTracker,
   type ConversationAttachment,
@@ -137,7 +137,7 @@ const toolSubject = (call: {
   readonly target: string;
   readonly tool: string;
   readonly toolInput: unknown;
-}): ApprovalSubject | undefined => {
+}): ToolRuleSubject | undefined => {
   if (
     call.tool === "Bash" &&
     Predicate.hasProperty(call.toolInput, "command") &&

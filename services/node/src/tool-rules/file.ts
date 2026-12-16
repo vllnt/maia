@@ -11,7 +11,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { pathKind, readRegularFile } from "../session/worktree/index.js";
+import { pathKind, readRegularFile } from "../session/worktree/files/index.js";
 
 const MAXIMUM_BYTES = 16 * 1024;
 
