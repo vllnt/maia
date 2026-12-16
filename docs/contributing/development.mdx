@@ -1046,7 +1046,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   (`scripts/quality/public-check/outgoing.mjs`). It refuses an author,
   committer, tagger, `Co-authored-by` or `Signed-off-by` address that is not
   a noreply or bot address, another address outside placeholder domains in
-  a message, a user-home path or a private address in a message (the
+  a message, a user-home path, a private address or a private hostname in
+  a message (the
   [shared private-data policy](#private-data-policy), also when `%2F`,
   `\u002F` or a fullwidth slash spells it), and a planning path (`ROADMAP.md`, `roadmap/`,
   `.mission/`, `.maia/` and the other names of
@@ -1161,8 +1162,8 @@ is private for every scanner: the [genericity check](#genericity-check)
 (tracked files, generated files given with `--paths`, commits, pull request
 text and drafts), the pre-push public-data rules, the npm tarball check of
 the packed Markdown, and `pnpm public:check`, which applies the term class
-to the whole history (published history cannot change, so the other two
-classes apply from the tree on). It has three classes, each found per line:
+to the whole history (published history cannot change, so the other
+classes apply from the tree on). It has four classes, each found per line:
 
 - a user-home path: `/home/<name>`, `/Users/<name>` or `C:\Users\<name>`.
   `$HOME`, `~`, a template (`/home/<user>/`, `/Users/$USER/`,
@@ -1177,16 +1178,29 @@ classes apply from the tree on). It has three classes, each found per line:
   (`10.0.0.0/8`). An address a URL path follows (`<host>/v1`), a host
   prefix (`/32`, `/128`) or a host address with a mask (`<host>/24`)
   still counts;
+- a private hostname: a name in a private-network zone
+  (`<host>.home.arpa`, `<service>.cluster.local`) anywhere. Where only a
+  host stands (after `://` or `@`, or before a port, as in
+  `https://<host>.internal/` or `<host>.lan:8080`), also a name under
+  `.internal`, `.lan`, `.corp`, `.intranet` or `.localdomain`, or with an
+  `internal` label two or more labels deep (`internal.<domain>.<tld>`). Code reads `config.internal` and files are
+  named `options.internal.ts`, so a bare name with those suffixes is none.
+  A template, a name ending in `example.<private suffix>`
+  (`panel.example.internal`), an RFC 2606 `example` domain and
+  `localhost.localdomain` pass; other `.local` names are not checked, as
+  code reads `input.local`;
 - a private term from the term list the genericity check reads.
 
-Test and fixture files hold made-up home paths and addresses, so the first
-two classes skip them: a test file by its name (`*.test.ts`, `*.spec.mjs`
+Test and fixture files hold made-up home paths and addresses, so those two
+classes skip them: a test file by its name (`*.test.ts`, `*.spec.mjs`
 and the other JavaScript and TypeScript extensions) and a test folder by a
 whole path segment (`test/`, `tests/`, `testing/`, `__tests__/`,
 `fixtures/`, `__fixtures__/`, `e2e/`). A few source files the policy lists
-as reviewed skip the one class they need, each with its reason. The term
-class applies to every file. A term list that cannot be read skips the term
-class alone: the other two still run, and with no match the scan reports
+as reviewed skip the one class they need, each with its reason. The
+hostname and term classes apply to every file: a test builds a private
+hostname from plainly fake parts, and a recorded fixture could hold a real
+one. A term list that cannot be read skips the term
+class alone: the other three still run, and with no match the scan reports
 unverified. A finding names the file or text, the line and the class, never
 what matched (a term's class goes unsaid).
 
@@ -1194,7 +1208,8 @@ what matched (a term's class goes unsaid).
 
 Maia code stays free of identifiers that belong to one deployment: private
 hosts, organizations, people and the like. `node scripts/quality/genericity.mjs`
-fails on them, and on the user-home paths and private addresses of the
+fails on them, and on the user-home paths, private addresses and private
+hostnames of the
 [private-data policy](#private-data-policy), which need no term list. The
 terms are not in the repository. The GitHub Actions secret
 `MAIA_GEN_DENYLIST` holds them, one per line; blank lines and lines that start
@@ -1253,10 +1268,11 @@ Check a pull request title, description or comment before you post it:
 draft rules of pre-push: an attribution trailer whose address is not a
 noreply one, another address outside placeholder domains, and the
 [private-data policy](#private-data-policy): a user-home path, a private
-address, and the terms when a term list is set (without one, a note when
-nothing else matched, and the other rules still run). It also refuses a
-credential-shaped value, with the pre-commit secret patterns, named by its
-line and kind. Exit 0: the draft may be published; exit 1: a finding,
+address, a private hostname, and the terms when a term list is set
+(without one, a note when nothing else matched, and the other rules still
+run). It also refuses a credential-shaped value, with the pre-commit
+secret patterns, named by its line and kind. Exit 0: the draft may be
+published; exit 1: a finding,
 named by its line, never by its text; exit 2: no draft given.
 
 ```bash
