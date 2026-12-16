@@ -67,6 +67,7 @@ import {
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
 import { providerConnect } from "./provider-connect.mjs";
+import { releaseChannels } from "./release-channels.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
 import { sandbox } from "./sandbox-story.mjs";
 import { secrets } from "./secrets.mjs";
@@ -1090,6 +1091,17 @@ export const KPIS = {
     ],
     measure: providerConnect,
     runs: 5,
+    warmup: 0,
+  },
+  ["release-channels"]: {
+    budgets: [
+      p95Of("release-channels", "wallSeconds", {
+        series: "release-channels",
+        toUnit: MS,
+      }),
+    ],
+    measure: releaseChannels,
+    runs: 1,
     warmup: 0,
   },
   ["remote-node"]: {

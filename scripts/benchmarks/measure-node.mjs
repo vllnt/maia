@@ -754,11 +754,13 @@ const setUpNode = async (fixture, state, { published, warm, wide }) => {
  * when the host cannot run the agent sandbox; for the published packages,
  * the Node then starts again with host authority allowed, and the settings
  * say so. `product` runs installed programs in place of this checkout's
- * build; `wide` lets 64 Sessions stay open.
- * @param {Readonly<{ product?: Product; warm?: boolean; wide?: boolean }>} [options]
+ * build; `wide` lets 64 Sessions stay open; `prepare` runs on the fixture
+ * before its Node first starts.
+ * @param {Readonly<{ prepare?: (fixture: Guarded) => Promise<void>; product?: Product; warm?: boolean; wide?: boolean }>} [options]
  * @returns {Promise<Ready>}
  */
 export const readyNode = async ({
+  prepare,
   product,
   warm = false,
   wide = false,
@@ -767,6 +769,7 @@ export const readyNode = async ({
   /** @type {{ node?: RunningNode }} */
   const state = {};
   try {
+    await prepare?.(fixture);
     return await setUpNode(fixture, state, {
       published: product !== undefined,
       warm,

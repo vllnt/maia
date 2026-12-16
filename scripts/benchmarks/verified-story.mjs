@@ -19,7 +19,7 @@ import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {Readonly<{ ms: number; settings: ReadonlyArray<string> }>} Sample one run's time and the settings its Node needed
- * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills and what one run does
+ * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; prepare?: (fixture: Guarded) => Promise<void>; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills, what one run does, and any step on the fixture before its Node first starts
  */
 
 /** A story's verifier. @param {string} story */
@@ -111,8 +111,8 @@ export const createProject = async (fixture, { commandId, name }) => {
  * @param {VerifiedStory} story @param {Options["product"]} product
  * @returns {Promise<Sample>}
  */
-const once = async ({ act, story }, product) => {
-  const ready = await readyNode(product === undefined ? {} : { product });
+const once = async ({ act, prepare, story }, product) => {
+  const ready = await readyNode({ prepare, product });
   try {
     const began = Date.now();
     const own = await act(ready);

@@ -645,6 +645,18 @@ const forkRecord = (name, patch = {}) => {
 };
 const forkRun = forkRecord("healthy");
 
+/** What a published canary did and answered in the release-channels story: the run's record and the replies to the verifier's reads. */
+const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/release-channels.json"),
+      "utf8",
+    ),
+  )
+);
+const releaseRun = join(scratch, "release-channels-run.json");
+writeFileSync(releaseRun, JSON.stringify(releaseChannels.record));
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -681,14 +693,15 @@ const healthyWorld = (count) => {
 const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
- * The world a story's verifier passes in: the confirm-before-change and
- * team-roles replies answer each call in order, so they stand alone; every
- * other story shares the healthy Node. @param {string} id @returns {World}
+ * The world a story's verifier passes in: the confirm-before-change,
+ * release-channels and team-roles replies answer each call in order, so
+ * they stand alone; every other story shares the healthy Node. @param {string} id @returns {World}
  */
 const worldOf = (id) =>
   new Map([
     ["confirm-before-change", confirmTrail],
     ["fork", forkWorld],
+    ["release-channels", releaseChannels.world],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
 
@@ -746,6 +759,7 @@ const storyEnvironment = (id, { sandbox, state }) => {
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
   fork: forkRun,
+  ["release-channels"]: releaseRun,
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
@@ -1522,6 +1536,10 @@ const MUTATIONS = [
     ],
   ],
   ["install", [["version", flat("version", { name: "other", version: "1" })]]],
+  [
+    "release-channels",
+    [["version", flat("version", { name: "maia", version: "0.1.0" })]],
+  ],
   ["json-scripting", [["receipt list", refusal(70)]]],
   ["login-reuse", [["connection list", ok("connection list", { items: [] })]]],
   ["long-task", [[LIST, list(stuck)]]],
