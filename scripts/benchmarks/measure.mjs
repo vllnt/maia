@@ -66,6 +66,11 @@ import {
 import { packBuild } from "./packed-build.mjs";
 import { providerConnect } from "./provider-connect.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
+import {
+  backupAndRestore,
+  remoteNode,
+  restoreSourceStopped,
+} from "./self-host.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -483,10 +488,10 @@ const steer = async ({ product, runs, warmup }) => {
 /**
  * A judged check of the self-setup story: a refusal fails the story, in
  * the check's own words.
- * @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_ @param {string} [input]
  */
-const judgedCli = (fixture, arguments_) =>
-  cli(fixture, arguments_).catch((/** @type {unknown} */ error) => {
+const judgedCli = (fixture, arguments_, input) =>
+  cli(fixture, arguments_, input).catch((/** @type {unknown} */ error) => {
     throw new StoryFailure(messageOf(error));
   });
 
@@ -1017,6 +1022,17 @@ export const KPIS = {
     runs: 3,
     warmup: 0,
   },
+  ["backup-and-restore"]: {
+    budgets: [
+      p95Of("backup-and-restore", "wallSeconds", {
+        series: "restore",
+        toUnit: MS,
+      }),
+    ],
+    measure: backupAndRestore,
+    runs: 1,
+    warmup: 0,
+  },
   ["first-run"]: {
     budgets: [
       p95Of("first-run", "wallSeconds", { series: "first-answer", toUnit: MS }),
@@ -1051,6 +1067,28 @@ export const KPIS = {
     ],
     measure: providerConnect,
     runs: 5,
+    warmup: 0,
+  },
+  ["remote-node"]: {
+    budgets: [
+      p95Of("remote-node", "wallSeconds", {
+        series: "remote-answer",
+        toUnit: MS,
+      }),
+    ],
+    measure: remoteNode,
+    runs: 3,
+    warmup: 0,
+  },
+  ["restore-source-stopped"]: {
+    budgets: [
+      p95Of("restore-source-stopped", "wallSeconds", {
+        series: "restore",
+        toUnit: MS,
+      }),
+    ],
+    measure: restoreSourceStopped,
+    runs: 1,
     warmup: 0,
   },
   ["resume-after-kill"]: {

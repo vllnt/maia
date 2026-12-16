@@ -120,6 +120,19 @@ const turnKey = (id, content = false) =>
 const eventsKey = (/** @type {string} */ id) =>
   `session events list --session ${id} --limit 32`;
 const queueKey = (/** @type {string} */ id) => `session turn queue ${id}`;
+const historyKey = (/** @type {string} */ id) => `session history read ${id}`;
+/** A transcript of one turn, as `session history read` gives it. @param {string} input @param {string} answer @returns {Reply} */
+const transcript = (input, answer) =>
+  ok("session history read", {
+    executor: "codex-cli",
+    messages: [
+      { index: 0, role: "user", text: input, truncated: false },
+      { index: 1, role: "tool", text: "git status", truncated: false },
+      { index: 2, role: "assistant", text: answer, truncated: false },
+    ],
+    method: "session.history.read",
+    offset: 0,
+  });
 const receiptsKey = (/** @type {string} */ method) =>
   `receipt list --method ${method} --limit 32`;
 const someReceipts = flat("receipt list", { items: [{}] });
@@ -149,6 +162,7 @@ const sessionReplies = (id) => {
     [turnKey(id), turn(input, answer)],
     [turnKey(id, true), turn(input, answer)],
     [eventsKey(id), events(id === "remote" ? busy : typical)],
+    [historyKey(id), transcript(input, answer)],
     [queueKey(id), ok("session turn queue", { queue: [] })],
   ];
 };
@@ -188,11 +202,22 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
 
+/** A folder of the fake CLI's replies to a world. @param {World} world */
+const repliesOf = (world) => {
+  const replies = mkdtempSync(join(scratch, "replies-"));
+  world.forEach(([key, { body, status = 0 }]) => {
+    const file = join(replies, key.replaceAll(" ", "_"));
+    writeFileSync(`${file}.json`, JSON.stringify(body));
+    if (status !== 0) writeFileSync(`${file}.status`, String(status));
+  });
+  return replies;
+};
+
 /**
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
  * @param {string} id
- * @param {{ cli?: string; faults?: string; fixture?: string; world?: World }} [overrides]
+ * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; world?: World }} [overrides]
  */
 const verify = (id, overrides = {}) => {
   const options = {
@@ -202,12 +227,7 @@ const verify = (id, overrides = {}) => {
     world: healthyWorld(worldSize(id)),
     ...overrides,
   };
-  const replies = mkdtempSync(join(scratch, "replies-"));
-  options.world.forEach(([key, { body, status = 0 }]) => {
-    const file = join(replies, key.replaceAll(" ", "_"));
-    writeFileSync(`${file}.json`, JSON.stringify(body));
-    if (status !== 0) writeFileSync(`${file}.status`, String(status));
-  });
+  const replies = repliesOf(options.world);
   const { status, stdout } = runCommand({
     arguments: [join(verifiers, `${id}.mjs`)],
     command: process.execPath,
@@ -215,6 +235,7 @@ const verify = (id, overrides = {}) => {
     environment: {
       ["FAKE_MAIA_REPLIES"]: replies,
       ["MAIA_BENCH_CLI"]: options.cli,
+      ["MAIA_BENCH_EXPECTED"]: options.expected,
       ["MAIA_BENCH_FAULTS"]: options.faults,
       ["MAIA_BENCH_FIXTURE"]: options.fixture,
     },
@@ -396,7 +417,15 @@ const AUDIT_FAILURES = [
 /** What a Node with the story's outcome missing looks like: replies to swap into the healthy one. @type {ReadonlyArray<readonly [string, World]>} */
 const MUTATIONS = [
   ["audit-trail", AUDIT_FAILURES[0]?.[1] ?? []],
+  [
+    "backup-and-restore",
+    [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
+  ],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
+  [
+    "restore-source-stopped",
+    [[historyKey("s2"), transcript("What is the codeword?", "")]],
+  ],
   ["first-run", [["status", flat("status", { lifecycle: "starting" })]]],
   ["fork", [[turnKey("s2", true), turn("What is the codeword?", "no idea")]]],
   [
@@ -584,6 +613,139 @@ void test("a story with a fault is unsupported until that fault fires", () => {
     const { reason, status } = verify(id, { faults: "" });
     assert.equal(status, 3, id);
     assert.match(reason ?? "", /fault did not fire/u);
+  });
+});
+
+void test("backup-and-restore passes on a restored Node that reads back, and fails as the canary that cannot read its events", () => {
+  const recordedPass = verify("backup-and-restore");
+  assert.equal(recordedPass.status, 0, recordedPass.reason ?? "no reason");
+  const storageCorrupt = {
+    body: {
+      error: {
+        code: "storage_corrupt",
+        message: "The persisted session event is invalid.",
+      },
+      ok: false,
+    },
+    status: 70,
+  };
+  const world = patched(healthyWorld(worldSize("backup-and-restore")), [
+    [eventsKey("s1"), storageCorrupt],
+  ]);
+  const recordedFail = verify("backup-and-restore", { world });
+  assert.equal(recordedFail.status, 1);
+  assert.match(
+    recordedFail.reason ?? "",
+    /maia session events list --session s1 --limit 32 did not answer/u,
+  );
+  const lost = patched(healthyWorld(worldSize("backup-and-restore")), [
+    [eventsKey("s2"), events(["turn.queued", "turn.started"])],
+  ]);
+  assert.match(
+    verify("backup-and-restore", { world: lost }).reason ?? "",
+    /s2 lost its turn.completed event/u,
+  );
+});
+
+/** Node A's events for s1 before its snapshot: a finished turn, and a working one queued. */
+/** @type {ReadonlyArray<readonly [string, string, string]>} */
+const sourceEvents = [
+  ["1", "session.created", ""],
+  ["2", "turn.queued", "turn_1"],
+  ["3", "turn.completed", "turn_1"],
+  ["4", "turn.queued", "turn_2"],
+];
+/** The restored Node's reply with these events. @param {ReadonlyArray<readonly [string, string, string]>} rows @returns {Reply} */
+const restoredEvents = (rows) =>
+  ok("session events list", {
+    items: rows.map(([sessionCursor, eventType, turnId]) => ({
+      eventType,
+      payload: turnId === "" ? {} : { turnId },
+      sessionCursor,
+    })),
+  });
+const recordedSource = join(scratch, "expected.json");
+writeFileSync(
+  recordedSource,
+  JSON.stringify({
+    sessions: [
+      {
+        events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
+          eventType,
+          sessionCursor,
+          turnId,
+        })),
+        id: "s1",
+        turn: {
+          answer: "Noted",
+          id: "turn_1",
+          input: "Remember the codeword marigold",
+        },
+        working: "turn_2",
+      },
+    ],
+  }),
+);
+/** A restored Node that holds what Node A recorded for s1. @type {World} */
+const restoredWorld = patched(healthyWorld(2), [
+  [
+    eventsKey("s1"),
+    restoredEvents([...sourceEvents, ["5", "turn.started", "turn_2"]]),
+  ],
+  [
+    "session turn show turn_1 --include-content",
+    turn("Remember the codeword marigold", "Noted"),
+  ],
+]);
+
+/** What a restore that lost Node A's records looks like: the reason, and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const RESTORE_FAILURES = [
+  [
+    /s1 event 2 is turn.completed turn_1, not turn.queued turn_1/u,
+    [
+      [
+        eventsKey("s1"),
+        restoredEvents([
+          sourceEvents[0] ?? ["", "", ""],
+          ...sourceEvents.slice(2),
+        ]),
+      ],
+    ],
+  ],
+  [
+    /s1 event 4 is missing/u,
+    [[eventsKey("s1"), restoredEvents(sourceEvents.slice(0, 3))]],
+  ],
+  [
+    /s1 turn turn_1 does not hold the source Node's input and answer/u,
+    [
+      [
+        "session turn show turn_1 --include-content",
+        turn("Remember the codeword marigold", "Done"),
+      ],
+    ],
+  ],
+  [
+    /s1 transcript does not hold the source Node's message and answer/u,
+    [[historyKey("s1"), transcript("Remember the codeword marigold", "Done")]],
+  ],
+];
+
+void test("both restore stories pass when the restored Node returns Node A's events, turn and answer, and fail on a lost event, a lost working turn or another answer", () => {
+  ["backup-and-restore", "restore-source-stopped"].forEach((id) => {
+    const passed = verify(id, {
+      expected: recordedSource,
+      world: restoredWorld,
+    });
+    assert.equal(passed.status, 0, passed.reason ?? id);
+  });
+  RESTORE_FAILURES.forEach(([reason, replies]) => {
+    const failed = verify("restore-source-stopped", {
+      expected: recordedSource,
+      world: patched(restoredWorld, replies),
+    });
+    assert.equal(failed.status, 1, String(reason));
+    assert.match(failed.reason ?? "", reason);
   });
 });
 

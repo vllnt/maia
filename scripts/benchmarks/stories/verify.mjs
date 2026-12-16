@@ -17,10 +17,11 @@ import { runCommand } from "../../lib/process.mjs";
  * folder holding a `check.mjs`) or a fault of the story did not fire
  * (`MAIA_BENCH_FAULTS`, comma-separated).
  *
- * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; payload?: { reason?: string; state?: string }; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
- * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; name: string; nodes?: ReadonlyArray<{ reachability: string }>; nextSessionCursor?: string; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
+ * @typedef {Readonly<{ role: string; text: string }>} Message one message of a Session's transcript
+ * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; messages: ReadonlyArray<Message>; name: string; nodes?: ReadonlyArray<{ reachability: string }>; nextSessionCursor?: string; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
  * @typedef {Readonly<{ error?: { code: string; message: string }; ok: boolean; result: Reply & { command: string; result?: Reply } }>} Body
  */
 
@@ -269,4 +270,98 @@ export const verify = (url, checks) => {
   }
   console.info(JSON.stringify({ ...outcome, story: id }));
   process.exitCode = CODES[outcome.result];
+};
+
+/**
+ * What the source Node held right before its snapshot, when the runner
+ * recorded it (`MAIA_BENCH_EXPECTED`, a JSON file): each Session's first
+ * events, the turn it finished with its input and answer, and the turn it
+ * was still working on.
+ * @typedef {Readonly<{ eventType: string; sessionCursor: string; turnId: string }>} Recorded
+ * @typedef {Readonly<{ events: ReadonlyArray<Recorded>; id: string; turn: { answer: string; id: string; input: string }; working: string }>} Source
+ */
+
+/** @returns {ReadonlyArray<Source>} */
+const recorded = () => {
+  const path = environment("MAIA_BENCH_EXPECTED");
+  if (path === undefined) return [];
+  /** @type {{ sessions: ReadonlyArray<Source> }} */
+  const record = JSON.parse(readFileSync(path, "utf8"));
+  return record.sessions;
+};
+
+/**
+ * The restored Node returns the source Node's events for one Session in the
+ * same order, the turn that was working during the snapshot among them.
+ * @param {Row} session @param {Source} source
+ */
+const sameEvents = (session, { events, id, working }) => {
+  const restored = allEvents(session);
+  events.forEach((event, index) => {
+    const found = restored[index];
+    const turnId = found?.payload?.turnId ?? "";
+    expect(
+      found?.eventType === event.eventType &&
+        found.sessionCursor === event.sessionCursor &&
+        turnId === event.turnId,
+      `${id} event ${event.sessionCursor} is ${found?.eventType ?? "missing"} ${turnId}, not ${event.eventType} ${event.turnId} as on the source Node`,
+    );
+  });
+  expect(
+    restored.some(({ payload }) => payload?.turnId === working),
+    `${id} lost the turn ${working} that was working during the snapshot`,
+  );
+};
+
+/**
+ * The restored Node returns the source Node's finished turn for one
+ * Session, its input and answer, in the turn record and the transcript.
+ * @param {Source} source
+ */
+const sameTurn = ({ id, turn }) => {
+  const shown = read("session", "turn", "show", turn.id, "--include-content");
+  expect(
+    shown.turn.input?.text === turn.input &&
+      shown.turn.responseText === turn.answer,
+    `${id} turn ${turn.id} does not hold the source Node's input and answer`,
+  );
+  const { messages } = read("session", "history", "read", id);
+  expect(
+    messages.some(({ role, text }) => role === "user" && text === turn.input) &&
+      messages.some(
+        ({ role, text }) => role === "assistant" && text === turn.answer,
+      ),
+    `${id} transcript does not hold the source Node's message and answer`,
+  );
+};
+
+/**
+ * The checks of a Node that restored a snapshot, once a person approved its
+ * agent there: every Session it holds kept a finished turn, its events read
+ * back, and its transcript reads back with the agent's answer, as the
+ * backup and restore page promises. When the runner recorded the source
+ * Node, each recorded Session must also return what the source held.
+ */
+export const restoredNode = () => {
+  const restored = sessions();
+  expect(restored.length > 0, "no session survived the restore");
+  restored.forEach((session) => {
+    expect(
+      allEvents(session).some(
+        ({ eventType }) => eventType === "turn.completed",
+      ),
+      `${session.id} lost its turn.completed event`,
+    );
+    const { messages } = read("session", "history", "read", session.id);
+    expect(
+      messages.some(({ role, text }) => role === "assistant" && text !== ""),
+      `${session.id} has no answer in its transcript`,
+    );
+  });
+  recorded().forEach((source) => {
+    const session = restored.find(({ id }) => id === source.id);
+    expect(session, `${source.id} from the source Node is missing`);
+    sameEvents(session, source);
+    sameTurn(source);
+  });
 };
