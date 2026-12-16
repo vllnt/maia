@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -399,6 +400,13 @@ describe.skipIf(!installed).each(drivers)(
           if (before.method !== "browser.screenshot")
             throw new TypeError("not a screenshot");
           expect(before.pair).toBeUndefined();
+          expect(Object.keys(before.image).toSorted()).toEqual([
+            "artifactId",
+            "bytes",
+            "data",
+            "mediaType",
+            "sha256",
+          ]);
           const tree = yield* browser.execute(
             own,
             request("browser.snapshot", {}),
@@ -439,7 +447,6 @@ describe.skipIf(!installed).each(drivers)(
               bytes: before.image.bytes,
               sha256: digest(before.image.artifactId),
             },
-            fullPage: false,
             url: `http://${PUBLIC_TEST_HOST}:${String(port)}/count`,
             viewport: { height: 800, width: 1280 },
           });
@@ -453,10 +460,14 @@ describe.skipIf(!installed).each(drivers)(
           expect(
             yield* failureCode(shoot("c_unknown", "artifact_missing")),
           ).toBe("resource_not_found");
+          const stored = () =>
+            readdirSync(join(artifactDirectory, "session_a")).length;
+          const kept = stored();
           yield* go("c_home", "/");
           expect(
             yield* failureCode(shoot("c_other_url", before.image.artifactId)),
           ).toBe("browser_pair_mismatch");
+          expect(stored()).toBe(kept);
           yield* go("c_back", "/count");
           writeFileSync(
             join(
@@ -485,6 +496,56 @@ describe.skipIf(!installed).each(drivers)(
           expect(receipts).toEqual(["c_after", "c_before"]);
         }).pipe(Effect.scoped),
       60_000,
+    );
+
+    it.live(
+      "keeps the before capture of a pair when the after capture fills the Session's 32 screenshots",
+      () =>
+        Effect.gen(function* () {
+          const { port } = yield* serveBrowserFixture;
+          const database = openPortLeaseDatabase();
+          insertSession(database, "session_a");
+          const { artifactDirectory, browser } = yield* service(database, cli);
+          const own = asSession("session_a");
+          const shoot = (commandId: string, before?: string) =>
+            browser.execute(
+              own,
+              request("browser.screenshot", {
+                commandId,
+                ...(before === undefined ? {} : { before }),
+              }),
+            );
+          yield* browser.execute(
+            own,
+            request("browser.open", { commandId: "c_open" }),
+          );
+          yield* browser.execute(
+            own,
+            request("browser.navigate", {
+              commandId: "c_nav",
+              url: `http://${PUBLIC_TEST_HOST}:${String(port)}/`,
+            }),
+          );
+          const before = yield* shoot("c_before");
+          if (before.method !== "browser.screenshot")
+            throw new TypeError("not a screenshot");
+          yield* Effect.forEach(
+            Array.from({ length: 31 }, (_, index) => `c_fill_${String(index)}`),
+            (commandId) => shoot(commandId),
+            { discard: true },
+          );
+          const folder = join(artifactDirectory, "session_a");
+          expect(readdirSync(folder)).toHaveLength(32);
+          const after = yield* shoot("c_after", before.image.artifactId);
+          expect(after).toMatchObject({
+            pair: { before: { artifactId: before.image.artifactId } },
+          });
+          expect(readdirSync(folder)).toHaveLength(32);
+          expect(readdirSync(folder)).toContain(
+            `${before.image.artifactId}.png`,
+          );
+        }).pipe(Effect.scoped),
+      120_000,
     );
   },
 );

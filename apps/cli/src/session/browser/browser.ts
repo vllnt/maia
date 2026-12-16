@@ -77,13 +77,12 @@ type ScreenshotPair = Extract<
 /** A before and after pair: each capture's artifact and digest, the URL and the viewport. */
 const pairEntries = (pair: ScreenshotPair): Entries => {
   if (pair === undefined) return [];
-  const { after, before, fullPage, url, viewport } = pair;
-  const size = `${String(viewport.width)}x${String(viewport.height)}`;
+  const { after, before, url, viewport } = pair;
   return [
     ["Before", `${before.artifactId} ${before.sha256}`],
     ["After", `${after.artifactId} ${after.sha256}`],
     ["URL", url],
-    ["Viewport", fullPage ? `${size} full page` : size],
+    ["Viewport", `${String(viewport.width)}x${String(viewport.height)}`],
   ];
 };
 

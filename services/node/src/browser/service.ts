@@ -41,7 +41,8 @@ import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import {
   type BrowserArtifact,
-  readBrowserArtifactDigest,
+  pngSize,
+  readBrowserArtifact,
   storeBrowserArtifact,
 } from "./artifacts.js";
 import { detectBrowserAutomation, nodeSearchPath } from "./automation.js";
@@ -330,9 +331,12 @@ const requireSession = (
 
 type Performed = { readonly extra?: Stored; readonly stored: Stored };
 
+type PngSize = ReturnType<typeof pngSize>;
+
+/** A capture a pair compares: its stored artifact, its URL and its size in pixels. */
 type Capture = {
-  readonly fullPage: boolean;
   readonly image: BrowserArtifact;
+  readonly size: PngSize;
   readonly url: string;
 };
 
@@ -342,7 +346,6 @@ const earlierCapture = Schema.decodeUnknownOption(
       image: Schema.Struct({
         artifactId: Schema.String,
         bytes: Schema.Number,
-        fullPage: Schema.Boolean,
         sha256: Schema.String,
       }),
       page: Schema.Struct({ url: Schema.String }),
@@ -366,6 +369,9 @@ const screenshotReceipt = (
       .get(BROWSER_AGGREGATE_TYPE, sessionId, artifactId),
   ).pipe(Effect.map((row) => earlierCapture(row?.resultJson)));
 
+const sha256Of = (png: Uint8Array): string =>
+  createHash("sha256").update(png).digest("hex");
+
 /**
  * The Session's earlier screenshot a pair names as its before: a receipt on
  * this Session's browser records it, and its stored PNG still matches.
@@ -380,64 +386,53 @@ const beforeCapture = (
     if (Option.isNone(recorded))
       return yield* failure(
         "resource_not_found",
-        "The before capture is not a screenshot this Session's browser took.",
+        "No screenshot of this Session's browser stored the before capture: take the before screenshot again.",
       );
     const { image, page } = recorded.value;
-    const stored = yield* readBrowserArtifactDigest(
+    const stored = yield* readBrowserArtifact(
       context.artifactDirectory,
       sessionId,
       artifactId,
     );
-    if (!Option.contains(stored, image.sha256))
+    if (Option.isNone(stored) || sha256Of(stored.value) !== image.sha256)
       return yield* failure(
         "resource_not_found",
-        "The Node no longer holds the before capture unchanged: capture it again.",
+        "The Node no longer holds the before capture unchanged: take the before screenshot again.",
       );
-    return { fullPage: image.fullPage, image, url: page.url };
+    return { image, size: pngSize(stored.value), url: page.url };
   });
 
-const pairOf = (before: Capture, after: Capture) => {
-  if (before.url !== after.url || before.fullPage !== after.fullPage)
-    return failure(
-      "browser_pair_mismatch",
-      "The before capture shows another URL or capture mode: capture the same URL the same way.",
-    );
-  const capture = ({ image }: Capture) => ({
-    artifactId: image.artifactId,
-    bytes: image.bytes,
-    sha256: image.sha256,
-  });
-  return Effect.succeed({
-    after: capture(after),
-    before: capture(before),
-    fullPage: after.fullPage,
-    url: after.url,
+/** Refuses an after capture that shows another URL or size than the before one. */
+const matchPair = (
+  before: Capture,
+  after: Pick<Capture, "size" | "url">,
+): Effect.Effect<void, NodeRuntimeError> =>
+  before.url === after.url &&
+  before.size !== undefined &&
+  before.size.width === after.size?.width &&
+  before.size.height === after.size.height
+    ? Effect.void
+    : failure(
+        "browser_pair_mismatch",
+        "The before capture shows another URL or viewport: capture the same URL's viewport.",
+      );
+
+const pairOf = (before: Capture, after: BrowserArtifact, url: string) => {
+  const { artifactId, bytes, sha256 } = before.image;
+  return {
+    after,
+    before: { artifactId, bytes, sha256 },
+    url,
     viewport: BROWSER_VIEWPORT,
-  });
+  };
 };
-
-/** Captures the page and stores the PNG as the Session's artifact. */
-const capture = (
-  context: ServiceContext,
-  sessionId: string,
-  fullPage: boolean,
-) =>
-  Effect.gen(function* () {
-    const taken = yield* context.host.screenshot(sessionId, fullPage);
-    const artifact = yield* storeBrowserArtifact(
-      context.artifactDirectory,
-      sessionId,
-      taken.png,
-    );
-    const image = { ...artifact, fullPage, mediaType: "image/png" };
-    return { image, page: taken.page, png: taken.png };
-  });
 
 /**
  * Takes the screenshot and keeps it as the Session's artifact; the first
  * answer carries its bytes. A named `before` capture makes the two a pair
- * of one URL and viewport; the Node refuses the pair, before any receipt,
- * when it cannot prove the before capture or the two differ.
+ * of one URL and viewport. The Node refuses the pair, before it stores the
+ * after capture or records a receipt, when it cannot prove the before
+ * capture or the two differ; storing the after capture keeps the before.
  */
 const takeScreenshot = (
   context: ServiceContext,
@@ -445,16 +440,22 @@ const takeScreenshot = (
   parameters: { readonly before?: string; readonly fullPage?: boolean },
 ) =>
   Effect.gen(function* () {
-    const fullPage = parameters.fullPage ?? false;
+    const { before: beforeId, fullPage = false } = parameters;
     const before =
-      parameters.before === undefined
+      beforeId === undefined
         ? undefined
-        : yield* beforeCapture(context, sessionId, parameters.before);
-    const { image, page, png } = yield* capture(context, sessionId, fullPage);
+        : yield* beforeCapture(context, sessionId, beforeId);
+    const { page, png } = yield* context.host.screenshot(sessionId, fullPage);
+    if (before !== undefined)
+      yield* matchPair(before, { size: pngSize(png), url: page.url });
+    const artifact = yield* storeBrowserArtifact(
+      context.artifactDirectory,
+      sessionId,
+      { keep: beforeId, png },
+    );
+    const image = { ...artifact, mediaType: "image/png" };
     const pair =
-      before === undefined
-        ? {}
-        : { pair: yield* pairOf(before, { fullPage, image, url: page.url }) };
+      before === undefined ? {} : { pair: pairOf(before, artifact, page.url) };
     const data = Buffer.from(png).toString("base64");
     return {
       extra: { image: { ...image, data } },

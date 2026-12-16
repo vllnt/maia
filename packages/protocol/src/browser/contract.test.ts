@@ -215,15 +215,17 @@ describe("browser results", () => {
     expect(screenshot.safeParse({ before: "", commandId: "c2" }).success).toBe(
       false,
     );
-    const image = {
-      ...capture("artifact_02", "b"),
-      fullPage: false,
-      mediaType: "image/png",
-    };
+    expect(
+      screenshot.safeParse({
+        before: "artifact_01",
+        commandId: "c2",
+        fullPage: true,
+      }).success,
+    ).toBe(false);
+    const image = { ...capture("artifact_02", "b"), mediaType: "image/png" };
     const pair = {
       after: capture("artifact_02", "b"),
       before: capture("artifact_01", "a"),
-      fullPage: false,
       url: page.url,
       viewport: { height: 800, width: 1280 },
     };
@@ -232,13 +234,18 @@ describe("browser results", () => {
     [
       { ...pair, after: capture("artifact_03", "b") },
       { ...pair, url: "https://example.com/other" },
-      { ...pair, fullPage: true },
       { ...pair, before: capture("artifact_02", "b") },
     ].forEach((bad) => {
       expect(screenshotResult.safeParse({ ...taken, pair: bad }).success).toBe(
         false,
       );
     });
+    expect(
+      screenshotResult.safeParse({
+        ...taken,
+        image: { ...image, fullPage: false },
+      }).success,
+    ).toBe(false);
   });
 
   it("bounds a snapshot to 65536 UTF-8 bytes", () => {

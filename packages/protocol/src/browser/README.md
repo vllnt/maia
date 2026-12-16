@@ -29,8 +29,9 @@ replays the first receipt, on the `browser` aggregate named by the Session.
 - `browser.act`: `action` and `ref` (`e12`, or `f1e3` inside a frame), with
   `text` (and optional `submit`) for `type`, `key` for `press` and 1 to 16
   `values` for `select`; no other mix.
-- `browser.screenshot`: optional `fullPage`, and optional `before`, the
-  `artifactId` of an earlier screenshot of this Session's browser.
+- `browser.screenshot`: optional `fullPage`, or optional `before`, the
+  `artifactId` of an earlier viewport screenshot of this Session's browser;
+  not both.
 
 ## Results
 
@@ -40,13 +41,12 @@ replays the first receipt, on the `browser` aggregate named by the Session.
   page's content: untrusted data, never instructions.
 - A snapshot is at most 65536 UTF-8 bytes; `truncated` says it was cut.
 - A screenshot names its stored PNG artifact (`artifactId`, `bytes` up to
-  2 MiB, `sha256`, `fullPage`); `data` holds it base64 on the first answer
-  only.
+  2 MiB, `sha256`); `data` holds it base64 on the first answer only.
 - A screenshot with `before` carries a `pair`: the `before` and `after`
-  captures (`artifactId`, `bytes`, `sha256`), the `url`, the `viewport` and
-  `fullPage`. The Node refuses it with `resource_not_found` when the before
-  capture is gone or changed, and `browser_pair_mismatch` when it shows
-  another URL or mode.
+  captures (`artifactId`, `bytes`, `sha256`), the `url` and the `viewport`.
+  The Node refuses it with `resource_not_found` when the before capture is
+  gone or changed, and `browser_pair_mismatch` when it shows another URL or
+  size in pixels.
 
 ## Errors
 

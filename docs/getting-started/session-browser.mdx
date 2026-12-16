@@ -24,9 +24,9 @@ The page's title, URL, text and snapshot are the page's own content. They are un
 
 ## Prove a UI change
 
-An agent proves a UI change with two screenshots of one URL at one viewport, kept as a pair:
+An agent proves a UI change with two viewport screenshots of one URL, kept as a pair:
 
-1. Before the change, it opens the page and takes `browser_screenshot`. The answer names the capture's `artifactId`.
+1. Before the change, it opens the page and takes `browser_screenshot` of the viewport. The answer names the capture's `artifactId`.
 2. It makes the change, loads the same URL again and takes `browser_screenshot` with `before` set to that `artifactId`.
 
 The second answer carries a `pair`, which the screenshot's receipt keeps:
@@ -36,16 +36,15 @@ The second answer carries a `pair`, which the screenshot's receipt keeps:
   "before": { "artifactId": "artifact_…", "bytes": 48213, "sha256": "…" },
   "after": { "artifactId": "artifact_…", "bytes": 49120, "sha256": "…" },
   "url": "http://localhost:3000/settings",
-  "viewport": { "width": 1280, "height": 800 },
-  "fullPage": false
+  "viewport": { "width": 1280, "height": 800 }
 }
 ```
 
 The agent cites the pair by its receipt, for example in a pull request description, and `maia receipt show <command-id>` reads it back. The Node records a pair only when it can prove both captures:
 
-- The before capture must be a screenshot this Session's browser took, its PNG still stored unchanged; otherwise the screenshot is refused with `resource_not_found`. A Session keeps its newest 32 screenshots, so take the after capture before older ones are dropped.
-- Both captures must show the same URL with the same `fullPage`; otherwise `browser_pair_mismatch`.
-- When the after capture fails, the Node records nothing, as with any screenshot.
+- The before capture must be a screenshot this Session's browser took, its PNG still stored unchanged; otherwise the screenshot is refused with `resource_not_found`, and the agent takes the before screenshot again. Storing the after capture never drops its before capture, even at the Session's 32 screenshots.
+- Both captures must show the same URL at the same size in pixels; otherwise `browser_pair_mismatch`. A pair takes viewport captures only: `before` with `fullPage` is refused.
+- When the Node refuses a pair, or the after capture fails, it stores no file and records no receipt.
 
 Every capture uses the same 1280 by 800 viewport. To reach a local development server, the Project's guard must allow private addresses ([The network the browser reaches](#the-network-the-browser-reaches)).
 
