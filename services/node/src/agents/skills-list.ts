@@ -22,6 +22,7 @@ import {
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerService,
   type ResolvedSkillsPackage,
+  SharedReadDenialError,
   SKILLS_LISTING_ARGUMENTS,
   SKILLS_LISTING_FIXED_ENVIRONMENT,
   SKILLS_LISTING_INHERITED_KEYS,
@@ -37,7 +38,17 @@ export type SkillFolder = {
   /** `~/...`, relative to the user's real home. */
   readonly path: string;
 };
+/**
+ * The helper refused the read because Maia's protected data lies below a
+ * shared sticky folder; `folder` names it when the helper did.
+ */
+export type SharedAncestorRefusal = {
+  readonly folder?: string;
+  readonly reason: "read_denial_shared_ancestor";
+  readonly status: "unavailable";
+};
 export type SkillsReading =
+  | SharedAncestorRefusal
   | { readonly folders: readonly SkillFolder[]; readonly status: "ok" }
   | { readonly reason: SkillsReason; readonly status: "unavailable" };
 
@@ -111,7 +122,10 @@ type Context = {
   readonly timeout: Duration.Input;
 };
 type Entry = { readonly agents: readonly string[]; readonly path: string };
-type Output = { readonly reason: SkillsReason } | { readonly stdout: string };
+type Output =
+  | { readonly reason: SkillsReason }
+  | { readonly refusal: SharedAncestorRefusal }
+  | { readonly stdout: string };
 
 const unavailable = (reason: SkillsReason): SkillsReading => ({
   reason,
@@ -250,6 +264,20 @@ const fenceIfUnknown = (
     }
   });
 
+/** A refusal that names Maia's data below a shared folder keeps that folder; any other failure reads as `failed`. */
+const failedOutput = (error: unknown): Output =>
+  error instanceof SharedReadDenialError
+    ? {
+        refusal: {
+          ...(error.folder === "" || error.folder.length > MAX_PATH_LENGTH
+            ? {}
+            : { folder: error.folder }),
+          reason: "read_denial_shared_ancestor",
+          status: "unavailable",
+        },
+      }
+    : { reason: "failed" };
+
 const outputOf = (
   context: Context,
   artifact: ResolvedSkillsPackage,
@@ -258,7 +286,7 @@ const outputOf = (
   Effect.gen(function* () {
     const started = yield* Ref.make(Option.none<ManagedProcess>());
     return yield* run(context, { artifact, home }, started).pipe(
-      Effect.orElseSucceed((): Output => ({ reason: "failed" })),
+      Effect.catch((error) => Effect.succeed(failedOutput(error))),
       Effect.onExit(() => fenceIfUnknown(context.fenced, started)),
     );
   });
@@ -331,6 +359,7 @@ const readAll = (context: Context) =>
       .pipe(Effect.option);
     if (Option.isNone(home)) return unavailable("failed");
     const output = yield* outputOf(context, artifact.value, home.value);
+    if ("refusal" in output) return output.refusal;
     return "reason" in output
       ? unavailable(output.reason)
       : yield* foldersFrom(context, home.value, output.stdout);

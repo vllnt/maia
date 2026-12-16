@@ -167,16 +167,27 @@ const detectReason = Schema.Literals([
   "timeout",
   "unsupported",
 ]);
-/** The user-scope Skills read: `ok`, or unreadable for one bounded reason. */
+const detectPath = Schema.String.check(Schema.isBetweenLength(1, 512));
+/**
+ * The user-scope Skills read: `ok`, or unreadable for one bounded reason.
+ * `read_denial_shared_ancestor`: Maia's protected data lies below `folder`,
+ * a shared sticky folder such as `/var/tmp`, so the Node refuses to start the
+ * read rather than run it unprotected.
+ */
 const detectScope = Schema.Union([
   Schema.Struct({ status: Schema.Literal("ok") }),
   Schema.Struct({
     reason: detectReason,
     status: Schema.Literal("unavailable"),
   }),
+  Schema.Struct({
+    folder: Schema.optional(detectPath),
+    reason: Schema.Literal("read_denial_shared_ancestor"),
+    status: Schema.Literal("unavailable"),
+  }),
 ]);
 const detectFolder = Schema.Struct({
-  path: Schema.String.check(Schema.isBetweenLength(1, 512)),
+  path: detectPath,
   scope: Schema.Literal("user"),
 });
 const MAX_DETECT_FOLDERS = 8;

@@ -58,6 +58,12 @@ export const runAgentsList = (
 /** The exit category of a read that ran but could not read one scope. */
 const EXIT_PARTIAL = 70;
 
+/** Why a shared-folder refusal happened and the fix, the same one the Node settings page names. */
+const sharedAncestorHint = (folder: string | undefined): string =>
+  `Maia's runtime folder or Maia home lies below ${
+    folder === undefined ? "a shared folder" : `the shared folder ${folder}`
+  }, which other users can write, so the Node will not read Skills. Set XDG_RUNTIME_DIR (or runtime.root) and MAIA_HOME to private folders, for example under $HOME, then restart the Node.`;
+
 /** A scope the Node could not read keeps the result and ends `ok: false` with the bounded reason as the code. */
 const writeDetect =
   (context: CommandContext) =>
@@ -74,6 +80,9 @@ const writeDetect =
           message: `The user Skills folders are unavailable: ${scope.reason}.`,
           retryable: scope.reason === "timeout",
         },
+        ...(scope.reason === "read_denial_shared_ancestor"
+          ? { hint: sharedAncestorHint(scope.folder) }
+          : {}),
         ok: false,
       },
       formatAgentsResult,
