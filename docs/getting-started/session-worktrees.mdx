@@ -125,13 +125,15 @@ A confirmation cannot be revoked, only replaced. The Project keeps its confirmed
 
 When the setup runs, the Node keeps the digest of the script it ran with the Session's setup result, and it appends a `session.setup.completed` event with that digest and the outcome to the event journal. A setup that fails before any process exists (no `bwrap`, a command that is not found, a launch the process manager refuses) records no digest. Once the process starts, the digest is recorded, whether the script ran and failed or `bwrap` started and failed its own setup.
 
-Before the removal, the Node appends one `session.teardown.completed` event per Session with the state and, when not `succeeded`, the reason:
+Before the removal, the Node appends one `session.teardown.completed` event per Session with the state and, when not `succeeded`, a reason code:
 
-- `succeeded`: the teardown exited 0.
-- `failed`: the teardown exited with another code, ran past its time limit, or the sandbox refused it (`host_bubblewrap_missing`, for example). The reason names the exit code or the refusal.
-- `skipped`: the scripts are new or changed since the last confirmation, or the Node could not read them. Nothing ran.
+- `succeeded`: the teardown exited 0. No reason code.
+- `failed`: `timed_out` when the teardown ran past its time limit, otherwise `script_failed`: it exited with another code, or the sandbox refused it (`host_bubblewrap_missing`, for example).
+- `skipped`: `unconfirmed` when the scripts are new or changed since the last confirmation, `unreadable` when the Node could not read them. Nothing ran.
 
-The event keeps the digest of the scripts once the teardown process started, as the setup's does. The Node also logs a warning for a failed or skipped teardown. A teardown that already has its event never runs again, even when the removal itself is retried.
+The event keeps the digest of the scripts once the teardown process started, as the setup's does. The Node also logs a warning for a failed or skipped teardown, with the reason in words: the exit code or the refusal. A teardown that already has its event never runs again, even when the removal itself is retried.
+
+Both events are public, so `maia events read --kind session.setup.completed,session.teardown.completed` returns them. Their payloads hold identifiers, states, digests and reason codes, never text. A teardown event from a Node before reason codes (version 1, with the reason in words) stays in the journal but is never returned. A webhook does not deliver either event: webhooks send a fixed list of kinds.
 
 ## What contains the script
 

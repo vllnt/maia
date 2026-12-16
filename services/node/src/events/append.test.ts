@@ -112,7 +112,15 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     "session.detached",
     '{"holder":"maia","nativeId":"native_1","reason":"detach","runtime":"codex-cli","sessionId":"session_1"}',
   ],
+  [
+    "session.setup.completed",
+    `{"sessionId":"session_1","setupDigest":"${"a".repeat(64)}","state":"succeeded"}`,
+  ],
   ["session.status.changed", '{"from":null,"to":"idle"}'],
+  [
+    "session.teardown.completed",
+    '{"reasonCode":"unconfirmed","sessionId":"session_1","state":"skipped"}',
+  ],
   [
     "trigger.cancelled",
     `{"sessionId":"session_1","state":"cancelled","triggerIds":["trg_${"a".repeat(32)}"]}`,
@@ -218,6 +226,7 @@ describe("appendEvent", () => {
         aggregateSequence: 1n,
         kind: entry.kind,
         payloadJson: payloadOf(entry.kind),
+        version: entry.version,
       });
       expect(appended.sequence).toBe(BigInt(index + 1));
     });

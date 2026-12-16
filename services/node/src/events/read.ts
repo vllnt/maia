@@ -5,6 +5,7 @@ import {
   eventEnvelopeSchema,
   type EventsReadParameters,
   type EventsReadResult,
+  findEventKind,
   MAX_EVENTS_READ_LIMIT,
   MAX_EVENTS_READ_PAGE_BYTES,
 } from "@maiaos/protocol";
@@ -86,7 +87,7 @@ SELECT meta.epoch AS epoch, meta.node_id AS nodeId,
 FROM event_journal_meta AS meta LEFT JOIN (
   SELECT domain_events.* FROM domain_events, range
   WHERE global_sequence > range.start AND global_sequence <= range.start + ?
-    AND event_type IN (SELECT value FROM json_each(?))
+    AND schema_version = (SELECT value FROM json_each(?) WHERE key = event_type)
     AND (? = '' OR (aggregate_type = ? AND aggregate_id = ?))
   ORDER BY global_sequence LIMIT ?
 ) AS page ON 1
@@ -158,6 +159,16 @@ const statementOf = (database: DatabaseSync) => {
   return statement;
 };
 
+/**
+ * Each kind a read matches, with the one payload version it serves: the
+ * registered one. A row journaled at an older version, such as a teardown
+ * whose payload held free text, is never read.
+ */
+const registeredVersions = (kinds: readonly string[]) =>
+  Object.fromEntries(
+    kinds.map((kind) => [kind, findEventKind(kind)?.version ?? 1]),
+  );
+
 const rowsAfter = (
   database: DatabaseSync,
   input: {
@@ -172,7 +183,7 @@ const rowsAfter = (
   return statementOf(database).all(
     input.after,
     input.window,
-    JSON.stringify(input.kinds),
+    JSON.stringify(registeredVersions(input.kinds)),
     subject?.type ?? "",
     subject?.type ?? "",
     subject?.id ?? "",
