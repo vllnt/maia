@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -257,6 +258,110 @@ it("puts the files back and writes no receipt when a turn is queued during the r
     message: expect.stringContaining("put its files back") as unknown,
   });
   expect(await text(root, "README.md")).toBe("later\n");
+});
+
+/** A turn that starts as an agent's claim does: under the Session's permit, then it edits a file. */
+const agentTurn = (fixture: Fixture, root: string, sessionId: string) =>
+  fixture.service.checkpoints.exclusive(
+    sessionId,
+    Effect.sync(() => {
+      writeFileSync(join(root, "README.md"), "agent edit\n", "utf8");
+    }),
+  );
+
+it("holds a turn's claim until a refused rewind put the files back, so the turn's edit stays", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+  const minted = await preview(fixture, session.id, "1");
+  const agent: Promise<unknown>[] = [];
+  const racing = {
+    ...checkpointServices(fixture),
+    checkpoints: {
+      ...fixture.service.checkpoints,
+      rewind: (
+        input: Parameters<Fixture["service"]["checkpoints"]["rewind"]>[0],
+      ) =>
+        fixture.service.checkpoints.rewind(input).pipe(
+          Effect.tap(() =>
+            Effect.promise(() => queueTurn(fixture, session.id)),
+          ),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              agent.push(run(agentTurn(fixture, root, session.id)));
+            }),
+          ),
+          Effect.tap(() => Effect.yieldNow),
+        ),
+    },
+  };
+
+  const refused = await refusal(
+    executeCheckpointRequest(racing, confirmation(minted)),
+  );
+  await Promise.all(agent);
+
+  expect(refused).toMatchObject({ code: "storage_conflict" });
+  expect(await text(root, "README.md")).toBe("agent edit\n");
+});
+
+it("lets one of two rewinds of a Session apply and refuses the other, never mixing their files", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "two\n", "utf8");
+  await writeFile(join(root, "notes.txt"), "two notes\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_two"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+  const toOne = await previewAs(fixture, {
+    checkpointId: "1",
+    commandId: "command_one",
+    sessionId: session.id,
+  });
+  const toTwo = await previewAs(fixture, {
+    checkpointId: "2",
+    commandId: "command_two",
+    sessionId: session.id,
+  });
+
+  const settled = await Promise.allSettled([
+    run(confirm(fixture, toOne)),
+    run(confirm(fixture, toTwo)),
+  ]);
+
+  const applied = settled.flatMap((result, index) =>
+    result.status === "fulfilled" ? [index] : [],
+  );
+  expect(applied).toHaveLength(1);
+  const files = [await text(root, "README.md"), await text(root, "notes.txt")];
+  expect(files).toEqual(
+    applied[0] === 0 ? ["fixture\n", "notes\n"] : ["two\n", "two notes\n"],
+  );
+  const refused = settled.find(({ status }) => status === "rejected");
+  expect(refused).toMatchObject({
+    reason: {
+      message: expect.stringContaining(
+        "changed since the rewind preview",
+      ) as unknown,
+    },
+  });
+});
+
+it("names in the preview an ignored file the rewind overwrites, since no checkpoint keeps it", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "cache.txt"), "checkpointed\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, ".gitignore"), "cache.txt\n", "utf8");
+  await writeFile(join(root, "cache.txt"), "ignored work\n", "utf8");
+
+  const minted = await preview(fixture, session.id, "1");
+
+  expect(minted.changes).toEqual(
+    expect.arrayContaining([{ change: "added", path: "cache.txt" }]),
+  );
+  expect(minted.unsaved).toContain("cache.txt");
 });
 
 it("rewinds a confirmed checkpoint's files, keeps the files it replaced and writes one receipt", async () => {

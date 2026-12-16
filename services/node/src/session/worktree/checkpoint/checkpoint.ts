@@ -4,7 +4,7 @@ import {
   type SessionCheckpointListResult,
   type SessionCheckpointRewindPreviewResult,
 } from "@maiaos/protocol";
-import { Effect, type Scope } from "effect";
+import { Effect, type Scope, Semaphore } from "effect";
 
 import { hash } from "../../../canonical-json/index.js";
 import {
@@ -287,6 +287,36 @@ const changesBetween = (
     message: "Git could not compare the worktree with the checkpoint.",
   }).pipe(Effect.map(parseChanges));
 
+/**
+ * The files the rewind adds that the worktree holds already, outside any
+ * checkpoint: ignored or copied in. The rewind overwrites them and keeps no
+ * copy, so the preview names them.
+ */
+const overwritten = (worktree: CheckpointWorktree, added: readonly string[]) =>
+  added.length === 0
+    ? Effect.succeed([])
+    : required(worktree, {
+        gitArguments: [
+          "ls-files",
+          "-z",
+          "--others",
+          "--directory",
+          "--no-empty-directory",
+        ],
+        message: "Git could not list the worktree's untracked files.",
+      }).pipe(
+        Effect.map((output) => {
+          const present = output.split("\0").filter((entry) => entry !== "");
+          return added.filter((path) =>
+            present.some(
+              (entry) =>
+                entry === path ||
+                (entry.endsWith("/") && path.startsWith(entry)),
+            ),
+          );
+        }),
+      );
+
 /** What rewinding to the checkpoint would change; it writes nothing. */
 export const reviewRewind = Effect.fn("SessionCheckpoint.review")(function* (
   access: CheckpointAccess,
@@ -298,13 +328,18 @@ export const reviewRewind = Effect.fn("SessionCheckpoint.review")(function* (
   const { tree, uncommitted } = yield* worktree.snapshot;
   const changes = yield* changesBetween(worktree, tree, checkpoint.revision);
   const changed = new Set(changes.map(({ path }) => path));
+  const replaced = yield* overwritten(
+    worktree,
+    changes.flatMap(({ change, path }) => (change === "added" ? [path] : [])),
+  );
   return {
     changes: changes.slice(0, MAX_REWIND_PREVIEW_FILES),
     checkpointRevision: checkpoint.revision,
     totalChanges: changes.length,
-    unsaved: uncommitted
-      .filter((path) => changed.has(path))
-      .slice(0, MAX_REWIND_PREVIEW_FILES),
+    unsaved: [
+      ...uncommitted.filter((path) => changed.has(path)),
+      ...replaced,
+    ].slice(0, MAX_REWIND_PREVIEW_FILES),
     worktreeTree: tree,
   };
 });
@@ -420,6 +455,17 @@ export const dropCheckpoints = Effect.fn("SessionCheckpoint.drop")(function* (
 
 /** A coding Session's file checkpoints over the worktree service's Git. */
 export type SessionCheckpoints = {
+  /**
+   * Runs `effect` while it holds the Session's one permit. A rewind with its
+   * receipt, a turn's checkpoint and a turn's claim each take it, so a turn
+   * never starts during a rewind and two rewinds never overlap.
+   */
+  readonly exclusive: <TValue, TError, TContext>(
+    sessionId: string,
+    effect: Effect.Effect<TValue, TError, TContext>,
+  ) => Effect.Effect<TValue, TError, TContext>;
+  /** Drops the Session's permit once the Node prunes its worktree. */
+  readonly forget: (sessionId: string) => Effect.Effect<void>;
   readonly list: (sessionId: string) => Failing<readonly Checkpoint[]>;
   readonly review: (
     sessionId: string,
@@ -431,27 +477,63 @@ export type SessionCheckpoints = {
   readonly undo: (sessionId: string, kept: string) => Failing<void>;
 };
 
+/** One permit per Session, made on first use and dropped with the worktree. */
+const sessionPermits = () => {
+  const permits = new Map<string, Semaphore.Semaphore>();
+  const permitOf = (sessionId: string) => {
+    const known = permits.get(sessionId);
+    if (known !== undefined) return known;
+    const made = Semaphore.makeUnsafe(1);
+    permits.set(sessionId, made);
+    return made;
+  };
+  return {
+    exclusive: <TValue, TError, TContext>(
+      sessionId: string,
+      effect: Effect.Effect<TValue, TError, TContext>,
+    ) =>
+      Effect.suspend(() => Semaphore.withPermit(permitOf(sessionId), effect)),
+    forget: (sessionId: string) =>
+      Effect.sync(() => {
+        permits.delete(sessionId);
+      }),
+  };
+};
+
+/** Checkpoints the files after a turn ended; a failure stays in the log. */
+const loggedTurn = (
+  access: CheckpointAccess,
+  sessionId: string,
+  turnId: string,
+) =>
+  checkpointTurn(access, sessionId, turnId).pipe(
+    Effect.catch((error) =>
+      error.code === "configuration_invalid"
+        ? Effect.void
+        : Effect.logWarning(
+            "maia.node.session_checkpoint_failed",
+            new Map<string, unknown>([
+              ["code", error.code],
+              ["sessionId", sessionId],
+              ["turnId", turnId],
+            ]),
+          ),
+    ),
+  );
+
 export const makeSessionCheckpoints = (
   access: CheckpointAccess,
-): SessionCheckpoints => ({
-  list: (sessionId) => listCheckpoints(access, sessionId),
-  review: (sessionId, checkpointId) =>
-    reviewRewind(access, sessionId, checkpointId),
-  rewind: (input) => rewindTo(access, input),
-  turn: (sessionId, turnId) =>
-    checkpointTurn(access, sessionId, turnId).pipe(
-      Effect.catch((error) =>
-        error.code === "configuration_invalid"
-          ? Effect.void
-          : Effect.logWarning(
-              "maia.node.session_checkpoint_failed",
-              new Map<string, unknown>([
-                ["code", error.code],
-                ["sessionId", sessionId],
-                ["turnId", turnId],
-              ]),
-            ),
-      ),
-    ),
-  undo: (sessionId, kept) => undoRewind(access, sessionId, kept),
-});
+): SessionCheckpoints => {
+  const { exclusive, forget } = sessionPermits();
+  return {
+    exclusive,
+    forget,
+    list: (sessionId) => listCheckpoints(access, sessionId),
+    review: (sessionId, checkpointId) =>
+      reviewRewind(access, sessionId, checkpointId),
+    rewind: (input) => rewindTo(access, input),
+    turn: (sessionId, turnId) =>
+      exclusive(sessionId, loggedTurn(access, sessionId, turnId)),
+    undo: (sessionId, kept) => undoRewind(access, sessionId, kept),
+  };
+};

@@ -247,6 +247,11 @@ const UNUSED_WORKTREE_OPERATIONS = {
   branches: unused,
   checkpoint: unused,
   checkpoints: {
+    exclusive: <TValue, TError, TContext>(
+      _sessionId: string,
+      effect: Effect.Effect<TValue, TError, TContext>,
+    ) => effect,
+    forget: () => Effect.void,
     list: unused,
     review: unused,
     rewind: unused,

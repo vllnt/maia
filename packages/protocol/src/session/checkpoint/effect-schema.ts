@@ -82,7 +82,8 @@ export const sessionCheckpointRewindConfirmParametersEffectSchema =
  * What a rewind would change, read without changing anything: each file it
  * adds, rewrites or removes, and `unsaved`, the changed files holding work
  * no commit of the Session's branch has. The rewind keeps that work in a new
- * `rewind` checkpoint first.
+ * `rewind` checkpoint first, except an ignored or copied file it overwrites,
+ * which no checkpoint holds.
  */
 export const sessionCheckpointRewindPreviewResultEffectSchema = Schema.Struct({
   ...rewindConfirmation,

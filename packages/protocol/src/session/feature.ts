@@ -341,7 +341,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List a coding Session's file checkpoints, oldest first: one after each turn ended, and one of the files each rewind replaced. Only a person rewinds a worktree to one.",
+          "List a coding Session's file checkpoints, oldest first; only a person rewinds.",
         destructive: false,
         readOnly: true,
       },

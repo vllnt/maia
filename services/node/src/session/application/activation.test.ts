@@ -1656,7 +1656,7 @@ describe("session activation runtime interrupt routing", () => {
             parameters: sendParameters,
             requestDigest: turnSendRequestDigest(sendParameters),
           });
-          yield* activeDatabase.claimNextQueuedTurn(created.session.id);
+          yield* input.turns.claimNext();
           yield* activeDatabase.markTurnRunning({
             runtimeTurnId: "runtime_turn_interrupt",
             turnId: sent.turn.id,
@@ -1693,6 +1693,10 @@ describe("session activation runtime interrupt routing", () => {
           runtime: runtime(activePaths),
           worktrees: {
             checkpoints: {
+              exclusive: (sessionId, effect) =>
+                Effect.sync(() => {
+                  checkpointCalls.push(`${sessionId} claim`);
+                }).pipe(Effect.andThen(effect)),
               turn: (sessionId, turnId) =>
                 Effect.sync(() => {
                   checkpointCalls.push(
@@ -1709,7 +1713,8 @@ describe("session activation runtime interrupt routing", () => {
     );
 
     expect(settlementCalls).toHaveLength(1);
-    expect(checkpointCalls).toEqual([
+    expect(checkpointCalls.at(0)).toBe(`${created.session.id} claim`);
+    expect(checkpointCalls.filter((call) => !call.endsWith(" claim"))).toEqual([
       `${created.session.id} ${settlementCalls[0] ?? ""} after 1`,
     ]);
     expect(legacyInterruptCalls).toEqual([]);

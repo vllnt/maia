@@ -164,15 +164,20 @@ const dropLogged = (
 /** The sweep that runs each Project's teardown and drops its checkpoints, then removes the worktree. */
 const pruneDueWithTeardown = (
   input: SessionWorktreeServiceInput,
+  checkpoints: SessionCheckpoints,
 ): Effect.Effect<number> =>
   pruneDue(input, (record) =>
     teardownBeforeRemoval(input, record).pipe(
       Effect.andThen(dropLogged(input, record)),
+      Effect.andThen(checkpoints.forget(record.sessionId)),
     ),
   );
 
-const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
-  pruneDueWithTeardown(input).pipe(
+const runPruning = (
+  input: SessionWorktreeServiceInput,
+  checkpoints: SessionCheckpoints,
+): Effect.Effect<never> =>
+  pruneDueWithTeardown(input, checkpoints).pipe(
     Effect.repeat(
       Schedule.spaced(
         Duration.millis(
@@ -201,33 +206,39 @@ const discardLogged = (
     ),
   );
 
+/** The root of the Workspace's live worktree, or nothing when it has none. */
+const livePath = (input: SessionWorktreeServiceInput, workspaceId: string) =>
+  requireLiveWorktree(input, workspaceId).pipe(
+    Effect.map(({ rootPath }) => rootPath),
+    Effect.catchIf(
+      (error) => error.code === "repository_invalid",
+      () => Effect.undefined,
+    ),
+  );
+
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
-): SessionWorktreeService => ({
-  approveSetup: (approval) => approveSessionSetup(input, approval),
-  branches: (parameters) => listWorkspaceBranches(input, parameters),
-  checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
-  checkpoints: makeSessionCheckpoints(checkpointAccess(input)),
-  codeHost: (parameters) => showWorkspaceCodeHost(input, parameters),
-  create: (parameters, actorId) =>
-    createSessionWorktree(input, parameters, actorId),
-  diff: (parameters) => diffSessionWorktree(input, parameters),
-  discard: (workspaceId) => discardLogged(input, workspaceId),
-  gitStatus: (parameters) => sessionGitStatus(input, parameters),
-  path: (workspaceId) =>
-    requireLiveWorktree(input, workspaceId).pipe(
-      Effect.map(({ rootPath }) => rootPath),
-      Effect.catchIf(
-        (error) => error.code === "repository_invalid",
-        () => Effect.undefined,
-      ),
-    ),
-  prepare: (sessionId, syncedSkills) =>
-    prepareSessionWorktree(input, sessionId, syncedSkills),
-  pruneAfter: pruneAfter(input),
-  pruneDue: pruneDueWithTeardown(input),
-  reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
-  runPruning: runPruning(input),
-  ship: makeSessionShipGit(shipWorktreeAccess(input)),
-  snapshot: (record) => snapshotSessionWorktree(input, record),
-});
+): SessionWorktreeService => {
+  const checkpoints = makeSessionCheckpoints(checkpointAccess(input));
+  return {
+    approveSetup: (approval) => approveSessionSetup(input, approval),
+    branches: (parameters) => listWorkspaceBranches(input, parameters),
+    checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
+    checkpoints,
+    codeHost: (parameters) => showWorkspaceCodeHost(input, parameters),
+    create: (parameters, actorId) =>
+      createSessionWorktree(input, parameters, actorId),
+    diff: (parameters) => diffSessionWorktree(input, parameters),
+    discard: (workspaceId) => discardLogged(input, workspaceId),
+    gitStatus: (parameters) => sessionGitStatus(input, parameters),
+    path: (workspaceId) => livePath(input, workspaceId),
+    prepare: (sessionId, syncedSkills) =>
+      prepareSessionWorktree(input, sessionId, syncedSkills),
+    pruneAfter: pruneAfter(input),
+    pruneDue: pruneDueWithTeardown(input, checkpoints),
+    reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
+    runPruning: runPruning(input, checkpoints),
+    ship: makeSessionShipGit(shipWorktreeAccess(input)),
+    snapshot: (record) => snapshotSessionWorktree(input, record),
+  };
+};

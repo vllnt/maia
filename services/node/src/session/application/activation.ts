@@ -83,8 +83,13 @@ export type SessionActivationRuntime = {
  * injected: `synced` lists the synced Skills it wrote and those it skipped.
  */
 export type SessionWorktreePreparation = {
-  /** Checkpoints a coding Session's files after each of its turns ends; it never fails. */
+  /** A coding Session's file checkpoints: one after each turn ends, and the permit a turn's claim takes. */
   readonly checkpoints?: {
+    readonly exclusive: <TValue, TError, TContext>(
+      sessionId: string,
+      effect: Effect.Effect<TValue, TError, TContext>,
+    ) => Effect.Effect<TValue, TError, TContext>;
+    /** Checkpoints the files after a turn ended; it never fails. */
     readonly turn: (sessionId: string, turnId: string) => Effect.Effect<void>;
   };
   readonly prepare: (
@@ -310,17 +315,27 @@ const turnSettingsOf = ({
         ...(useDefaultEffort === true ? { useDefaultEffort } : {}),
       };
 
-/** Checkpoints a coding Session's files once each turn settled; a checkpoint never fails the turn. */
+/**
+ * A coding Session's turns under its checkpoints: each turn claim holds the
+ * Session's permit, so none starts during a rewind, and
+ * each settled turn checkpoints the files. A checkpoint never fails the turn.
+ */
 const checkpointingTurns = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
   turns: PiManagedTurnOperations,
 ): PiManagedTurnOperations => {
-  const checkpoint = (turnId: string): Effect.Effect<void> =>
-    services.worktrees?.checkpoints?.turn(activation.sessionId, turnId) ??
-    Effect.void;
+  const checkpoints = services.worktrees?.checkpoints;
+  if (checkpoints === undefined) return turns;
+  const { sessionId } = activation;
+  const checkpoint = (turnId: string) => checkpoints.turn(sessionId, turnId);
   return {
     ...turns,
+    claimNext: (refuseWhen, adoptedTurnId) =>
+      checkpoints.exclusive(
+        sessionId,
+        turns.claimNext(refuseWhen, adoptedTurnId),
+      ),
     onCompleted: (input) =>
       turns.onCompleted(input).pipe(Effect.andThen(checkpoint(input.turnId))),
     onFailed: (input) =>

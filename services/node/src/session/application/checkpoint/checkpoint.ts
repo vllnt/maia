@@ -50,6 +50,11 @@ type RewindReview = Pick<
  * failed.
  */
 export type SessionCheckpointPort = {
+  /** Runs `effect` while it holds the Session's one permit, which a turn's claim also takes. */
+  readonly exclusive: <TValue>(
+    sessionId: string,
+    effect: Result<TValue>,
+  ) => Result<TValue>;
   readonly list: (sessionId: string) => Result<readonly Checkpoint[]>;
   readonly review: (
     sessionId: string,
@@ -212,7 +217,39 @@ const undoUnrecorded = <TValue>(
     ),
   );
 
-/** A new confirmation: the preview's proof, the Session at its revision with no turn queued or running, then the rewind and its receipt. */
+/**
+ * The rewind and its receipt under the Session's permit: no turn queued or
+ * running, then the files, then the receipt, which puts the files back when
+ * it fails. No turn claim runs until the rewind lets the permit go.
+ */
+const rewindHeld = Effect.fn("Session.rewindHeld")(function* (
+  services: CheckpointServices,
+  checkpoints: SessionCheckpointPort,
+  {
+    digest,
+    parameters,
+  }: { readonly digest: string; readonly parameters: Confirmation },
+) {
+  if (
+    yield* services.database.sessionWorktrees.turnActive(parameters.sessionId)
+  )
+    return yield* Effect.fail(turnRuns());
+  const kept = yield* checkpoints.rewind(parameters);
+  return yield* undoUnrecorded(
+    checkpoints,
+    { kept, sessionId: parameters.sessionId },
+    services.database.sessionWorktrees.recordRewind({
+      actorId: services.actorId,
+      checkpointId: parameters.checkpointId,
+      commandId: parameters.commandId,
+      kept,
+      requestDigest: digest,
+      sessionId: parameters.sessionId,
+    }),
+  );
+});
+
+/** A new confirmation: the preview's proof and the Session at its revision, then the rewind under the Session's permit. */
 const confirmNew = Effect.fn("Session.rewindConfirmNew")(function* (
   services: CheckpointServices,
   parameters: Confirmation,
@@ -227,20 +264,9 @@ const confirmNew = Effect.fn("Session.rewindConfirmNew")(function* (
     operation: "rewind",
     parameters,
   });
-  if (yield* services.database.sessionWorktrees.turnActive(session.id))
-    return yield* Effect.fail(turnRuns());
-  const kept = yield* checkpoints.rewind(parameters);
-  return yield* undoUnrecorded(
-    checkpoints,
-    { kept, sessionId: session.id },
-    services.database.sessionWorktrees.recordRewind({
-      actorId: services.actorId,
-      checkpointId: parameters.checkpointId,
-      commandId: parameters.commandId,
-      kept,
-      requestDigest: digest,
-      sessionId: parameters.sessionId,
-    }),
+  return yield* checkpoints.exclusive(
+    session.id,
+    rewindHeld(services, checkpoints, { digest, parameters }),
   );
 });
 
