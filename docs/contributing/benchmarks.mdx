@@ -934,8 +934,7 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   runs from the snapshot to the verifier's verdict.
 - `restore-source-stopped`: the same run and checks, with Node A stopped
   after its snapshot and before Node B restores it, as a restore onto
-  another machine finds it. It is not in the canary verification's
-  default list while the published canary fails it.
+  another machine finds it.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1191,9 +1190,10 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 
 By default it runs `audit-trail`, `backup-and-restore`,
 `confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
-`self-setup`, `start-and-send`, `steer`, `resume-after-restart` and
-`resume-after-kill`, with fewer runs than `bench:measure` takes, so the
-whole run fits a CI job of under 30 minutes.
+`restore-source-stopped`, `self-setup`, `start-and-send`, `steer`,
+`resume-after-restart` and `resume-after-kill`, with fewer runs than
+`bench:measure` takes, so the whole run fits a CI job of under 30
+minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its

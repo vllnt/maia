@@ -72,6 +72,7 @@ export const CANARY_PLAN = {
   ["first-run"]: ["--runs", "1"],
   ["provider-connect"]: ["--runs", "2"],
   ["remote-node"]: ["--runs", "1"],
+  ["restore-source-stopped"]: ["--runs", "1"],
   ["resume-after-kill"]: ["--runs", "3"],
   ["resume-after-restart"]: ["--runs", "3"],
   ["self-setup"]: ["--runs", "2"],
