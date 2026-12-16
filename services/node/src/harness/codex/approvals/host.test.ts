@@ -49,6 +49,7 @@ describe("a host-authority Session's approval requests", () => {
       forSessionOffered: false,
       kind: "command",
       reason: "Runs outside the sandbox.",
+      subject: { command: "node --version", kind: "command" },
       summary: "node --version\n(in /work)",
     });
   });
@@ -62,6 +63,7 @@ describe("a host-authority Session's approval requests", () => {
     expect(ask).toMatchObject({
       forSessionOffered: false,
       kind: "file_change",
+      subject: { kind: "file_change", paths: ["/work/a.txt", "/outside"] },
     });
     expect(ask?.summary).toMatch(
       /^update \/work\/a\.txt \(\+1 -1\)\npatch sha256:[\da-f]{64}\nwrite access to \/outside$/u,

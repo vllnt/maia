@@ -1452,8 +1452,9 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
 /**
  * Start and resume of a host-authority Session answer to the operator alone and
  * refuse while the Node's owner has the mode off; the persisted mode decides.
+ * An invalid tool rules file in the Project refuses either.
  */
-const requireHostAuthorityAllowed = Effect.fn("Session.requireHostAuthority")(
+const requireLaunchAllowed = Effect.fn("Session.requireLaunchAllowed")(
   function* (
     services: SessionRequestServices,
     sessionId: string,
@@ -1462,6 +1463,7 @@ const requireHostAuthorityAllowed = Effect.fn("Session.requireHostAuthority")(
     yield* requireOperatorForHostSession(services.database, sessionId, actorId);
     if (yield* isHostAuthoritySession(services.database, sessionId))
       yield* requireHostAuthorityEnabled(services.hostAuthority);
+    yield* services.database.toolRules.check(sessionId);
   },
 );
 
@@ -1662,7 +1664,7 @@ export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   actor: Omit<ResumeCommand, "requestDigest"> | string = LOCAL_USER_ACTOR_ID,
 ) {
   const identity = typeof actor === "string" ? { actorId: actor } : actor;
-  yield* requireHostAuthorityAllowed(
+  yield* requireLaunchAllowed(
     services,
     request.parameters.sessionId,
     identity.actorId,
@@ -1687,11 +1689,7 @@ export const startSessionRequest = Effect.fn("Session.start")(function* (
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
-  yield* requireHostAuthorityAllowed(
-    services,
-    request.parameters.sessionId,
-    actorId,
-  );
+  yield* requireLaunchAllowed(services, request.parameters.sessionId, actorId);
   const result = yield* persistOrReplaySessionStart(services, request, actorId);
   return yield* scheduleNewSessionActivation(
     activationServices(services),

@@ -16,6 +16,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  type ApprovalSubject,
   type BackgroundJobSink,
   ConversationActivityTracker,
   type ConversationAttachment,
@@ -53,6 +54,7 @@ import {
   type DenialReach,
   editTarget,
   guardToolUse,
+  isEditTool,
   placeCall,
   type ToolDecision,
 } from "./policy.js";
@@ -130,6 +132,23 @@ export const claudeQuestionAsk = (
   };
 };
 
+/** What a Project's tool rules match: a Bash command, or the file an editor writes. */
+const toolSubject = (call: {
+  readonly target: string;
+  readonly tool: string;
+  readonly toolInput: unknown;
+}): ApprovalSubject | undefined => {
+  if (
+    call.tool === "Bash" &&
+    Predicate.hasProperty(call.toolInput, "command") &&
+    typeof call.toolInput.command === "string"
+  )
+    return { command: call.toolInput.command, kind: "command" };
+  return isEditTool(call.tool) && call.target !== call.tool
+    ? { kind: "file_change", paths: [call.target] }
+    : undefined;
+};
+
 /**
  * The exact call a person approves: the tool, the real location its path
  * leads to, and its whole input.
@@ -142,13 +161,17 @@ export const claudeToolAsk = (
     readonly toolInput: unknown;
   },
   base: Base,
-): WorkerApprovalAsk => ({
-  ...base,
-  forSessionOffered: false,
-  kind: "tool",
-  reason: call.reason,
-  summary: `${call.target === call.tool ? call.tool : `${call.tool} on ${call.target}`}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
-});
+): WorkerApprovalAsk => {
+  const subject = toolSubject(call);
+  return {
+    ...base,
+    forSessionOffered: false,
+    kind: "tool",
+    reason: call.reason,
+    ...(subject === undefined ? {} : { subject }),
+    summary: `${call.target === call.tool ? call.tool : `${call.tool} on ${call.target}`}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
+  };
+};
 
 /**
  * Claude's tool input with the person's answers, keyed by each question's
