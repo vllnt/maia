@@ -105,8 +105,28 @@ const tagsOf = async (fixture, id) => {
   return [id, { canary: tags.canary, latest: tags.latest }];
 };
 
+/** A canary version, as the protocol shapes one. */
+const CANARY = /^\d+\.\d+\.\d+-canary\.[1-9]\d*$/u;
+
 /**
- * The canary published before `version`, past any nightly between them.
+ * The canary published before `version`, past any nightly between them,
+ * from what `pnpm view <package> versions --json` printed: a list, or a
+ * single string for a package with one version.
+ * @param {unknown} listed @param {string} version @returns {string | undefined}
+ */
+export const canaryBefore = (listed, version) => {
+  /** @type {ReadonlyArray<unknown>} */
+  const published = typeof listed === "string" ? [listed] : [listed].flat();
+  const canaries = published.filter(
+    /** @returns {each is string} */ (each) =>
+      typeof each === "string" && CANARY.test(each),
+  );
+  const index = canaries.indexOf(version);
+  return index > 0 ? canaries[index - 1] : undefined;
+};
+
+/**
+ * The canary published before `version` on the registry.
  * @param {Guarded} fixture @param {string} version
  */
 const releaseBefore = async (fixture, version) => {
@@ -118,10 +138,7 @@ const releaseBefore = async (fixture, version) => {
   ]);
   if (code !== 0)
     throw new Error(`pnpm view @maiaos/node versions exited ${String(code)}`);
-  /** @type {ReadonlyArray<string>} */
-  const published = JSON.parse(stdout);
-  const canaries = published.filter((each) => /-canary\.\d+$/u.test(each));
-  const older = canaries[canaries.indexOf(version) - 1];
+  const older = canaryBefore(JSON.parse(stdout), version);
   if (older === undefined)
     throw new Error(
       `the registry lists no @maiaos/node canary before ${version}`,
@@ -194,8 +211,9 @@ export const prepare = async (fixture) => {
   const tags = Object.fromEntries(
     await Promise.all(RELEASE_PACKAGES.map(({ id }) => tagsOf(fixture, id))),
   );
-  // The canary installs right after the tags, so no release published in
-  // between can set the two apart; the older release takes longer to find.
+  // The canary installs right after the tags, which leaves about a second
+  // for a release published meanwhile to set the two apart; the older
+  // release takes longer to find.
   const canary = await installed(fixture, "canary");
   const older = await releaseBefore(fixture, String(canary.version));
   const installs = [await installed(fixture, older), canary];
