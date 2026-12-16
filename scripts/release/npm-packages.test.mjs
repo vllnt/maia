@@ -935,6 +935,11 @@ void test("rejects each class of private data in a packed README, naming the cla
     ["10", "20", "30", "40"].join("."),
     term,
   );
+  assertPackedClassRejected(
+    "private hostname",
+    `https://${["db", "internal"].join(".")}/v1`,
+    term,
+  );
   assertPackedClassRejected("private term", term, term);
 });
 

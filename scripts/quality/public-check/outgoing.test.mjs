@@ -180,6 +180,23 @@ void test("refuses a home path in a commit or tag message and keeps templates", 
   assert.deepEqual(problems(templates, base), []);
 });
 
+void test("refuses a private hostname in a commit message or a draft", (context) => {
+  const { commit, problems } = fixture(context);
+  const base = commit({ add: { "a.txt": "a\n" } });
+  const name = ["db", "internal"].join(".");
+  const leaked = commit({
+    message: `fix: x\n\nIt failed on https://${name}/v1.\nconfig.internal stays.`,
+    parent: base,
+  });
+  assert.deepEqual(problems(leaked, base), [
+    `${short(leaked)} message line 3 holds a private hostname`,
+  ]);
+  const draft = draftProblems(`Seen at https://${name}/v1.`, withTerms("zeta"));
+  assert.deepEqual(draft.problems.slice(0, 1), [
+    "draft: line 1 holds a private hostname",
+  ]);
+});
+
 void test("refuses a planning path that only an intermediate commit holds", (context) => {
   const { commit, problems } = fixture(context);
   const base = commit({ add: { "a.txt": "a\n" } });
