@@ -15,7 +15,7 @@ import {
   type LocalNodeSuccessResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
-import { Effect, Option, Schema, type Scope, type Semaphore } from "effect";
+import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { constVoid } from "effect/Function";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
@@ -236,6 +236,11 @@ type Journal = {
 type ServiceContext = Journal & {
   readonly artifactDirectory: string;
   readonly host: BrowserHostService;
+  /**
+   * One screenshot at a time, from its checks to its receipt, so another
+   * screenshot's pruning cannot drop a pair's before capture first.
+   */
+  readonly screenshots: Semaphore.Semaphore;
 };
 
 const write = <TValue>(journal: Journal, operation: (now: string) => TValue) =>
@@ -523,7 +528,11 @@ const mutate = (context: ServiceContext, actorId: string, target: Target) =>
       persisted,
       persisted.duplicate ? {} : extra,
     );
-  });
+  }).pipe(
+    target.request.method === "browser.screenshot"
+      ? context.screenshots.withPermits(1)
+      : (effect) => effect,
+  );
 
 const snapshot = (
   context: ServiceContext,
@@ -601,6 +610,7 @@ export const makeBrowserService = (
       artifactDirectory,
       database,
       host,
+      screenshots: yield* Semaphore.make(1),
       semaphore,
     };
     return {
