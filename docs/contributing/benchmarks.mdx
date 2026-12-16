@@ -1253,22 +1253,23 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   Node starts on its default settings and was never set up. The runner
   reads the Node's active-Session cap with `maia node status`, writes a
   setup file that asks for 3 Session slots for the stand-in's
-  `codex-cli`, previews it with `maia --json setup --config <file>
---dry-run`, then pipes that plan back with `--confirm-stdin` twice:
-  first with one digit of its digest changed, which must be refused
-  with exit 64 before any account exists, then unchanged, which applies
-  it. It stops the Node and starts it with three bad `[node]` settings in
-  turn, a text value and an out-of-range value of `max_active_sessions`
-  and an unknown key, each holding a plainly fake value; each `maia node
-start`, and `maia status` after it, must exit 70, naming the key and,
-  the config file's path aside, never the value. It then sets
-  `max_active_sessions = 5`, starts the Node, reads the cap and restarts
-  it. The verifier (`stories/verifiers/node-settings.mjs`) reads the
-  runner's record and the Node: the cap was 5 at start and still is after
-  the restart, the default it read first differs from 5, and the Node
-  holds one `codex-cli` account with the file's 3 slots, not the
-  default, and the plan's Project. The clock (`settings`) runs from the
-  first `maia node start` to the verifier's pass.
+  `codex-cli`, and previews it with
+  `maia --json setup --config <file> --dry-run`. It pipes that plan back
+  with `--confirm-stdin` twice: first with one digit of its digest
+  changed, which must be refused with exit 64 before any account exists,
+  then unchanged, which applies it. It stops the Node and starts it with
+  three bad `[node]` settings in turn, a text value and an out-of-range
+  value of `max_active_sessions` and an unknown key, each holding a
+  plainly fake value; each `maia node start`, and `maia status` after
+  it, must exit 70, naming the key and, the config file's path aside,
+  never the value. It then sets `max_active_sessions = 5`, starts the
+  Node, reads the cap and restarts it. The verifier
+  (`stories/verifiers/node-settings.mjs`) reads the runner's record and
+  the Node: the cap was 5 at start and still is after the restart, the
+  default it read first differs from 5, and the Node holds one
+  `codex-cli` account with the file's 3 slots, not the default, and the
+  plan's Project. The clock (`settings`) runs from the first
+  `maia node start` to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
