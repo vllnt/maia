@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
-import process from "node:process";
+import { join } from "node:path";
 
 import { RELEASE_PACKAGES } from "../release/npm-packages.mjs";
 
@@ -49,26 +47,9 @@ const RECORD = "release-channels-run.json";
 /** @param {string} word */
 const prompt = (word) => `Reply with ${word}.`;
 
-/**
- * A program on the host's PATH, which a person who installed Maia with
- * pnpm has. @param {string} name
- */
-const onPath = (name) => {
-  const found = (process.env.PATH ?? "")
-    .split(delimiter)
-    .map((folder) => join(folder, name))
-    .find((path) => {
-      try {
-        accessSync(path, constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-  if (found === undefined)
-    throw new Error(`${name} is not on this host's PATH`);
-  return found;
-};
+/** The host's `pnpm`, which a person who installed Maia with pnpm has. */
+const hostPnpm = () =>
+  execFileSync("sh", ["-c", "command -v pnpm"], { encoding: "utf8" }).trim();
 
 /**
  * A program's exit code and output, in the fixture's repository and
@@ -206,7 +187,7 @@ const prepare = async (fixture) => {
     throw new Error(
       "the release-channels story installs published releases: run it with --from",
     );
-  await writeFile(join(fixture.bin, "pnpm"), execShim(onPath("pnpm")), {
+  await writeFile(join(fixture.bin, "pnpm"), execShim(hostPnpm()), {
     mode: 0o700,
   });
   const tags = Object.fromEntries(
