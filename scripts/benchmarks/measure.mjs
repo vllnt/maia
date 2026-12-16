@@ -20,6 +20,7 @@ import {
 } from "../lib/process.mjs";
 import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
+import { auditTrail } from "./audit-trail.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -1008,6 +1009,14 @@ const MS = 1000;
 
 /** The KPIs, by ID, with the story budgets that judge each. @type {Readonly<Record<string, Kpi>>} */
 export const KPIS = {
+  ["audit-trail"]: {
+    budgets: [
+      p95Of("audit-trail", "wallSeconds", { series: "audit", toUnit: MS }),
+    ],
+    measure: auditTrail,
+    runs: 3,
+    warmup: 0,
+  },
   ["first-run"]: {
     budgets: [
       p95Of("first-run", "wallSeconds", { series: "first-answer", toUnit: MS }),

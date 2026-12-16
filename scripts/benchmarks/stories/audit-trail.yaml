@@ -1,0 +1,14 @@
+id: audit-trail
+title: Audit trail of every change
+intent: After a first hour of changes (a new project, a session started and stopped, the project archived and brought back), find out from the tool's own records who made each change, what it changed and in which order, and see that reading the records changed nothing.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, and with no change made yet
+verifier: verifiers/audit-trail.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 12
+tags:
+  - observability
+  - trust
