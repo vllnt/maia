@@ -27,6 +27,7 @@ import {
   createCodexIntegrationPlan,
   dispatchCodexIntegrationPermit,
   issueCodexIntegrationPermit,
+  settleCodexIntegrationPermit,
   startCodexIntegrationPermit,
 } from "../runtime/process/resource/integration-authorization/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
@@ -119,7 +120,7 @@ const approveOnNodeA = (database: DatabaseSync) => {
  * Codex process started under that approval and still running. With
  * `containment`, the permit records where A's host keeps that process tree.
  */
-const seedNodeA = (database: DatabaseSync, containment?: string) => {
+const seedNodeA = (database: DatabaseSync, containment?: string): string => {
   approveOnNodeA(database);
   const issued = issueCodexIntegrationPermit(database, {
     commandId: "command_issue_a",
@@ -145,6 +146,7 @@ const seedNodeA = (database: DatabaseSync, containment?: string) => {
     recordedAt: "2024-08-16T10:00:03.200Z",
     requestDigest: "digest_start_a",
   });
+  return issued.permit.id;
 };
 
 const servicesOf = (
@@ -432,6 +434,19 @@ describe("an approval restored onto another profile, whatever Node A's state (pl
     {
       name: "Node A stopped with no Codex process in flight",
       seed: approveOnNodeA,
+      tree: { found: "ended" },
+    },
+    {
+      name: "an idle snapshot after A's Session stopped, then Node A stopped",
+      seed: (database: DatabaseSync) => {
+        settleCodexIntegrationPermit(database, {
+          commandId: "command_settle_a",
+          permitId: seedNodeA(database, NODE_A_GROUP),
+          reason: "completed",
+          recordedAt: "2024-08-16T10:00:04.000Z",
+          requestDigest: "digest_settle_a",
+        });
+      },
       tree: { found: "ended" },
     },
     {
