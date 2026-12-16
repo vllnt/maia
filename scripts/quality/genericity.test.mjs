@@ -168,6 +168,27 @@ void test("finds a term in a tracked file and prints the file and line alone", (
   assert.ok(!printed(verdict).includes(term));
 });
 
+void test("finds a private hostname in a test fixture and a pull request body, with no term set", (context) => {
+  const host = ["db", "internal"].join(".");
+  const root = fixtureRepository(context, {
+    ["fixtures/run.jsonl"]: `{"url":"https:\\/\\/${host}\\/v1"}\n`,
+  });
+  const verdict = runGenericity({}, { environment: withTerms(term), root });
+  assert.deepEqual(verdict.lines.slice(0, 1), [
+    "fixtures/run.jsonl:1 holds a private hostname",
+  ]);
+  assert.ok(!printed(verdict).includes(host));
+  const event = scanEvent(
+    context,
+    JSON.stringify({
+      ["pull_request"]: { body: `a\nsee ssh://git@${host}:22/x`, title: "t" },
+    }),
+  );
+  assert.deepEqual(event.lines.slice(0, 1), [
+    "pull request body: line 2 holds a private hostname",
+  ]);
+});
+
 void test("keeps a path that holds a term out of the log", (context) => {
   const root = fixtureRepository(context, {
     [`${term}.txt`]: `inside ${term}\n`,
