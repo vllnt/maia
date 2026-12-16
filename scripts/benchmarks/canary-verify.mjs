@@ -75,6 +75,8 @@ export const CANARY_PLAN = {
   ["restore-source-stopped"]: ["--runs", "1"],
   ["resume-after-kill"]: ["--runs", "3"],
   ["resume-after-restart"]: ["--runs", "3"],
+  sandbox: ["--runs", "1"],
+  secrets: ["--runs", "1"],
   ["self-setup"]: ["--runs", "2"],
   ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
   steer: ["--runs", "5", "--warmup", "1"],

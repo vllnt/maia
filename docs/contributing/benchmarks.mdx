@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 33 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 35 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of fourteen stories unattended
+`pnpm bench:measure` measures the KPIs of sixteen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -830,6 +830,8 @@ pnpm bench:measure self-setup [--runs 3]
 pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
+pnpm bench:measure sandbox [--runs 3]
+pnpm bench:measure secrets [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure confirm-before-change [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
@@ -935,6 +937,61 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
 - `restore-source-stopped`: the same run and checks, with Node A stopped
   after its snapshot and before Node B restores it, as a restore onto
   another machine finds it.
+- `sandbox`: on a default Node, a coding Session (`--base`) and a
+  reading one (no `--base`) each answer once, as the
+  [worktrees page](../getting-started/session-worktrees.mdx) and the
+  [Codex page](../executors/codex-cli.mdx) describe a sandboxed Session.
+  The story's verifier, given the run's record (`MAIA_BENCH_EXPECTED`),
+  reads the permission profile each live executor was launched with from
+  its command line, not from configuration: the reading Session has no
+  worktree and its profile writes nowhere; the coding Session runs on
+  its worktree's branch and its profile writes there and to its own
+  cache folder alone; both extend `:read-only` and deny the root and the
+  runtime and state folders `maia status` names. It then asks for a
+  `--host-authority` Session, which the Node must refuse with
+  `host_authority_disabled`, leaving no Session behind. The agent
+  enforces the profile and the stand-in runs no command, so the verifier
+  replays the coding Session's profile, setting for setting from its
+  command line, in Codex's own sandbox (`codex sandbox`, run by the
+  Codex CLI that `MAIA_BENCH_CODEX` names) and checks the disk. A write
+  outside the worktree must not land, and a listing of the Node's state
+  folder must read nothing. A write inside the worktree must land, so a
+  profile that blocks everything does not pass. The one entry it
+  changes is the read of the agent's own program: it names the replaying
+  Codex instead of the stand-in, by the rule the Node applies to a real
+  Codex. Without that Codex the story is blocked. No doc promises a
+  Session's network is cut, so the story leaves the network out. A host
+  that cannot run the agent's sandbox (no bubblewrap, or restricted user
+  namespaces) blocks the story with the reason. The clock (`sandbox`)
+  runs from the first Session's start to the verifier's verdict.
+- `secrets`: on a set-up Node, the Session asks for a secret by name with
+  its own worker tools, as the
+  [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
+  `secret_request`, `secret_reference` and `secret_http`). A person
+  previews it for `https://example.com` with `maia secret set --dry-run`
+  and confirms it with a plainly fake value on standard input. Three
+  refusals each have their own check, and each must give the one code
+  that check produces: a confirmation whose digest differs from the
+  preview's goes before the real one, so the digest check alone can
+  refuse it; the second use of a reference that worked once must be
+  refused with `secret_reference_invalid`; and a fresh reference sent to
+  `https://example.org` with `secret_origin_refused`. The story's
+  verifier, given the run's record (`MAIA_BENCH_EXPECTED`), then reads
+  the inbox card (settled), the receipts (one request, one confirmation,
+  the previewed one, one use) and the transcript. It searches every file
+  under the test's home and temporary folders, `MAIA_HOME` and each XDG
+  folder, and the environment and command line of each process of the
+  test, for the value as it is and in base64, hex and UTF-16; a copy
+  anywhere fails it. The story is blocked only for a cause it confirms
+  on its own: the Node's refusal of the request names a missing secret
+  store, or the first use reaches no origin and the runner's own request
+  to `https://example.com` fails too. Any other outcome fails it. A
+  status from `https://example.com` does not prove the Node put the value
+  in the request; the Node's unit test "a request with a secret"
+  (`services/node/src/secret/use.test.ts`) proves that it sends the
+  value in the bound header and masks it in the body it returns. The
+  clock (`secrets`) runs from the Session's start to the verifier's
+  verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1190,10 +1247,10 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 
 By default it runs `audit-trail`, `backup-and-restore`,
 `confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
-`restore-source-stopped`, `self-setup`, `start-and-send`, `steer`,
-`resume-after-restart` and `resume-after-kill`, with fewer runs than
-`bench:measure` takes, so the whole run fits a CI job of under 30
-minutes.
+`restore-source-stopped`, `sandbox`, `secrets`, `self-setup`,
+`start-and-send`, `steer`, `resume-after-restart` and
+`resume-after-kill`, with fewer runs than `bench:measure` takes, so the
+whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its
@@ -1211,7 +1268,10 @@ configuration file under the account's real home (`PROVIDER_CONFIG` in
 `sandbox.mjs`), and a change fails that story and ends the run. Sign-in
 tokens, which a running agent refreshes on its own, stay out of the digest.
 No step runs a sign-in or a configuration command; the agent the stories
-drive is the stand-in inside the sandbox.
+drive is the stand-in inside the sandbox. The CI job also installs one
+exact Codex CLI release into a folder of its own, off PATH, for the
+`sandbox` story. It runs `codex sandbox` with a Codex home of its own,
+is never signed in and runs no agent.
 
 With `--out` it writes each KPI result, `coverage.json`
 (`maia.bench.coverage/v1`: the installed versions and commit, the scripts'

@@ -13,3 +13,4 @@ export {
   requirePermissionForExecutor,
   requirePrompterForHostSession,
 } from "./host-authority.js";
+export { type LaunchCheckServices, requireLaunchAllowed } from "./launch.js";

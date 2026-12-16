@@ -19,7 +19,7 @@ import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {Readonly<{ ms: number; settings: ReadonlyArray<string> }>} Sample one run's time and the settings its Node needed
- * @typedef {Readonly<{ act: (ready: Ready) => Promise<void>; note: string; series: string; story: string }>} VerifiedStory the story, its steps before the verifier, the series its clock fills and what one run does
+ * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills and what one run does
  */
 
 /** A story's verifier. @param {string} story */
@@ -51,13 +51,14 @@ export const verdictOf = (story, { code, stderr, stdout }) => {
 
 /**
  * Runs a story's verifier against the fixture's Node, with the fixture's
- * environment alone, so `MAIA_BENCH_CLI` names its CLI.
- * @param {Guarded} fixture @param {string} story @returns {Promise<void>}
+ * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own.
+ * @param {Guarded} fixture @param {string} story
+ * @param {Readonly<Record<string, string>>} own @returns {Promise<void>}
  */
-const verified = (fixture, story) => {
+const verified = (fixture, story, own) => {
   const child = spawn(process.execPath, [verifierOf(story)], {
     cwd: fixture.repository,
-    env: fixture.environment,
+    env: { ...fixture.environment, ...own },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
@@ -114,8 +115,8 @@ const once = async ({ act, story }, product) => {
   const ready = await readyNode(product === undefined ? {} : { product });
   try {
     const began = Date.now();
-    await act(ready);
-    await verified(ready.fixture, story);
+    const own = await act(ready);
+    await verified(ready.fixture, story, own ?? {});
     return { ms: Date.now() - began, settings: ready.settings };
   } finally {
     await tearDown(ready.fixture, ready.node);

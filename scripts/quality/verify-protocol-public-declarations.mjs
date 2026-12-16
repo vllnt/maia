@@ -220,15 +220,17 @@ const maximumGraphBytes = 2_499_780 + 8 * 1024;
  * package entry, measured (287).
  * The meta-tool scope (entry and contract) adds two more to the package
  * entry, measured (289).
+ * The tool rules scope (entry, contract and policy) adds three more to the
+ * package entry, measured (292).
  * The Session checkpoint scope (entry and contract) adds two more to both,
- * measured (291 and 250).
+ * measured (294 and 250).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 291,
+      ["."]: 294,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,

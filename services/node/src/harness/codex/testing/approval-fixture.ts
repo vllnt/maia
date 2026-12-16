@@ -1,6 +1,9 @@
 import { Effect, Schedule, Semaphore } from "effect";
 
-import { makeApprovalService } from "../../../approval/index.js";
+import {
+  type ApprovalServiceInput,
+  makeApprovalService,
+} from "../../../approval/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,
@@ -10,17 +13,25 @@ import { openCodexConversation } from "../session.js";
 import { activation, connection, received, setup } from "./session-fixture.js";
 
 /** A coding Session whose requests wait in the Node's real approval store. */
-export const askingConversation = async (mode: string) => {
+/** The Node connection a fixture opens, as the stores read it. */
+export type FixtureDatabase = ReturnType<typeof openPortLeaseDatabase>;
+
+export const askingConversation = async (
+  mode: string,
+  rules?: (database: FixtureDatabase) => ApprovalServiceInput["rules"],
+) => {
   const { dependencies, harness } = await setup(mode);
   const database = openPortLeaseDatabase();
   insertSession(database, "session_codex");
   const approvals = makeApprovalService({
     database,
+    ...(rules === undefined ? {} : { rules: rules(database) }),
     semaphore: Effect.runSync(Semaphore.make(1)),
   });
   return {
     activation: { ...activation(harness.root), access: "write" as const },
     approvals,
+    database,
     dependencies: { ...dependencies, approvals },
     harness,
   };
@@ -76,10 +87,9 @@ export const replyTo = async (asking: Asking) => {
   );
 };
 
-/** A request Maia never holds: what the worker got back and what a person saw. */
-export const declinedRequest = async (mode: string) => {
-  const asking = await askingConversation(mode);
-  const settled = await Effect.runPromise(
+/** Prompts once and lets the turn settle with nobody answering its request. */
+export const unansweredTurn = (asking: Asking, name: string) =>
+  Effect.runPromise(
     Effect.scoped(
       openCodexConversation({
         activation: asking.activation,
@@ -88,14 +98,19 @@ export const declinedRequest = async (mode: string) => {
         Effect.flatMap((conversation) =>
           conversation.prompt({
             message: "do it",
-            requestId: `codex.turn.${mode}`,
-            turnId: `turn_${mode}`,
+            requestId: `codex.turn.${name}`,
+            turnId: `turn_${name}`,
           }),
         ),
         Effect.flatMap((run) => run.settled),
       ),
     ),
   );
+
+/** A request Maia never holds: what the worker got back and what a person saw. */
+export const declinedRequest = async (mode: string) => {
+  const asking = await askingConversation(mode);
+  const settled = await unansweredTurn(asking, mode);
   const listed = await Effect.runPromise(
     asking.approvals.list({ limit: 10, pendingOnly: false }),
   );
@@ -107,8 +122,11 @@ export const declinedRequest = async (mode: string) => {
 };
 
 /** The same, on a host-authority Session: the user's own Codex on a system-default account, with no Maia profile under it. */
-export const hostAsking = async (mode: string) => {
-  const asking = await askingConversation(mode);
+export const hostAsking = async (
+  mode: string,
+  rules?: Parameters<typeof askingConversation>[1],
+) => {
+  const asking = await askingConversation(mode, rules);
   return {
     ...asking,
     activation: { ...asking.activation, hostAuthority: {} },

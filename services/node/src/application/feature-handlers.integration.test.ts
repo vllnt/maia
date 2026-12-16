@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +21,15 @@ import {
 } from "@maiaos/protocol";
 import { createNodeApiClient } from "@maiaos/sdk/node";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
-import { Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Redacted,
+  Schedule,
+  Schema,
+} from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect } from "vitest";
 
@@ -25,6 +39,7 @@ import { makeCodeHostListing } from "../github/listing/index.js";
 import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { namedSecretRef } from "../secret-store/index.js";
+import { sendTurnRequest } from "../session/turn/application/index.js";
 import { turnSendRequestDigest } from "../session/turn/storage/index.js";
 import { digestSessionCredential } from "../session-credential/index.js";
 import { insertSessionLineage } from "../session-guard/index.js";
@@ -1545,5 +1560,136 @@ describe("Project links on the Node's own machine", () => {
       );
       expect(codes).toEqual(["role_denied", "role_denied"]);
     }).pipe(Effect.scoped),
+  );
+});
+
+/** Points the fixture Project's repositories at a real folder holding `rules` as its tool rules file. */
+const rulesRoot = (node: Effect.Success<typeof sessionPrincipalFixture>) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-woken-rules-"));
+  node.raw
+    .prepare("UPDATE repositories SET root_path = ? WHERE project_id = ?")
+    .run(root, node.projectId);
+  return (rules: unknown) => {
+    mkdirSync(join(root, ".maia"), { recursive: true });
+    writeFileSync(
+      join(root, ".maia", "tool-rules.json"),
+      JSON.stringify({ rules, schemaVersion: 1 }),
+    );
+  };
+};
+
+describe("a Session a send wakes while its Project's tool rules file is invalid", () => {
+  it.live(
+    "is not refused, asks a person for every request, and a valid deny rule still declines through the approval hold",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* sessionPrincipalFixture;
+        const writeRules = rulesRoot(node);
+        const connectionId = yield* node.connection(4);
+        const created = yield* node.operator({
+          method: "session.create",
+          parameters: {
+            commandId: "command_create",
+            connectionId,
+            expectedRevision: "0",
+            workspaceId: node.workspaceId,
+          },
+        });
+        if (created.method !== "session.create")
+          return yield* Effect.die("Expected a created Session.");
+        const sessionId = created.session.id;
+        const at = () =>
+          Effect.map(
+            node.database.showSession(sessionId),
+            ({ session }) => session,
+          );
+        yield* node.operator({
+          method: "session.start",
+          parameters: {
+            commandId: "command_start",
+            expectedRevision: (yield* at()).revision,
+            sessionId,
+          },
+        });
+        yield* node.operator({
+          method: "session.stop",
+          parameters: {
+            commandId: "command_stop",
+            expectedRevision: (yield* at()).revision,
+            sessionId,
+          },
+        });
+
+        writeRules([{ action: "allow", kind: "command" }]);
+        const refused = yield* node
+          .operator({
+            method: "session.resume",
+            parameters: {
+              commandId: "command_resume",
+              expectedRevision: (yield* at()).revision,
+              sessionId,
+            },
+          })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "configuration_invalid" });
+
+        const turns = yield* node.turnsOn(node.database);
+        const sent = yield* sendTurnRequest(turns, {
+          method: "turn.send",
+          parameters: {
+            commandId: "command_send",
+            expectedRevision: (yield* at()).revision,
+            input: { text: "Run the tests.", type: "text" },
+            sessionId,
+          },
+        });
+        expect(sent).toMatchObject({ delivery: "new" });
+        const woken = yield* at();
+        expect(woken.state).not.toBe("stopped");
+        const { activeTurn, queue } =
+          yield* node.database.readTurnQueue(sessionId);
+        const turnId = activeTurn?.id ?? queue[0]?.id ?? "";
+        const ask = {
+          executor: "codex-cli",
+          forSessionOffered: false,
+          kind: "command",
+          sessionId,
+          subject: { command: "touch outside", kind: "command" },
+          summary: "touch outside",
+          turnId,
+          workspaceId: node.workspaceId,
+        } as const;
+
+        const asking = yield* Effect.forkChild(
+          node.database.approvals.ask(ask),
+        );
+        const pending = yield* node.database.approvals.list({ limit: 10 }).pipe(
+          Effect.flatMap(({ items }) =>
+            items.length === 1 ? Effect.succeed(items) : Effect.fail("none"),
+          ),
+          Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 300 }),
+        );
+        expect(pending).toMatchObject([{ status: "pending" }]);
+        expect(pending[0]?.resolution).toBeUndefined();
+        yield* node.database.approvals.respond("actor_local_user", {
+          approvalId: pending[0]?.approvalId ?? "",
+          commandId: "command_person_denies",
+          decision: "deny",
+          requestDigest: pending[0]?.requestDigest ?? "",
+        });
+        expect(yield* Fiber.join(asking)).toMatchObject({ decision: "deny" });
+
+        writeRules([{ action: "deny", kind: "command", prefix: "touch" }]);
+        expect(yield* node.database.approvals.ask(ask)).toMatchObject({
+          decision: "deny",
+        });
+        const { items } = yield* node.database.approvals.list({
+          limit: 10,
+          pendingOnly: false,
+        });
+        expect(
+          items.map(({ resolution }) => resolution?.actorId).toSorted(),
+        ).toEqual(["actor_local_user", "tool-rule:1"]);
+      }).pipe(Effect.scoped),
   );
 });

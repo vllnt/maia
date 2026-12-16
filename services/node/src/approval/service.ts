@@ -141,10 +141,25 @@ export type ApprovalServiceInput = {
     approval: Approval,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly database: DatabaseSync;
+  /**
+   * The Project rule that decides a request, if one does: the Node records a
+   * rule's allow or deny as it records a person's decision, naming the rule;
+   * none holds the request for a person. A failure to read the rules leaves it to one.
+   */
+  readonly rules?: (
+    request: WorkerApprovalAsk,
+  ) => Effect.Effect<RuleVerdict | undefined, NodeRuntimeError>;
   readonly semaphore: Semaphore.Semaphore;
   /** Reads the Node's stop request; a wait that ends during a stop leaves its request pending. */
   readonly stopping?: Effect.Effect<boolean>;
   readonly ttlMilliseconds?: number;
+};
+
+/** A rule's decision: its number in the rules file, and the words that name it. */
+export type RuleVerdict = {
+  readonly action: "allow" | "deny";
+  readonly number: number;
+  readonly reason: string;
 };
 
 /** A request a previous Node left pending, with the wait that decisions reach. */
@@ -357,12 +372,13 @@ const register = (context: Context, request: WorkerApprovalAsk) =>
       }),
   );
 
-const open = (
-  context: Context,
-  request: WorkerApprovalAsk,
-  approvalId: string,
-) =>
-  write(context, (now) =>
+const openIn =
+  (
+    context: Context,
+    { subject: _subject, ...request }: WorkerApprovalAsk,
+    approvalId: string,
+  ) =>
+  (now: string) =>
     openApproval(
       context.input.database,
       { ...request, approvalId },
@@ -370,8 +386,54 @@ const open = (
         expiresAt: new Date(Date.parse(now) + context.ttl).toISOString(),
         now,
       },
+    );
+
+/** The rule that decides the request; an unreadable rules file decides nothing. */
+const ruleVerdict = (context: Context, request: WorkerApprovalAsk) =>
+  (context.input.rules?.(request) ?? Effect.undefined).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.approval_rules_unreadable",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", request.sessionId],
+        ]),
+      ).pipe(Effect.andThen(Effect.undefined)),
     ),
   );
+
+/**
+ * Opens the request for a person, unless a Project rule decides it: then
+ * one write records the request and the rule's decision, with the receipt
+ * a person's decision gets, and its actor names the rule.
+ */
+const openOrDecide = Effect.fn("Approval.openOrDecide")(function* (
+  context: Context,
+  request: WorkerApprovalAsk,
+  approvalId: string,
+) {
+  const opening = openIn(context, request, approvalId);
+  const verdict = yield* ruleVerdict(context, request);
+  if (verdict === undefined)
+    return { opened: yield* write(context, opening), ruled: undefined };
+  return yield* write(context, (now) => {
+    const opened = opening(now);
+    const { approval } = respondToApproval(context.input.database, {
+      actorId: `tool-rule:${String(verdict.number)}`,
+      method: "approval.respond",
+      now,
+      parameters: {
+        approvalId,
+        commandId: `approval.rule.${approvalId}`,
+        requestDigest: opened.requestDigest,
+        ...(verdict.action === "allow"
+          ? { decision: "approve" }
+          : { decision: "deny", reason: verdict.reason }),
+      },
+    });
+    return { opened, ruled: approval };
+  });
+});
 
 /**
  * Waits on the kept request this ask repeats, else records a new one and
@@ -385,10 +447,13 @@ const hold = Effect.fn("Approval.hold")(function* (
   const decided = yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const held = yield* register(context, request);
-      const approval =
-        held.kept ?? (yield* open(context, request, held.approvalId));
-      report(items, approval);
-      return yield* restore(wait(context, approval, held.waiter)).pipe(
+      const { opened, ruled } =
+        held.kept === undefined
+          ? yield* openOrDecide(context, request, held.approvalId)
+          : { opened: held.kept, ruled: undefined };
+      report(items, opened);
+      if (ruled !== undefined) return ruled;
+      return yield* restore(wait(context, opened, held.waiter)).pipe(
         Effect.onInterrupt(() =>
           endInterrupted(context, held.approvalId, items),
         ),

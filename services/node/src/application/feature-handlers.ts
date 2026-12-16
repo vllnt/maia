@@ -430,7 +430,10 @@ const sessionWake =
     inspector: RepositoryInspector["Service"],
   ): SessionWake =>
   (request, actorId, usageLimitTurnId) => {
-    const sessions = sessionRequestServices(services, inspector);
+    const sessions = {
+      ...sessionRequestServices(services, inspector),
+      woken: true,
+    };
     return request.method === "session.resume"
       ? resumeBeforeTurn(services, sessions)(
           request,

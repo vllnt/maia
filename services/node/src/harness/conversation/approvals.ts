@@ -2,6 +2,7 @@ import type { Approval, ApprovalQuestion } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { SessionItemSink } from "../../session/stream/index.js";
+import type { ToolRuleSubject } from "../../tool-rules/index.js";
 
 /** One request a worker's harness raises for a person during a turn. */
 export type WorkerApprovalAsk = Pick<
@@ -16,7 +17,7 @@ export type WorkerApprovalAsk = Pick<
   | "summary"
   | "turnId"
   | "workspaceId"
->;
+> & { readonly subject?: ToolRuleSubject };
 
 /** What the adapter tells the vendor: anything but a person's yes denies. */
 export type WorkerApprovalOutcome =

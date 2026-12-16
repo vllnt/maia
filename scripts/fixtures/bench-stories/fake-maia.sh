@@ -4,9 +4,10 @@
 # the fake knows, printed to stdout, or to stderr when a `.status` file beside
 # it holds a non-zero exit code. On its nth call, a command answers with
 # `<name>#<n>.json` instead when that file exists, so a command can answer
-# differently each time. Any other command is an unknown command (64).
-shift
-name=
+# differently each time. A call without `--json` first answers from the
+# name `text_<arguments joined by _>`, for a command a person reads as text.
+# Any other command is an unknown command (64).
+if [ "$1" = "--json" ]; then shift; name=; else name=text; fi
 for argument in "$@"; do name="${name:+${name}_}${argument}"; done
 reply="${FAKE_MAIA_REPLIES}/${name}"
 call=1
