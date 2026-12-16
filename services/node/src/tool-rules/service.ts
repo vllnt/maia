@@ -102,7 +102,13 @@ const verdictWith =
           const match =
             rules === undefined || rootPath === null
               ? undefined
-              : matchToolRules(rules, subject, workingRoot ?? rootPath);
+              : matchToolRules(rules, subject, {
+                  guardedRoots: [
+                    rootPath,
+                    ...(workingRoot ? [workingRoot] : []),
+                  ],
+                  root: workingRoot ?? rootPath,
+                });
           return match === undefined ? undefined : verdictOf(match);
         });
 
