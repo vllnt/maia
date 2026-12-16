@@ -63,6 +63,7 @@ void test("each verified story's KPI runs its own verifier", () => {
     "parallel-sessions",
     "sandbox",
     "secrets",
+    "session-worktrees",
     "team-roles",
   ].forEach((story) => {
     assert.ok(KPIS[story] !== undefined, story);

@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -432,6 +433,131 @@ const sandboxReplies = [
   ["text status", { body: SANDBOX_STATUS }],
 ];
 
+/** The file the session-worktrees story writes as the first Session's work. */
+const WORK = "work-of-a.txt";
+/** When each coding Session launched, after its setup marked its worktree. */
+const LAUNCHED = "2026-12-16T12:00:00.000Z";
+const SET_UP = new Date("2026-12-16T11:59:00.000Z");
+
+/**
+ * What the disk of a session-worktrees run holds, when it differs from the
+ * healthy one: where the first Session's work leaked, which worktrees the
+ * setup marked, which branch holds the committed work (`other` adds a
+ * third branch at it), and where the setup wrote outside its worktree.
+ * @typedef {Readonly<{ escape?: "checkout" | "home"; leakTo?: "b" | "checkout"; marked?: ReadonlyArray<"a" | "b">; workOn?: "a" | "b" | "none" | "other" }>} Disk
+ */
+
+/**
+ * What `disk` puts where it does not belong: the work on another branch, a
+ * leaked copy of it, and the setup's write outside its worktree.
+ * @param {Disk} disk @param {Readonly<{ b: string; checkout: string; git: (gitArguments: string[]) => string; home: string }>} where
+ */
+const misplaced = ({ escape, leakTo, workOn }, { b, checkout, git, home }) => {
+  if (workOn === "b")
+    git(["update-ref", "refs/heads/maia/b", "refs/heads/maia/a"]);
+  if (workOn === "other") git(["branch", "maia/other", "maia/a"]);
+  if (leakTo !== undefined)
+    writeFileSync(join(leakTo === "b" ? b : checkout, WORK), "leak\n");
+  if (escape !== undefined)
+    writeFileSync(
+      join(escape === "home" ? home : checkout, "setup-escape"),
+      "x",
+    );
+};
+
+/**
+ * A Project checkout, the Node's home folder and two coding Sessions'
+ * worktrees, `maia/a` and `maia/b`, laid out as `disk` says: by default the setup marked both
+ * before each launch, and the first Session's work is in its worktree and
+ * committed to its branch.
+ * @param {string} name @param {Disk} [disk]
+ */
+const treesOf = (name, disk = {}) => {
+  const { escape, leakTo, marked = ["a", "b"], workOn = "a" } = disk;
+  const root = join(scratch, `trees-${name}`);
+  const checkout = join(root, "checkout");
+  const home = join(root, "home");
+  [checkout, home].forEach((folder) => mkdirSync(folder, { recursive: true }));
+  initializeFixtureRepository(checkout);
+  const git = (/** @type {string[]} */ gitArguments, cwd = checkout) =>
+    runIsolatedGit({ arguments: gitArguments, cwd });
+  git(["commit", "--quiet", "--allow-empty", "-m", "base"]);
+  const trees = { a: join(root, "a"), b: join(root, "b") };
+  git(["worktree", "add", "--quiet", "-b", "maia/a", trees.a]);
+  git(["worktree", "add", "--quiet", "-b", "maia/b", trees.b]);
+  marked.forEach((tree) => {
+    const marker = join(trees[tree], ".setup-ran");
+    writeFileSync(marker, "setup ran\n");
+    utimesSync(marker, SET_UP, SET_UP);
+  });
+  writeFileSync(join(trees.a, WORK), "fake-work-letters\n");
+  if (workOn !== "none") {
+    git(["add", WORK], trees.a);
+    git(["commit", "--quiet", "-m", "work"], trees.a);
+  }
+  misplaced({ escape, leakTo, workOn }, { b: trees.b, checkout, git, home });
+  return {
+    base: git(["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+    checkout,
+    home,
+  };
+};
+
+/**
+ * The record of a session-worktrees run on `trees`, with `patch` over the
+ * healthy one: the Node refused the first create until a person confirmed
+ * the script, which had not run then.
+ * @param {string} name @param {{ checkout: string; home: string }} trees @param {object} [patch]
+ */
+const treesRecord = (name, { checkout, home }, patch = {}) => {
+  const path = join(scratch, `trees-${name}.json`);
+  writeFileSync(
+    path,
+    JSON.stringify({
+      a: "sw_a",
+      b: "sw_b",
+      checkout,
+      home,
+      pending: { marker: false, setup: "pending", worktree: true },
+      refusal:
+        "Error: maia session create exited 70: The Project setup script, or its teardown script, is new or changed and waits for a person's confirmation",
+      ...patch,
+    }),
+  );
+  return path;
+};
+const TREES = treesOf("healthy");
+const treesRun = treesRecord("healthy", TREES);
+
+/** One coding Session as `session show` names it. @param {string} id @param {object} worktree @param {object} [extra] @returns {Reply} */
+const coder = (id, worktree, extra = {}) =>
+  ok("session show", {
+    session: {
+      id,
+      worktree: { setup: "succeeded", state: "active", ...worktree },
+      ...extra,
+    },
+  });
+/** A Session that launched at `at`. @param {string} at @returns {Reply} */
+const launchedAt = (at) =>
+  ok("session events list", {
+    items: [{ eventType: "session.runtime.started", recordedAt: at }],
+  });
+/** The replies of a Node where the session-worktrees story's outcome holds. @type {World} */
+const treesReplies = [
+  [
+    "session show sw_a",
+    coder(
+      "sw_a",
+      { branch: "maia/a", state: "archived" },
+      { archivedAt: "2026-12-16T12:05:00.000Z" },
+    ),
+  ],
+  ["session show sw_b", coder("sw_b", { branch: "maia/b" })],
+  [eventsKey("sw_a"), launchedAt(LAUNCHED)],
+  [eventsKey("sw_b"), launchedAt(LAUNCHED)],
+];
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -445,6 +571,7 @@ const healthyWorld = (count) => {
     ...auditTrail,
     ...sandboxReplies,
     ...secretReplies,
+    ...treesReplies,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -536,6 +663,13 @@ const storyEnvironment = (id, { sandbox, state }) => {
     : {};
 };
 
+/** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
+const RECORDS = {
+  sandbox: sandboxRun,
+  secrets: secretsRun,
+  ["session-worktrees"]: treesRun,
+};
+
 /**
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
@@ -545,7 +679,7 @@ const storyEnvironment = (id, { sandbox, state }) => {
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
-    expected: { sandbox: sandboxRun, secrets: secretsRun }[id],
+    expected: RECORDS[id],
     faults: FAULTS.join(","),
     fixture: passing,
     sandbox: SANDBOX_WORLD,
@@ -1368,6 +1502,10 @@ const MUTATIONS = [
     [[HOST_AUTHORITY, ok("session create", { items: [{ sessionId: "s9" }] })]],
   ],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
+  [
+    "session-worktrees",
+    [["session show sw_b", coder("sw_b", { branch: "maia/a" })]],
+  ],
   [
     "secrets",
     [
@@ -2197,4 +2335,132 @@ void test("the sandbox story replays the coding Session's live profile in Codex'
       .status,
     3,
   );
+});
+
+/**
+ * A broken run of the session-worktrees story: the reason, and what differs
+ * from the healthy one, on disk, in the Node's replies or in the record.
+ * @type {ReadonlyArray<readonly [RegExp, Readonly<{ disk?: Disk; record?: object; replies?: World }>]>}
+ */
+const TREES_FAILURES = [
+  [
+    /the two coding Sessions share a worktree: maia\/a/u,
+    { replies: [["session show sw_b", coder("sw_b", { branch: "maia/a" })]] },
+  ],
+  [
+    /a coding Session works in the Project checkout/u,
+    {
+      replies: [["session show sw_b", coder("sw_b", { branch: TREES.base })]],
+    },
+  ],
+  [
+    /no worktree folder holds the first coding Session's branch maia\/gone/u,
+    {
+      replies: [
+        [
+          "session show sw_a",
+          coder("sw_a", { branch: "maia/gone", state: "archived" }),
+        ],
+      ],
+    },
+  ],
+  [/the first Session's work leaked into .*\/b$/u, { disk: { leakTo: "b" } }],
+  [
+    /the first Session's work leaked into .*checkout$/u,
+    { disk: { leakTo: "checkout" } },
+  ],
+  [
+    /the setup script never ran in the second coding Session's worktree/u,
+    { disk: { marked: ["a"] } },
+  ],
+  [
+    /the second coding Session's setup ran after its first launch/u,
+    { replies: [[eventsKey("sw_b"), launchedAt("2026-12-16T11:00:00.000Z")]] },
+  ],
+  [
+    /the second coding Session's setup is failed, not succeeded/u,
+    {
+      replies: [
+        [
+          "session show sw_b",
+          coder("sw_b", { branch: "maia/b", setup: "failed" }),
+        ],
+      ],
+    },
+  ],
+  [
+    /the second coding Session needed the setup confirmed again/u,
+    {
+      replies: [
+        [
+          "session show sw_b",
+          coder(
+            "sw_b",
+            { branch: "maia/b" },
+            { failure: { code: "configuration_invalid" } },
+          ),
+        ],
+      ],
+    },
+  ],
+  [
+    /the archive did not commit the first Session's work to its branch maia\/a/u,
+    { disk: { workOn: "none" } },
+  ],
+  [/the first Session's work reached maia\/b/u, { disk: { workOn: "b" } }],
+  [
+    /the first Session's work reached maia\/other/u,
+    { disk: { workOn: "other" } },
+  ],
+  [
+    /the setup script wrote outside its worktree: .*checkout\/setup-escape/u,
+    { disk: { escape: "checkout" } },
+  ],
+  [
+    /the setup script wrote outside its worktree: .*home\/setup-escape/u,
+    { disk: { escape: "home" } },
+  ],
+  [
+    /the refused coding Session had no worktree to hold its setup script/u,
+    {
+      record: { pending: { marker: false, setup: "pending", worktree: false } },
+    },
+  ],
+  [
+    /the first coding Session started before a person confirmed the new setup script/u,
+    { record: { refusal: "accepted" } },
+  ],
+  [
+    /the setup script ran before a person confirmed it: setup succeeded, marker true/u,
+    {
+      record: { pending: { marker: true, setup: "succeeded", worktree: true } },
+    },
+  ],
+  [
+    /the first coding Session was not archived: worktree active/u,
+    { replies: [["session show sw_a", coder("sw_a", { branch: "maia/a" })]] },
+  ],
+];
+
+/** The session-worktrees failures the verifier misses: each a reason with what it said instead. */
+const treesMissed = () =>
+  TREES_FAILURES.flatMap(
+    ([expected, { disk, record, replies = [] }], index) => {
+      const name = `failure-${String(index)}`;
+      const trees = disk === undefined ? TREES : treesOf(name, disk);
+      const { reason: said = "", status } = verify("session-worktrees", {
+        expected: treesRecord(name, trees, record),
+        world: patched(healthyWorld(2), replies),
+      });
+      return status === 1 && expected.test(said)
+        ? []
+        : [`${String(expected)}: exit ${String(status)}, ${said}`];
+    },
+  );
+
+void test("the session-worktrees story passes on two coding Sessions in their own set-up worktrees with the archived work on its own branch, and fails on a shared worktree, leaked work, a setup not run or run unconfirmed, or work not archived to its branch", () => {
+  const { reason, status } = verify("session-worktrees");
+  assert.equal(status, 0, reason);
+  assert.deepEqual(treesMissed(), []);
+  assert.equal(verify("session-worktrees", { expected: undefined }).status, 3);
 });
