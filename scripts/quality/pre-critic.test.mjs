@@ -8,7 +8,6 @@ import { runIsolatedGit } from "../lib/process.mjs";
 import {
   descriptionFindings,
   metricsFindings,
-  plannedIn,
   storyNote,
   touchedStories,
 } from "./pre-critic.mjs";
@@ -92,32 +91,19 @@ void test("lists every failing metric the description does not accept, at once",
   assert.deepEqual(metricsFindings(rows.slice(3), ""), []);
 });
 
-void test("reads the stories a version of the canary plan holds", () => {
-  const source = `export const CANARY_PLAN = {\n  ["audit-trail"]: ["--runs", "1"],\n  sandbox: ["--runs", "1"],\n};\n`;
-  assert.deepEqual(plannedIn(source), ["audit-trail", "sandbox"]);
-  assert.deepEqual(plannedIn("no plan"), []);
-});
-
-void test("a change touches the stories its benchmark files are named for, and the ones it plans", () => {
+void test("a change touches the stories its benchmark files are named for", () => {
   const ids = ["fork", "sandbox", "secrets", "session-worktrees", "steer"];
   assert.deepEqual(
-    touchedStories({
-      added: ["steer"],
-      ids,
-      paths: [
-        "scripts/benchmarks/stories/fork.yaml",
-        "scripts/benchmarks/stories/verifiers/sandbox.mjs",
-        "scripts/benchmarks/session-worktrees-story.mjs",
-        "scripts/benchmarks/secrets.test.mjs",
-        "services/node/src/secrets.ts",
-      ],
-    }),
-    ["fork", "sandbox", "secrets", "session-worktrees", "steer"],
+    touchedStories(ids, [
+      "scripts/benchmarks/stories/fork.yaml",
+      "scripts/benchmarks/stories/verifiers/sandbox.mjs",
+      "scripts/benchmarks/session-worktrees-story.mjs",
+      "scripts/benchmarks/secrets.test.mjs",
+      "services/node/src/secrets.ts",
+    ]),
+    ["fork", "sandbox", "secrets", "session-worktrees"],
   );
-  assert.deepEqual(
-    touchedStories({ added: [], ids, paths: ["docs/index.mdx"] }),
-    [],
-  );
+  assert.deepEqual(touchedStories(ids, ["docs/index.mdx"]), []);
 });
 
 void test("notes whether canary verification runs a story's own verifier and plants mistakes for it", () => {

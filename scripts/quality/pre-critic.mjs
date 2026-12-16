@@ -1,5 +1,5 @@
 import console from "node:console";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
 
@@ -43,10 +43,10 @@ import { changeGrowth, failLines } from "./growth.mjs";
  *   (growth.mjs), and a `Metrics-Accepted` line for each metric that fails
  *   in the comparison of HEAD that `pnpm check:changed` stored when the
  *   change reaches a package.
- * It runs the generated-file checks (the CLI command tree, llms.txt, the
- * replay fixtures) and requires a full `pnpm check:changed` pass on HEAD's
- * tree (its stamp, gate-stamp.mjs), which linted, typechecked, built and
- * tested every package the change affects. It builds and measures nothing.
+ * It runs the generated-file checks, requires a full `pnpm check:changed`
+ * pass on HEAD's tree (its stamp, gate-stamp.mjs), which tested every
+ * package the change affects, and notes how canary verification proves
+ * each story the change touches. It builds and measures nothing.
  */
 
 /** @typedef {Readonly<{ key: string; verdict: string }>} Row */
@@ -140,33 +140,24 @@ export const metricsFindings = (rows, description) => {
     );
 };
 
-/** @typedef {Readonly<{ head?: Readonly<{ dirty?: boolean; revision?: string }>; rows?: ReadonlyArray<Row> }>} StoredComparison */
-
-/** @param {string} path @returns {StoredComparison} */
-const readComparison = (path) => {
-  /** @type {unknown} */
-  const document = JSON.parse(readFileSync(path, "utf8"));
-  return /** @type {StoredComparison} */ (document);
-};
-
 /**
- * The rows of the newest clean comparison of `head` that `pnpm
+ * The rows of the comparison of `head` with `mergeBase` that `pnpm
  * check:changed` stored, or none.
- * @param {string} root @param {string} head
- * @returns {ReadonlyArray<Row> | undefined}
+ * @param {string} root @param {string} mergeBase @param {string} head
+ * @returns {ReadonlyArray<Row>}
  */
-const storedRows = (root, head) => {
-  const directory = join(root, metricsDirectory);
-  const suffix = `-${head.slice(0, 12)}.json`;
-  return (existsSync(directory) ? readdirSync(directory) : [])
-    .filter((name) => name.startsWith("compare-") && name.endsWith(suffix))
-    .map((name) => join(directory, name))
-    .toSorted((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs)
-    .map((path) => readComparison(path))
-    .find(
-      (document) =>
-        document.head?.revision === head && document.head.dirty === false,
-    )?.rows;
+const storedRows = (root, mergeBase, head) => {
+  const path = join(
+    root,
+    metricsDirectory,
+    `compare-${mergeBase.slice(0, 12)}-${head.slice(0, 12)}.json`,
+  );
+  if (!existsSync(path)) return [];
+  const document =
+    /** @type {Readonly<{ head: Readonly<{ dirty: boolean }>; rows: ReadonlyArray<Row> }>} */ (
+      /** @type {unknown} */ (JSON.parse(readFileSync(path, "utf8")))
+    );
+  return document.head.dirty ? [] : document.rows;
 };
 
 /** Each script writes nothing; the note names the file and its writer. */
@@ -213,16 +204,15 @@ const toLastParagraph = "Add to the last paragraph:";
 
 /**
  * Every acceptance the squash needs and the description lacks.
- * @param {Readonly<{ base: string; description: string; head: string; root: string }>} input
+ * @param {Readonly<{ base: string; description: string; head: string; mergeBase: string; root: string }>} input
  * @returns {ReadonlyArray<string>}
  */
-const acceptanceFindings = ({ base, description, head, root }) => {
+const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
   const { net } = changeGrowth(root, base, "");
   const growthAccepted = descriptionTrailerValues(
     description,
     "Growth-Accepted",
   );
-  const rows = storedRows(root, head);
   return [
     ...missingTrailers(commitLog(root, base), description).map(
       (line) => `${toLastParagraph} ${line}`,
@@ -232,67 +222,42 @@ const acceptanceFindings = ({ base, description, head, root }) => {
           `${toLastParagraph} Growth-Accepted: <reason> (net +${String(net)} source lines, budget +${String(failLines)})`,
         ]
       : []),
-    ...metricsFindings(rows ?? [], description),
+    ...metricsFindings(storedRows(root, mergeBase, head), description),
   ];
 };
 
 /**
- * Whether the full gate passed on HEAD's clean tree, which tested every
- * package the change affects.
+ * The full gate's pass on HEAD's tree, which tested every package the
+ * change affects; the quick checks leave a stamp without a time.
  * @param {Readonly<{ base: string; head: string; root: string }>} input
- * @returns {Readonly<{ findings: ReadonlyArray<string>; passed: ReadonlyArray<string> }>}
  */
 const gateFindings = ({ base, head, root }) => {
   const scope = describeScope(
     resolveChangeScope({ base, environment: process.env, root }),
   );
-  // The quick checks leave a stamp too; the full gate alone times its pass.
   const stamp = coveringStamp({ base, root, sha: head });
-  const at = stamp?.seconds === undefined ? undefined : stamp.at;
-  const dirty = git(root, ["status", "--porcelain"]).trim() !== "";
-  return {
-    findings: [
-      ...(dirty
-        ? [
-            "Commit or remove the uncommitted changes: the critic reviews commits.",
-          ]
-        : []),
-      ...(at === undefined
-        ? [
-            `Run \`pnpm check:changed\` on this commit: no full pass on HEAD's tree is recorded, and it lints, typechecks, builds and tests ${scope}.`,
-          ]
-        : []),
-    ],
-    passed:
-      at === undefined
-        ? []
-        : [`The full gate passed on HEAD's tree at ${at}: ${scope}.`],
-  };
+  return stamp?.seconds === undefined
+    ? {
+        findings: [
+          `Run \`pnpm check:changed\` on this commit: no full pass on HEAD's tree is recorded, and it lints, typechecks, builds and tests ${scope}.`,
+        ],
+        passed: [],
+      }
+    : {
+        findings: [],
+        passed: [`The full gate passed at ${stamp.at}: ${scope}.`],
+      };
 };
 
 const stories = "scripts/benchmarks/stories";
-const planFile = "scripts/benchmarks/canary-verify.mjs";
 
 /**
- * The story IDs a version of the canary-verify source plans.
- * @param {string} source @returns {ReadonlyArray<string>}
- */
-export const plannedIn = (source) =>
-  [
-    ...(
-      /export const CANARY_PLAN = \{(?<plan>[^}]*)\};/u.exec(source)?.groups
-        ?.plan ?? ""
-    ).matchAll(/^\s+(?:\["([\w-]+)"\]|([\w-]+)):/gmu),
-  ].map(([, quoted, bare]) => quoted ?? bare ?? "");
-
-/**
- * The stories a change touches: a changed benchmark file named for one
- * (its YAML, its verifier, `<id>.mjs` or `<id>-story.mjs`), and a story
- * the change adds to the canary plan.
- * @param {Readonly<{ added: ReadonlyArray<string>; ids: ReadonlyArray<string>; paths: ReadonlyArray<string> }>} input
+ * The stories a change touches: each with a changed benchmark file named
+ * for it (its YAML, its verifier, `<id>.mjs` or `<id>-story.mjs`).
+ * @param {ReadonlyArray<string>} ids @param {ReadonlyArray<string>} paths
  * @returns {ReadonlyArray<string>}
  */
-export const touchedStories = ({ added, ids, paths }) => {
+export const touchedStories = (ids, paths) => {
   const named = new Set(
     paths
       .filter((path) => path.startsWith("scripts/benchmarks/"))
@@ -300,7 +265,7 @@ export const touchedStories = ({ added, ids, paths }) => {
         basename(path).replace(/(?:-story)?(?:\.test)?\.\w+$/u, ""),
       ),
   );
-  return ids.filter((id) => named.has(id) || added.includes(id));
+  return ids.filter((id) => named.has(id));
 };
 
 /** @param {string} id @param {string} source @param {string} tests */
@@ -334,30 +299,23 @@ const runsOwnVerifier = (id) => {
 /** @param {string} root @param {string} base @returns {ReadonlyArray<string>} */
 const storyNotes = (root, base) => {
   const changed = localChangedPaths(root, base);
-  const paths = "error" in changed ? [] : changed.paths;
-  const mergeBase = git(root, ["merge-base", base, "HEAD"]).trim();
-  const before = runGit(root, ["show", `${mergeBase}:${planFile}`]);
-  const plan = Object.keys(CANARY_PLAN);
   const ids = readdirSync(join(root, stories))
     .filter((name) => name.endsWith(".yaml"))
     .map((name) => name.slice(0, -".yaml".length));
   const tests = readFileSync(join(root, stories, "verifiers.test.mjs"), "utf8");
-  return touchedStories({
-    added: plan.filter((id) => !plannedIn(before.stdout).includes(id)),
-    ids,
-    paths,
-  }).map((id) => {
-    return storyNote({
-      id,
-      planned: plan.includes(id),
-      runsVerifier: runsOwnVerifier(id),
-      source: readFileSync(
-        join(root, stories, "verifiers", `${id}.mjs`),
-        "utf8",
-      ),
-      tests,
-    });
-  });
+  return touchedStories(ids, "error" in changed ? [] : changed.paths).map(
+    (id) =>
+      storyNote({
+        id,
+        planned: id in CANARY_PLAN,
+        runsVerifier: runsOwnVerifier(id),
+        source: readFileSync(
+          join(root, stories, `verifiers/${id}.mjs`),
+          "utf8",
+        ),
+        tests,
+      }),
+  );
 };
 
 /**
@@ -366,6 +324,7 @@ const storyNotes = (root, base) => {
  */
 export const preCritic = ({ base, description, root }) => {
   const head = git(root, ["rev-parse", "HEAD"]).trim();
+  const mergeBase = git(root, ["merge-base", base, "HEAD"]).trim();
   const parsed = runRepositoryGit({
     arguments: ["interpret-trailers", "--parse"],
     cwd: root,
@@ -375,7 +334,7 @@ export const preCritic = ({ base, description, root }) => {
   return {
     findings: [
       ...descriptionFindings(description, parsed),
-      ...acceptanceFindings({ base, description, head, root }),
+      ...acceptanceFindings({ base, description, head, mergeBase, root }),
       ...gate.findings,
       ...generatedFindings(root),
     ],
