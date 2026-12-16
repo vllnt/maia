@@ -573,6 +573,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * same on-demand group, so no starting list grows; trimmed to their
  * fields, without the pins a person's preview sets, they raise the
  * lists-once budgets to the measured 50,263 B and 74,154 B.
+ * VISUAL-VERIFY's `before` on `browser_screenshot`, in the on-demand
+ * `browser` group, records a before and after pair: no starting list
+ * grows, and the lists-once budgets rise to the measured 50,576 B and
+ * 74,467 B (+313 B each).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -610,13 +614,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    50_263,
+    50_576,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    74_154,
+    74_467,
   ],
 ];
 

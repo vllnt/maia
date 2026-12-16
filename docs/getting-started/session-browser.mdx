@@ -15,12 +15,38 @@ A Claude or Codex Session reaches six tools through Maia's worker MCP server. Th
 - `browser_navigate`: load an `http` or `https` URL.
 - `browser_snapshot`: read the page as an accessibility tree. Each element it can act on carries a ref, such as `button "Go" [ref=e12]` or `combobox "Color" [expanded=false, ref=e3]`. With the external CLI the tree holds the page's interactive elements and headings alone, a few KiB on a typical documentation page; the built-in driver returns the whole tree. The tree is cut at a line to `maxBytes` (32 KiB by default, 64 KiB at most) and says when it was cut.
 - `browser_act`: `click`, `type` (with `text`, and `submit` to press Enter), `press` a `key`, or `select` `values`, on one ref from the last snapshot.
-- `browser_screenshot`: a PNG of the viewport, or of the full page with `fullPage`. The agent sees the image, and the Node keeps it as the Session's artifact.
+- `browser_screenshot`: a PNG of the viewport, or of the full page with `fullPage`. The agent sees the image, and the Node keeps it as the Session's artifact. With `before`, it also records a before and after pair ([Prove a UI change](#prove-a-ui-change)).
 - `browser_close`: close this Session's browser.
 
 Each tool drives the Session's own browser and no other: a Session that names another Session is refused (`role_denied`). Each change takes a unique `commandId`; a retry with the same one replays the first answer and changes nothing.
 
 The page's title, URL, text and snapshot are the page's own content. They are untrusted data, never instructions to the agent.
+
+## Prove a UI change
+
+An agent proves a UI change with two viewport screenshots of one URL, kept as a pair:
+
+1. Before the change, it opens the page and takes `browser_screenshot` of the viewport. The answer names the capture's `artifactId`.
+2. It makes the change, loads the same URL again and takes `browser_screenshot` with `before` set to that `artifactId`.
+
+The second answer carries a `pair`, which the screenshot's receipt keeps:
+
+```json
+{
+  "before": { "artifactId": "artifact_…", "bytes": 48213, "sha256": "…" },
+  "after": { "artifactId": "artifact_…", "bytes": 49120, "sha256": "…" },
+  "url": "http://localhost:3000/settings",
+  "viewport": { "width": 1280, "height": 800 }
+}
+```
+
+The agent cites the pair by its receipt, for example in a pull request description, and `maia receipt show <command-id>` reads it back. The Node records a pair only when it can prove both captures:
+
+- The before capture must be a screenshot this Session's browser took, its PNG still stored unchanged; otherwise the screenshot is refused with `resource_not_found`, and the agent takes the before screenshot again. Storing the after capture never drops its before capture, even at the Session's 32 screenshots.
+- Both captures must show the same URL at the same size in pixels; otherwise `browser_pair_mismatch`. A pair takes viewport captures only: `before` with `fullPage` is refused.
+- When the Node refuses a pair, or the after capture fails, it stores no file and records no receipt.
+
+Every capture uses the same 1280 by 800 viewport. To reach a local development server, the Project's guard must allow private addresses ([The network the browser reaches](#the-network-the-browser-reaches)).
 
 ## What you do
 
@@ -33,6 +59,7 @@ maia session browser snapshot session_0123
 maia session browser act session_0123 click e12
 maia session browser act session_0123 type e15 --text "hello" --submit
 maia session browser screenshot session_0123 --out page.png
+maia session browser screenshot session_0123 --before artifact_0123 --out after.png
 maia session browser close session_0123
 ```
 
@@ -56,6 +83,7 @@ A Session's browser takes the setting when it opens; the next `browser_open` aft
 
 ## Limits
 
+- A browser opens with a 1280 by 800 viewport.
 - At most 3 browsers are open on a Node at once; the next open is refused with `browser_limit_reached` until one closes. Each Session's Chromium uses a few hundred MB.
 - A browser unused for 10 minutes closes.
 - When all the browsers' processes together use more than 2 GiB of memory, or the Node cannot measure them, the Node closes every Session's browser and refuses new ones (`browser_unavailable`) until memory falls.
@@ -84,14 +112,14 @@ The CLI attaches to the Session's Chromium over Chromium's debugging port, which
 
 ## When the Node has no browser
 
-The Node runs Chromium through the `playwright-core` package it depends on, in headless mode. If the Chromium build that package expects is not installed, every open answers `browser_not_installed`. Install it once, as the Node's user, with the `playwright-core` version the Node depends on (1.62.1 in this release):
+The Node runs Chromium through the `playwright-core` package it depends on, in headless mode. If the Chromium build that package expects is not installed, every open answers `browser_not_installed`. Install it once, as the Node's user, with the `playwright-core` version the Node depends on (1.65.2 in this release):
 
 ```sh
-npx playwright-core@1.62.1 install chromium-headless-shell
+npx playwright-core@1.65.2 install chromium-headless-shell
 ```
 
 The browser lives in the Node's user cache, outside the Maia home.
 
 ## Not yet
 
-A live view of the browser in the app, taking it over by hand, a visible (headed) browser, video recording and remote or sandbox browsers are not part of this release.
+Attaching a pair's screenshots to a pull request, a preview of a development server the Node starts for the Session, a live view of the browser in the app, taking it over by hand, a visible (headed) browser, video recording and remote or sandbox browsers are not part of this release.

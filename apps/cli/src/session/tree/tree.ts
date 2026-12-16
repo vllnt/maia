@@ -289,7 +289,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session browser screenshot <session-id> [--full-page] [--out <path>] [--command-id <id>]",
+      "session browser screenshot <session-id> [--full-page] [--before <artifact-id>] [--out <path>] [--command-id <id>]",
       1,
       "browser.screenshot",
       "Capture a PNG the Node keeps as the Session's artifact.",
