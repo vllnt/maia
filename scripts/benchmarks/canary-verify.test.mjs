@@ -106,13 +106,14 @@ void test("every canary story is a KPI whose arguments parse, with the exact ver
   ]);
 });
 
-void test("the default run proves at least the hosted stories, backup-and-restore, restore-source-stopped, remote-node, provider-connect, sandbox, secrets, self-setup, session-worktrees, team-roles and parallel-sessions among them", () => {
+void test("the default run proves at least the hosted stories, backup-and-restore, restore-source-stopped, remote-node, provider-connect, sandbox, secrets, self-setup, session-worktrees, team-roles, fork and parallel-sessions among them", () => {
   const options = parseVerifyArguments([]);
   assert.equal(options.from, "canary");
   assert.equal(options.out, undefined);
   [
     "backup-and-restore",
     "first-run",
+    "fork",
     "parallel-sessions",
     "provider-connect",
     "remote-node",
@@ -206,7 +207,7 @@ void test("a changed provider configuration fails a story that passed, and a KPI
 const STORIES = [
   { id: "start-and-send", tags: ["sessions"] },
   { id: "steer", tags: ["sessions", "control"] },
-  { id: "fork", tags: ["sessions"] },
+  { id: "sub-agent", tags: ["sessions"] },
   { id: "resume-after-kill", tags: ["resilience"] },
 ];
 
