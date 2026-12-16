@@ -1,4 +1,4 @@
-import { expect, fail, read, verify } from "../verify.mjs";
+import { expect, read, verify } from "../verify.mjs";
 
 /**
  * The audit trail of a first hour of changes, read back from the Node's own
@@ -27,7 +27,6 @@ const READS = new Set([
 
 const PAGE = 32;
 const JOURNAL_PAGE = 100;
-const MAX_PAGES = 64;
 
 /**
  * A reply in the shape the caller names.
@@ -37,23 +36,17 @@ const reply = (arguments_) =>
   /** @type {T} */ (/** @type {unknown} */ (read(...arguments_)));
 
 /**
- * Every receipt, page by page.
- * @param {string | undefined} after @param {number} page @returns {ReadonlyArray<Listed>}
+ * Every receipt: a fresh Node's fit one page, so a second page fails.
+ * @returns {ReadonlyArray<Listed>}
  */
-const receiptsFrom = (after, page) => {
-  if (page >= MAX_PAGES)
-    fail("the Node holds more receipts than the verifier reads");
+const allReceipts = () => {
   /** @type {{ items: ReadonlyArray<Listed>; nextCursor?: string }} */
-  const listed = reply([
-    "receipt",
-    "list",
-    "--limit",
-    String(PAGE),
-    ...(after === undefined ? [] : ["--after", after]),
-  ]);
-  return listed.nextCursor === undefined
-    ? listed.items
-    : [...listed.items, ...receiptsFrom(listed.nextCursor, page + 1)];
+  const listed = reply(["receipt", "list", "--limit", String(PAGE)]);
+  expect(
+    listed.nextCursor === undefined,
+    "the Node holds more receipts than the verifier reads",
+  );
+  return listed.items;
 };
 
 /**
@@ -111,12 +104,10 @@ const projectTrail = ([created, archived, restored]) => {
 };
 
 /**
- * Every event of a Session, page by page.
- * @param {string} id @param {string | undefined} after @param {number} page
- * @returns {ReadonlyArray<SessionEvent>}
+ * Every event of a Session, on one page.
+ * @param {string} id @returns {ReadonlyArray<SessionEvent>}
  */
-const sessionEventsFrom = (id, after, page) => {
-  if (page >= MAX_PAGES) fail(`${id} has more events than the verifier reads`);
+const sessionEventsOf = (id) => {
   /** @type {{ headSessionCursor: string; items: ReadonlyArray<SessionEvent> }} */
   const listed = reply([
     "session",
@@ -126,12 +117,12 @@ const sessionEventsFrom = (id, after, page) => {
     id,
     "--limit",
     String(PAGE),
-    ...(after === undefined ? [] : ["--after", after]),
   ]);
-  const last = listed.items.at(-1);
-  return last === undefined || last.sessionCursor === listed.headSessionCursor
-    ? listed.items
-    : [...listed.items, ...sessionEventsFrom(id, last.sessionCursor, page + 1)];
+  expect(
+    (listed.items.at(-1)?.sessionCursor ?? "0") === listed.headSessionCursor,
+    `${id}'s event list ends before its head ${listed.headSessionCursor}`,
+  );
+  return listed.items;
 };
 
 /**
@@ -165,7 +156,7 @@ const rising = (cursors, what) => {
  * @param {string} id @param {ReadonlyArray<readonly [Receipt, string]>} written
  */
 const sessionEvents = (id, written) => {
-  const events = sessionEventsFrom(id, undefined, 0);
+  const events = sessionEventsOf(id);
   noGap(
     events.map(({ sessionCursor }) => sessionCursor),
     `${id}'s event list`,
@@ -213,28 +204,18 @@ const sessionTrail = ([created, stopped]) => {
 };
 
 /**
- * The Node's journal from its first event, page by page.
- * @param {string | undefined} since @param {number} page @returns {ReadonlyArray<JournalEvent>}
+ * The Node's journal from its first event, on one page.
+ * @returns {ReadonlyArray<JournalEvent>}
  */
-const journalFrom = (since, page) => {
-  if (page >= MAX_PAGES)
-    fail("the journal holds more events than the verifier reads");
-  /** @type {{ events: ReadonlyArray<JournalEvent>; next?: string; oldest: string }} */
-  const journal = reply([
-    "events",
-    "read",
-    "--limit",
-    String(JOURNAL_PAGE),
-    ...(since === undefined ? [] : ["--since", since]),
-  ]);
-  if (since === undefined)
-    expect(
-      journal.oldest === "1",
-      `the journal starts at ${journal.oldest}, not 1`,
-    );
-  return journal.events.length < JOURNAL_PAGE || journal.next === undefined
-    ? journal.events
-    : [...journal.events, ...journalFrom(journal.next, page + 1)];
+const journal = () => {
+  /** @type {{ events: ReadonlyArray<JournalEvent>; oldest: string }} */
+  const read_ = reply(["events", "read", "--limit", String(JOURNAL_PAGE)]);
+  expect(read_.oldest === "1", `the journal starts at ${read_.oldest}, not 1`);
+  expect(
+    read_.events.length < JOURNAL_PAGE,
+    "the journal holds more events than the verifier reads",
+  );
+  return read_.events;
 };
 
 /**
@@ -243,7 +224,7 @@ const journalFrom = (since, page) => {
  * @param {string} session
  */
 const journalTrail = (session) => {
-  const events = journalFrom(undefined, 0);
+  const events = journal();
   rising(
     events.map(({ seq }) => seq),
     "the journal",
@@ -295,7 +276,7 @@ const readsWroteNothing = (before) => {
     reads.length === 0,
     `a read wrote a receipt: ${reads.map(({ method }) => method).join(", ")}`,
   );
-  const after = receiptsFrom(undefined, 0);
+  const after = allReceipts();
   expect(
     idsOf(after) === idsOf(before),
     `the reads changed the receipts: ${String(before.length)} before, ${String(after.length)} after`,
@@ -303,7 +284,7 @@ const readsWroteNothing = (before) => {
 };
 
 verify(import.meta.url, () => {
-  const before = receiptsFrom(undefined, 0);
+  const before = allReceipts();
   const [created, sessionCreated, sessionStopped, archived, restored] = [
     receiptOf(before, ["project.create.confirm", "project"]),
     receiptOf(before, ["session.create", "session"]),
