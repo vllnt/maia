@@ -207,6 +207,7 @@ void test("--warmup counts for a KPI that runs warm-up and fails for one that ru
     "backup-and-restore",
     "first-run",
     "install",
+    "remote-node",
     "idle-footprint",
     "resume-after-kill",
     "resume-after-restart",

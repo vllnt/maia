@@ -763,7 +763,7 @@ Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 30 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of ten stories unattended
+`pnpm bench:measure` measures the KPIs of eleven stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -825,6 +825,7 @@ pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure self-setup [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
+pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -895,21 +896,38 @@ record does not count. An answer is a completed assistant message
   the stand-in is the host's signed-in agent. A doctor that reports a
   failing check, or no registered Project, fails the story. The clock (`setup`) runs from
   writing the fresh root to the Project list.
-- `backup-and-restore`: Node A answers a first message, takes an online
-  snapshot with `maia node snapshot create` while it runs, and stops.
-  Node B, a fresh root and profile with its own stand-in, restores it with
-  `maia node snapshot restore --yes` and starts again; Node A's files stay
-  on disk, as another profile on the same machine keeps them. On Node B
-  the Session must keep its finished turn, and the story's verifier must
-  pass: every finished Session reads back its events, with
-  `turn.completed`, and its transcript, with the agent's answer
-  (`maia session history read`). A message to the restored Session must
-  then launch no agent: the Node refuses it, or its turn does not complete
-  within 30 seconds. After `maia integration plan codex` and
-  `maia integration apply codex`, the step that approves an agent's
-  executable, the Session must answer. Each check is judged on its own,
-  so a failed run names every broken one. The clock (`restore`) runs from
-  the snapshot to the verifier's verdict.
+- `backup-and-restore`: Node A answers a first message, then starts a
+  20-second turn and, while the agent works, takes an online snapshot with
+  `maia node snapshot create`. Node A keeps running, as the profile that
+  took a backup does. Node B, a fresh root and profile with its own
+  stand-in, restores the snapshot with `maia node snapshot restore --yes`
+  and starts again. The checks follow the
+  [backup page](../operations/backup-and-restore.mdx#agent-approvals).
+  Before any approval on Node B, `maia session show` and
+  `maia session events list` must read back, with the finished turn's
+  `turn.completed`, while the agent stays fenced: `maia session history
+read` is refused, and a message to the Session is refused or its turn
+  does not complete within 30 seconds. Then `maia integration remove
+codex`, `plan` and `apply` approve the agent on Node B (a remove that
+  settles `cleanup_unknown` again restarts the Node and removes once
+  more). Two profiles of one person share the agent's account folder,
+  where Codex keeps its transcript; the stand-in keeps its threads beside
+  its executable instead, so the run copies them to Node B's. The story's
+  verifier must then pass (every Session reads back its events, with
+  `turn.completed`, and its transcript, with the agent's answer), and the
+  Session must answer a new message. Each check is judged on its own, so
+  a failed run names every broken one. The clock (`restore`) runs from the
+  snapshot to the verifier's verdict.
+- `remote-node`: Node B is a second profile on the same host, reached with
+  no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
+  `maia node reach enable --yes` and mints an operator code with
+  `maia node pair --yes`; Node A's CLI redeems it as `node-b`
+  ([pairing](../getting-started/pair-another-node.mdx)), then starts a
+  Session there with `maia --node node-b session create`. The story's
+  verifier, run through Node A's CLI, must see both Nodes reachable and the
+  remote Session done. The clock (`remote-answer`) runs from the
+  `session create` to the answer's `recordedAt` on Node B. It proves the
+  pairing and the drive over HTTP, not a network between two machines.
 - `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
   resident set (`VmRSS`) of the Node with every descendant process
   (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
@@ -1076,9 +1094,9 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `backup-and-restore`, `first-run`, `provider-connect`,
-`self-setup`, `start-and-send`, `steer`, `resume-after-restart` and
-`resume-after-kill`, with fewer runs than `bench:measure` takes, so the
-whole run fits a CI job of under 30 minutes.
+`remote-node`, `self-setup`, `start-and-send`, `steer`,
+`resume-after-restart` and `resume-after-kill`, with fewer runs than
+`bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its
