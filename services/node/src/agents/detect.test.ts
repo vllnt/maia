@@ -87,6 +87,16 @@ describe("agents.detect", () => {
     expect(result.harnesses[0]).toMatchObject({ folders: [], found: true });
   });
 
+  it("carries the shared folder a read-denial refusal names", async () => {
+    const refusal = {
+      folder: "/var/tmp",
+      reason: "read_denial_shared_ancestor",
+      status: "unavailable",
+    } as const;
+    const result = await run(services({ skills: refusal }));
+    expect(result.scopes.user).toEqual(refusal);
+  });
+
   it("reads a Node without the listing service as failed", async () => {
     const { vendorCli } = services().value;
     const result = await Effect.runPromise(

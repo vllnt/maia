@@ -1,0 +1,930 @@
+[
+  [
+    "receipt list --limit 32",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 12,
+          "items": [
+            {
+              "commandId": "audit-project-restore",
+              "createdAt": "2026-12-16T00:46:39.688Z",
+              "method": "project.restore.confirm",
+              "receiptId": "receipt_48608030724944fd8d84b5ff6de03c5e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "audit-project-archive",
+              "createdAt": "2026-12-16T00:46:38.663Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_80325e5dc2d644fe81a05bd794373ff5",
+              "state": "succeeded",
+              "target": {
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "command_682ae1f519fc44b087901f1a1c5ad81a",
+              "createdAt": "2026-12-16T00:46:37.408Z",
+              "method": "session.stop",
+              "receiptId": "receipt_1d8e88123aab4d249837778241385aa9",
+              "state": "succeeded",
+              "target": {
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                "type": "session"
+              }
+            },
+            {
+              "commandId": "command_d8eae340a6864270b311f3c83272a71c",
+              "createdAt": "2026-12-16T00:46:34.562Z",
+              "method": "turn.send",
+              "receiptId": "receipt_733cc2a99c26406395efff31cf167c9d",
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e065d60e6a614d689c1a95277f1b18d3",
+                "type": "turn"
+              }
+            },
+            {
+              "commandId": "command_7845a47d00e54e5b840c43d1d45b8d46",
+              "createdAt": "2026-12-16T00:46:33.680Z",
+              "method": "session.start",
+              "receiptId": "receipt_7fda56b278b54ef880d7adf5f7096d19",
+              "state": "succeeded",
+              "target": {
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                "type": "session"
+              }
+            },
+            {
+              "commandId": "command_cf8a81cd87d64202aebd559f9c71719e",
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "method": "session.create",
+              "receiptId": "receipt_31938a381de9494080176ffd38912ccd",
+              "state": "succeeded",
+              "target": {
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                "type": "session"
+              }
+            },
+            {
+              "commandId": "command_worktree_36058156ebd2f97e26bb5d3a4201fcd45c99fb3a",
+              "createdAt": "2026-12-16T00:46:33.040Z",
+              "method": "execution.worktree.create",
+              "receiptId": "receipt_1bb1801d578d4b1ea900ced128e740ff",
+              "state": "succeeded",
+              "target": {
+                "id": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+                "type": "workspace"
+              }
+            },
+            {
+              "commandId": "audit-project-create",
+              "createdAt": "2026-12-16T00:46:31.983Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_9fee217253da4fe497ddbe2e4c494ef1",
+              "state": "succeeded",
+              "target": {
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_b93bd27d9de84bde02942b23255cdbeb97310645",
+              "createdAt": "2026-12-16T00:46:29.175Z",
+              "method": "connection.grant.set.confirm",
+              "receiptId": "receipt_d516ad27095945ddbad474e8c3142fdd",
+              "state": "succeeded",
+              "target": {
+                "id": "grant_c1226d67240d9b20c8bf3b6afd94a930",
+                "type": "connection_grant"
+              }
+            },
+            {
+              "commandId": "setup_83ce05acde93bb4274a48c3e30e6cbde9c5dbe70",
+              "createdAt": "2026-12-16T00:46:29.079Z",
+              "method": "project.register",
+              "receiptId": "receipt_32f6c4fe2a5f46b983c831be8b492f9c",
+              "state": "succeeded",
+              "target": {
+                "id": "project_65447fb7728f47e38b6b4726195f7917",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_e229972d20c1bb42023f7727a52fc530a38ed9af",
+              "createdAt": "2026-12-16T00:46:28.820Z",
+              "method": "connection.create",
+              "receiptId": "receipt_a3367a18c6d0449b9f86efe5e8b32445",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_00a533e072dc4d3f82c33b21f45dd297",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_05de09cb245785461306247d8806de4c6675586a",
+              "createdAt": "2026-12-16T00:46:28.810Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_e3eda74a88fa4b8a82739dc3272b30a2",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "receipt show audit-project-create",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.show",
+          "result": {
+            "method": "receipt.get",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "audit-project-create",
+              "createdAt": "2026-12-16T00:46:31.983Z",
+              "eventCursor": "6",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_9fee217253da4fe497ddbe2e4c494ef1",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "type": "project"
+              },
+              "updatedAt": "2026-12-16T00:46:31.983Z"
+            },
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "audit-project-create",
+              "containerId": "container_65447fb7728f47e38b6b4726195f7917",
+              "inputDigest": "sha256:e605faa1a2cba9df0b199a79cf3495629f7c3927a928939a7a4178dc09d106b6",
+              "method": "project.create.confirm",
+              "project": {
+                "createdAt": "2026-12-16T00:46:31.983Z",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "name": "Audit trail",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T00:46:31.983Z"
+              },
+              "containerRevision": "2",
+              "expectedContainerRevision": "1"
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt show command_cf8a81cd87d64202aebd559f9c71719e",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.show",
+          "result": {
+            "method": "receipt.get",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_cf8a81cd87d64202aebd559f9c71719e",
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "eventCursor": "10",
+              "method": "session.create",
+              "receiptId": "receipt_31938a381de9494080176ffd38912ccd",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                "type": "session"
+              },
+              "updatedAt": "2026-12-16T00:46:33.628Z"
+            },
+            "result": {
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "id": "session_853bb6976ca74372a09b1f88f53f190a",
+              "projectId": "project_65447fb7728f47e38b6b4726195f7917",
+              "revision": "1",
+              "state": "idle",
+              "updatedAt": "2026-12-16T00:46:33.628Z",
+              "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+              "workspaceRevision": "3",
+              "executor": {
+                "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
+                "kind": "codex-cli"
+              },
+              "schemaVersion": 4,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+                "setup": "none",
+                "skills": [],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt show command_682ae1f519fc44b087901f1a1c5ad81a",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.show",
+          "result": {
+            "method": "receipt.get",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "8",
+              "commandId": "command_682ae1f519fc44b087901f1a1c5ad81a",
+              "createdAt": "2026-12-16T00:46:37.408Z",
+              "eventCursor": "28",
+              "method": "session.stop",
+              "receiptId": "receipt_1d8e88123aab4d249837778241385aa9",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                "type": "session"
+              },
+              "updatedAt": "2026-12-16T00:46:37.408Z"
+            },
+            "result": {
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "id": "session_853bb6976ca74372a09b1f88f53f190a",
+              "projectId": "project_65447fb7728f47e38b6b4726195f7917",
+              "revision": "8",
+              "state": "stopped",
+              "updatedAt": "2026-12-16T00:46:37.408Z",
+              "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+              "workspaceRevision": "3",
+              "executor": {
+                "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
+                "kind": "codex-cli"
+              },
+              "latestTurnId": "turn_e065d60e6a614d689c1a95277f1b18d3",
+              "schemaVersion": 4,
+              "title": "Reply with the word kumquat.",
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt show audit-project-archive",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.show",
+          "result": {
+            "method": "receipt.get",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "audit-project-archive",
+              "createdAt": "2026-12-16T00:46:38.663Z",
+              "eventCursor": "31",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_80325e5dc2d644fe81a05bd794373ff5",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "type": "project"
+              },
+              "updatedAt": "2026-12-16T00:46:38.663Z"
+            },
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "audit-project-archive",
+              "expectedRevision": "1",
+              "inputDigest": "sha256:700f08ac386b1bf8c3c22082575dc74f35d4e9db9fa3bbc3f0232c17d09beec7",
+              "method": "project.archive.confirm",
+              "project": {
+                "archivedAt": "2026-12-16T00:46:38.663Z",
+                "createdAt": "2026-12-16T00:46:31.983Z",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "name": "Audit trail",
+                "revision": "2",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T00:46:38.663Z"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt show audit-project-restore",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.show",
+          "result": {
+            "method": "receipt.get",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "3",
+              "commandId": "audit-project-restore",
+              "createdAt": "2026-12-16T00:46:39.688Z",
+              "eventCursor": "32",
+              "method": "project.restore.confirm",
+              "receiptId": "receipt_48608030724944fd8d84b5ff6de03c5e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "type": "project"
+              },
+              "updatedAt": "2026-12-16T00:46:39.688Z"
+            },
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "audit-project-restore",
+              "expectedRevision": "2",
+              "inputDigest": "sha256:0b4ba98a5aa94e213889025dfec0e7bf20bc9d43426960b7375fe0793ba7d52b",
+              "method": "project.restore.confirm",
+              "project": {
+                "createdAt": "2026-12-16T00:46:31.983Z",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
+                "name": "Audit trail",
+                "revision": "3",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T00:46:39.688Z"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "context show",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "actorId": "actor_local_user",
+          "allowedActions": ["context.show"],
+          "command": "context.show",
+          "contextRevision": "1",
+          "principal": {
+            "id": "client_local",
+            "kind": "client"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_db90e891546e41dbbfff1ac1475553d0",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T00:46:31.983Z",
+              "id": "project_db90e891546e41dbbfff1ac1475553d0",
+              "name": "Audit trail",
+              "revision": "3",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T00:46:39.688Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session show session_853bb6976ca74372a09b1f88f53f190a",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.show",
+          "result": {
+            "contextBreakdown": {
+              "basis": "reported",
+              "overestimated": true,
+              "segments": [
+                {
+                  "basis": "estimated",
+                  "kind": "tools",
+                  "percent": 0.7,
+                  "tokens": 1477
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "messages",
+                  "percent": 0,
+                  "tokens": 1
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "tool_outputs",
+                  "percent": 0,
+                  "tokens": 2
+                }
+              ],
+              "totalTokens": 1480,
+              "windowTokens": 200000
+            },
+            "method": "session.show",
+            "session": {
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "id": "session_853bb6976ca74372a09b1f88f53f190a",
+              "projectId": "project_65447fb7728f47e38b6b4726195f7917",
+              "revision": "8",
+              "state": "stopped",
+              "updatedAt": "2026-12-16T00:46:37.408Z",
+              "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+              "workspaceRevision": "3",
+              "activity": "stopped",
+              "executor": {
+                "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_e065d60e6a614d689c1a95277f1b18d3",
+              "latestTurnState": "completed",
+              "schemaVersion": 4,
+              "status": "ended",
+              "title": "Reply with the word kumquat.",
+              "unread": true,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session events list --session session_853bb6976ca74372a09b1f88f53f190a --limit 32",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.events.list",
+          "result": {
+            "headSessionCursor": "8",
+            "items": [
+              {
+                "commandId": "command_cf8a81cd87d64202aebd559f9c71719e",
+                "globalCursor": "10",
+                "recordedAt": "2026-12-16T00:46:33.628Z",
+                "schemaVersion": 4,
+                "sessionCursor": "1",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "session.created",
+                "payload": {
+                  "executor": {
+                    "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
+                    "kind": "codex-cli"
+                  },
+                  "projectId": "project_65447fb7728f47e38b6b4726195f7917",
+                  "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
+                  "workspaceRevision": "3",
+                  "worktree": {
+                    "baseRef": "HEAD",
+                    "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                    "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8"
+                  }
+                }
+              },
+              {
+                "commandId": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "globalCursor": "13",
+                "recordedAt": "2026-12-16T00:46:33.680Z",
+                "schemaVersion": 4,
+                "sessionCursor": "2",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "session.start.requested",
+                "payload": {}
+              },
+              {
+                "commandId": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "globalCursor": "16",
+                "recordedAt": "2026-12-16T00:46:34.300Z",
+                "schemaVersion": 4,
+                "sessionCursor": "3",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "session.runtime.started",
+                "payload": {
+                  "executableVersion": "0.153.4"
+                }
+              },
+              {
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
+                "globalCursor": "19",
+                "recordedAt": "2026-12-16T00:46:34.562Z",
+                "schemaVersion": 4,
+                "sessionCursor": "4",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "turn.queued",
+                "payload": {
+                  "inputDigest": "a87a5b22843893ddb133ef91f81f95850efa593e8761560172431e97d3ec4fd8",
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
+                }
+              },
+              {
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
+                "globalCursor": "22",
+                "recordedAt": "2026-12-16T00:46:34.588Z",
+                "schemaVersion": 4,
+                "sessionCursor": "5",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "turn.dispatching",
+                "payload": {
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
+                }
+              },
+              {
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
+                "globalCursor": "23",
+                "recordedAt": "2026-12-16T00:46:34.614Z",
+                "schemaVersion": 4,
+                "sessionCursor": "6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "turn.started",
+                "payload": {
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
+                }
+              },
+              {
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
+                "globalCursor": "24",
+                "recordedAt": "2026-12-16T00:46:34.629Z",
+                "schemaVersion": 4,
+                "sessionCursor": "7",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "turn.completed",
+                "payload": {
+                  "outputDigest": "cb6c2a21f3ce00cb7e5ff53abc998bacc142e638767f845894fe03507a04790d",
+                  "tokenUsage": {
+                    "cachedInputTokens": 370,
+                    "contextTokens": 1480,
+                    "contextWindow": 200000,
+                    "inputTokens": 1480,
+                    "modelCallCount": 1,
+                    "outputTokens": 384,
+                    "reasoningOutputTokens": 192,
+                    "totalTokens": 1864
+                  },
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
+                }
+              },
+              {
+                "commandId": "command_682ae1f519fc44b087901f1a1c5ad81a",
+                "globalCursor": "28",
+                "recordedAt": "2026-12-16T00:46:37.408Z",
+                "schemaVersion": 4,
+                "sessionCursor": "8",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
+                "eventType": "session.stopped",
+                "payload": {}
+              }
+            ],
+            "method": "session.events.list",
+            "sessionId": "session_853bb6976ca74372a09b1f88f53f190a"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "events read --limit 100",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "events.read",
+          "result": {
+            "head": "32",
+            "method": "events.read",
+            "oldest": "1",
+            "events": [
+              {
+                "id": "event_01M9Y514Z6C6Q27F60C9BD9015",
+                "kind": "node.started",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "previousShutdown": "clean"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "1",
+                "source": "node",
+                "subject": {
+                  "id": "node",
+                  "seq": "1",
+                  "type": "node"
+                },
+                "ts": "2026-12-16T00:46:25.254Z",
+                "v": 1
+              },
+              {
+                "command": "command_cf8a81cd87d64202aebd559f9c71719e",
+                "id": "event_01M9Y51D4W3413X9FCE078PAKG",
+                "kind": "session.activity.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": null,
+                  "to": "idle"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "11",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "1",
+                  "type": "session-activity"
+                },
+                "ts": "2026-12-16T00:46:33.628Z",
+                "v": 1
+              },
+              {
+                "command": "command_cf8a81cd87d64202aebd559f9c71719e",
+                "id": "event_01M9Y51D4W3413X9FCE078PAKH",
+                "kind": "session.status.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": null,
+                  "to": "idle"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "12",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "1",
+                  "type": "session-status"
+                },
+                "ts": "2026-12-16T00:46:33.628Z",
+                "v": 1
+              },
+              {
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51D6GKV3J23DMSK4S0MYG",
+                "kind": "session.activity.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "idle",
+                  "to": "stopped"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "14",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "2",
+                  "type": "session-activity"
+                },
+                "ts": "2026-12-16T00:46:33.680Z",
+                "v": 1
+              },
+              {
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51D6GKV3J23DMSK4S0MYH",
+                "kind": "session.status.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "idle",
+                  "to": "starting"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "15",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "2",
+                  "type": "session-status"
+                },
+                "ts": "2026-12-16T00:46:33.680Z",
+                "v": 1
+              },
+              {
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51DSWRZK9WREHMF2YTA54",
+                "kind": "session.activity.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "stopped",
+                  "to": "idle"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "17",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "3",
+                  "type": "session-activity"
+                },
+                "ts": "2026-12-16T00:46:34.300Z",
+                "v": 1
+              },
+              {
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51DSWRZK9WREHMF2YTA55",
+                "kind": "session.status.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "starting",
+                  "to": "idle"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "18",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "3",
+                  "type": "session-status"
+                },
+                "ts": "2026-12-16T00:46:34.300Z",
+                "v": 1
+              },
+              {
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E22FE5W8097PMHR52J4",
+                "kind": "session.activity.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "idle",
+                  "to": "working"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "20",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "4",
+                  "type": "session-activity"
+                },
+                "ts": "2026-12-16T00:46:34.562Z",
+                "v": 1
+              },
+              {
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E22FE5W8097PMHR52J5",
+                "kind": "session.status.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "idle",
+                  "to": "working"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "21",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "4",
+                  "type": "session-status"
+                },
+                "ts": "2026-12-16T00:46:34.562Z",
+                "v": 1
+              },
+              {
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E45DJKEFQR9CTPJF011",
+                "kind": "session.activity.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "working",
+                  "to": "idle"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "25",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "5",
+                  "type": "session-activity"
+                },
+                "ts": "2026-12-16T00:46:34.629Z",
+                "v": 1
+              },
+              {
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E45DJKEFQR9CTPJF012",
+                "kind": "session.status.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "working",
+                  "to": "done"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "26",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "5",
+                  "type": "session-status"
+                },
+                "ts": "2026-12-16T00:46:34.629Z",
+                "v": 1
+              },
+              {
+                "command": "command_682ae1f519fc44b087901f1a1c5ad81a",
+                "id": "event_01M9Y51GV0EFZXBZWRHB7SN506",
+                "kind": "session.activity.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "idle",
+                  "to": "stopped"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "29",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "6",
+                  "type": "session-activity"
+                },
+                "ts": "2026-12-16T00:46:37.408Z",
+                "v": 1
+              },
+              {
+                "command": "command_682ae1f519fc44b087901f1a1c5ad81a",
+                "id": "event_01M9Y51GV0EFZXBZWRHB7SN507",
+                "kind": "session.status.changed",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
+                "payload": {
+                  "from": "done",
+                  "to": "ended"
+                },
+                "schemaVersion": "maia.event.v2",
+                "seq": "30",
+                "source": "session",
+                "subject": {
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
+                  "seq": "6",
+                  "type": "session-status"
+                },
+                "ts": "2026-12-16T00:46:37.408Z",
+                "v": 1
+              }
+            ],
+            "next": "ev1.eyJlcG9jaCI6ImRhZWU1ODlhZDUxNWE5MGQ1ZTE1YzY1ZGYwZDExYzU4IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xNVQwMDo0Njo1MS40NDZaIiwiZmlsdGVyRGlnZXN0IjoiYjdiOTAwYzg3MmZjMDJjNzI4MTdmZTE0ZjM1YTllOGEwMWUyNjE0MGIzY2EyNDk1MWNmZTExZTZhNDExMjllMCIsIm5vZGUiOiJub2RlXzRlNzljNGJlMmJlMmQyYzc0YzViMmM3MDkzZDJjZjQ2Iiwic2VxIjoiMzIifW5Oni2clFJcvqKfYDzpSesAFZBa4Lhs7ZVAL8vCmt11",
+            "status": "ok"
+          }
+        }
+      }
+    }
+  ]
+]

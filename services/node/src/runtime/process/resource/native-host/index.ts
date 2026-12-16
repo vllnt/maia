@@ -47,4 +47,5 @@ export {
   projectNativeHostSamplingDiagnostics,
   projectNativeHostSnapshot,
 } from "./projection.js";
+export { SharedReadDenialError } from "./state.js";
 export { makeWindowsNativeProcessHostBootstrap } from "./windows-bootstrap.js";

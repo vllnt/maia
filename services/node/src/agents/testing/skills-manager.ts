@@ -1,7 +1,10 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import {
   type ManagedProcess,
   type ProcessLaunchAuthorization,
@@ -16,6 +19,8 @@ import {
 import { verifySkillsPackage } from "../../runtime/process/resource/launch/index.js";
 
 type SkillsTestManagerOptions = {
+  /** The launch fails with this error after the Skills checks, as the helper fails one it refuses. */
+  readonly refusal?: NodeRuntimeError;
   /** Counts each start the manager admits. */
   readonly spawns?: { count: number };
   /** The tree cleanup reports `unknown` after the process ended. */
@@ -58,7 +63,9 @@ export const makeSkillsTestManager = (
       Effect.provide(NodeFileSystem.layer),
       Effect.flatMap(() => {
         if (options.spawns !== undefined) options.spawns.count += 1;
-        return manager.spawn(request);
+        return options.refusal === undefined
+          ? manager.spawn(request)
+          : Effect.fail(options.refusal);
       }),
       Effect.map((process_) =>
         options.unknownCleanup === true

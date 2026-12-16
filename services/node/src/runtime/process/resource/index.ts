@@ -74,6 +74,7 @@ export {
   type NativeProcessHostProcess,
   NODE_UNIT_SUBGROUP,
   SCOPED_LANDLOCK_ABI,
+  SharedReadDenialError,
 } from "./native-host/index.js";
 export {
   PROCESS_HOST_PROTOCOL_VERSION,

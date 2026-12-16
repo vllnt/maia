@@ -116,6 +116,16 @@ const turnInterruptedEventEffectSchema = Schema.Struct({
   payload: turnEventPayload({}),
 });
 
+/**
+ * A promote handed this queued turn to the running turn `sourceTurnId`, which
+ * took its text: the turn ended with no answer of its own.
+ */
+const turnSteeredEventEffectSchema = Schema.Struct({
+  ...sessionTurnEventBaseFields,
+  eventType: Schema.Literal("turn.steered"),
+  payload: turnEventPayload({ sourceTurnId: protocolIdentifierEffectSchema }),
+});
+
 const tokenCountEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
 );
@@ -163,5 +173,6 @@ export const sessionTurnEventEffectSchema = Schema.Union([
   turnCompactedEventEffectSchema,
   turnCompletedEventEffectSchema,
   turnInterruptedEventEffectSchema,
+  turnSteeredEventEffectSchema,
   turnFailedEventEffectSchema,
 ]);

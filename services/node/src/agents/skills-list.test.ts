@@ -20,7 +20,9 @@ import { Duration, Effect, Fiber, FileSystem, Layer, Schedule } from "effect";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { afterEach, describe, expect, it as plain } from "vitest";
 
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import { SharedReadDenialError } from "../runtime/process/resource/index.js";
 import { passedVariables } from "../testing/launcher-environment.js";
 
 import { makeSkillsListService } from "./skills-list.js";
@@ -359,6 +361,36 @@ describe("pinned skills CLI listing", () => {
           status: "ok",
         });
       }),
+  );
+
+  it.effect.each([
+    [
+      "names the shared folder the helper refuses",
+      new SharedReadDenialError("/var/tmp"),
+      {
+        folder: "/var/tmp",
+        reason: "read_denial_shared_ancestor",
+        status: "unavailable",
+      },
+    ],
+    [
+      "keeps the shared-folder reason when the helper names no folder",
+      new SharedReadDenialError(""),
+      { reason: "read_denial_shared_ancestor", status: "unavailable" },
+    ],
+    [
+      "reads any other launch refusal as failed",
+      makeNodeRuntimeError("transport_failed", "refused"),
+      { reason: "failed", status: "unavailable" },
+    ],
+  ] as const)("%s", ([, refusal, expected]) =>
+    Effect.gen(function* () {
+      const fakes = yield* Effect.promise(() => fixture({}));
+      const service = yield* reader(fakes, {
+        manager: makeSkillsTestManager({ refusal }),
+      });
+      expect(yield* service.list()).toEqual(expected);
+    }),
   );
 
   it.live(

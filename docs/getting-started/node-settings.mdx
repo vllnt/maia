@@ -176,7 +176,8 @@ With no `runtime.root`, the folders are the platform's own:
 On Linux, a Session launch that needs native read denials refuses to run if
 the profile runtime folder or Maia credentials are under a shared sticky
 directory such as `/tmp`. The Node log names the shared directory when the
-native helper reports it. Use a private `XDG_RUNTIME_DIR` outside it, or set
+native helper reports it, and `maia agents detect` shows it as
+`read_denial_shared_ancestor` with the folder. Use a private `XDG_RUNTIME_DIR` outside it, or set
 `runtime.root` outside it if the profile uses an override. If the credential
 folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
 the corrected setting.
