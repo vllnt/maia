@@ -1159,8 +1159,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   is not, so the story does not approve it. The clock (`team`) runs from
   reading the origin to the verifier's pass.
 - `parallel-sessions` (row sess.parallel): each run is a fresh, set-up
-  Node, whose stand-in agent answers "Heard: <the message>" and keeps a
-  `Hold:` turn running until an interrupt. The runner hands the
+  Node, whose stand-in agent answers each message with `Heard:` and the
+  message, and keeps a `Hold:` turn running until an interrupt. The runner hands the
   verifier (`stories/verifiers/parallel-sessions.mjs`) the set-up Project
   and where its Sessions run. Through the public CLI, the verifier starts
   two Sessions, each with its own word. On an account with the default
