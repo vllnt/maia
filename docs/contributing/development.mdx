@@ -66,6 +66,7 @@ and create a Session with a first message.
 | `pnpm maia <args>`     | Runs this checkout's CLI and rebuilds it when its source is newer.                                                       |
 | `pnpm check:changed`   | Local gate: only the checks your changes since `origin/main` can affect, tests included. `--quick` is the pre-push hook. |
 | `pnpm check:quality`   | Format, policy, lint, typecheck, build, through the Turborepo cache.                                                     |
+| `pnpm pre-critic`      | Before a review: a description file's row, proof and acceptances, generated files, a full gate pass on HEAD.             |
 | `pnpm check:growth`    | The change's net source lines against the [growth budget](#growth-budget).                                               |
 | `pnpm dev:clean`       | Lists finished dev worktrees and build outputs to remove; `--yes` removes them ([clean up](#clean-up)).                  |
 | `pnpm check`           | Full gate: `check:quality` plus `pnpm test`.                                                                             |
