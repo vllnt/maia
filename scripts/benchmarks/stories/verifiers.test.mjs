@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { spawn } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -73,6 +75,11 @@ const teamTrail = /** @type {World} */ (
   )
 );
 const cli = join(scratch, "maia");
+/** The team-roles verifier's `curl` (the same fake) and the Node it calls. */
+const MCP_ENVIRONMENT = {
+  ["MAIA_BENCH_CURL"]: cli,
+  ["MAIA_BENCH_NODE_ORIGIN"]: "http://127.0.0.1:1",
+};
 writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
 const [passing = "", failing = ""] = ["passing", "failing"].map((name) => {
   mkdirSync(join(scratch, name));
@@ -185,6 +192,79 @@ const sessionReplies = (id) => {
   ];
 };
 
+/** What the secrets story's runner recorded: a plainly fake value and each step's command ID. */
+const SECRET_VALUE = ["fake", "test", "plum", "value"].join("-");
+const SECRET_COMMANDS = {
+  otherOrigin: "secret-story-other-origin",
+  request: "secret-story-request",
+  reuse: "secret-story-reuse",
+  set: "secret-story-set",
+  setChanged: "secret-story-set-changed",
+  use: "secret-story-use",
+};
+const secretsRun = join(scratch, "secrets-run.json");
+writeFileSync(
+  secretsRun,
+  JSON.stringify({
+    commands: SECRET_COMMANDS,
+    name: "fake_token",
+    origin: "https://example.com",
+    session: "s1",
+    value: SECRET_VALUE,
+  }),
+);
+/**
+ * A test home for the secrets story, with a Node log that names the
+ * secret, and one more file when given: its path under the home and bytes.
+ * @param {string} name @param {readonly [string, string | Buffer]} [planted]
+ */
+const secretsHome = (name, planted) => {
+  const home = join(scratch, name);
+  mkdirSync(join(home, "maia"), { recursive: true });
+  writeFileSync(join(home, "maia", "node.log"), "secret.set fake_token\n");
+  if (planted !== undefined) {
+    mkdirSync(dirname(join(home, planted[0])), { recursive: true });
+    writeFileSync(join(home, planted[0]), planted[1]);
+  }
+  return home;
+};
+/** A test home with no copy of the value. */
+const cleanState = secretsHome("home-clean");
+/**
+ * The secrets verifier's environment: the test home is the home, the
+ * temporary folder and the state folder, and it names no other folder of
+ * this host, so it searches nothing outside the home.
+ * @param {string} home
+ */
+const secretsEnvironment = (home) => ({
+  ["HOME"]: home,
+  ["MAIA_HOME"]: undefined,
+  ["TMPDIR"]: home,
+  ["XDG_CACHE_HOME"]: undefined,
+  ["XDG_CONFIG_HOME"]: undefined,
+  ["XDG_DATA_HOME"]: undefined,
+  ["XDG_RUNTIME_DIR"]: undefined,
+  ["XDG_STATE_HOME"]: home,
+});
+/** The receipts of one method, by command ID. @param {ReadonlyArray<string>} commandIds @returns {Reply} */
+const receiptsOf = (commandIds) =>
+  flat("receipt list", {
+    items: commandIds.map((commandId) => ({ commandId, state: "succeeded" })),
+  });
+const SETTLED_CARDS = "inbox list --state settled --limit 50";
+/** The inbox with the secret's card in a state. @param {string} state @returns {Reply} */
+const secretCard = (state) =>
+  ok("inbox list", {
+    items: [{ kind: "secret_request", secretName: "fake_token", state }],
+  });
+/** The replies of a Node where the secrets story's outcome holds. @type {World} */
+const secretReplies = [
+  [SETTLED_CARDS, secretCard("settled")],
+  [receiptsKey("secret.request"), receiptsOf([SECRET_COMMANDS.request])],
+  [receiptsKey("secret.set.confirm"), receiptsOf([SECRET_COMMANDS.set])],
+  [receiptsKey("secret.http"), receiptsOf([SECRET_COMMANDS.use])],
+];
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -196,6 +276,7 @@ const healthyWorld = (count) => {
   });
   return [
     ...auditTrail,
+    ...secretReplies,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -249,13 +330,15 @@ const repliesOf = (world) => {
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
  * @param {string} id
- * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; world?: World }} [overrides]
+ * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; state?: string; world?: World }} [overrides]
  */
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
+    expected: id === "secrets" ? secretsRun : undefined,
     faults: FAULTS.join(","),
     fixture: passing,
+    state: cleanState,
     world: worldOf(id),
     ...overrides,
   };
@@ -265,13 +348,13 @@ const verify = (id, overrides = {}) => {
     command: process.execPath,
     cwd: scratch,
     environment: {
+      ...MCP_ENVIRONMENT,
       ["FAKE_MAIA_REPLIES"]: replies,
       ["MAIA_BENCH_CLI"]: options.cli,
-      ["MAIA_BENCH_CURL"]: cli,
       ["MAIA_BENCH_EXPECTED"]: options.expected,
       ["MAIA_BENCH_FAULTS"]: options.faults,
       ["MAIA_BENCH_FIXTURE"]: options.fixture,
-      ["MAIA_BENCH_NODE_ORIGIN"]: "http://127.0.0.1:1",
+      ...(id === "secrets" ? secretsEnvironment(options.state) : {}),
     },
     timeoutMilliseconds: 120_000,
   });
@@ -964,6 +1047,15 @@ const MUTATIONS = [
   ["team-roles", TEAM_FAILURES[0]?.[1] ?? []],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
   [
+    "secrets",
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+      ],
+    ],
+  ],
+  [
     "restore-source-stopped",
     [[historyKey("s2"), transcript("What is the codeword?", "")]],
   ],
@@ -1288,6 +1380,170 @@ void test("both restore stories pass when the restored Node returns Node A's eve
     assert.equal(failed.status, 1, String(reason));
     assert.match(failed.reason ?? "", reason);
   });
+});
+
+const SECRET_BASE64 = Buffer.from(SECRET_VALUE).toString("base64");
+const SECRET_HEX = Buffer.from(SECRET_VALUE).toString("hex");
+/** Records holding the value at byte offsets 0, 1 and 2 of a base64 group, each with a tail. */
+const SECRET_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head) =>
+  Buffer.from(`${head}${SECRET_VALUE}"}`).toString("base64"),
+);
+
+/** What a broken Node of the secrets story looks like: the reason, the replies to swap in, and its state folder. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
+const SECRET_FAILURES = [
+  [
+    /a second use of the same reference sent a request/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /a request to another origin was sent with the secret/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.otherOrigin]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /a confirmation with a changed digest set the secret/u,
+    [
+      [
+        receiptsKey("secret.set.confirm"),
+        receiptsOf([SECRET_COMMANDS.setChanged]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /maia receipt list --method secret\.set\.confirm shows the secret's value/u,
+    [
+      [
+        receiptsKey("secret.set.confirm"),
+        flat("receipt list", {
+          items: [
+            { commandId: SECRET_COMMANDS.set, secretValue: SECRET_VALUE },
+          ],
+        }),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /the Session's transcript shows the secret's value/u,
+    [[historyKey("s1"), transcript("Use the token", SECRET_VALUE)]],
+    cleanState,
+  ],
+  [
+    /the secret's value is in .*state-log.*node\.log/u,
+    [],
+    secretsHome("home-state-log", [
+      "maia/node.log",
+      `secretValue=${SECRET_VALUE}`,
+    ]),
+  ],
+  [
+    /the secret's value is in .*home-tmp.*tmp-creds/u,
+    [],
+    secretsHome("home-tmp", ["tmp-creds-123", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-config.*\.config/u,
+    [],
+    secretsHome("home-config", [".config/maia/x", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-cache.*\.cache/u,
+    [],
+    secretsHome("home-cache", [".cache/maia/x", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-base64.*node\.db/u,
+    [],
+    secretsHome("home-base64", ["maia/node.db", SECRET_BASE64]),
+  ],
+  ...SECRET_BLOBS.map(
+    (blob, offset) =>
+      /** @type {const} */ ([
+        new RegExp(
+          `the secret's value is in .*home-blob-${String(offset)}`,
+          "u",
+        ),
+        [],
+        secretsHome(`home-blob-${String(offset)}`, ["maia/node.db", blob]),
+      ]),
+  ),
+  [
+    /the secret's value is in .*home-hex.*node\.db/u,
+    [],
+    secretsHome("home-hex", ["maia/node.db", SECRET_HEX]),
+  ],
+  [
+    /the secret's value is in .*home-utf16.*node\.db/u,
+    [],
+    secretsHome("home-utf16", [
+      "maia/node.db",
+      Buffer.from(SECRET_VALUE, "utf16le"),
+    ]),
+  ],
+  [
+    /the Session's transcript shows the secret's value/u,
+    [[historyKey("s1"), transcript("Use the token", SECRET_BASE64)]],
+    cleanState,
+  ],
+  [
+    /no settled inbox card asked for fake_token/u,
+    [[SETTLED_CARDS, ok("inbox list", { items: [] })]],
+    cleanState,
+  ],
+];
+
+void test("the secrets story passes on the Node's records of one use, and fails on a leaked value and on each refusal that succeeded instead", () => {
+  assert.equal(verify("secrets").status, 0);
+  SECRET_FAILURES.forEach(([reason, replies, state]) => {
+    const { reason: said = "", status } = verify("secrets", {
+      state,
+      world: patched(healthyWorld(2), replies),
+    });
+    assert.equal(status, 1, String(reason));
+    assert.match(said, reason);
+  });
+  assert.equal(verify("secrets", { expected: undefined }).status, 3);
+});
+
+void test("the secrets story fails when a process of the test holds the value in its environment", async (context) => {
+  if (process.platform !== "linux") {
+    context.skip("only Linux shows another process's environment");
+    return;
+  }
+  const home = secretsHome("home-process");
+  const holder = spawn("sleep", ["30"], {
+    env: {
+      ["HOME"]: home,
+      ["LEAKED"]: SECRET_VALUE,
+      ["PATH"]: process.env.PATH,
+    },
+    stdio: "ignore",
+  });
+  await new Promise((resolve) => {
+    holder.once("spawn", resolve);
+  });
+  try {
+    const { reason = "", status } = verify("secrets", { state: home });
+    assert.equal(status, 1);
+    assert.match(
+      reason,
+      new RegExp(`process ${String(holder.pid)} holds the secret's value`, "u"),
+    );
+  } finally {
+    holder.kill("SIGKILL");
+  }
 });
 
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {

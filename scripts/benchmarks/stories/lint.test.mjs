@@ -40,6 +40,7 @@ const SHIPPED = [
   "resume-after-kill",
   "resume-after-restart",
   "schedule",
+  "secrets",
   "self-setup",
   "signed-trigger",
   "start-and-send",
@@ -209,11 +210,11 @@ void test("invalid YAML and an empty folder fail", () => {
   assert.deepEqual(lint([]).findings.length, 1);
 });
 
-void test("the shipped suite holds the 34 stories, all valid", () => {
+void test("the shipped suite holds the 35 stories, all valid", () => {
   const directory = dirname(fileURLToPath(import.meta.url));
   const ids = readdirSync(directory)
     .filter((name) => name.endsWith(".yaml"))
     .map((name) => name.slice(0, -".yaml".length));
   assert.deepEqual(ids, SHIPPED);
-  assert.deepEqual(lintStories(directory), { count: 34, findings: [] });
+  assert.deepEqual(lintStories(directory), { count: 35, findings: [] });
 });

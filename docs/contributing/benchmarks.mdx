@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 34 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 35 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of fourteen stories unattended
+`pnpm bench:measure` measures the KPIs of fifteen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -830,6 +830,7 @@ pnpm bench:measure self-setup [--runs 3]
 pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
+pnpm bench:measure secrets [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure confirm-before-change [--runs 3]
 pnpm bench:measure team-roles [--runs 3]
@@ -936,6 +937,34 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
 - `restore-source-stopped`: the same run and checks, with Node A stopped
   after its snapshot and before Node B restores it, as a restore onto
   another machine finds it.
+- `secrets`: on a set-up Node, the Session asks for a secret by name with
+  its own worker tools, as the
+  [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
+  `secret_request`, `secret_reference` and `secret_http`). A person
+  previews it for `https://example.com` with `maia secret set --dry-run`
+  and confirms it with a plainly fake value on standard input. Three
+  refusals each have their own check, and each must give the one code
+  that check produces: a confirmation whose digest differs from the
+  preview's goes before the real one, so the digest check alone can
+  refuse it; the second use of a reference that worked once must be
+  refused with `secret_reference_invalid`; and a fresh reference sent to
+  `https://example.org` with `secret_origin_refused`. The story's
+  verifier, given the run's record (`MAIA_BENCH_EXPECTED`), then reads
+  the inbox card (settled), the receipts (one request, one confirmation,
+  the previewed one, one use) and the transcript. It searches every file
+  under the test's home and temporary folders, `MAIA_HOME` and each XDG
+  folder, and the environment and command line of each process of the
+  test, for the value as it is and in base64, hex and UTF-16; a copy
+  anywhere fails it. The story is blocked only for a cause it confirms
+  on its own: the Node's refusal of the request names a missing secret
+  store, or the first use reaches no origin and the runner's own request
+  to `https://example.com` fails too. Any other outcome fails it. A
+  status from `https://example.com` does not prove the Node put the value
+  in the request; the Node's unit test "a request with a secret"
+  (`services/node/src/secret/use.test.ts`) proves that it sends the
+  value in the bound header and masks it in the body it returns. The
+  clock (`secrets`) runs from the Session's start to the verifier's
+  verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1245,11 +1274,10 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 
 By default it runs `audit-trail`, `backup-and-restore`,
 `confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
-`restore-source-stopped`, `self-setup`, `start-and-send`, `steer`,
-`team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer
-runs than
-`bench:measure` takes, so the whole run fits a CI job of under 30
-minutes.
+`restore-source-stopped`, `secrets`, `self-setup`, `start-and-send`,
+`steer`, `team-roles`, `resume-after-restart` and `resume-after-kill`,
+with fewer runs than `bench:measure` takes, so the whole run fits a CI
+job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its

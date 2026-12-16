@@ -17,7 +17,7 @@ import { runCommand } from "../../lib/process.mjs";
  * folder holding a `check.mjs`) or a fault of the story did not fire
  * (`MAIA_BENCH_FAULTS`, comma-separated).
  *
- * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
  * @typedef {Readonly<{ role: string; text: string }>} Message one message of a Session's transcript
@@ -36,7 +36,7 @@ const UNHEALTHY = new Set([
 ]);
 
 /** Reads a variable by name, so the root task needs no environment entry. @param {string} name */
-const environment = (name) => process.env[name];
+export const environment = (name) => process.env[name];
 
 class Outcome extends Error {
   /** @param {"fail" | "unsupported"} result @param {string} reason */
