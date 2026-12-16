@@ -191,7 +191,12 @@ type HostFailure = Extract<
 
 const sharedReadDenial = "read_denial_shared_ancestor";
 
-class SharedReadDenialError extends NodeRuntimeError {
+/**
+ * The helper refused a launch because a read denial lies below a shared
+ * sticky folder; `folder` names that folder, or is empty when the helper
+ * could not.
+ */
+export class SharedReadDenialError extends NodeRuntimeError {
   readonly #folder: string;
 
   constructor(folder: string) {

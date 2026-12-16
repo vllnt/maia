@@ -190,6 +190,14 @@ To list your Skills folders, the Node runs the `skills` CLI of its own install, 
 
 Anything else refuses the run: a link to any other place or through a second link, a file or folder your group or others can write, a link or special file inside a package, and a file that changes or disappears between the check and the run.
 
+An older Node reports the case in the next entry as `failed` too.
+
+### `maia agents detect` reports `user unavailable read_denial_shared_ancestor`
+
+The Node keeps the `skills` CLI from reading Maia's runtime folder and the auth file in the Maia home, and it refuses the run when either one lies below a folder that other users can write and that has the sticky bit, such as `/tmp` or `/var/tmp`. The line ends with that folder, `--json` puts it in `scopes.user.folder`, and the command prints the fix below.
+
+Your packages are not the cause, so installing again does not help. Set `XDG_RUNTIME_DIR` (or `runtime.root`) and `MAIA_HOME` to private folders that only you can write, for example under `$HOME`, then restart the Node.
+
 ### `maia` says the local Maia node is unavailable
 
 A `maia` command that cannot find this machine's Node exits with 69 and one line: `The local Maia node is unavailable:`, the reason, and one command to type. For example:
