@@ -1285,23 +1285,27 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   reads the Node's active-Session cap with `maia node status` and counts
   the Node ports under the root that accept a connection (each
   `loopback-port` file names the port a Node of the root serves on, and
-  a restarted Node serves on it again), writes a
-  setup file that asks for 3 Session slots for the stand-in's
-  `codex-cli`, and previews it with
+  a restarted Node serves on it again). It writes a setup file that asks
+  for 3 Session slots for the stand-in's `codex-cli` and previews it with
   `maia --json setup --config <file> --dry-run`. It pipes that plan back
   with `--confirm-stdin` twice: first with one digit of its digest
-  changed, which must be refused with exit 64 before any account or
-  Project exists, then unchanged, which applies it: the Node's
-  confirmation must name the input digest of that preview. It stops the
-  Node
-  and, for each of three bad `[node]` settings in turn (a text value and
-  an out-of-range value of `max_active_sessions` and an unknown key,
-  each holding a plainly fake value), runs `maia node start`,
-  `maia status` and the Node's own program as a start runs it: each must
-  exit 70, naming the key and, the config file's path aside, never the
-  value, and afterwards no Node port under the root may accept a
-  connection. It then sets `max_active_sessions = 5`, starts the Node,
-  reads the cap and restarts it. The verifier
+  changed, which the CLI must refuse with exit 64 before any account or
+  Project exists, then unchanged, which applies it. The Node's
+  confirmation must name the input digest of that preview, which covers
+  the actor, the command, the requested cap and the CLIs the Node found;
+  the plan's digest, executors, Project, steps and grants stay in the
+  CLI, so the story does not prove a Node-side check of them. It stops
+  the Node and, for each of three bad `[node]` settings in turn (a text
+  value and an out-of-range value of `max_active_sessions` and an
+  unknown key, each holding a plainly fake value), runs `maia node start`
+  and `maia status`, counts the Node ports again, then runs the Node's
+  own program as a start runs it, which gets 20 seconds. Each must exit
+  70 before its deadline, naming the key and, the config file's path
+  aside, never the value; the root must still name a Node port, and none
+  may accept a connection. A bare connection cannot tell a Node from
+  another program that took its port, so such a program fails the run
+  rather than passing it. It then sets `max_active_sessions = 5`, starts
+  the Node, reads the cap and restarts it. The verifier
   (`stories/verifiers/node-settings.mjs`) reads the runner's record and
   the Node: the cap was 5 at start and still is after the restart, the
   default it read first differs from 5, and the Node holds one

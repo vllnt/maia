@@ -29,8 +29,8 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
- * @typedef {Readonly<{ code: number | null; output: string }>} Exit a command's exit code and everything it printed
- * @typedef {Readonly<{ cli: Exit; key: string; listening: number; node: Exit; status: Exit; value: string }>} Refusal one bad setting: what `maia node start`, `maia status` and `maia-node` itself did with it, and the count of Node ports under the root that still accepted a connection
+ * @typedef {Readonly<{ code: number | null; output: string; timedOut: boolean }>} Exit a command's exit code, everything it printed and whether it still ran at its deadline
+ * @typedef {Readonly<{ cli: Exit; key: string; listening: number; node: Exit; ports: number; status: Exit; value: string }>} Refusal one bad setting: what `maia node start`, `maia status` and `maia-node` itself did with it, the count of Node ports the root names, and the count of those that still accepted a connection
  */
 
 const STORY = "node-settings";
@@ -59,10 +59,11 @@ const withSetting = (config, base, line) =>
       : `[node]\n${line}\n${base}`,
   );
 
-/** A command's exit code and all it printed. @param {Readonly<{ code: number | null; stderr: string; stdout: string }>} run @returns {Exit} */
-const exitOf = ({ code, stderr, stdout }) => ({
+/** A command's exit code, all it printed and whether it hit its deadline. @param {Readonly<{ code: number | null; stderr: string; stdout: string; timedOut: boolean }>} run @returns {Exit} */
+const exitOf = ({ code, stderr, stdout, timedOut }) => ({
   code,
   output: `${stdout}${stderr}`,
+  timedOut,
 });
 
 /**
@@ -75,7 +76,7 @@ const setupRun = async (fixture, { file, flags, input }) => {
   const run = await runProgram(
     fixture,
     ["maia", "--json", "setup", "--config", file, ...flags],
-    input,
+    { input },
   );
   /** @type {unknown} */
   const body = run.stdout.trim().startsWith("{")
@@ -172,11 +173,14 @@ const accepts = (port) =>
   });
 
 /**
- * The count of Node ports under the fixture's root that accept a
- * connection. A Node writes the loopback port it serves on to a
- * `loopback-port` file, which stays after it stops, and a restarted Node
- * serves on that port again, so the files name every port a Node of this
- * root would listen on.
+ * The Node ports under the fixture's root: the count the `loopback-port`
+ * files name (`known`) and the count of those that accept a connection
+ * (`open`). A Node writes the loopback port it serves on to that file,
+ * which stays after it stops, and a restarted Node serves on that port
+ * again, so the files name every port a Node of this root would listen
+ * on. A bare TCP connection cannot tell a Node from another program that
+ * took the port after the Node stopped, so such a program fails the run
+ * (a false failure, never a false pass).
  * @param {Guarded} fixture
  */
 const listening = async (fixture) => {
@@ -189,10 +193,9 @@ const listening = async (fixture) => {
       Number(await readFile(join(entry.parentPath, entry.name), "utf8")),
     ),
   );
-  const open = await Promise.all(
-    ports.filter((port) => Number.isInteger(port) && port > 0).map(accepts),
-  );
-  return open.filter(Boolean).length;
+  const known = ports.filter((port) => Number.isInteger(port) && port > 0);
+  const open = await Promise.all(known.map(accepts));
+  return { known: known.length, open: open.filter(Boolean).length };
 };
 
 /**
@@ -205,9 +208,16 @@ const stopped = async (fixture, node) => {
 };
 
 /**
- * With each bad setting in turn, on a stopped Node: `maia node start`,
- * `maia status`, then the Node's own program as a start runs it; and the
- * count of Node ports under the root that accept a connection after them.
+ * How long the Node's own program may run with a bad setting: it reads
+ * its settings before it serves, so it exits at once, and one that still
+ * runs at this deadline accepted the setting.
+ */
+const NODE_DEADLINE = 20_000;
+
+/**
+ * With each bad setting in turn, on a stopped Node: `maia node start` and
+ * `maia status`, the Node ports under the root then (`listening`), and
+ * the Node's own program as a start runs it, within `NODE_DEADLINE`.
  * @param {Guarded} fixture @param {Readonly<{ base: string; config: string }>} file
  * @returns {Promise<Refusal[]>}
  */
@@ -219,12 +229,16 @@ const refusals = (fixture, { base, config }) => {
       await withSetting(config, base, `${key} = ${value}`);
       const start = await runProgram(fixture, ["maia", "node", "start"]);
       const status = await runProgram(fixture, ["maia", "status"]);
-      const node = await runProgram(fixture, [program, ...rest, "--desktop"]);
+      const { known, open } = await listening(fixture);
+      const node = await runProgram(fixture, [program, ...rest, "--desktop"], {
+        deadline: NODE_DEADLINE,
+      });
       const refusal = {
         cli: exitOf(start),
         key: `node.${key}`,
-        listening: await listening(fixture),
+        listening: open,
         node: exitOf(node),
+        ports: known,
         status: exitOf(status),
         value,
       };
@@ -272,7 +286,7 @@ const settingsSteps = async (fixture, state) => {
   const running = await startDocumented(fixture);
   state.node = running;
   const defaultCap = await capOf(fixture);
-  const listeningUp = await listening(fixture);
+  const { open: listeningUp } = await listening(fixture);
   const setup = await setupByDigest(fixture);
   state.node = undefined;
   await stopped(fixture, running);

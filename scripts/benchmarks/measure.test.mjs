@@ -482,9 +482,25 @@ void test("runProgram keeps a program's whole standard output apart from its sta
   const closed = await runProgram(
     fixture,
     [process.execPath, "-e", "process.exit(3)"],
-    "y".repeat(4 * 1024 * 1024),
+    { input: "y".repeat(4 * 1024 * 1024) },
   );
   assert.equal(closed.code, 3);
+  assert.equal(closed.timedOut, false);
+});
+
+void test("runProgram stops a program still running at its deadline and says so", async () => {
+  const fixture = {
+    bin: tmpdir(),
+    environment: process.env,
+    repository: tmpdir(),
+  };
+  const stopped = await runProgram(
+    fixture,
+    [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+    { deadline: 200 },
+  );
+  assert.notEqual(stopped.code, 0);
+  assert.equal(stopped.timedOut, true);
 });
 
 void test("setUp registers the Project alone; raising the Session limit is its own step", async (context) => {

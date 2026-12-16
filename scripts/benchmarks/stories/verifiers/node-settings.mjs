@@ -16,8 +16,8 @@ import {
  * bad setting with what `maia node start`, `maia status` and `maia-node`
  * did with it, and the setup it applied by digest after a plan with a
  * changed digest.
- * @typedef {Readonly<{ code: unknown; output: string }>} Exit
- * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; status: Exit; value: string }>} Refusal
+ * @typedef {Readonly<{ code: unknown; output: string; timedOut: unknown }>} Exit
+ * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; ports: unknown; status: Exit; value: string }>} Refusal
  * @typedef {Readonly<{ afterTamper: Readonly<{ connections: unknown; projects: unknown }>; appliedDigest: unknown; digest: unknown; previewed: unknown; project: unknown; slots: unknown; tampered: Exit }>} Setup
  * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: ReadonlyArray<Refusal>; setup: Setup; started: unknown }>} Run
  */
@@ -30,6 +30,9 @@ const as = (reply) => /** @type {T} */ (reply);
 
 /** Whether `value` holds a number. @param {unknown} value @returns {value is number} */
 const isNumber = (value) => typeof value === "number";
+
+/** Whether `value` holds a non-empty string. @param {unknown} value @returns {value is string} */
+const isText = (value) => typeof value === "string" && value !== "";
 
 /** The exit code of a CLI or a Node that refuses its configuration. */
 const CONFIG_REFUSED = 70;
@@ -47,8 +50,9 @@ const recorded = () => {
 };
 
 /**
- * One program's refusal of a bad setting: exit 70, the key named and,
- * the config file's path aside, neither the value nor the planted text.
+ * One program's refusal of a bad setting: it ended before its deadline,
+ * exit 70, the key named and, the config file's path aside, neither the
+ * value nor the planted text.
  * @param {Run} run @param {Refusal} refusal @param {"cli" | "node" | "status"} who
  */
 const refusedBy = ({ config, planted }, refusal, who) => {
@@ -57,8 +61,12 @@ const refusedBy = ({ config, planted }, refusal, who) => {
     node: "maia-node",
     status: "maia status",
   }[who];
-  const { code, output } = refusal[who];
+  const { code, output, timedOut } = refusal[who];
   const { key, value } = refusal;
+  expect(
+    timedOut === false,
+    `${name} with a bad ${key} still ran at its deadline`,
+  );
   expect(
     code === CONFIG_REFUSED,
     `${name} with a bad ${key} exited ${String(code)}, not ${String(CONFIG_REFUSED)}`,
@@ -76,8 +84,9 @@ const refusedBy = ({ config, planted }, refusal, who) => {
 
 /**
  * Each of three or more distinct bad `[node]` settings stopped the CLI and
- * the Node itself (`refusedBy`), and no Node port under the root accepted a
- * connection after them, where a running Node's did.
+ * the Node itself (`refusedBy`), and after the CLI's start no Node port
+ * the root names accepted a connection, where a running Node's did; a
+ * root that names no port proves nothing.
  * @param {Run} run
  */
 const refusedBadSettings = (run) => {
@@ -100,6 +109,10 @@ const refusedBadSettings = (run) => {
     refusedBy(run, refusal, "status");
     refusedBy(run, refusal, "node");
     expect(
+      isNumber(refusal.ports) && refusal.ports > 0,
+      `after a bad ${refusal.key}, the root names no Node port, so the run cannot tell that none listens`,
+    );
+    expect(
       refusal.listening === 0,
       `after a bad ${refusal.key}, ${String(refusal.listening)} Node port(s) under the root accept a connection`,
     );
@@ -107,9 +120,12 @@ const refusedBadSettings = (run) => {
 };
 
 /**
- * The CLI refused a plan with a changed digest before setup created anything:
- * no account and no Project then, and one of each on the Node now, from a
- * confirmation of the input the run previewed.
+ * The CLI refused the previewed plan with one digit of its digest changed
+ * before setup created anything: no account and no Project then, and one
+ * of each on the Node now. The Node's confirmation names the input
+ * digest of the preview the run read, which covers the actor, the
+ * command, the requested cap and the CLIs the Node found; the plan's
+ * digest, its executors, Project, steps and grants stay in the CLI.
  * @param {Setup} setup
  */
 const refusedTamper = ({
@@ -127,10 +143,9 @@ const refusedTamper = ({
     afterTamper.connections === 0 && afterTamper.projects === 0,
     "a plan with a changed digest created an account or a Project",
   );
+  expect(isText(digest), "the run recorded no digest of the plan it changed");
   expect(
-    typeof digest === "string" &&
-      typeof previewed === "string" &&
-      appliedDigest === previewed,
+    isText(previewed) && appliedDigest === previewed,
     "the Node confirmed an input other than the one the run previewed",
   );
   expect(
@@ -144,6 +159,7 @@ const refusedTamper = ({
  * @param {unknown} connection @param {Readonly<{ id: string; name: unknown }>} project
  */
 const granted = (connection, { id, name }) => {
+  expect(isText(connection), "the codex-cli account has no connection ID");
   /** @type {ReadonlyArray<{ connectionId?: unknown; scope?: { id?: unknown; kind?: unknown }; state?: unknown }>} */
   const grants = as(read("connection", "grant", "list", "--project", id).items);
   expect(
@@ -167,6 +183,7 @@ const granted = (connection, { id, name }) => {
 const appliedByDigest = (setup, defaultSlots) => {
   refusedTamper(setup);
   const { project, slots } = setup;
+  expect(isText(project), "the run recorded no Project name of the plan");
   expect(
     isNumber(slots) && isNumber(defaultSlots) && slots !== defaultSlots,
     "the setup file asks for the default Session slots, so it proves nothing",
@@ -184,7 +201,7 @@ const appliedByDigest = (setup, defaultSlots) => {
   const registered = projects.find(({ name }) => name === project);
   expect(
     typeof registered?.id === "string",
-    `the plan's Project ${String(project)} is not registered`,
+    `the plan's Project ${project} is not registered`,
   );
   granted(accounts[0]?.connectionId, { id: registered.id, name: project });
 };

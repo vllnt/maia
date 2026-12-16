@@ -834,19 +834,20 @@ const settingsRefusal = (key, message) =>
   `${SETTINGS_CONFIG}:2: ${key}: ${message}\n`;
 /**
  * One run's record, as the node-settings runner writes it.
- * @typedef {{ code: unknown; output: string }} SettingsExit
- * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; status: SettingsExit; value: string }} SettingsRefusal
- * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: SettingsRefusal[]; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest: string; previewed?: string; project: string; slots?: unknown; tampered: SettingsExit }; started?: unknown }} SettingsRun
+ * @typedef {{ code: unknown; output: string; timedOut: unknown }} SettingsExit
+ * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; status: SettingsExit; value: string }} SettingsRefusal
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: SettingsRefusal[]; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown }} SettingsRun
  */
 /** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
 const refusalOf = (key, value, message) => {
   const output = settingsRefusal(key, message);
   return {
-    cli: { code: 70, output: `maia: ${output}` },
+    cli: { code: 70, output: `maia: ${output}`, timedOut: false },
     key,
     listening: 0,
-    node: { code: 70, output },
-    status: { code: 70, output: `maia: ${output}` },
+    node: { code: 70, output, timedOut: false },
+    ports: 1,
+    status: { code: 70, output: `maia: ${output}`, timedOut: false },
     value,
   };
 };
@@ -855,7 +856,7 @@ const SETTINGS_RUN = {
   cap: 5,
   config: SETTINGS_CONFIG,
   defaultCap: 8,
-  listeningUp: 2,
+  listeningUp: 1,
   planted: "fake-planted-value",
   refused: [
     refusalOf(
@@ -885,6 +886,7 @@ const SETTINGS_RUN = {
       code: 64,
       output:
         '{"error":{"code":"invalid_argument","message":"The piped plan does not match its digest or the file; preview again with \'--dry-run\'.","retryable":false},"ok":false}\n',
+      timedOut: false,
     },
   },
   started: 5,
@@ -904,12 +906,12 @@ const nodeStatus = (maximumActiveSessions, defaultAccountSessions = 2) =>
   flat("node status", {
     admissionCaps: { defaultAccountSessions, maximumActiveSessions },
   });
-/** One codex-cli account with these Session slots. @param {unknown} [maxConcurrentSessions] */
-const codexAccount = (maxConcurrentSessions) =>
+/** One codex-cli account with these Session slots and this ID. @param {unknown} [maxConcurrentSessions] @param {unknown} [connectionId] */
+const codexAccount = (maxConcurrentSessions, connectionId = "conn_codex") =>
   ok("connection list", {
     items: [
       {
-        connectionId: "conn_codex",
+        connectionId,
         executor: "codex-cli",
         maxConcurrentSessions,
         name: "codex",
@@ -3141,7 +3143,7 @@ const SETTINGS_FAILURES = [
     /maia node start with a bad node\.max_active_sessions exited 0, not 70/u,
     [],
     (run) => {
-      refusalAt(run, 0).cli = { code: 0, output: "" };
+      refusalAt(run, 0).cli = { code: 0, output: "", timedOut: false };
     },
   ],
   [
@@ -3155,7 +3157,11 @@ const SETTINGS_FAILURES = [
     /maia-node with a bad node\.max_active_sessions exited 0, not 70/u,
     [],
     (run) => {
-      refusalAt(run, 1).node = { code: 0, output: "Maia Node ready" };
+      refusalAt(run, 1).node = {
+        code: 0,
+        output: "Maia Node ready",
+        timedOut: false,
+      };
     },
   ],
   [
@@ -3279,6 +3285,7 @@ const SETTINGS_FAILURES = [
         code: 0,
         output:
           '{"ok":true,"result":{"result":{"plan":{"digest":"sha256:0a2c"}}}}\n',
+        timedOut: false,
       };
     },
   ],
@@ -3290,6 +3297,7 @@ const SETTINGS_FAILURES = [
         code: 64,
         output:
           '{"error":{"code":"invalid_argument","message":"maxSessions is out of range."},"ok":false}\n',
+        timedOut: false,
       };
     },
   ],
@@ -3362,12 +3370,184 @@ const SETTINGS_FAILURES = [
     [["project list", ok("project list", { items: [{ name: "other" }] })]],
   ],
   [
+    /the plan's Project repository is not registered/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "other" }] }),
+      ],
+    ],
+  ],
+  [
+    /the Node holds no single codex-cli account/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [
+            {
+              connectionId: "conn_codex",
+              executor: "claude-code",
+              maxConcurrentSessions: 3,
+              name: "claude",
+            },
+          ],
+        }),
+      ],
+    ],
+  ],
+  [
     /the codex-cli account holds no active grant to the Project repository/u,
     [[SETTINGS_GRANTS, projectGrants([])]],
   ],
   [
     /the codex-cli account holds no active grant to the Project repository/u,
     [[SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, state: "revoked" }])]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([{ ...ACTIVE_GRANT, connectionId: "conn_other" }]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([
+          { ...ACTIVE_GRANT, scope: { id: "project_1", kind: "workspace" } },
+        ]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([
+          { ...ACTIVE_GRANT, scope: { id: "project_2", kind: "project" } },
+        ]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has no connection ID/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [{ executor: "codex-cli", maxConcurrentSessions: 3 }],
+        }),
+      ],
+      [
+        SETTINGS_GRANTS,
+        projectGrants([{ scope: ACTIVE_GRANT.scope, state: "active" }]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has no connection ID/u,
+    [
+      ["connection list", codexAccount(3, "")],
+      [SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, connectionId: "" }])],
+    ],
+  ],
+  [
+    /the run recorded no Project name of the plan/u,
+    [["project list", ok("project list", { items: [{ id: "project_1" }] })]],
+    (run) => {
+      delete run.setup.project;
+    },
+  ],
+  [
+    /the run recorded no Project name of the plan/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "" }] }),
+      ],
+    ],
+    (run) => {
+      run.setup.project = "";
+    },
+  ],
+  [
+    /the run recorded no digest of the plan it changed/u,
+    [],
+    (run) => {
+      delete run.setup.digest;
+    },
+  ],
+  [
+    /the run recorded no digest of the plan it changed/u,
+    [],
+    (run) => {
+      run.setup.digest = "";
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = "";
+      run.setup.previewed = "";
+    },
+  ],
+  [
+    /the Node holds no single account and Project creation/u,
+    [
+      [
+        receiptsKey("connection.create"),
+        flat("receipt list", { items: [{}, {}] }),
+      ],
+    ],
+  ],
+  [
+    /saw no port of the running Node/u,
+    [],
+    (run) => {
+      run.listeningUp = "1";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, the root names no Node port/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).ports = 0;
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, the root names no Node port/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).ports = "1";
+    },
+  ],
+  [
+    /maia-node with a bad node\.fake_unknown_key still ran at its deadline/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).node.timedOut = true;
+    },
+  ],
+  [
+    /maia node start with a bad node\.max_active_sessions still ran at its deadline/u,
+    [],
+    (run) => {
+      delete refusalAt(run, 0).cli.timedOut;
+    },
+  ],
+  [
+    /maia status with a bad node\.max_active_sessions still ran at its deadline/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).status.timedOut = true;
+    },
   ],
 ];
 

@@ -519,14 +519,34 @@ export const sandboxFixture = async (product) => {
 };
 
 /**
- * What a spawned program printed once it exits: its exit code, its whole
- * standard output and the end of its standard error. A program that
- * closes its standard input unread raises no error; any other failure to
- * write the input does. A program still running after two minutes gets
- * SIGKILL.
- * @param {ChildProcess} child @returns {Promise<{ code: number | null; stderr: string; stdout: string }>}
+ * Sends SIGKILL to `child` if it still runs after `deadline` ms; `clear`
+ * cancels that, and `timedOut` tells whether it happened.
+ * @param {ChildProcess} child @param {number} deadline
  */
-const printedBy = (child) => {
+const killAt = (child, deadline) => {
+  const state = { timedOut: false };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    child.kill("SIGKILL");
+  }, deadline);
+  return {
+    clear: () => {
+      clearTimeout(timer);
+    },
+    timedOut: () => state.timedOut,
+  };
+};
+
+/**
+ * What a spawned program printed once it exits: its exit code, its whole
+ * standard output, the end of its standard error, and whether it still
+ * ran at its deadline (two minutes unless given), when it gets SIGKILL
+ * (`killAt`). A program that closes its standard input unread raises no
+ * error; any other failure to write the input does.
+ * @param {ChildProcess} child @param {number} [deadline]
+ * @returns {Promise<{ code: number | null; stderr: string; stdout: string; timedOut: boolean }>}
+ */
+const printedBy = (child, deadline = 120_000) => {
   const failed = /** @type {{ error?: NodeJS.ErrnoException }} */ ({});
   child.stdin?.on("error", (/** @type {NodeJS.ErrnoException} */ error) => {
     if (error.code !== "EPIPE") failed.error = error;
@@ -534,11 +554,14 @@ const printedBy = (child) => {
   const streams = [child.stdout, child.stderr].map((stream) =>
     stream === null ? Promise.resolve([]) : stream.toArray(),
   );
-  const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+  const kill = killAt(child, deadline);
   return new Promise((resolve, reject) => {
-    child.once("error", reject);
+    child.once("error", (error) => {
+      kill.clear();
+      reject(error);
+    });
     child.once("close", (code) => {
-      clearTimeout(timer);
+      kill.clear();
       Promise.all(streams)
         .then(([out = [], error = []]) => {
           if (failed.error !== undefined) throw failed.error;
@@ -546,6 +569,7 @@ const printedBy = (child) => {
             code,
             stderr: Buffer.concat(error).toString("utf8").slice(-4000),
             stdout: Buffer.concat(out).toString("utf8"),
+            timedOut: kill.timedOut(),
           });
         })
         .catch(reject);
@@ -557,10 +581,15 @@ const printedBy = (child) => {
  * Runs a program in the fixture's repository with its environment
  * (`printedBy`): `command` holds the program, one of the fixture's by name
  * or any by absolute path, then its arguments; `input`, when given, goes
- * to its standard input.
- * @param {Pick<Guarded, "bin" | "environment" | "repository">} fixture @param {readonly [string, ...string[]]} command @param {string} [input]
+ * to its standard input, and `deadline` bounds how long it may run.
+ * @param {Pick<Guarded, "bin" | "environment" | "repository">} fixture @param {readonly [string, ...string[]]} command
+ * @param {Readonly<{ deadline?: number; input?: string }>} [options]
  */
-export const runProgram = (fixture, [program, ...arguments_], input) => {
+export const runProgram = (
+  fixture,
+  [program, ...arguments_],
+  { deadline, input } = {},
+) => {
   const child = spawn(
     isAbsolute(program) ? program : join(fixture.bin, program),
     arguments_,
@@ -570,7 +599,7 @@ export const runProgram = (fixture, [program, ...arguments_], input) => {
       stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     },
   );
-  const printed = printedBy(child);
+  const printed = printedBy(child, deadline);
   child.stdin?.end(input);
   return printed;
 };
