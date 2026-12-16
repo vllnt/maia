@@ -61,18 +61,19 @@ export const expect = (condition, reason) => {
 };
 
 /**
- * One `--json` call. Without a body the CLI is missing or gave no JSON.
- * @param {ReadonlyArray<string>} arguments_
+ * One `--json` call, with `input` on its standard input. Without a body the
+ * CLI is missing or gave no JSON.
+ * @param {ReadonlyArray<string>} arguments_ @param {string} [input]
  * @returns {{ body?: Body; missing: boolean; status?: number }}
  */
-export const run = (arguments_) => {
+export const run = (arguments_, input = "") => {
   let status;
   try {
     const result = runCommand({
       arguments: ["--json", ...arguments_],
       command: environment("MAIA_BENCH_CLI") ?? "maia",
       cwd: process.cwd(),
-      input: "",
+      input,
       timeoutMilliseconds: 120_000,
     });
     status = result.status;

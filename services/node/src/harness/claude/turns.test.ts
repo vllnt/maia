@@ -468,6 +468,26 @@ describe("Claude approval requests", () => {
     expect(subjectOf("Bash", "Bash", { command: 1 })).toBeUndefined();
   });
 
+  it("names the file an edit's input names when Claude Code blocks no path", () => {
+    expect(
+      subjectOf(
+        "Write",
+        "Write",
+        Object.fromEntries([["file_path", "/w/a.ts"]]),
+      ),
+    ).toEqual({ kind: "file_change", paths: ["/w/a.ts"] });
+    expect(
+      subjectOf(
+        "NotebookEdit",
+        "NotebookEdit",
+        Object.fromEntries([["notebook_path", "/w/n.ipynb"]]),
+      ),
+    ).toEqual({ kind: "file_change", paths: ["/w/n.ipynb"] });
+    expect(
+      subjectOf("Edit", "Edit", Object.fromEntries([["file_path", 1]])),
+    ).toBeUndefined();
+  });
+
   it("shows a tool call whole and answers only with a person's answer", () => {
     expect(
       claudeToolAsk(

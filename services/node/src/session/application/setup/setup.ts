@@ -39,19 +39,22 @@ type Confirmer = {
 
 type Result<TValue> = Effect.Effect<TValue, NodeRuntimeError>;
 
-/** What a person reviews: the script, its Project and the approval the Project holds. */
+/** A script's command and the digest of each file it names. */
+type ScriptView = {
+  readonly command: readonly string[];
+  readonly files: readonly {
+    readonly path: string;
+    readonly sha256: string;
+  }[];
+};
+
+/** What a person reviews: the scripts with their one digest, their Project and the approval the Project holds. */
 type Review = {
   readonly approved: boolean;
   readonly previousDigest?: string;
-  readonly script: {
-    readonly command: readonly string[];
-    readonly digest: string;
-    readonly files: readonly {
-      readonly path: string;
-      readonly sha256: string;
-    }[];
-  };
+  readonly script: ScriptView & { readonly digest: string };
   readonly sourceWorkspaceId: string;
+  readonly teardown?: ScriptView;
 };
 
 /**
@@ -153,6 +156,7 @@ const previewSetup = Effect.fn("Session.setupPreview")(function* (
     method: "session.setup.preview" as const,
     proof: services.database.previewProofs.seal(binding),
     setup: { command: review.script.command, files: review.script.files },
+    ...(review.teardown === undefined ? {} : { teardown: review.teardown }),
     validUntil,
   } satisfies SessionSetupPreviewResult;
 });

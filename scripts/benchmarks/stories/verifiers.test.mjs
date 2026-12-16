@@ -54,6 +54,15 @@ const auditTrail = /** @type {World} */ (
     ),
   )
 );
+/** What a published canary's CLI answered the confirm-before-change verifier, each call keyed `<arguments>#<n>` for its nth call. @type {World} */
+const confirmTrail = /** @type {World} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/confirm-before-change.json"),
+      "utf8",
+    ),
+  )
+);
 const cli = join(scratch, "maia");
 writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
 const [passing = "", failing = ""] = ["passing", "failing"].map((name) => {
@@ -199,6 +208,14 @@ const healthyWorld = (count) => {
 /** @param {string} id */
 const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
+/**
+ * The world a story's verifier passes in: the confirm-before-change replies
+ * answer each call in order, so they stand alone; every other story shares
+ * the healthy Node. @param {string} id @returns {World}
+ */
+const worldOf = (id) =>
+  id === "confirm-before-change" ? confirmTrail : healthyWorld(worldSize(id));
+
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
 
@@ -224,7 +241,7 @@ const verify = (id, overrides = {}) => {
     cli,
     faults: FAULTS.join(","),
     fixture: passing,
-    world: healthyWorld(worldSize(id)),
+    world: worldOf(id),
     ...overrides,
   };
   const replies = repliesOf(options.world);
@@ -414,6 +431,245 @@ const AUDIT_FAILURES = [
   ],
 ];
 
+/** The result inside a recorded reply. @param {Reply} recorded @returns {Result} */
+const resultIn = (recorded) => {
+  const outer = /** @type {{ result: Result }} */ (recorded.body).result;
+  return /** @type {Result | undefined} */ (outer.result) ?? outer;
+};
+
+/** A copy of the recorded confirm-before-change call `key`. @param {string} key @returns {Reply} */
+const recordedReply = (key) => {
+  const found = confirmTrail.find(([recorded]) => recorded === key);
+  assert.ok(found !== undefined, key);
+  return copied(found[1]);
+};
+
+/** The recorded call `key`, with `change` applied to a copy of its result. @param {string} key @param {(result: Result) => void} change @returns {readonly [string, Reply]} */
+const confirmReply = (key, change) => {
+  const copy = recordedReply(key);
+  change(resultIn(copy));
+  return [key, copy];
+};
+
+/** The story's Project and the set-up one, as the canary named them. */
+const [STORY, OTHER] = [
+  "project_f0749504af7d4188b92c6dde1e8624c6",
+  "project_f2ec8166cd49493b898374e662b8e010",
+];
+const PREVIEW = "project archive --input-stdin --dry-run#1";
+const ARCHIVE = "project archive --confirm-stdin";
+const RESTORE = "project restore --confirm-stdin#1";
+const RECEIPTS = "receipt list --limit 32";
+/** The confirmation's result, as the Node recorded it. */
+const CONFIRMED = `${ARCHIVE}#4`;
+
+/** A recorded Project at another revision, archived or not. @param {string} key @param {string} revision @param {boolean} archived */
+const projectAt = (key, revision, archived) =>
+  confirmReply(key, (result) => {
+    const project = /** @type {{ archivedAt?: string; revision: string }} */ (
+      result.project
+    );
+    project.revision = revision;
+    if (archived) project.archivedAt = "2026-12-16T03:10:01.000Z";
+    else delete project.archivedAt;
+  });
+
+/** The recorded receipt list `key` with one more receipt. @param {string} key */
+const extraReceipt = (key) =>
+  confirmReply(key, (result) => {
+    const items = /** @type {Listed[]} */ (result.items);
+    const [first] = items;
+    assert.ok(first !== undefined, key);
+    result.items = [...items, { ...first, receiptId: "receipt_extra" }];
+  });
+
+/** The recorded call `key`, as the Node would answer it had it accepted the confirmation. @param {string} key */
+const accepted = (key) =>
+  /** @type {const} */ ([key, recordedReply(CONFIRMED)]);
+
+/** The recorded confirmation `key`, refused with `code` and `message`. @param {string} key @param {string} code @param {string} [message] */
+const refusedWith = (key, code, message = "refused") =>
+  /** @type {const} */ ([
+    key,
+    { body: { error: { code, message }, ok: false }, status: 70 },
+  ]);
+
+/** The recorded call `key` with `change` applied to its result. @param {string} key @param {(result: Result) => void} change */
+const changed = (key, change) => [confirmReply(key, change)];
+
+/** A preview that changed state or lacks its binding, a confirmation that is not bound, refused for another cause or not applied once, and a retry or reuse that applied it again: each fails the confirm-before-change story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const CONFIRM_FAILURES = [
+  [
+    /before the confirmation, \S+ is at 2 archived, not 1/u,
+    [projectAt(`project show ${STORY}#2`, "2", true)],
+  ],
+  [
+    /before the confirmation, \S+ is at 1 archived, not 1/u,
+    [projectAt(`project show ${OTHER}#2`, "1", true)],
+  ],
+  [
+    /before the confirmation, the Node holds 6 receipts, not the 5 it held/u,
+    [extraReceipt(`${RECEIPTS}#2`)],
+  ],
+  [
+    /the preview names project\.archive\.preview of project_f2e/u,
+    changed(PREVIEW, (result) => {
+      result.projectId = OTHER;
+    }),
+  ],
+  [
+    /the preview for actor_local_user has no digest, proof or future expiry/u,
+    changed(PREVIEW, (result) => {
+      delete result.inputDigest;
+      delete result.proof;
+      delete result.expiresAt;
+    }),
+  ],
+  [
+    /the preview for actor_local_user has no digest, proof or future expiry/u,
+    changed(PREVIEW, (result) => {
+      result.expiresAt = result.issuedAt;
+    }),
+  ],
+  [
+    /the preview for anonymous has no digest/u,
+    changed(PREVIEW, (result) => {
+      result.actorId = "anonymous";
+    }),
+  ],
+  [
+    /a confirmation aimed at another project was not refused/u,
+    [accepted(`${ARCHIVE}#1`)],
+  ],
+  [
+    /a confirmation under another command ID was not refused/u,
+    [accepted(`${ARCHIVE}#2`)],
+  ],
+  [
+    /a confirmation whose input digest is not the preview's was not refused/u,
+    [accepted(`${ARCHIVE}#3`)],
+  ],
+  [
+    /another project was not refused with storage_conflict "[^"]+": exit 70, invalid_argument/u,
+    [refusedWith(`${ARCHIVE}#1`, "invalid_argument")],
+  ],
+  [
+    /another project was not refused .*The Project is already archived\./u,
+    [
+      refusedWith(
+        `${ARCHIVE}#1`,
+        "storage_conflict",
+        "The Project is already archived.",
+      ),
+    ],
+  ],
+  [
+    /another command ID was not refused .*Sessions that have not ended/u,
+    [
+      refusedWith(
+        `${ARCHIVE}#2`,
+        "storage_conflict",
+        "The Project has Sessions that have not ended: x.",
+      ),
+    ],
+  ],
+  [
+    /reused for a restore was not refused .*The Project is not archived\./u,
+    [refusedWith(RESTORE, "storage_conflict", "The Project is not archived.")],
+  ],
+  [
+    /maia project archive --confirm-stdin was refused: storage_conflict/u,
+    [refusedWith(CONFIRMED, "storage_conflict")],
+  ],
+  [
+    /the confirmation was delivered duplicate/u,
+    changed(CONFIRMED, (result) => {
+      result.delivery = "duplicate";
+    }),
+  ],
+  [
+    /the confirmation applied \S+ sha256:0{64} for actor_local_user, not the preview's/u,
+    changed(CONFIRMED, (result) => {
+      result.inputDigest = `sha256:${"0".repeat(64)}`;
+    }),
+  ],
+  [
+    /the confirmation applied something-else /u,
+    changed(CONFIRMED, (result) => {
+      result.commandId = "something-else";
+    }),
+  ],
+  [
+    /the confirmation applied .* for anonymous, not the preview's/u,
+    changed(CONFIRMED, (result) => {
+      result.actorId = "anonymous";
+    }),
+  ],
+  [
+    /the receipt names project\.archive\.confirm of project project_f2e/u,
+    changed(CONFIRMED, (result) => {
+      /** @type {Listed} */ (result.receipt).target.id = OTHER;
+    }),
+  ],
+  [
+    /is not at 2 archived after the confirmation/u,
+    [projectAt(`project show ${STORY}#3`, "1", false)],
+  ],
+  [/the confirmation added 2 receipts/u, [extraReceipt(`${RECEIPTS}#3`)]],
+  [
+    /the confirmation added 1 receipts \(failed\), not its one that succeeded/u,
+    changed(`${RECEIPTS}#3`, (result) => {
+      const items = /** @type {Array<Listed & { state: string }>} */ (
+        result.items
+      );
+      const confirmed = /** @type {Listed} */ (
+        resultIn(recordedReply(CONFIRMED)).receipt
+      );
+      items.forEach((item) => {
+        if (item.receiptId === confirmed.receiptId) item.state = "failed";
+      });
+    }),
+  ],
+  [
+    /a retry was delivered new/u,
+    changed(`${ARCHIVE}#5`, (result) => {
+      result.delivery = "new";
+    }),
+  ],
+  [
+    /a retry was delivered duplicate, receipt receipt_other/u,
+    changed(`${ARCHIVE}#5`, (result) => {
+      /** @type {Listed} */ (result.receipt).receiptId = "receipt_other";
+    }),
+  ],
+  [
+    /a retry was delivered duplicate, receipt \S+, revision 3/u,
+    changed(`${ARCHIVE}#5`, (result) => {
+      /** @type {{ revision: string }} */ (result.project).revision = "3";
+    }),
+  ],
+  [
+    /after a retry, \S+ is at 3 archived, not 2 archived/u,
+    [projectAt(`project show ${STORY}#4`, "3", true)],
+  ],
+  [
+    /after a retry, the Node holds 7 receipts, not the 6 it held/u,
+    [extraReceipt(`${RECEIPTS}#4`)],
+  ],
+  [
+    /the archive's command ID reused for a restore was not refused/u,
+    [accepted(RESTORE)],
+  ],
+  [
+    /after the reused command ID, \S+ is at 3, not 2 archived/u,
+    [projectAt(`project show ${STORY}#5`, "3", false)],
+  ],
+  [
+    /after the reused command ID, the Node holds 7 receipts, not the 6 it held/u,
+    [extraReceipt(`${RECEIPTS}#5`)],
+  ],
+];
+
 /** What a Node with the story's outcome missing looks like: replies to swap into the healthy one. @type {ReadonlyArray<readonly [string, World]>} */
 const MUTATIONS = [
   ["audit-trail", AUDIT_FAILURES[0]?.[1] ?? []],
@@ -421,6 +677,7 @@ const MUTATIONS = [
     "backup-and-restore",
     [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
   ],
+  ["confirm-before-change", CONFIRM_FAILURES[0]?.[1] ?? []],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
   [
     "restore-source-stopped",
@@ -541,7 +798,7 @@ void test("every story fails when its own outcome is missing", () => {
     "a story needs an entry in MUTATIONS",
   );
   MUTATIONS.forEach(([id, replies]) => {
-    const world = patched(healthyWorld(worldSize(id)), replies);
+    const world = patched(worldOf(id), replies);
     const { reason, status } = verify(id, { world });
     assert.equal(status, 1, `${id} still passes: ${reason ?? "no reason"}`);
   });
@@ -758,6 +1015,23 @@ void test("the audit trail recorded from a canary passes, and fails on a missing
     return status === 1 && reason.test(said)
       ? []
       : [`${String(reason)}: exit ${String(status)}, ${said}`];
+  });
+  assert.deepEqual(missed, []);
+});
+
+void test("the confirm-before-change replies recorded from a canary pass, and fail on a change before the confirmation, an unbound confirmation or one refused for another cause, one not applied once, or a retry or reuse applied again", () => {
+  const { reason, status } = verify("confirm-before-change", {
+    world: confirmTrail,
+  });
+  assert.equal(status, 0, reason);
+  const missed = CONFIRM_FAILURES.flatMap(([expected, replies]) => {
+    const { reason: said = "", status: code } = verify(
+      "confirm-before-change",
+      { world: patched(confirmTrail, replies) },
+    );
+    return code === 1 && expected.test(said)
+      ? []
+      : [`${String(expected)}: exit ${String(code)}, ${said}`];
   });
   assert.deepEqual(missed, []);
 });

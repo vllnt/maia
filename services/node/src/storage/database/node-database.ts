@@ -549,6 +549,7 @@ import {
   type AppliedRestore,
   applyPendingRestore,
   clearPendingRestore,
+  readHeldApprovals,
   recordAppliedRestore,
   undoAppliedRestore,
 } from "./snapshot-restore.js";
@@ -3272,25 +3273,36 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   } satisfies NodeDatabaseResource;
 });
 
+/**
+ * Records a restore in the database it put in place, keeping the approvals
+ * the database it replaced held, which sits beside the file this connection
+ * opened.
+ */
 const recordRestore = (
   database: DatabaseSync,
   restore: AppliedRestore,
   appliedAt: string,
 ) =>
-  Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_failed",
-        "The restored database could not record the restore.",
-      ),
-    try: () => {
-      recordAppliedRestore(database, restore, {
-        recordedAt: appliedAt,
-        stopSessions: stopSessionsForRestore,
-      });
-    },
-  });
+  readHeldApprovals(database.location(), restore).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.flatMap((heldApprovals) =>
+      Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The restored database could not record the restore.",
+          ),
+        try: () => {
+          recordAppliedRestore(database, restore, {
+            heldApprovals,
+            recordedAt: appliedAt,
+            stopSessions: stopSessionsForRestore,
+          });
+        },
+      }),
+    ),
+  );
 
 const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
   database: DatabaseSync,
