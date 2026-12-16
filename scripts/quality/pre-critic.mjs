@@ -1,8 +1,10 @@
 import console from "node:console";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import process from "node:process";
 
+import { CANARY_PLAN } from "../benchmarks/canary-verify.mjs";
+import { KPIS } from "../benchmarks/measure.mjs";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { descriptionTrailerValues } from "../lib/commit-message.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
@@ -12,7 +14,12 @@ import {
   parseAcceptances,
 } from "../metrics/verdict/acceptance.mjs";
 
-import { describeScope, resolveChangeScope, runGit } from "./change-scope.mjs";
+import {
+  describeScope,
+  localChangedPaths,
+  resolveChangeScope,
+  runGit,
+} from "./change-scope.mjs";
 import { defaultBase } from "./check-changed.mjs";
 import {
   acceptanceKeys,
@@ -263,6 +270,96 @@ const gateFindings = ({ base, head, root }) => {
   };
 };
 
+const stories = "scripts/benchmarks/stories";
+const planFile = "scripts/benchmarks/canary-verify.mjs";
+
+/**
+ * The story IDs a version of the canary-verify source plans.
+ * @param {string} source @returns {ReadonlyArray<string>}
+ */
+export const plannedIn = (source) =>
+  [
+    ...(
+      /export const CANARY_PLAN = \{(?<plan>[^}]*)\};/u.exec(source)?.groups
+        ?.plan ?? ""
+    ).matchAll(/^\s+(?:\["([\w-]+)"\]|([\w-]+)):/gmu),
+  ].map(([, quoted, bare]) => quoted ?? bare ?? "");
+
+/**
+ * The stories a change touches: a changed benchmark file named for one
+ * (its YAML, its verifier, `<id>.mjs` or `<id>-story.mjs`), and a story
+ * the change adds to the canary plan.
+ * @param {Readonly<{ added: ReadonlyArray<string>; ids: ReadonlyArray<string>; paths: ReadonlyArray<string> }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+export const touchedStories = ({ added, ids, paths }) => {
+  const named = new Set(
+    paths
+      .filter((path) => path.startsWith("scripts/benchmarks/"))
+      .map((path) =>
+        basename(path).replace(/(?:-story)?(?:\.test)?\.\w+$/u, ""),
+      ),
+  );
+  return ids.filter((id) => named.has(id) || added.includes(id));
+};
+
+/** @param {string} id @param {string} source @param {string} tests */
+const plantedIn = (id, source, tests) => {
+  if (tests.includes(`verify("${id}"`)) return "its own planted-mistake test";
+  return tests.includes(`"${id}"`) || source.includes("settledNode();")
+    ? "the shared missing-outcome mutation alone"
+    : "no planted-mistake test";
+};
+
+/**
+ * Whether canary verification runs a touched story's own verifier, and
+ * whether the verifier tests plant a mistake it must catch: a test of its
+ * own, or the shared missing-outcome mutation alone.
+ * @param {Readonly<{ id: string; planned: boolean; runsVerifier: boolean; source: string; tests: string }>} story
+ */
+export const storyNote = ({ id, planned, runsVerifier, source, tests }) => {
+  if (!planned)
+    return `${id}: not in the canary plan; canary verification never runs it.`;
+  return `${id}: canary verification ${runsVerifier ? "runs" : "does not run"} its own verifier; verifier tests: ${plantedIn(id, source, tests)}.`;
+};
+
+/** Whether canary verification's KPI for a story runs its verifier. @param {string} id */
+const runsOwnVerifier = (id) => {
+  const measure = KPIS[id]?.measure;
+  return (
+    measure !== undefined && "verifies" in measure && measure.verifies === id
+  );
+};
+
+/** @param {string} root @param {string} base @returns {ReadonlyArray<string>} */
+const storyNotes = (root, base) => {
+  const changed = localChangedPaths(root, base);
+  const paths = "error" in changed ? [] : changed.paths;
+  const mergeBase = git(root, ["merge-base", base, "HEAD"]).trim();
+  const before = runGit(root, ["show", `${mergeBase}:${planFile}`]);
+  const plan = Object.keys(CANARY_PLAN);
+  const ids = readdirSync(join(root, stories))
+    .filter((name) => name.endsWith(".yaml"))
+    .map((name) => name.slice(0, -".yaml".length));
+  const tests = readFileSync(join(root, stories, "verifiers.test.mjs"), "utf8");
+  return touchedStories({
+    added: plan.filter((id) => !plannedIn(before.stdout).includes(id)),
+    ids,
+    paths,
+  }).map((id) => {
+    return storyNote({
+      id,
+      planned: plan.includes(id),
+      runsVerifier: runsOwnVerifier(id),
+      source: readFileSync(
+        join(root, stories, "verifiers", `${id}.mjs`),
+        "utf8",
+      ),
+      tests,
+    });
+  });
+};
+
 /**
  * Every finding for HEAD and the description, and what passed.
  * @param {Readonly<{ base: string; description: string; root: string }>} input
@@ -282,7 +379,7 @@ export const preCritic = ({ base, description, root }) => {
       ...gate.findings,
       ...generatedFindings(root),
     ],
-    passed: gate.passed,
+    passed: [...gate.passed, ...storyNotes(root, base)],
   };
 };
 

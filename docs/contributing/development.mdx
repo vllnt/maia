@@ -1445,13 +1445,20 @@ CI. CI runs only the jobs the change can affect ([CI](#ci)). Pull requests merge
 squash, the only method the repository allows
 ([D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
 
-Before you ask for a review, `node scripts/quality/pre-critic.mjs
-<description-file>` reads the description you will squash with and lists
-every finding at once: a missing row or proof, an acceptance trailer
-outside the trailer-only last paragraph, each acceptance the squash still
-needs (commit trailers, growth, failing metrics), a stale generated file,
-and no full `pnpm check:changed` pass on HEAD, with the packages that
-gate would test.
+Before you ask for a review, run this with the description you will
+squash with:
+
+```sh
+node scripts/quality/pre-critic.mjs <description-file>
+```
+
+It lists every finding at once: a missing row or proof, an acceptance
+trailer outside the trailer-only last paragraph, each acceptance the
+squash still needs (commit trailers, growth, failing metrics), a stale
+generated file, and no full `pnpm check:changed` pass on HEAD, with the
+packages that gate would test. For each canary story the change touches,
+it notes whether canary verification runs the story's own verifier and
+whether the verifier tests plant a mistake it must catch.
 
 ### Guardrail map
 
