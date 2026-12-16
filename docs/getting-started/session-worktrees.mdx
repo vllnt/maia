@@ -70,6 +70,22 @@ The teardown runs once, in the pruning sweep, right before the Node removes an a
 - It never blocks the removal. A teardown that fails, runs past its time limit, cannot start, or is not confirmed is reported and the worktree is still removed. The archive already committed the Session's work to its branch.
 - It reads its script files in the Session's worktree, so a Session that edits a tracked setup or teardown script changes the digest. That teardown is skipped and reported until a person previews and confirms the scripts again.
 
+## Name a dev command
+
+Put a `dev` command beside `setup` to let a Session's agent preview the Project in the Session's browser:
+
+```json
+{
+  "schemaVersion": 1,
+  "setup": ["/bin/sh", "scripts/setup.sh"],
+  "dev": ["/bin/sh", "scripts/dev.sh"]
+}
+```
+
+The dev command follows the setup's rules: the same command shape, a script file inside the worktree, the same digest rules and the same sandbox, with the worktree writable. A `dev` without a `setup` is refused with `configuration_invalid`. It runs only when the Session's agent asks for a preview ([Preview the Project's dev server](./session-browser.mdx#preview-the-projects-dev-server)), in the Session's worktree, with `PORT` set to a port the Session leased and `HOST` set to `127.0.0.1`; the server must listen there. It runs until the agent stops the preview or the Session stops, at most 12 hours.
+
+The Node reads the dev command from the Project's `.maia/worktree.json` and its script files in the Session's worktree each time the agent starts a preview. If either changed since the Session's setup ran, the preview is refused with `configuration_invalid` and asks for a new Session: a dev command runs only under the confirmation its Session's setup ran with.
+
 ## Confirm the script
 
 A new or changed script never runs on its own. Until a person confirms it, the Session's setup stays pending and the Session does not start.
@@ -80,7 +96,7 @@ maia session setup apply <session-id>
 maia --json session setup apply <session-id> --dry-run | maia session setup apply --confirm-stdin
 ```
 
-The preview shows the command, each worktree file the command names with its SHA-256, and the digest of the whole script. When the Project names a teardown, the preview shows it beside the setup on a `Teardown` line with its own files, and the one digest covers both scripts. Without `--dry-run`, `maia` shows the preview on a terminal and asks; `--yes` confirms without asking. The piped form confirms the exact preview you read.
+The preview shows the command, each worktree file the command names with its SHA-256, and the digest of the whole script. When the Project names a teardown or a dev command, the preview shows it beside the setup on a `Teardown` or `Dev` line with its own files, and the one digest covers every script. Without `--dry-run`, `maia` shows the preview on a terminal and asks; `--yes` confirms without asking. The piped form confirms the exact preview you read.
 
 ```text
 Session:                session_1
@@ -107,7 +123,7 @@ A file the script reads or runs without the command naming it, such as a second 
 
 ### What a confirmation binds
 
-One confirmation covers the setup and the teardown together. Change either script and the digest changes: until a person confirms the new digest, the setup waits and the teardown is skipped. A Project with no teardown has the digest of its setup script alone, the same digest as before teardowns existed, so its confirmation still holds.
+One confirmation covers the setup, the teardown and the dev command together. Change any script and the digest changes: until a person confirms the new digest, the setup waits, the teardown is skipped and a new Session's preview waits. A Project with no teardown and no dev command has the digest of its setup script alone, the same digest as before teardowns existed, and a Project with no dev command keeps its setup and teardown digest byte for byte, so its confirmation still holds.
 
 After a Session's setup ran, `session setup apply` still previews and confirms its scripts while the Project names a teardown, so a person can confirm a changed teardown before the Session's worktree is removed. Without a teardown, the Session's setup is done and the preview is refused with `storage_conflict`.
 

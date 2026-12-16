@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { Effect, type FileSystem, Ref } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import type { SessionSkill, SessionSkills } from "../../skills-sync/index.js";
 import type {
   SessionWorktreeRecord,
@@ -35,6 +38,7 @@ import { sessionWorktreePolicy } from "./policy.js";
 import {
   type ProjectScriptRole,
   readSetupScript,
+  type SessionWorktreeSetupInput,
   type SetupScript,
 } from "./setup.js";
 
@@ -66,13 +70,21 @@ type ScriptView = Pick<SetupScript, "command" | "files">;
 
 /**
  * The Project's scripts for a Session: its setup, with the one digest a
- * person confirms, and its teardown when the Project names one. Without a
- * teardown the digest is the setup script's own, so a setup confirmed
- * before teardowns existed stays confirmed.
+ * person confirms, and its teardown and dev command when the Project names
+ * them. Without either, the digest is the setup script's own; without a
+ * dev command, the digest equals the setup and teardown digest from before
+ * dev commands existed, so earlier confirmations stay confirmed.
  */
 export type ProjectScripts = {
+  readonly dev?: ScriptView;
   readonly script: SetupScript;
   readonly teardown?: ScriptView;
+};
+
+/** The commands the Project names beside its setup, none without a setup. */
+export type ProjectCommands = {
+  readonly dev?: readonly string[];
+  readonly teardown?: readonly string[];
 };
 
 /** What a person reviews before the script runs. */
@@ -96,56 +108,88 @@ export type SetupApproval = {
 };
 
 /**
- * The teardown command the Project names now, read from its checkout as the
- * setup command was at creation. A Session without a setup has no teardown.
+ * The teardown and dev commands the Project names now, read from its
+ * checkout as the setup command was at creation. A Session without a setup
+ * has neither.
  */
-export const readProjectTeardown = Effect.fn(
-  "SessionWorktree.readProjectTeardown",
+export const readProjectCommands = Effect.fn(
+  "SessionWorktree.readProjectCommands",
 )(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
 ) {
-  if (record.setupCommand === undefined) return;
+  if (record.setupCommand === undefined) return {} satisfies ProjectCommands;
   const checkout = yield* checkoutOf(input, record.sourceWorkspaceId);
-  return (yield* readSessionWorktreeConfig(checkout.rootPath)).teardown;
+  const { dev, teardown } = yield* readSessionWorktreeConfig(checkout.rootPath);
+  return {
+    ...(dev === undefined ? {} : { dev }),
+    ...(teardown === undefined ? {} : { teardown }),
+  } satisfies ProjectCommands;
 });
+
+type BesideSetup = "dev" | "teardown";
+
+/** One script beside the setup, as a person reviews it, or none. */
+const scriptView = (
+  input: SessionWorktreeServiceInput,
+  rootPath: string,
+  {
+    command,
+    role,
+  }: { readonly command?: readonly string[]; readonly role: BesideSetup },
+): Effect.Effect<Partial<Record<BesideSetup, ScriptView>>, NodeRuntimeError> =>
+  command === undefined
+    ? Effect.succeed({})
+    : readSetupScript(input.fileSystem, { command, role, rootPath }).pipe(
+        Effect.map((script) => ({
+          [role]: { command: script.command, files: script.files },
+        })),
+      );
 
 /**
  * The scripts the Session's worktree would run, read where they would run:
- * the setup command recorded at creation and the teardown command given.
+ * the setup command recorded at creation and the commands given. The one
+ * digest covers them all; with none beside the setup, the digest is the
+ * setup's own.
  */
 export const readProjectScripts = Effect.fn(
   "SessionWorktree.readProjectScripts",
 )(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
-  teardownCommand: readonly string[] | undefined,
+  commands: ProjectCommands,
 ) {
   const { rootPath } = yield* requireLiveWorktree(input, record.workspaceId);
   const setup = yield* readSetupScript(input.fileSystem, {
     command: record.setupCommand ?? [],
     rootPath,
   });
-  if (teardownCommand === undefined)
+  const beside = {
+    ...(yield* scriptView(input, rootPath, {
+      ...(commands.dev === undefined ? {} : { command: commands.dev }),
+      role: "dev",
+    })),
+    ...(yield* scriptView(input, rootPath, {
+      ...(commands.teardown === undefined
+        ? {}
+        : { command: commands.teardown }),
+      role: "teardown",
+    })),
+  };
+  if (beside.dev === undefined && beside.teardown === undefined)
     return { script: setup } satisfies ProjectScripts;
-  const { command, files } = yield* readSetupScript(input.fileSystem, {
-    command: teardownCommand,
-    role: "teardown",
-    rootPath,
-  });
-  const teardown = { command, files };
   const digest = hash(
-    canonicalJson({ command: setup.command, files: setup.files, teardown }),
+    canonicalJson({ command: setup.command, files: setup.files, ...beside }),
   );
-  return { script: { ...setup, digest }, teardown } satisfies ProjectScripts;
+  return { script: { ...setup, digest }, ...beside } satisfies ProjectScripts;
 });
 
 const readScripts = (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
 ) =>
-  readProjectTeardown(input, record).pipe(
-    Effect.flatMap((teardown) => readProjectScripts(input, record, teardown)),
+  readProjectCommands(input, record).pipe(
+    Effect.flatMap((commands) => readProjectScripts(input, record, commands)),
   );
 
 const noSetup = () =>
@@ -496,6 +540,8 @@ const readableGitDirectories = Effect.fn(
 /** One run of a Project script: which one, its command, and what runs once its process exists. */
 export type ProjectScriptRun = {
   readonly command: readonly string[];
+  /** Variables the command gets beside the Node's own. */
+  readonly environment?: Readonly<Record<string, string>>;
   readonly onSpawn: Effect.Effect<void>;
   readonly role: ProjectScriptRole;
 };
@@ -508,42 +554,50 @@ const TEARDOWN_RUN = {
 } as const;
 
 /**
- * Runs one of the Session's Project scripts in the contained runner. It sees
- * the repository's Git directory where a worker may read it: a credential in
- * the repository's configuration keeps the directory out of the sandbox. A
- * teardown sees the worktree without write access and cannot change the work the
- * removal keeps. `onSpawn` runs once the command's process exists.
+ * What the contained runner gets for one of the Session's Project scripts.
+ * The script sees the repository's Git directory where a worker may read it:
+ * a credential in the repository's configuration keeps the directory out of
+ * the sandbox. A teardown sees the worktree without write access and cannot
+ * change the work the removal keeps. `onSpawn` runs once the command's
+ * process exists.
  */
-export const runProjectScript = Effect.fn("SessionWorktree.runProjectScript")(
-  function* (
-    input: SessionWorktreeServiceInput,
-    record: SessionWorktreeRecord,
-    run: ProjectScriptRun,
-  ) {
-    const worktree = yield* requireLiveWorktree(input, record.workspaceId);
-    const gitRead = yield* readableGitDirectories(input, record);
-    yield* input.setup({
-      command: run.command,
-      commandId: derivedCommandId(`command_${run.role}`, record.sessionId),
-      gitCommonReadable: gitRead !== undefined,
-      onSpawn: run.onSpawn,
-      ...(run.role === "teardown" ? TEARDOWN_RUN : {}),
-      temporaryDirectory: yield* setupTemporaryDirectory(
-        input,
-        record.sessionId,
-      ),
-      worktree: {
-        gitCommonDevice: worktree.gitCommonDirectoryIdentity.device,
-        gitCommonDirectory: worktree.gitCommonDirectory,
-        gitCommonInode: worktree.gitCommonDirectoryIdentity.inode,
-        rootDevice: worktree.rootIdentity.device,
-        rootInode: worktree.rootIdentity.inode,
-        rootPath: worktree.rootPath,
-        workspaceId: record.workspaceId,
-      },
-    });
-  },
-);
+export const projectScriptInput = Effect.fn(
+  "SessionWorktree.projectScriptInput",
+)(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  run: ProjectScriptRun,
+) {
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  const gitRead = yield* readableGitDirectories(input, record);
+  return {
+    command: run.command,
+    commandId: derivedCommandId(`command_${run.role}`, record.sessionId),
+    ...(run.environment === undefined ? {} : { environment: run.environment }),
+    gitCommonReadable: gitRead !== undefined,
+    onSpawn: run.onSpawn,
+    ...(run.role === "setup" ? {} : { role: run.role }),
+    ...(run.role === "teardown" ? TEARDOWN_RUN : {}),
+    temporaryDirectory: yield* setupTemporaryDirectory(input, record.sessionId),
+    worktree: {
+      gitCommonDevice: worktree.gitCommonDirectoryIdentity.device,
+      gitCommonDirectory: worktree.gitCommonDirectory,
+      gitCommonInode: worktree.gitCommonDirectoryIdentity.inode,
+      rootDevice: worktree.rootIdentity.device,
+      rootInode: worktree.rootIdentity.inode,
+      rootPath: worktree.rootPath,
+      workspaceId: record.workspaceId,
+    },
+  } satisfies SessionWorktreeSetupInput;
+});
+
+/** Runs one of the Session's Project scripts in the contained runner, until it exits. */
+export const runProjectScript = (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  run: ProjectScriptRun,
+): Effect.Effect<void, NodeRuntimeError> =>
+  projectScriptInput(input, record, run).pipe(Effect.flatMap(input.setup));
 
 const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
   input: SessionWorktreeServiceInput,
@@ -697,11 +751,12 @@ const attempt = Effect.fn("SessionWorktree.teardownAttempt")(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
 ) {
-  const command = yield* Effect.result(readProjectTeardown(input, record));
-  if (command._tag === "Failure") return skipped(command.failure.message);
-  if (command.success === undefined) return;
+  const commands = yield* Effect.result(readProjectCommands(input, record));
+  if (commands._tag === "Failure") return skipped(commands.failure.message);
+  const command = commands.success.teardown;
+  if (command === undefined) return;
   const scripts = yield* Effect.result(
-    readProjectScripts(input, record, command.success),
+    readProjectScripts(input, record, commands.success),
   );
   if (scripts._tag === "Failure") return skipped(scripts.failure.message);
   const { digest } = scripts.success.script;
@@ -709,10 +764,7 @@ const attempt = Effect.fn("SessionWorktree.teardownAttempt")(function* (
     record.sourceWorkspaceId,
   );
   if (approved !== digest) return skipped(UNCONFIRMED);
-  return yield* runTeardown(input, record, {
-    command: command.success,
-    digest,
-  });
+  return yield* runTeardown(input, record, { command, digest });
 });
 
 const reported = (record: SessionWorktreeRecord, outcome: Outcome) =>
@@ -764,3 +816,77 @@ export const teardownBeforeRemoval = (
       ),
     ),
   );
+
+const refused = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("configuration_invalid", message));
+
+const NO_DEV =
+  "The Session's Project names no dev command: add a 'dev' command beside 'setup' in .maia/worktree.json, have a person confirm it with session.setup.preview and session.setup.confirm, then start a new Session.";
+
+const NOT_SET_UP =
+  "The Session's setup has not run under a person's confirmation: confirm it with session.setup.preview and session.setup.confirm, then start the Session.";
+
+const CHANGED =
+  "The Project's dev command, or a script its setup, teardown or dev command names, changed since this Session's setup ran under a person's confirmation: start a new Session.";
+
+/** The variables a preview server listens by. */
+const HOST_VARIABLE = "HOST";
+const PORT_VARIABLE = "PORT";
+
+/**
+ * The Project's dev command, while every script the Session's setup ran
+ * under still matches the digest it recorded. A new or changed script
+ * refuses with the next step.
+ */
+const confirmedDevelopmentCommand = Effect.fn(
+  "SessionWorktree.confirmedDevCommand",
+)(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  const commands = yield* readProjectCommands(input, record);
+  if (commands.dev === undefined) return yield* refused(NO_DEV);
+  const ran = yield* input.database.sessionWorktrees.readSetupRunDigest(
+    record.sessionId,
+  );
+  if (record.setup !== "succeeded" || ran === undefined)
+    return yield* refused(NOT_SET_UP);
+  const { script } = yield* readProjectScripts(input, record, commands);
+  if (script.digest !== ran) return yield* refused(CHANGED);
+  return commands.dev;
+});
+
+/**
+ * Starts the Session's preview server in its worktree, in the caller's
+ * scope: the Project's confirmed dev command, run in the contained runner
+ * with `PORT` and `HOST=127.0.0.1`.
+ */
+export const startSessionPreviewServer = Effect.fn(
+  "SessionWorktree.startPreviewServer",
+)(function* (
+  input: SessionWorktreeServiceInput,
+  sessionId: string,
+  port: number,
+) {
+  const record = yield* requireRecord(input, sessionId);
+  if (record.state !== "active")
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_conflict",
+        "The coding Session has its archive already.",
+      ),
+    );
+  const command = yield* confirmedDevelopmentCommand(input, record);
+  if (input.serve === undefined)
+    return yield* refused("This Node runs no dev server.");
+  const run = yield* projectScriptInput(input, record, {
+    command,
+    environment: {
+      [HOST_VARIABLE]: "127.0.0.1",
+      [PORT_VARIABLE]: String(port),
+    },
+    onSpawn: Effect.void,
+    role: "dev",
+  });
+  return yield* input.serve(run);
+});

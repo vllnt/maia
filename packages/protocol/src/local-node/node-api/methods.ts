@@ -38,6 +38,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "browser.close",
   "browser.navigate",
   "browser.open",
+  "browser.preview.start",
+  "browser.preview.stop",
   "browser.screenshot",
   "browser.snapshot",
   "connection.capacity.set",

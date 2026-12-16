@@ -576,7 +576,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * VISUAL-VERIFY's `before` on `browser_screenshot`, in the on-demand
  * `browser` group, records a before and after pair: no starting list
  * grows, and the lists-once budgets rise to the measured 50,576 B and
- * 74,467 B (+313 B each).
+ * 74,467 B (+313 B each). Its dev preview adds `browser_preview_start`
+ * and `browser_preview_stop` to that on-demand group: no starting list
+ * grows, and the lists-once budgets rise to the measured 52,002 B and
+ * 75,893 B (+1,426 B each).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -614,13 +617,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    50_576,
+    52_002,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    74_467,
+    75_893,
   ],
 ];
 
@@ -965,7 +968,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 69);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 71);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

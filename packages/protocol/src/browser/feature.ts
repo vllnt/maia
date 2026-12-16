@@ -206,6 +206,70 @@ export const BROWSER_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "call" },
   },
+  {
+    method: "browser.preview.start",
+    nodeHandler: "browser",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: AGENT,
+      cli: true,
+      coordinator: {
+        description:
+          "Run the Project's confirmed dev command in this Session's worktree on the port of a lease you hold (port_lease_acquire), on 127.0.0.1, and wait until it listens; then browser_navigate to the url it returns. configuration_invalid: no confirmed dev command. It stops with the Session. commandId: a fresh UUID.",
+        destructive: false,
+        readOnly: false,
+        target: "sessionId",
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      session: { group: "browser" },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "browser.preview.stop",
+    nodeHandler: "browser",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: AGENT,
+      cli: true,
+      coordinator: {
+        description:
+          "Stop this Session's dev server preview; stopped: false when none ran. commandId: a fresh UUID.",
+        destructive: false,
+        readOnly: false,
+        target: "sessionId",
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      session: { group: "browser" },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
 export const BROWSER_FEATURE: MaiaOperationsFeature<

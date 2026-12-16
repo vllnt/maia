@@ -1160,13 +1160,14 @@ export const sessionSwitchConfirmResultEffectSchema = Schema.Struct({
 });
 
 /**
- * What confirming will approve: the setup script, the teardown script when
- * the Project names one, their one digest, and whether the Project has
- * approved that digest already.
+ * What confirming will approve: the setup script, the teardown and dev
+ * scripts when the Project names them, their one digest, and whether the
+ * Project has approved that digest already.
  */
 export const sessionSetupPreviewResultEffectSchema = Schema.Struct({
   ...sessionSetupConfirmation,
   approved: Schema.Boolean,
+  dev: Schema.optional(sessionSetupScriptEffectSchema),
   method: Schema.Literal("session.setup.preview"),
   setup: sessionSetupScriptEffectSchema,
   teardown: Schema.optional(sessionSetupScriptEffectSchema),
