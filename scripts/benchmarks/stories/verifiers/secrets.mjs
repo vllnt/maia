@@ -24,16 +24,30 @@ const recorded = () => {
 };
 
 /**
+ * The base64 of the value inside a longer encoding, at each of the three
+ * byte offsets a group can start it at: the characters no byte around the
+ * value changes, so a match holds with any head or tail, and with none.
+ * @param {Buffer} raw @param {"base64" | "base64url"} alphabet @returns {Buffer[]}
+ */
+const base64Cores = (raw, alphabet) =>
+  [0, 1, 2].map((offset) => {
+    const text = Buffer.concat([Buffer.alloc(offset), raw]).toString(alphabet);
+    const end = Math.floor((offset + raw.length) / 3) * 4;
+    return Buffer.from(text.slice([0, 2, 3][offset], end));
+  });
+
+/**
  * The forms a copy of the value can take in a record or a file: raw, in
- * base64 (standard and URL-safe), in hex and in UTF-16.
+ * base64 (standard and URL-safe) at any offset of a longer encoding, in
+ * hex and in UTF-16.
  * @param {string} value @returns {Buffer[]}
  */
 const formsOf = (value) => {
   const raw = Buffer.from(value, "utf8");
   return [
     raw,
-    Buffer.from(raw.toString("base64")),
-    Buffer.from(raw.toString("base64url")),
+    ...base64Cores(raw, "base64"),
+    ...base64Cores(raw, "base64url"),
     Buffer.from(raw.toString("hex")),
     Buffer.from(raw.toString("hex").toUpperCase()),
     Buffer.from(value, "utf16le"),

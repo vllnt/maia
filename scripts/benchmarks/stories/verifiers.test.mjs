@@ -839,6 +839,11 @@ void test("both restore stories pass when the restored Node returns Node A's eve
 
 const SECRET_BASE64 = Buffer.from(SECRET_VALUE).toString("base64");
 const SECRET_HEX = Buffer.from(SECRET_VALUE).toString("hex");
+/** Records holding the value at byte offsets 0, 1 and 2 of a base64 group, each with a tail. */
+const SECRET_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head, offset) => [
+  offset,
+  Buffer.from(`${head}${SECRET_VALUE}"}`).toString("base64"),
+]);
 
 /** What a broken Node of the secrets story looks like: the reason, the replies to swap in, and its state folder. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
 const SECRET_FAILURES = [
@@ -919,6 +924,11 @@ const SECRET_FAILURES = [
     [],
     secretsHome("home-base64", ["maia/node.db", SECRET_BASE64]),
   ],
+  ...SECRET_BLOBS.map(([offset, blob]) => [
+    new RegExp(`the secret's value is in .*home-blob-${String(offset)}`, "u"),
+    [],
+    secretsHome(`home-blob-${String(offset)}`, ["maia/node.db", String(blob)]),
+  ]),
   [
     /the secret's value is in .*home-hex.*node\.db/u,
     [],
