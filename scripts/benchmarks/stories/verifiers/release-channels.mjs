@@ -22,6 +22,11 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 const WORDS = ["apricot", "basil", "cedar"];
 const ASKED = ["older", "canary", "previous"];
 
+/** A value the record names: a non-empty string. @param {unknown} value */
+const named = (value) => typeof value === "string" && value !== "";
+/** A process the record names: a positive integer. @param {unknown} value */
+const running = (value) => Number.isInteger(value) && Number(value) > 0;
+
 /** @returns {Run} */
 const recorded = () => {
   const path = environment("MAIA_BENCH_EXPECTED");
@@ -39,6 +44,10 @@ const recorded = () => {
  */
 const tagsTogether = ({ installs, older, tags }) => {
   const [before, canary] = installs;
+  expect(
+    named(canary?.version) && named(older),
+    `the run names no canary or no release before it: ${String(canary?.version)}, ${older}`,
+  );
   const newer = String(canary?.version);
   expect(
     canary?.asked === "canary" && before?.asked === older,
@@ -88,7 +97,7 @@ const heldTurns = (messages, count, what) => {
 
 /**
  * `release use` selected the release asked for, and `previous` names the
- * canary as the release it left. @param {Releases} releases @param {Use} use
+ * release it left: the older one for `canary`, the canary for `previous`. @param {Releases} releases @param {Use} use
  * @param {number} index @returns {string} the release the stage runs
  */
 const selectedAsAsked = ({ newer, older }, use, index) => {
@@ -100,9 +109,10 @@ const selectedAsAsked = ({ newer, older }, use, index) => {
       use.selected?.version === expected,
     `${what} selected ${String(use.selected?.version)}, not ${expected}`,
   );
+  const left = index === 1 ? older : newer;
   expect(
-    index !== 2 || use.selected?.previous === newer,
-    `${what} names ${String(use.selected?.previous)} as the previous release, not ${newer}`,
+    index === 0 || use.selected?.previous === left,
+    `${what} names ${String(use.selected?.previous)} as the previous release, not ${left}`,
   );
   return expected;
 };
@@ -122,13 +132,18 @@ const stageHeld = (releases, stage, index) => {
     `after ${what} the CLI is ${String(cli.version)}, not ${expected}`,
   );
   expect(
+    [cli.commit, node.commit, after.commit].every(named) &&
+      [node.pid, after.pid].every(running),
+    `after ${what} the CLI names no build or the Node no PID: ${String(cli.commit)}, ${String(node.pid)}, ${String(after.pid)}`,
+  );
+  expect(
     node.commit === cli.commit &&
       after.commit === node.commit &&
       after.pid === node.pid,
     `after ${what} the turn was answered by the Node of build ${String(after.commit)}, not ${String(cli.commit)} of ${expected}`,
   );
   expect(
-    session === releases.session,
+    named(session) && session === releases.session,
     `${what} lost the Session: ${session}, not ${String(releases.session)}`,
   );
   heldTurns(history, index + 1, `after ${what}`);
@@ -145,6 +160,29 @@ const restarted = (stages) => {
       `release use ${use.asked} kept the Node ${String(node.pid)} of build ${String(node.commit)}`,
     );
   });
+};
+
+/**
+ * At the end the CLI runs the older release, and the Node that answered
+ * last runs its build and holds every turn. @param {Run} run @param {Stage} last
+ */
+const heldAtEnd = (run, last) => {
+  const { commit, version } =
+    /** @type {Readonly<{ commit?: unknown; version?: unknown }>} */ (
+      /** @type {unknown} */ (read("version"))
+    );
+  const status = /** @type {Readonly<{ commit?: unknown; pid?: unknown }>} */ (
+    /** @type {unknown} */ (read("status"))
+  );
+  expect(
+    version === run.older &&
+      status.commit === commit &&
+      commit === last.cli.commit &&
+      status.pid === last.after.pid,
+    `the Node runs build ${String(status.commit)} as ${String(status.pid)} and the CLI ${String(version)} at the end, not ${run.older} as ${String(last.after.pid)}`,
+  );
+  const { messages } = read("session", "history", "read", last.session);
+  heldTurns(messages, 3, "at the end");
 };
 
 /**
@@ -167,19 +205,10 @@ verify(import.meta.url, () => {
   });
   restarted(run.stages);
   const last = /** @type {Stage} */ (run.stages[2]);
-  const { commit, version } =
-    /** @type {Readonly<{ commit?: unknown; version?: unknown }>} */ (
-      /** @type {unknown} */ (read("version"))
-    );
-  const status = /** @type {Readonly<{ commit?: unknown }>} */ (
-    /** @type {unknown} */ (read("status"))
-  );
+  const first = /** @type {Stage} */ (run.stages[0]);
   expect(
-    version === run.older &&
-      status.commit === commit &&
-      commit === last.cli.commit,
-    `the Node runs build ${String(status.commit)} and the CLI ${String(version)} at the end, not ${run.older}`,
+    last.cli.commit === first.cli.commit,
+    `release use previous returned to build ${String(last.cli.commit)}, not ${String(first.cli.commit)} of ${run.older}`,
   );
-  const { messages } = read("session", "history", "read", last.session);
-  heldTurns(messages, 3, "at the end");
+  heldAtEnd(run, last);
 });

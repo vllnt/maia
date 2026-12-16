@@ -276,6 +276,101 @@ const MISTAKES = [
     /after release use previous: the answers are/u,
   ],
   [
+    "a canary that named no build",
+    {
+      run: (run) => {
+        const stage = /** @type {Record<string, Record<string, unknown>>} */ (
+          /** @type {unknown} */ (stageOf(run, 1))
+        );
+        ["cli", "node", "after"].forEach((part) => {
+          delete stage[part]?.commit;
+        });
+      },
+    },
+    /after release use canary the CLI names no build or the Node no PID/u,
+  ],
+  [
+    "Nodes that named no PID",
+    {
+      run: (run) => {
+        [0, 2].forEach((index) => {
+          const stage = /** @type {Record<string, Record<string, unknown>>} */ (
+            /** @type {unknown} */ (stageOf(run, index))
+          );
+          delete stage.node?.pid;
+          delete stage.after?.pid;
+        });
+      },
+    },
+    /the CLI names no build or the Node no PID/u,
+  ],
+  [
+    "a rollback to a third build",
+    {
+      run: (run) => {
+        const stage = stageOf(run, 2);
+        const third = "0".repeat(40);
+        stage.cli.commit = third;
+        stage.node.commit = third;
+        stage.after.commit = third;
+      },
+      world: (world) => {
+        replyOf(world, "version").body.result.commit = "0".repeat(40);
+        replyOf(world, "status").body.result.commit = "0".repeat(40);
+      },
+    },
+    /release use previous returned to build 0+, not/u,
+  ],
+  [
+    "a canary named by empty tags",
+    {
+      run: (run) => {
+        const [, canary] = run.installs;
+        if (canary !== undefined) canary.version = "";
+        Object.values(run.tags).forEach((tags) => {
+          tags.canary = "";
+          tags.latest = "";
+        });
+        stageOf(run, 1).use.selected.version = "";
+        stageOf(run, 1).cli.version = "";
+        stageOf(run, 2).use.selected.previous = "";
+      },
+    },
+    /the run names no canary or no release before it/u,
+  ],
+  [
+    "a Session named by an empty ID",
+    {
+      run: (run) => {
+        run.stages.forEach((stage) => {
+          stage.session = "";
+        });
+      },
+    },
+    /release use \S+ lost the Session/u,
+  ],
+  [
+    "a switch to the canary that names the wrong previous release",
+    {
+      run: (run) => {
+        stageOf(run, 1).use.selected.previous = newerOf(run);
+      },
+    },
+    /release use canary names \S+ as the previous release/u,
+  ],
+  [
+    "another Node than the last one at the end",
+    {
+      world: (world) => {
+        replyOf(world, "status").body.result.pid = stageOf(
+          recorded.record,
+          0,
+        ).node.pid;
+      },
+    },
+    /the Node runs build \S+ as \d+ and the CLI \S+ at the end, not \S+ as \d+/u,
+  ],
+  [
     "a Node on the canary at the end",
     {
       world: (world) => {
@@ -293,7 +388,7 @@ const MISTAKES = [
         );
       },
     },
-    /the Node runs build \S+ and the CLI/u,
+    /the Node runs build \S+ as \d+ and the CLI/u,
   ],
   [
     "a Session that lost a turn by the end",
