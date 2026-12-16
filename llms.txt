@@ -38,6 +38,7 @@
 - [Send Node events to a signed webhook](docs/getting-started/webhooks.mdx): Add an outbound webhook, name the variable it signs with, and read why a delivery was not sent.
 - [Ship, link and watch a Session's pull requests](docs/getting-started/pull-requests.mdx): Ship a Session's work through the host's gh sign-in, link and watch its pull requests, read their checks and merge one, each after a preview.
 - [Answer what waits for you](docs/getting-started/inbox.mdx): Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
+- [Allow, ask or deny agent tools](docs/getting-started/tool-rules.mdx): Write a Project's rules once so every harness approves, asks you or declines the same commands and file changes.
 - [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set it on the Node for one https origin, and the agent uses it through a one-use reference it never sees.
 - [Give a Session a browser](docs/getting-started/session-browser.mdx): The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.
 - [Terminals and waiting on output](docs/getting-started/terminals.mdx): Create live terminals on a Node, read their output ring, and wait for exit, a pattern, or quiet output from the CLI or SDK.
