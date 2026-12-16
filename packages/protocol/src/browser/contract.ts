@@ -13,6 +13,11 @@ import {
   browserOpenParametersEffectSchema,
   browserOpenResultEffectSchema,
   browserPageEffectSchema,
+  browserPreviewEffectSchema,
+  browserPreviewStartParametersEffectSchema,
+  browserPreviewStartResultEffectSchema,
+  browserPreviewStopParametersEffectSchema,
+  browserPreviewStopResultEffectSchema,
   browserScreenshotParametersEffectSchema,
   browserScreenshotResultEffectSchema,
   browserSnapshotParametersEffectSchema,
@@ -103,6 +108,39 @@ export type BrowserCloseResult = InferRuntimeSchema<
   typeof browserCloseResultSchema
 >;
 
+export const browserPreviewStartParametersSchema = makeEffectRuntimeSchema(
+  browserPreviewStartParametersEffectSchema,
+);
+export type BrowserPreviewStartParameters = InferRuntimeSchema<
+  typeof browserPreviewStartParametersSchema
+>;
+
+export const browserPreviewStartResultSchema = makeEffectRuntimeSchema(
+  browserPreviewStartResultEffectSchema,
+);
+export type BrowserPreviewStartResult = InferRuntimeSchema<
+  typeof browserPreviewStartResultSchema
+>;
+
+export const browserPreviewStopParametersSchema = makeEffectRuntimeSchema(
+  browserPreviewStopParametersEffectSchema,
+);
+export type BrowserPreviewStopParameters = InferRuntimeSchema<
+  typeof browserPreviewStopParametersSchema
+>;
+
+export const browserPreviewStopResultSchema = makeEffectRuntimeSchema(
+  browserPreviewStopResultEffectSchema,
+);
+export type BrowserPreviewStopResult = InferRuntimeSchema<
+  typeof browserPreviewStopResultSchema
+>;
+
+export const browserPreviewSchema = makeEffectRuntimeSchema(
+  browserPreviewEffectSchema,
+);
+export type BrowserPreview = InferRuntimeSchema<typeof browserPreviewSchema>;
+
 export const browserPageSchema = makeEffectRuntimeSchema(
   browserPageEffectSchema,
 );
@@ -124,5 +162,7 @@ export type BrowserResult =
   | BrowserCloseResult
   | BrowserNavigateResult
   | BrowserOpenResult
+  | BrowserPreviewStartResult
+  | BrowserPreviewStopResult
   | BrowserScreenshotResult
   | BrowserSnapshotResult;

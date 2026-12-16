@@ -31,6 +31,8 @@ export const SURFACE_BASELINE: Partial<
   ["browser.close"]: "SP-W44",
   ["browser.navigate"]: "SP-W44",
   ["browser.open"]: "SP-W44",
+  ["browser.preview.start"]: "SP-W44",
+  ["browser.preview.stop"]: "SP-W44",
   ["browser.screenshot"]: "SP-W44",
   ["browser.snapshot"]: "SP-W44",
   ["connection.capacity.set"]: "SP-R21",

@@ -1227,6 +1227,8 @@ const WORKER_MCP_HANG_GUARD_MS = 20_000;
             "browser_close",
             "browser_navigate",
             "browser_open",
+            "browser_preview_start",
+            "browser_preview_stop",
             "browser_screenshot",
             "browser_snapshot",
           ]);

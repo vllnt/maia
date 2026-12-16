@@ -6,14 +6,16 @@ Session.
 
 ## Operations
 
-| Method               | Kind     | Risk          | Receipt | MCP tool             |
-| -------------------- | -------- | ------------- | ------- | -------------------- |
-| `browser.open`       | mutation | reversible    | yes     | `browser_open`       |
-| `browser.navigate`   | mutation | consequential | yes     | `browser_navigate`   |
-| `browser.snapshot`   | read     | read          | no      | `browser_snapshot`   |
-| `browser.act`        | mutation | consequential | yes     | `browser_act`        |
-| `browser.screenshot` | mutation | reversible    | yes     | `browser_screenshot` |
-| `browser.close`      | mutation | reversible    | yes     | `browser_close`      |
+| Method                  | Kind     | Risk          | Receipt | MCP tool                |
+| ----------------------- | -------- | ------------- | ------- | ----------------------- |
+| `browser.open`          | mutation | reversible    | yes     | `browser_open`          |
+| `browser.navigate`      | mutation | consequential | yes     | `browser_navigate`      |
+| `browser.snapshot`      | read     | read          | no      | `browser_snapshot`      |
+| `browser.act`           | mutation | consequential | yes     | `browser_act`           |
+| `browser.screenshot`    | mutation | reversible    | yes     | `browser_screenshot`    |
+| `browser.close`         | mutation | reversible    | yes     | `browser_close`         |
+| `browser.preview.start` | mutation | reversible    | yes     | `browser_preview_start` |
+| `browser.preview.stop`  | mutation | reversible    | yes     | `browser_preview_stop`  |
 
 Every request names the Session with `sessionId`; a Session's own credential
 may omit it and reaches no other Session's browser (`role_denied`). Workers
@@ -51,7 +53,8 @@ replays the first receipt, on the `browser` aggregate named by the Session.
 ## Errors
 
 `browser_not_installed`, `browser_limit_reached`, `browser_navigation_blocked`,
-`browser_not_open`, `browser_pair_mismatch`, `browser_ref_not_found`,
+`browser_not_open`, `browser_pair_mismatch`, `browser_preview_failed`,
+`browser_ref_not_found`,
 `browser_action_failed` and
 `browser_unavailable`. The Project guard's `browserNetwork` decides whether
 the browser reaches loopback and private addresses.

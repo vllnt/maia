@@ -73,6 +73,9 @@ Tools below load by group.
 - `browser_snapshot`
 - `browser_act`
 - `browser_screenshot`
+- `browser_preview_start`: your Project's confirmed dev server on a
+  leased port, for `browser_navigate`.
+- `browser_preview_stop`
 - `browser_close`
 - `turn_show`: a child's turn.
 

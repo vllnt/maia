@@ -60,8 +60,9 @@ export type BrowserDriver = (typeof BROWSER_DRIVERS)[number];
  * the Node's context limit, a navigation the network policy refuses, no open
  * browser for the Session, a before capture of another URL or size than
  * the after one, a reference the last snapshot does not hold, an action the
- * page did not complete, and a browser the Node cannot run now (its memory
- * is unmeasurable or over the cap).
+ * page did not complete, a dev server that exited before it listened on its
+ * port, and a browser the Node cannot run now (its memory is unmeasurable or
+ * over the cap).
  */
 export const BROWSER_ERROR_CODES = [
   "browser_action_failed",
@@ -70,6 +71,7 @@ export const BROWSER_ERROR_CODES = [
   "browser_not_installed",
   "browser_not_open",
   "browser_pair_mismatch",
+  "browser_preview_failed",
   "browser_ref_not_found",
   "browser_unavailable",
 ] as const;

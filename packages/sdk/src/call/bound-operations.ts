@@ -36,6 +36,8 @@ export const CALL_BOUND_OPERATIONS = [
   ["browser.act", "command-id"],
   ["browser.screenshot", "command-id"],
   ["browser.close", "command-id"],
+  ["browser.preview.start", "command-id"],
+  ["browser.preview.stop", "command-id"],
   ["source-control.status", "none"],
   ["source-control.repositories.list", "none"],
   ["editor.list", "none"],

@@ -67,6 +67,8 @@ import type {
   BrowserCloseParameters,
   BrowserNavigateParameters,
   BrowserOpenParameters,
+  BrowserPreviewStartParameters,
+  BrowserPreviewStopParameters,
   BrowserResult,
   BrowserScreenshotParameters,
   BrowserSnapshotParameters,
@@ -785,6 +787,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"browser.close", BrowserCloseParameters>
   | LocalNodeRequest<"browser.navigate", BrowserNavigateParameters>
   | LocalNodeRequest<"browser.open", BrowserOpenParameters>
+  | LocalNodeRequest<"browser.preview.start", BrowserPreviewStartParameters>
+  | LocalNodeRequest<"browser.preview.stop", BrowserPreviewStopParameters>
   | LocalNodeRequest<"browser.screenshot", BrowserScreenshotParameters>
   | LocalNodeRequest<"browser.snapshot", BrowserSnapshotParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>

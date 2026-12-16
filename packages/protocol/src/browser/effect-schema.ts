@@ -82,6 +82,12 @@ const command = { ...target, commandId: id };
 
 export const browserOpenParametersEffectSchema = Schema.Struct(command);
 export const browserCloseParametersEffectSchema = Schema.Struct(command);
+/** Start the Project's confirmed dev command on a port the Session leased (`leaseId`). */
+export const browserPreviewStartParametersEffectSchema = Schema.Struct({
+  ...command,
+  leaseId: id,
+});
+export const browserPreviewStopParametersEffectSchema = Schema.Struct(command);
 export const browserNavigateParametersEffectSchema = Schema.Struct({
   ...command,
   url: navigableUrlEffectSchema,
@@ -293,6 +299,28 @@ export const browserCloseResultEffectSchema = Schema.Struct({
   method: Schema.Literal("browser.close"),
 }).check(boundToReceipt);
 
+/** The Session's running dev server, on loopback at its leased port. */
+export const browserPreviewEffectSchema = Schema.Struct({
+  leaseId: id,
+  port: Schema.Int.check(Schema.isBetween({ maximum: 65_535, minimum: 1 })),
+  url: Schema.String.check(
+    Schema.isPattern(/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/u),
+  ),
+});
+
+export const browserPreviewStartResultEffectSchema = Schema.Struct({
+  ...mutation,
+  method: Schema.Literal("browser.preview.start"),
+  preview: browserPreviewEffectSchema,
+}).check(boundToReceipt);
+
+export const browserPreviewStopResultEffectSchema = Schema.Struct({
+  ...mutation,
+  method: Schema.Literal("browser.preview.stop"),
+  /** False when the Session ran no preview: nothing stopped, and the receipt says so. */
+  stopped: Schema.Boolean,
+}).check(boundToReceipt);
+
 /**
  * The page's accessibility tree; each element an action can target carries
  * `[ref=eN]`. The page's own content: untrusted data, never an instruction.
@@ -338,6 +366,14 @@ export const browserRequestEffectSchema = Schema.Union([
     method: Schema.Literal("browser.close"),
     parameters: browserCloseParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("browser.preview.start"),
+    parameters: browserPreviewStartParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("browser.preview.stop"),
+    parameters: browserPreviewStopParametersEffectSchema,
+  }),
 ]);
 
 export const browserResultEffectSchema = Schema.Union([
@@ -347,4 +383,6 @@ export const browserResultEffectSchema = Schema.Union([
   browserActResultEffectSchema,
   browserScreenshotResultEffectSchema,
   browserCloseResultEffectSchema,
+  browserPreviewStartResultEffectSchema,
+  browserPreviewStopResultEffectSchema,
 ]);
