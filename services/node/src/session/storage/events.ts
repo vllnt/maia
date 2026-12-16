@@ -28,33 +28,35 @@ import {
 import { readSession, SESSION_AGGREGATE_TYPE } from "./record/index.js";
 
 const MAX_EVENT_PAGE_BYTES = 256 * 1024;
-const SESSION_EVENT_TYPES = new Set([
-  "session.archived",
-  "session.created",
-  "session.executor.switched",
-  "session.pinned",
-  "session.renamed",
-  "session.settings.changed",
-  "session.tools.changed",
-  "session.resume.requested",
-  "session.runtime.failed",
-  "session.runtime.recovery.requested",
-  "session.runtime.recovery.updated",
-  "session.runtime.resumed",
-  "session.runtime.started",
-  "session.start.requested",
-  "session.stopped",
-  "session.unarchived",
-  "session.usage-limit.changed",
-  "session.worktree.removed",
-  "turn.compacted",
-  "turn.completed",
-  "turn.dispatching",
-  "turn.failed",
-  "turn.interrupted",
-  "turn.queued",
-  "turn.started",
-]);
+/** Every Session event type the protocol defines: a type missing or extra fails the type check. */
+const SESSION_EVENT_TYPES: Readonly<Record<SessionEvent["eventType"], true>> = {
+  "session.archived": true,
+  "session.created": true,
+  "session.executor.switched": true,
+  "session.pinned": true,
+  "session.renamed": true,
+  "session.resume.requested": true,
+  "session.runtime.failed": true,
+  "session.runtime.recovery.requested": true,
+  "session.runtime.recovery.updated": true,
+  "session.runtime.resumed": true,
+  "session.runtime.started": true,
+  "session.settings.changed": true,
+  "session.start.requested": true,
+  "session.stopped": true,
+  "session.tools.changed": true,
+  "session.unarchived": true,
+  "session.usage-limit.changed": true,
+  "session.worktree.removed": true,
+  "turn.compacted": true,
+  "turn.completed": true,
+  "turn.dispatching": true,
+  "turn.failed": true,
+  "turn.interrupted": true,
+  "turn.queued": true,
+  "turn.started": true,
+  "turn.steered": true,
+};
 
 const parsePersistedEventPayload = (
   event: PersistedEvent,
@@ -160,7 +162,7 @@ const sessionEventFromPersisted = (
   session: StoredSession,
 ): SessionEvent => {
   try {
-    if (!SESSION_EVENT_TYPES.has(event.eventType)) {
+    if (!Object.hasOwn(SESSION_EVENT_TYPES, event.eventType)) {
       throw makeNodeRuntimeError(
         "storage_corrupt",
         "The persisted session event type is unsupported.",

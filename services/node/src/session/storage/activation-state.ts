@@ -31,6 +31,7 @@ import {
   inTransaction,
   readSession,
   SESSION_AGGREGATE_TYPE,
+  type SessionEventWrite,
   sessionRuntimeProfile,
 } from "./record/index.js";
 
@@ -82,11 +83,9 @@ type ActivationCompletion = {
   readonly stopRevision?: string;
 };
 
-type ActivationEvent = {
+type ActivationEvent = SessionEventWrite & {
   readonly activation: SessionRuntimeActivation;
   readonly database: DatabaseSync;
-  readonly eventPayload: unknown;
-  readonly eventType: string;
   readonly mutate: () => void;
   readonly recordedAt: string;
   readonly session: StoredSession;
@@ -99,7 +98,10 @@ const appendActivationEvent = (input: ActivationEvent): void => {
       aggregateId: input.session.id,
       aggregateType: SESSION_AGGREGATE_TYPE,
       commandId: input.activation.commandId,
-      eventPayloadJson: JSON.stringify(input.eventPayload),
+      eventPayloadJson: JSON.stringify({
+        ...input.eventPayload,
+        ...sessionRuntimeProfile(input.session),
+      }),
       eventType: input.eventType,
       expectedRevision: BigInt(input.session.revision),
     },
@@ -117,7 +119,7 @@ const appendRestartEvent = (
   const { database, recordedAt, session } = input;
   appendActivationEvent({
     ...input,
-    eventPayload: sessionRuntimeProfile(session),
+    eventPayload: {},
     eventType: "session.start.requested",
     mutate: () => {
       markActivationRestartQueued({
@@ -231,7 +233,6 @@ const appendCompletionEvent = (input: CompletionEventInput): void => {
     database: input.database,
     eventPayload: {
       executableVersion: input.completion.executableVersion,
-      ...sessionRuntimeProfile(input.session),
     },
     eventType:
       input.activation.status === "recovering"
@@ -280,7 +281,7 @@ const appendRecoveryEvent = (input: {
   const revision = advanceSignedSqliteInteger(input.session.revision);
   appendActivationEvent({
     ...input,
-    eventPayload: sessionRuntimeProfile(input.session),
+    eventPayload: {},
     eventType: "session.runtime.recovery.requested",
     mutate: () => {
       markActivationRecovering({
@@ -433,7 +434,6 @@ export const setRecoveryExhausted = (input: RecoveryReasonChange): void => {
       database,
       eventPayload: {
         ...(failure === undefined ? {} : { recovery: failure }),
-        ...sessionRuntimeProfile(session),
       },
       eventType: "session.runtime.recovery.updated",
       mutate: () => {
@@ -466,7 +466,6 @@ const appendFailureEvent = (input: {
     eventPayload: {
       ...(input.failure === undefined ? {} : { failure: input.failure }),
       reason: input.reason,
-      ...sessionRuntimeProfile(input.session),
     },
     eventType: "session.runtime.failed",
     mutate: () => {
