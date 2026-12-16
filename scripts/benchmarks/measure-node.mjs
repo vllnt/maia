@@ -298,17 +298,21 @@ export const memoryOf = (pid, root, proc = "/proc") => {
 };
 
 /**
- * Stops the Node and anything left from it, removes the fixture, then
- * releases its guard.
+ * Stops the Node, every Node the fixture still tracks and anything left
+ * from them, removes the fixture, then releases its guard.
  * @param {Guarded} fixture @param {RunningNode} [node]
  */
 export const tearDown = async (fixture, node) => {
   try {
     if (node?.child !== undefined) await stop(node.child);
-    else if (node !== undefined) {
-      await stopNode(node.pid);
-      forget(fixture, node.pid);
-    }
+    // A Node the fixture forgot has stopped, and its PID may name another
+    // process by now; a Node it still tracks, such as one a story started
+    // after `node`, gets SIGTERM and time to exit before the SIGKILL below.
+    await [...fixture.nodes].reduce(async (previous, pid) => {
+      await previous;
+      await stopNode(pid);
+      forget(fixture, pid);
+    }, Promise.resolve());
   } finally {
     fixture.nodes.forEach((pid) => {
       try {
