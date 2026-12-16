@@ -91,7 +91,7 @@ import { assertSandboxed } from "./sandbox.mjs";
  * @typedef {"documented" | "substituted"} RunKind
  * @typedef {Readonly<{ adaptations: ReadonlyArray<string>; firstAnswerMs: number; firstAnswerSeconds: number; kind: RunKind; notRun: number; prompts: number; ran: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed: `ran` commands the shell traced, `notRun` commands of the install lines it skipped, `firstAnswerMs` the clock's start to the Node's `recordedAt` of the first answer
  * @typedef {Readonly<{ packages: ReadonlyMap<string, string>; pnpm: string }>} Install what the install lines take, package ID to tarball path or registry spec, and the pnpm entry script they run
- * @typedef {Readonly<{ headroom?: boolean; install?: Install; markdown?: string }>} DriveOptions `headroom: false` raises the Node's load limit (`NO_LOAD_LIMIT`), which makes the run substituted
+ * @typedef {Readonly<{ headroom?: boolean; install?: Install; markdown?: string; verify?: (fixture: Fixture) => Promise<void> }>} DriveOptions `headroom: false` raises the Node's load limit (`NO_LOAD_LIMIT`), which makes the run substituted; `verify` judges the Node after the first answer, before the drive stops it
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
  * @typedef {{ adaptations: string[]; answeredAt?: number; began?: number; held: ChildProcess[]; install?: Install; nodes: number[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; umask: string; values: Map<string, string> }} Tally
@@ -947,6 +947,7 @@ export const driveFlow = async ({
   headroom = true,
   install,
   markdown,
+  verify,
 } = {}) => {
   const flow = parseFlow(
     markdown ?? (await readFile(join(REPOSITORY_ROOT, FLOW_DOCUMENT), "utf8")),
@@ -956,7 +957,9 @@ export const driveFlow = async ({
   const release = guardExit(tally, fixture);
   try {
     await runFlow(flow, tally, fixture);
-    return resultOf(tally);
+    const result = resultOf(tally);
+    await verify?.(fixture);
+    return result;
   } finally {
     release();
     await cleanUp(tally, fixture);
