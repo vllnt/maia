@@ -172,7 +172,7 @@ void test("finds a private name behind a \\u, nested JSON, a root dot or a non-A
     `https://${host("münchen", "internal")}/`,
     `https://${host("db", "café", "internal")}/`,
     host("café", "acme", "lan"),
-    host("büro", "home", "arpa"),
+    host("café", "home", "arpa"),
   ].forEach((value) => {
     assert.deepEqual(
       matches(value),

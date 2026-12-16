@@ -1201,7 +1201,27 @@ classes apply from the tree on). It has four classes, each found per line:
   (`panel.example.internal`), an RFC 2606 `example` domain and
   `localhost.localdomain` pass. A public organization's domain
   (`corp.<company>.com`) is out of reach of any syntax: only the term
-  list can name one;
+  list can name one.
+
+  The class does not check these yet, so a reviewer still reads for
+  them:
+  - an `.internal` or `.local` host value, or a two-label one under
+    another private suffix, outside a URL or a port: a YAML, TOML,
+    `.env` or JSON host key (`host: <host>.internal`,
+    `{"host":"<host>.local"}`), an SSH `HostName <host>.internal` line
+    and a query parameter (`?host=<host>.internal`);
+  - URL userinfo with an empty password, or with a password that ends
+    in `=` or `!`, before the host;
+  - a label with a combining mark (a Devanagari, Thai or Arabic vowel
+    sign);
+  - a protocol-relative link (`//<host>.internal/`);
+  - a URL percent-encoded twice (`%252F`);
+  - the ideographic full stop (U+3002) between labels.
+
+  It still refuses a few lines that name no host: `<name>.internal:` or
+  `<name>.local:` followed by a date, a duration or a six-digit number,
+  and a URL whose user name ends in a private suffix and whose password
+  starts with two digits and goes on with letters;
 
 - a private term from the term list the genericity check reads.
 
