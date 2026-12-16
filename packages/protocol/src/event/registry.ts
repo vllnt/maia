@@ -381,6 +381,7 @@ const GOAL_PAYLOAD_BYTES = 512;
 const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
+const READOPTION_PAYLOAD_BYTES = 512;
 const SECRET_PAYLOAD_BYTES = 512;
 const MUST_READ_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
@@ -472,7 +473,7 @@ const OWN_PAYLOADS: ReadonlyMap<
   [
     "node.repository.readopted",
     {
-      maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
+      maxPayloadBytes: READOPTION_PAYLOAD_BYTES,
       payloadSchema: nodeRepositoryReadoptedSchema,
     },
   ],

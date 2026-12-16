@@ -80,6 +80,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     "node.memory.changed",
     '{"availablePercent":8,"level":"refuse","previousLevel":"warn","thresholdPercent":10}',
   ],
+  [
+    "node.repository.readopted",
+    '{"fromDevice":"16777233","gitCommonInode":"1038872633","rootInode":"1038872600","subject":"repository","subjectId":"repository_01","toDevice":"16777231"}',
+  ],
   ["node.started", '{"previousShutdown":"clean"}'],
   ["node.stopping", '{"reason":"stop"}'],
   [

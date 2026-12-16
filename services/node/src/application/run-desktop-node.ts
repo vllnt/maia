@@ -1704,7 +1704,6 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     yield* resources.sessionCredentials.revokeAtStart;
     // Nor does any background job, so no mark holds a Session working.
     yield* resources.database.clearBackgroundMarksAtStart;
-    yield* resources.database.readoptRenumberedVolumes;
     yield* reconcileSessionActivations(
       sessionActivationServices(input, resources),
     );

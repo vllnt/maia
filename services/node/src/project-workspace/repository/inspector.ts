@@ -1,6 +1,6 @@
-import type { BigIntStats } from "node:fs";
-import { lstat, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { type BigIntStats, constants } from "node:fs";
+import { lstat, open, realpath, writeFile } from "node:fs/promises";
+import { isAbsolute, join, normalize, sep } from "node:path";
 
 import { Context, Effect, Layer, Option, Ref, Semaphore, Stream } from "effect";
 
@@ -90,6 +90,67 @@ const validateDirectory = (
   ownedByCurrentUser(metadata)
     ? Effect.void
     : Effect.fail(makeNodeRuntimeError("repository_invalid", message));
+
+const NOT_ITS_OWN = "The path does not name its own directory.";
+const NO_FOLLOW_DIRECTORY =
+  constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+
+const notItsOwn = () => makeNodeRuntimeError("repository_invalid", NOT_ITS_OWN);
+
+const lstatOwn = (path: string) =>
+  Effect.tryPromise({
+    catch: notItsOwn,
+    try: () => lstat(path, { bigint: true }),
+  });
+
+/** Every folder above an absolute path, the nearest last. */
+const ancestorsOf = (path: string): readonly string[] =>
+  path
+    .split(sep)
+    .slice(1, -1)
+    .map((_, index, names) => sep + names.slice(0, index + 1).join(sep));
+
+/**
+ * The folder the descriptor holds when the path names it alone: an owned
+ * directory, no folder above it a link, and the path's entry that same
+ * folder, so the path reaches no other folder through a linked parent.
+ */
+const heldDirectory = Effect.fn("RepositoryInspector.heldDirectory")(function* (
+  held: Awaited<ReturnType<typeof open>>,
+  path: string,
+) {
+  const opened = yield* Effect.tryPromise({
+    catch: notItsOwn,
+    try: () => held.stat({ bigint: true }),
+  });
+  yield* validateDirectory(opened, NOT_ITS_OWN);
+  const above = yield* Effect.forEach(ancestorsOf(path), lstatOwn);
+  const named = yield* lstatOwn(path);
+  if (
+    above.some((folder) => folder.isSymbolicLink()) ||
+    named.dev !== opened.dev ||
+    named.ino !== opened.ino
+  )
+    return yield* Effect.fail(notItsOwn());
+  return opened;
+});
+
+/**
+ * An owned directory by an absolute path that names it alone, opened without
+ * following a final link and read from its descriptor, so every check
+ * describes one folder. None for anything else.
+ */
+export const openOwnedDirectory = (path: string) =>
+  isAbsolute(path) && normalize(path) === path
+    ? Effect.acquireUseRelease(
+        Effect.tryPromise({
+          catch: notItsOwn,
+          try: () => open(path, NO_FOLLOW_DIRECTORY),
+        }),
+        (held) => heldDirectory(held, path),
+        (held) => Effect.ignore(Effect.tryPromise(() => held.close())),
+      ).pipe(Effect.option)
+    : Effect.succeed(Option.none<BigIntStats>());
 
 const isMissing = (error: unknown): boolean =>
   typeof error === "object" &&
@@ -767,81 +828,6 @@ const revalidateRepository = Effect.fn("RepositoryInspector.revalidate")(
         changed: "The worktree's Git directory changed before use.",
       });
   },
-);
-
-/** A volume's device number when the Node recorded it and now: a reboot can renumber a volume (macOS does), and its inodes stay. */
-export type VolumeRenumbering = { readonly from: bigint; readonly to: bigint };
-
-const VOLUME_UNPROVEN =
-  "The recorded directory does not prove a renumbered volume.";
-
-/** Every directory a record names: the root, the Git common directory and a worktree's own Git directory. */
-const recordedDirectories = (recorded: RevalidatableRepositoryIdentity) => [
-  { identity: recorded.rootIdentity, path: recorded.rootPath },
-  {
-    identity: recorded.gitCommonDirectoryIdentity,
-    path: recorded.gitCommonDirectory,
-  },
-  ...(recorded.gitDirectory === undefined ||
-  recorded.gitDirectoryIdentity === undefined ||
-  recorded.gitDirectory === recorded.gitCommonDirectory
-    ? []
-    : [
-        {
-          identity: recorded.gitDirectoryIdentity,
-          path: recorded.gitDirectory,
-        },
-      ]),
-];
-
-/** A recorded directory today: an owned directory, no link, whose path still resolves to itself. */
-const resolvedDirectory = Effect.fn("RepositoryInspector.resolvedDirectory")(
-  function* (path: string) {
-    const metadata = yield* statDirectory(path, VOLUME_UNPROVEN);
-    const resolved = yield* Effect.tryPromise({
-      catch: () => makeNodeRuntimeError("repository_invalid", VOLUME_UNPROVEN),
-      try: () => realpath(path),
-    });
-    if (resolved !== path)
-      return yield* Effect.fail(
-        makeNodeRuntimeError("repository_invalid", VOLUME_UNPROVEN),
-      );
-    return metadata;
-  },
-);
-
-/**
- * How a reboot renumbered the volume under a recorded repository or
- * worktree, when one did: every directory the record names still resolves
- * to its path and keeps its inode, and all moved together from the one
- * recorded device to one new device. None for anything else, so
- * revalidation refuses it as before: a folder swapped in (another inode), a
- * link, a missing path, or a Git directory on another volume.
- */
-export const volumeRenumbering = Effect.fn(
-  "RepositoryInspector.volumeRenumbering",
-)(
-  function* (recorded: RevalidatableRepositoryIdentity) {
-    const directories = recordedDirectories(recorded);
-    const current = yield* Effect.forEach(directories, ({ path }) =>
-      resolvedDirectory(path),
-    );
-    const from = recorded.rootIdentity.device;
-    const to = current[0]?.dev;
-    const renumbered =
-      to !== undefined &&
-      to !== from &&
-      directories.every(
-        ({ identity }, index) =>
-          identity.device === from &&
-          current[index]?.dev === to &&
-          current[index].ino === identity.inode,
-      );
-    return renumbered
-      ? Option.some<VolumeRenumbering>({ from, to })
-      : Option.none<VolumeRenumbering>();
-  },
-  Effect.orElseSucceed(() => Option.none<VolumeRenumbering>()),
 );
 
 const inspectedRepository = (input: {

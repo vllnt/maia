@@ -4,7 +4,10 @@ export {
   RepositoryInspector,
   repositoryInspectorInternals,
   repositoryPathKey,
-  type RevalidatableRepositoryIdentity,
-  type VolumeRenumbering,
-  volumeRenumbering,
 } from "./inspector.js";
+export {
+  type Readoption,
+  type RecordedRepository,
+  type RecordedWorktree,
+  RepositoryReadoption,
+} from "./readoption.js";
