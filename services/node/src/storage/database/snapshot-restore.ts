@@ -762,10 +762,108 @@ export const clearPendingRestore = (
   ).pipe(Effect.mapError(failed("pending.json could not be removed.")));
 
 /**
+ * The tables that hold an agent approval a person gave with `maia
+ * integration apply`: the vendor CLIs' and Pi RPC's, with the same columns.
+ */
+const APPROVAL_TABLES = [
+  "integration_authorization_revisions",
+  "pi_rpc_authorization_revisions",
+] as const;
+
+const FENCE_COLUMNS = `SET state = 'cleanup_unknown', revocation_started_at = ?,
+    cleanup_unknown_at = ?, updated_at = ?
+  WHERE authorization_revision = ? AND state = 'active'`;
+
+/** Each approval table's fence, a literal statement naming its own table. */
+const FENCE_SQL = {
+  ["integration_authorization_revisions"]: `UPDATE integration_authorization_revisions ${FENCE_COLUMNS}`,
+  ["pi_rpc_authorization_revisions"]: `UPDATE pi_rpc_authorization_revisions ${FENCE_COLUMNS}`,
+} as const satisfies Record<(typeof APPROVAL_TABLES)[number], string>;
+
+/**
+ * The approvals a database holds active, each keyed by its table, revision,
+ * plan and plan digest. A plan ID derives from the apply command and the
+ * executable's identity on the host that planned it, so another profile
+ * never holds the same key.
+ */
+export type HeldApprovals = ReadonlySet<string>;
+
+type ActiveApproval = {
+  readonly key: string;
+  readonly revision: number;
+  readonly table: (typeof APPROVAL_TABLES)[number];
+};
+
+const activeApprovals = (database: DatabaseSync): readonly ActiveApproval[] =>
+  APPROVAL_TABLES.filter((table) => hasTable(database, table)).flatMap(
+    (table) =>
+      database
+        .prepare(
+          `SELECT authorization_revision AS revision, plan_id AS planId,
+                  plan_digest AS planDigest
+           FROM ${table} WHERE state = 'active'`,
+        )
+        .all()
+        .map((row) => ({
+          key: JSON.stringify([
+            table,
+            Number(row.revision),
+            String(row.planId),
+            String(row.planDigest),
+          ]),
+          revision: Number(row.revision),
+          table,
+        })),
+  );
+
+/**
+ * The approvals the database a restore replaced held active: those this
+ * profile gave itself. A connection without a file, or a missing or
+ * unreadable database, holds none, so the restore fences every approval it
+ * brings.
+ */
+export const readHeldApprovals = (
+  databasePath: null | string,
+  applied: AppliedRestore,
+): Effect.Effect<HeldApprovals, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    if (databasePath === null) return new Set<string>();
+    const fileSystem = yield* FileSystem.FileSystem;
+    const replaced = join(applied.replaced, basename(databasePath));
+    if (!(yield* fileSystem.exists(replaced))) return new Set<string>();
+    const held = yield* readDatabaseFile(replaced, activeApprovals);
+    return new Set(held.map(({ key }) => key));
+  }).pipe(Effect.orElseSucceed((): HeldApprovals => new Set<string>()));
+
+/**
+ * Fences, as cleanup_unknown, every restored approval the profile did not
+ * hold before the restore. An approval names an executable on the host and
+ * profile that gave it and authorizes nothing on another, whatever became
+ * of the processes started there; the refusal then names the step that
+ * approves the agent again on this host. An approval the profile held stays
+ * active, and the start's recovery settles its permits as before.
+ */
+const fenceForeignApprovals = (
+  database: DatabaseSync,
+  held: HeldApprovals,
+  recordedAt: string,
+): void => {
+  activeApprovals(database)
+    .filter(({ key }) => !held.has(key))
+    .forEach(({ revision, table }) => {
+      database
+        .prepare(FENCE_SQL[table])
+        .run(recordedAt, recordedAt, recordedAt, revision);
+    });
+};
+
+/**
  * When the restore records and how it stops a Session, given by the database
  * owner so this module stays out of the Session storage graph.
  */
 export type RestoreRecording = {
+  /** The approvals the replaced database held, which stay active. */
+  readonly heldApprovals: HeldApprovals;
   readonly recordedAt: string;
   readonly stopSessions: (
     database: DatabaseSync,
@@ -800,14 +898,15 @@ const restoreCommand = (
 
 /**
  * Records the restore in the database it restored, in one transaction: the
- * receipt the confirmation minted, then a stop for every Session the
- * snapshot left live, so this start resumes no turn and launches no runtime.
- * A retry finds the receipt and changes nothing.
+ * receipt the confirmation minted, a stop for every Session the snapshot
+ * left live, so this start resumes no turn and launches no runtime, and a
+ * fence on every approval another profile gave. A retry finds the receipt
+ * and changes nothing.
  */
 export const recordAppliedRestore = (
   database: DatabaseSync,
   applied: AppliedRestore,
-  { recordedAt, stopSessions }: RestoreRecording,
+  { heldApprovals, recordedAt, stopSessions }: RestoreRecording,
 ): void => {
   const stoppedSessions = listLiveSessions(database);
   const { commandId, result } = applied.pending;
@@ -823,6 +922,7 @@ export const recordAppliedRestore = (
         { commandId, sessionIds: stoppedSessions },
         recordedAt,
       );
+      fenceForeignApprovals(database, heldApprovals, recordedAt);
     },
     receiptId: result.receiptId,
     recordedAt,

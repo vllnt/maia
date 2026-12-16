@@ -1,9 +1,9 @@
 ---
 title: Run each Session in its own worktree
-description: A coding Session works in its own Git worktree. Its setup script runs contained and only after a person confirms it, and unsaved work is kept.
+description: A coding Session works in its own Git worktree. Its setup and teardown scripts run contained and only after a person confirms them, and unsaved work is kept.
 ---
 
-A coding Session works in its own Git worktree on its own branch, so two Sessions of one Project never write to the same files. The Project can name a setup script that prepares each new worktree (install dependencies, generate files). These commands are a source candidate: built and tested, but not release-qualified.
+A coding Session works in its own Git worktree on its own branch, so two Sessions of one Project never write to the same files. The Project can name a setup script that prepares each new worktree (install dependencies, generate files) and a teardown script that cleans up after it. These commands are a source candidate: built and tested, but not release-qualified.
 
 ## Ask for a worktree with `--base`
 
@@ -49,6 +49,27 @@ The command runs once in the new worktree, before the Session's first launch. Th
 
 The command must name a script file inside the worktree, because a confirmation can only cover text the Node can hash. A command that names none, such as `["/bin/sh", "-c", "make"]` or `["pnpm", "install"]`, is refused at the preview with `configuration_invalid`. Put the commands in a script file in the worktree and name that file.
 
+## Name a teardown script
+
+Put a `teardown` command beside `setup`:
+
+```json
+{
+  "schemaVersion": 1,
+  "setup": ["/bin/sh", "scripts/setup.sh"],
+  "teardown": ["/bin/sh", "scripts/teardown.sh"]
+}
+```
+
+The teardown follows the setup's rules: the same command shape, a script file inside the worktree, the same digest rules and the same sandbox. Its time limit is shorter: 5 minutes, against 15 for setup, because the sweep removes one worktree at a time and a hung teardown holds back every later removal. A `teardown` without a `setup` is refused with `configuration_invalid`. The Node reads the teardown command from the Project's `.maia/worktree.json` each time it previews the scripts and right before it removes the worktree, and it reads the script files in the Session's worktree.
+
+The teardown runs once, in the pruning sweep, right before the Node removes an archived Session's worktree (see [Keep unsaved work](#keep-unsaved-work)). It never runs on archive, because `session unarchive` can bring the Session and its worktree back.
+
+- It sees the worktree read-only, so it cannot change the work the removal keeps.
+- It runs with no leased ports. A Session's port leases end when the Session stops, long before its worktree is removed, and the teardown does not hold them.
+- It never blocks the removal. A teardown that fails, runs past its time limit, cannot start, or is not confirmed is reported and the worktree is still removed. The archive already committed the Session's work to its branch.
+- It reads its script files in the Session's worktree, so a Session that edits a tracked setup or teardown script changes the digest. That teardown is skipped and reported until a person previews and confirms the scripts again.
+
 ## Confirm the script
 
 A new or changed script never runs on its own. Until a person confirms it, the Session's setup stays pending and the Session does not start.
@@ -59,7 +80,7 @@ maia session setup apply <session-id>
 maia --json session setup apply <session-id> --dry-run | maia session setup apply --confirm-stdin
 ```
 
-The preview shows the command, each worktree file the command names with its SHA-256, and the digest of the whole script. Without `--dry-run`, `maia` shows the preview on a terminal and asks; `--yes` confirms without asking. The piped form confirms the exact preview you read.
+The preview shows the command, each worktree file the command names with its SHA-256, and the digest of the whole script. When the Project names a teardown, the preview shows it beside the setup on a `Teardown` line with its own files, and the one digest covers both scripts. Without `--dry-run`, `maia` shows the preview on a terminal and asks; `--yes` confirms without asking. The piped form confirms the exact preview you read.
 
 ```text
 Session:                session_1
@@ -86,6 +107,10 @@ A file the script reads or runs without the command naming it, such as a second 
 
 ### What a confirmation binds
 
+One confirmation covers the setup and the teardown together. Change either script and the digest changes: until a person confirms the new digest, the setup waits and the teardown is skipped. A Project with no teardown has the digest of its setup script alone, the same digest as before teardowns existed, so its confirmation still holds.
+
+After a Session's setup ran, `session setup apply` still previews and confirms its scripts while the Project names a teardown, so a person can confirm a changed teardown before the Session's worktree is removed. Without a teardown, the Session's setup is done and the preview is refused with `storage_conflict`.
+
 A confirmation approves that digest for the whole Project: every later Session of the Project runs the same script without asking again. Change the command or a file it names and the digest changes, so the next Session asks again.
 
 A confirmation is bound to the Project, to the digest you saw and to the approval the Project held when you previewed. If the script changed after the preview, or another Session of the Project confirmed a different script in between, the Node refuses the confirmation and you preview again. Two Sessions' confirmations never silently overwrite each other.
@@ -99,6 +124,14 @@ A confirmation cannot be revoked, only replaced. The Project keeps its confirmed
 ### What the Node records
 
 When the setup runs, the Node keeps the digest of the script it ran with the Session's setup result, and it appends a `session.setup.completed` event with that digest and the outcome to the event journal. A setup that fails before any process exists (no `bwrap`, a command that is not found, a launch the process manager refuses) records no digest. Once the process starts, the digest is recorded, whether the script ran and failed or `bwrap` started and failed its own setup.
+
+Before the removal, the Node appends one `session.teardown.completed` event per Session with the state and, when not `succeeded`, the reason:
+
+- `succeeded`: the teardown exited 0.
+- `failed`: the teardown exited with another code, ran past its time limit, or the sandbox refused it (`host_bubblewrap_missing`, for example). The reason names the exit code or the refusal.
+- `skipped`: the scripts are new or changed since the last confirmation, or the Node could not read them. Nothing ran.
+
+The event keeps the digest of the scripts once the teardown process started, as the setup's does. The Node also logs a warning for a failed or skipped teardown. A teardown that already has its event never runs again, even when the removal itself is retried.
 
 ## What contains the script
 
@@ -131,7 +164,7 @@ It never runs the script unconfined. Every Node has this contained runner, macOS
 
 ## Keep unsaved work
 
-When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. The worker itself cannot commit: the Git directory is read-only inside its sandbox, and the `maia-worker` Skill tells it to leave its changes uncommitted for the archive. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
+When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. The worker itself cannot commit: the Git directory is read-only inside its sandbox, and the `maia-worker` Skill tells it to leave its changes uncommitted for the archive. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes. The Project's teardown runs right before that removal.
 
 ## Start in a worktree you made
 

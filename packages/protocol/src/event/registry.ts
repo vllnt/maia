@@ -270,6 +270,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "agent-permission.granted",
       "setup.approved",
       "setup.completed",
+      "teardown.completed",
       "spawn-caps.changed",
       "child.linked",
       "child.orphaned",

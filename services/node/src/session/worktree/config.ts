@@ -14,12 +14,14 @@ import { sessionWorktreePolicy } from "./policy.js";
  * What a Project asks of each coding Session worktree, from
  * `.maia/worktree.json` in its canonical checkout: the git-ignored files to
  * copy in (such as `.env`), one setup command run before the first launch,
- * and whether its workers get the `maia-worker` Skill (`workerSkills`,
- * default true).
+ * one teardown command run right before the Node removes the worktree, and
+ * whether its workers get the `maia-worker` Skill (`workerSkills`, default
+ * true). A teardown comes with a setup: one confirmation covers both.
  */
 export type SessionWorktreeConfig = {
   readonly copy: readonly string[];
   readonly setup?: readonly string[];
+  readonly teardown?: readonly string[];
   readonly workerSkills: boolean;
 };
 
@@ -63,6 +65,11 @@ const setupArgumentSchema = Schema.String.check(
   ),
 );
 
+const commandSchema = Schema.Array(setupArgumentSchema).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(sessionWorktreePolicy.maximumSetupArguments),
+);
+
 const configSchema = Schema.Struct({
   copy: Schema.optional(
     Schema.Array(relativePathSchema).check(
@@ -73,14 +80,15 @@ const configSchema = Schema.Struct({
     ),
   ),
   schemaVersion: Schema.Literal(1),
-  setup: Schema.optional(
-    Schema.Array(setupArgumentSchema).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(sessionWorktreePolicy.maximumSetupArguments),
-    ),
-  ),
+  setup: Schema.optional(commandSchema),
+  teardown: Schema.optional(commandSchema),
   workerSkills: Schema.optional(Schema.Boolean),
-});
+}).check(
+  Schema.makeFilter(
+    (config) => config.teardown === undefined || config.setup !== undefined,
+    { expected: "a 'teardown' command beside a 'setup' command" },
+  ),
+);
 const decodeConfig = Schema.decodeUnknownEffect(
   Schema.fromJsonString(configSchema),
   { onExcessProperty: "error" },
@@ -100,11 +108,12 @@ export const parseSessionWorktreeConfig = (
     Effect.map((decoded) => ({
       copy: decoded.copy ?? [],
       ...(decoded.setup === undefined ? {} : { setup: decoded.setup }),
+      ...(decoded.teardown === undefined ? {} : { teardown: decoded.teardown }),
       workerSkills: decoded.workerSkills ?? true,
     })),
     Effect.mapError(() =>
       invalidConfig(
-        "expected schemaVersion 1, an optional 'copy' list of distinct relative paths and an optional 'setup' command array and an optional 'workerSkills' boolean.",
+        "expected schemaVersion 1, an optional 'copy' list of distinct relative paths, an optional 'setup' command array, an optional 'teardown' command array beside a 'setup', and an optional 'workerSkills' boolean.",
       ),
     ),
   );

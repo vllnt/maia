@@ -21,6 +21,7 @@ import {
 import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
 import { auditTrail } from "./audit-trail.mjs";
+import { confirmBeforeChange } from "./confirm-before-change.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -1032,6 +1033,17 @@ export const KPIS = {
     ],
     measure: backupAndRestore,
     runs: 1,
+    warmup: 0,
+  },
+  ["confirm-before-change"]: {
+    budgets: [
+      p95Of("confirm-before-change", "wallSeconds", {
+        series: "confirm",
+        toUnit: MS,
+      }),
+    ],
+    measure: confirmBeforeChange,
+    runs: 3,
     warmup: 0,
   },
   ["first-run"]: {

@@ -3,7 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { appendDerivedEvent } from "../../../storage/journal/index.js";
+import {
+  appendDerivedEvent,
+  getAggregateRevision,
+} from "../../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import type { SessionWorktreeProjection } from "../record/index.js";
 
@@ -251,6 +254,59 @@ export const recordSessionWorktreeSetup = (
       );
     if (changes === 0) return;
     journalSetupResult(database, input);
+  });
+};
+
+const TEARDOWN_AGGREGATE_TYPE = "session-worktree-teardown";
+
+/**
+ * How a Session's teardown ended before the Node removed its worktree: it
+ * ran and succeeded or failed, or the Node skipped it (an unconfirmed or
+ * unreadable script). The digest names the confirmed scripts once the
+ * teardown process started; the reason says why it failed or why the Node
+ * skipped it.
+ */
+export type SessionWorktreeTeardown = {
+  readonly reason?: string;
+  readonly sessionId: string;
+  readonly state: "failed" | "skipped" | "succeeded";
+  readonly teardownDigest?: string;
+};
+
+/** Whether the Node already recorded the Session's teardown, which then never runs again. */
+export const sessionWorktreeTeardownRecorded = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
+  getAggregateRevision(database, {
+    aggregateId: sessionId,
+    aggregateType: TEARDOWN_AGGREGATE_TYPE,
+  }) !== undefined;
+
+/**
+ * Appends one `session.teardown.completed` event with the outcome to the
+ * event journal; a second record for the same Session adds nothing.
+ */
+export const recordSessionWorktreeTeardown = (
+  database: DatabaseSync,
+  input: SessionWorktreeTeardown & { readonly recordedAt: string },
+): void => {
+  inImmediateTransaction(database, () => {
+    if (sessionWorktreeTeardownRecorded(database, input.sessionId)) return;
+    appendDerivedEvent(database, {
+      aggregateId: input.sessionId,
+      aggregateType: TEARDOWN_AGGREGATE_TYPE,
+      kind: "session.teardown.completed",
+      payloadJson: JSON.stringify({
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+        sessionId: input.sessionId,
+        state: input.state,
+        ...(input.teardownDigest === undefined
+          ? {}
+          : { teardownDigest: input.teardownDigest }),
+      }),
+      recordedAt: input.recordedAt,
+    });
   });
 };
 

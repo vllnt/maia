@@ -27,7 +27,10 @@ import {
   readSessionWorktree,
   recordSessionWorktreeSetup,
   recordSessionWorktreeSkills,
+  recordSessionWorktreeTeardown,
   type SessionWorktreeRecord,
+  type SessionWorktreeTeardown,
+  sessionWorktreeTeardownRecorded,
 } from "./record.js";
 import {
   approveSessionWorktreeSetup,
@@ -81,10 +84,18 @@ export type SessionWorktreeStore = {
     readonly sessionId: string;
     readonly skills: readonly InjectedSkill[];
   }) => Effect.Effect<void, NodeRuntimeError>;
+  /** Journals how the Session's teardown ended, once. */
+  readonly recordTeardown: (
+    input: SessionWorktreeTeardown,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** The approval a command already recorded; a retry replays it. */
   readonly replaySetupApproval: (
     input: Pick<SetupApprovalInput, "actorId" | "commandId" | "requestDigest">,
   ) => Effect.Effect<SessionSetupConfirmResult | undefined, NodeRuntimeError>;
+  /** Whether the Session's teardown already has its record. */
+  readonly teardownRecorded: (
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   /** Restores an archived Session, and its worktree while the Node has not pruned it. */
   readonly unarchive: (
     input: UnarchiveSessionInput,
@@ -133,6 +144,23 @@ const recordSetup =
         recordSessionWorktreeSetup(database, { ...input, recordedAt: at });
       },
     );
+
+/** The teardown outcome a removal reports, and whether it has one. */
+const teardowns = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionWorktreeStore, "recordTeardown" | "teardownRecorded"> => ({
+  recordTeardown: (input) =>
+    write(
+      semaphore,
+      "The Maia session worktree teardown could not be persisted.",
+      (at) => {
+        recordSessionWorktreeTeardown(database, { ...input, recordedAt: at });
+      },
+    ),
+  teardownRecorded: (sessionId) =>
+    read(() => sessionWorktreeTeardownRecorded(database, sessionId)),
+});
 
 /** A person's confirmation of the Project's setup script, under a receipt. */
 const approveSetup =
@@ -195,6 +223,7 @@ export const makeSessionWorktreeStore = (
 ): SessionWorktreeStore => ({
   ...setupApprovals(database),
   ...archives(database, semaphore),
+  ...teardowns(database, semaphore),
   approveSetup: approveSetup(database, semaphore),
   isReferenced: (workspaceId) =>
     read(() => isWorkspaceReferencedBySession(database, workspaceId)),
