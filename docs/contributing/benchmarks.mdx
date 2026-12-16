@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 38 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 39 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of twenty stories unattended
+`pnpm bench:measure` measures, unattended, the KPIs of each story that has them
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -1050,6 +1050,37 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   the older turn, and no other Session appears. A host that cannot run
   the sandbox blocks the story with the reason. The clock (`fork`) runs
   from the source's create to the verifier's verdict.
+- `release-channels`: before the Node first starts, the published
+  `maia-node` reads the `canary` and `latest` dist-tags of every public
+  package, installs the canary at once and then the release before it
+  (`release install`), so no release published in between sets the tags
+  and the canary apart, and selects the older one (`release use`), with
+  `pnpm` on the `PATH` as the [install page](../getting-started/install.mdx)
+  asks. `maia` and `maia-node` then run the Maia home's launchers. The
+  runner sets the Node up on the older release and a Session answers.
+  It then stops the Node, runs `release use canary`, starts it, and the
+  same Session answers a new turn; then the same with `release use
+previous`. Each Session message asks for its own word. The verifier,
+  given the run's record (`MAIA_BENCH_EXPECTED`), checks that every
+  package's `canary` and `latest` name the canary `release install
+canary` installed; that each switch applied and `release status`
+  selects the release asked for, with `previous` naming the release
+  each switch left; that the CLI runs that release and the Node that
+  answered runs the CLI's build, the same Node before and after the
+  turn, a new one after each switch, and the first stage's build again
+  after `previous`; that every build, release and Session it compares
+  is named and every PID is a positive integer; and that the Session
+  keeps every earlier message and answers each with its own word. At
+  the end it reads the CLI, the Node and the Session's history itself,
+  and the Node must be the one that answered last. The
+  updater's rollback (`maia node update rollback`) is not part of the
+  story: on Linux the updater acts only on a Node that
+  `maia-node remote install --local` installed as a systemd user
+  service, which needs the machine's own user manager with lingering,
+  and each run keeps to a scratch home with none. A checkout's build
+  blocks the story: it installs published releases. The clock
+  (`release-channels`) runs from the first Session's create to the
+  verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1400,6 +1431,28 @@ a wait that left out a turn, returned a held turn completed or a queued
 one cancelled, or was not satisfied; a queued turn read back still
 queued; an archived Session that took a message; one that came back
 running; and one that did not resume.
+`release-channels.test.mjs` runs the release-channels verifier on what
+the published canary 0.1.0-canary.408 did and answered, recorded in
+`scripts/fixtures/bench-stories/release-channels.json` with the Node's
+status kept to the fields the verifier reads. It passes on them and
+fails, for its own reason, on a switch that lost the Session or its
+earlier turns, replayed a message or answered a turn twice; an answer
+from the older release's Node after selecting the canary, or from
+another Node than the one read before the turn; a CLI left on the older
+release; a rollback to the wrong release or naming the wrong previous
+one; a switch to the canary naming the wrong previous one; a rollback to
+a third build; a switch that applied nothing, kept the running Node or
+started the same build again; a package whose `canary` or `latest` tag
+differs; an older release installed as another; a run that stopped
+after two releases; an answer holding another turn's word; a record
+with a build or PID missing, empty tags or an empty Session; and, read
+at the end, a Node on another release or build than the CLI, another
+Node than the last one, or a Session missing a turn. The story's own
+`scripts/benchmarks/release-channels.test.mjs` proves that it installs
+the canary right after reading the tags, against a registry that
+publishes the next canary as soon as anything installs.
+`measure-node.test.mjs` proves that `tearDown` stops each Node the
+fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
 Every story in the canary's default plan runs its own verifier on the
@@ -1444,7 +1497,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 
 By default it runs `audit-trail`, `backup-and-restore`,
 `confirm-before-change`, `first-run`, `fork`, `node-settings`,
-`parallel-sessions`, `provider-connect`, `remote-node`, `restore-source-stopped`, `sandbox`,
+`parallel-sessions`, `provider-connect`, `release-channels`,
+`remote-node`, `restore-source-stopped`, `sandbox`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
 `team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under

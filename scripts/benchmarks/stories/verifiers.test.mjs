@@ -656,6 +656,18 @@ const forkRecord = (name, patch = {}) => {
 };
 const forkRun = forkRecord("healthy");
 
+/** What a published canary did and answered in the release-channels story: the run's record and the replies to the verifier's reads. */
+const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/release-channels.json"),
+      "utf8",
+    ),
+  )
+);
+const releaseRun = join(scratch, "release-channels-run.json");
+writeFileSync(releaseRun, JSON.stringify(releaseChannels.record));
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -693,10 +705,10 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
  * The world a story's verifier passes in: the confirm-before-change, fork,
- * team-roles and parallel-sessions replies answer each call in order, so
- * they stand alone, the restore stories' Node holds what the source Node
- * recorded and the steer story's Node holds a steered Session; every other
- * story shares the healthy Node.
+ * team-roles, parallel-sessions and release-channels replies answer each
+ * call in order, so they stand alone, the restore stories' Node holds what
+ * the source Node recorded and the steer story's Node holds a steered
+ * Session; every other story shares the healthy Node.
  * @param {string} id @returns {World}
  */
 const worldOf = (id) =>
@@ -706,6 +718,7 @@ const worldOf = (id) =>
     ["fork", forkWorld],
     ["node-settings", settingsWorld],
     ["parallel-sessions", parallelTrail],
+    ["release-channels", releaseChannels.world],
     ["restore-source-stopped", restoredWorld],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
     ["team-roles", teamTrail],
@@ -929,6 +942,7 @@ const RECORDS = {
   ["backup-and-restore"]: recordedSource,
   fork: forkRun,
   ["node-settings"]: settingsRun,
+  ["release-channels"]: releaseRun,
   ["restore-source-stopped"]: recordedSource,
   sandbox: sandboxRun,
   secrets: secretsRun,
@@ -1872,6 +1886,10 @@ const MUTATIONS = [
     ],
   ],
   ["install", [["version", flat("version", { name: "other", version: "1" })]]],
+  [
+    "release-channels",
+    [["version", flat("version", { name: "maia", version: "0.1.0" })]],
+  ],
   ["json-scripting", [["receipt list", refusal(70)]]],
   ["login-reuse", [["connection list", ok("connection list", { items: [] })]]],
   ["node-settings", [["node status", nodeStatus(8)]]],

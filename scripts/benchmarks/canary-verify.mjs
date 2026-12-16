@@ -74,6 +74,7 @@ export const CANARY_PLAN = {
   ["node-settings"]: ["--runs", "1"],
   ["parallel-sessions"]: ["--runs", "1"],
   ["provider-connect"]: ["--runs", "2"],
+  ["release-channels"]: ["--runs", "1"],
   ["remote-node"]: ["--runs", "1"],
   ["restore-source-stopped"]: ["--runs", "1"],
   ["resume-after-kill"]: ["--runs", "3"],
