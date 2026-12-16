@@ -68,7 +68,6 @@ import {
 import { logAutoResumeOutcome } from "../resume/index.js";
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
-import type { SessionCheckpoints } from "../worktree/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
 
@@ -84,8 +83,10 @@ export type SessionActivationRuntime = {
  * injected: `synced` lists the synced Skills it wrote and those it skipped.
  */
 export type SessionWorktreePreparation = {
-  /** Checkpoints a coding Session's files after each of its turns ends. */
-  readonly checkpoints?: Pick<SessionCheckpoints, "turn">;
+  /** Checkpoints a coding Session's files after each of its turns ends; it never fails. */
+  readonly checkpoints?: {
+    readonly turn: (sessionId: string, turnId: string) => Effect.Effect<void>;
+  };
   readonly prepare: (
     sessionId: string,
     syncedSkills?: readonly SessionSkill[],

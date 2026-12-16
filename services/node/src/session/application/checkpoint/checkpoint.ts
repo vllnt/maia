@@ -18,8 +18,6 @@ import {
   type PreviewProofs,
   requireConfirmation,
 } from "../../preview-proof/index.js";
-import type { SessionWorktreeStore } from "../../storage/index.js";
-import type { SessionCheckpoints } from "../../worktree/index.js";
 
 type CheckpointRequest = Extract<
   LocalNodeRequestPayload,
@@ -38,17 +36,64 @@ type PreviewParameters = Extract<
 
 type Result<TValue> = Effect.Effect<TValue, NodeRuntimeError>;
 
+type Checkpoint = SessionCheckpointListResult["checkpoints"][number];
+
+/** What rewinding to a checkpoint would change, read without writing. */
+type RewindReview = Pick<
+  SessionCheckpointRewindPreviewResult,
+  "changes" | "checkpointRevision" | "totalChanges" | "unsaved" | "worktreeTree"
+>;
+
+/**
+ * The checkpoints of a coding Session's worktree, as the worktree service
+ * keeps them: list, review and rewind, and the undo of a rewind whose receipt
+ * failed.
+ */
+export type SessionCheckpointPort = {
+  readonly list: (sessionId: string) => Result<readonly Checkpoint[]>;
+  readonly review: (
+    sessionId: string,
+    checkpointId: string,
+  ) => Result<RewindReview>;
+  readonly rewind: (
+    input: Pick<
+      Confirmation,
+      | "checkpointId"
+      | "checkpointRevision"
+      | "commandId"
+      | "sessionId"
+      | "worktreeTree"
+    >,
+  ) => Result<string>;
+  readonly undo: (sessionId: string, kept: string) => Result<void>;
+};
+
+/** The rewind receipts the store keeps. */
+type RewindStore = {
+  readonly recordRewind: (input: {
+    readonly actorId: string;
+    readonly checkpointId: string;
+    readonly commandId: string;
+    readonly kept: string;
+    readonly requestDigest: string;
+    readonly sessionId: string;
+  }) => Result<SessionCheckpointRewindConfirmResult>;
+  readonly replayRewind: (input: {
+    readonly actorId: string;
+    readonly commandId: string;
+    readonly requestDigest: string;
+  }) => Result<SessionCheckpointRewindConfirmResult | undefined>;
+  readonly turnActive: (sessionId: string) => Result<boolean>;
+};
+
 /** What a checkpoint request needs: who acts, the proofs previews mint, the Session, its rewind receipts and its worktree's checkpoints. */
 export type CheckpointServices = {
   readonly actorId: string;
   /** Absent on a Node that runs no coding Session. */
-  readonly checkpoints?: SessionCheckpoints;
+  readonly checkpoints?: SessionCheckpointPort;
   readonly database: {
     readonly previewProofs: PreviewProofs;
-    readonly sessionWorktrees: Pick<
-      SessionWorktreeStore,
-      "recordRewind" | "replayRewind" | "turnActive"
-    >;
+    readonly sessionWorktrees: RewindStore;
     readonly showSession: (
       sessionId: string,
     ) => Result<{ readonly session: Session }>;
@@ -62,7 +107,7 @@ export const isSessionCheckpointRequest = (request: {
 
 const requireCheckpoints = (
   services: CheckpointServices,
-): Result<SessionCheckpoints> =>
+): Result<SessionCheckpointPort> =>
   services.checkpoints === undefined
     ? Effect.fail(
         makeNodeRuntimeError(
@@ -146,7 +191,7 @@ const turnRuns = () =>
 
 /** Puts back the files a rewind replaced when its receipt fails, then fails as it did. */
 const undoUnrecorded = <TValue>(
-  checkpoints: SessionCheckpoints,
+  checkpoints: SessionCheckpointPort,
   input: { readonly kept: string; readonly sessionId: string },
   recorded: Result<TValue>,
 ): Result<TValue> =>
