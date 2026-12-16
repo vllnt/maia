@@ -84,8 +84,10 @@ const verifyingStories = new WeakMap();
  * A KPI's measure that must run its story's verifier: a run that measured
  * the story, neither blocked nor failed, without running the verifier
  * fails the story.
+ * It also names the story it verifies (`verifies`), as the pre-critic
+ * check reads.
  * @param {string} story @param {(options: Options) => Promise<Measured>} measure
- * @returns {(options: Options) => Promise<Measured>}
+ * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
  */
 export const verifying = (story, measure) => {
   const checked = async (/** @type {Options} */ options) => {
@@ -98,7 +100,7 @@ export const verifying = (story, measure) => {
     return measured;
   };
   verifyingStories.set(checked, story);
-  return checked;
+  return Object.assign(checked, { verifies: story });
 };
 
 /** The story whose verifier a KPI's measure must run, if `verifying` made it. @param {Function | undefined} measure */
@@ -182,8 +184,11 @@ const once = async ({ act, story }, product) => {
 };
 
 /**
- * The KPI of a verified story: `runs` runs, each on its own fresh root.
- * @param {VerifiedStory} story @returns {(options: Options) => Promise<Measured>}
+ * The KPI of a verified story: `runs` runs, each on its own fresh root. It
+ * names the story it verifies, so a check can tell which KPIs run their
+ * story's own verifier.
+ * @param {VerifiedStory} story
+ * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
  */
 export const verifiedKpi = (story) =>
   verifying(story.story, async ({ product, runs }) => {

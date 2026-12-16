@@ -506,8 +506,17 @@ const restoreKpi =
     };
   };
 
-export const backupAndRestore = restoreKpi("backup-and-restore");
-export const restoreSourceStopped = restoreKpi("restore-source-stopped");
+// Each names the story whose verifier it runs, as `verifiedKpi` does.
+export const backupAndRestore = Object.assign(
+  restoreKpi("backup-and-restore"),
+  {
+    verifies: "backup-and-restore",
+  },
+);
+export const restoreSourceStopped = Object.assign(
+  restoreKpi("restore-source-stopped"),
+  { verifies: "restore-source-stopped" },
+);
 
 /** Node B's private-network listener: a loopback-range address, so two Nodes pair on one host. */
 const REACH_ADDRESS = "127.0.0.2";
@@ -666,7 +675,7 @@ const remoteOnce = async (product) => {
  * The remote-node KPI: `runs` runs, each on two fresh roots (`remoteOnce`).
  * @param {Options} options @returns {Promise<Measured>}
  */
-export const remoteNode = async ({ product, runs }) => {
+const remoteKpi = async ({ product, runs }) => {
   const { loads, ms, settings } = await runsOf(runs, () => remoteOnce(product));
   return {
     executor: STAND_IN,
@@ -680,3 +689,5 @@ export const remoteNode = async ({ product, runs }) => {
     settings,
   };
 };
+
+export const remoteNode = Object.assign(remoteKpi, { verifies: "remote-node" });
