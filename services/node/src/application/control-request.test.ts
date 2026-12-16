@@ -347,6 +347,7 @@ const makeTurnServices = (
       sendTurn: () => candidateFailure("turn.send"),
       showSession: () => Effect.succeed(sessionShowResult),
       showTurn: () => Effect.succeed(turnShowResult),
+      toolRules: { check: () => Effect.void },
     } as unknown as NodeDatabaseResource,
     get execution(): never {
       return inaccessible();
@@ -1033,6 +1034,7 @@ const lifecycleServices = (
                 state,
               },
             }),
+          toolRules: { check: () => Effect.void },
         },
       },
       executors: {

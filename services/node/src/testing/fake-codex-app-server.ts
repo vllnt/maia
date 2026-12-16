@@ -73,7 +73,7 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: { turn: { id: turnId(), status: "inProgress" } } });
       if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
       const ids = { threadId: "thread_01", turnId: "turn_native" };
-      if (mode === "ask-command") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
+      if (mode === "ask-command") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "/bin/zsh -lc 'touch /tmp/outside'", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
       if (mode === "ask-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, grantRoot: "/outside", itemId: "call_patch", startedAtMs: 1 } });
       const question = { header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" };
       if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });

@@ -477,6 +477,10 @@ import {
   showTerminal,
 } from "../../terminal/storage/record/index.js";
 import {
+  makeToolRulesService,
+  type ToolRulesService,
+} from "../../tool-rules/index.js";
+import {
   makeTriggerDatabaseOperations,
   type TriggerDatabaseOperations,
 } from "../../trigger/index.js";
@@ -1189,6 +1193,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly provider?: SessionPiProviderSelection;
       readonly requestDigest: string;
     }) => Effect.Effect<SessionStartResult, NodeRuntimeError>;
+    /** A Project's allow, ask and deny rules for its agents' tools. */
+    readonly toolRules: ToolRulesService;
     /** What `turn.send` accepts as attachments; read once at acquisition. */
     readonly turnAttachmentLimits?: TurnAttachmentLimits;
     readonly webhookEngineStore: WebhookEngineStore;
@@ -2964,6 +2970,7 @@ const approvalStore = (input: ResourceCoreInput, autoResumeLimit: number) =>
   makeApprovalService({
     afterKeptSettled: resumeKeptTurn(input, autoResumeLimit),
     database: input.database,
+    rules: makeToolRulesService(input).verdict,
     semaphore: input.semaphore,
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
   });
@@ -2994,6 +3001,7 @@ const resourceStores = (input: ResourceCoreInput, autoResumeLimit: number) => ({
     database: input.database,
     semaphore: input.semaphore,
   }),
+  toolRules: makeToolRulesService(input),
 });
 
 const resourceCore = (
