@@ -1,0 +1,15 @@
+id: restore-source-stopped
+title: Restore after the source stops
+intent: Copy everything a machine holds into one file, stop that machine, restore the file on another profile, and find every conversation and its history there, with the coding agent waiting for a person's approval.
+setup:
+  - node: running, with a Session that finished a turn, stopped after its snapshot
+  - host: a second profile on the same machine, its own Node never used
+  - login: an existing sign-in to a supported coding agent on the host
+verifier: verifiers/restore-source-stopped.mjs
+budgets:
+  wallSeconds: 240
+  interventions: 0
+  commands: 9
+tags:
+  - resilience
+  - operations

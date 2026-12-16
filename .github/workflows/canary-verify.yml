@@ -18,6 +18,10 @@ on:
         description: The dist-tag or version to verify
         type: string
         default: canary
+      stories:
+        description: Comma-separated story IDs to run instead of the default list
+        type: string
+        default: ""
 
 # One run at a time; a newer canary waits for the run before it.
 concurrency:
@@ -31,6 +35,7 @@ permissions:
 env:
   DO_NOT_TRACK: "1"
   FROM: ${{ inputs.from || 'canary' }}
+  STORIES: ${{ inputs.stories || '' }}
   OUT: ${{ github.workspace }}/.artifacts/canary-verify
 
 jobs:
@@ -89,7 +94,8 @@ jobs:
             "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
             "--setenv=LANG=$LANG" "--setenv=RUNNER_TEMP=$RUNNER_TEMP" \
             "--setenv=DO_NOT_TRACK=$DO_NOT_TRACK" \
-            -- "$(command -v pnpm)" canary:verify --from "$FROM" --out "$OUT"
+            -- "$(command -v pnpm)" canary:verify --from "$FROM" --out "$OUT" \
+            ${STORIES:+--stories "$STORIES"}
       - name: Write the job summary
         if: ${{ !cancelled() }}
         run: |

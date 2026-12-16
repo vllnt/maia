@@ -2121,8 +2121,14 @@ void test("canary verification is one lean hosted job that runs the shared comma
   const steps = workflowSteps(job);
   assert.ok(
     steps.some(({ run }) =>
-      /canary:verify --from "\$FROM" --out "\$OUT"$/mu.test(String(run)),
+      /canary:verify --from "\$FROM" --out "\$OUT" \\\n\s*\$\{STORIES:\+--stories "\$STORIES"\}$/mu.test(
+        String(run),
+      ),
     ),
+  );
+  assert.ok(
+    steps.every(({ run }) => !String(run ?? "").includes("${{")),
+    "a run step reads an input only through the job's environment",
   );
   assert.ok(
     steps.some(({ run }) => String(run).includes("GITHUB_STEP_SUMMARY")),
