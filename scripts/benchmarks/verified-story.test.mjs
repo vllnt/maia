@@ -57,7 +57,7 @@ void test("a verifier that cannot judge, or crashes, blocks the story", () => {
 });
 
 void test("each verified story's KPI runs its own verifier", () => {
-  ["audit-trail", "confirm-before-change"].forEach((story) => {
+  ["audit-trail", "confirm-before-change", "team-roles"].forEach((story) => {
     assert.ok(KPIS[story] !== undefined, story);
     assert.ok(existsSync(verifierOf(story)), story);
   });

@@ -106,7 +106,7 @@ void test("every canary story is a KPI whose arguments parse, with the exact ver
   ]);
 });
 
-void test("the default run proves at least the hosted stories, backup-and-restore, restore-source-stopped, remote-node, provider-connect and self-setup among them", () => {
+void test("the default run proves at least the hosted stories, backup-and-restore, restore-source-stopped, remote-node, provider-connect, self-setup and team-roles among them", () => {
   const options = parseVerifyArguments([]);
   assert.equal(options.from, "canary");
   assert.equal(options.out, undefined);
@@ -119,6 +119,7 @@ void test("the default run proves at least the hosted stories, backup-and-restor
     "self-setup",
     "start-and-send",
     "steer",
+    "team-roles",
     "resume-after-restart",
     "resume-after-kill",
   ].forEach((id) => {
