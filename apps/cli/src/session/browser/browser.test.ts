@@ -194,3 +194,58 @@ void test("session browser screenshot writes the PNG to --out, readable by its o
     rmSync(root, { force: true, recursive: true });
   }
 });
+
+const capture = (artifactId: string, digit: string) => ({
+  artifactId,
+  bytes: png.byteLength,
+  sha256: digit.repeat(64),
+});
+
+void test("session browser screenshot --before records a before and after pair", async () => {
+  const output = answering({
+    ok: true,
+    result: {
+      commandId: "shot-2",
+      delivery: "new",
+      image: {
+        ...capture("artifact_02", "b"),
+        mediaType: "image/png",
+      },
+      method: "browser.screenshot",
+      page,
+      pair: {
+        after: capture("artifact_02", "b"),
+        before: capture("artifact_01", "a"),
+        url: page.url,
+        viewport: { height: 800, width: 1280 },
+      },
+      receipt: receipt("browser.screenshot", "shot-2"),
+      sessionId: "session_01",
+    },
+  });
+  const code = await output.run([
+    "session",
+    "browser",
+    "screenshot",
+    "session_01",
+    "--before",
+    "artifact_01",
+    "--command-id",
+    "shot-2",
+  ]);
+  assert.equal(code, 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "browser.screenshot",
+      parameters: {
+        before: "artifact_01",
+        commandId: "shot-2",
+        sessionId: "session_01",
+      },
+    },
+  ]);
+  const text = output.stdout.join("");
+  assert.match(text, /Before:\s+artifact_01 a{64}/u);
+  assert.match(text, /After:\s+artifact_02 b{64}/u);
+  assert.match(text, /Viewport:\s+1280x800/u);
+});

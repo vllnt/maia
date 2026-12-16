@@ -15,6 +15,7 @@ import {
   browserNavigateResultSchema as navigateResult,
   browserOpenParametersSchema as open,
   browserOpenResultSchema as openResult,
+  browserScreenshotParametersSchema as screenshot,
   browserScreenshotResultSchema as screenshotResult,
   browserSnapshotParametersSchema as snapshot,
   browserSnapshotResultSchema as snapshotResult,
@@ -36,6 +37,11 @@ const receipt = (method: string) => ({
   updatedAt: "2026-12-04T12:00:00.000Z",
 });
 const page = { title: "Example", url: "https://example.com/" };
+const capture = (artifactId: string, digit: string) => ({
+  artifactId,
+  bytes: 3,
+  sha256: digit.repeat(64),
+});
 const mutation = (method: string) => ({
   commandId: "command_01",
   delivery: "new",
@@ -202,6 +208,46 @@ describe("browser results", () => {
     });
   });
 
+  it("names a before and after pair of one URL and viewport by artifact and digest", () => {
+    expect(
+      screenshot.safeParse({ before: "artifact_01", commandId: "c2" }).success,
+    ).toBe(true);
+    expect(screenshot.safeParse({ before: "", commandId: "c2" }).success).toBe(
+      false,
+    );
+    expect(
+      screenshot.safeParse({
+        before: "artifact_01",
+        commandId: "c2",
+        fullPage: true,
+      }).success,
+    ).toBe(false);
+    const image = { ...capture("artifact_02", "b"), mediaType: "image/png" };
+    const pair = {
+      after: capture("artifact_02", "b"),
+      before: capture("artifact_01", "a"),
+      url: page.url,
+      viewport: { height: 800, width: 1280 },
+    };
+    const taken = { ...mutation("browser.screenshot"), image, page, pair };
+    expect(screenshotResult.safeParse(taken).success).toBe(true);
+    [
+      { ...pair, after: capture("artifact_03", "b") },
+      { ...pair, url: "https://example.com/other" },
+      { ...pair, before: capture("artifact_02", "b") },
+    ].forEach((bad) => {
+      expect(screenshotResult.safeParse({ ...taken, pair: bad }).success).toBe(
+        false,
+      );
+    });
+    expect(
+      screenshotResult.safeParse({
+        ...taken,
+        image: { ...image, fullPage: false },
+      }).success,
+    ).toBe(false);
+  });
+
   it("bounds a snapshot to 65536 UTF-8 bytes", () => {
     const read = {
       method: "browser.snapshot",
@@ -251,6 +297,17 @@ describe("browser exposure", () => {
     ).toEqual(Array.from({ length: 6 }, () => ({ group: "browser" })));
   });
 
+  it("tells an agent how to record a before and after pair with browser_screenshot", () => {
+    const tool = workerToolDefinitions("worker").find(
+      ({ name }) => name === "browser_screenshot",
+    );
+    expect(tool?.inputSchema).toMatchObject({
+      properties: { before: { type: "string" } },
+    });
+    expect(tool?.description).toMatch(/pass before: the artifactId/u);
+    expect(tool?.description).toMatch(/browser_pair_mismatch/u);
+  });
+
   it("names each refusal a client can branch on", () => {
     expect(BROWSER_ERROR_CODES).toEqual([
       "browser_action_failed",
@@ -258,6 +315,7 @@ describe("browser exposure", () => {
       "browser_navigation_blocked",
       "browser_not_installed",
       "browser_not_open",
+      "browser_pair_mismatch",
       "browser_ref_not_found",
       "browser_unavailable",
     ]);
