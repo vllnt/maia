@@ -167,6 +167,50 @@ const sessionReplies = (id) => {
   ];
 };
 
+/** What the secrets story's runner recorded: a plainly fake value and each step's command ID. */
+const SECRET_VALUE = ["fake", "test", "plum", "value"].join("-");
+const SECRET_COMMANDS = {
+  otherOrigin: "secret-story-other-origin",
+  request: "secret-story-request",
+  reuse: "secret-story-reuse",
+  set: "secret-story-set",
+  setChanged: "secret-story-set-changed",
+  use: "secret-story-use",
+};
+const secretsRun = join(scratch, "secrets-run.json");
+writeFileSync(
+  secretsRun,
+  JSON.stringify({
+    commands: SECRET_COMMANDS,
+    name: "fake_token",
+    origin: "https://example.com",
+    session: "s1",
+    value: SECRET_VALUE,
+  }),
+);
+/** A Node's state folder with no copy of the value. */
+const cleanState = join(scratch, "state-clean");
+mkdirSync(join(cleanState, "maia"), { recursive: true });
+writeFileSync(join(cleanState, "maia", "node.log"), "secret.set fake_token\n");
+/** The receipts of one method, by command ID. @param {ReadonlyArray<string>} commandIds @returns {Reply} */
+const receiptsOf = (commandIds) =>
+  flat("receipt list", {
+    items: commandIds.map((commandId) => ({ commandId, state: "succeeded" })),
+  });
+const SETTLED_CARDS = "inbox list --state settled --limit 50";
+/** The inbox with the secret's card in a state. @param {string} state @returns {Reply} */
+const secretCard = (state) =>
+  ok("inbox list", {
+    items: [{ kind: "secret_request", secretName: "fake_token", state }],
+  });
+/** The replies of a Node where the secrets story's outcome holds. @type {World} */
+const secretReplies = [
+  [SETTLED_CARDS, secretCard("settled")],
+  [receiptsKey("secret.request"), receiptsOf([SECRET_COMMANDS.request])],
+  [receiptsKey("secret.set.confirm"), receiptsOf([SECRET_COMMANDS.set])],
+  [receiptsKey("secret.http"), receiptsOf([SECRET_COMMANDS.use])],
+];
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -178,6 +222,7 @@ const healthyWorld = (count) => {
   });
   return [
     ...auditTrail,
+    ...secretReplies,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -217,13 +262,15 @@ const repliesOf = (world) => {
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
  * @param {string} id
- * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; world?: World }} [overrides]
+ * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; state?: string; world?: World }} [overrides]
  */
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
+    expected: id === "secrets" ? secretsRun : undefined,
     faults: FAULTS.join(","),
     fixture: passing,
+    state: cleanState,
     world: healthyWorld(worldSize(id)),
     ...overrides,
   };
@@ -238,6 +285,7 @@ const verify = (id, overrides = {}) => {
       ["MAIA_BENCH_EXPECTED"]: options.expected,
       ["MAIA_BENCH_FAULTS"]: options.faults,
       ["MAIA_BENCH_FIXTURE"]: options.fixture,
+      ["XDG_STATE_HOME"]: options.state,
     },
     timeoutMilliseconds: 120_000,
   });
@@ -422,6 +470,15 @@ const MUTATIONS = [
     [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
   ],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
+  [
+    "secrets",
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+      ],
+    ],
+  ],
   [
     "restore-source-stopped",
     [[historyKey("s2"), transcript("What is the codeword?", "")]],
@@ -747,6 +804,86 @@ void test("both restore stories pass when the restored Node returns Node A's eve
     assert.equal(failed.status, 1, String(reason));
     assert.match(failed.reason ?? "", reason);
   });
+});
+
+/** A state folder whose Node log holds the value. */
+const leakedState = join(scratch, "state-leaked");
+mkdirSync(join(leakedState, "maia"), { recursive: true });
+writeFileSync(
+  join(leakedState, "maia", "node.log"),
+  `secret.set.confirm secretValue=${SECRET_VALUE}\n`,
+);
+
+/** What a broken Node of the secrets story looks like: the reason, the replies to swap in, and its state folder. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
+const SECRET_FAILURES = [
+  [
+    /a second use of the same reference sent a request/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /a request to another origin was sent with the secret/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.otherOrigin]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /a confirmation with a changed digest set the secret/u,
+    [
+      [
+        receiptsKey("secret.set.confirm"),
+        receiptsOf([SECRET_COMMANDS.setChanged]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /maia receipt list --method secret\.set\.confirm shows the secret's value/u,
+    [
+      [
+        receiptsKey("secret.set.confirm"),
+        flat("receipt list", {
+          items: [
+            { commandId: SECRET_COMMANDS.set, secretValue: SECRET_VALUE },
+          ],
+        }),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /the Session's transcript shows the secret's value/u,
+    [[historyKey("s1"), transcript("Use the token", SECRET_VALUE)]],
+    cleanState,
+  ],
+  [/the secret's value is in .*node\.log/u, [], leakedState],
+  [
+    /no settled inbox card asked for fake_token/u,
+    [[SETTLED_CARDS, ok("inbox list", { items: [] })]],
+    cleanState,
+  ],
+];
+
+void test("the secrets story passes on the Node's records of one use, and fails on a leaked value and on each refusal that succeeded instead", () => {
+  assert.equal(verify("secrets").status, 0);
+  SECRET_FAILURES.forEach(([reason, replies, state]) => {
+    const { reason: said = "", status } = verify("secrets", {
+      state,
+      world: patched(healthyWorld(2), replies),
+    });
+    assert.equal(status, 1, String(reason));
+    assert.match(said, reason);
+  });
+  assert.equal(verify("secrets", { expected: undefined }).status, 3);
 });
 
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {

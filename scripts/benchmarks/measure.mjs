@@ -66,6 +66,7 @@ import {
 import { packBuild } from "./packed-build.mjs";
 import { providerConnect } from "./provider-connect.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
+import { secrets } from "./secrets.mjs";
 import {
   backupAndRestore,
   remoteNode,
@@ -1111,6 +1112,14 @@ export const KPIS = {
     ],
     measure: resumeAfter("SIGTERM"),
     runs: 5,
+    warmup: 0,
+  },
+  secrets: {
+    budgets: [
+      p95Of("secrets", "wallSeconds", { series: "secrets", toUnit: MS }),
+    ],
+    measure: secrets,
+    runs: 3,
     warmup: 0,
   },
   ["self-setup"]: {

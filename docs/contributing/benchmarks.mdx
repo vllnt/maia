@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 32 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 33 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of thirteen stories unattended
+`pnpm bench:measure` measures the KPIs of fourteen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -827,6 +827,7 @@ pnpm bench:measure self-setup [--runs 3]
 pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
+pnpm bench:measure secrets [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
@@ -932,6 +933,26 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   after its snapshot and before Node B restores it, as a restore onto
   another machine finds it. It is not in the canary verification's
   default list while the published canary fails it.
+- `secrets`: on a set-up Node, the Session asks for a secret by name with
+  its own worker tools, as the
+  [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
+  `secret_request`, `secret_reference` and `secret_http`). A person
+  previews it for `https://example.com` with `maia secret set --dry-run`
+  and confirms it with a plainly fake value on standard input. Three
+  refusals each have their own check, and each must give the one code
+  that check produces: a confirmation whose digest differs from the
+  preview's goes before the real one, so the digest check alone can
+  refuse it; the second use of a reference that worked once must be
+  refused with `secret_reference_invalid`; and a fresh reference sent to
+  `https://example.org` with `secret_origin_refused`. The story's
+  verifier, given the run's record (`MAIA_BENCH_EXPECTED`), then reads
+  the inbox card (settled), the receipts (one request, one confirmation,
+  the previewed one, one use) and the transcript, and searches every
+  file under `MAIA_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` for the
+  value; a copy anywhere fails it. A host with no secret store blocks
+  the story, and a first use that reaches no origin blocks it too. The
+  clock (`secrets`) runs from the agent's request to the verifier's
+  verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1143,7 +1164,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`, `first-run`,
-`provider-connect`, `remote-node`, `self-setup`, `start-and-send`, `steer`,
+`provider-connect`, `remote-node`, `secrets`, `self-setup`,
+`start-and-send`, `steer`,
 `resume-after-restart` and `resume-after-kill`, with fewer runs than
 `bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
