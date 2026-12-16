@@ -5,24 +5,37 @@ import { expect, read, verify } from "../verify.mjs";
  * records: each change has one receipt and no more (`receipt.list`), naming
  * its operation, actor and target (`receipt.get`); the target holds the
  * state the last receipt left; the events run in order with no gap in their
- * sequences (`events.read`, `session.events.list`); and the reads wrote no
- * receipt.
+ * sequences (`events.read`, `session.events.list`); and every receipt
+ * comes from the Node's setup or the story's changes, none from a read.
+ *
+ * The Project's receipts point at journal positions that `events.read`
+ * does not show: its public events cover Sessions alone. Their order is
+ * checked against the other receipts instead.
  *
  * @typedef {Readonly<{ id: string; type: string }>} Target
  * @typedef {Readonly<{ commandId: string; createdAt: string; method: string; receiptId: string; target: Target }>} Listed
- * @typedef {Listed & Readonly<{ actorId: string; aggregateRevision: string; eventCursor: string }>} Receipt
+ * @typedef {Listed & Readonly<{ actorId?: unknown; aggregateRevision: string; eventCursor: string }>} Receipt
  * @typedef {Readonly<{ kind: string; seq: string; subject: Readonly<{ id: string; seq: string; type: string }> }>} JournalEvent
  * @typedef {Readonly<{ commandId?: string; eventType: string; globalCursor: string; sessionCursor: string }>} SessionEvent
  */
 
-/** The reads this verifier makes: none may leave a receipt. */
-const READS = new Set([
-  "events.read",
-  "project.show",
-  "receipt.get",
-  "receipt.list",
-  "session.events.list",
-  "session.show",
+/**
+ * The receipts a set-up Node may hold after the story: `maia setup --yes`
+ * (and `integration.apply.<harness>`), the changes, and the start, first
+ * message and worktree of the new Session. A read is never among them.
+ */
+const EXPLAINED = new Set([
+  "connection.create",
+  "connection.grant.set.confirm",
+  "execution.worktree.create",
+  "project.archive.confirm",
+  "project.create.confirm",
+  "project.register",
+  "project.restore.confirm",
+  "session.create",
+  "session.start",
+  "session.stop",
+  "turn.send",
 ]);
 
 const PAGE = 32;
@@ -68,7 +81,10 @@ const receiptOf = (receipts, [method, type]) => {
     receipt.method === method,
     `${listed.commandId} names ${receipt.method}`,
   );
-  expect(receipt.actorId !== "", `the ${method} receipt names no actor`);
+  expect(
+    typeof receipt.actorId === "string" && receipt.actorId !== "",
+    `the ${method} receipt names no actor`,
+  );
   expect(
     receipt.target.type === type &&
       receipt.target.id === listed.target.id &&
@@ -249,32 +265,39 @@ const idsOf = (receipts) =>
   receipts.map(({ receiptId }) => receiptId).join(",");
 
 /**
- * One actor made every change, and the receipts point at events in the
- * order the Node recorded them.
- * @param {ReadonlyArray<Receipt>} receipts
+ * The local person, the actor the CLI acts for (`context.show`), made
+ * every change, and the receipts point at journal positions in the order
+ * the story made the changes.
+ * @param {ReadonlyArray<Receipt>} receipts in the story's order
  */
-const oneActorInOrder = (receipts) => {
+const localPersonInOrder = (receipts) => {
+  const actors = [...new Set(receipts.map(({ actorId }) => actorId))];
+  expect(actors.length === 1, "the receipts name different actors");
+  /** @type {{ actorId: string }} */
+  const { actorId } = reply(["context", "show"]);
   expect(
-    new Set(receipts.map(({ actorId }) => actorId)).size === 1,
-    "the receipts name different actors",
+    actorId.startsWith("actor_") && actors[0] === actorId,
+    `the receipts name ${String(actors[0])}, not the local person's ${actorId}`,
   );
   rising(
-    receipts
-      .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))
-      .map(({ eventCursor }) => eventCursor),
+    receipts.map(({ eventCursor }) => eventCursor),
     "the receipts' event cursors",
   );
 };
 
 /**
- * No receipt names a read, and the reads since `before` added none.
+ * Setup or a change explains every receipt, and the reads since `before`
+ * added none.
  * @param {ReadonlyArray<Listed>} before
  */
 const readsWroteNothing = (before) => {
-  const reads = before.filter(({ method }) => READS.has(method));
+  const unexplained = before.filter(
+    ({ method }) =>
+      !EXPLAINED.has(method) && !method.startsWith("integration.apply."),
+  );
   expect(
-    reads.length === 0,
-    `a read wrote a receipt: ${reads.map(({ method }) => method).join(", ")}`,
+    unexplained.length === 0,
+    `a receipt no change of the story explains: ${unexplained.map(({ method }) => method).join(", ")}`,
   );
   const after = allReceipts();
   expect(
@@ -292,7 +315,7 @@ verify(import.meta.url, () => {
     receiptOf(before, ["project.archive.confirm", "project"]),
     receiptOf(before, ["project.restore.confirm", "project"]),
   ];
-  oneActorInOrder([
+  localPersonInOrder([
     created,
     sessionCreated,
     sessionStopped,

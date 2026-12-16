@@ -230,7 +230,7 @@ const verify = (id, overrides = {}) => {
  * The recorded shapes the audit-trail failures change.
  * @typedef {{ id: string; type: string }} Target
  * @typedef {{ method: string; receiptId: string; target: Target }} Listed
- * @typedef {{ actorId: string; target: Target }} Shown
+ * @typedef {{ actorId?: string; target: Target }} Shown
  * @typedef {{ sessionCursor: string }} SessionItem
  * @typedef {{ subject: { seq: string; type: string } }} JournalItem
  * @typedef {Record<string, unknown>} Result
@@ -275,6 +275,16 @@ const itemOf = (items, method) => {
 /** A recorded receipt that `receipt show` printed. @param {Result} result */
 const shownOf = (result) => /** @type {Shown} */ (result.receipt);
 
+/** Every recorded `receipt show` reply, with `change` applied to its receipt. @param {(receipt: Shown) => void} change @returns {World} */
+const everyShown = (change) =>
+  auditTrail
+    .filter(([key]) => key.startsWith("receipt show "))
+    .map(([key]) =>
+      auditReply(key, (result) => {
+        change(shownOf(result));
+      }),
+    );
+
 /** A missing receipt, a wrong target, a gap, a read that wrote a receipt: each fails the audit-trail story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
 const AUDIT_FAILURES = [
   [
@@ -310,6 +320,27 @@ const AUDIT_FAILURES = [
       auditReply("receipt show audit-project-create", (result) => {
         shownOf(result).target.id = "project_other";
       }),
+    ],
+  ],
+  [
+    /the project\.create\.confirm receipt names no actor/u,
+    everyShown((receipt) => {
+      delete receipt.actorId;
+    }),
+  ],
+  [
+    /the receipts name anonymous, not the local person's actor_local_user/u,
+    everyShown((receipt) => {
+      receipt.actorId = "anonymous";
+    }),
+  ],
+  [
+    /a receipt no change of the story explains: project\.list/u,
+    [
+      auditReceipts((items) => [
+        { ...itemOf(items, "session.stop"), method: "project.list" },
+        ...items,
+      ]),
     ],
   ],
   [
@@ -352,7 +383,7 @@ const AUDIT_FAILURES = [
     ],
   ],
   [
-    /a read wrote a receipt: receipt\.get/u,
+    /a receipt no change of the story explains: receipt\.get/u,
     [
       auditReceipts((items) => [
         { ...itemOf(items, "session.stop"), method: "receipt.get" },
@@ -558,11 +589,13 @@ void test("a story with a fault is unsupported until that fault fires", () => {
 
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {
   assert.equal(verify("audit-trail", { world: auditTrail }).status, 0);
-  AUDIT_FAILURES.forEach(([reason, replies]) => {
-    const { reason: said, status } = verify("audit-trail", {
+  const missed = AUDIT_FAILURES.flatMap(([reason, replies]) => {
+    const { reason: said = "", status } = verify("audit-trail", {
       world: patched(auditTrail, replies),
     });
-    assert.equal(status, 1, String(reason));
-    assert.match(said ?? "", reason);
+    return status === 1 && reason.test(said)
+      ? []
+      : [`${String(reason)}: exit ${String(status)}, ${said}`];
   });
+  assert.deepEqual(missed, []);
 });

@@ -977,11 +977,14 @@ record does not count. An answer is a completed assistant message
   (`stories/verifiers/audit-trail.mjs`) then reads them back with
   `receipt list`, `receipt show`, `events read` and `session events list`.
   It passes when each change has one receipt and no more, naming its
-  operation, one actor and its target; the Project and the Session hold
-  the state the last receipt left; each Session receipt points at the
-  event its command wrote; the journal and the Session's events run in
-  order, each sequence with no gap; and no receipt names a read, nor did
-  its reads add one. A verifier failure fails the story, and a verifier
+  operation, its target and the local person, the actor `context show`
+  names; the receipts point at journal positions in the order of the
+  changes; the Project and the Session hold the state the last receipt
+  left; each Session receipt points at the event its command wrote; the
+  journal and the Session's events run in order, each sequence with no
+  gap; and every receipt comes from `maia setup` or a change, none from a
+  read, nor did its reads add one. `events read` shows no Project event,
+  so the Project receipts' journal positions are checked only for order. A verifier failure fails the story, and a verifier
   that cannot judge blocks it. The clock (`audit`) runs from the first
   change to the verifier's pass.
 
@@ -1047,8 +1050,9 @@ headroom setting.
 replies a published canary gave it, recorded in
 `scripts/fixtures/bench-stories/audit-trail.json`: it passes on them and
 fails, for its own reason, on a missing or doubled receipt, a wrong
-target, a second actor, a gap in the Session's events or the journal, a
-journal out of order, and a receipt that names a read.
+target, a receipt with no actor, an actor other than the local person, a
+second actor, a gap in the Session's events or the journal, a journal
+out of order, and a receipt that neither setup nor a change explains.
 `audit-trail.test.mjs` proves that the KPI fails the story on a verifier
 failure and blocks it on any other verifier exit.
 

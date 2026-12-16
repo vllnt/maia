@@ -10,130 +10,130 @@
           "items": [
             {
               "commandId": "audit-project-restore",
-              "createdAt": "2026-12-15T23:40:25.816Z",
+              "createdAt": "2026-12-16T00:46:39.688Z",
               "method": "project.restore.confirm",
-              "receiptId": "receipt_d438b1f6200e4a92b4d739f597a3bba5",
+              "receiptId": "receipt_48608030724944fd8d84b5ff6de03c5e",
               "state": "succeeded",
               "target": {
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "type": "project"
               }
             },
             {
               "commandId": "audit-project-archive",
-              "createdAt": "2026-12-15T23:40:24.642Z",
+              "createdAt": "2026-12-16T00:46:38.663Z",
               "method": "project.archive.confirm",
-              "receiptId": "receipt_ecae051977f14ad78b4ba6b7b719d4a7",
+              "receiptId": "receipt_80325e5dc2d644fe81a05bd794373ff5",
               "state": "succeeded",
               "target": {
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "type": "project"
               }
             },
             {
-              "commandId": "command_f2e16859aea2442c8a54b68685fe2ab7",
-              "createdAt": "2026-12-15T23:40:23.454Z",
+              "commandId": "command_682ae1f519fc44b087901f1a1c5ad81a",
+              "createdAt": "2026-12-16T00:46:37.408Z",
               "method": "session.stop",
-              "receiptId": "receipt_83441f439d4c4dfaaa75de8ed555b0df",
+              "receiptId": "receipt_1d8e88123aab4d249837778241385aa9",
               "state": "succeeded",
               "target": {
-                "id": "session_e645347b630843b18a6239baf86ebaa6",
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
                 "type": "session"
               }
             },
             {
-              "commandId": "command_03afabf267134f598720ffd39b59a1a0",
-              "createdAt": "2026-12-15T23:40:20.162Z",
+              "commandId": "command_d8eae340a6864270b311f3c83272a71c",
+              "createdAt": "2026-12-16T00:46:34.562Z",
               "method": "turn.send",
-              "receiptId": "receipt_76fab3734ef1419f8410b82707d5f394",
+              "receiptId": "receipt_733cc2a99c26406395efff31cf167c9d",
               "state": "succeeded",
               "target": {
-                "id": "turn_ff0913ee122c4a10bda1d635b8c04c01",
+                "id": "turn_e065d60e6a614d689c1a95277f1b18d3",
                 "type": "turn"
               }
             },
             {
-              "commandId": "command_407b94025326468a9543530b30896371",
-              "createdAt": "2026-12-15T23:40:19.277Z",
+              "commandId": "command_7845a47d00e54e5b840c43d1d45b8d46",
+              "createdAt": "2026-12-16T00:46:33.680Z",
               "method": "session.start",
-              "receiptId": "receipt_42e13f469c5042b6823cc303a7663604",
+              "receiptId": "receipt_7fda56b278b54ef880d7adf5f7096d19",
               "state": "succeeded",
               "target": {
-                "id": "session_e645347b630843b18a6239baf86ebaa6",
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
                 "type": "session"
               }
             },
             {
-              "commandId": "command_3e1b2a6f744549b894ff8cab01998093",
-              "createdAt": "2026-12-15T23:40:19.222Z",
+              "commandId": "command_cf8a81cd87d64202aebd559f9c71719e",
+              "createdAt": "2026-12-16T00:46:33.628Z",
               "method": "session.create",
-              "receiptId": "receipt_0f6dcd9ed35a4e3eb6a10f7284f60b49",
+              "receiptId": "receipt_31938a381de9494080176ffd38912ccd",
               "state": "succeeded",
               "target": {
-                "id": "session_e645347b630843b18a6239baf86ebaa6",
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
                 "type": "session"
               }
             },
             {
-              "commandId": "command_worktree_2234144eae852e5b8b0a170eafa52bb395f92fa3",
-              "createdAt": "2026-12-15T23:40:18.869Z",
+              "commandId": "command_worktree_36058156ebd2f97e26bb5d3a4201fcd45c99fb3a",
+              "createdAt": "2026-12-16T00:46:33.040Z",
               "method": "execution.worktree.create",
-              "receiptId": "receipt_87c552480a994e3888b74fe7744bfa32",
+              "receiptId": "receipt_1bb1801d578d4b1ea900ced128e740ff",
               "state": "succeeded",
               "target": {
-                "id": "workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+                "id": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
                 "type": "workspace"
               }
             },
             {
               "commandId": "audit-project-create",
-              "createdAt": "2026-12-15T23:40:17.702Z",
+              "createdAt": "2026-12-16T00:46:31.983Z",
               "method": "project.create.confirm",
-              "receiptId": "receipt_2377c9b8d927422bad12b5dd4e6b8dc2",
+              "receiptId": "receipt_9fee217253da4fe497ddbe2e4c494ef1",
               "state": "succeeded",
               "target": {
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "type": "project"
               }
             },
             {
-              "commandId": "setup_65a5f52ea1299bc8e7087ecac20897e803a14f02",
-              "createdAt": "2026-12-15T23:40:14.252Z",
+              "commandId": "setup_b93bd27d9de84bde02942b23255cdbeb97310645",
+              "createdAt": "2026-12-16T00:46:29.175Z",
               "method": "connection.grant.set.confirm",
-              "receiptId": "receipt_a8f05cf6ff2445e5a7775adf6a935240",
+              "receiptId": "receipt_d516ad27095945ddbad474e8c3142fdd",
               "state": "succeeded",
               "target": {
-                "id": "grant_67fc037fabb9d3efc505de34e71c32b5",
+                "id": "grant_c1226d67240d9b20c8bf3b6afd94a930",
                 "type": "connection_grant"
               }
             },
             {
-              "commandId": "setup_e4771b85ee01263d8059eada3ccb3fe4c2ef0470",
-              "createdAt": "2026-12-15T23:40:14.140Z",
+              "commandId": "setup_83ce05acde93bb4274a48c3e30e6cbde9c5dbe70",
+              "createdAt": "2026-12-16T00:46:29.079Z",
               "method": "project.register",
-              "receiptId": "receipt_5532e1ba5efe4c488789a952e7f0e7e9",
+              "receiptId": "receipt_32f6c4fe2a5f46b983c831be8b492f9c",
               "state": "succeeded",
               "target": {
-                "id": "project_cb90977e1ccd418db80505be317f1888",
+                "id": "project_65447fb7728f47e38b6b4726195f7917",
                 "type": "project"
               }
             },
             {
-              "commandId": "setup_313e72100d7a3229ce4a3a0ad91799e7a5413651",
-              "createdAt": "2026-12-15T23:40:13.856Z",
+              "commandId": "setup_e229972d20c1bb42023f7727a52fc530a38ed9af",
+              "createdAt": "2026-12-16T00:46:28.820Z",
               "method": "connection.create",
-              "receiptId": "receipt_c134f4d1315b458abca59288dd8b3de8",
+              "receiptId": "receipt_a3367a18c6d0449b9f86efe5e8b32445",
               "state": "succeeded",
               "target": {
-                "id": "connection_694d87f799b34b4ea749721983c90d50",
+                "id": "connection_00a533e072dc4d3f82c33b21f45dd297",
                 "type": "connection"
               }
             },
             {
-              "commandId": "setup_a2fc19b5e669c2720e199edc69c323e98881ade1",
-              "createdAt": "2026-12-15T23:40:13.847Z",
+              "commandId": "setup_05de09cb245785461306247d8806de4c6675586a",
+              "createdAt": "2026-12-16T00:46:28.810Z",
               "method": "integration.apply.codex",
-              "receiptId": "receipt_224da650d98848248a14ef0ebb8f3e93",
+              "receiptId": "receipt_e3eda74a88fa4b8a82739dc3272b30a2",
               "state": "succeeded",
               "target": {
                 "id": "codex",
@@ -158,31 +158,31 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
               "commandId": "audit-project-create",
-              "createdAt": "2026-12-15T23:40:17.702Z",
+              "createdAt": "2026-12-16T00:46:31.983Z",
               "eventCursor": "6",
               "method": "project.create.confirm",
-              "receiptId": "receipt_2377c9b8d927422bad12b5dd4e6b8dc2",
+              "receiptId": "receipt_9fee217253da4fe497ddbe2e4c494ef1",
               "schemaVersion": 1,
               "state": "succeeded",
               "target": {
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "type": "project"
               },
-              "updatedAt": "2026-12-15T23:40:17.702Z"
+              "updatedAt": "2026-12-16T00:46:31.983Z"
             },
             "result": {
               "actorId": "actor_local_user",
               "commandId": "audit-project-create",
-              "containerId": "container_cb90977e1ccd418db80505be317f1888",
-              "inputDigest": "sha256:22da0b926e3308ddf9e57ac00b863b7c8d93691a0d405701c6648fb952043bee",
+              "containerId": "container_65447fb7728f47e38b6b4726195f7917",
+              "inputDigest": "sha256:e605faa1a2cba9df0b199a79cf3495629f7c3927a928939a7a4178dc09d106b6",
               "method": "project.create.confirm",
               "project": {
-                "createdAt": "2026-12-15T23:40:17.702Z",
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "createdAt": "2026-12-16T00:46:31.983Z",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "name": "Audit trail",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-15T23:40:17.702Z"
+                "updatedAt": "2026-12-16T00:46:31.983Z"
               },
               "containerRevision": "2",
               "expectedContainerRevision": "1"
@@ -193,7 +193,7 @@
     }
   ],
   [
-    "receipt show command_3e1b2a6f744549b894ff8cab01998093",
+    "receipt show command_cf8a81cd87d64202aebd559f9c71719e",
     {
       "body": {
         "ok": true,
@@ -204,38 +204,38 @@
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "1",
-              "commandId": "command_3e1b2a6f744549b894ff8cab01998093",
-              "createdAt": "2026-12-15T23:40:19.222Z",
+              "commandId": "command_cf8a81cd87d64202aebd559f9c71719e",
+              "createdAt": "2026-12-16T00:46:33.628Z",
               "eventCursor": "10",
               "method": "session.create",
-              "receiptId": "receipt_0f6dcd9ed35a4e3eb6a10f7284f60b49",
+              "receiptId": "receipt_31938a381de9494080176ffd38912ccd",
               "schemaVersion": 1,
               "state": "succeeded",
               "target": {
-                "id": "session_e645347b630843b18a6239baf86ebaa6",
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
                 "type": "session"
               },
-              "updatedAt": "2026-12-15T23:40:19.222Z"
+              "updatedAt": "2026-12-16T00:46:33.628Z"
             },
             "result": {
-              "createdAt": "2026-12-15T23:40:19.222Z",
-              "id": "session_e645347b630843b18a6239baf86ebaa6",
-              "projectId": "project_cb90977e1ccd418db80505be317f1888",
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "id": "session_853bb6976ca74372a09b1f88f53f190a",
+              "projectId": "project_65447fb7728f47e38b6b4726195f7917",
               "revision": "1",
               "state": "idle",
-              "updatedAt": "2026-12-15T23:40:19.222Z",
-              "workspaceId": "workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+              "updatedAt": "2026-12-16T00:46:33.628Z",
+              "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
               "workspaceRevision": "3",
               "executor": {
-                "connectionId": "connection_694d87f799b34b4ea749721983c90d50",
+                "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
                 "kind": "codex-cli"
               },
               "schemaVersion": 4,
               "wakeOnChildSettle": true,
               "worktree": {
                 "baseRef": "HEAD",
-                "baseRevision": "1ba279a3ee7fcd8b26d87674022a4b47a1e24c84",
-                "branch": "maia/workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+                "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8",
                 "setup": "none",
                 "skills": [],
                 "state": "active"
@@ -247,7 +247,7 @@
     }
   ],
   [
-    "receipt show command_f2e16859aea2442c8a54b68685fe2ab7",
+    "receipt show command_682ae1f519fc44b087901f1a1c5ad81a",
     {
       "body": {
         "ok": true,
@@ -258,40 +258,40 @@
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "8",
-              "commandId": "command_f2e16859aea2442c8a54b68685fe2ab7",
-              "createdAt": "2026-12-15T23:40:23.454Z",
+              "commandId": "command_682ae1f519fc44b087901f1a1c5ad81a",
+              "createdAt": "2026-12-16T00:46:37.408Z",
               "eventCursor": "28",
               "method": "session.stop",
-              "receiptId": "receipt_83441f439d4c4dfaaa75de8ed555b0df",
+              "receiptId": "receipt_1d8e88123aab4d249837778241385aa9",
               "schemaVersion": 1,
               "state": "succeeded",
               "target": {
-                "id": "session_e645347b630843b18a6239baf86ebaa6",
+                "id": "session_853bb6976ca74372a09b1f88f53f190a",
                 "type": "session"
               },
-              "updatedAt": "2026-12-15T23:40:23.454Z"
+              "updatedAt": "2026-12-16T00:46:37.408Z"
             },
             "result": {
-              "createdAt": "2026-12-15T23:40:19.222Z",
-              "id": "session_e645347b630843b18a6239baf86ebaa6",
-              "projectId": "project_cb90977e1ccd418db80505be317f1888",
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "id": "session_853bb6976ca74372a09b1f88f53f190a",
+              "projectId": "project_65447fb7728f47e38b6b4726195f7917",
               "revision": "8",
               "state": "stopped",
-              "updatedAt": "2026-12-15T23:40:23.454Z",
-              "workspaceId": "workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+              "updatedAt": "2026-12-16T00:46:37.408Z",
+              "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
               "workspaceRevision": "3",
               "executor": {
-                "connectionId": "connection_694d87f799b34b4ea749721983c90d50",
+                "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
                 "kind": "codex-cli"
               },
-              "latestTurnId": "turn_ff0913ee122c4a10bda1d635b8c04c01",
+              "latestTurnId": "turn_e065d60e6a614d689c1a95277f1b18d3",
               "schemaVersion": 4,
               "title": "Reply with the word kumquat.",
               "wakeOnChildSettle": true,
               "worktree": {
                 "baseRef": "HEAD",
-                "baseRevision": "1ba279a3ee7fcd8b26d87674022a4b47a1e24c84",
-                "branch": "maia/workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+                "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8",
                 "setup": "none",
                 "skills": [
                   {
@@ -320,32 +320,32 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "audit-project-archive",
-              "createdAt": "2026-12-15T23:40:24.642Z",
+              "createdAt": "2026-12-16T00:46:38.663Z",
               "eventCursor": "31",
               "method": "project.archive.confirm",
-              "receiptId": "receipt_ecae051977f14ad78b4ba6b7b719d4a7",
+              "receiptId": "receipt_80325e5dc2d644fe81a05bd794373ff5",
               "schemaVersion": 1,
               "state": "succeeded",
               "target": {
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "type": "project"
               },
-              "updatedAt": "2026-12-15T23:40:24.642Z"
+              "updatedAt": "2026-12-16T00:46:38.663Z"
             },
             "result": {
               "actorId": "actor_local_user",
               "commandId": "audit-project-archive",
               "expectedRevision": "1",
-              "inputDigest": "sha256:987bb8d85daf4a9617ebd7514f0d8a1393acd6c422e46b6431473544c4a5239e",
+              "inputDigest": "sha256:700f08ac386b1bf8c3c22082575dc74f35d4e9db9fa3bbc3f0232c17d09beec7",
               "method": "project.archive.confirm",
               "project": {
-                "archivedAt": "2026-12-15T23:40:24.642Z",
-                "createdAt": "2026-12-15T23:40:17.702Z",
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "archivedAt": "2026-12-16T00:46:38.663Z",
+                "createdAt": "2026-12-16T00:46:31.983Z",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "name": "Audit trail",
                 "revision": "2",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-15T23:40:24.642Z"
+                "updatedAt": "2026-12-16T00:46:38.663Z"
               }
             }
           }
@@ -366,31 +366,31 @@
               "actorId": "actor_local_user",
               "aggregateRevision": "3",
               "commandId": "audit-project-restore",
-              "createdAt": "2026-12-15T23:40:25.816Z",
+              "createdAt": "2026-12-16T00:46:39.688Z",
               "eventCursor": "32",
               "method": "project.restore.confirm",
-              "receiptId": "receipt_d438b1f6200e4a92b4d739f597a3bba5",
+              "receiptId": "receipt_48608030724944fd8d84b5ff6de03c5e",
               "schemaVersion": 1,
               "state": "succeeded",
               "target": {
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "type": "project"
               },
-              "updatedAt": "2026-12-15T23:40:25.816Z"
+              "updatedAt": "2026-12-16T00:46:39.688Z"
             },
             "result": {
               "actorId": "actor_local_user",
               "commandId": "audit-project-restore",
               "expectedRevision": "2",
-              "inputDigest": "sha256:825e5f118a9e5567788e9ba05eeed429f015f8ef0edf3bf5e58d31c5bd4312c2",
+              "inputDigest": "sha256:0b4ba98a5aa94e213889025dfec0e7bf20bc9d43426960b7375fe0793ba7d52b",
               "method": "project.restore.confirm",
               "project": {
-                "createdAt": "2026-12-15T23:40:17.702Z",
-                "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+                "createdAt": "2026-12-16T00:46:31.983Z",
+                "id": "project_db90e891546e41dbbfff1ac1475553d0",
                 "name": "Audit trail",
                 "revision": "3",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-15T23:40:25.816Z"
+                "updatedAt": "2026-12-16T00:46:39.688Z"
               }
             }
           }
@@ -399,7 +399,25 @@
     }
   ],
   [
-    "project show project_6e7aea5b88a7482eba64fb91055b9ff2",
+    "context show",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "actorId": "actor_local_user",
+          "allowedActions": ["context.show"],
+          "command": "context.show",
+          "contextRevision": "1",
+          "principal": {
+            "id": "client_local",
+            "kind": "client"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_db90e891546e41dbbfff1ac1475553d0",
     {
       "body": {
         "ok": true,
@@ -408,12 +426,12 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-15T23:40:17.702Z",
-              "id": "project_6e7aea5b88a7482eba64fb91055b9ff2",
+              "createdAt": "2026-12-16T00:46:31.983Z",
+              "id": "project_db90e891546e41dbbfff1ac1475553d0",
               "name": "Audit trail",
               "revision": "3",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-15T23:40:25.816Z"
+              "updatedAt": "2026-12-16T00:46:39.688Z"
             },
             "repositories": []
           }
@@ -422,7 +440,7 @@
     }
   ],
   [
-    "session show session_e645347b630843b18a6239baf86ebaa6",
+    "session show session_853bb6976ca74372a09b1f88f53f190a",
     {
       "body": {
         "ok": true,
@@ -457,22 +475,22 @@
             },
             "method": "session.show",
             "session": {
-              "createdAt": "2026-12-15T23:40:19.222Z",
-              "id": "session_e645347b630843b18a6239baf86ebaa6",
-              "projectId": "project_cb90977e1ccd418db80505be317f1888",
+              "createdAt": "2026-12-16T00:46:33.628Z",
+              "id": "session_853bb6976ca74372a09b1f88f53f190a",
+              "projectId": "project_65447fb7728f47e38b6b4726195f7917",
               "revision": "8",
               "state": "stopped",
-              "updatedAt": "2026-12-15T23:40:23.454Z",
-              "workspaceId": "workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+              "updatedAt": "2026-12-16T00:46:37.408Z",
+              "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
               "workspaceRevision": "3",
               "activity": "stopped",
               "executor": {
-                "connectionId": "connection_694d87f799b34b4ea749721983c90d50",
+                "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
                 "kind": "codex-cli"
               },
               "heldTaskCount": 0,
               "heldTasks": [],
-              "latestTurnId": "turn_ff0913ee122c4a10bda1d635b8c04c01",
+              "latestTurnId": "turn_e065d60e6a614d689c1a95277f1b18d3",
               "latestTurnState": "completed",
               "schemaVersion": 4,
               "status": "ended",
@@ -481,8 +499,8 @@
               "wakeOnChildSettle": true,
               "worktree": {
                 "baseRef": "HEAD",
-                "baseRevision": "1ba279a3ee7fcd8b26d87674022a4b47a1e24c84",
-                "branch": "maia/workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+                "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8",
                 "setup": "none",
                 "skills": [
                   {
@@ -499,7 +517,7 @@
     }
   ],
   [
-    "session events list --session session_e645347b630843b18a6239baf86ebaa6 --limit 32",
+    "session events list --session session_853bb6976ca74372a09b1f88f53f190a --limit 32",
     {
       "body": {
         "ok": true,
@@ -509,94 +527,94 @@
             "headSessionCursor": "8",
             "items": [
               {
-                "commandId": "command_3e1b2a6f744549b894ff8cab01998093",
+                "commandId": "command_cf8a81cd87d64202aebd559f9c71719e",
                 "globalCursor": "10",
-                "recordedAt": "2026-12-15T23:40:19.222Z",
+                "recordedAt": "2026-12-16T00:46:33.628Z",
                 "schemaVersion": 4,
                 "sessionCursor": "1",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "session.created",
                 "payload": {
                   "executor": {
-                    "connectionId": "connection_694d87f799b34b4ea749721983c90d50",
+                    "connectionId": "connection_00a533e072dc4d3f82c33b21f45dd297",
                     "kind": "codex-cli"
                   },
-                  "projectId": "project_cb90977e1ccd418db80505be317f1888",
-                  "workspaceId": "workspace_cd5ed1bf45544a758e37261dee5ba0d9",
+                  "projectId": "project_65447fb7728f47e38b6b4726195f7917",
+                  "workspaceId": "workspace_0ac0e6f2173c4c28b617dbd106f976e8",
                   "workspaceRevision": "3",
                   "worktree": {
                     "baseRef": "HEAD",
-                    "baseRevision": "1ba279a3ee7fcd8b26d87674022a4b47a1e24c84",
-                    "branch": "maia/workspace_cd5ed1bf45544a758e37261dee5ba0d9"
+                    "baseRevision": "7da5ef8964226164e37e2acb15a5f01ac38933ca",
+                    "branch": "maia/workspace_0ac0e6f2173c4c28b617dbd106f976e8"
                   }
                 }
               },
               {
-                "commandId": "command_407b94025326468a9543530b30896371",
+                "commandId": "command_7845a47d00e54e5b840c43d1d45b8d46",
                 "globalCursor": "13",
-                "recordedAt": "2026-12-15T23:40:19.277Z",
+                "recordedAt": "2026-12-16T00:46:33.680Z",
                 "schemaVersion": 4,
                 "sessionCursor": "2",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "session.start.requested",
                 "payload": {}
               },
               {
-                "commandId": "command_407b94025326468a9543530b30896371",
+                "commandId": "command_7845a47d00e54e5b840c43d1d45b8d46",
                 "globalCursor": "16",
-                "recordedAt": "2026-12-15T23:40:19.972Z",
+                "recordedAt": "2026-12-16T00:46:34.300Z",
                 "schemaVersion": 4,
                 "sessionCursor": "3",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "session.runtime.started",
                 "payload": {
                   "executableVersion": "0.153.4"
                 }
               },
               {
-                "commandId": "command_03afabf267134f598720ffd39b59a1a0",
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
                 "globalCursor": "19",
-                "recordedAt": "2026-12-15T23:40:20.162Z",
+                "recordedAt": "2026-12-16T00:46:34.562Z",
                 "schemaVersion": 4,
                 "sessionCursor": "4",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "turn.queued",
                 "payload": {
                   "inputDigest": "a87a5b22843893ddb133ef91f81f95850efa593e8761560172431e97d3ec4fd8",
-                  "turnId": "turn_ff0913ee122c4a10bda1d635b8c04c01"
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
                 }
               },
               {
-                "commandId": "command_03afabf267134f598720ffd39b59a1a0",
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
                 "globalCursor": "22",
-                "recordedAt": "2026-12-15T23:40:20.185Z",
+                "recordedAt": "2026-12-16T00:46:34.588Z",
                 "schemaVersion": 4,
                 "sessionCursor": "5",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "turn.dispatching",
                 "payload": {
-                  "turnId": "turn_ff0913ee122c4a10bda1d635b8c04c01"
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
                 }
               },
               {
-                "commandId": "command_03afabf267134f598720ffd39b59a1a0",
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
                 "globalCursor": "23",
-                "recordedAt": "2026-12-15T23:40:20.222Z",
+                "recordedAt": "2026-12-16T00:46:34.614Z",
                 "schemaVersion": 4,
                 "sessionCursor": "6",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "turn.started",
                 "payload": {
-                  "turnId": "turn_ff0913ee122c4a10bda1d635b8c04c01"
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
                 }
               },
               {
-                "commandId": "command_03afabf267134f598720ffd39b59a1a0",
+                "commandId": "command_d8eae340a6864270b311f3c83272a71c",
                 "globalCursor": "24",
-                "recordedAt": "2026-12-15T23:40:20.241Z",
+                "recordedAt": "2026-12-16T00:46:34.629Z",
                 "schemaVersion": 4,
                 "sessionCursor": "7",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "turn.completed",
                 "payload": {
                   "outputDigest": "cb6c2a21f3ce00cb7e5ff53abc998bacc142e638767f845894fe03507a04790d",
@@ -610,22 +628,22 @@
                     "reasoningOutputTokens": 192,
                     "totalTokens": 1864
                   },
-                  "turnId": "turn_ff0913ee122c4a10bda1d635b8c04c01"
+                  "turnId": "turn_e065d60e6a614d689c1a95277f1b18d3"
                 }
               },
               {
-                "commandId": "command_f2e16859aea2442c8a54b68685fe2ab7",
+                "commandId": "command_682ae1f519fc44b087901f1a1c5ad81a",
                 "globalCursor": "28",
-                "recordedAt": "2026-12-15T23:40:23.454Z",
+                "recordedAt": "2026-12-16T00:46:37.408Z",
                 "schemaVersion": 4,
                 "sessionCursor": "8",
-                "sessionId": "session_e645347b630843b18a6239baf86ebaa6",
+                "sessionId": "session_853bb6976ca74372a09b1f88f53f190a",
                 "eventType": "session.stopped",
                 "payload": {}
               }
             ],
             "method": "session.events.list",
-            "sessionId": "session_e645347b630843b18a6239baf86ebaa6"
+            "sessionId": "session_853bb6976ca74372a09b1f88f53f190a"
           }
         }
       }
@@ -644,9 +662,9 @@
             "oldest": "1",
             "events": [
               {
-                "id": "event_01M9Y17V3PTR3N0ZA8ZGAHPCWN",
+                "id": "event_01M9Y514Z6C6Q27F60C9BD9015",
                 "kind": "node.started",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "previousShutdown": "clean"
                 },
@@ -658,14 +676,14 @@
                   "seq": "1",
                   "type": "node"
                 },
-                "ts": "2026-12-15T23:40:10.230Z",
+                "ts": "2026-12-16T00:46:25.254Z",
                 "v": 1
               },
               {
-                "command": "command_3e1b2a6f744549b894ff8cab01998093",
-                "id": "event_01M9Y183WP80Y5RWAP1M72DDZS",
+                "command": "command_cf8a81cd87d64202aebd559f9c71719e",
+                "id": "event_01M9Y51D4W3413X9FCE078PAKG",
                 "kind": "session.activity.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": null,
                   "to": "idle"
@@ -674,18 +692,18 @@
                 "seq": "11",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "1",
                   "type": "session-activity"
                 },
-                "ts": "2026-12-15T23:40:19.222Z",
+                "ts": "2026-12-16T00:46:33.628Z",
                 "v": 1
               },
               {
-                "command": "command_3e1b2a6f744549b894ff8cab01998093",
-                "id": "event_01M9Y183WP80Y5RWAP1M72DDZT",
+                "command": "command_cf8a81cd87d64202aebd559f9c71719e",
+                "id": "event_01M9Y51D4W3413X9FCE078PAKH",
                 "kind": "session.status.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": null,
                   "to": "idle"
@@ -694,18 +712,18 @@
                 "seq": "12",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "1",
                   "type": "session-status"
                 },
-                "ts": "2026-12-15T23:40:19.222Z",
+                "ts": "2026-12-16T00:46:33.628Z",
                 "v": 1
               },
               {
-                "command": "command_407b94025326468a9543530b30896371",
-                "id": "event_01M9Y183YDEPG4B98VD39CEMX7",
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51D6GKV3J23DMSK4S0MYG",
                 "kind": "session.activity.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "idle",
                   "to": "stopped"
@@ -714,18 +732,18 @@
                 "seq": "14",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "2",
                   "type": "session-activity"
                 },
-                "ts": "2026-12-15T23:40:19.277Z",
+                "ts": "2026-12-16T00:46:33.680Z",
                 "v": 1
               },
               {
-                "command": "command_407b94025326468a9543530b30896371",
-                "id": "event_01M9Y183YDEPG4B98VD39CEMX8",
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51D6GKV3J23DMSK4S0MYH",
                 "kind": "session.status.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "idle",
                   "to": "starting"
@@ -734,18 +752,18 @@
                 "seq": "15",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "2",
                   "type": "session-status"
                 },
-                "ts": "2026-12-15T23:40:19.277Z",
+                "ts": "2026-12-16T00:46:33.680Z",
                 "v": 1
               },
               {
-                "command": "command_407b94025326468a9543530b30896371",
-                "id": "event_01M9Y184M4RWADNRCTME7ARQ3X",
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51DSWRZK9WREHMF2YTA54",
                 "kind": "session.activity.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "stopped",
                   "to": "idle"
@@ -754,18 +772,18 @@
                 "seq": "17",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "3",
                   "type": "session-activity"
                 },
-                "ts": "2026-12-15T23:40:19.972Z",
+                "ts": "2026-12-16T00:46:34.300Z",
                 "v": 1
               },
               {
-                "command": "command_407b94025326468a9543530b30896371",
-                "id": "event_01M9Y184M4RWADNRCTME7ARQ3Y",
+                "command": "command_7845a47d00e54e5b840c43d1d45b8d46",
+                "id": "event_01M9Y51DSWRZK9WREHMF2YTA55",
                 "kind": "session.status.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "starting",
                   "to": "idle"
@@ -774,18 +792,18 @@
                 "seq": "18",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "3",
                   "type": "session-status"
                 },
-                "ts": "2026-12-15T23:40:19.972Z",
+                "ts": "2026-12-16T00:46:34.300Z",
                 "v": 1
               },
               {
-                "command": "command_03afabf267134f598720ffd39b59a1a0",
-                "id": "event_01M9Y184T27124ZDYB1GX2DRV4",
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E22FE5W8097PMHR52J4",
                 "kind": "session.activity.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "idle",
                   "to": "working"
@@ -794,18 +812,18 @@
                 "seq": "20",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "4",
                   "type": "session-activity"
                 },
-                "ts": "2026-12-15T23:40:20.162Z",
+                "ts": "2026-12-16T00:46:34.562Z",
                 "v": 1
               },
               {
-                "command": "command_03afabf267134f598720ffd39b59a1a0",
-                "id": "event_01M9Y184T27124ZDYB1GX2DRV5",
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E22FE5W8097PMHR52J5",
                 "kind": "session.status.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "idle",
                   "to": "working"
@@ -814,18 +832,18 @@
                 "seq": "21",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "4",
                   "type": "session-status"
                 },
-                "ts": "2026-12-15T23:40:20.162Z",
+                "ts": "2026-12-16T00:46:34.562Z",
                 "v": 1
               },
               {
-                "command": "command_03afabf267134f598720ffd39b59a1a0",
-                "id": "event_01M9Y184WHD7WNWKDWWQ1C6TYR",
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E45DJKEFQR9CTPJF011",
                 "kind": "session.activity.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "working",
                   "to": "idle"
@@ -834,18 +852,18 @@
                 "seq": "25",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "5",
                   "type": "session-activity"
                 },
-                "ts": "2026-12-15T23:40:20.241Z",
+                "ts": "2026-12-16T00:46:34.629Z",
                 "v": 1
               },
               {
-                "command": "command_03afabf267134f598720ffd39b59a1a0",
-                "id": "event_01M9Y184WHD7WNWKDWWQ1C6TYS",
+                "command": "command_d8eae340a6864270b311f3c83272a71c",
+                "id": "event_01M9Y51E45DJKEFQR9CTPJF012",
                 "kind": "session.status.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "working",
                   "to": "done"
@@ -854,18 +872,18 @@
                 "seq": "26",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "5",
                   "type": "session-status"
                 },
-                "ts": "2026-12-15T23:40:20.241Z",
+                "ts": "2026-12-16T00:46:34.629Z",
                 "v": 1
               },
               {
-                "command": "command_f2e16859aea2442c8a54b68685fe2ab7",
-                "id": "event_01M9Y1880Y993T1YZJ4WBCB1Z4",
+                "command": "command_682ae1f519fc44b087901f1a1c5ad81a",
+                "id": "event_01M9Y51GV0EFZXBZWRHB7SN506",
                 "kind": "session.activity.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "idle",
                   "to": "stopped"
@@ -874,18 +892,18 @@
                 "seq": "29",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "6",
                   "type": "session-activity"
                 },
-                "ts": "2026-12-15T23:40:23.454Z",
+                "ts": "2026-12-16T00:46:37.408Z",
                 "v": 1
               },
               {
-                "command": "command_f2e16859aea2442c8a54b68685fe2ab7",
-                "id": "event_01M9Y1880Y993T1YZJ4WBCB1Z5",
+                "command": "command_682ae1f519fc44b087901f1a1c5ad81a",
+                "id": "event_01M9Y51GV0EFZXBZWRHB7SN507",
                 "kind": "session.status.changed",
-                "node": "node_32cd6e94673ad2bfc1ab3dc5e51e0893",
+                "node": "node_4e79c4be2be2d2c74c5b2c7093d2cf46",
                 "payload": {
                   "from": "done",
                   "to": "ended"
@@ -894,15 +912,15 @@
                 "seq": "30",
                 "source": "session",
                 "subject": {
-                  "id": "session_e645347b630843b18a6239baf86ebaa6",
+                  "id": "session_853bb6976ca74372a09b1f88f53f190a",
                   "seq": "6",
                   "type": "session-status"
                 },
-                "ts": "2026-12-15T23:40:23.454Z",
+                "ts": "2026-12-16T00:46:37.408Z",
                 "v": 1
               }
             ],
-            "next": "ev1.eyJlcG9jaCI6IjMxYWQwYzFmNjM3ZjA4NDFmNmE5Y2ZhNWFiNjI1MjE2IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xNFQyMzo0MDozOC4wNjNaIiwiZmlsdGVyRGlnZXN0IjoiYjdiOTAwYzg3MmZjMDJjNzI4MTdmZTE0ZjM1YTllOGEwMWUyNjE0MGIzY2EyNDk1MWNmZTExZTZhNDExMjllMCIsIm5vZGUiOiJub2RlXzMyY2Q2ZTk0NjczYWQyYmZjMWFiM2RjNWU1MWUwODkzIiwic2VxIjoiMzIiff9fTZghVrUrpbpcWnsf8_qNFBCXQOBb4IMGyn1aPGAi",
+            "next": "ev1.eyJlcG9jaCI6ImRhZWU1ODlhZDUxNWE5MGQ1ZTE1YzY1ZGYwZDExYzU4IiwiZXhwaXJlc0F0IjoiMjAyNy0wMS0xNVQwMDo0Njo1MS40NDZaIiwiZmlsdGVyRGlnZXN0IjoiYjdiOTAwYzg3MmZjMDJjNzI4MTdmZTE0ZjM1YTllOGEwMWUyNjE0MGIzY2EyNDk1MWNmZTExZTZhNDExMjllMCIsIm5vZGUiOiJub2RlXzRlNzljNGJlMmJlMmQyYzc0YzViMmM3MDkzZDJjZjQ2Iiwic2VxIjoiMzIifW5Oni2clFJcvqKfYDzpSesAFZBa4Lhs7ZVAL8vCmt11",
             "status": "ok"
           }
         }
