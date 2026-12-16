@@ -869,9 +869,9 @@ const TEAM_FAILURES = [
     readerProposed(),
   ],
   [
-    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, -32601 /u,
+    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, -32601 Tool 'node_update_pause' not found/u,
     mcpChanged(MCP.readerChange, (answer) => {
-      answer.error = { code: -32_601, message: "Method not found" };
+      /** @type {Result} */ (answer.error).code = -32_601;
     }),
   ],
   [
@@ -943,6 +943,17 @@ const TEAM_FAILURES = [
       );
       tools.push({
         annotations: { readOnlyHint: false },
+        name: "node_update_pause",
+      });
+    }),
+  ],
+  [
+    /the reader lists node_update_pause/u,
+    mcpChanged(MCP.readerTools, (answer) => {
+      /** @type {Result[]} */ (
+        /** @type {Result} */ (answer.result).tools
+      ).push({
+        annotations: { readOnlyHint: true },
         name: "node_update_pause",
       });
     }),
@@ -1024,6 +1035,10 @@ const TEAM_FAILURES = [
       const payload = /** @type {Result} */ (answer.payload);
       /** @type {Result} */ (payload.error).code = "frame_invalid";
     }),
+  ],
+  [
+    /the revoked reader's token answered HTTP 403 authentication_failed, not 401 authentication_failed/u,
+    mcpAnswered(MCP.revokedReader, 403),
   ],
   [
     /team-operator could not list its tools: HTTP 401/u,

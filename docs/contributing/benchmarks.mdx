@@ -1110,7 +1110,8 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   the bots nor the receipts, and each confirmation adds the bot with its
   role, a token, and one receipt that succeeded, names the bot, and names
   the local person `context show` names as its actor; the reader lists
-  no tool that changes something, the operator lists `node_update_pause`,
+  no tool that changes something and not `node_update_pause` by name,
+  the operator lists `node_update_pause`,
   and the reader's `project_list` answers the Projects `maia project
 list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   error `-32602` and `Tool 'node_update_pause' not found`, the answer to
@@ -1225,12 +1226,14 @@ verifier passes on them and fails, for its own reason, on the reader's
 another code, another message or another HTTP status; a receipt naming
 another actor, no actor or the bot, or one that failed; a preview that
 added a bot or a receipt; a confirmation with two receipts or no token;
-the reader listing a tool that changes something; the operator not
+the reader listing a tool that changes something, or listing
+`node_update_pause` marked read-only; the operator not
 listing `node_update_pause`, or its call refused or naming another bot;
 the reader's `project_list` answering other Projects; a bot call that
 added a receipt; an inbox without the proposal, or one naming another
 bot; a revocation that left the reader active; and a revoked token that
-still works or fails with another code, or that took the operator's
+still works or fails with another code or another HTTP status, or
+that took the operator's
 token with it. `team-roles.test.mjs` proves the runner reads the origin
 from the one connection descriptor and refuses none, two, or one
 without a loopback origin.

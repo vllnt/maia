@@ -313,6 +313,10 @@ const readerReads = (reader, operator) => {
     `the reader lists ${String(tools.length)} tools, ${changing.map(({ name }) => name).join(", ") || "none"} of them changing something`,
   );
   expect(
+    !tools.some(({ name }) => name === CHANGE),
+    `the reader lists ${CHANGE}`,
+  );
+  expect(
     toolsOf(operator).some(({ name }) => name === CHANGE),
     `the operator does not list ${CHANGE}`,
   );
