@@ -1049,8 +1049,9 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   from the source's create to the verifier's verdict.
 - `release-channels`: before the Node first starts, the published
   `maia-node` reads the `canary` and `latest` dist-tags of every public
-  package, installs the canary and the release before it
-  (`release install`) and selects the older one (`release use`), with
+  package, installs the canary at once and then the release before it
+  (`release install`), so no release published in between sets the tags
+  and the canary apart, and selects the older one (`release use`), with
   `pnpm` on the `PATH` as the [install page](../getting-started/install.mdx)
   asks. `maia` and `maia-node` then run the Maia home's launchers. The
   runner sets the Node up on the older release and a Session answers.
@@ -1060,12 +1061,15 @@ previous`. Each Session message asks for its own word. The verifier,
   given the run's record (`MAIA_BENCH_EXPECTED`), checks that every
   package's `canary` and `latest` name the canary `release install
 canary` installed; that each switch applied and `release status`
-  selects the release asked for, with `previous` naming the canary as
-  the one it left; that the CLI runs that release and the Node that
+  selects the release asked for, with `previous` naming the release
+  each switch left; that the CLI runs that release and the Node that
   answered runs the CLI's build, the same Node before and after the
-  turn, a new one after each switch; and that the Session keeps every
-  earlier message and answers each with its own word. At the end it
-  reads the CLI, the Node and the Session's history itself. The
+  turn, a new one after each switch, and the first stage's build again
+  after `previous`; that every build, release and Session it compares
+  is named and every PID is a positive integer; and that the Session
+  keeps every earlier message and answers each with its own word. At
+  the end it reads the CLI, the Node and the Session's history itself,
+  and the Node must be the one that answered last. The
   updater's rollback (`maia node update rollback`) is not part of the
   story: on Linux the updater acts only on a Node that
   `maia-node remote install --local` installed as a systemd user
@@ -1395,12 +1399,19 @@ earlier turns, replayed a message or answered a turn twice; an answer
 from the older release's Node after selecting the canary, or from
 another Node than the one read before the turn; a CLI left on the older
 release; a rollback to the wrong release or naming the wrong previous
-one; a switch that applied nothing, kept the running Node or started the
-same build again; a package whose `canary` or `latest` tag differs; an
-older release installed as another; a run that stopped after two
-releases; an answer holding another turn's word; and, read at the end,
-a Node on another release or build than the CLI, or a Session missing a
-turn.
+one; a switch to the canary naming the wrong previous one; a rollback to
+a third build; a switch that applied nothing, kept the running Node or
+started the same build again; a package whose `canary` or `latest` tag
+differs; an older release installed as another; a run that stopped
+after two releases; an answer holding another turn's word; a record
+with a build or PID missing, empty tags or an empty Session; and, read
+at the end, a Node on another release or build than the CLI, another
+Node than the last one, or a Session missing a turn. The story's own
+`scripts/benchmarks/release-channels.test.mjs` proves that it installs
+the canary right after reading the tags, against a registry that
+publishes the next canary as soon as anything installs.
+`measure-node.test.mjs` proves that `tearDown` stops each Node the
+fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
 
