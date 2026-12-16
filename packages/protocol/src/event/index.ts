@@ -37,3 +37,9 @@ export {
   type SessionStatus,
   sessionStatusSchema,
 } from "./session-activity.js";
+export {
+  SESSION_SETUP_SUBJECT_TYPE,
+  SESSION_TEARDOWN_EVENT_VERSION,
+  SESSION_TEARDOWN_SUBJECT_TYPE,
+  type SessionTeardownReasonCode,
+} from "./worktree-outcome/index.js";
