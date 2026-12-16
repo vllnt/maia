@@ -28,7 +28,7 @@ Tools below load by group.
 - `session_message_send`
 - `session_inbox_check`
 - `session_inbox_ack`
-- `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
+- `board_task_create`
 - `board_task_list`
 - `board_task_show`
 - `board_task_claim`: hold `taskId`, or the oldest ready task under
@@ -85,7 +85,8 @@ Board work:
 - Settle with an evidence link: `board_task_complete` with a `result` naming
   the pull request, commit or other evidence; `board_task_fail` with a
   `reason`.
-- Release a task you will not finish: `board_task_release`.
+- Never hold work without a task. `board_task_release` a task you will not
+  finish.
 
 Git: a coding Session's Git directory is read-only, so `git commit`
 fails. Leave changes uncommitted: a ship or `session archive` commits
