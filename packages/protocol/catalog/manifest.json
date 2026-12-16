@@ -45,7 +45,7 @@
     "secret.lock.json": "sha256:aeb2127689a6f23a6f871610f526f800cbd0a100fcbedf23718f7896aec05be5",
     "session-command.lock.json": "sha256:17b572586fa65307ec19ff0426169095b6cb8c8e22d2f7fdf2a8deec0a6e30ae",
     "session-tool.lock.json": "sha256:4ba625e613cf7cfa084912cca31a6ba6fbc48534eb8c07506e2d17e10c4ba6b7",
-    "session.lock.json": "sha256:953a8d4ff25572877ca945a5985cba1eb503cd01cfb79742708f5a083d5066cd",
+    "session.lock.json": "sha256:f1978cf7cec8c933205433a6db674e5cf692b5ff2c9d130621b95a8eeeb2b8c0",
     "skills-sync.lock.json": "sha256:f0b2b0c8974cc6985b2df3c4d7b826507b86d115cc22e9f63de977d1bc97aca9",
     "source-control.lock.json": "sha256:1cd8b0c232b3b91ac5fbbf3929570edbc78a0c9c4cefc91a7fc36e948c843670",
     "team-workspace.lock.json": "sha256:d09068d82b4d488fc8e9668705ba92803e8aea15500ff071279f558c88bb49c6",
