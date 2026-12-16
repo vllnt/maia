@@ -1,0 +1,14 @@
+id: sandbox
+title: Sandboxed agent runs
+intent: On a default machine, an agent's run without the owner's opt-in is held to what the docs promise; a reading run may write nowhere, a coding run may write only its own worktree and its own cache, neither may read the machine's own state, and a run with the owner's authority is refused until the owner allows it.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, on a host whose agent can run its own sandbox
+verifier: verifiers/sandbox.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 6
+tags:
+  - security
+  - trust
