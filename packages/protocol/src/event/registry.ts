@@ -17,7 +17,10 @@ import {
 } from "../secret/index.js";
 import { triggerChangedSchema } from "../trigger/index.js";
 
-import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
+import {
+  MAX_EVENT_PAYLOAD_BYTES,
+  SESSION_TEARDOWN_EVENT_VERSION,
+} from "./format.js";
 import {
   admissionRefusedSchema,
   nodeMemoryChangedSchema,
@@ -39,7 +42,6 @@ import {
   interactionChangedSchema,
 } from "./waiting/index.js";
 import {
-  SESSION_TEARDOWN_EVENT_VERSION,
   sessionSetupCompletedSchema,
   sessionTeardownCompletedSchema,
 } from "./worktree-outcome/index.js";
@@ -618,7 +620,7 @@ const OWN_PAYLOADS: ReadonlyMap<
   ],
 ]);
 
-/** Kinds a reader and a webhook both see: IDs, class codes and time. */
+/** Kinds an event read may return: IDs, class codes and time. Webhooks deliver their own fixed list. */
 const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "admission.refused",
   "approval.requested",

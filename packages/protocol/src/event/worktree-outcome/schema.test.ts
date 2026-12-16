@@ -120,4 +120,36 @@ describe("session.teardown.completed", () => {
       }),
     ).toBe(false);
   });
+
+  it("pairs each code with its state: a failure never carries a skip's code, nor a skip a failure's", () => {
+    expect(
+      parses("session.teardown.completed", {
+        reasonCode: "timed_out",
+        sessionId: "session_1",
+        state: "failed",
+      }),
+    ).toBe(true);
+    expect(
+      parses("session.teardown.completed", {
+        reasonCode: "unreadable",
+        sessionId: "session_1",
+        state: "skipped",
+      }),
+    ).toBe(true);
+    expect(
+      parses("session.teardown.completed", {
+        reasonCode: "unconfirmed",
+        sessionId: "session_1",
+        state: "failed",
+      }),
+    ).toBe(false);
+    expect(
+      parses("session.teardown.completed", {
+        reasonCode: "timed_out",
+        sessionId: "session_1",
+        state: "skipped",
+        teardownDigest: DIGEST,
+      }),
+    ).toBe(false);
+  });
 });

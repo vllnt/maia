@@ -162,11 +162,15 @@ const statementOf = (database: DatabaseSync) => {
 /**
  * Each kind a read matches, with the one payload version it serves: the
  * registered one. A row journaled at an older version, such as a teardown
- * whose payload held free text, is never read.
+ * whose payload held free text, is never read, nor is a kind the registry
+ * does not know.
  */
 const registeredVersions = (kinds: readonly string[]) =>
   Object.fromEntries(
-    kinds.map((kind) => [kind, findEventKind(kind)?.version ?? 1]),
+    kinds.flatMap((kind) => {
+      const version = findEventKind(kind)?.version;
+      return version === undefined ? [] : [[kind, version]];
+    }),
   );
 
 const rowsAfter = (

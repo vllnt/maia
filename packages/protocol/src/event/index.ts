@@ -22,6 +22,11 @@ export {
   MAX_EVENTS_READ_KINDS,
   MAX_EVENTS_READ_LIMIT,
   MAX_EVENTS_READ_PAGE_BYTES,
+  SESSION_SETUP_SUBJECT_TYPE,
+  SESSION_TEARDOWN_EVENT_VERSION,
+  SESSION_TEARDOWN_REASON_CODES,
+  SESSION_TEARDOWN_SUBJECT_TYPE,
+  type SessionTeardownReasonCode,
 } from "./format.js";
 export {
   EVENT_KIND_REGISTRY,
@@ -37,9 +42,3 @@ export {
   type SessionStatus,
   sessionStatusSchema,
 } from "./session-activity.js";
-export {
-  SESSION_SETUP_SUBJECT_TYPE,
-  SESSION_TEARDOWN_EVENT_VERSION,
-  SESSION_TEARDOWN_SUBJECT_TYPE,
-  type SessionTeardownReasonCode,
-} from "./worktree-outcome/index.js";
