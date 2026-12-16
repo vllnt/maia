@@ -113,12 +113,22 @@ declined it, such as `Rule 1 of .maia/tool-rules.json denies commands
 starting "git push --force".` Read them with
 `maia session approval list --all` or `maia --json session approval show <approval-id>`.
 
+## Show the rules
+
+```sh
+maia --json project tool-rules show <project-id>
+```
+
+The answer lists the rules in order, with `source` `file`, or `none` when
+the Project has no rules file.
+
 ## A broken rules file stops new launches
 
 When the file is not valid JSON or a rule is malformed, the Node refuses
 `session start`, `session resume`, a routine's start or resume and a
-parent's start of its child for a Session in that Project. The error names
-the file and the key to fix, never the value:
+parent's start of its child for a Session in that Project, and
+`project tool-rules show` fails the same way. The error names the file
+and the key to fix, never the value:
 
 ```text
 The Project's .maia/tool-rules.json is invalid: check rule 1's 'prefix'; it takes schemaVersion 1 and a 'rules' list of allow, ask or deny rules.

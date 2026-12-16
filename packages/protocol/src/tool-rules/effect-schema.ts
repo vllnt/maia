@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
 import { hasControlCharacter } from "../envelope/index.js";
 
 import { MAX_TOOL_RULE_MATCH_BYTES, MAX_TOOL_RULES } from "./policy.js";
@@ -56,4 +57,29 @@ export const toolRulesFileEffectSchema = Schema.Struct({
     Schema.isMaxLength(MAX_TOOL_RULES),
   ),
   schemaVersion: Schema.Literal(1),
+});
+
+export const projectToolRulesShowParametersEffectSchema = Schema.Struct({
+  projectId: id,
+});
+
+/**
+ * The rules the Project's Sessions run under. `none` means the Project
+ * holds no rules file, so every request goes to a person as without rules.
+ */
+export const projectToolRulesShowResultEffectSchema = Schema.Struct({
+  method: Schema.Literal("project.tool-rules.show"),
+  projectId: id,
+  rules: toolRulesFileEffectSchema.fields.rules,
+  source: Schema.Literals(["file", "none"]),
+}).check(
+  Schema.makeFilter(
+    ({ rules, source }) => source === "file" || rules.length === 0,
+    { expected: "no rules without a rules file" },
+  ),
+);
+
+export const toolRulesRequestEffectSchema = Schema.Struct({
+  method: Schema.Literal("project.tool-rules.show"),
+  parameters: projectToolRulesShowParametersEffectSchema,
 });

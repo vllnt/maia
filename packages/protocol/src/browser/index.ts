@@ -31,6 +31,7 @@ export {
   browserPreviewStopParametersSchema,
   type BrowserPreviewStopResult,
   browserPreviewStopResultSchema,
+  type BrowserRequestPayload,
   type BrowserResult,
   type BrowserScreenshotParameters,
   browserScreenshotParametersSchema,

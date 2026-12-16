@@ -147,6 +147,7 @@ project page show
 project propose
 project register
 project show
+project tool-rules show
 project unlink
 provider pool list
 receipt list

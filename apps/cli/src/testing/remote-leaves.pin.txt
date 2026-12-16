@@ -188,6 +188,7 @@ project register
 project rename
 project restore
 project show
+project tool-rules show
 project unlink
 provider pool list
 receipt list

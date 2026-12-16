@@ -124,6 +124,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/browser/feature.ts",
   "packages/protocol/src/source-control/feature.ts",
   "packages/protocol/src/trigger/feature.ts",
+  "packages/protocol/src/tool-rules/feature.ts",
 ];
 
 /** The SDK source root, whose client types the parity check discovers. */

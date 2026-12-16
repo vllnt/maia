@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { toolRulesFileSchema } from "./contract.js";
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
+import {
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+} from "../local-node/index.js";
+
+import {
+  projectToolRulesShowResultSchema,
+  toolRulesFileSchema,
+} from "./contract.js";
 
 const rules = [
   { action: "deny", kind: "command", prefix: "git push --force" },
@@ -67,6 +76,53 @@ describe("tool rules file", () => {
     ).toBe(false);
     expect(
       toolRulesFileSchema.safeParse({ extra: true, rules, schemaVersion: 1 })
+        .success,
+    ).toBe(false);
+  });
+});
+
+const request = (parameters: unknown) =>
+  localNodeRequestPayloadSchema.safeParse({
+    method: "project.tool-rules.show",
+    parameters,
+  }).success;
+
+describe("project.tool-rules.show", () => {
+  it("is a paired, CLI read with no receipt", () => {
+    const entry = MAIA_FEATURE_OPERATIONS.find(
+      ({ method }) => method === "project.tool-rules.show",
+    );
+    expect(entry?.policy.risk).toBe("read");
+    expect(entry?.policy.receipt).toBe("none");
+    expect(entry?.sdk).toEqual({ client: "local-node", operation: "call" });
+    expect(entry?.projections.cli).toBe(true);
+    expect(entry?.projections.paired).toBe(true);
+    expect(entry?.projections.agent.access).toBe("unsupported");
+  });
+
+  it("takes exactly a Project ID", () => {
+    expect(request({ projectId: "project_1" })).toBe(true);
+    expect(request({})).toBe(false);
+    expect(request({ projectId: "project_1", sessionId: "s" })).toBe(false);
+  });
+
+  it("answers the rules of a file, or none without one", () => {
+    const shown = {
+      method: "project.tool-rules.show",
+      projectId: "project_1",
+      rules,
+      source: "file",
+    };
+    expect(localNodeSuccessResultSchema.safeParse(shown).success).toBe(true);
+    expect(
+      projectToolRulesShowResultSchema.safeParse({
+        ...shown,
+        rules: [],
+        source: "none",
+      }).success,
+    ).toBe(true);
+    expect(
+      projectToolRulesShowResultSchema.safeParse({ ...shown, source: "none" })
         .success,
     ).toBe(false);
   });

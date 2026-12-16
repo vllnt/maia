@@ -136,6 +136,23 @@ export type BrowserPreviewStopResult = InferRuntimeSchema<
   typeof browserPreviewStopResultSchema
 >;
 
+/** One browser request to a Node: its method and that method's parameters. */
+type BrowserRequest<TMethod extends string, TParameters> = {
+  readonly method: TMethod;
+  readonly parameters: TParameters;
+};
+
+/** Every browser request the Node API takes. */
+export type BrowserRequestPayload =
+  | BrowserRequest<"browser.act", BrowserActParameters>
+  | BrowserRequest<"browser.close", BrowserCloseParameters>
+  | BrowserRequest<"browser.navigate", BrowserNavigateParameters>
+  | BrowserRequest<"browser.open", BrowserOpenParameters>
+  | BrowserRequest<"browser.preview.start", BrowserPreviewStartParameters>
+  | BrowserRequest<"browser.preview.stop", BrowserPreviewStopParameters>
+  | BrowserRequest<"browser.screenshot", BrowserScreenshotParameters>
+  | BrowserRequest<"browser.snapshot", BrowserSnapshotParameters>;
+
 export const browserPreviewSchema = makeEffectRuntimeSchema(
   browserPreviewEffectSchema,
 );

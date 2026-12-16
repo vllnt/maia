@@ -62,17 +62,7 @@ import type {
   BoardThreadShowParameters,
   BoardThreadShowResult,
 } from "../board/index.js";
-import type {
-  BrowserActParameters,
-  BrowserCloseParameters,
-  BrowserNavigateParameters,
-  BrowserOpenParameters,
-  BrowserPreviewStartParameters,
-  BrowserPreviewStopParameters,
-  BrowserResult,
-  BrowserScreenshotParameters,
-  BrowserSnapshotParameters,
-} from "../browser/index.js";
+import type { BrowserRequestPayload, BrowserResult } from "../browser/index.js";
 import type {
   ReceiptGetParameters,
   ReceiptGetResult,
@@ -667,6 +657,10 @@ import type {
   TerminalWaitParameters,
 } from "../terminal/index.js";
 import type {
+  ProjectToolRulesShowParameters,
+  ProjectToolRulesShowResult,
+} from "../tool-rules/index.js";
+import type {
   TriggerCancelParameters,
   TriggerCancelResult,
   TriggerCreateParameters,
@@ -744,6 +738,7 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | BrowserRequestPayload
   | GithubRequestPayload
   | LocalNodeRequest<"agents.change.confirm", AgentsChangeConfirmParameters>
   | LocalNodeRequest<"agents.change.preview", AgentsChangePreviewParameters>
@@ -783,14 +778,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.task.show", BoardTaskShowParameters>
   | LocalNodeRequest<"board.task.update", BoardTaskUpdateParameters>
   | LocalNodeRequest<"board.thread.show", BoardThreadShowParameters>
-  | LocalNodeRequest<"browser.act", BrowserActParameters>
-  | LocalNodeRequest<"browser.close", BrowserCloseParameters>
-  | LocalNodeRequest<"browser.navigate", BrowserNavigateParameters>
-  | LocalNodeRequest<"browser.open", BrowserOpenParameters>
-  | LocalNodeRequest<"browser.preview.start", BrowserPreviewStartParameters>
-  | LocalNodeRequest<"browser.preview.stop", BrowserPreviewStopParameters>
-  | LocalNodeRequest<"browser.screenshot", BrowserScreenshotParameters>
-  | LocalNodeRequest<"browser.snapshot", BrowserSnapshotParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
@@ -1199,6 +1186,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
+  | LocalNodeRequest<"project.tool-rules.show", ProjectToolRulesShowParameters>
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
   | LocalNodeRequest<"receipt.list", ReceiptListParameters>
@@ -1693,6 +1681,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardShowResult
   | ProjectLinksResultPayload
   | ProjectPageOperationResult
+  | ProjectToolRulesShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | ReachConfirmResult
