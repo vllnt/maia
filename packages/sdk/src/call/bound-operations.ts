@@ -40,4 +40,5 @@ export const CALL_BOUND_OPERATIONS = [
   ["source-control.repositories.list", "none"],
   ["editor.list", "none"],
   ["editor.open", "command-id"],
+  ["project.tool-rules.show", "none"],
 ] as const;

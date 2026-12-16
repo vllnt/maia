@@ -1475,6 +1475,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   terminalLive: (services, request) =>
     executeLiveTerminalRequest(services.terminal, request),
   terminalUnavailable: rejectUnavailableTerminalControlRequest,
+  toolRules: ({ database }, request) =>
+    database.toolRules.show(request.parameters.projectId),
   trigger: (services, request, context) =>
     executeTriggerRequest(
       { database: services.database, profile: services.profile },
