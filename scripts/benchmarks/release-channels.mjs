@@ -107,12 +107,14 @@ const tagsOf = async (fixture, id) => {
 
 /** The published Node release before `version`. @param {Guarded} fixture @param {string} version */
 const releaseBefore = async (fixture, version) => {
-  const { stdout } = await called(fixture, join(fixture.bin, "pnpm"), [
+  const { code, stdout } = await called(fixture, join(fixture.bin, "pnpm"), [
     "view",
     "@maiaos/node",
     "versions",
     "--json",
   ]);
+  if (code !== 0)
+    throw new Error(`pnpm view @maiaos/node versions exited ${String(code)}`);
   /** @type {ReadonlyArray<string>} */
   const versions = JSON.parse(stdout);
   const older = versions[versions.indexOf(version) - 1];
@@ -146,22 +148,15 @@ const switched = async (fixture, target) => {
 const recordOf = (fixture) => join(fixture.root, RECORD);
 
 /**
- * `release install` of each of `asked`, one after another.
- * @param {Guarded} fixture @param {ReadonlyArray<string>} asked
+ * `release install <asked>` and the release it installed.
+ * @param {Guarded} fixture @param {string} asked @returns {Promise<Install>}
  */
-const installed = (fixture, asked) =>
-  asked.reduce(
-    async (/** @type {Promise<Install[]>} */ previous, version) => [
-      ...(await previous),
-      {
-        asked: version,
-        version: at(await maiaNode(fixture, ["release", "install", version]), [
-          "version",
-        ]),
-      },
-    ],
-    Promise.resolve([]),
-  );
+const installed = async (fixture, asked) => ({
+  asked,
+  version: at(await maiaNode(fixture, ["release", "install", asked]), [
+    "version",
+  ]),
+});
 
 /**
  * `maia` and `maia-node` lead to the Maia home's launchers, which run the
@@ -177,11 +172,11 @@ const onLaunchers = (fixture, home) =>
   );
 
 /**
- * Before the Node first starts: the dist-tags, both releases installed and
- * the older one selected, with `maia` and `maia-node` leading to the Maia
- * home's launchers. @param {Guarded} fixture
+ * Before the Node first starts: the dist-tags, the canary and then the
+ * release before it installed and the older one selected, with `maia` and
+ * `maia-node` leading to the Maia home's launchers. @param {Guarded} fixture
  */
-const prepare = async (fixture) => {
+export const prepare = async (fixture) => {
   const home = fixture.environment.MAIA_HOME;
   if (fixture.environment.MAIA_BENCH_CLI === undefined || home === undefined)
     throw new Error(
@@ -193,11 +188,11 @@ const prepare = async (fixture) => {
   const tags = Object.fromEntries(
     await Promise.all(RELEASE_PACKAGES.map(({ id }) => tagsOf(fixture, id))),
   );
-  const older = await releaseBefore(
-    fixture,
-    String(tags["@maiaos/node"]?.canary),
-  );
-  const installs = await installed(fixture, [older, "canary"]);
+  // The canary installs right after the tags, so no release published in
+  // between can set the two apart; the older release takes longer to find.
+  const canary = await installed(fixture, "canary");
+  const older = await releaseBefore(fixture, String(canary.version));
+  const installs = [await installed(fixture, older), canary];
   const first = await switched(fixture, older);
   await onLaunchers(fixture, home);
   /** @type {Prepared} */
