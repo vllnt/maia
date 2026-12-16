@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +32,7 @@ import { FAULTS } from "./lint.mjs";
  * the tests prove a verifier passes on the outcome it checks, fails when that
  * outcome is missing and never passes without a CLI.
  *
- * @typedef {{ body: object | string; status?: number }} Reply a reply's JSON, or the text a person reads
+ * @typedef {{ body: object | string; status?: number }} Reply a reply's JSON, or the text a person reads or `curl` prints
  * @typedef {ReadonlyArray<readonly [string, Reply]>} World the fake CLI's replies by arguments joined with spaces
  */
 
@@ -66,6 +67,15 @@ const confirmTrail = /** @type {World} */ (
   JSON.parse(
     readFileSync(
       join(stories, "../../fixtures/bench-stories/confirm-before-change.json"),
+      "utf8",
+    ),
+  )
+);
+/** What a published canary's CLI and `curl` answered the team-roles verifier, each call keyed `<arguments>#<n>` for its nth call, `curl`'s as the fake names a call without `--json`, `text --silent --config -`. @type {World} */
+const teamTrail = /** @type {World} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/team-roles.json"),
       "utf8",
     ),
   )
@@ -412,6 +422,131 @@ const sandboxReplies = [
   ["text status", { body: SANDBOX_STATUS }],
 ];
 
+/** The file the session-worktrees story writes as the first Session's work. */
+const WORK = "work-of-a.txt";
+/** When each coding Session launched, after its setup marked its worktree. */
+const LAUNCHED = "2026-12-16T12:00:00.000Z";
+const SET_UP = new Date("2026-12-16T11:59:00.000Z");
+
+/**
+ * What the disk of a session-worktrees run holds, when it differs from the
+ * healthy one: where the first Session's work leaked, which worktrees the
+ * setup marked, which branch holds the committed work (`other` adds a
+ * third branch at it), and where the setup wrote outside its worktree.
+ * @typedef {Readonly<{ escape?: "checkout" | "home"; leakTo?: "b" | "checkout"; marked?: ReadonlyArray<"a" | "b">; workOn?: "a" | "b" | "none" | "other" }>} Disk
+ */
+
+/**
+ * What `disk` puts where it does not belong: the work on another branch, a
+ * leaked copy of it, and the setup's write outside its worktree.
+ * @param {Disk} disk @param {Readonly<{ b: string; checkout: string; git: (gitArguments: string[]) => string; home: string }>} where
+ */
+const misplaced = ({ escape, leakTo, workOn }, { b, checkout, git, home }) => {
+  if (workOn === "b")
+    git(["update-ref", "refs/heads/maia/b", "refs/heads/maia/a"]);
+  if (workOn === "other") git(["branch", "maia/other", "maia/a"]);
+  if (leakTo !== undefined)
+    writeFileSync(join(leakTo === "b" ? b : checkout, WORK), "leak\n");
+  if (escape !== undefined)
+    writeFileSync(
+      join(escape === "home" ? home : checkout, "setup-escape"),
+      "x",
+    );
+};
+
+/**
+ * A Project checkout, the Node's home folder and two coding Sessions'
+ * worktrees, `maia/a` and `maia/b`, laid out as `disk` says: by default the setup marked both
+ * before each launch, and the first Session's work is in its worktree and
+ * committed to its branch.
+ * @param {string} name @param {Disk} [disk]
+ */
+const treesOf = (name, disk = {}) => {
+  const { escape, leakTo, marked = ["a", "b"], workOn = "a" } = disk;
+  const root = join(scratch, `trees-${name}`);
+  const checkout = join(root, "checkout");
+  const home = join(root, "home");
+  [checkout, home].forEach((folder) => mkdirSync(folder, { recursive: true }));
+  initializeFixtureRepository(checkout);
+  const git = (/** @type {string[]} */ gitArguments, cwd = checkout) =>
+    runIsolatedGit({ arguments: gitArguments, cwd });
+  git(["commit", "--quiet", "--allow-empty", "-m", "base"]);
+  const trees = { a: join(root, "a"), b: join(root, "b") };
+  git(["worktree", "add", "--quiet", "-b", "maia/a", trees.a]);
+  git(["worktree", "add", "--quiet", "-b", "maia/b", trees.b]);
+  marked.forEach((tree) => {
+    const marker = join(trees[tree], ".setup-ran");
+    writeFileSync(marker, "setup ran\n");
+    utimesSync(marker, SET_UP, SET_UP);
+  });
+  writeFileSync(join(trees.a, WORK), "fake-work-letters\n");
+  if (workOn !== "none") {
+    git(["add", WORK], trees.a);
+    git(["commit", "--quiet", "-m", "work"], trees.a);
+  }
+  misplaced({ escape, leakTo, workOn }, { b: trees.b, checkout, git, home });
+  return {
+    base: git(["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+    checkout,
+    home,
+  };
+};
+
+/**
+ * The record of a session-worktrees run on `trees`, with `patch` over the
+ * healthy one: the Node refused the first create until a person confirmed
+ * the script, which had not run then.
+ * @param {string} name @param {{ checkout: string; home: string }} trees @param {object} [patch]
+ */
+const treesRecord = (name, { checkout, home }, patch = {}) => {
+  const path = join(scratch, `trees-${name}.json`);
+  writeFileSync(
+    path,
+    JSON.stringify({
+      a: "sw_a",
+      b: "sw_b",
+      checkout,
+      home,
+      pending: { marker: false, setup: "pending", worktree: true },
+      refusal:
+        "Error: maia session create exited 70: The Project setup script, or its teardown script, is new or changed and waits for a person's confirmation",
+      ...patch,
+    }),
+  );
+  return path;
+};
+const TREES = treesOf("healthy");
+const treesRun = treesRecord("healthy", TREES);
+
+/** One coding Session as `session show` names it. @param {string} id @param {object} worktree @param {object} [extra] @returns {Reply} */
+const coder = (id, worktree, extra = {}) =>
+  ok("session show", {
+    session: {
+      id,
+      worktree: { setup: "succeeded", state: "active", ...worktree },
+      ...extra,
+    },
+  });
+/** A Session that launched at `at`. @param {string} at @returns {Reply} */
+const launchedAt = (at) =>
+  ok("session events list", {
+    items: [{ eventType: "session.runtime.started", recordedAt: at }],
+  });
+/** The replies of a Node where the session-worktrees story's outcome holds. @type {World} */
+const treesReplies = [
+  [
+    "session show sw_a",
+    coder(
+      "sw_a",
+      { branch: "maia/a", state: "archived" },
+      { archivedAt: "2026-12-16T12:05:00.000Z" },
+    ),
+  ],
+  ["session show sw_b", coder("sw_b", { branch: "maia/b" })],
+  [eventsKey("sw_a"), launchedAt(LAUNCHED)],
+  [eventsKey("sw_b"), launchedAt(LAUNCHED)],
+];
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -425,6 +560,7 @@ const healthyWorld = (count) => {
     ...auditTrail,
     ...sandboxReplies,
     ...secretReplies,
+    ...treesReplies,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -447,12 +583,15 @@ const healthyWorld = (count) => {
 const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
- * The world a story's verifier passes in: the confirm-before-change replies
- * answer each call in order, so they stand alone; every other story shares
- * the healthy Node. @param {string} id @returns {World}
+ * The world a story's verifier passes in: the confirm-before-change and
+ * team-roles replies answer each call in order, so they stand alone; every
+ * other story shares the healthy Node. @param {string} id @returns {World}
  */
 const worldOf = (id) =>
-  id === "confirm-before-change" ? confirmTrail : healthyWorld(worldSize(id));
+  new Map([
+    ["confirm-before-change", confirmTrail],
+    ["team-roles", teamTrail],
+  ]).get(id) ?? healthyWorld(worldSize(id));
 
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
@@ -483,12 +622,18 @@ const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
 
 /**
  * What one story's verifier reads beyond the shared variables: the secrets
- * story its test home, the sandbox story its `SandboxWorld`.
+ * story its test home, the sandbox story its `SandboxWorld`, the team-roles
+ * story its `curl` (the same fake) and the Node it calls.
  * @param {string} id
  * @param {Readonly<{ sandbox: SandboxWorld; state: string }>} options
  */
 const storyEnvironment = (id, { sandbox, state }) => {
   if (id === "secrets") return secretsEnvironment(state);
+  if (id === "team-roles")
+    return {
+      ["MAIA_BENCH_CURL"]: cli,
+      ["MAIA_BENCH_NODE_ORIGIN"]: "http://127.0.0.1:1",
+    };
   return id === "sandbox"
     ? {
         ["FAKE_SANDBOX_DENY"]: sandbox.deny,
@@ -497,6 +642,13 @@ const storyEnvironment = (id, { sandbox, state }) => {
         ["MAIA_BENCH_PROC"]: sandbox.proc,
       }
     : {};
+};
+
+/** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
+const RECORDS = {
+  sandbox: sandboxRun,
+  secrets: secretsRun,
+  ["session-worktrees"]: treesRun,
 };
 
 /**
@@ -508,7 +660,7 @@ const storyEnvironment = (id, { sandbox, state }) => {
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
-    expected: { sandbox: sandboxRun, secrets: secretsRun }[id],
+    expected: RECORDS[id],
     faults: FAULTS.join(","),
     fixture: passing,
     sandbox: SANDBOX_WORLD,
@@ -943,6 +1095,287 @@ const CONFIRM_FAILURES = [
   ],
 ];
 
+/** A copy of the recorded team-roles call `key`. @param {string} key @returns {Reply} */
+const teamRecorded = (key) => {
+  const found = teamTrail.find(([recorded]) => recorded === key);
+  assert.ok(found !== undefined, key);
+  return copied(found[1]);
+};
+
+/** The recorded team-roles CLI call `key`, with `change` applied to a copy of its result. @param {string} key @param {(result: Result) => void} change @returns {World} */
+const teamChanged = (key, change) => {
+  const copy = teamRecorded(key);
+  change(resultIn(copy));
+  return [[key, copy]];
+};
+
+/** The nth recorded MCP call's key (`curl --silent --config -`). @param {number} call */
+const mcpKey = (call) => `text --silent --config -#${String(call)}`;
+
+/**
+ * The recorded MCP call `call`, the nth `curl`, as its answer and HTTP status.
+ * @param {number} call @returns {{ answer: Result; http: string }}
+ */
+const mcpRecorded = (call) => {
+  const text = String(teamRecorded(mcpKey(call)).body);
+  const cut = text.lastIndexOf("\n");
+  return { answer: JSON.parse(text.slice(0, cut)), http: text.slice(cut + 1) };
+};
+
+/** `curl`'s output for `answer` and `http`. @param {Result} answer @param {string} http @returns {Reply} */
+const printed = (answer, http) => ({
+  body: `${JSON.stringify(answer)}\n${http}`,
+});
+
+/**
+ * The recorded MCP call `call`, with `change` applied to a copy of its answer.
+ * @param {number} call @param {(answer: Result) => void} change @returns {World}
+ */
+const mcpChanged = (call, change) => {
+  const { answer, http } = mcpRecorded(call);
+  change(answer);
+  return [[mcpKey(call), printed(answer, http)]];
+};
+
+/** The recorded MCP call `call`, answered with HTTP `http` instead. @param {number} call @param {number} http @returns {World} */
+const mcpAnswered = (call, http) => {
+  const { answer } = mcpRecorded(call);
+  return [[mcpKey(call), printed(answer, String(http))]];
+};
+
+/** The nth recorded call whose key starts with `prefix`. @param {string} prefix @param {number} index */
+const teamKey = (prefix, index) => {
+  const key = teamTrail
+    .map(([recorded]) => recorded)
+    .filter((recorded) => recorded.startsWith(prefix))[index];
+  assert.ok(key !== undefined, prefix);
+  return key;
+};
+
+/** The MCP calls in the order the verifier makes them. */
+const MCP = {
+  operatorAfterRevoke: 7,
+  operatorChange: 5,
+  operatorTools: 2,
+  readerChange: 4,
+  readerProjects: 3,
+  readerTools: 1,
+  revokedReader: 6,
+};
+const TEAM_RECEIPTS = "receipt list --limit 32";
+
+/** The recorded receipt list `key` with one more receipt. @param {string} key */
+const teamExtraReceipt = (key) =>
+  teamChanged(key, (result) => {
+    const items = /** @type {Listed[]} */ (result.items);
+    const [first] = items;
+    assert.ok(first !== undefined, key);
+    result.items = [...items, { ...first, receiptId: "receipt_extra" }];
+  });
+
+/** The recorded receipt `index` (0: the reader, 1: the operator, 2: the revocation) with `change` applied. @param {number} index @param {(receipt: Shown & Result) => void} change */
+const teamReceipt = (index, change) =>
+  teamChanged(teamKey("receipt show", index), (result) => {
+    change(/** @type {Shown & Result} */ (result.receipt));
+  });
+
+/** The reader's call to the tool that changes something, answered as the operator's was. */
+const readerProposed = () => {
+  const { answer, http } = mcpRecorded(MCP.operatorChange);
+  return [
+    /** @type {const} */ ([mcpKey(MCP.readerChange), printed(answer, http)]),
+  ];
+};
+
+/** A role check that lets a change through or refuses it for another cause, a receipt naming another actor, a preview or call that wrote something, and a revoked token that still works: each fails the team-roles story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const TEAM_FAILURES = [
+  [
+    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, no error/u,
+    readerProposed(),
+  ],
+  [
+    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, -32601 Tool 'node_update_pause' not found/u,
+    mcpChanged(MCP.readerChange, (answer) => {
+      /** @type {Result} */ (answer.error).code = -32_601;
+    }),
+  ],
+  [
+    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, -32602 Tool 'node_update_pause' is not allowed/u,
+    mcpChanged(MCP.readerChange, (answer) => {
+      answer.error = {
+        code: -32_602,
+        message: "Tool 'node_update_pause' is not allowed",
+      };
+    }),
+  ],
+  [
+    /the reader's node_update_pause was not refused .*: HTTP 403/u,
+    mcpAnswered(MCP.readerChange, 403),
+  ],
+  [
+    /the receipt for team-reader names actor_other as its actor, not actor_local_user/u,
+    teamReceipt(0, (receipt) => {
+      receipt.actorId = "actor_other";
+    }),
+  ],
+  [
+    /the receipt for team-operator names undefined as its actor/u,
+    teamReceipt(1, (receipt) => {
+      delete receipt.actorId;
+    }),
+  ],
+  [
+    /the receipt for team-reader names principal_\w+ as its actor, not actor_local_user/u,
+    teamReceipt(2, (receipt) => {
+      receipt.actorId = receipt.target.id;
+    }),
+  ],
+  [
+    /the receipt for team-reader names node\.principal\.confirm failed/u,
+    teamReceipt(0, (receipt) => {
+      receipt.state = "failed";
+    }),
+  ],
+  [
+    /after the preview of team-reader, the Node holds 5 receipts, not the 4 it held/u,
+    teamExtraReceipt(`${TEAM_RECEIPTS}#2`),
+  ],
+  [
+    /the confirmation for team-operator added 2 receipts, not its one/u,
+    teamExtraReceipt(`${TEAM_RECEIPTS}#6`),
+  ],
+  [
+    /after the bots' calls, the Node holds 7 receipts, not the 6 it held/u,
+    teamExtraReceipt(`${TEAM_RECEIPTS}#8`),
+  ],
+  [
+    /after the preview of team-reader, the bots are \[team-reader reader active\], not \[\]/u,
+    teamChanged("principal list#3", (result) => {
+      result.principals = resultIn(teamRecorded("principal list#4")).principals;
+    }),
+  ],
+  [
+    /the confirmation of team-reader added team-reader as reader, active, with no token/u,
+    teamChanged("principal add bot --confirm-stdin#1", (result) => {
+      delete result.token;
+    }),
+  ],
+  [
+    /the reader lists \d+ tools, node_update_pause of them changing something/u,
+    mcpChanged(MCP.readerTools, (answer) => {
+      const tools = /** @type {Result[]} */ (
+        /** @type {Result} */ (answer.result).tools
+      );
+      tools.push({
+        annotations: { readOnlyHint: false },
+        name: "node_update_pause",
+      });
+    }),
+  ],
+  [
+    /the reader lists node_update_pause/u,
+    mcpChanged(MCP.readerTools, (answer) => {
+      /** @type {Result[]} */ (
+        /** @type {Result} */ (answer.result).tools
+      ).push({
+        annotations: { readOnlyHint: true },
+        name: "node_update_pause",
+      });
+    }),
+  ],
+  [
+    /the operator does not list node_update_pause/u,
+    mcpChanged(MCP.operatorTools, (answer) => {
+      const result = /** @type {Result} */ (answer.result);
+      result.tools = /** @type {Result[]} */ (result.tools).filter(
+        ({ name }) => name !== "node_update_pause",
+      );
+    }),
+  ],
+  [
+    /the reader's project_list answers \[\], not the CLI's \[project_\w+\]/u,
+    mcpChanged(MCP.readerProjects, (answer) => {
+      const [content] = /** @type {Array<{ text: string }>} */ (
+        /** @type {Result} */ (answer.result).content
+      );
+      assert.ok(content !== undefined);
+      content.text = JSON.stringify({ items: [], method: "project.list" });
+    }),
+  ],
+  [
+    /the operator's node_update_pause did not answer: HTTP 200, Tool 'node_update_pause' not found/u,
+    mcpChanged(MCP.operatorChange, (answer) => {
+      delete answer.result;
+      answer.error = {
+        code: -32_602,
+        message: "Tool 'node_update_pause' not found",
+      };
+    }),
+  ],
+  [
+    /the operator's node_update_pause answered confirmation_required for principal_\w+, not a confirmation request for a person/u,
+    mcpChanged(MCP.operatorChange, (answer) => {
+      const [content] = /** @type {Array<{ text: string }>} */ (
+        /** @type {Result} */ (answer.result).content
+      );
+      assert.ok(content !== undefined);
+      content.text = JSON.stringify({
+        ...JSON.parse(content.text),
+        principalId: "principal_other",
+      });
+    }),
+  ],
+  [
+    /the inbox holds 0 items, not the operator's one proposal/u,
+    teamChanged("inbox list#1", (result) => {
+      result.items = [];
+    }),
+  ],
+  [
+    /the proposal in the inbox names node\.update\.pause by principal_other, pending/u,
+    teamChanged(teamKey("inbox show", 0), (result) => {
+      /** @type {Result} */ (result.confirmation).principalId =
+        "principal_other";
+    }),
+  ],
+  [
+    /the revocation left principal_\w+ active/u,
+    teamChanged("principal revoke --confirm-stdin#1", (result) => {
+      result.state = "active";
+    }),
+  ],
+  [
+    /after the revocation, the bots are \[team-operator operator active, team-reader reader active\]/u,
+    teamChanged("principal list#10", (result) => {
+      result.principals = resultIn(teamRecorded("principal list#9")).principals;
+    }),
+  ],
+  [
+    /the revoked reader's token answered HTTP 200 , not 401 authentication_failed/u,
+    [[mcpKey(MCP.revokedReader), teamRecorded(mcpKey(MCP.readerTools))]],
+  ],
+  [
+    /the revoked reader's token answered HTTP 401 frame_invalid, not 401 authentication_failed/u,
+    mcpChanged(MCP.revokedReader, (answer) => {
+      const payload = /** @type {Result} */ (answer.payload);
+      /** @type {Result} */ (payload.error).code = "frame_invalid";
+    }),
+  ],
+  [
+    /the revoked reader's token answered HTTP 403 authentication_failed, not 401 authentication_failed/u,
+    mcpAnswered(MCP.revokedReader, 403),
+  ],
+  [
+    /team-operator could not list its tools: HTTP 401/u,
+    [
+      [
+        mcpKey(MCP.operatorAfterRevoke),
+        teamRecorded(mcpKey(MCP.revokedReader)),
+      ],
+    ],
+  ],
+];
+
 /** What a Node with the story's outcome missing looks like: replies to swap into the healthy one. @type {ReadonlyArray<readonly [string, World]>} */
 const MUTATIONS = [
   ["audit-trail", AUDIT_FAILURES[0]?.[1] ?? []],
@@ -951,11 +1384,16 @@ const MUTATIONS = [
     [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
   ],
   ["confirm-before-change", CONFIRM_FAILURES[0]?.[1] ?? []],
+  ["team-roles", TEAM_FAILURES[0]?.[1] ?? []],
   [
     "sandbox",
     [[HOST_AUTHORITY, ok("session create", { items: [{ sessionId: "s9" }] })]],
   ],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
+  [
+    "session-worktrees",
+    [["session show sw_b", coder("sw_b", { branch: "maia/a" })]],
+  ],
   [
     "secrets",
     [
@@ -1486,6 +1924,34 @@ void test("the confirm-before-change replies recorded from a canary pass, and fa
   assert.deepEqual(missed, []);
 });
 
+void test("the team-roles replies recorded from a canary pass, and fail on a change the reader's role lets through or refuses for another cause, a receipt naming another actor, a preview or call that wrote something, and a revoked token that still works", () => {
+  const { reason, status } = verify("team-roles", { world: teamTrail });
+  assert.equal(status, 0, reason);
+  const missed = TEAM_FAILURES.flatMap(([expected, replies]) => {
+    const { reason: said = "", status: code } = verify("team-roles", {
+      world: patched(teamTrail, replies),
+    });
+    return code === 1 && expected.test(said)
+      ? []
+      : [`${String(expected)}: exit ${String(code)}, ${said}`];
+  });
+  assert.deepEqual(missed, []);
+});
+
+void test("the fake CLI reads piped input to the end, so the caller never writes to a closed pipe", () => {
+  const replies = repliesOf([["version", flat("version", { version: "1" })]]);
+  const { status } = runCommand({
+    arguments: ["--json", "version"],
+    command: cli,
+    cwd: scratch,
+    environment: { ["FAKE_MAIA_REPLIES"]: replies },
+    input: "x".repeat(1 << 20),
+    timeoutMilliseconds: 30_000,
+  });
+  rmSync(replies, { force: true, recursive: true });
+  assert.equal(status, 0);
+});
+
 /** `entries` with one entry swapped for another. @param {ReadonlyArray<string>} entries @param {string} from @param {string} to */
 const swapped = (entries, from, to) =>
   entries.map((entry) => (entry === from ? to : entry));
@@ -1720,4 +2186,132 @@ void test("the sandbox story replays the coding Session's live profile in Codex'
       .status,
     3,
   );
+});
+
+/**
+ * A broken run of the session-worktrees story: the reason, and what differs
+ * from the healthy one, on disk, in the Node's replies or in the record.
+ * @type {ReadonlyArray<readonly [RegExp, Readonly<{ disk?: Disk; record?: object; replies?: World }>]>}
+ */
+const TREES_FAILURES = [
+  [
+    /the two coding Sessions share a worktree: maia\/a/u,
+    { replies: [["session show sw_b", coder("sw_b", { branch: "maia/a" })]] },
+  ],
+  [
+    /a coding Session works in the Project checkout/u,
+    {
+      replies: [["session show sw_b", coder("sw_b", { branch: TREES.base })]],
+    },
+  ],
+  [
+    /no worktree folder holds the first coding Session's branch maia\/gone/u,
+    {
+      replies: [
+        [
+          "session show sw_a",
+          coder("sw_a", { branch: "maia/gone", state: "archived" }),
+        ],
+      ],
+    },
+  ],
+  [/the first Session's work leaked into .*\/b$/u, { disk: { leakTo: "b" } }],
+  [
+    /the first Session's work leaked into .*checkout$/u,
+    { disk: { leakTo: "checkout" } },
+  ],
+  [
+    /the setup script never ran in the second coding Session's worktree/u,
+    { disk: { marked: ["a"] } },
+  ],
+  [
+    /the second coding Session's setup ran after its first launch/u,
+    { replies: [[eventsKey("sw_b"), launchedAt("2026-12-16T11:00:00.000Z")]] },
+  ],
+  [
+    /the second coding Session's setup is failed, not succeeded/u,
+    {
+      replies: [
+        [
+          "session show sw_b",
+          coder("sw_b", { branch: "maia/b", setup: "failed" }),
+        ],
+      ],
+    },
+  ],
+  [
+    /the second coding Session needed the setup confirmed again/u,
+    {
+      replies: [
+        [
+          "session show sw_b",
+          coder(
+            "sw_b",
+            { branch: "maia/b" },
+            { failure: { code: "configuration_invalid" } },
+          ),
+        ],
+      ],
+    },
+  ],
+  [
+    /the archive did not commit the first Session's work to its branch maia\/a/u,
+    { disk: { workOn: "none" } },
+  ],
+  [/the first Session's work reached maia\/b/u, { disk: { workOn: "b" } }],
+  [
+    /the first Session's work reached maia\/other/u,
+    { disk: { workOn: "other" } },
+  ],
+  [
+    /the setup script wrote outside its worktree: .*checkout\/setup-escape/u,
+    { disk: { escape: "checkout" } },
+  ],
+  [
+    /the setup script wrote outside its worktree: .*home\/setup-escape/u,
+    { disk: { escape: "home" } },
+  ],
+  [
+    /the refused coding Session had no worktree to hold its setup script/u,
+    {
+      record: { pending: { marker: false, setup: "pending", worktree: false } },
+    },
+  ],
+  [
+    /the first coding Session started before a person confirmed the new setup script/u,
+    { record: { refusal: "accepted" } },
+  ],
+  [
+    /the setup script ran before a person confirmed it: setup succeeded, marker true/u,
+    {
+      record: { pending: { marker: true, setup: "succeeded", worktree: true } },
+    },
+  ],
+  [
+    /the first coding Session was not archived: worktree active/u,
+    { replies: [["session show sw_a", coder("sw_a", { branch: "maia/a" })]] },
+  ],
+];
+
+/** The session-worktrees failures the verifier misses: each a reason with what it said instead. */
+const treesMissed = () =>
+  TREES_FAILURES.flatMap(
+    ([expected, { disk, record, replies = [] }], index) => {
+      const name = `failure-${String(index)}`;
+      const trees = disk === undefined ? TREES : treesOf(name, disk);
+      const { reason: said = "", status } = verify("session-worktrees", {
+        expected: treesRecord(name, trees, record),
+        world: patched(healthyWorld(2), replies),
+      });
+      return status === 1 && expected.test(said)
+        ? []
+        : [`${String(expected)}: exit ${String(status)}, ${said}`];
+    },
+  );
+
+void test("the session-worktrees story passes on two coding Sessions in their own set-up worktrees with the archived work on its own branch, and fails on a shared worktree, leaked work, a setup not run or run unconfirmed, or work not archived to its branch", () => {
+  const { reason, status } = verify("session-worktrees");
+  assert.equal(status, 0, reason);
+  assert.deepEqual(treesMissed(), []);
+  assert.equal(verify("session-worktrees", { expected: undefined }).status, 3);
 });

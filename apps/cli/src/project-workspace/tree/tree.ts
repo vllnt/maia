@@ -7,6 +7,7 @@ const knowledge = () => import("../../project-knowledge/index.js");
 const page = () => import("../../project-page/index.js");
 const container = () => import("../../container/index.js");
 const links = () => import("../../project-links/index.js");
+const toolRules = () => import("../../tool-rules/index.js");
 
 /** Projects, their Workspaces and containers. */
 export const PROJECT_TREE: TreeFragment = {
@@ -18,6 +19,10 @@ export const PROJECT_TREE: TreeFragment = {
     ["project links", "A Project's linked repositories and folders on a Node."],
     ["project page", "A Project's pages."],
     ["project page history", "A page's revisions."],
+    [
+      "project tool-rules",
+      "A Project's allow, ask and deny rules for agent tools.",
+    ],
     ["project context", "A Project's context notes."],
     ["workspace", "Workspaces of a Project."],
     ["workspace branches", "A Workspace's branches."],
@@ -125,6 +130,16 @@ export const PROJECT_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<project-id>",
         run: [guard, "runProjectGuardSet"],
+      },
+    ],
+    [
+      "project tool-rules show <project-id>",
+      1,
+      "project.tool-rules.show",
+      "Show the rules a Project's agent tools run under.",
+      {
+        route: "<project-id>",
+        run: [toolRules, "runProjectToolRulesShow"],
       },
     ],
     [

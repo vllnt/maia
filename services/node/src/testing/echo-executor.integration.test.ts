@@ -688,3 +688,63 @@ it.live.skipIf(linuxOrArm())(
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );
+
+it.live.skipIf(linuxOrArm())(
+  "the built CLI shows a Project's tool rules: none without a file, the file's rules in order, and an invalid file's key without its value",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-tool-rules-show-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const [project] = projectListResultSchema.parse(
+        yield* cli(root, ["project", "list"]),
+      ).items;
+      const projectId = project?.id ?? "";
+      const show = ["project", "tool-rules", "show", projectId];
+      expect(yield* cli(root, show)).toEqual({
+        method: "project.tool-rules.show",
+        projectId,
+        rules: [],
+        source: "none",
+      });
+
+      yield* fs.makeDirectory(`${root}/repository/.maia`);
+      const rulesFile = `${root}/repository/.maia/tool-rules.json`;
+      const rules = [
+        { action: "deny", kind: "command", prefix: "pnpm publish" },
+        { action: "allow", kind: "file_change", path: "src/**" },
+      ];
+      yield* fs.writeFileString(
+        rulesFile,
+        JSON.stringify({ rules, schemaVersion: 1 }),
+      );
+      expect(yield* cli(root, show)).toEqual({
+        method: "project.tool-rules.show",
+        projectId,
+        rules,
+        source: "file",
+      });
+
+      yield* fs.writeFileString(
+        rulesFile,
+        JSON.stringify({
+          rules: [{ action: "deny", kind: "command", prefix: "SECRET\u0007" }],
+          schemaVersion: 1,
+        }),
+      );
+      const invalid = yield* runInteractionTestCli(root, show);
+      expect(invalid.stderr).not.toContain("SECRET");
+      expect(JSON.parse(invalid.stderr)).toMatchObject({
+        error: {
+          code: "configuration_invalid",
+          message:
+            "The Project's .maia/tool-rules.json is invalid: check rule 1's 'prefix'; it takes schemaVersion 1 and a 'rules' list of allow, ask or deny rules.",
+        },
+      });
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);

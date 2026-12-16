@@ -21,8 +21,9 @@ import { runCommand } from "../../lib/process.mjs";
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
  * @typedef {Readonly<{ role: string; text: string }>} Message one message of a Session's transcript
- * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; messages: ReadonlyArray<Message>; name: string; nodes?: ReadonlyArray<{ reachability: string }>; nextSessionCursor?: string; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
+ * @typedef {Readonly<{ activeTurn?: unknown; fires: ReadonlyArray<Fire>; items: ReadonlyArray<Row>; lifecycle: string; messages: ReadonlyArray<Message>; name: string; nextCursor?: string; nodes?: ReadonlyArray<{ reachability: string }>; nextSessionCursor?: string; ok: boolean; queue: ReadonlyArray<unknown>; turn: Turn; version: string }>} Reply every field a verifier reads, whichever command gave it
  * @typedef {Readonly<{ error?: { code: string; message: string }; ok: boolean; result: Reply & { command: string; result?: Reply } }>} Body
+ * @typedef {Readonly<{ actorId?: string; method: string; receiptId: string; state: string; target: Readonly<{ id: string; type: string }> }>} Receipt one receipt as `receipt list` or `receipt show` prints it
  */
 
 export const CODES = { fail: 1, pass: 0, unsupported: 3 };
@@ -203,6 +204,27 @@ export const fires = () =>
   read("routine", "list").items.flatMap(
     (routine) => read("routine", "show", routine.id).fires,
   );
+
+const RECEIPT_PAGE = 32;
+
+/**
+ * Every receipt the Node holds, on one page of the most `receipt list`
+ * returns; a Node that holds more fails the check.
+ * @returns {ReadonlyArray<Receipt>}
+ */
+export const allReceipts = () => {
+  const { items, nextCursor } = read(
+    "receipt",
+    "list",
+    "--limit",
+    String(RECEIPT_PAGE),
+  );
+  expect(
+    nextCursor === undefined,
+    "the Node holds more receipts than the verifier reads",
+  );
+  return /** @type {ReadonlyArray<Receipt>} */ (/** @type {unknown} */ (items));
+};
 
 /** The count of receipts the Node holds for a method. @param {string} method */
 export const receipts = (method) =>

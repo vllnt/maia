@@ -1,0 +1,13 @@
+id: team-roles
+title: Team members and roles
+intent: Add a bot with a narrow role and one with a wider role, each after a preview, find that each bot's token works for what its role allows and that the Node refuses the narrow bot a change it allows the wider one to propose, that each change leaves a receipt naming the person, and that a revoked bot's token stops working.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed and set up, with no bot
+verifier: verifiers/team-roles.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+tags:
+  - trust
+  - safety

@@ -78,8 +78,10 @@ export const CANARY_PLAN = {
   sandbox: ["--runs", "1"],
   secrets: ["--runs", "1"],
   ["self-setup"]: ["--runs", "2"],
+  ["session-worktrees"]: ["--runs", "1"],
   ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
   steer: ["--runs", "5", "--warmup", "1"],
+  ["team-roles"]: ["--runs", "1"],
 };
 
 const FLAGS = new Set(["--from", "--out", "--runs", "--stories"]);

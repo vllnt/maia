@@ -150,6 +150,7 @@ export const SURFACE_BASELINE: Partial<
   ["project.restore.confirm"]: "SP-R12",
   ["project.restore.preview"]: "SP-R12",
   ["project.show"]: "SP-W16",
+  ["project.tool-rules.show"]: "SP-W47",
   ["provider.pool.list"]: "SP-W22",
   ["receipt.list"]: "SP-W24",
   ["reference.resolve"]: "SP-W34",

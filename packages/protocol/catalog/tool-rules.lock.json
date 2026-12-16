@@ -1,0 +1,29 @@
+{
+  "domain": "tool-rules",
+  "operations": [
+    {
+      "error": "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244",
+      "id": "project.tool-rules.show",
+      "input": "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825",
+      "output": "sha256:ab9bb922899b253709da6ecf5b87116d5dafad40e9f534616603349457b87ddf",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemaVersion": "maia.catalog-lock/v1",
+  "schemas": {
+    "93dfb370dcca": {"enum":["allow","ask","deny"],"type":"string"},
+    "a760ada44865": {"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string"},
+    "sha256:484f15e9afa46a0339e1c7e08fa76945087859fb6b81b914f478272899913244": {"additionalProperties":false,"properties":{"code":{"maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$","type":"string"},"message":{"maxLength":1024,"minLength":1,"type":"string"},"resource":{"anyOf":[{"enum":["cpu","disk","memory"],"type":"string"},{"type":"null"}]},"retryable":{"type":"boolean"},"saturation":{"anyOf":[{"enum":["admission","account","host"],"type":"string"},{"type":"null"}]}},"required":["code","message","retryable"],"type":"object","x-maia-opaque":["a resource on every host saturation","a resource only on a host saturation","a saturation kind only on a saturated error"]},
+    "sha256:ab9bb922899b253709da6ecf5b87116d5dafad40e9f534616603349457b87ddf": {"additionalProperties":false,"properties":{"method":{"enum":["project.tool-rules.show"],"type":"string"},"projectId":{"$ref":"#/schemas/a760ada44865"},"rules":{"items":{"anyOf":[{"additionalProperties":false,"properties":{"action":{"$ref":"#/schemas/93dfb370dcca"},"kind":{"enum":["command"],"type":"string"},"prefix":{"type":"string","x-maia-opaque":["a command prefix of up to 512 bytes on one line"]}},"required":["action","kind","prefix"],"type":"object"},{"additionalProperties":false,"properties":{"action":{"$ref":"#/schemas/93dfb370dcca"},"kind":{"enum":["file_change"],"type":"string"},"path":{"type":"string","x-maia-opaque":["a relative path glob of up to 512 bytes"]}},"required":["action","kind","path"],"type":"object"}]},"maxItems":64,"type":"array"},"source":{"enum":["file","none"],"type":"string"}},"required":["method","projectId","rules","source"],"type":"object","x-maia-opaque":["no rules without a rules file"]},
+    "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825": {"additionalProperties":false,"properties":{"projectId":{"$ref":"#/schemas/a760ada44865"}},"required":["projectId"],"type":"object"}
+  }
+}

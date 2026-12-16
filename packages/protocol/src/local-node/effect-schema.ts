@@ -262,6 +262,10 @@ import {
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
 import {
+  projectToolRulesShowResultEffectSchema,
+  toolRulesRequestEffectSchema,
+} from "../tool-rules/effect-schema.js";
+import {
   triggerRequestEffectSchema,
   triggerResultEffectSchema,
 } from "../trigger/effect-schema.js";
@@ -402,6 +406,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   shipRequestEffectSchema,
   prMergeRequestEffectSchema,
   sourceControlRequestEffectSchema,
+  toolRulesRequestEffectSchema,
   teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
@@ -888,6 +893,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof shipResultEffectSchema,
   typeof prMergeResultEffectSchema,
   typeof sourceControlResultEffectSchema,
+  typeof projectToolRulesShowResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
@@ -967,6 +973,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     shipResultEffectSchema,
     prMergeResultEffectSchema,
     sourceControlResultEffectSchema,
+    projectToolRulesShowResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,

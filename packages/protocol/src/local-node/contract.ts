@@ -547,13 +547,13 @@ import type {
   SecretSetPreviewResult,
 } from "../secret/index.js";
 import type { SessionBackgroundRequestPayload } from "../session/background/index.js";
-import type { SessionCheckpointRequestPayload } from "../session/checkpoint/index.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
   AgentPermissionPreviewParameters,
   AgentPermissionPreviewResult,
   SessionArchiveParameters,
+  SessionCheckpointRequestPayload,
   SessionCreateParameters,
   SessionDefaultsShowParameters,
   SessionDiffParameters,
@@ -665,6 +665,10 @@ import type {
   TerminalShowParameters,
   TerminalWaitParameters,
 } from "../terminal/index.js";
+import type {
+  ProjectToolRulesShowParameters,
+  ProjectToolRulesShowResult,
+} from "../tool-rules/index.js";
 import type {
   TriggerCancelParameters,
   TriggerCancelResult,
@@ -1196,6 +1200,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
+  | LocalNodeRequest<"project.tool-rules.show", ProjectToolRulesShowParameters>
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
   | LocalNodeRequest<"receipt.list", ReceiptListParameters>
@@ -1691,6 +1696,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardShowResult
   | ProjectLinksResultPayload
   | ProjectPageOperationResult
+  | ProjectToolRulesShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | ReachConfirmResult
