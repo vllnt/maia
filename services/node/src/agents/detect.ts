@@ -56,10 +56,12 @@ const requireOperator = (
 
 const NO_LISTING: SkillsReading = { reason: "failed", status: "unavailable" };
 
-const scopeOf = (reading: SkillsReading): Scope =>
-  reading.status === "ok"
-    ? { status: "ok" }
-    : { reason: reading.reason, status: "unavailable" };
+/** The scope the protocol carries: the reason, and the shared folder a refusal names. */
+const scopeOf = (reading: SkillsReading): Scope => {
+  if (reading.status === "ok") return { status: "ok" };
+  if (reading.reason === "read_denial_shared_ancestor") return reading;
+  return { reason: reading.reason, status: "unavailable" };
+};
 
 const versionOf = (services: AgentsDetectServices, id: SkillsHarness) =>
   services.vendorCli === undefined
