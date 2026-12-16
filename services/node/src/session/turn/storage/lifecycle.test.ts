@@ -15,6 +15,7 @@ import {
   claimQueuedSessionActivation,
   completeSessionActivation,
   createSession,
+  listSessionEvents,
   readSession,
   readSessionActivation,
   resumeSession,
@@ -443,6 +444,16 @@ describe("turn lifecycle attribution and generation-scoped cost", () => {
       recordedAt: "2026-08-10T08:00:12.000Z",
       row: readTurnRow(database, queued.id),
       steerInto: running.id,
+    });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId,
+      }).items.at(-1),
+    ).toMatchObject({
+      eventType: "turn.steered",
+      payload: { sourceTurnId: running.id, turnId: queued.id },
     });
     expect(
       database

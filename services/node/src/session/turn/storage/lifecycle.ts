@@ -35,6 +35,7 @@ import {
   findSessionGrantRefusal,
   readSession,
   SESSION_AGGREGATE_TYPE,
+  type SessionEventWrite,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
 import { snapshotTurnTools } from "../../storage/tool-selection/index.js";
@@ -156,9 +157,7 @@ const updateSessionRevision = (input: {
   markSessionActivity(input.database, input.row.sessionId, input.recordedAt);
 };
 
-type TurnEventMutation = {
-  readonly eventPayload: Readonly<Record<string, unknown>>;
-  readonly eventType: string;
+type TurnEventMutation = SessionEventWrite & {
   readonly mutateTurn: (input: {
     readonly nextRevision: bigint;
     readonly nextSessionRevision: bigint;

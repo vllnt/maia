@@ -35,7 +35,10 @@ export {
   sessionStartRequestDigest,
   sessionUnarchiveRequestDigest,
 } from "./request-digest.js";
-export { sessionRuntimeProfile } from "./runtime-profile.js";
+export {
+  type SessionEventWrite,
+  sessionRuntimeProfile,
+} from "./runtime-profile.js";
 export {
   defaultSessionTitle,
   forkSessionTitle,
