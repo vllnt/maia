@@ -31,6 +31,7 @@ import {
   type SessionGit,
   snapshotWorktree,
 } from "./git.js";
+import { sessionWorktreePolicy } from "./policy.js";
 import {
   type ProjectScriptRole,
   readSetupScript,
@@ -499,6 +500,13 @@ export type ProjectScriptRun = {
   readonly role: ProjectScriptRole;
 };
 
+/** A teardown sees the worktree without write access, under its own shorter time limit. */
+const TEARDOWN_RUN = {
+  readOnlyWorktree: true,
+  role: "teardown",
+  wallTimeMilliseconds: sessionWorktreePolicy.teardownWallTimeMilliseconds,
+} as const;
+
 /**
  * Runs one of the Session's Project scripts in the contained runner. It sees
  * the repository's Git directory where a worker may read it: a credential in
@@ -519,9 +527,7 @@ export const runProjectScript = Effect.fn("SessionWorktree.runProjectScript")(
       commandId: derivedCommandId(`command_${run.role}`, record.sessionId),
       gitCommonReadable: gitRead !== undefined,
       onSpawn: run.onSpawn,
-      ...(run.role === "teardown"
-        ? { readOnlyWorktree: true, role: "teardown" as const }
-        : {}),
+      ...(run.role === "teardown" ? TEARDOWN_RUN : {}),
       temporaryDirectory: yield* setupTemporaryDirectory(
         input,
         record.sessionId,

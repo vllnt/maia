@@ -61,13 +61,14 @@ Put a `teardown` command beside `setup`:
 }
 ```
 
-The teardown follows the setup's rules: the same command limits, a script file inside the worktree, the same digest rules and the same sandbox. A `teardown` without a `setup` is refused with `configuration_invalid`. The Node reads the teardown command from the Project's `.maia/worktree.json` each time it previews the scripts and right before it removes the worktree, and it reads the script files in the Session's worktree.
+The teardown follows the setup's rules: the same command shape, a script file inside the worktree, the same digest rules and the same sandbox. Its time limit is shorter: 5 minutes, against 15 for setup, because the sweep removes one worktree at a time and a hung teardown holds back every later removal. A `teardown` without a `setup` is refused with `configuration_invalid`. The Node reads the teardown command from the Project's `.maia/worktree.json` each time it previews the scripts and right before it removes the worktree, and it reads the script files in the Session's worktree.
 
 The teardown runs once, in the pruning sweep, right before the Node removes an archived Session's worktree (see [Keep unsaved work](#keep-unsaved-work)). It never runs on archive, because `session unarchive` can bring the Session and its worktree back.
 
 - It sees the worktree read-only, so it cannot change the work the removal keeps.
 - It runs with no leased ports. A Session's port leases end when the Session stops, long before its worktree is removed, and the teardown does not hold them.
 - It never blocks the removal. A teardown that fails, runs past its time limit, cannot start, or is not confirmed is reported and the worktree is still removed. The archive already committed the Session's work to its branch.
+- It reads its script files in the Session's worktree, so a Session that edits a tracked setup or teardown script changes the digest. That teardown is skipped and reported until a person previews and confirms the scripts again.
 
 ## Confirm the script
 

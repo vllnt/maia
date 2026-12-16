@@ -1,10 +1,14 @@
+import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { promisify } from "node:util";
 
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
@@ -12,6 +16,7 @@ import { canonicalJson, hash } from "../../canonical-json/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { executeSessionRequest } from "../application/index.js";
 
+import { sessionWorktreePolicy } from "./policy.js";
 import type { SetupContainment } from "./setup.js";
 import {
   makeCodingFixture,
@@ -44,11 +49,13 @@ type Launch = {
  */
 const openProject = (input: {
   readonly teardown?: readonly string[];
-  readonly teardownScript?: string;
+  /** The teardown script's text, given the fixture root. */
+  readonly teardownScript?: (root: string) => string;
 }) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const root = await makeRoot();
+      await mkdir(join(root, "outside"));
       const launches: Launch[] = [];
       const contain: SetupContainment = (launch) =>
         Effect.sync(() => {
@@ -65,7 +72,7 @@ const openProject = (input: {
         committed: [
           ["README.md", "fixture\n"],
           ["setup.sh", "printf one > setup-ran.txt\n"],
-          ["teardown.sh", input.teardownScript ?? marking],
+          ["teardown.sh", input.teardownScript?.(root) ?? marking],
         ],
         contain,
         ignored: [
@@ -99,7 +106,7 @@ const start = (input: Parameters<typeof openProject>[0]) =>
     return yield* openProject(input);
   });
 
-const withTeardown = (teardownScript?: string) =>
+const withTeardown = (teardownScript?: (root: string) => string) =>
   start({
     teardown: teardownCommand,
     ...(teardownScript === undefined ? {} : { teardownScript }),
@@ -352,8 +359,95 @@ it.effect(
       expect(pruned).toBe(1);
       expect(teardownLaunches(fixture)).toEqual([]);
       expect(yield* present(root)).toBe(false);
-      expect(teardownEvents(fixture, session.id)).toMatchObject([
-        { sessionId: session.id, state: "skipped" },
+      expect(teardownEvents(fixture, session.id)).toEqual([
+        {
+          reason: expect.stringContaining("session.setup.confirm") as unknown,
+          sessionId: session.id,
+          state: "skipped",
+        },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a setup-only confirmation never runs a teardown added after it",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* start({});
+      const session = yield* create(fixture);
+      const confirmed = yield* confirm(fixture, session.id);
+      expect(confirmed.teardown).toBeUndefined();
+      yield* live(fixture.service.prepare(session.id));
+      yield* Effect.promise(() =>
+        writeFile(
+          join(fixture.repository, ".maia", "worktree.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            setup: setupCommand,
+            teardown: teardownCommand,
+          }),
+        ),
+      );
+
+      const { pruned } = yield* workArchiveAndPrune(fixture, session);
+
+      expect(pruned).toBe(1);
+      expect(teardownLaunches(fixture)).toEqual([]);
+      expect(teardownEvents(fixture, session.id)).toEqual([
+        {
+          reason: expect.stringContaining("session.setup.confirm") as unknown,
+          sessionId: session.id,
+          state: "skipped",
+        },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+const execFile = promisify(execFileCallback);
+
+/** The teardown starts a sleeper that holds the named pipe open for writing, so the pipe ends when the sleeper dies. */
+const sleeperScript = (pipe: string) =>
+  `{ printf started; exec sleep 600; } > "${pipe}" &\nwait\n`;
+
+it.effect(
+  "stops a hung teardown at its own limit, shorter than setup's, and still removes the worktree",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* withTeardown((root) =>
+        sleeperScript(join(root, "outside", "sleeper")),
+      );
+      const pipe = join(fixture.root, "outside", "sleeper");
+      yield* Effect.promise(() => execFile("/usr/bin/mkfifo", [pipe]));
+      const session = yield* create(fixture);
+      yield* confirm(fixture, session.id);
+      yield* live(fixture.service.prepare(session.id));
+      const root = yield* worktreeRoot(fixture, session.workspaceId);
+      yield* archive(fixture, session.id);
+      const limit = sessionWorktreePolicy.teardownWallTimeMilliseconds;
+      expect(limit).toBeLessThan(
+        sessionWorktreePolicy.setupWallTimeMilliseconds,
+      );
+      const reader = createReadStream(pipe);
+      const started = once(reader, "data");
+      const ended = once(reader, "end");
+      yield* TestClock.setTime(Date.now());
+      const sweeping = yield* Effect.forkChild(fixture.service.pruneDue);
+      yield* Effect.promise(() => started);
+
+      yield* TestClock.adjust(limit - 1);
+      expect(sweeping.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust(1);
+      const pruned = yield* Fiber.join(sweeping);
+      yield* Effect.promise(() => ended);
+
+      expect(pruned).toBe(1);
+      expect(yield* present(root)).toBe(false);
+      expect(teardownEvents(fixture, session.id)).toEqual([
+        expect.objectContaining({
+          reason: expect.stringContaining("time limit") as unknown,
+          sessionId: session.id,
+          state: "failed",
+        }),
       ]);
     }).pipe(Effect.scoped),
 );
@@ -362,7 +456,7 @@ it.effect(
   "a failing teardown still removes the worktree, keeps the work and reports the reason",
   () =>
     Effect.gen(function* () {
-      const fixture = yield* withTeardown(failing);
+      const fixture = yield* withTeardown(() => failing);
       const session = yield* create(fixture);
       const minted = yield* confirm(fixture, session.id);
       yield* live(fixture.service.prepare(session.id));
