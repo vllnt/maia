@@ -20,6 +20,7 @@ import {
   NIGHTLY_1,
   NIGHTLY_2,
   NIGHTLY_3,
+  NIGHTLY_4,
   platformLayer,
   PROFILE,
   type ReleaseWorld,
@@ -288,6 +289,47 @@ layer(platformLayer)("maia-node release update", (it) => {
       }),
   );
 
+  it.effect(
+    "a refused update still removes what the home no longer keeps",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2, NIGHTLY_3]);
+        yield* setVerdict(world, "diverged");
+
+        yield* refusalOf(updateOn(world)(NIGHTLY_4, yes));
+
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_4,
+        ]);
+      }),
+  );
+
+  it.effect("an expired preview no longer keeps its target", () =>
+    Effect.gen(function* () {
+      const world = yield* selectedAt([NIGHTLY_1]);
+      yield* updateOn(world)(NIGHTLY_2, none);
+      yield* updateOn(world)(NIGHTLY_3, none);
+      yield* Effect.forEach(
+        yield* recordsOf(world),
+        (record) =>
+          writeUpdate(world.layout, {
+            ...record,
+            expiresAt: "1969-12-31T00:00:00.000Z",
+          }),
+        { discard: true },
+      ).pipe(Effect.provide(platformLayer));
+
+      const applied = yield* updateOn(world)(NIGHTLY_4, yes);
+
+      expect(applied.pruned?.removed).toEqual([NIGHTLY_2, NIGHTLY_3]);
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([
+        NIGHTLY_1,
+        NIGHTLY_4,
+      ]);
+    }),
+  );
+
   it.effect("a version it cannot remove does not fail the update", () =>
     Effect.gen(function* () {
       const world = yield* seeded([]);
@@ -303,8 +345,8 @@ layer(platformLayer)("maia-node release update", (it) => {
         applied: true,
         state: "selected_pending_restart",
       });
-      expect(third.pruned?.kept).toContainEqual({
-        reason: expect.stringContaining("not removed"),
+      expect(third.pruned?.failed).toContainEqual({
+        error: expect.stringContaining("No space left"),
         version: NIGHTLY_1,
       });
       expect(yield* names(world.layout.versionsDirectory)).toEqual([

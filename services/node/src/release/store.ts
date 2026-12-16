@@ -28,7 +28,7 @@ import {
   type Selection,
   versionDirectory,
 } from "./layout.js";
-import type { HomeFacts } from "./prune.js";
+import { type HomeFacts, REMOVING_PREFIX } from "./prune.js";
 import { decodeInstallRecord, type InstallRecord } from "./records.js";
 
 export const STAGING_PREFIX = ".staging-";
@@ -561,24 +561,79 @@ export const readStatus = (layout: ReleaseLayout) =>
   });
 
 /** Lists the update records; the caller passes it in, so this module keeps out of the record's import cycle. */
-export type UpdateLister = (
-  layout: ReleaseLayout,
-) => Effect.Effect<
-  readonly { readonly phase: string; readonly to: string }[],
+export type UpdateLister = (layout: ReleaseLayout) => Effect.Effect<
+  readonly {
+    readonly expiresAt: string;
+    readonly phase: string;
+    readonly to: string;
+  }[],
   NodeRuntimeError,
   FileSystem.FileSystem
 >;
 
-/** What a clean-up of installed versions reads, under the install lock: the selection, the completed installs and the unfinished updates. */
+/** True for a folder name a removal of an installed version gives: the prefix, the version and a nonce. */
+const isRemovalName = (name: string) =>
+  Effect.gen(function* () {
+    if (!name.startsWith(REMOVING_PREFIX)) return false;
+    const rest = name.slice(REMOVING_PREFIX.length);
+    const dash = rest.lastIndexOf("-");
+    if (!isNonce(rest.slice(dash + 1))) return false;
+    return Option.isSome(
+      yield* Effect.option(installableVersion(rest.slice(0, dash))),
+    );
+  });
+
+/** The folders earlier removals left in `versions/`: a removal's name and a real directory, never a link. */
+const leftoversIn = (layout: ReleaseLayout) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const names = yield* fileSystem
+      .readDirectory(layout.versionsDirectory)
+      .pipe(Effect.mapError(failedTo("list installed versions")));
+    return yield* Effect.filter(names, (name) =>
+      Effect.gen(function* () {
+        const path = join(layout.versionsDirectory, name);
+        if (!(yield* isRemovalName(name)) || (yield* isSymlink(path))) {
+          return false;
+        }
+        const info = yield* fileSystem
+          .stat(path)
+          .pipe(Effect.mapError(failedTo(`inspect ${name}`)));
+        return info.type === "Directory";
+      }),
+    );
+  });
+
+/**
+ * What a clean-up of installed versions reads, under the install lock, once
+ * the home and `versions/` prove real private directories: the selection,
+ * the completed installs, the leftovers of earlier removals and the updates
+ * still running or awaiting a confirmation that has not expired.
+ */
 export const homeFacts = (layout: ReleaseLayout, list: UpdateLister) =>
   Effect.gen(function* () {
+    yield* requireDirectory(layout.root, {
+      label: "The Maia home",
+      privateMode: true,
+    });
+    yield* requireDirectory(layout.versionsDirectory, {
+      label: "versions/",
+      privateMode: true,
+    });
     const selection = yield* readSelection(layout);
     const { installed } = yield* listInstalled(layout);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
     const unfinished = (yield* list(layout))
-      .filter(({ phase }) => phase === "planned" || phase === "applying")
+      .filter(
+        ({ expiresAt, phase }) =>
+          phase === "applying" ||
+          (phase === "planned" &&
+            DateTime.toEpochMillis(DateTime.makeUnsafe(expiresAt)) > now),
+      )
       .map(({ to }) => to);
     return {
       installed: installed.map(({ version }) => version),
+      leftovers: yield* leftoversIn(layout),
       ...(selection === undefined ? {} : { selection }),
       unfinished,
     } satisfies HomeFacts;

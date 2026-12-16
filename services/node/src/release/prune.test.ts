@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
@@ -30,7 +30,7 @@ import {
 } from "../testing/release-fixture.js";
 
 import { installRelease } from "./install.js";
-import { programPath } from "./layout.js";
+import { layoutOf, programPath, type ReleaseLayout } from "./layout.js";
 import { keepersOf, pruneVersions, REMOVING_PREFIX } from "./prune.js";
 import { homeFacts } from "./store.js";
 import { listUpdates } from "./update-record.js";
@@ -43,31 +43,34 @@ const FOUR = [NIGHTLY_1, NIGHTLY_2, NIGHTLY_3, NIGHTLY_4];
 
 type Files = Layer.Layer<FileSystem.FileSystem | Spawner>;
 
+type Options = {
+  readonly files?: Files;
+  readonly interpreter?: string;
+  /** The home as the command names it; the world's own path by default. */
+  readonly layout?: ReleaseLayout;
+};
+
 const installAt = (
   world: ReleaseWorld,
   version: string,
-  files: Files = platformLayer,
+  options: Options = {},
 ) =>
   installRelease({
-    layout: world.layout,
+    layout: options.layout ?? world.layout,
     listUpdates,
     platform: "darwin-arm64",
     request: version,
   }).pipe(
     Effect.provide(fakeSource(fakeReleases, FAKE_TAGS)),
-    Effect.provide(files),
+    Effect.provide(options.files ?? platformLayer),
     Effect.provide(world.configuration),
   );
 
-const useAt = (
-  world: ReleaseWorld,
-  target: string,
-  options: { readonly files?: Files; readonly interpreter?: string } = {},
-) =>
+const useAt = (world: ReleaseWorld, target: string, options: Options = {}) =>
   useRelease({
     confirmation: { kind: "yes" },
     interpreter: options.interpreter ?? process.execPath,
-    layout: world.layout,
+    layout: options.layout ?? world.layout,
     profile: PROFILE,
     runtimeRootOverride: world.runtimeRoot,
     target,
@@ -77,36 +80,28 @@ const useAt = (
   );
 
 /** Installs and selects each of the four versions in turn, as the updater does, and returns the last switch. */
-const updateThroughFour = (
-  world: ReleaseWorld,
-  options: { readonly files?: Files; readonly interpreter?: string } = {},
-) =>
+const updateThroughFour = (world: ReleaseWorld, options: Options = {}) =>
   Effect.gen(function* () {
     yield* useAt(world, NIGHTLY_1, options);
     yield* Effect.forEach(
       [NIGHTLY_2, NIGHTLY_3],
       (version) =>
-        installAt(world, version, options.files).pipe(
+        installAt(world, version, options).pipe(
           Effect.andThen(useAt(world, version, options)),
         ),
       { discard: true },
     );
-    yield* installAt(world, NIGHTLY_4, options.files);
+    yield* installAt(world, NIGHTLY_4, options);
     return yield* useAt(world, NIGHTLY_4, options);
   });
 
 /** A process that runs the Node bundle of `version` in this home, as a started Node does, until its scope closes. */
-const runningNodeOf = (world: ReleaseWorld, version: string) =>
+const runningNodeOf = (layout: ReleaseLayout, version: string) =>
   ChildProcessSpawner.use((spawner) =>
     spawner.spawn(
       ChildProcess.make(
         "sh",
-        [
-          "-c",
-          "sleep 60; :",
-          "sh",
-          programPath(world.layout, version, "maia-node"),
-        ],
+        ["-c", "sleep 60; :", "sh", programPath(layout, version, "maia-node")],
         { stderr: "ignore", stdin: "ignore", stdout: "ignore" },
       ),
     ),
@@ -193,6 +188,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
           NIGHTLY_4,
         ]);
         expect(last.pruned).toEqual({
+          failed: [],
           kept: [
             { reason: "previous", version: NIGHTLY_3 },
             { reason: "selected", version: NIGHTLY_4 },
@@ -264,7 +260,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
   it.effect("keeps a version a running process uses", () =>
     Effect.gen(function* () {
       const world = yield* seeded([NIGHTLY_1]);
-      const node = yield* runningNodeOf(world, NIGHTLY_1);
+      const node = yield* runningNodeOf(world.layout, NIGHTLY_1);
 
       const last = yield* updateThroughFour(world);
 
@@ -311,10 +307,11 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
 
         expect(last.applied).toBe(true);
         expect(yield* names(world.layout.versionsDirectory)).toEqual(FOUR);
-        expect(last.pruned?.kept).toContainEqual({
-          reason: expect.stringContaining("not removed"),
+        expect(last.pruned?.failed).toContainEqual({
+          error: expect.stringContaining("Operation not permitted"),
           version: NIGHTLY_2,
         });
+        expect(last.pruned?.removed).toEqual([]);
       }),
   );
 
@@ -356,5 +353,131 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         NIGHTLY_2,
       ]);
     }),
+  );
+  it.effect(
+    "keeps a version a process runs through a linked path to the home",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1]);
+        const link = join(world.ambientHome, "linked");
+        yield* fileSystem.symlink(dirname(world.layout.root), link);
+        const layout = layoutOf(join(link, basename(world.layout.root)));
+        yield* runningNodeOf(layout, NIGHTLY_1);
+
+        yield* updateThroughFour(world, { layout });
+
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_3,
+          NIGHTLY_4,
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("touches nothing through a linked versions folder", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const world = yield* seeded([NIGHTLY_1]);
+      yield* useAt(world, NIGHTLY_1);
+      const outside = join(world.ambientHome, "outside");
+      yield* fileSystem.rename(world.layout.versionsDirectory, outside);
+      yield* fileSystem.symlink(outside, world.layout.versionsDirectory);
+      const victim = join(outside, `${REMOVING_PREFIX}${NIGHTLY_2}-1a`);
+      yield* fileSystem.makeDirectory(victim);
+
+      const report = yield* pruneVersions(world.layout, {
+        command: [],
+        facts: homeFacts(world.layout, listUpdates),
+      });
+
+      expect(report.skipped).toContain("symbolic link");
+      expect(yield* fileSystem.exists(victim)).toBe(true);
+    }),
+  );
+
+  it.effect("leaves a folder or a link that only looks like a leftover", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const world = yield* seeded([NIGHTLY_1, NIGHTLY_2]);
+      const outside = join(world.ambientHome, "outside");
+      yield* fileSystem.makeDirectory(outside);
+      const lookalikes = [
+        `${REMOVING_PREFIX}user-folder`,
+        `${REMOVING_PREFIX}${NIGHTLY_1}-not-a-nonce`,
+      ];
+      yield* Effect.forEach(
+        lookalikes,
+        (name) =>
+          fileSystem.makeDirectory(join(world.layout.versionsDirectory, name)),
+        { discard: true },
+      );
+      yield* fileSystem.symlink(
+        outside,
+        join(
+          world.layout.versionsDirectory,
+          `${REMOVING_PREFIX}${NIGHTLY_1}-1b`,
+        ),
+      );
+
+      yield* useAt(world, NIGHTLY_2);
+
+      expect(yield* names(world.layout.versionsDirectory)).toEqual(
+        [
+          `${REMOVING_PREFIX}${NIGHTLY_1}-1b`,
+          ...lookalikes,
+          NIGHTLY_2,
+        ].toSorted(),
+      );
+      expect(yield* fileSystem.exists(outside)).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "reports a removal that fails partway and finishes it next time",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* useAt(world, NIGHTLY_1);
+        yield* installAt(world, NIGHTLY_2);
+        yield* useAt(world, NIGHTLY_2);
+        const locked = join(
+          world.layout.versionsDirectory,
+          NIGHTLY_1,
+          "locked",
+        );
+        yield* fileSystem.makeDirectory(locked);
+        yield* fileSystem.writeFileString(join(locked, "file"), "");
+        yield* fileSystem.chmod(locked, 0o555);
+        yield* installAt(world, NIGHTLY_3);
+
+        const switched = yield* useAt(world, NIGHTLY_3);
+        const leftover =
+          (yield* names(world.layout.versionsDirectory)).find((name) =>
+            name.startsWith(REMOVING_PREFIX),
+          ) ?? "";
+        yield* fileSystem.chmod(
+          join(world.layout.versionsDirectory, leftover, "locked"),
+          0o755,
+        );
+        const next = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: homeFacts(world.layout, listUpdates),
+        });
+
+        expect(switched.pruned?.removed).toEqual([]);
+        expect(switched.pruned?.failed).toEqual([
+          {
+            error: expect.stringContaining("PermissionDenied"),
+            version: NIGHTLY_1,
+          },
+        ]);
+        expect(next.failed).toEqual([]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_2,
+          NIGHTLY_3,
+        ]);
+      }),
   );
 });

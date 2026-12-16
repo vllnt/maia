@@ -1,11 +1,15 @@
 import { join } from "node:path";
 
-import { Effect, FileSystem, Random } from "effect";
+import { Effect, Exit, FileSystem, Option, Random } from "effect";
 
 import { keyValues, LOCAL_RESTORE_POINT } from "../remote/host/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
-import { literally, matchingProcesses } from "./child-process.js";
+import {
+  commandLineOf,
+  literally,
+  matchingProcesses,
+} from "./child-process.js";
 import {
   channelOfVersion,
   compareVersions,
@@ -25,6 +29,11 @@ const NONCE_LIMIT = 2_147_483_647;
 
 /** What the clean-up after an install, an update or a switch did to the completed installs. */
 export type PruneReport = {
+  /** The versions and leftovers of earlier removals it tried and failed to remove, with the error. */
+  readonly failed: readonly {
+    readonly error: string;
+    readonly version: string;
+  }[];
   readonly kept: readonly {
     readonly reason: string;
     readonly version: string;
@@ -35,13 +44,16 @@ export type PruneReport = {
 };
 
 /**
- * What the caller reads from the home under the install lock: the selection
- * (none before the first switch), the completed installs and the targets of
- * planned or applying updates. The caller reads them, so this module stays
- * out of the store's import cycle.
+ * What the caller reads from the home under the install lock, after it
+ * checks that the home and `versions/` are real directories: the selection
+ * (none before the first switch), the completed installs, the names of the
+ * folders earlier removals left (`.removing-<version>-<nonce>`, no link) and
+ * the targets of updates still running or awaiting confirmation. The caller
+ * reads them, so this module stays out of the store's import cycle.
  */
 export type HomeFacts = {
   readonly installed: readonly string[];
+  readonly leftovers: readonly string[];
   readonly selection?: Selection;
   readonly unfinished: readonly string[];
 };
@@ -56,7 +68,7 @@ type KeeperInput = {
   readonly previous?: string;
   /** The versions the restore point of the last switch names. */
   readonly restorePoint: readonly string[];
-  /** The targets of planned or applying updates. */
+  /** The targets of updates still running or awaiting confirmation. */
   readonly unfinished: readonly string[];
 };
 
@@ -106,35 +118,77 @@ const restorePointVersions = (layout: ReleaseLayout) =>
     );
   });
 
-/** Each spelling of a path: as given and through its links. */
-const spellingsOf = (path: string) =>
-  FileSystem.FileSystem.use((fileSystem) => fileSystem.realPath(path)).pipe(
-    Effect.map((real) => [...new Set([path, real])]),
+/**
+ * Each path before a mention of `marker` (followed by `/`, a space or the
+ * end) that could start a path: from the start of `text` or after a space,
+ * so a home whose path holds spaces still counts.
+ */
+const pathsBefore = (text: string, marker: string) => {
+  const mentions = Array.from(
+    text.matchAll(new RegExp(`${literally(marker)}(?=/| |$)`, "gu")),
+    ({ index }) => index,
   );
-
-/** The installed versions whose tree holds the selected Node.js, under any spelling of the home. */
-const holdingInterpreter = (
-  installed: readonly string[],
-  homes: readonly string[],
-  interpreters: readonly string[],
-) =>
-  installed.filter((version) =>
-    homes.some((home) =>
-      interpreters.some((interpreter) =>
-        interpreter.startsWith(`${home}/versions/${version}/`),
-      ),
-    ),
+  const starts = [
+    0,
+    ...Array.from(text.matchAll(/ /gu), ({ index }) => index + 1),
+  ];
+  return mentions.flatMap((end) =>
+    starts
+      .filter((start) => start < end && text[start] === "/")
+      .map((start) => text.slice(start, end)),
   );
+};
 
 /**
- * True when a running process names the version's tree on its command line:
- * `<home>/versions/<version>`, the path the launcher execs, under any of the
- * home's spellings (as given, or through its links).
+ * True when `text` (a path or a command line) names the tree of `version`
+ * in the home whose real path is `home`. Each place before
+ * `/versions/<version>` resolves to its real path first, so a home named
+ * through a link counts. When none resolves, nothing proves the tree belongs
+ * to another home, so it counts.
  */
-const runningFrom = (homes: readonly string[], version: string) =>
-  matchingProcesses(
-    `(${homes.map(literally).join("|")})/versions/${literally(version)}(/| |$)`,
-  ).pipe(Effect.map((ids) => ids.length > 0));
+const namesTreeOf = (home: string, version: string) => (text: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const marker = `/versions/${version}`;
+    if (!new RegExp(`${literally(marker)}(/| |$)`, "u").test(text))
+      return false;
+    const real = yield* Effect.forEach(pathsBefore(text, marker), (path) =>
+      Effect.option(fileSystem.realPath(path)),
+    );
+    const resolved = real.flatMap(Option.toArray);
+    return resolved.length === 0 || resolved.includes(home);
+  });
+
+/** The installed versions whose tree holds the selected Node.js, as written or through its links. */
+const holdingInterpreter = (
+  home: string,
+  installed: readonly string[],
+  interpreter: string,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const real = yield* Effect.option(fileSystem.realPath(interpreter));
+    const spellings = [interpreter, ...Option.toArray(real)];
+    return yield* Effect.filter(installed, (version) =>
+      Effect.map(
+        Effect.forEach(spellings, namesTreeOf(home, version)),
+        (found) => found.includes(true),
+      ),
+    );
+  });
+
+/**
+ * True when a running process names the version's tree in this home on its
+ * command line, the path the launcher execs, under any spelling of the home.
+ */
+const runningFrom = (home: string, version: string) =>
+  matchingProcesses(`${literally(`/versions/${version}`)}(/| |$)`).pipe(
+    Effect.flatMap((ids) => Effect.forEach(ids, commandLineOf)),
+    Effect.flatMap((lines) =>
+      Effect.forEach(lines, namesTreeOf(home, version)),
+    ),
+    Effect.map((found) => found.includes(true)),
+  );
 
 /** Moves the version out of the listing in one rename, then removes its files. */
 const removeVersion = (layout: ReleaseLayout, version: string) =>
@@ -146,43 +200,65 @@ const removeVersion = (layout: ReleaseLayout, version: string) =>
       `${REMOVING_PREFIX}${version}-${suffix}`,
     );
     yield* fileSystem.rename(versionDirectory(layout, version), aside);
-    yield* fileSystem.remove(aside, { recursive: true }).pipe(Effect.ignore);
+    yield* fileSystem.remove(aside, { recursive: true });
   });
 
-/** Removes what an earlier clean-up moved aside and could not finish; a failure waits for the next one. */
-const sweepRemoved = (layout: ReleaseLayout) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.readDirectory(layout.versionsDirectory).pipe(
-      Effect.flatMap((names) =>
-        Effect.forEach(
-          names.filter((name) => name.startsWith(REMOVING_PREFIX)),
-          (name) =>
-            fileSystem.remove(join(layout.versionsDirectory, name), {
-              recursive: true,
-            }),
-          { discard: true },
-        ),
-      ),
-    ),
-  ).pipe(Effect.ignore);
+type Settled =
+  | string
+  | { readonly error: string; readonly version: string }
+  | { readonly reason: string; readonly version: string };
 
 const settleIn =
-  (layout: ReleaseLayout, homes: readonly string[]) =>
+  (layout: ReleaseLayout, home: string) =>
   (version: string, keep: string | undefined) =>
     Effect.gen(function* () {
       if (keep !== undefined) return { reason: keep, version };
-      if (yield* runningFrom(homes, version)) {
+      const running = yield* Effect.result(runningFrom(home, version));
+      if (running._tag === "Failure") {
+        return { reason: `not removed: ${running.failure.message}`, version };
+      }
+      if (running.success) {
         return { reason: "a running process uses it", version };
       }
-      yield* removeVersion(layout, version);
-      return version;
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.succeed({ reason: `not removed: ${error.message}`, version }),
-      ),
-    );
+      return yield* removeVersion(layout, version).pipe(
+        Effect.as<Settled>(version),
+        Effect.catch((error) =>
+          Effect.succeed({ error: error.message, version }),
+        ),
+      );
+    });
+
+/** Removes what an earlier clean-up moved aside and could not finish; the report names a failure, and the next clean-up tries again. */
+const sweepLeftover = (layout: ReleaseLayout) => (name: string) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.remove(join(layout.versionsDirectory, name), {
+      recursive: true,
+    }),
+  ).pipe(
+    Effect.as<Settled>(name),
+    Effect.catch((error) =>
+      Effect.succeed({ error: error.message, version: name }),
+    ),
+  );
+
+/** Sorts what each version and leftover came to; a removed leftover was never an install, so `removed` leaves it out. */
+const reportOf = (
+  installed: readonly string[],
+  settled: readonly Settled[],
+): PruneReport => ({
+  failed: settled.flatMap((entry) =>
+    typeof entry !== "string" && "error" in entry ? [entry] : [],
+  ),
+  kept: settled.flatMap((entry) =>
+    typeof entry !== "string" && "reason" in entry ? [entry] : [],
+  ),
+  removed: settled.flatMap((entry) =>
+    typeof entry === "string" && installed.includes(entry) ? [entry] : [],
+  ),
+});
 
 const skipped = (reason: string): PruneReport => ({
+  failed: [],
   kept: [],
   removed: [],
   skipped: `${reason} Nothing was removed.`,
@@ -193,7 +269,7 @@ const keepersIn = (
   layout: ReleaseLayout,
   input: Omit<HomeFacts, "selection"> & {
     readonly command: readonly string[];
-    readonly homes: readonly string[];
+    readonly home: string;
     readonly selection: Selection;
   },
 ) =>
@@ -203,10 +279,10 @@ const keepersIn = (
       command: input.command,
       current,
       installed: input.installed,
-      interpreter: holdingInterpreter(
+      interpreter: yield* holdingInterpreter(
+        input.home,
         input.installed,
-        input.homes,
-        yield* spellingsOf(interpreter),
+        interpreter,
       ),
       ...(previous === undefined ? {} : { previous }),
       restorePoint: yield* restorePointVersions(layout),
@@ -226,31 +302,64 @@ export type PruneInput = {
 
 /**
  * Removes every completed install the home does not keep (`keepersOf`) and
- * no running process uses. It reads everything first: when it cannot read
- * the facts, the restore point or a spelling of the home, or the home selects
- * no version, it removes nothing, and a version whose process check fails
- * stays. The caller holds the install lock. It never fails and reports what
- * it removed and why each other version stays.
+ * no running process uses, then the leftovers of earlier removals. It reads
+ * everything first: when it cannot read the facts, the restore point or the
+ * real path of the home, or the home selects no version, it removes nothing,
+ * and a version whose process check fails stays. The caller holds the
+ * install lock. It never fails; it reports what it removed, what it failed
+ * to remove and why each other version stays.
  */
 export const pruneVersions = (layout: ReleaseLayout, input: PruneInput) =>
   Effect.gen(function* () {
-    yield* sweepRemoved(layout);
+    const fileSystem = yield* FileSystem.FileSystem;
     const facts = yield* input.facts;
-    const { installed, selection } = facts;
+    const { installed, leftovers, selection } = facts;
     if (selection === undefined) return skipped("No version is selected.");
-    const homes = yield* spellingsOf(layout.root);
+    const home = yield* fileSystem.realPath(layout.root);
     const keepers = yield* keepersIn(layout, {
       ...facts,
       command: input.command,
-      homes,
+      home,
       selection,
     });
-    const settle = settleIn(layout, homes);
-    const settled = yield* Effect.forEach(installed, (version) =>
-      settle(version, keepers.get(version)),
-    );
-    return {
-      kept: settled.filter((entry) => typeof entry !== "string"),
-      removed: settled.filter((entry) => typeof entry === "string"),
-    } satisfies PruneReport;
+    const settle = settleIn(layout, home);
+    const settled = [
+      ...(yield* Effect.forEach(installed, (version) =>
+        settle(version, keepers.get(version)),
+      )),
+      ...(yield* Effect.forEach(leftovers, sweepLeftover(layout))),
+    ];
+    return reportOf(installed, settled);
   }).pipe(Effect.catch((error) => Effect.succeed(skipped(error.message))));
+
+/**
+ * Runs `attempt` and then the clean-up, whatever its outcome: a result gains
+ * the report, and a failure or an interruption still removes what the home
+ * no longer keeps, so a home whose updates keep failing does not fill up.
+ * The caller holds the install lock around both.
+ */
+export const prunedAfter =
+  <TResult extends object>(
+    layout: ReleaseLayout,
+    input: {
+      readonly command: (result: TResult) => readonly string[];
+      readonly facts: PruneInput["facts"];
+    },
+  ) =>
+  <TError, TServices>(attempt: Effect.Effect<TResult, TError, TServices>) =>
+    attempt.pipe(
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit)
+          ? Effect.void
+          : pruneVersions(layout, { command: [], facts: input.facts }),
+      ),
+      Effect.flatMap((result) =>
+        Effect.map(
+          pruneVersions(layout, {
+            command: input.command(result),
+            facts: input.facts,
+          }),
+          (pruned) => ({ ...result, pruned }),
+        ),
+      ),
+    );

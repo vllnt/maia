@@ -2,7 +2,6 @@ import { dirname, isAbsolute, join } from "node:path";
 
 import { Effect, FileSystem, Option, Schema } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { NODE_BUNDLE_FILES } from "../bundle/index.js";
 import {
@@ -24,7 +23,7 @@ import {
   versionDirectory,
 } from "./layout.js";
 import { requireNoLivePnpm, runPnpmInstall } from "./pnpm.js";
-import { type PruneReport, pruneVersions } from "./prune.js";
+import { prunedAfter, type PruneReport } from "./prune.js";
 import {
   decodeInstallRecord,
   decodeJournal,
@@ -72,29 +71,24 @@ export type InstallResult = {
 };
 
 /**
- * After an install, under its lock: the clean-up, which keeps the version
- * the command installed. It needs the update records, which the caller lists
- * (`list`); without them it removes nothing.
+ * Under the install lock, after an install whatever its outcome: the
+ * clean-up, which keeps the version the command installed. It needs the
+ * update records, which the caller lists (`list`); without them the install
+ * removes nothing.
  */
-const thenPrune = (layout: ReleaseLayout, list: undefined | UpdateLister) =>
-  Effect.flatMap(
-    (
-      result: InstallResult,
-    ): Effect.Effect<
-      InstallResult,
-      never,
-      ChildProcessSpawner | FileSystem.FileSystem
-    > =>
-      list === undefined
-        ? Effect.succeed(result)
-        : Effect.map(
-            pruneVersions(layout, {
-              command: [result.record.version],
-              facts: homeFacts(layout, list),
-            }),
-            (pruned) => ({ ...result, pruned }),
-          ),
-  );
+const thenPrune =
+  (layout: ReleaseLayout, list: undefined | UpdateLister) =>
+  <TError, TServices>(
+    install: Effect.Effect<InstallResult, TError, TServices>,
+  ) =>
+    list === undefined
+      ? install
+      : install.pipe(
+          prunedAfter(layout, {
+            command: (result: InstallResult) => [result.record.version],
+            facts: homeFacts(layout, list),
+          }),
+        );
 
 export const resolveRequest = (request: string) =>
   request === "nightly" || request === "canary"

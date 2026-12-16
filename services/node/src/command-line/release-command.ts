@@ -600,9 +600,17 @@ const formatStatus = (
 
 /** The line that names the installed versions a command removed, or nothing. */
 const prunedLine = (pruned: PruneReport | undefined): string =>
-  pruned === undefined || pruned.removed.length === 0
+  pruned === undefined
     ? ""
-    : `Removed installed versions: ${pruned.removed.join(", ")}.\n`;
+    : [
+        pruned.removed.length === 0
+          ? ""
+          : `Removed installed versions: ${pruned.removed.join(", ")}.\n`,
+        ...pruned.failed.map(
+          ({ error, version }) => `Could not remove ${version}: ${error}\n`,
+        ),
+        pruned.skipped === undefined ? "" : `${pruned.skipped}\n`,
+      ].join("");
 
 const formatUse = (
   result: Extract<NodeReleaseResult, { command: "release.use" }>,

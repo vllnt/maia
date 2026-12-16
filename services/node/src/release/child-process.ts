@@ -80,7 +80,32 @@ export const runProcess = (
   });
 
 const PGREP = "/usr/bin/pgrep";
+const PS = "/bin/ps";
 const PROBE_DEADLINE = "30 seconds";
+
+const probe = (name: string, program: string, arguments_: readonly string[]) =>
+  runProcess(
+    name,
+    ChildProcess.make(program, arguments_, {
+      env: {},
+      extendEnv: false,
+      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+    }),
+    PROBE_DEADLINE,
+  ).pipe(
+    Effect.flatMap(({ exitCode, stdout }) =>
+      exitCode === 0 || exitCode === 1
+        ? Effect.succeed(exitCode === 0 ? stdout : "")
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "release_failed",
+              `the process list is unavailable (${name} exit ${String(exitCode)})`,
+            ),
+          ),
+    ),
+  );
 
 /** `text` as an extended regular expression that matches it and nothing else. */
 export const literally = (text: string): string =>
@@ -93,25 +118,12 @@ export const literally = (text: string): string =>
  * evidence. A list `pgrep` cannot read proves nothing, so that fails.
  */
 export const matchingProcesses = (pattern: string) =>
-  runProcess(
-    "pgrep",
-    ChildProcess.make(PGREP, ["-f", "--", pattern], {
-      env: {},
-      extendEnv: false,
-      stderr: "pipe",
-      stdin: "ignore",
-      stdout: "pipe",
-    }),
-    PROBE_DEADLINE,
-  ).pipe(
-    Effect.flatMap(({ exitCode, stdout }) =>
-      exitCode === 0 || exitCode === 1
-        ? Effect.succeed(stdout.trim().split("\n").filter(Boolean))
-        : Effect.fail(
-            makeNodeRuntimeError(
-              "release_failed",
-              `the process list is unavailable (pgrep exit ${String(exitCode)})`,
-            ),
-          ),
-    ),
+  probe("pgrep", PGREP, ["-f", "--", pattern]).pipe(
+    Effect.map((stdout) => stdout.trim().split("\n").filter(Boolean)),
+  );
+
+/** The whole command line of a running process, or nothing once it has gone. */
+export const commandLineOf = (id: string) =>
+  probe("ps", PS, ["-ww", "-o", "args=", "-p", id]).pipe(
+    Effect.map((stdout) => stdout.trim()),
   );
