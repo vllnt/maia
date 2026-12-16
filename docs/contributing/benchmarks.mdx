@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 29 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 30 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of eight stories unattended
+`pnpm bench:measure` measures the KPIs of ten stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -824,6 +824,7 @@ pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure self-setup [--runs 3]
+pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -894,6 +895,21 @@ record does not count. An answer is a completed assistant message
   the stand-in is the host's signed-in agent. A doctor that reports a
   failing check, or no registered Project, fails the story. The clock (`setup`) runs from
   writing the fresh root to the Project list.
+- `backup-and-restore`: Node A answers a first message, takes an online
+  snapshot with `maia node snapshot create` while it runs, and stops.
+  Node B, a fresh root and profile with its own stand-in, restores it with
+  `maia node snapshot restore --yes` and starts again; Node A's files stay
+  on disk, as another profile on the same machine keeps them. On Node B
+  the Session must keep its finished turn, and the story's verifier must
+  pass: every finished Session reads back its events, with
+  `turn.completed`, and its transcript, with the agent's answer
+  (`maia session history read`). A message to the restored Session must
+  then launch no agent: the Node refuses it, or its turn does not complete
+  within 30 seconds. After `maia integration plan codex` and
+  `maia integration apply codex`, the step that approves an agent's
+  executable, the Session must answer. Each check is judged on its own,
+  so a failed run names every broken one. The clock (`restore`) runs from
+  the snapshot to the verifier's verdict.
 - `idle-footprint`: the Node's PSS (`node-pss-<n>`), and the PSS and the
   resident set (`VmRSS`) of the Node with every descendant process
   (`tree-pss-<n>`, `tree-rss-<n>`), after `<n>` Sessions have answered and
@@ -1051,8 +1067,8 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `first-run`, `self-setup`, `start-and-send`, `steer`,
-`resume-after-restart` and `resume-after-kill`, with fewer runs than
+By default it runs `backup-and-restore`, `first-run`, `self-setup`,
+`start-and-send`, `steer`, `resume-after-restart` and `resume-after-kill`, with fewer runs than
 `bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks

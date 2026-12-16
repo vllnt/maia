@@ -66,6 +66,7 @@ export const COVERAGE_SCHEMA = /** @type {const} */ ("maia.bench.coverage/v1");
  * @type {Readonly<Record<string, ReadonlyArray<string>>>}
  */
 export const CANARY_PLAN = {
+  ["backup-and-restore"]: ["--runs", "1"],
   ["first-run"]: ["--runs", "1"],
   ["resume-after-kill"]: ["--runs", "3"],
   ["resume-after-restart"]: ["--runs", "3"],

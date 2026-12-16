@@ -111,6 +111,19 @@ const turnKey = (id, content = false) =>
 const eventsKey = (/** @type {string} */ id) =>
   `session events list --session ${id} --limit 32`;
 const queueKey = (/** @type {string} */ id) => `session turn queue ${id}`;
+const historyKey = (/** @type {string} */ id) => `session history read ${id}`;
+/** A transcript of one turn, as `session history read` gives it. @param {string} input @param {string} answer @returns {Reply} */
+const transcript = (input, answer) =>
+  ok("session history read", {
+    executor: "codex-cli",
+    messages: [
+      { index: 0, role: "user", text: input, truncated: false },
+      { index: 1, role: "tool", text: "git status", truncated: false },
+      { index: 2, role: "assistant", text: answer, truncated: false },
+    ],
+    method: "session.history.read",
+    offset: 0,
+  });
 const receiptsKey = (/** @type {string} */ method) =>
   `receipt list --method ${method} --limit 32`;
 const someReceipts = flat("receipt list", { items: [{}] });
@@ -140,6 +153,7 @@ const sessionReplies = (id) => {
     [turnKey(id), turn(input, answer)],
     [turnKey(id, true), turn(input, answer)],
     [eventsKey(id), events(id === "remote" ? busy : typical)],
+    [historyKey(id), transcript(input, answer)],
     [queueKey(id), ok("session turn queue", { queue: [] })],
   ];
 };
@@ -218,6 +232,10 @@ const verify = (id, overrides = {}) => {
 
 /** What a Node with the story's outcome missing looks like: replies to swap into the healthy one. @type {ReadonlyArray<readonly [string, World]>} */
 const MUTATIONS = [
+  [
+    "backup-and-restore",
+    [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
+  ],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
   ["first-run", [["status", flat("status", { lifecycle: "starting" })]]],
   ["fork", [[turnKey("s2", true), turn("What is the codeword?", "no idea")]]],
@@ -407,4 +425,35 @@ void test("a story with a fault is unsupported until that fault fires", () => {
     assert.equal(status, 3, id);
     assert.match(reason ?? "", /fault did not fire/u);
   });
+});
+
+void test("backup-and-restore passes on a restored Node that reads back, and fails as the canary that cannot read its events", () => {
+  const recordedPass = verify("backup-and-restore");
+  assert.equal(recordedPass.status, 0, recordedPass.reason ?? "no reason");
+  const storageCorrupt = {
+    body: {
+      error: {
+        code: "storage_corrupt",
+        message: "The persisted session event is invalid.",
+      },
+      ok: false,
+    },
+    status: 70,
+  };
+  const world = patched(healthyWorld(worldSize("backup-and-restore")), [
+    [eventsKey("s1"), storageCorrupt],
+  ]);
+  const recordedFail = verify("backup-and-restore", { world });
+  assert.equal(recordedFail.status, 1);
+  assert.match(
+    recordedFail.reason ?? "",
+    /maia session events list --session s1 --limit 32 did not answer/u,
+  );
+  const lost = patched(healthyWorld(worldSize("backup-and-restore")), [
+    [eventsKey("s2"), events(["turn.queued", "turn.started"])],
+  ]);
+  assert.match(
+    verify("backup-and-restore", { world: lost }).reason ?? "",
+    /s2 lost its turn.completed event/u,
+  );
 });

@@ -204,6 +204,7 @@ void test("a flag without its value fails", () => {
 void test("--warmup counts for a KPI that runs warm-up and fails for one that runs none", () => {
   assert.equal(parseArguments(["steer", "--warmup", "2"]).options.warmup, 2);
   [
+    "backup-and-restore",
     "first-run",
     "install",
     "idle-footprint",
