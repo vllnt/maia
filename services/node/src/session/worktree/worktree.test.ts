@@ -64,6 +64,18 @@ describe("coding Session worktree policy", () => {
     expect(
       await parse({ schemaVersion: 1, workerSkills: false }),
     ).toMatchObject({ success: { copy: [], workerSkills: false } });
+    expect(
+      await parse({
+        schemaVersion: 1,
+        setup: ["/bin/sh", "setup.sh"],
+        teardown: ["/bin/sh", "teardown.sh"],
+      }),
+    ).toMatchObject({
+      success: {
+        setup: ["/bin/sh", "setup.sh"],
+        teardown: ["/bin/sh", "teardown.sh"],
+      },
+    });
     const rejected = await Promise.all(
       [
         { schemaVersion: 1, workerSkills: "off" },
@@ -73,6 +85,8 @@ describe("coding Session worktree policy", () => {
         { copy: ["../x"], schemaVersion: 1 },
         { schemaVersion: 1, setup: [] },
         { schemaVersion: 1, setup: "pnpm install" },
+        { schemaVersion: 1, teardown: ["/bin/sh", "teardown.sh"] },
+        { schemaVersion: 1, setup: ["/bin/sh", "s.sh"], teardown: [] },
         { schemaVersion: 1, shell: "sh -c 'curl x | sh'" },
       ].map(parse),
     );

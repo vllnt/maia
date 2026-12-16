@@ -36,13 +36,43 @@ const logBlocked = (
     ]),
   ).pipe(Effect.as(false));
 
+/** The Project's teardown of one Session, run right before its removal; it never fails. */
+export type TeardownBeforeRemoval = (
+  record: SessionWorktreeRecord,
+) => Effect.Effect<void>;
+
+/**
+ * The removal plan once the Project's teardown ran, or none when blocked.
+ * The teardown waits for a first plan that admits the removal; the Node then
+ * plans again, so the removal applies to the worktree the teardown left.
+ */
+const planAfterTeardown = Effect.fn("SessionWorktree.planAfterTeardown")(
+  function* (
+    input: SessionWorktreeServiceInput,
+    record: SessionWorktreeRecord,
+    teardown: TeardownBeforeRemoval,
+  ) {
+    const admitted = yield* input.worktrees.planRemove(record.workspaceId);
+    if (!admitted.plan.eligible) {
+      yield* logBlocked(record, admitted.plan.blockers);
+      return false as const;
+    }
+    yield* teardown(record);
+    const { plan } = yield* input.worktrees.planRemove(record.workspaceId);
+    if (plan.eligible) return plan;
+    yield* logBlocked(record, plan.blockers);
+    return false as const;
+  },
+);
+
 /** Plans and applies the removal; answers its proof, or none when blocked. */
 const removeWorktree = Effect.fn("SessionWorktree.removeWorktree")(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
+  teardown: TeardownBeforeRemoval,
 ) {
-  const { plan } = yield* input.worktrees.planRemove(record.workspaceId);
-  if (!plan.eligible) return yield* logBlocked(record, plan.blockers);
+  const plan = yield* planAfterTeardown(input, record, teardown);
+  if (plan === false) return false;
   const commandId = derivedCommandId(
     "command_prune",
     record.sessionId,
@@ -73,6 +103,7 @@ const removeWorktree = Effect.fn("SessionWorktree.removeWorktree")(function* (
 export const pruneOne = Effect.fn("SessionWorktree.pruneOne")(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
+  teardown: TeardownBeforeRemoval,
 ) {
   const { latestOperation } = yield* input.worktrees.status(record.workspaceId);
   const identity = yield* input.database.readExecutionWorktreeIdentity(
@@ -83,7 +114,7 @@ export const pruneOne = Effect.fn("SessionWorktree.pruneOne")(function* (
     latestOperation.state !== "succeeded" ||
     identity.lifecycleState !== "removed"
   )
-    return yield* removeWorktree(input, record);
+    return yield* removeWorktree(input, record, teardown);
   yield* input.database.sessionWorktrees.recordRemoved({
     cleanupCommandId: latestOperation.commandId,
     cleanupOperationId: latestOperation.id,
@@ -95,8 +126,9 @@ export const pruneOne = Effect.fn("SessionWorktree.pruneOne")(function* (
 const pruneLogged = (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
+  teardown: TeardownBeforeRemoval,
 ): Effect.Effect<boolean> =>
-  pruneOne(input, record).pipe(
+  pruneOne(input, record, teardown).pipe(
     Effect.catch((error) =>
       Effect.logWarning(
         "maia.node.session_worktree_prune_failed",
@@ -108,9 +140,13 @@ const pruneLogged = (
     ),
   );
 
-/** Prunes the archived worktrees whose delay has passed; answers the count. */
+/**
+ * Prunes the archived worktrees whose delay has passed, each after its
+ * Project's teardown; answers the count.
+ */
 export const pruneDue = (
   input: SessionWorktreeServiceInput,
+  teardown: TeardownBeforeRemoval,
 ): Effect.Effect<number> =>
   DateTime.now.pipe(
     Effect.flatMap((now) =>
@@ -120,7 +156,7 @@ export const pruneDue = (
       ),
     ),
     Effect.flatMap((due) =>
-      Effect.forEach(due, (record) => pruneLogged(input, record)),
+      Effect.forEach(due, (record) => pruneLogged(input, record, teardown)),
     ),
     Effect.map((outcomes) => outcomes.filter(Boolean).length),
     Effect.catch(() => Effect.succeed(0)),
