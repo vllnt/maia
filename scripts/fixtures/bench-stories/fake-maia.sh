@@ -4,7 +4,10 @@
 # the fake knows, printed to stdout, or to stderr when a `.status` file beside
 # it holds a non-zero exit code. On its nth call, a command answers with
 # `<name>#<n>.json` instead when that file exists, so a command can answer
-# differently each time. Any other command is an unknown command (64).
+# differently each time. Any other command is an unknown command (64). It
+# reads its standard input to the end first, so a caller that pipes input
+# never writes to a closed pipe.
+[ -t 0 ] || cat > /dev/null
 shift
 name=
 for argument in "$@"; do name="${name:+${name}_}${argument}"; done

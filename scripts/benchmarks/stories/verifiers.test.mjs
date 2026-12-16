@@ -1333,3 +1333,17 @@ void test("the team-roles replies recorded from a canary pass, and fail on a cha
   });
   assert.deepEqual(missed, []);
 });
+
+void test("the fake CLI reads piped input to the end, so the caller never writes to a closed pipe", () => {
+  const replies = repliesOf([["version", flat("version", { version: "1" })]]);
+  const { status } = runCommand({
+    arguments: ["--json", "version"],
+    command: cli,
+    cwd: scratch,
+    environment: { ["FAKE_MAIA_REPLIES"]: replies },
+    input: "x".repeat(1 << 20),
+    timeoutMilliseconds: 30_000,
+  });
+  rmSync(replies, { force: true, recursive: true });
+  assert.equal(status, 0);
+});
