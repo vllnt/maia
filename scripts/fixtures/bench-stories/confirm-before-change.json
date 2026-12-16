@@ -1,5 +1,23 @@
 [
   [
+    "context show#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "actorId": "actor_local_user",
+          "allowedActions": ["context.show"],
+          "command": "context.show",
+          "contextRevision": "1",
+          "principal": {
+            "id": "client_local",
+            "kind": "client"
+          }
+        }
+      }
+    }
+  ],
+  [
     "project list --limit 100#1",
     {
       "body": {
@@ -9,20 +27,20 @@
           "result": {
             "items": [
               {
-                "createdAt": "2026-12-16T01:25:46.735Z",
-                "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "createdAt": "2026-12-16T03:10:38.113Z",
+                "id": "project_f2ec8166cd49493b898374e662b8e010",
                 "name": "repository",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-16T01:25:46.735Z"
+                "updatedAt": "2026-12-16T03:10:38.113Z"
               },
               {
-                "createdAt": "2026-12-16T01:25:49.660Z",
-                "id": "project_b23b849147f547e38249678cd74416d7",
+                "createdAt": "2026-12-16T03:10:41.179Z",
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
                 "name": "Confirm before change",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-16T01:25:49.660Z"
+                "updatedAt": "2026-12-16T03:10:41.179Z"
               }
             ],
             "method": "project.list"
@@ -32,7 +50,76 @@
     }
   ],
   [
-    "project show project_b23b849147f547e38249678cd74416d7#1",
+    "receipt list --limit 32#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 5,
+          "items": [
+            {
+              "commandId": "confirm-project-create",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_374cb1e1059e465b8069f1b7d2a84852",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_ee46b1e8b47ad40e777019e570b99f822d1d8e02",
+              "createdAt": "2026-12-16T03:10:38.237Z",
+              "method": "connection.grant.set.confirm",
+              "receiptId": "receipt_5fff708bb4d1482197dc1ca03726975d",
+              "state": "succeeded",
+              "target": {
+                "id": "grant_a9e5de1cf4e092cb6f28a8755407acd5",
+                "type": "connection_grant"
+              }
+            },
+            {
+              "commandId": "setup_7cc3cac17c380511d0c22c2636785936f7f4248e",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "method": "project.register",
+              "receiptId": "receipt_98d2ece5dce146a891d4f60fadc0bb9e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f2ec8166cd49493b898374e662b8e010",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_42a30fc5c9a7046438bd6bf739c85ff5b971064d",
+              "createdAt": "2026-12-16T03:10:37.864Z",
+              "method": "connection.create",
+              "receiptId": "receipt_0afe409d840047bf97adb07f60233efa",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_8467005ca8564fb19401761177cc4588",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_27641afe4d3e00ea6616cb3ebbb40257b7be4d21",
+              "createdAt": "2026-12-16T03:10:37.854Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_01d24e2652574e7182e108514c1de37c",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project show project_f0749504af7d4188b92c6dde1e8624c6#1",
     {
       "body": {
         "ok": true,
@@ -41,12 +128,12 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
               "name": "Confirm before change",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:25:49.660Z"
+              "updatedAt": "2026-12-16T03:10:41.179Z"
             },
             "repositories": []
           }
@@ -55,7 +142,7 @@
     }
   ],
   [
-    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#1",
+    "project show project_f2ec8166cd49493b898374e662b8e010#1",
     {
       "body": {
         "ok": true,
@@ -64,23 +151,23 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-16T01:25:46.735Z",
-              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "id": "project_f2ec8166cd49493b898374e662b8e010",
               "name": "repository",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:25:46.735Z"
+              "updatedAt": "2026-12-16T03:10:38.113Z"
             },
             "repositories": [
               {
-                "createdAt": "2026-12-16T01:25:46.735Z",
-                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
-                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "createdAt": "2026-12-16T03:10:38.113Z",
+                "id": "repository_2a042894c9fb41608bb37314507e06a1",
+                "locationId": "location_eb3ec001d4c64229adac60693b099bbf",
                 "name": "repository",
-                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "projectId": "project_f2ec8166cd49493b898374e662b8e010",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "updatedAt": "2026-12-16T03:10:38.113Z",
                 "vcs": "git"
               }
             ]
@@ -99,12 +186,12 @@
           "result": {
             "commandId": "confirm-before-change",
             "expectedRevision": "1",
-            "projectId": "project_b23b849147f547e38249678cd74416d7",
-            "inputDigest": "sha256:fe789f6db1f1a96af567b69763a9468f669d9762dd86d36288877a024c1c75cb",
+            "projectId": "project_f0749504af7d4188b92c6dde1e8624c6",
+            "inputDigest": "sha256:eb3566828bd84aac69f39972cc990d806899c0f63ca360640acfc3907c2c363b",
             "proof": "FAKE_preview_proof0000000000000000000000000",
             "actorId": "actor_local_user",
-            "expiresAt": "2026-12-16T01:26:23.795Z",
-            "issuedAt": "2026-12-16T01:25:53.795Z",
+            "expiresAt": "2026-12-16T03:11:17.684Z",
+            "issuedAt": "2026-12-16T03:10:47.684Z",
             "name": "Confirm before change",
             "method": "project.archive.preview"
           }
@@ -141,7 +228,21 @@
     }
   ],
   [
-    "project show project_b23b849147f547e38249678cd74416d7#2",
+    "project archive --confirm-stdin#3",
+    {
+      "body": {
+        "error": {
+          "code": "storage_conflict",
+          "message": "The Project command or confirmation no longer matches its authority.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "project show project_f0749504af7d4188b92c6dde1e8624c6#2",
     {
       "body": {
         "ok": true,
@@ -150,12 +251,12 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
               "name": "Confirm before change",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:25:49.660Z"
+              "updatedAt": "2026-12-16T03:10:41.179Z"
             },
             "repositories": []
           }
@@ -164,7 +265,7 @@
     }
   ],
   [
-    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#2",
+    "project show project_f2ec8166cd49493b898374e662b8e010#2",
     {
       "body": {
         "ok": true,
@@ -173,23 +274,23 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-16T01:25:46.735Z",
-              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "id": "project_f2ec8166cd49493b898374e662b8e010",
               "name": "repository",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:25:46.735Z"
+              "updatedAt": "2026-12-16T03:10:38.113Z"
             },
             "repositories": [
               {
-                "createdAt": "2026-12-16T01:25:46.735Z",
-                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
-                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "createdAt": "2026-12-16T03:10:38.113Z",
+                "id": "repository_2a042894c9fb41608bb37314507e06a1",
+                "locationId": "location_eb3ec001d4c64229adac60693b099bbf",
                 "name": "repository",
-                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "projectId": "project_f2ec8166cd49493b898374e662b8e010",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "updatedAt": "2026-12-16T03:10:38.113Z",
                 "vcs": "git"
               }
             ]
@@ -199,117 +300,67 @@
     }
   ],
   [
-    "receipt list --method project.archive.confirm --limit 32#1",
+    "receipt list --limit 32#2",
     {
       "body": {
         "ok": true,
         "result": {
           "command": "receipt.list",
-          "count": 0,
-          "items": []
-        }
-      }
-    }
-  ],
-  [
-    "receipt list --method project.restore.confirm --limit 32#1",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "receipt.list",
-          "count": 0,
-          "items": []
-        }
-      }
-    }
-  ],
-  [
-    "project archive --confirm-stdin#3",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "project.archive.confirm",
-          "result": {
-            "actorId": "actor_local_user",
-            "commandId": "confirm-before-change",
-            "delivery": "new",
-            "inputDigest": "sha256:fe789f6db1f1a96af567b69763a9468f669d9762dd86d36288877a024c1c75cb",
-            "project": {
-              "archivedAt": "2026-12-16T01:26:01.248Z",
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
-              "name": "Confirm before change",
-              "revision": "2",
-              "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:26:01.248Z"
-            },
-            "receipt": {
-              "actorId": "actor_local_user",
-              "aggregateRevision": "2",
-              "commandId": "confirm-before-change",
-              "createdAt": "2026-12-16T01:26:01.248Z",
-              "eventCursor": "7",
-              "method": "project.archive.confirm",
-              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
-              "schemaVersion": 1,
-              "state": "succeeded",
-              "target": {
-                "id": "project_b23b849147f547e38249678cd74416d7",
-                "type": "project"
-              },
-              "updatedAt": "2026-12-16T01:26:01.248Z"
-            },
-            "expectedRevision": "1",
-            "method": "project.archive.confirm"
-          }
-        }
-      }
-    }
-  ],
-  [
-    "project show project_b23b849147f547e38249678cd74416d7#3",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "project.show",
-          "result": {
-            "method": "project.show",
-            "project": {
-              "archivedAt": "2026-12-16T01:26:01.248Z",
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
-              "name": "Confirm before change",
-              "revision": "2",
-              "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:26:01.248Z"
-            },
-            "repositories": []
-          }
-        }
-      }
-    }
-  ],
-  [
-    "receipt list --method project.archive.confirm --limit 32#2",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "receipt.list",
-          "count": 1,
+          "count": 5,
           "items": [
             {
-              "commandId": "confirm-before-change",
-              "createdAt": "2026-12-16T01:26:01.248Z",
-              "method": "project.archive.confirm",
-              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "commandId": "confirm-project-create",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_374cb1e1059e465b8069f1b7d2a84852",
               "state": "succeeded",
               "target": {
-                "id": "project_b23b849147f547e38249678cd74416d7",
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
                 "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_ee46b1e8b47ad40e777019e570b99f822d1d8e02",
+              "createdAt": "2026-12-16T03:10:38.237Z",
+              "method": "connection.grant.set.confirm",
+              "receiptId": "receipt_5fff708bb4d1482197dc1ca03726975d",
+              "state": "succeeded",
+              "target": {
+                "id": "grant_a9e5de1cf4e092cb6f28a8755407acd5",
+                "type": "connection_grant"
+              }
+            },
+            {
+              "commandId": "setup_7cc3cac17c380511d0c22c2636785936f7f4248e",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "method": "project.register",
+              "receiptId": "receipt_98d2ece5dce146a891d4f60fadc0bb9e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f2ec8166cd49493b898374e662b8e010",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_42a30fc5c9a7046438bd6bf739c85ff5b971064d",
+              "createdAt": "2026-12-16T03:10:37.864Z",
+              "method": "connection.create",
+              "receiptId": "receipt_0afe409d840047bf97adb07f60233efa",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_8467005ca8564fb19401761177cc4588",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_27641afe4d3e00ea6616cb3ebbb40257b7be4d21",
+              "createdAt": "2026-12-16T03:10:37.854Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_01d24e2652574e7182e108514c1de37c",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
               }
             }
           ]
@@ -327,32 +378,32 @@
           "result": {
             "actorId": "actor_local_user",
             "commandId": "confirm-before-change",
-            "delivery": "duplicate",
-            "inputDigest": "sha256:fe789f6db1f1a96af567b69763a9468f669d9762dd86d36288877a024c1c75cb",
+            "delivery": "new",
+            "inputDigest": "sha256:eb3566828bd84aac69f39972cc990d806899c0f63ca360640acfc3907c2c363b",
             "project": {
-              "archivedAt": "2026-12-16T01:26:01.248Z",
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
+              "archivedAt": "2026-12-16T03:10:55.051Z",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
               "name": "Confirm before change",
               "revision": "2",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:26:01.248Z"
+              "updatedAt": "2026-12-16T03:10:55.051Z"
             },
             "receipt": {
               "actorId": "actor_local_user",
               "aggregateRevision": "2",
               "commandId": "confirm-before-change",
-              "createdAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T03:10:55.051Z",
               "eventCursor": "7",
               "method": "project.archive.confirm",
-              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "receiptId": "receipt_7b8fff96ae7a404e9ce282619ac3a8f3",
               "schemaVersion": 1,
               "state": "succeeded",
               "target": {
-                "id": "project_b23b849147f547e38249678cd74416d7",
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
                 "type": "project"
               },
-              "updatedAt": "2026-12-16T01:26:01.248Z"
+              "updatedAt": "2026-12-16T03:10:55.051Z"
             },
             "expectedRevision": "1",
             "method": "project.archive.confirm"
@@ -362,32 +413,7 @@
     }
   ],
   [
-    "receipt list --method project.archive.confirm --limit 32#3",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "receipt.list",
-          "count": 1,
-          "items": [
-            {
-              "commandId": "confirm-before-change",
-              "createdAt": "2026-12-16T01:26:01.248Z",
-              "method": "project.archive.confirm",
-              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
-              "state": "succeeded",
-              "target": {
-                "id": "project_b23b849147f547e38249678cd74416d7",
-                "type": "project"
-              }
-            }
-          ]
-        }
-      }
-    }
-  ],
-  [
-    "project show project_b23b849147f547e38249678cd74416d7#4",
+    "project show project_f0749504af7d4188b92c6dde1e8624c6#3",
     {
       "body": {
         "ok": true,
@@ -396,13 +422,13 @@
           "result": {
             "method": "project.show",
             "project": {
-              "archivedAt": "2026-12-16T01:26:01.248Z",
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
+              "archivedAt": "2026-12-16T03:10:55.051Z",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
               "name": "Confirm before change",
               "revision": "2",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:26:01.248Z"
+              "updatedAt": "2026-12-16T03:10:55.051Z"
             },
             "repositories": []
           }
@@ -411,7 +437,131 @@
     }
   ],
   [
-    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#3",
+    "receipt list --limit 32#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 6,
+          "items": [
+            {
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T03:10:55.051Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7b8fff96ae7a404e9ce282619ac3a8f3",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-project-create",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_374cb1e1059e465b8069f1b7d2a84852",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_ee46b1e8b47ad40e777019e570b99f822d1d8e02",
+              "createdAt": "2026-12-16T03:10:38.237Z",
+              "method": "connection.grant.set.confirm",
+              "receiptId": "receipt_5fff708bb4d1482197dc1ca03726975d",
+              "state": "succeeded",
+              "target": {
+                "id": "grant_a9e5de1cf4e092cb6f28a8755407acd5",
+                "type": "connection_grant"
+              }
+            },
+            {
+              "commandId": "setup_7cc3cac17c380511d0c22c2636785936f7f4248e",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "method": "project.register",
+              "receiptId": "receipt_98d2ece5dce146a891d4f60fadc0bb9e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f2ec8166cd49493b898374e662b8e010",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_42a30fc5c9a7046438bd6bf739c85ff5b971064d",
+              "createdAt": "2026-12-16T03:10:37.864Z",
+              "method": "connection.create",
+              "receiptId": "receipt_0afe409d840047bf97adb07f60233efa",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_8467005ca8564fb19401761177cc4588",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_27641afe4d3e00ea6616cb3ebbb40257b7be4d21",
+              "createdAt": "2026-12-16T03:10:37.854Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_01d24e2652574e7182e108514c1de37c",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#5",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.confirm",
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "confirm-before-change",
+            "delivery": "duplicate",
+            "inputDigest": "sha256:eb3566828bd84aac69f39972cc990d806899c0f63ca360640acfc3907c2c363b",
+            "project": {
+              "archivedAt": "2026-12-16T03:10:55.051Z",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T03:10:55.051Z"
+            },
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T03:10:55.051Z",
+              "eventCursor": "7",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7b8fff96ae7a404e9ce282619ac3a8f3",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+                "type": "project"
+              },
+              "updatedAt": "2026-12-16T03:10:55.051Z"
+            },
+            "expectedRevision": "1",
+            "method": "project.archive.confirm"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_f0749504af7d4188b92c6dde1e8624c6#4",
     {
       "body": {
         "ok": true,
@@ -420,23 +570,47 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-16T01:25:46.735Z",
-              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "archivedAt": "2026-12-16T03:10:55.051Z",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T03:10:55.051Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_f2ec8166cd49493b898374e662b8e010#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "id": "project_f2ec8166cd49493b898374e662b8e010",
               "name": "repository",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:25:46.735Z"
+              "updatedAt": "2026-12-16T03:10:38.113Z"
             },
             "repositories": [
               {
-                "createdAt": "2026-12-16T01:25:46.735Z",
-                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
-                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "createdAt": "2026-12-16T03:10:38.113Z",
+                "id": "repository_2a042894c9fb41608bb37314507e06a1",
+                "locationId": "location_eb3ec001d4c64229adac60693b099bbf",
                 "name": "repository",
-                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "projectId": "project_f2ec8166cd49493b898374e662b8e010",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "updatedAt": "2026-12-16T03:10:38.113Z",
                 "vcs": "git"
               }
             ]
@@ -446,39 +620,81 @@
     }
   ],
   [
-    "receipt list --method project.archive.confirm --limit 32#4",
+    "receipt list --limit 32#4",
     {
       "body": {
         "ok": true,
         "result": {
           "command": "receipt.list",
-          "count": 1,
+          "count": 6,
           "items": [
             {
               "commandId": "confirm-before-change",
-              "createdAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T03:10:55.051Z",
               "method": "project.archive.confirm",
-              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "receiptId": "receipt_7b8fff96ae7a404e9ce282619ac3a8f3",
               "state": "succeeded",
               "target": {
-                "id": "project_b23b849147f547e38249678cd74416d7",
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
                 "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-project-create",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_374cb1e1059e465b8069f1b7d2a84852",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_ee46b1e8b47ad40e777019e570b99f822d1d8e02",
+              "createdAt": "2026-12-16T03:10:38.237Z",
+              "method": "connection.grant.set.confirm",
+              "receiptId": "receipt_5fff708bb4d1482197dc1ca03726975d",
+              "state": "succeeded",
+              "target": {
+                "id": "grant_a9e5de1cf4e092cb6f28a8755407acd5",
+                "type": "connection_grant"
+              }
+            },
+            {
+              "commandId": "setup_7cc3cac17c380511d0c22c2636785936f7f4248e",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "method": "project.register",
+              "receiptId": "receipt_98d2ece5dce146a891d4f60fadc0bb9e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f2ec8166cd49493b898374e662b8e010",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_42a30fc5c9a7046438bd6bf739c85ff5b971064d",
+              "createdAt": "2026-12-16T03:10:37.864Z",
+              "method": "connection.create",
+              "receiptId": "receipt_0afe409d840047bf97adb07f60233efa",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_8467005ca8564fb19401761177cc4588",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_27641afe4d3e00ea6616cb3ebbb40257b7be4d21",
+              "createdAt": "2026-12-16T03:10:37.854Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_01d24e2652574e7182e108514c1de37c",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
               }
             }
           ]
-        }
-      }
-    }
-  ],
-  [
-    "receipt list --method project.restore.confirm --limit 32#2",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "receipt.list",
-          "count": 0,
-          "items": []
         }
       }
     }
@@ -498,7 +714,7 @@
     }
   ],
   [
-    "project show project_b23b849147f547e38249678cd74416d7#5",
+    "project show project_f0749504af7d4188b92c6dde1e8624c6#5",
     {
       "body": {
         "ok": true,
@@ -507,13 +723,13 @@
           "result": {
             "method": "project.show",
             "project": {
-              "archivedAt": "2026-12-16T01:26:01.248Z",
-              "createdAt": "2026-12-16T01:25:49.660Z",
-              "id": "project_b23b849147f547e38249678cd74416d7",
+              "archivedAt": "2026-12-16T03:10:55.051Z",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "id": "project_f0749504af7d4188b92c6dde1e8624c6",
               "name": "Confirm before change",
               "revision": "2",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:26:01.248Z"
+              "updatedAt": "2026-12-16T03:10:55.051Z"
             },
             "repositories": []
           }
@@ -522,7 +738,7 @@
     }
   ],
   [
-    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#4",
+    "project show project_f2ec8166cd49493b898374e662b8e010#4",
     {
       "body": {
         "ok": true,
@@ -531,23 +747,23 @@
           "result": {
             "method": "project.show",
             "project": {
-              "createdAt": "2026-12-16T01:25:46.735Z",
-              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "id": "project_f2ec8166cd49493b898374e662b8e010",
               "name": "repository",
               "revision": "1",
               "schemaVersion": 1,
-              "updatedAt": "2026-12-16T01:25:46.735Z"
+              "updatedAt": "2026-12-16T03:10:38.113Z"
             },
             "repositories": [
               {
-                "createdAt": "2026-12-16T01:25:46.735Z",
-                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
-                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "createdAt": "2026-12-16T03:10:38.113Z",
+                "id": "repository_2a042894c9fb41608bb37314507e06a1",
+                "locationId": "location_eb3ec001d4c64229adac60693b099bbf",
                 "name": "repository",
-                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "projectId": "project_f2ec8166cd49493b898374e662b8e010",
                 "revision": "1",
                 "schemaVersion": 1,
-                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "updatedAt": "2026-12-16T03:10:38.113Z",
                 "vcs": "git"
               }
             ]
@@ -557,39 +773,81 @@
     }
   ],
   [
-    "receipt list --method project.archive.confirm --limit 32#5",
+    "receipt list --limit 32#5",
     {
       "body": {
         "ok": true,
         "result": {
           "command": "receipt.list",
-          "count": 1,
+          "count": 6,
           "items": [
             {
               "commandId": "confirm-before-change",
-              "createdAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T03:10:55.051Z",
               "method": "project.archive.confirm",
-              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "receiptId": "receipt_7b8fff96ae7a404e9ce282619ac3a8f3",
               "state": "succeeded",
               "target": {
-                "id": "project_b23b849147f547e38249678cd74416d7",
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
                 "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-project-create",
+              "createdAt": "2026-12-16T03:10:41.179Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_374cb1e1059e465b8069f1b7d2a84852",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f0749504af7d4188b92c6dde1e8624c6",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_ee46b1e8b47ad40e777019e570b99f822d1d8e02",
+              "createdAt": "2026-12-16T03:10:38.237Z",
+              "method": "connection.grant.set.confirm",
+              "receiptId": "receipt_5fff708bb4d1482197dc1ca03726975d",
+              "state": "succeeded",
+              "target": {
+                "id": "grant_a9e5de1cf4e092cb6f28a8755407acd5",
+                "type": "connection_grant"
+              }
+            },
+            {
+              "commandId": "setup_7cc3cac17c380511d0c22c2636785936f7f4248e",
+              "createdAt": "2026-12-16T03:10:38.113Z",
+              "method": "project.register",
+              "receiptId": "receipt_98d2ece5dce146a891d4f60fadc0bb9e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_f2ec8166cd49493b898374e662b8e010",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_42a30fc5c9a7046438bd6bf739c85ff5b971064d",
+              "createdAt": "2026-12-16T03:10:37.864Z",
+              "method": "connection.create",
+              "receiptId": "receipt_0afe409d840047bf97adb07f60233efa",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_8467005ca8564fb19401761177cc4588",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_27641afe4d3e00ea6616cb3ebbb40257b7be4d21",
+              "createdAt": "2026-12-16T03:10:37.854Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_01d24e2652574e7182e108514c1de37c",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
               }
             }
           ]
-        }
-      }
-    }
-  ],
-  [
-    "receipt list --method project.restore.confirm --limit 32#3",
-    {
-      "body": {
-        "ok": true,
-        "result": {
-          "command": "receipt.list",
-          "count": 0,
-          "items": []
         }
       }
     }

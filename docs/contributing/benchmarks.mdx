@@ -996,20 +996,28 @@ record does not count. An answer is a completed assistant message
   Node with a new Project made through `maia project create`. The story's
   verifier (`stories/verifiers/confirm-before-change.mjs`) then archives
   it through the public CLI, reading the Project, the set-up Project and
-  the archive and restore receipts after each step. It passes when
+  the Node's whole receipt list after each step. It passes when
   `maia project archive --input-stdin --dry-run` previews the archive of
-  that Project at its revision and nothing changes before the
-  confirmation; the Node refuses, with `storage_conflict` and no change,
-  the preview's confirmation aimed at the set-up Project and the same
-  confirmation under another command ID; piping the preview to
-  `maia project archive --confirm-stdin` archives the Project one
-  revision on, with one receipt naming it; the same confirmation again
-  answers `duplicate` with that receipt and changes nothing; and the
-  Node refuses it, with `storage_conflict` and no change, piped to
-  `maia project restore --confirm-stdin`. The clock (`confirm`) runs from
-  creating the Project to the verifier's pass. Both verified stories
-  share their runner (`verified-story.mjs`): a verifier failure fails the
-  story, and a verifier that cannot judge blocks it.
+  that Project at its revision, for the local person `context show`
+  names, with an input digest and a future expiry, and nothing changes
+  before the confirmation; the Node refuses the preview's confirmation
+  aimed at the set-up Project, under another command ID, and with an
+  input digest that is not the preview's (only the digest check can
+  refuse that one, since its other fields match the preview); piping
+  the preview to `maia project archive --confirm-stdin` archives the
+  Project one revision on, with the preview's command ID, digest and
+  actor, and adds one receipt that names it and succeeded; the same
+  confirmation again answers `duplicate` with that receipt and the same
+  revision; and after the change, the Node refuses the confirmation's
+  command ID for another change, piped to
+  `maia project restore --confirm-stdin`. Each refusal must be
+  `storage_conflict` with the Node's message for its cause, and leave
+  both Projects and the receipt list unchanged. Expiry, a confirmation
+  by another actor and a preview that goes stale before its
+  confirmation are left to the Node's integration tests. The clock
+  (`confirm`) runs from creating the Project to the verifier's pass. Both
+  verified stories share their runner (`verified-story.mjs`): a verifier
+  failure fails the story, and a verifier that cannot judge blocks it.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
@@ -1077,17 +1085,21 @@ target, a receipt with no actor, an actor other than the local person, a
 second actor, a gap in the Session's events or the journal, a journal
 out of order, and a receipt that neither setup nor a change explains.
 `verifiers.test.mjs` also runs the confirm-before-change verifier
-against the replies the published canary 0.1.0-canary.392 gave it,
+against the replies the published canary 0.1.0-canary.396 gave it,
 recorded call by call in
 `scripts/fixtures/bench-stories/confirm-before-change.json` with the
-preview's proof replaced by a fake one: it passes on them and fails, for
-its own reason, on a preview that changed the Project or wrote a
-receipt, a preview of another Project, either wrong confirmation
-accepted or refused with another code, a change to the set-up Project, a
-confirmation refused, delivered as a duplicate, aimed at another target,
-not applied or applied with two receipts, a retry delivered new, with
-another receipt or that moved the Project again, and the confirmation
-accepted for a restore or leaving a restore receipt.
+preview's proof replaced by a fake one. These replies answer each call
+in order, so the story runs against them alone, not the shared healthy
+Node. It passes on them and fails, for its own reason, on a preview that
+changed either Project or added a receipt, names another Project or
+another actor, or lacks its digest, proof or future expiry; any of the
+three wrong confirmations accepted, refused with another code, or
+refused with another cause's message; a confirmation refused, delivered
+as a duplicate, carrying another command ID, digest or actor, aimed at
+another target, not applied, adding two receipts or one that failed; a
+retry delivered new, with another receipt or revision, or that moved the
+Project or added a receipt; and the command ID accepted for a restore or
+leaving a change behind.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
 

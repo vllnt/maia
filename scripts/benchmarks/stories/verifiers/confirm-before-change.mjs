@@ -3,30 +3,45 @@ import { expect, read, run, verify } from "../verify.mjs";
 /**
  * Preview and confirm before a consequential change, on the Project the
  * runner made for the story (`NAME`), with no Session: archive it through
- * the public CLI and read the Node's state and receipts at each step.
+ * the public CLI and read both Projects and the Node's whole receipt list
+ * after each step.
  *
- * 1. The preview names the change, and nothing changes before the
- *    confirmation: the Project keeps its revision and no receipt exists.
- * 2. The confirmation applies the change once, with one receipt.
- * 3. The Node binds the confirmation: before the change, it refuses one
- *    aimed at another Project, or under another command ID, with
- *    `storage_conflict`; after it, it refuses the same confirmation piped
- *    to a restore. No refusal changes a Project or writes a receipt.
- * 4. A retry of the same confirmation answers with the first receipt
- *    (`duplicate`) and applies nothing again.
+ * 1. The preview names the change, the local person (`context show`), its
+ *    input digest and a future expiry, and nothing changes before the
+ *    confirmation: both Projects keep their state and no receipt appears.
+ * 2. The confirmation applies the change once: its result carries the
+ *    preview's command ID and digest, the Project is one revision on and
+ *    archived, and the one new receipt names it and succeeded.
+ * 3. The Node binds the confirmation to its preview: aimed at another
+ *    Project, under another command ID, or with an input digest that is
+ *    not the preview's, it refuses it. The digest case matches the stored
+ *    preview in every other field, so no check but the digest's refuses it.
+ * 4. A retry of the same confirmation answers `duplicate` with the first
+ *    receipt and applies nothing again.
+ * 5. After the change, the Node refuses the confirmation's command ID for
+ *    another change: a restore.
+ *
+ * Each refusal must be `storage_conflict` with the Node's message for that
+ * cause, and leave both Projects and the receipt list as they were.
  *
  * @typedef {Readonly<{ archivedAt?: string; id: string; name: string; revision: string }>} Project
- * @typedef {Readonly<{ commandId: string; expectedRevision: string; inputDigest: string; method: string; projectId: string; proof: string }>} Preview
- * @typedef {Readonly<{ method: string; receiptId: string; target: Readonly<{ id: string; type: string }> }>} Receipt
- * @typedef {Readonly<{ delivery: string; method: string; project: Project; receipt: Receipt }>} Confirmed
+ * @typedef {Readonly<{ actorId: string; commandId: string; expectedRevision: string; expiresAt: string; inputDigest: string; issuedAt: string; method: string; projectId: string; proof: string }>} Preview
+ * @typedef {Readonly<{ actorId?: string; method: string; receiptId: string; state: string; target: Readonly<{ id: string; type: string }> }>} Receipt
+ * @typedef {Readonly<{ actorId: string; commandId: string; delivery: string; inputDigest: string; method: string; project: Project; receipt: Receipt }>} Confirmed
  * @typedef {Readonly<{ other: Project; target: Project }>} Targets
+ * @typedef {Readonly<{ receipts: ReadonlyArray<Receipt>; states: ReadonlyMap<string, string> }>} Seen both Projects' states and the receipt list
  */
 
 /** The Project the runner made for the story (`PROJECT_NAME` in `confirm-before-change.mjs`). */
 const NAME = "Confirm before change";
 const COMMAND = "confirm-before-change";
 const ARCHIVE = "project.archive.confirm";
-const RESTORE = "project.restore.confirm";
+const PAGE = 32;
+/** The Node's refusal of a confirmation that does not match its preview. */
+const UNBOUND =
+  "The Project command or confirmation no longer matches its authority.";
+/** The Node's refusal of a command ID already used for another change. */
+const REUSED = "The command identifier was already used for different input.";
 
 /**
  * A reply in the shape the caller names.
@@ -54,19 +69,21 @@ const piped = (verb, flags, input) => {
 };
 
 /**
- * A confirmation the Node must refuse with `storage_conflict`.
- * @param {string} verb @param {object} confirmation @param {string} what
+ * A confirmation the Node must refuse with `storage_conflict` and `message`.
+ * @param {string} verb @param {object} confirmation @param {Readonly<{ message: string; what: string }>} refusal
  */
-const refused = (verb, confirmation, what) => {
+const refused = (verb, confirmation, { message, what }) => {
   const { body, status } = run(
     ["project", verb, "--confirm-stdin"],
     JSON.stringify(confirmation),
   );
+  const error = body?.error;
   expect(
     status !== 0 &&
       body?.ok === false &&
-      body.error?.code === "storage_conflict",
-    `${what} was not refused with storage_conflict: exit ${String(status)}, ${body?.error?.code ?? "no error"}`,
+      error?.code === "storage_conflict" &&
+      error.message === message,
+    `${what} was not refused with storage_conflict "${message}": exit ${String(status)}, ${error?.code ?? "no error"} ${error?.message ?? ""}`,
   );
 };
 
@@ -77,36 +94,41 @@ const stateOf = (id) => {
   return `${project.revision}${project.archivedAt === undefined ? "" : " archived"}`;
 };
 
-/** The receipts of one method. @param {string} method @returns {ReadonlyArray<Receipt>} */
-const receiptsOf = (method) => {
-  /** @type {{ items: ReadonlyArray<Receipt> }} */
-  const { items } = reply([
+/** Every receipt the Node holds, on one page. @returns {ReadonlyArray<Receipt>} */
+const allReceipts = () => {
+  /** @type {{ items: ReadonlyArray<Receipt>; nextCursor?: string }} */
+  const { items, nextCursor } = reply([
     "receipt",
     "list",
-    "--method",
-    method,
     "--limit",
-    "32",
+    String(PAGE),
   ]);
+  expect(
+    nextCursor === undefined,
+    "the Node holds more receipts than the verifier reads",
+  );
   return items;
 };
 
+/** The receipts' IDs. @param {ReadonlyArray<Receipt>} receipts */
+const idsOf = (receipts) =>
+  receipts.map(({ receiptId }) => receiptId).join(",");
+
 /**
- * No Project moved from the state `states` holds, and no archive or
- * restore receipt beyond `archives` exists.
- * @param {ReadonlyMap<string, string>} states @param {number} archives @param {string} when
+ * Both Projects hold the states `seen` holds, and the receipt list is the
+ * one `seen` holds.
+ * @param {Seen} seen @param {string} when
  */
-const unchanged = (states, archives, when) => {
+const unchanged = ({ receipts, states }, when) => {
   states.forEach((state, id) => {
     const now = stateOf(id);
     expect(now === state, `${when}, ${id} is at ${now}, not ${state}`);
   });
-  const written = receiptsOf(ARCHIVE).length;
+  const now = allReceipts();
   expect(
-    written === archives,
-    `${when}, ${String(written)} archive receipts, not ${String(archives)}`,
+    idsOf(now) === idsOf(receipts),
+    `${when}, the Node holds ${String(now.length)} receipts, not the ${String(receipts.length)} it held`,
   );
-  expect(receiptsOf(RESTORE).length === 0, `${when}, a restore receipt`);
 };
 
 /** The story's Project and another one. @returns {Targets} */
@@ -125,12 +147,11 @@ const projects = () => {
 const next = (revision) => String(Number(revision) + 1);
 
 /**
- * The preview of the archive names it, and the Node refuses a confirmation
- * aimed at another Project or under another command ID; nothing changed.
- * @param {Targets} targets @param {ReadonlyMap<string, string>} before
- * @returns {Preview}
+ * The preview names the archive of `target` at its revision, for the local
+ * person, with an input digest and an expiry after its issue.
+ * @param {Project} target @param {string} actorId @returns {Preview}
  */
-const previewed = ({ other, target }, before) => {
+const previewOf = (target, actorId) => {
   /** @type {Preview} */
   const preview = piped("archive", ["--input-stdin", "--dry-run"], {
     commandId: COMMAND,
@@ -140,31 +161,91 @@ const previewed = ({ other, target }, before) => {
   expect(
     preview.method === "project.archive.preview" &&
       preview.projectId === target.id &&
-      preview.expectedRevision === target.revision,
+      preview.expectedRevision === target.revision &&
+      preview.commandId === COMMAND,
     `the preview names ${preview.method} of ${preview.projectId}`,
   );
-  refused(
-    "archive",
-    { ...preview, projectId: other.id },
-    "a confirmation aimed at another project",
+  expect(
+    preview.actorId === actorId &&
+      /^sha256:[a-f\d]{64}$/u.test(preview.inputDigest ?? "") &&
+      typeof preview.proof === "string" &&
+      Date.parse(preview.expiresAt) > Date.parse(preview.issuedAt),
+    `the preview for ${preview.actorId} has no digest, proof or future expiry`,
   );
-  refused(
-    "archive",
-    { ...preview, commandId: `${COMMAND}-other` },
-    "a confirmation under another command ID",
-  );
-  unchanged(before, 0, "before the confirmation");
   return preview;
 };
 
 /**
- * The confirmation applied the archive once: a new delivery, the Project
- * one revision on and archived, one receipt naming it.
- * @param {Confirmed} confirmed @param {Project} target
+ * Before the change, the Node refuses the preview's confirmation aimed at
+ * another Project, under another command ID, or with another digest.
+ * @param {Preview} preview @param {Project} other
  */
-const appliedOnce = (confirmed, target) => {
+const unboundRefused = (preview, other) => {
+  refused(
+    "archive",
+    { ...preview, projectId: other.id },
+    { message: UNBOUND, what: "a confirmation aimed at another project" },
+  );
+  refused(
+    "archive",
+    { ...preview, commandId: `${COMMAND}-other` },
+    { message: UNBOUND, what: "a confirmation under another command ID" },
+  );
+  refused(
+    "archive",
+    { ...preview, inputDigest: `sha256:${"0".repeat(64)}` },
+    {
+      message: UNBOUND,
+      what: "a confirmation whose input digest is not the preview's",
+    },
+  );
+};
+
+/**
+ * The confirmation applied the preview's command and digest, for its actor.
+ * @param {Confirmed} confirmed @param {Preview} preview
+ */
+const appliedPreview = ({ actorId, commandId, inputDigest }, preview) => {
+  expect(
+    commandId === preview.commandId &&
+      inputDigest === preview.inputDigest &&
+      actorId === preview.actorId,
+    `the confirmation applied ${commandId} ${inputDigest} for ${actorId}, not the preview's`,
+  );
+};
+
+/**
+ * The receipt list holds the confirmation's receipt, which succeeded, and
+ * no other new one.
+ * @param {ReadonlyArray<Receipt>} before @param {Receipt} receipt
+ * @returns {ReadonlyArray<Receipt>} the receipt list now
+ */
+const oneReceiptAdded = (before, receipt) => {
+  const receipts = allReceipts();
+  const added = receipts.filter(
+    ({ receiptId }) => !before.some((known) => known.receiptId === receiptId),
+  );
+  expect(
+    receipts.length === before.length + 1 &&
+      added.length === 1 &&
+      added[0]?.receiptId === receipt.receiptId &&
+      added[0].state === "succeeded",
+    `the confirmation added ${String(added.length)} receipts (${added.map(({ state }) => state).join(", ")}), not its one that succeeded`,
+  );
+  return receipts;
+};
+
+/**
+ * The confirmation applied the archive once: a new delivery of the
+ * preview's command and digest, the Project one revision on and archived,
+ * and one new receipt that names it and succeeded.
+ * @param {Confirmed} confirmed @param {Readonly<{ before: Seen; preview: Preview; target: Project }>} context
+ * @returns {Seen} what the Node holds after it
+ */
+const appliedOnce = (confirmed, { before, preview, target }) => {
   const { delivery, project, receipt } = confirmed;
   expect(delivery === "new", `the confirmation was delivered ${delivery}`);
+  appliedPreview(confirmed, preview);
   expect(
     receipt.method === ARCHIVE &&
       receipt.target.type === "project" &&
@@ -176,48 +257,53 @@ const appliedOnce = (confirmed, target) => {
     stateOf(target.id) === after && project.revision === next(target.revision),
     `${target.id} is not at ${after} after the confirmation`,
   );
-  const listed = receiptsOf(ARCHIVE);
-  expect(
-    listed.length === 1 && listed[0]?.receiptId === receipt.receiptId,
-    `${String(listed.length)} archive receipts after the confirmation, not its one`,
-  );
+  return {
+    receipts: oneReceiptAdded(before.receipts, receipt),
+    states: new Map([...before.states, [target.id, after]]),
+  };
 };
 
 /**
- * A retry of the same confirmation answers with the first receipt, and the
- * Node refuses it for a restore; neither applies anything.
- * @param {Preview} preview @param {ReadonlyMap<string, string>} archived
+ * A retry of the same confirmation answers with the first receipt and the
+ * same Project, and the Node refuses its command ID for a restore; neither
+ * applies anything.
+ * @param {Preview} preview @param {Confirmed} first @param {Seen} archived
  */
-const retriedAndReused = (preview, archived) => {
+const retriedAndReused = (preview, first, archived) => {
   /** @type {Confirmed} */
   const retried = piped("archive", ["--confirm-stdin"], preview);
-  const [first] = receiptsOf(ARCHIVE);
   expect(
     retried.delivery === "duplicate" &&
-      retried.receipt.receiptId === first?.receiptId,
-    `a retry was delivered ${retried.delivery}, receipt ${retried.receipt.receiptId}`,
+      retried.receipt.receiptId === first.receipt.receiptId &&
+      retried.project.revision === first.project.revision,
+    `a retry was delivered ${retried.delivery}, receipt ${retried.receipt.receiptId}, revision ${retried.project.revision}`,
   );
-  unchanged(archived, 1, "after a retry");
-  refused(
-    "restore",
-    preview,
-    "the archive's confirmation reused for a restore",
-  );
-  unchanged(archived, 1, "after the reused confirmation");
+  unchanged(archived, "after a retry");
+  refused("restore", preview, {
+    message: REUSED,
+    what: "the archive's command ID reused for a restore",
+  });
+  unchanged(archived, "after the reused command ID");
 };
 
 verify(import.meta.url, () => {
-  const targets = projects();
-  const { other, target } = targets;
-  const before = new Map([target, other].map(({ id }) => [id, stateOf(id)]));
+  /** @type {{ actorId: string }} */
+  const { actorId } = reply(["context", "show"]);
+  const { other, target } = projects();
+  /** @type {Seen} */
+  const before = {
+    receipts: allReceipts(),
+    states: new Map([target, other].map(({ id }) => [id, stateOf(id)])),
+  };
   expect(
-    before.get(target.id) === target.revision,
-    `${target.id} is ${String(before.get(target.id))} before the story`,
+    before.states.get(target.id) === target.revision,
+    `${target.id} is ${String(before.states.get(target.id))} before the story`,
   );
-  const preview = previewed(targets, before);
-  appliedOnce(piped("archive", ["--confirm-stdin"], preview), target);
-  retriedAndReused(
-    preview,
-    new Map([...before, [target.id, `${next(target.revision)} archived`]]),
-  );
+  const preview = previewOf(target, actorId);
+  unboundRefused(preview, other);
+  unchanged(before, "before the confirmation");
+  /** @type {Confirmed} */
+  const confirmed = piped("archive", ["--confirm-stdin"], preview);
+  const archived = appliedOnce(confirmed, { before, preview, target });
+  retriedAndReused(preview, confirmed, archived);
 });

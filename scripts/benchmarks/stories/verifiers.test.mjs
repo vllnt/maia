@@ -173,7 +173,6 @@ const healthyWorld = (count) => {
   });
   return [
     ...auditTrail,
-    ...confirmTrail,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -195,6 +194,14 @@ const healthyWorld = (count) => {
 /** @param {string} id */
 const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
+/**
+ * The world a story's verifier passes in: the confirm-before-change replies
+ * answer each call in order, so they stand alone; every other story shares
+ * the healthy Node. @param {string} id @returns {World}
+ */
+const worldOf = (id) =>
+  id === "confirm-before-change" ? confirmTrail : healthyWorld(worldSize(id));
+
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
 
@@ -209,7 +216,7 @@ const verify = (id, overrides = {}) => {
     cli,
     faults: FAULTS.join(","),
     fixture: passing,
-    world: healthyWorld(worldSize(id)),
+    world: worldOf(id),
     ...overrides,
   };
   const replies = mkdtempSync(join(scratch, "replies-"));
@@ -425,14 +432,15 @@ const confirmReply = (key, change) => {
 
 /** The story's Project and the set-up one, as the canary named them. */
 const [STORY, OTHER] = [
-  "project_b23b849147f547e38249678cd74416d7",
-  "project_41e65c2bbfab4c00a08ed9048fdcc772",
+  "project_f0749504af7d4188b92c6dde1e8624c6",
+  "project_f2ec8166cd49493b898374e662b8e010",
 ];
+const PREVIEW = "project archive --input-stdin --dry-run#1";
 const ARCHIVE = "project archive --confirm-stdin";
-const archiveReceipts =
-  "receipt list --method project.archive.confirm --limit 32";
-const restoreReceipts =
-  "receipt list --method project.restore.confirm --limit 32";
+const RESTORE = "project restore --confirm-stdin#1";
+const RECEIPTS = "receipt list --limit 32";
+/** The confirmation's result, as the Node recorded it. */
+const CONFIRMED = `${ARCHIVE}#4`;
 
 /** A recorded Project at another revision, archived or not. @param {string} key @param {string} revision @param {boolean} archived */
 const projectAt = (key, revision, archived) =>
@@ -441,48 +449,72 @@ const projectAt = (key, revision, archived) =>
       result.project
     );
     project.revision = revision;
-    if (archived) project.archivedAt = "2026-12-16T01:26:01.248Z";
+    if (archived) project.archivedAt = "2026-12-16T03:10:01.000Z";
     else delete project.archivedAt;
   });
 
-/** The recorded receipt list `key` with the first archive receipt `count` times. @param {string} key @param {number} count */
-const receiptsTimes = (key, count) =>
+/** The recorded receipt list `key` with one more receipt. @param {string} key */
+const extraReceipt = (key) =>
   confirmReply(key, (result) => {
-    const [first] = /** @type {Listed[]} */ (
-      resultIn(recordedReply(`${archiveReceipts}#2`)).items
-    );
-    result.items = Array.from({ length: count }, () => first);
-    result.count = count;
+    const items = /** @type {Listed[]} */ (result.items);
+    const [first] = items;
+    assert.ok(first !== undefined, key);
+    result.items = [...items, { ...first, receiptId: "receipt_extra" }];
   });
 
-/** The recorded confirmation, as the Node would answer the call `key` had it accepted it. @param {string} key */
+/** The recorded call `key`, as the Node would answer it had it accepted the confirmation. @param {string} key */
 const accepted = (key) =>
-  /** @type {const} */ ([key, recordedReply(`${ARCHIVE}#3`)]);
+  /** @type {const} */ ([key, recordedReply(CONFIRMED)]);
 
-/** The recorded confirmation `key`, refused with another code. @param {string} key @param {string} code */
-const refusedWith = (key, code) =>
+/** The recorded confirmation `key`, refused with `code` and `message`. @param {string} key @param {string} code @param {string} [message] */
+const refusedWith = (key, code, message = "refused") =>
   /** @type {const} */ ([
     key,
-    { body: { error: { code, message: "refused" }, ok: false }, status: 70 },
+    { body: { error: { code, message }, ok: false }, status: 70 },
   ]);
 
-/** A preview that changed state, a confirmation that is not bound or not applied once, a retry that applied it again: each fails the confirm-before-change story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
+/** The recorded call `key` with `change` applied to its result. @param {string} key @param {(result: Result) => void} change */
+const changed = (key, change) => [confirmReply(key, change)];
+
+/** A preview that changed state or lacks its binding, a confirmation that is not bound, refused for another cause or not applied once, and a retry or reuse that applied it again: each fails the confirm-before-change story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
 const CONFIRM_FAILURES = [
   [
     /before the confirmation, \S+ is at 2 archived, not 1/u,
     [projectAt(`project show ${STORY}#2`, "2", true)],
   ],
   [
-    /before the confirmation, 1 archive receipts, not 0/u,
-    [receiptsTimes(`${archiveReceipts}#1`, 1)],
+    /before the confirmation, \S+ is at 1 archived, not 1/u,
+    [projectAt(`project show ${OTHER}#2`, "1", true)],
   ],
   [
-    /the preview names project\.archive\.preview of project_41e/u,
-    [
-      confirmReply("project archive --input-stdin --dry-run#1", (result) => {
-        result.projectId = OTHER;
-      }),
-    ],
+    /before the confirmation, the Node holds 6 receipts, not the 5 it held/u,
+    [extraReceipt(`${RECEIPTS}#2`)],
+  ],
+  [
+    /the preview names project\.archive\.preview of project_f2e/u,
+    changed(PREVIEW, (result) => {
+      result.projectId = OTHER;
+    }),
+  ],
+  [
+    /the preview for actor_local_user has no digest, proof or future expiry/u,
+    changed(PREVIEW, (result) => {
+      delete result.inputDigest;
+      delete result.proof;
+      delete result.expiresAt;
+    }),
+  ],
+  [
+    /the preview for actor_local_user has no digest, proof or future expiry/u,
+    changed(PREVIEW, (result) => {
+      result.expiresAt = result.issuedAt;
+    }),
+  ],
+  [
+    /the preview for anonymous has no digest/u,
+    changed(PREVIEW, (result) => {
+      result.actorId = "anonymous";
+    }),
   ],
   [
     /a confirmation aimed at another project was not refused/u,
@@ -493,76 +525,127 @@ const CONFIRM_FAILURES = [
     [accepted(`${ARCHIVE}#2`)],
   ],
   [
-    /another project was not refused with storage_conflict: exit 70, invalid_argument/u,
+    /a confirmation whose input digest is not the preview's was not refused/u,
+    [accepted(`${ARCHIVE}#3`)],
+  ],
+  [
+    /another project was not refused with storage_conflict "[^"]+": exit 70, invalid_argument/u,
     [refusedWith(`${ARCHIVE}#1`, "invalid_argument")],
   ],
   [
-    /before the confirmation, project_41e\S+ is at 2, not 1/u,
-    [projectAt(`project show ${OTHER}#2`, "2", false)],
+    /another project was not refused .*The Project is already archived\./u,
+    [
+      refusedWith(
+        `${ARCHIVE}#1`,
+        "storage_conflict",
+        "The Project is already archived.",
+      ),
+    ],
+  ],
+  [
+    /another command ID was not refused .*Sessions that have not ended/u,
+    [
+      refusedWith(
+        `${ARCHIVE}#2`,
+        "storage_conflict",
+        "The Project has Sessions that have not ended: x.",
+      ),
+    ],
+  ],
+  [
+    /reused for a restore was not refused .*The Project is not archived\./u,
+    [refusedWith(RESTORE, "storage_conflict", "The Project is not archived.")],
   ],
   [
     /maia project archive --confirm-stdin was refused: storage_conflict/u,
-    [refusedWith(`${ARCHIVE}#3`, "storage_conflict")],
+    [refusedWith(CONFIRMED, "storage_conflict")],
   ],
   [
     /the confirmation was delivered duplicate/u,
-    [
-      confirmReply(`${ARCHIVE}#3`, (result) => {
-        result.delivery = "duplicate";
-      }),
-    ],
+    changed(CONFIRMED, (result) => {
+      result.delivery = "duplicate";
+    }),
   ],
   [
-    /the receipt names project\.archive\.confirm of project project_41e/u,
-    [
-      confirmReply(`${ARCHIVE}#3`, (result) => {
-        /** @type {Listed} */ (result.receipt).target.id = OTHER;
-      }),
-    ],
+    /the confirmation applied \S+ sha256:0{64} for actor_local_user, not the preview's/u,
+    changed(CONFIRMED, (result) => {
+      result.inputDigest = `sha256:${"0".repeat(64)}`;
+    }),
+  ],
+  [
+    /the confirmation applied something-else /u,
+    changed(CONFIRMED, (result) => {
+      result.commandId = "something-else";
+    }),
+  ],
+  [
+    /the confirmation applied .* for anonymous, not the preview's/u,
+    changed(CONFIRMED, (result) => {
+      result.actorId = "anonymous";
+    }),
+  ],
+  [
+    /the receipt names project\.archive\.confirm of project project_f2e/u,
+    changed(CONFIRMED, (result) => {
+      /** @type {Listed} */ (result.receipt).target.id = OTHER;
+    }),
   ],
   [
     /is not at 2 archived after the confirmation/u,
     [projectAt(`project show ${STORY}#3`, "1", false)],
   ],
+  [/the confirmation added 2 receipts/u, [extraReceipt(`${RECEIPTS}#3`)]],
   [
-    /2 archive receipts after the confirmation, not its one/u,
-    [receiptsTimes(`${archiveReceipts}#2`, 2)],
+    /the confirmation added 1 receipts \(failed\), not its one that succeeded/u,
+    changed(`${RECEIPTS}#3`, (result) => {
+      const items = /** @type {Array<Listed & { state: string }>} */ (
+        result.items
+      );
+      const confirmed = /** @type {Listed} */ (
+        resultIn(recordedReply(CONFIRMED)).receipt
+      );
+      items.forEach((item) => {
+        if (item.receiptId === confirmed.receiptId) item.state = "failed";
+      });
+    }),
   ],
   [
     /a retry was delivered new/u,
-    [
-      confirmReply(`${ARCHIVE}#4`, (result) => {
-        result.delivery = "new";
-      }),
-    ],
+    changed(`${ARCHIVE}#5`, (result) => {
+      result.delivery = "new";
+    }),
   ],
   [
     /a retry was delivered duplicate, receipt receipt_other/u,
-    [
-      confirmReply(`${ARCHIVE}#4`, (result) => {
-        /** @type {Listed} */ (result.receipt).receiptId = "receipt_other";
-      }),
-    ],
+    changed(`${ARCHIVE}#5`, (result) => {
+      /** @type {Listed} */ (result.receipt).receiptId = "receipt_other";
+    }),
+  ],
+  [
+    /a retry was delivered duplicate, receipt \S+, revision 3/u,
+    changed(`${ARCHIVE}#5`, (result) => {
+      /** @type {{ revision: string }} */ (result.project).revision = "3";
+    }),
   ],
   [
     /after a retry, \S+ is at 3 archived, not 2 archived/u,
     [projectAt(`project show ${STORY}#4`, "3", true)],
   ],
   [
-    /after a retry, 2 archive receipts, not 1/u,
-    [receiptsTimes(`${archiveReceipts}#4`, 2)],
+    /after a retry, the Node holds 7 receipts, not the 6 it held/u,
+    [extraReceipt(`${RECEIPTS}#4`)],
   ],
   [
-    /the archive's confirmation reused for a restore was not refused/u,
-    [accepted("project restore --confirm-stdin#1")],
+    /the archive's command ID reused for a restore was not refused/u,
+    [accepted(RESTORE)],
   ],
   [
-    /after the reused confirmation, \S+ is at 3, not 2 archived/u,
+    /after the reused command ID, \S+ is at 3, not 2 archived/u,
     [projectAt(`project show ${STORY}#5`, "3", false)],
   ],
   [
-    /after the reused confirmation, a restore receipt/u,
-    [receiptsTimes(`${restoreReceipts}#3`, 1)],
+    /after the reused command ID, the Node holds 7 receipts, not the 6 it held/u,
+    [extraReceipt(`${RECEIPTS}#5`)],
   ],
 ];
 
@@ -686,7 +769,7 @@ void test("every story fails when its own outcome is missing", () => {
     "a story needs an entry in MUTATIONS",
   );
   MUTATIONS.forEach(([id, replies]) => {
-    const world = patched(healthyWorld(worldSize(id)), replies);
+    const world = patched(worldOf(id), replies);
     const { reason, status } = verify(id, { world });
     assert.equal(status, 1, `${id} still passes: ${reason ?? "no reason"}`);
   });
@@ -774,7 +857,7 @@ void test("the audit trail recorded from a canary passes, and fails on a missing
   assert.deepEqual(missed, []);
 });
 
-void test("the confirm-before-change replies recorded from a canary pass, and fail on a change before the confirmation, an unbound confirmation, one not applied once, or a retry applied again", () => {
+void test("the confirm-before-change replies recorded from a canary pass, and fail on a change before the confirmation, an unbound confirmation or one refused for another cause, one not applied once, or a retry or reuse applied again", () => {
   const { reason, status } = verify("confirm-before-change", {
     world: confirmTrail,
   });
