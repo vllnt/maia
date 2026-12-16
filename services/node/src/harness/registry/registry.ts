@@ -106,6 +106,28 @@ export type ExecutorRegistration<TRuntime> = {
 };
 
 /**
+ * The refusal of an approval fenced as cleanup_unknown: Maia could not prove
+ * that a process it started under the approval ended, after a crash or a
+ * restore from another Node's snapshot. It leads with the step that approves
+ * the executor on this host again, then names the leftover process to end
+ * when remove fences again.
+ *
+ * @param fenced - the approval's owner in words, its integration ID and the
+ *   processes a person ends when remove settles cleanup_unknown again.
+ * @returns the error a launch fails with.
+ * @example fencedApproval({ approval: "Codex's approval", integration: "codex", leftover: "Codex or maia-process-host" })
+ */
+export const fencedApproval = (fenced: {
+  readonly approval: string;
+  readonly integration: string;
+  readonly leftover: string;
+}): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "command_not_implemented",
+    `${fenced.approval} on this node is fenced: Maia could not prove that a process it started under that approval has ended, after a crash or a restore from another Node's snapshot. To approve it on this host again, run 'maia integration remove ${fenced.integration}', then 'maia integration plan ${fenced.integration}' and 'apply'. If remove settles cleanup_unknown again, end any leftover ${fenced.leftover} process, restart the Node and run remove once more.`,
+  );
+
+/**
  * A registration's `unavailable` from what the executor needs before it runs
  * a Session, such as an approved binary: the check's failure message, and
  * undefined while it passes.
