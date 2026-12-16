@@ -62,8 +62,10 @@ export const expect = (condition, reason) => {
 };
 
 /**
- * One `--json` call, with `input` on its standard input. Without a body the
- * CLI is missing or gave no JSON.
+ * One `--json` call, with `input` on its standard input. A failed call's
+ * body is its error output, or its output when it printed no error output,
+ * as a batch `session create` does. Without a body the CLI is missing or
+ * gave no JSON.
  * @param {ReadonlyArray<string>} arguments_ @param {string} [input]
  * @returns {{ body?: Body; missing: boolean; status?: number }}
  */
@@ -78,7 +80,10 @@ export const run = (arguments_, input = "") => {
       timeoutMilliseconds: 120_000,
     });
     status = result.status;
-    const text = status === 0 ? result.stdout : result.stderr;
+    const text =
+      status === 0 || result.stderr.trim() === ""
+        ? result.stdout
+        : result.stderr;
     return {
       body: /** @type {Body} */ (JSON.parse(text)),
       missing: false,

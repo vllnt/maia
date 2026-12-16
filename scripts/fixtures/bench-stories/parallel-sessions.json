@@ -1,0 +1,1417 @@
+[
+  [
+    "session create --project project_f1adcc2bde0b4b2a8d7777d1f70b36c8 --base HEAD --harness codex-cli --prompt-stdin#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.create.tasks",
+          "result": {
+            "items": [
+              {
+                "line": 1,
+                "receipts": {
+                  "create": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "1",
+                    "commandId": "command_53bc919c9e204b1cb58e524ae0a40057",
+                    "createdAt": "2026-12-16T14:34:10.507Z",
+                    "eventCursor": "9",
+                    "method": "session.create",
+                    "receiptId": "receipt_bea81b214ca1428b9a9f9fd1a88376e3",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "session_03d26d42f27943368c00dae4f02880b4",
+                      "type": "session"
+                    },
+                    "updatedAt": "2026-12-16T14:34:10.507Z"
+                  },
+                  "start": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "2",
+                    "commandId": "command_ed597138cad34477ad98baadea49396f",
+                    "createdAt": "2026-12-16T14:34:10.552Z",
+                    "eventCursor": "12",
+                    "method": "session.start",
+                    "receiptId": "receipt_4f4eed0000434f9bac3b63b801eb1590",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "session_03d26d42f27943368c00dae4f02880b4",
+                      "type": "session"
+                    },
+                    "updatedAt": "2026-12-16T14:34:10.552Z"
+                  },
+                  "send": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "4",
+                    "commandId": "command_f0f2aa1b1fc14e479f6cb55815730b54",
+                    "createdAt": "2026-12-16T14:34:11.417Z",
+                    "eventCursor": "18",
+                    "method": "turn.send",
+                    "receiptId": "receipt_17b34aa2dc544f5eb40601eddd59cadf",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "turn_849efad9e4da42ec813d4f2345a10b08",
+                      "type": "turn"
+                    },
+                    "updatedAt": "2026-12-16T14:34:11.417Z"
+                  }
+                },
+                "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+                "stage": "sent",
+                "turnId": "turn_849efad9e4da42ec813d4f2345a10b08"
+              }
+            ],
+            "workspaceId": "workspace_b15a1e8e03e645f992efc7434c335860"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session create --project project_f1adcc2bde0b4b2a8d7777d1f70b36c8 --base HEAD --harness codex-cli --prompt-stdin#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.create.tasks",
+          "result": {
+            "items": [
+              {
+                "line": 1,
+                "receipts": {
+                  "create": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "1",
+                    "commandId": "command_50ed21face104c2ebee31ce088e9df8d",
+                    "createdAt": "2026-12-16T14:34:13.122Z",
+                    "eventCursor": "30",
+                    "method": "session.create",
+                    "receiptId": "receipt_f8455d575ec948a3966a7d9e2b5e412a",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "session_2245582a076d4cb2aa23b159deaa1603",
+                      "type": "session"
+                    },
+                    "updatedAt": "2026-12-16T14:34:13.122Z"
+                  },
+                  "start": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "2",
+                    "commandId": "command_52cbea18a3474686ac1e3737a5869f12",
+                    "createdAt": "2026-12-16T14:34:13.158Z",
+                    "eventCursor": "33",
+                    "method": "session.start",
+                    "receiptId": "receipt_5e4b858d8cf54eb388093acc93df1fa2",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "session_2245582a076d4cb2aa23b159deaa1603",
+                      "type": "session"
+                    },
+                    "updatedAt": "2026-12-16T14:34:13.158Z"
+                  },
+                  "send": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "4",
+                    "commandId": "command_0b76276193774e209a063e3ca2221c19",
+                    "createdAt": "2026-12-16T14:34:14.014Z",
+                    "eventCursor": "39",
+                    "method": "turn.send",
+                    "receiptId": "receipt_bbbe4e10370a4ce8b67fa739540940a6",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "turn_c112645766b44a14bf4d09d7a0a9e1e9",
+                      "type": "turn"
+                    },
+                    "updatedAt": "2026-12-16T14:34:14.014Z"
+                  }
+                },
+                "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+                "stage": "sent",
+                "turnId": "turn_c112645766b44a14bf4d09d7a0a9e1e9"
+              }
+            ],
+            "workspaceId": "workspace_b15a1e8e03e645f992efc7434c335860"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session show session_03d26d42f27943368c00dae4f02880b4#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.show",
+          "result": {
+            "contextBreakdown": {
+              "basis": "reported",
+              "overestimated": true,
+              "segments": [
+                {
+                  "basis": "estimated",
+                  "kind": "tools",
+                  "percent": 0.7,
+                  "tokens": 1388
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "tool_outputs",
+                  "percent": 0,
+                  "tokens": 2
+                }
+              ],
+              "totalTokens": 1390,
+              "windowTokens": 200000
+            },
+            "method": "session.show",
+            "session": {
+              "createdAt": "2026-12-16T14:34:10.507Z",
+              "id": "session_03d26d42f27943368c00dae4f02880b4",
+              "projectId": "project_f1adcc2bde0b4b2a8d7777d1f70b36c8",
+              "revision": "7",
+              "state": "running",
+              "updatedAt": "2026-12-16T14:34:11.473Z",
+              "workspaceId": "workspace_0dfb3195b8ca49a89cbbe27e33caba0c",
+              "workspaceRevision": "3",
+              "activity": "idle",
+              "executor": {
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_849efad9e4da42ec813d4f2345a10b08",
+              "latestTurnState": "completed",
+              "schemaVersion": 4,
+              "status": "done",
+              "title": "Reply with apricot.",
+              "unread": true,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+                "branch": "maia/workspace_0dfb3195b8ca49a89cbbe27e33caba0c",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "connection list#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "connection.list",
+          "result": {
+            "items": [
+              {
+                "configRoot": {
+                  "kind": "system-default"
+                },
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "createdAt": "2026-12-16T14:34:07.332Z",
+                "executor": "codex-cli",
+                "limitedUntil": null,
+                "maxConcurrentSessions": 2,
+                "name": "codex",
+                "revision": "1",
+                "schemaVersion": "maia.connection/v1",
+                "state": "enabled",
+                "updatedAt": "2026-12-16T14:34:07.332Z"
+              }
+            ],
+            "method": "connection.list"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session create --project project_f1adcc2bde0b4b2a8d7777d1f70b36c8 --base HEAD --harness codex-cli --prompt-stdin#3",
+    {
+      "body": {
+        "error": {
+          "code": "saturated",
+          "message": "Every codex-cli account is busy, limited or used up (codex: full 2/2). Stop a finished Session, add an account with 'maia login codex --name <name>', or raise a cap with 'maia connection capacity set'.",
+          "retryable": true
+        },
+        "ok": false,
+        "result": {
+          "command": "session.create.tasks",
+          "result": {
+            "items": [
+              {
+                "error": {
+                  "_tag": "MaiaError",
+                  "code": "saturated",
+                  "kind": "refused",
+                  "retryable": true,
+                  "message": "Every codex-cli account is busy, limited or used up (codex: full 2/2). Stop a finished Session, add an account with 'maia login codex --name <name>', or raise a cap with 'maia connection capacity set'.",
+                  "saturation": "account",
+                  "operationId": "session.create",
+                  "commandId": "command_f82cff786dac472d8e4995417fef7123"
+                },
+                "line": 1,
+                "receipts": {},
+                "stage": "refused"
+              }
+            ],
+            "workspaceId": "workspace_b15a1e8e03e645f992efc7434c335860"
+          }
+        }
+      },
+      "status": 75
+    }
+  ],
+  [
+    "connection capacity set connection_ee2289a96258416d867938e57f033bfd --max-sessions 3 --expected-revision 1#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "connection.capacity.set",
+          "result": {
+            "commandId": "command_801e61ac83414f6eb1750940027377e9",
+            "connection": {
+              "configRoot": {
+                "kind": "system-default"
+              },
+              "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+              "createdAt": "2026-12-16T14:34:07.332Z",
+              "executor": "codex-cli",
+              "limitedUntil": null,
+              "maxConcurrentSessions": 3,
+              "name": "codex",
+              "revision": "2",
+              "schemaVersion": "maia.connection/v1",
+              "state": "enabled",
+              "updatedAt": "2026-12-16T14:34:20.413Z"
+            },
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_801e61ac83414f6eb1750940027377e9",
+              "createdAt": "2026-12-16T14:34:20.413Z",
+              "eventCursor": "54",
+              "method": "connection.capacity.set",
+              "receiptId": "receipt_5968877e9dec4330b7a57ac95a43d50c",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "connection_ee2289a96258416d867938e57f033bfd",
+                "type": "connection"
+              },
+              "updatedAt": "2026-12-16T14:34:20.413Z"
+            },
+            "expectedRevision": "1",
+            "method": "connection.capacity.set"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session create --project project_f1adcc2bde0b4b2a8d7777d1f70b36c8 --base HEAD --harness codex-cli --prompt-stdin#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.create.tasks",
+          "result": {
+            "items": [
+              {
+                "line": 1,
+                "receipts": {
+                  "create": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "1",
+                    "commandId": "command_34881460104441c8a04f5b143407fa37",
+                    "createdAt": "2026-12-16T14:34:22.489Z",
+                    "eventCursor": "58",
+                    "method": "session.create",
+                    "receiptId": "receipt_04003a5f35054354ba34dc64de04e1bf",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+                      "type": "session"
+                    },
+                    "updatedAt": "2026-12-16T14:34:22.489Z"
+                  },
+                  "start": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "2",
+                    "commandId": "command_c9afb65d93e84ab88ee32275ce35fc87",
+                    "createdAt": "2026-12-16T14:34:22.547Z",
+                    "eventCursor": "61",
+                    "method": "session.start",
+                    "receiptId": "receipt_be79aad76d4d4486b3e1caf239fb6682",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+                      "type": "session"
+                    },
+                    "updatedAt": "2026-12-16T14:34:22.547Z"
+                  },
+                  "send": {
+                    "actorId": "actor_local_user",
+                    "aggregateRevision": "4",
+                    "commandId": "command_db0f1ddfd82e416a89d60229f3511ca2",
+                    "createdAt": "2026-12-16T14:34:23.417Z",
+                    "eventCursor": "67",
+                    "method": "turn.send",
+                    "receiptId": "receipt_5486e936e80a459b8dacb137f37f9d15",
+                    "schemaVersion": 1,
+                    "state": "succeeded",
+                    "target": {
+                      "id": "turn_826a4e2888e44f88a4bbca6ed903ef8e",
+                      "type": "turn"
+                    },
+                    "updatedAt": "2026-12-16T14:34:23.417Z"
+                  }
+                },
+                "sessionId": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+                "stage": "sent",
+                "turnId": "turn_826a4e2888e44f88a4bbca6ed903ef8e"
+              }
+            ],
+            "workspaceId": "workspace_b15a1e8e03e645f992efc7434c335860"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn wait turn_849efad9e4da42ec813d4f2345a10b08 turn_c112645766b44a14bf4d09d7a0a9e1e9 turn_826a4e2888e44f88a4bbca6ed903ef8e --timeout 3m#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.wait",
+          "result": {
+            "method": "turn.wait",
+            "satisfied": true,
+            "turns": [
+              {
+                "id": "turn_849efad9e4da42ec813d4f2345a10b08",
+                "revision": "4",
+                "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+                "state": "completed",
+                "updatedAt": "2026-12-16T14:34:11.473Z"
+              },
+              {
+                "id": "turn_c112645766b44a14bf4d09d7a0a9e1e9",
+                "revision": "4",
+                "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+                "state": "completed",
+                "updatedAt": "2026-12-16T14:34:14.047Z"
+              },
+              {
+                "id": "turn_826a4e2888e44f88a4bbca6ed903ef8e",
+                "revision": "4",
+                "sessionId": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+                "state": "completed",
+                "updatedAt": "2026-12-16T14:34:23.468Z"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_849efad9e4da42ec813d4f2345a10b08 --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:11.417Z",
+              "id": "turn_849efad9e4da42ec813d4f2345a10b08",
+              "input": {
+                "text": "Reply with apricot.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+              "sessionRevision": "7",
+              "updatedAt": "2026-12-16T14:34:11.473Z",
+              "harness": "codex-cli",
+              "responseText": "Heard: Reply with apricot.",
+              "state": "completed",
+              "tokenUsage": {
+                "cachedInputTokens": 347,
+                "contextTokens": 1390,
+                "contextWindow": 200000,
+                "inputTokens": 1390,
+                "modelCallCount": 1,
+                "outputTokens": 357,
+                "reasoningOutputTokens": 178,
+                "totalTokens": 1747
+              }
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_c112645766b44a14bf4d09d7a0a9e1e9 --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:14.014Z",
+              "id": "turn_c112645766b44a14bf4d09d7a0a9e1e9",
+              "input": {
+                "text": "Reply with basil.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+              "sessionRevision": "7",
+              "updatedAt": "2026-12-16T14:34:14.047Z",
+              "harness": "codex-cli",
+              "responseText": "Heard: Reply with basil.",
+              "state": "completed",
+              "tokenUsage": {
+                "cachedInputTokens": 342,
+                "contextTokens": 1370,
+                "contextWindow": 200000,
+                "inputTokens": 1370,
+                "modelCallCount": 1,
+                "outputTokens": 351,
+                "reasoningOutputTokens": 175,
+                "totalTokens": 1721
+              }
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_826a4e2888e44f88a4bbca6ed903ef8e --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:23.417Z",
+              "id": "turn_826a4e2888e44f88a4bbca6ed903ef8e",
+              "input": {
+                "text": "Reply with cedar.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+              "sessionRevision": "7",
+              "updatedAt": "2026-12-16T14:34:23.468Z",
+              "harness": "codex-cli",
+              "responseText": "Heard: Reply with cedar.",
+              "state": "completed",
+              "tokenUsage": {
+                "cachedInputTokens": 342,
+                "contextTokens": 1370,
+                "contextWindow": 200000,
+                "inputTokens": 1370,
+                "modelCallCount": 1,
+                "outputTokens": 351,
+                "reasoningOutputTokens": 175,
+                "totalTokens": 1721
+              }
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn send --session session_03d26d42f27943368c00dae4f02880b4 --prompt-stdin#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.send",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "8",
+              "commandId": "command_968beab92d894ab691adabb8a7045db0",
+              "createdAt": "2026-12-16T14:34:30.380Z",
+              "eventCursor": "76",
+              "method": "turn.send",
+              "receiptId": "receipt_03bbcf5a6ec842c780594d24cf814408",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-16T14:34:30.380Z"
+            },
+            "revision": "1",
+            "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+            "state": "queued",
+            "turnId": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session wait session_03d26d42f27943368c00dae4f02880b4 --activity working --timeout 3m#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.wait",
+          "result": {
+            "method": "session.wait",
+            "satisfied": true,
+            "session": {
+              "createdAt": "2026-12-16T14:34:10.507Z",
+              "id": "session_03d26d42f27943368c00dae4f02880b4",
+              "projectId": "project_f1adcc2bde0b4b2a8d7777d1f70b36c8",
+              "revision": "10",
+              "state": "running",
+              "updatedAt": "2026-12-16T14:34:30.467Z",
+              "workspaceId": "workspace_0dfb3195b8ca49a89cbbe27e33caba0c",
+              "workspaceRevision": "3",
+              "activity": "working",
+              "executor": {
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+              "latestTurnState": "running",
+              "schemaVersion": 4,
+              "status": "working",
+              "title": "Reply with apricot.",
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+                "branch": "maia/workspace_0dfb3195b8ca49a89cbbe27e33caba0c",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn send --session session_03d26d42f27943368c00dae4f02880b4 --prompt-stdin --queue#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.send",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "11",
+              "commandId": "command_1409ff6d1a914b0f83dc4e99c8a56f5b",
+              "createdAt": "2026-12-16T14:34:33.658Z",
+              "eventCursor": "81",
+              "method": "turn.send",
+              "receiptId": "receipt_9eeacffe2cdd41b4906f7254693c00ec",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_c5d412c930b7436ba1c0bfd729e327af",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-16T14:34:33.658Z"
+            },
+            "revision": "1",
+            "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+            "state": "queued",
+            "turnId": "turn_c5d412c930b7436ba1c0bfd729e327af"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn queue session_03d26d42f27943368c00dae4f02880b4#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.queue.list",
+          "result": {
+            "activeTurn": {
+              "id": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+              "revision": "3",
+              "state": "running"
+            },
+            "method": "turn.queue.list",
+            "queue": [
+              {
+                "createdAt": "2026-12-16T14:34:33.658Z",
+                "id": "turn_c5d412c930b7436ba1c0bfd729e327af",
+                "inputPreview": "Reply with apricot after the interrupt.",
+                "position": 1,
+                "revision": "1"
+              }
+            ],
+            "sessionId": "session_03d26d42f27943368c00dae4f02880b4"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session show session_03d26d42f27943368c00dae4f02880b4#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.show",
+          "result": {
+            "contextBreakdown": {
+              "basis": "reported",
+              "overestimated": true,
+              "segments": [
+                {
+                  "basis": "estimated",
+                  "kind": "tools",
+                  "percent": 0.7,
+                  "tokens": 1388
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "tool_outputs",
+                  "percent": 0,
+                  "tokens": 2
+                }
+              ],
+              "totalTokens": 1390,
+              "windowTokens": 200000
+            },
+            "method": "session.show",
+            "session": {
+              "createdAt": "2026-12-16T14:34:10.507Z",
+              "id": "session_03d26d42f27943368c00dae4f02880b4",
+              "projectId": "project_f1adcc2bde0b4b2a8d7777d1f70b36c8",
+              "revision": "11",
+              "state": "running",
+              "updatedAt": "2026-12-16T14:34:33.658Z",
+              "workspaceId": "workspace_0dfb3195b8ca49a89cbbe27e33caba0c",
+              "workspaceRevision": "3",
+              "activity": "working",
+              "executor": {
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+              "latestTurnState": "running",
+              "schemaVersion": 4,
+              "status": "working",
+              "title": "Reply with apricot.",
+              "unread": true,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+                "branch": "maia/workspace_0dfb3195b8ca49a89cbbe27e33caba0c",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn interrupt turn_c5dcf9b2e4aa4f848d26a45eee0ba90c --expected-session-revision 11#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.interrupt",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_8a03d62bbe4e45fa9bd06cec71b165fc",
+              "createdAt": "2026-12-16T14:34:37.811Z",
+              "eventCursor": "82",
+              "method": "turn.interrupt",
+              "receiptId": "receipt_3f2ebfc4395542c98e6cd9e11aa1cf48",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-16T14:34:37.811Z"
+            },
+            "revision": "4",
+            "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+            "state": "interrupted",
+            "turnId": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session show session_2245582a076d4cb2aa23b159deaa1603#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.show",
+          "result": {
+            "contextBreakdown": {
+              "basis": "reported",
+              "overestimated": true,
+              "segments": [
+                {
+                  "basis": "estimated",
+                  "kind": "tools",
+                  "percent": 0.7,
+                  "tokens": 1368
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "tool_outputs",
+                  "percent": 0,
+                  "tokens": 2
+                }
+              ],
+              "totalTokens": 1370,
+              "windowTokens": 200000
+            },
+            "method": "session.show",
+            "session": {
+              "createdAt": "2026-12-16T14:34:13.122Z",
+              "id": "session_2245582a076d4cb2aa23b159deaa1603",
+              "projectId": "project_f1adcc2bde0b4b2a8d7777d1f70b36c8",
+              "revision": "7",
+              "state": "running",
+              "updatedAt": "2026-12-16T14:34:14.047Z",
+              "workspaceId": "workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+              "workspaceRevision": "3",
+              "activity": "idle",
+              "executor": {
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_c112645766b44a14bf4d09d7a0a9e1e9",
+              "latestTurnState": "completed",
+              "schemaVersion": 4,
+              "status": "done",
+              "title": "Reply with basil.",
+              "unread": true,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+                "branch": "maia/workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session archive session_2245582a076d4cb2aa23b159deaa1603 --expected-revision 7#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.archive",
+          "result": {
+            "archive": {
+              "branch": "maia/workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+              "branchRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+              "pruneAfter": "2026-12-16T15:34:40.884Z",
+              "snapshot": "clean"
+            },
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "9",
+              "commandId": "command_02f6b044a6a14641873863852b63f3b6",
+              "createdAt": "2026-12-16T14:34:41.443Z",
+              "eventCursor": "95",
+              "method": "session.archive",
+              "receiptId": "receipt_c543892fe86b4e3a80bc5e7854aab00e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "session_2245582a076d4cb2aa23b159deaa1603",
+                "type": "session"
+              },
+              "updatedAt": "2026-12-16T14:34:41.443Z"
+            },
+            "revision": "9",
+            "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+            "state": "stopped"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn send --session session_2245582a076d4cb2aa23b159deaa1603 --prompt-stdin#1",
+    {
+      "body": {
+        "error": {
+          "code": "session_archived",
+          "message": "The Session is archived, so the send cannot resume it: unarchive it (maia session unarchive), then send again.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "session show session_2245582a076d4cb2aa23b159deaa1603#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.show",
+          "result": {
+            "contextBreakdown": {
+              "basis": "reported",
+              "overestimated": true,
+              "segments": [
+                {
+                  "basis": "estimated",
+                  "kind": "tools",
+                  "percent": 0.7,
+                  "tokens": 1368
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "tool_outputs",
+                  "percent": 0,
+                  "tokens": 2
+                }
+              ],
+              "totalTokens": 1370,
+              "windowTokens": 200000
+            },
+            "method": "session.show",
+            "session": {
+              "createdAt": "2026-12-16T14:34:13.122Z",
+              "id": "session_2245582a076d4cb2aa23b159deaa1603",
+              "projectId": "project_f1adcc2bde0b4b2a8d7777d1f70b36c8",
+              "revision": "9",
+              "state": "stopped",
+              "updatedAt": "2026-12-16T14:34:41.443Z",
+              "workspaceId": "workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+              "workspaceRevision": "3",
+              "activity": "stopped",
+              "archivedAt": "2026-12-16T14:34:41.443Z",
+              "executor": {
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_c112645766b44a14bf4d09d7a0a9e1e9",
+              "latestTurnState": "completed",
+              "schemaVersion": 4,
+              "status": "ended",
+              "title": "Reply with basil.",
+              "unread": true,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+                "branch": "maia/workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "archived"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session unarchive session_2245582a076d4cb2aa23b159deaa1603 --expected-revision 9#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.unarchive",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "10",
+              "commandId": "command_c5cf189c68fd463a9bd6a1c0f1d6052d",
+              "createdAt": "2026-12-16T14:34:45.038Z",
+              "eventCursor": "96",
+              "method": "session.unarchive",
+              "receiptId": "receipt_16b764147e4744d7ac1b222b49e3f10e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "session_2245582a076d4cb2aa23b159deaa1603",
+                "type": "session"
+              },
+              "updatedAt": "2026-12-16T14:34:45.038Z"
+            },
+            "revision": "10",
+            "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+            "state": "stopped"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session show session_2245582a076d4cb2aa23b159deaa1603#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.show",
+          "result": {
+            "contextBreakdown": {
+              "basis": "reported",
+              "overestimated": true,
+              "segments": [
+                {
+                  "basis": "estimated",
+                  "kind": "tools",
+                  "percent": 0.7,
+                  "tokens": 1368
+                },
+                {
+                  "basis": "estimated",
+                  "kind": "tool_outputs",
+                  "percent": 0,
+                  "tokens": 2
+                }
+              ],
+              "totalTokens": 1370,
+              "windowTokens": 200000
+            },
+            "method": "session.show",
+            "session": {
+              "createdAt": "2026-12-16T14:34:13.122Z",
+              "id": "session_2245582a076d4cb2aa23b159deaa1603",
+              "projectId": "project_f1adcc2bde0b4b2a8d7777d1f70b36c8",
+              "revision": "10",
+              "state": "stopped",
+              "updatedAt": "2026-12-16T14:34:45.038Z",
+              "workspaceId": "workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+              "workspaceRevision": "3",
+              "activity": "stopped",
+              "executor": {
+                "connectionId": "connection_ee2289a96258416d867938e57f033bfd",
+                "kind": "codex-cli"
+              },
+              "heldTaskCount": 0,
+              "heldTasks": [],
+              "latestTurnId": "turn_c112645766b44a14bf4d09d7a0a9e1e9",
+              "latestTurnState": "completed",
+              "schemaVersion": 4,
+              "status": "ended",
+              "title": "Reply with basil.",
+              "unread": true,
+              "wakeOnChildSettle": true,
+              "worktree": {
+                "baseRef": "HEAD",
+                "baseRevision": "354ef7759a4ee1a62dd5e6673cb91897782f49d5",
+                "branch": "maia/workspace_fcf8df8c13ad4b65a3ef147cf594177a",
+                "setup": "none",
+                "skills": [
+                  {
+                    "digest": "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
+                    "name": "maia-worker"
+                  }
+                ],
+                "state": "active"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session resume session_2245582a076d4cb2aa23b159deaa1603 --expected-revision 10#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "session.resume",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "11",
+              "commandId": "command_98c4de6d54194902863a3c1657b109d4",
+              "createdAt": "2026-12-16T14:34:47.545Z",
+              "eventCursor": "97",
+              "method": "session.resume",
+              "receiptId": "receipt_c96d69e44b2b4148be50c51a82a5a310",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "session_2245582a076d4cb2aa23b159deaa1603",
+                "type": "session"
+              },
+              "updatedAt": "2026-12-16T14:34:47.545Z"
+            },
+            "revision": "12",
+            "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+            "state": "running"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn send --session session_2245582a076d4cb2aa23b159deaa1603 --prompt-stdin#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.send",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "13",
+              "commandId": "command_3c9d068604074c4495f034cb3ce601f6",
+              "createdAt": "2026-12-16T14:34:49.743Z",
+              "eventCursor": "102",
+              "method": "turn.send",
+              "receiptId": "receipt_49a36e84e7684aceaaeb3458173e6b2c",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_3933b68fc68b40ecbd156c04f1bd8653",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-16T14:34:49.743Z"
+            },
+            "revision": "1",
+            "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+            "state": "queued",
+            "turnId": "turn_3933b68fc68b40ecbd156c04f1bd8653"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn send --session session_4d65f3ac4fc24f8c9afc1864e215311d --prompt-stdin#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.send",
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "8",
+              "commandId": "command_0b7547c4a8b7407d9cdf397e8a5e43a7",
+              "createdAt": "2026-12-16T14:34:50.917Z",
+              "eventCursor": "111",
+              "method": "turn.send",
+              "receiptId": "receipt_556f0d58cc47498a806dbf081b43f33e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_1b7096f4f9144b11b6232db79ee7f6ad",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-16T14:34:50.917Z"
+            },
+            "revision": "1",
+            "sessionId": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+            "state": "queued",
+            "turnId": "turn_1b7096f4f9144b11b6232db79ee7f6ad"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn wait turn_c5dcf9b2e4aa4f848d26a45eee0ba90c turn_c5d412c930b7436ba1c0bfd729e327af turn_3933b68fc68b40ecbd156c04f1bd8653 turn_1b7096f4f9144b11b6232db79ee7f6ad --timeout 3m#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.wait",
+          "result": {
+            "method": "turn.wait",
+            "satisfied": true,
+            "turns": [
+              {
+                "id": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+                "revision": "4",
+                "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+                "state": "interrupted",
+                "updatedAt": "2026-12-16T14:34:37.839Z"
+              },
+              {
+                "id": "turn_c5d412c930b7436ba1c0bfd729e327af",
+                "revision": "4",
+                "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+                "state": "completed",
+                "updatedAt": "2026-12-16T14:34:37.913Z"
+              },
+              {
+                "id": "turn_3933b68fc68b40ecbd156c04f1bd8653",
+                "revision": "4",
+                "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+                "state": "completed",
+                "updatedAt": "2026-12-16T14:34:49.801Z"
+              },
+              {
+                "id": "turn_1b7096f4f9144b11b6232db79ee7f6ad",
+                "revision": "4",
+                "sessionId": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+                "state": "completed",
+                "updatedAt": "2026-12-16T14:34:50.953Z"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_c5dcf9b2e4aa4f848d26a45eee0ba90c --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:30.380Z",
+              "id": "turn_c5dcf9b2e4aa4f848d26a45eee0ba90c",
+              "input": {
+                "text": "Hold: apricot keeps working.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+              "sessionRevision": "12",
+              "updatedAt": "2026-12-16T14:34:37.839Z",
+              "state": "interrupted"
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_c5d412c930b7436ba1c0bfd729e327af --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:33.658Z",
+              "id": "turn_c5d412c930b7436ba1c0bfd729e327af",
+              "input": {
+                "text": "Reply with apricot after the interrupt.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_03d26d42f27943368c00dae4f02880b4",
+              "sessionRevision": "15",
+              "updatedAt": "2026-12-16T14:34:37.913Z",
+              "harness": "codex-cli",
+              "responseText": "Heard: Reply with apricot after the interrupt.",
+              "state": "completed",
+              "tokenUsage": {
+                "cachedInputTokens": 397,
+                "contextTokens": 1590,
+                "contextWindow": 200000,
+                "inputTokens": 1590,
+                "modelCallCount": 1,
+                "outputTokens": 417,
+                "reasoningOutputTokens": 208,
+                "totalTokens": 2007
+              }
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_3933b68fc68b40ecbd156c04f1bd8653 --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:49.743Z",
+              "id": "turn_3933b68fc68b40ecbd156c04f1bd8653",
+              "input": {
+                "text": "Reply with basil again.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_2245582a076d4cb2aa23b159deaa1603",
+              "sessionRevision": "16",
+              "updatedAt": "2026-12-16T14:34:49.801Z",
+              "harness": "codex-cli",
+              "responseText": "Heard: Reply with basil again.",
+              "state": "completed",
+              "tokenUsage": {
+                "cachedInputTokens": 357,
+                "contextTokens": 1430,
+                "contextWindow": 200000,
+                "inputTokens": 1430,
+                "modelCallCount": 1,
+                "outputTokens": 369,
+                "reasoningOutputTokens": 184,
+                "totalTokens": 1799
+              }
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ],
+  [
+    "session turn show turn_1b7096f4f9144b11b6232db79ee7f6ad --include-content#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "turn.show",
+          "result": {
+            "method": "turn.show",
+            "turn": {
+              "createdAt": "2026-12-16T14:34:50.917Z",
+              "id": "turn_1b7096f4f9144b11b6232db79ee7f6ad",
+              "input": {
+                "text": "Reply with cedar again.",
+                "type": "text"
+              },
+              "revision": "4",
+              "schemaVersion": 1,
+              "sessionId": "session_4d65f3ac4fc24f8c9afc1864e215311d",
+              "sessionRevision": "11",
+              "updatedAt": "2026-12-16T14:34:50.953Z",
+              "harness": "codex-cli",
+              "responseText": "Heard: Reply with cedar again.",
+              "state": "completed",
+              "tokenUsage": {
+                "cachedInputTokens": 357,
+                "contextTokens": 1430,
+                "contextWindow": 200000,
+                "inputTokens": 1430,
+                "modelCallCount": 1,
+                "outputTokens": 369,
+                "reasoningOutputTokens": 184,
+                "totalTokens": 1799
+              }
+            },
+            "contentIncluded": true
+          }
+        }
+      }
+    }
+  ]
+]

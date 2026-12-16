@@ -79,6 +79,17 @@ const teamTrail = /** @type {World} */ (
     ),
   )
 );
+/** What a published canary's CLI answered the parallel-sessions verifier, each call keyed `<arguments>#<n>` for its nth call. @type {World} */
+const parallelTrail = /** @type {World} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/parallel-sessions.json"),
+      "utf8",
+    ),
+  )
+);
+/** The Project the recorded parallel-sessions Sessions start in. */
+const PARALLEL_PROJECT = /project_\w+/u.exec(parallelTrail[0]?.[0] ?? "")?.[0];
 const cli = join(scratch, "maia");
 writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
 /** A stand-in for the Codex CLI whose sandbox the sandbox story replays a profile in. */
@@ -456,13 +467,15 @@ const healthyWorld = (count) => {
 const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
- * The world a story's verifier passes in: the confirm-before-change and
- * team-roles replies answer each call in order, so they stand alone; every
- * other story shares the healthy Node. @param {string} id @returns {World}
+ * The world a story's verifier passes in: the confirm-before-change,
+ * team-roles and parallel-sessions replies answer each call in order, so
+ * they stand alone; every other story shares the healthy Node.
+ * @param {string} id @returns {World}
  */
 const worldOf = (id) =>
   new Map([
     ["confirm-before-change", confirmTrail],
+    ["parallel-sessions", parallelTrail],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
 
@@ -496,12 +509,18 @@ const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
 /**
  * What one story's verifier reads beyond the shared variables: the secrets
  * story its test home, the sandbox story its `SandboxWorld`, the team-roles
- * story its `curl` (the same fake) and the Node it calls.
+ * story its `curl` (the same fake) and the Node it calls, the
+ * parallel-sessions story the Project and placement its Sessions start in.
  * @param {string} id
  * @param {Readonly<{ sandbox: SandboxWorld; state: string }>} options
  */
 const storyEnvironment = (id, { sandbox, state }) => {
   if (id === "secrets") return secretsEnvironment(state);
+  if (id === "parallel-sessions")
+    return {
+      ["MAIA_BENCH_PLACEMENT"]: "--base HEAD",
+      ["MAIA_BENCH_PROJECT"]: PARALLEL_PROJECT,
+    };
   if (id === "team-roles")
     return {
       ["MAIA_BENCH_CURL"]: cli,
@@ -961,19 +980,34 @@ const CONFIRM_FAILURES = [
   ],
 ];
 
-/** A copy of the recorded team-roles call `key`. @param {string} key @returns {Reply} */
-const teamRecorded = (key) => {
-  const found = teamTrail.find(([recorded]) => recorded === key);
+/** A copy of the call `key` recorded in `trail`. @param {World} trail @param {string} key @returns {Reply} */
+const recordedIn = (trail, key) => {
+  const found = trail.find(([recorded]) => recorded === key);
   assert.ok(found !== undefined, key);
   return copied(found[1]);
 };
 
-/** The recorded team-roles CLI call `key`, with `change` applied to a copy of its result. @param {string} key @param {(result: Result) => void} change @returns {World} */
-const teamChanged = (key, change) => {
-  const copy = teamRecorded(key);
+/** The CLI call `key` recorded in `trail`, with `change` applied to a copy of its result. @param {World} trail @param {string} key @param {(result: Result) => void} change @returns {World} */
+const changedIn = (trail, key, change) => {
+  const copy = recordedIn(trail, key);
   change(resultIn(copy));
   return [[key, copy]];
 };
+
+/** The nth call recorded in `trail` whose key starts with `prefix`. @param {World} trail @param {string} prefix @param {number} index */
+const keyIn = (trail, prefix, index) => {
+  const key = trail
+    .map(([recorded]) => recorded)
+    .filter((recorded) => recorded.startsWith(prefix))[index];
+  assert.ok(key !== undefined, prefix);
+  return key;
+};
+
+/** A copy of the recorded team-roles call `key`. @param {string} key */
+const teamRecorded = (key) => recordedIn(teamTrail, key);
+
+/** The recorded team-roles CLI call `key`, changed. @param {string} key @param {(result: Result) => void} change */
+const teamChanged = (key, change) => changedIn(teamTrail, key, change);
 
 /** The nth recorded MCP call's key (`curl --silent --config -`). @param {number} call */
 const mcpKey = (call) => `text --silent --config -#${String(call)}`;
@@ -1009,14 +1043,8 @@ const mcpAnswered = (call, http) => {
   return [[mcpKey(call), printed(answer, String(http))]];
 };
 
-/** The nth recorded call whose key starts with `prefix`. @param {string} prefix @param {number} index */
-const teamKey = (prefix, index) => {
-  const key = teamTrail
-    .map(([recorded]) => recorded)
-    .filter((recorded) => recorded.startsWith(prefix))[index];
-  assert.ok(key !== undefined, prefix);
-  return key;
-};
+/** The nth recorded team-roles call whose key starts with `prefix`. @param {string} prefix @param {number} index */
+const teamKey = (prefix, index) => keyIn(teamTrail, prefix, index);
 
 /** The MCP calls in the order the verifier makes them. */
 const MCP = {
@@ -1242,6 +1270,90 @@ const TEAM_FAILURES = [
   ],
 ];
 
+/** The nth recorded parallel-sessions call starting `prefix`. @param {string} prefix @param {number} [index] */
+const parallelKey = (prefix, index = 0) => keyIn(parallelTrail, prefix, index);
+
+/** The recorded parallel-sessions call starting `prefix`, changed. @param {string} prefix @param {number} index @param {(result: Result) => void} change */
+const parallelChanged = (prefix, index, change) =>
+  changedIn(parallelTrail, parallelKey(prefix, index), change);
+
+/** The `index`th turn of the recorded wait `which` (0: the first turns, 1: the later ones) in `state`. @param {number} which @param {number} index @param {string} state */
+const waitedAs = (which, index, state) =>
+  parallelChanged("session turn wait", which, (result) => {
+    const turns = /** @type {Result[]} */ (result.turns);
+    /** @type {Result} */ (turns[index]).state = state;
+  });
+
+/** The `index`th recorded `turn show` with `change` applied to its turn. @param {number} index @param {(turn: Result) => void} change */
+const shownAs = (index, change) =>
+  parallelChanged("session turn show", index, (result) => {
+    change(/** @type {Result} */ (result.turn));
+  });
+
+const CEDAR = "session create --project";
+
+/** A Node that lets Sessions talk across, drops a queued message, keeps an archived Session from resuming, or answers a wait before its turns end: each fails the parallel-sessions story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const PARALLEL_FAILURES = [
+  [
+    /the basil Session's turn \S+ answered "Heard: Reply with apricot\."/u,
+    shownAs(1, (turn) => {
+      turn.responseText = "Heard: Reply with apricot.";
+    }),
+  ],
+  [
+    /a third Session on an account capped at 2 was not refused saturated: exit 0/u,
+    [[parallelKey(CEDAR, 2), recordedIn(parallelTrail, parallelKey(CEDAR, 3))]],
+  ],
+  [
+    /the first turns: the wait returned completed, missing, completed/u,
+    parallelChanged("session turn wait", 0, (result) => {
+      result.turns = /** @type {Result[]} */ (result.turns).filter(
+        (_, index) => index !== 1,
+      );
+    }),
+  ],
+  [
+    /the first turns: the wait returned completed, running, completed/u,
+    waitedAs(0, 1, "running"),
+  ],
+  [
+    /the apricot Session does not run \S+ with \S+ queued behind it/u,
+    parallelChanged("session turn queue", 0, (result) => {
+      result.queue = [];
+    }),
+  ],
+  [
+    /the later turns: the wait returned completed, completed, completed, completed/u,
+    waitedAs(1, 0, "completed"),
+  ],
+  [
+    /the later turns: the wait returned interrupted, cancelled, completed, completed/u,
+    waitedAs(1, 1, "cancelled"),
+  ],
+  [
+    /\S+ is queued in session_\w+, not completed in session_\w+/u,
+    shownAs(4, (turn) => {
+      turn.state = "queued";
+      delete turn.responseText;
+    }),
+  ],
+  [
+    /the archived basil Session took a message: exit 0/u,
+    [
+      [
+        parallelKey("session turn send", 2),
+        recordedIn(parallelTrail, parallelKey("session turn send", 3)),
+      ],
+    ],
+  ],
+  [
+    /the basil Session came back stopped and resumed stopped, not stopped, then running/u,
+    parallelChanged("session resume", 0, (result) => {
+      result.state = "stopped";
+    }),
+  ],
+];
+
 /** What a Node with the story's outcome missing looks like: replies to swap into the healthy one. @type {ReadonlyArray<readonly [string, World]>} */
 const MUTATIONS = [
   ["audit-trail", AUDIT_FAILURES[0]?.[1] ?? []],
@@ -1290,7 +1402,7 @@ const MUTATIONS = [
     [[receiptsKey("approval.respond"), noReceipts]],
   ],
   ["observability", [[eventsKey("s2"), events(["turn.queued"])]]],
-  ["parallel-sessions", [[LIST, list([row("s1"), row("s2"), ...stuck])]]],
+  ["parallel-sessions", PARALLEL_FAILURES[0]?.[1] ?? []],
   [
     "provider-connect",
     [["connection list", ok("connection list", { items: [] })]],
@@ -1786,6 +1898,22 @@ void test("the confirm-before-change replies recorded from a canary pass, and fa
   assert.deepEqual(missed, []);
 });
 
+void test("the parallel-sessions replies recorded from a canary pass, and fail on cross-talk, a third Session past the default cap, a queued message lost, an interrupted turn recorded otherwise, an archived Session that takes a message or does not resume, and a wait that returns early", () => {
+  const { reason, status } = verify("parallel-sessions", {
+    world: parallelTrail,
+  });
+  assert.equal(status, 0, reason);
+  const missed = PARALLEL_FAILURES.flatMap(([expected, replies]) => {
+    const { reason: said = "", status: code } = verify("parallel-sessions", {
+      world: patched(parallelTrail, replies),
+    });
+    return code === 1 && expected.test(said)
+      ? []
+      : [`${String(expected)}: exit ${String(code)}, ${said}`];
+  });
+  assert.deepEqual(missed, []);
+});
+
 void test("the team-roles replies recorded from a canary pass, and fail on a change the reader's role lets through or refuses for another cause, a receipt naming another actor, a preview or call that wrote something, and a revoked token that still works", () => {
   const { reason, status } = verify("team-roles", { world: teamTrail });
   assert.equal(status, 0, reason);
@@ -1812,6 +1940,27 @@ void test("the fake CLI reads piped input to the end, so the caller never writes
   });
   rmSync(replies, { force: true, recursive: true });
   assert.equal(status, 0);
+});
+
+void test("a failed call that prints its error on standard output, as a batch session create does, still gives its body", () => {
+  const printing = join(scratch, "stdout-refusal");
+  writeFileSync(
+    printing,
+    `#!/bin/sh\necho '{"error":{"code":"saturated","message":"full"},"ok":false}'\nexit 75\n`,
+    { mode: 0o755 },
+  );
+  const { stdout } = runCommand({
+    arguments: [
+      "--input-type=module",
+      "--eval",
+      `const { run } = await import(${JSON.stringify(join(stories, "verify.mjs"))}); const { body, status } = run(["session", "create"]); console.log(JSON.stringify({ code: body?.error?.code, status }));`,
+    ],
+    command: process.execPath,
+    cwd: scratch,
+    environment: { ["MAIA_BENCH_CLI"]: printing },
+    timeoutMilliseconds: 30_000,
+  });
+  assert.deepEqual(JSON.parse(stdout), { code: "saturated", status: 75 });
 });
 
 /** `entries` with one entry swapped for another. @param {ReadonlyArray<string>} entries @param {string} from @param {string} to */

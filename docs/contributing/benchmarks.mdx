@@ -835,6 +835,7 @@ pnpm bench:measure secrets [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure confirm-before-change [--runs 3]
 pnpm bench:measure team-roles [--runs 3]
+pnpm bench:measure parallel-sessions [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -1157,8 +1158,31 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   proposal needs a person at an interactive terminal, which a stand-in
   is not, so the story does not approve it. The clock (`team`) runs from
   reading the origin to the verifier's pass.
+- `parallel-sessions` (row sess.parallel): each run is a fresh, set-up
+  Node, whose stand-in agent answers "Heard: <the message>" and keeps a
+  `Hold:` turn running until an interrupt. The runner hands the
+  verifier (`stories/verifiers/parallel-sessions.mjs`) the set-up Project
+  and where its Sessions run. Through the public CLI, the verifier starts
+  two Sessions, each with its own word. On an account with the default
+  cap of 2 Sessions, as [Node settings](../getting-started/node-settings.mdx)
+  documents, the Node must refuse a third `saturated`, naming
+  `maia connection capacity set`; the person runs that command to give
+  the account 3, a documented step and not a setting of the run, and the
+  third Session starts. On this checkout's build, which gives each
+  account 64 Sessions, the third starts at once. It passes when
+  `maia session turn wait` returns the three first turns completed and
+  `maia session turn show` reads back each one in its own Session,
+  answering its own word and no other; a message queued with `--queue`
+  behind a held turn waits in `maia session turn queue`, and after
+  `maia session turn interrupt` the held turn ends interrupted and the
+  queued one completes; an archived Session refuses a message with
+  `session_archived`, comes back stopped with `maia session unarchive`,
+  runs again with `maia session resume` and answers a new message; and a
+  last wait on the held, queued and new turns returns each one's final
+  state, as `turn show` reads it back. The clock (`parallel`) runs from
+  the first Session's create to the verifier's pass.
 
-The three verified stories share their runner (`verified-story.mjs`): a
+The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
 missing `curl`, blocks it.
 
@@ -1265,6 +1289,16 @@ that took the operator's
 token with it. `team-roles.test.mjs` proves the runner reads the origin
 from the one connection descriptor and refuses none, two, or one
 without a loopback origin.
+`verifiers.test.mjs` also runs the parallel-sessions verifier against
+the replies the published canary 0.1.0-canary.402 gave it, recorded call
+by call in `scripts/fixtures/bench-stories/parallel-sessions.json`. These
+replies also stand alone. The verifier passes on them and fails, for its
+own reason, on a Session answering another Session's word; a third
+Session that started on an account capped at 2; a wait that left out a
+turn or returned one still running; a queue without the queued message;
+a held turn that completed instead of ending interrupted; a queued turn
+cancelled, or one that `turn show` reads back still queued; an archived
+Session that took a message; and one that did not resume.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
 
@@ -1304,11 +1338,12 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`,
-`confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
-`restore-source-stopped`, `sandbox`, `secrets`, `self-setup`,
-`start-and-send`, `steer`, `team-roles`, `resume-after-restart` and
-`resume-after-kill`, with fewer runs than `bench:measure` takes, so the
-whole run fits a CI job of under 30 minutes.
+`confirm-before-change`, `first-run`, `parallel-sessions`,
+`provider-connect`, `remote-node`, `restore-source-stopped`, `sandbox`,
+`secrets`, `self-setup`, `start-and-send`, `steer`, `team-roles`,
+`resume-after-restart` and `resume-after-kill`, with fewer runs than
+`bench:measure` takes, so the whole run fits a CI job of under 30
+minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its

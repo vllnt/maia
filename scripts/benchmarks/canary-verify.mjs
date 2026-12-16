@@ -70,6 +70,7 @@ export const CANARY_PLAN = {
   ["backup-and-restore"]: ["--runs", "1"],
   ["confirm-before-change"]: ["--runs", "1"],
   ["first-run"]: ["--runs", "1"],
+  ["parallel-sessions"]: ["--runs", "1"],
   ["provider-connect"]: ["--runs", "2"],
   ["remote-node"]: ["--runs", "1"],
   ["restore-source-stopped"]: ["--runs", "1"],
