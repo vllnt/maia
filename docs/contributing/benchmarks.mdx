@@ -1192,27 +1192,30 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   reading the origin to the verifier's pass.
 - `parallel-sessions` (row sess.parallel): each run is a fresh, set-up
   Node, whose stand-in agent answers each message with `Heard:` and the
-  message, and keeps a `Hold:` turn running until an interrupt. The runner hands the
-  verifier (`stories/verifiers/parallel-sessions.mjs`) the set-up Project
-  and where its Sessions run. Through the public CLI, the verifier starts
-  two Sessions, each with its own word. On an account with the default
-  cap of 2 Sessions, as [Node settings](../getting-started/node-settings.mdx)
-  documents, the Node must refuse a third `saturated`, naming
+  message, and keeps a `Hold:` turn running until an interrupt. The
+  runner hands the verifier (`stories/verifiers/parallel-sessions.mjs`)
+  the set-up Project, where its Sessions run, and the account's Session
+  cap: the default 2, or 64 where this checkout's build raised it. Through
+  the public CLI, the verifier starts two Sessions, each on a held turn.
+  The account must hold that cap exactly. At the default cap of 2, as
+  [Node settings](../getting-started/node-settings.mdx) documents, the
+  Node must refuse a third `saturated`, naming
   `maia connection capacity set`; the person runs that command to give
   the account 3, a documented step and not a setting of the run, and the
-  third Session starts. On this checkout's build, which gives each
-  account 64 Sessions, the third starts at once. It passes when
-  `maia session turn wait` returns the three first turns completed and
-  `maia session turn show` reads back each one in its own Session,
-  answering its own word and no other; a message queued with `--queue`
-  behind a held turn waits in `maia session turn queue`, and after
-  `maia session turn interrupt` the held turn ends interrupted and the
-  queued one completes; an archived Session refuses a message with
-  `session_archived`, comes back stopped with `maia session unarchive`,
-  runs again with `maia session resume` and answers a new message; and a
-  last wait on the held, queued and new turns returns each one's final
-  state, as `turn show` reads it back. The clock (`parallel`) runs from
-  the first Session's create to the verifier's pass.
+  third Session starts on its own held turn. It passes when the three
+  Sessions have three IDs and one `maia session list` reads all three
+  working on their held turns at the same moment; a message queued with
+  `--queue` behind the first Session's held turn waits in
+  `maia session turn queue`; after `maia session turn interrupt` on each
+  held turn, `maia session turn wait` returns the held turns interrupted
+  and the queued turn and a new message to each other Session completed,
+  and `maia session turn show` reads back each turn in its own Session, a
+  completed one answering its own message's word and no other Session's;
+  and an archived Session refuses a message with `session_archived`,
+  comes back stopped with `maia session unarchive`, runs again with
+  `maia session resume` and answers a new message with its new word. The
+  clock (`parallel`) runs from the first Session's create to the
+  verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1322,15 +1325,19 @@ token with it. `team-roles.test.mjs` proves the runner reads the origin
 from the one connection descriptor and refuses none, two, or one
 without a loopback origin.
 `verifiers.test.mjs` also runs the parallel-sessions verifier against
-the replies the published canary 0.1.0-canary.402 gave it, recorded call
+the replies the published canary 0.1.0-canary.406 gave it, recorded call
 by call in `scripts/fixtures/bench-stories/parallel-sessions.json`. These
 replies also stand alone. The verifier passes on them and fails, for its
-own reason, on a Session answering another Session's word; a third
-Session that started on an account capped at 2; a wait that left out a
-turn or returned one still running; a queue without the queued message;
-a held turn that completed instead of ending interrupted; a queued turn
-cancelled, or one that `turn show` reads back still queued; an archived
-Session that took a message; and one that did not resume.
+own reason, on two of the three Sessions being one; a turn read back in
+another Session; a Session not working on its held turn while the others
+are, or one whose wait for work is not satisfied; a Session answering
+another Session's word, or an earlier answer of its own; an account cap
+other than the expected one, or a third Session that started at the
+default cap; a queue running another turn or without the queued message;
+a wait that left out a turn, returned a held turn completed or a queued
+one cancelled, or was not satisfied; a queued turn read back still
+queued; an archived Session that took a message; one that came back
+running; and one that did not resume.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
 

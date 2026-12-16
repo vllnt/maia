@@ -2,28 +2,30 @@ import { environment, expect, read, run, verify } from "../verify.mjs";
 
 /**
  * Three Sessions at once on the set-up Project, through the public CLI and
- * the stand-in agent, which answers "Heard: <the message>" and keeps a
+ * the stand-in agent, which answers "Heard: " and the message, and keeps a
  * "Hold:" turn running until an interrupt ends it.
  *
- * 1. Two Sessions start, each with its own word. On an account with the
- *    default cap of 2, the Node refuses a third `saturated`, naming `maia
- *    connection capacity set`, which the person then runs to give the
- *    account 3; the third Session starts.
- * 2. `session turn wait` on the three first turns returns them completed,
- *    and each answer names its own Session's word and no other.
- * 3. On the first Session, a held turn runs, a second message queues
- *    behind it, and the person interrupts the held turn.
- * 4. The person archives the second Session, which then refuses a
- *    message with `session_archived`; `session unarchive` brings it back stopped and
- *    `session resume` runs it, so it takes a new message.
- * 5. The third Session takes a new message, and `session turn wait` on the
- *    held, queued and new turns returns each one's final state: the held
- *    turn interrupted, every other turn completed with its own word, as
- *    `session turn show` reads each one back.
+ * 1. Two Sessions start, each with a held first turn. On an account with
+ *    the default cap of 2, the Node refuses a third `saturated`, naming
+ *    `maia connection capacity set`, which the person then runs to give
+ *    the account 3; the third Session starts with its own held turn.
+ * 2. One `session list` reads the three Sessions, each its own ID, each
+ *    working on its held turn at the same moment.
+ * 3. A message queues behind the first Session's held turn; the person
+ *    then interrupts the three held turns, and sends the second and third
+ *    Sessions a message each.
+ * 4. `session turn wait` returns the held turns interrupted and every other
+ *    turn completed, and `session turn show` reads each one back in its
+ *    own Session, a completed one answering its own message's word alone.
+ * 5. The person archives the second Session, which then refuses a message
+ *    with `session_archived`; `session unarchive` brings it back stopped
+ *    and `session resume` runs it, so it answers a new message.
  *
- * @typedef {Readonly<{ session: string; turn: string; word: string }>} Started a Session, its first turn and its word
+ * @typedef {Readonly<{ held: string; session: string; word: string }>} Started a Session, its held first turn and its word
+ * @typedef {Readonly<{ id: string; of: Started; state: string; word: string }>} Expected a turn, its Session, the state it ends in and the word its answer holds
  * @typedef {Readonly<{ id: string; state: string }>} Waited one turn as `session turn wait` returns it
  * @typedef {Readonly<{ responseText?: string; sessionId: string; state: string }>} Turn one turn as `session turn show` reads it back
+ * @typedef {Readonly<{ activity?: string; id: string; latestTurnId?: string; latestTurnState?: string }>} Row one Session as `session list` reads it
  * @typedef {Readonly<{ connectionId: string; maxConcurrentSessions: number; revision: string }>} Connection
  */
 
@@ -75,7 +77,7 @@ const where = () => [
   ...(environment("MAIA_BENCH_PLACEMENT") ?? "").split(" "),
 ];
 
-/** `session create` with its word's message. @param {string} word */
+/** `session create` with a held first turn. @param {string} word */
 const create = (word) =>
   run(
     [
@@ -86,7 +88,7 @@ const create = (word) =>
       "codex-cli",
       "--prompt-stdin",
     ],
-    `Reply with ${word}.`,
+    `Hold: ${word} keeps working.`,
   );
 
 /** A Session that must start. @param {string} word @returns {Started} */
@@ -100,7 +102,7 @@ const started = (word) => {
     status === 0 && item?.sessionId !== undefined && item.turnId !== undefined,
     `the ${word} Session did not start: ${String(body?.error?.code)}`,
   );
-  return { session: item.sessionId, turn: item.turnId, word };
+  return { held: item.turnId, session: item.sessionId, word };
 };
 
 /** The account that runs `session`. @param {string} session @returns {Connection} */
@@ -113,7 +115,7 @@ const accountOf = (session) => {
     ({ connectionId }) => connectionId === shown.session.executor.connectionId,
   );
   expect(found !== undefined, `no account runs ${session}`);
-  return /** @type {Connection} */ (found);
+  return found;
 };
 
 /**
@@ -141,25 +143,79 @@ const raisedPastDefault = (account) => {
   ]);
 };
 
-/** Two Sessions, then the third past the account's cap. @returns {ReadonlyArray<Started>} */
+/**
+ * Two Sessions, then the third past the account's cap: the default 2, or
+ * the cap the runner gave the account (`MAIA_BENCH_ACCOUNT_CAP`) in test
+ * mode, where the third starts at once.
+ * @returns {ReadonlyArray<Started>}
+ */
 const startThree = () => {
   const two = WORDS.slice(0, 2).map((word) => started(word));
   const account = accountOf(two[0]?.session ?? "");
-  if (account.maxConcurrentSessions === DEFAULT_CAP) raisedPastDefault(account);
+  const cap = Number(environment("MAIA_BENCH_ACCOUNT_CAP") ?? DEFAULT_CAP);
+  expect(
+    account.maxConcurrentSessions === cap,
+    `the account may run ${String(account.maxConcurrentSessions)} Sessions, not ${String(cap)}`,
+  );
+  if (cap === DEFAULT_CAP) raisedPastDefault(account);
   return [...two, started(WORDS[2] ?? "")];
+};
+
+/**
+ * The three Sessions are three, and one `session list` reads each working
+ * on its held turn at the same moment. @param {ReadonlyArray<Started>} three
+ */
+const workingTogether = (three) => {
+  expect(
+    new Set(three.map(({ session }) => session)).size === 3,
+    `the three Sessions are ${three.map(({ session }) => session).join(", ")}`,
+  );
+  three.forEach(({ session }) => {
+    /** @type {{ satisfied: boolean }} */
+    const working = reply([
+      "session",
+      "wait",
+      session,
+      "--activity",
+      "working",
+      ...WAIT,
+    ]);
+    expect(working.satisfied, `${session} never worked`);
+  });
+  /** @type {{ items: ReadonlyArray<Row> }} */
+  const { items } = reply(["session", "list", ...where().slice(0, 2)]);
+  const idle = three.filter(({ held, session }) => {
+    const row = items.find(({ id }) => id === session);
+    return !(
+      row?.activity === "working" &&
+      row.latestTurnId === held &&
+      row.latestTurnState === "running"
+    );
+  });
+  expect(
+    idle.length === 0,
+    `the ${idle.map(({ word }) => word).join(", ")} Sessions were not working on their held turns with the others`,
+  );
 };
 
 /**
  * `session turn wait` on `turns` returns every one of them, each in the
  * state `expected` names.
- * @param {ReadonlyArray<string>} turns @param {ReadonlyArray<string>} expected @param {string} what
+ * @param {ReadonlyArray<Expected>} turns @param {string} what
  */
-const waited = (turns, expected, what) => {
+const waited = (turns, what) => {
   /** @type {{ satisfied: boolean; turns: ReadonlyArray<Waited> }} */
-  const result = reply(["session", "turn", "wait", ...turns, ...WAIT]);
+  const result = reply([
+    "session",
+    "turn",
+    "wait",
+    ...turns.map(({ id }) => id),
+    ...WAIT,
+  ]);
   const states = turns.map(
-    (id) => result.turns.find((turn) => turn.id === id)?.state ?? "missing",
+    ({ id }) => result.turns.find((turn) => turn.id === id)?.state ?? "missing",
   );
+  const expected = turns.map(({ state }) => state);
   expect(
     result.satisfied && states.join(",") === expected.join(","),
     `${what}: the wait returned ${states.join(", ")}, not ${expected.join(", ")}`,
@@ -167,52 +223,60 @@ const waited = (turns, expected, what) => {
 };
 
 /**
- * The turn as `session turn show` reads it back: in `state`, of `session`,
- * and, when completed, answering with its own word and no other.
- * @param {string} id @param {Readonly<{ session: string; state: string; word: string }>} expected
+ * Each turn as `session turn show` reads it back: in its state, of its
+ * Session, and, when completed, answering its own message's word and no
+ * other Session's word. @param {ReadonlyArray<Expected>} turns
  */
-const shownTurn = (id, { session, state, word }) => {
-  /** @type {{ turn: Turn }} */
-  const { turn } = reply(["session", "turn", "show", id, "--include-content"]);
-  const answer = turn.responseText ?? "";
-  const others = WORDS.filter(
-    (other) => other !== word && answer.includes(other),
-  );
-  expect(
-    turn.sessionId === session && turn.state === state,
-    `${id} is ${turn.state} in ${turn.sessionId}, not ${state} in ${session}`,
-  );
-  expect(
-    state !== "completed" || (answer.includes(word) && others.length === 0),
-    `the ${word} Session's turn ${id} answered "${answer}"`,
-  );
+const shownTurns = (turns) => {
+  turns.forEach(({ id, of: { session, word: own }, state, word }) => {
+    /** @type {{ turn: Turn }} */
+    const { turn } = reply([
+      "session",
+      "turn",
+      "show",
+      id,
+      "--include-content",
+    ]);
+    const answer = turn.responseText ?? "";
+    const others = WORDS.filter(
+      (other) => other !== own && answer.includes(other),
+    );
+    expect(
+      turn.sessionId === session && turn.state === state,
+      `${id} is ${turn.state} in ${turn.sessionId}, not ${state} in ${session}`,
+    );
+    expect(
+      state !== "completed" || (answer.includes(word) && others.length === 0),
+      `the ${own} Session's turn ${id} answered "${answer}", not ${word}`,
+    );
+  });
 };
 
 /**
- * On `first`, a held turn runs, a message queues behind it, and the person
- * interrupts the held turn. @param {Started} first
+ * A message queues behind the first Session's held turn, then the person
+ * interrupts every held turn. @param {ReadonlyArray<Started>} three
+ * @returns {string} the queued turn
  */
-const queueAndInterrupt = ({ session, word }) => {
-  const held = send(session, `Hold: ${word} keeps working.`);
-  reply(["session", "wait", session, "--activity", "working", ...WAIT]);
-  const queued = send(session, `Reply with ${word} after the interrupt.`, [
-    "--queue",
-  ]);
+const queueAndInterrupt = (three) => {
+  const [{ held, session, word }] = /** @type {[Started]} */ (three);
+  const queued = send(session, `Reply with ${word}-queued.`, ["--queue"]);
   /** @type {{ activeTurn?: { id: string }; queue: ReadonlyArray<{ id: string }> }} */
   const line = reply(["session", "turn", "queue", session]);
   expect(
     line.activeTurn?.id === held && line.queue.some(({ id }) => id === queued),
     `the ${word} Session does not run ${held} with ${queued} queued behind it`,
   );
-  reply([
-    "session",
-    "turn",
-    "interrupt",
-    held,
-    "--expected-session-revision",
-    revisionOf(session),
-  ]);
-  return { held, queued };
+  three.forEach((each) => {
+    reply([
+      "session",
+      "turn",
+      "interrupt",
+      each.held,
+      "--expected-session-revision",
+      revisionOf(each.session),
+    ]);
+  });
+  return queued;
 };
 
 /**
@@ -234,7 +298,7 @@ const archiveAndResume = ({ session, word }) => {
   revised("archive");
   const refused = run(
     ["session", "turn", "send", "--session", session, "--prompt-stdin"],
-    `Reply with ${word} while archived.`,
+    `Reply with ${word}-archived.`,
   );
   expect(
     refused.status !== 0 && refused.body?.error?.code === "session_archived",
@@ -246,54 +310,60 @@ const archiveAndResume = ({ session, word }) => {
     back === "stopped" && resumed === "running",
     `the ${word} Session came back ${back} and resumed ${resumed}, not stopped, then running`,
   );
-  return send(session, `Reply with ${word} again.`);
+  return send(session, `Reply with ${word}-resumed.`);
 };
 
+/** A completed turn of `of` answering `word`. @param {string} id @param {Started} of @param {string} word @returns {Expected} */
+const answered = (id, of, word) => ({ id, of, state: "completed", word });
+
 /**
- * The three first turns complete, each answering its own word.
- * @param {ReadonlyArray<Started>} three
+ * Each group of turns ends as it should, waited on together and read back
+ * one by one. @param {ReadonlyArray<Readonly<[string, ReadonlyArray<Expected>]>>} groups
  */
-const firstTurns = (three) => {
-  waited(
-    three.map(({ turn }) => turn),
-    ["completed", "completed", "completed"],
-    "the first turns",
-  );
-  three.forEach(({ session, turn, word }) => {
-    shownTurn(turn, { session, state: "completed", word });
+const settled = (groups) => {
+  groups.forEach(([what, turns]) => {
+    waited(turns, what);
+  });
+  groups.forEach(([, turns]) => {
+    shownTurns(turns);
   });
 };
 
 /**
- * The held, queued and new turns each end in their own state.
- * @param {ReadonlyArray<Readonly<{ id: string; of: Started; state: string }>>} later
+ * The queued turn and a new message each to the second and third
+ * Sessions, each answering its own word.
+ * @param {ReadonlyArray<Started>} three @param {string} queued @returns {ReadonlyArray<Expected>}
  */
-const laterTurns = (later) => {
-  waited(
-    later.map(({ id }) => id),
-    later.map(({ state }) => state),
-    "the later turns",
-  );
-  later.forEach(({ id, of: { session, word }, state }) => {
-    shownTurn(id, { session, state, word });
-  });
+const answeredTurns = (three, queued) => {
+  const [first, ...others] = /** @type {[Started, Started, Started]} */ (three);
+  return [
+    answered(queued, first, `${first.word}-queued`),
+    ...others.map((of) =>
+      answered(
+        send(of.session, `Reply with ${of.word}-sent.`),
+        of,
+        `${of.word}-sent`,
+      ),
+    ),
+  ];
 };
 
 verify(import.meta.url, () => {
   const three = startThree();
-  firstTurns(three);
-  const [first, second, third] = /** @type {[Started, Started, Started]} */ (
-    three
-  );
-  const { held, queued } = queueAndInterrupt(first);
-  laterTurns([
-    { id: held, of: first, state: "interrupted" },
-    { id: queued, of: first, state: "completed" },
-    { id: archiveAndResume(second), of: second, state: "completed" },
-    {
-      id: send(third.session, `Reply with ${third.word} again.`),
-      of: third,
-      state: "completed",
-    },
+  workingTogether(three);
+  const queued = queueAndInterrupt(three);
+  settled([
+    [
+      "the held turns",
+      three.map((of) => ({ id: of.held, of, state: "interrupted", word: "" })),
+    ],
+    ["the answered turns", answeredTurns(three, queued)],
+  ]);
+  const second = /** @type {Started} */ (three[1]);
+  settled([
+    [
+      "the resumed turn",
+      [answered(archiveAndResume(second), second, `${second.word}-resumed`)],
+    ],
   ]);
 });

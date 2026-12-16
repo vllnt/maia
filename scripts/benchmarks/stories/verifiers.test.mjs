@@ -1411,7 +1411,7 @@ const parallelKey = (prefix, index = 0) => keyIn(parallelTrail, prefix, index);
 const parallelChanged = (prefix, index, change) =>
   changedIn(parallelTrail, parallelKey(prefix, index), change);
 
-/** The `index`th turn of the recorded wait `which` (0: the first turns, 1: the later ones) in `state`. @param {number} which @param {number} index @param {string} state */
+/** The `index`th turn of the recorded wait `which` (0: the held turns, 1: the answered ones, 2: the resumed one) in `state`. @param {number} which @param {number} index @param {string} state */
 const waitedAs = (which, index, state) =>
   parallelChanged("session turn wait", which, (result) => {
     const turns = /** @type {Result[]} */ (result.turns);
@@ -1424,31 +1424,89 @@ const shownAs = (index, change) =>
     change(/** @type {Result} */ (result.turn));
   });
 
-const CEDAR = "session create --project";
+/** The Session of the `index`th recorded `turn show` (0: apricot, 1: basil, 2: cedar). @param {number} index */
+const parallelSession = (index) => {
+  const { turn } = /** @type {{ turn: Result }} */ (
+    resultIn(recordedIn(parallelTrail, parallelKey("session turn show", index)))
+  );
+  return String(turn.sessionId);
+};
 
-/** A Node that lets Sessions talk across, drops a queued message, keeps an archived Session from resuming, or answers a wait before its turns end: each fails the parallel-sessions story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
+/** The recorded `prefix` call `index` answered as call `instead` was. @param {string} prefix @param {number} index @param {number} instead @returns {World} */
+const parallelAs = (prefix, index, instead) => [
+  [
+    parallelKey(prefix, index),
+    recordedIn(parallelTrail, parallelKey(prefix, instead)),
+  ],
+];
+
+const CREATE = "session create --project";
+const SEND = "session turn send";
+
+/** A Node that runs the Sessions one after another or as one, lets them talk across, drops a queued message, keeps an archived Session from resuming, or answers a wait before its turns end: each fails the parallel-sessions story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
 const PARALLEL_FAILURES = [
   [
-    /the basil Session's turn \S+ answered "Heard: Reply with apricot\."/u,
-    shownAs(1, (turn) => {
-      turn.responseText = "Heard: Reply with apricot.";
+    /the basil Session's turn \S+ answered "Heard: Reply with apricot-queued\.", not basil-sent/u,
+    shownAs(4, (turn) => {
+      turn.responseText = "Heard: Reply with apricot-queued.";
+    }),
+  ],
+  [
+    /the basil Session's turn \S+ answered "Heard: Reply with basil-sent\.", not basil-resumed/u,
+    shownAs(6, (turn) => {
+      turn.responseText = "Heard: Reply with basil-sent.";
+    }),
+  ],
+  [
+    /the three Sessions are (session_\w+), \1, session_\w+/u,
+    parallelAs(CREATE, 1, 0),
+  ],
+  [
+    /\S+ is completed in session_\w+, not completed in session_\w+/u,
+    shownAs(5, (turn) => {
+      turn.sessionId = parallelSession(1);
+    }),
+  ],
+  ...[
+    { activity: "idle" },
+    { latestTurnState: "interrupted" },
+    { latestTurnId: "turn_other" },
+  ].map(
+    (change) =>
+      /** @type {const} */ ([
+        /the cedar Sessions were not working on their held turns with the others/u,
+        parallelChanged("session list", 0, (result) => {
+          const row = /** @type {Result[]} */ (result.items).find(
+            ({ id }) => id === parallelSession(2),
+          );
+          assert.ok(row !== undefined);
+          Object.assign(row, change);
+        }),
+      ]),
+  ),
+  [
+    /session_\w+ never worked/u,
+    parallelChanged("session wait", 1, (result) => {
+      result.satisfied = false;
     }),
   ],
   [
     /a third Session on an account capped at 2 was not refused saturated: exit 0/u,
-    [[parallelKey(CEDAR, 2), recordedIn(parallelTrail, parallelKey(CEDAR, 3))]],
+    parallelAs(CREATE, 2, 3),
   ],
   [
-    /the first turns: the wait returned completed, missing, completed/u,
-    parallelChanged("session turn wait", 0, (result) => {
-      result.turns = /** @type {Result[]} */ (result.turns).filter(
-        (_, index) => index !== 1,
-      );
+    /the account may run 3 Sessions, not 2/u,
+    parallelChanged("connection list", 0, (result) => {
+      /** @type {Result} */ (
+        /** @type {Result[]} */ (result.items)[0]
+      ).maxConcurrentSessions = 3;
     }),
   ],
   [
-    /the first turns: the wait returned completed, running, completed/u,
-    waitedAs(0, 1, "running"),
+    /the apricot Session does not run \S+ with \S+ queued behind it/u,
+    parallelChanged("session turn queue", 0, (result) => {
+      /** @type {Result} */ (result.activeTurn).id = "turn_other";
+    }),
   ],
   [
     /the apricot Session does not run \S+ with \S+ queued behind it/u,
@@ -1457,28 +1515,43 @@ const PARALLEL_FAILURES = [
     }),
   ],
   [
-    /the later turns: the wait returned completed, completed, completed, completed/u,
-    waitedAs(1, 0, "completed"),
+    /the held turns: the wait returned interrupted, missing, interrupted/u,
+    parallelChanged("session turn wait", 0, (result) => {
+      result.turns = /** @type {Result[]} */ (result.turns).filter(
+        (_, index) => index !== 1,
+      );
+    }),
   ],
   [
-    /the later turns: the wait returned interrupted, cancelled, completed, completed/u,
-    waitedAs(1, 1, "cancelled"),
+    /the held turns: the wait returned completed, interrupted, interrupted/u,
+    waitedAs(0, 0, "completed"),
+  ],
+  [
+    /the answered turns: the wait returned cancelled, completed, completed/u,
+    waitedAs(1, 0, "cancelled"),
+  ],
+  [
+    /the answered turns: the wait returned completed, completed, completed, not/u,
+    parallelChanged("session turn wait", 1, (result) => {
+      result.satisfied = false;
+    }),
   ],
   [
     /\S+ is queued in session_\w+, not completed in session_\w+/u,
-    shownAs(4, (turn) => {
+    shownAs(3, (turn) => {
       turn.state = "queued";
       delete turn.responseText;
     }),
   ],
   [
     /the archived basil Session took a message: exit 0/u,
-    [
-      [
-        parallelKey("session turn send", 2),
-        recordedIn(parallelTrail, parallelKey("session turn send", 3)),
-      ],
-    ],
+    parallelAs(SEND, 3, 4),
+  ],
+  [
+    /the basil Session came back running and resumed running, not stopped, then running/u,
+    parallelChanged("session unarchive", 0, (result) => {
+      result.state = "running";
+    }),
   ],
   [
     /the basil Session came back stopped and resumed stopped, not stopped, then running/u,
@@ -2036,7 +2109,7 @@ void test("the confirm-before-change replies recorded from a canary pass, and fa
   assert.deepEqual(missed, []);
 });
 
-void test("the parallel-sessions replies recorded from a canary pass, and fail on cross-talk, a third Session past the default cap, a queued message lost, an interrupted turn recorded otherwise, an archived Session that takes a message or does not resume, and a wait that returns early", () => {
+void test("the parallel-sessions replies recorded from a canary pass, and fail on Sessions that run one after another or as one, cross-talk or a stale answer, a third Session past the default cap, a queued message lost, an interrupted turn recorded otherwise, an archived Session that takes a message or does not resume, and a wait that returns before its turns end", () => {
   const { reason, status } = verify("parallel-sessions", {
     world: parallelTrail,
   });
