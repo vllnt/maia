@@ -312,10 +312,40 @@ export const verify = (url, checks) => {
 /** @returns {ReadonlyArray<Source>} */
 const recorded = () => {
   const path = environment("MAIA_BENCH_EXPECTED");
-  if (path === undefined) return [];
-  /** @type {{ sessions: ReadonlyArray<Source> }} */
+  if (path === undefined)
+    unsupported(
+      "no record of the source Node names what the restore must hold",
+    );
+  /** @type {{ sessions?: ReadonlyArray<Source> }} */
   const record = JSON.parse(readFileSync(path, "utf8"));
-  return record.sessions;
+  const sessions = record.sessions ?? [];
+  expect(sessions.length > 0, "the source Node's record holds no Session");
+  sessions.forEach(completeSource);
+  return sessions;
+};
+
+/** A non-empty text. @param {unknown} value */
+const filled = (value) => typeof value === "string" && value !== "";
+
+/**
+ * A recorded Session that can judge the restore: its events, its working
+ * turn and the turn it finished, each present, so a partial record never
+ * passes by comparing nothing.
+ * @param {Source} source
+ */
+const completeSource = ({ events, id, turn, working }) => {
+  expect(
+    Array.isArray(events) && events.length > 0,
+    `the source Node's record holds no events for ${id}`,
+  );
+  expect(
+    filled(working),
+    `the source Node's record names no working turn for ${id}`,
+  );
+  expect(
+    filled(turn?.id) && filled(turn?.input) && filled(turn?.answer),
+    `the source Node's record holds no finished turn for ${id}`,
+  );
 };
 
 /**

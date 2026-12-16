@@ -37,6 +37,7 @@ import {
   withinTime,
 } from "./onboarding-drive.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
+import { runVerifier } from "./verified-story.mjs";
 
 /**
  * The `provider-connect` KPI: how a new person connects Maia to each agent
@@ -616,8 +617,12 @@ const connectOnce = async (product) => {
   const real = await cleanMachine(limitOff, product);
   const clean = await onNode(real, () => connectRun(real, HARNESSES, false));
   const control = await controlMachine(limitOff, product);
-  const standIn = await onNode(control, () => connectRun(control, CODEX, true));
-  requireControl(standIn.entries, product !== undefined);
+  const standIn = await onNode(control, async () => {
+    const run = await connectRun(control, CODEX, true);
+    requireControl(run.entries, product !== undefined);
+    await runVerifier(control, "provider-connect");
+    return run;
+  });
   return {
     entries: [...clean.entries, ...standIn.entries],
     settings: [

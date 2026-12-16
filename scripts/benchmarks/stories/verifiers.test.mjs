@@ -694,14 +694,19 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 /**
  * The world a story's verifier passes in: the confirm-before-change, fork,
  * team-roles and parallel-sessions replies answer each call in order, so
- * they stand alone; every other story shares the healthy Node.
+ * they stand alone, the restore stories' Node holds what the source Node
+ * recorded and the steer story's Node holds a steered Session; every other
+ * story shares the healthy Node.
  * @param {string} id @returns {World}
  */
 const worldOf = (id) =>
   new Map([
+    ["backup-and-restore", restoredWorld],
     ["confirm-before-change", confirmTrail],
     ["fork", forkWorld],
     ["parallel-sessions", parallelTrail],
+    ["restore-source-stopped", restoredWorld],
+    ["steer", steeredWorld("Steered: take the second fix, run 1")],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
 
@@ -762,9 +767,57 @@ const storyEnvironment = (id, { sandbox, state }) => {
     : {};
 };
 
+/** Node A's events for s1 before its snapshot: a finished turn, and a working one queued. */
+/** @type {ReadonlyArray<readonly [string, string, string]>} */
+const sourceEvents = [
+  ["1", "session.created", ""],
+  ["2", "turn.queued", "turn_1"],
+  ["3", "turn.completed", "turn_1"],
+  ["4", "turn.queued", "turn_2"],
+];
+/** The restored Node's reply with these events. @param {ReadonlyArray<readonly [string, string, string]>} rows @returns {Reply} */
+const restoredEvents = (rows) =>
+  ok("session events list", {
+    items: rows.map(([sessionCursor, eventType, turnId]) => ({
+      eventType,
+      payload: turnId === "" ? {} : { turnId },
+      sessionCursor,
+    })),
+  });
+/** The Session Node A recorded right before its snapshot. */
+const SOURCE_SESSION = {
+  events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
+    eventType,
+    sessionCursor,
+    turnId,
+  })),
+  id: "s1",
+  turn: {
+    answer: "Noted",
+    id: "turn_1",
+    input: "Remember the codeword marigold",
+  },
+  working: "turn_2",
+};
+const recordedSource = join(scratch, "expected.json");
+writeFileSync(recordedSource, JSON.stringify({ sessions: [SOURCE_SESSION] }));
+/** A restored Node that holds what Node A recorded for s1. @type {World} */
+const restoredWorld = patched(healthyWorld(2), [
+  [
+    eventsKey("s1"),
+    restoredEvents([...sourceEvents, ["5", "turn.started", "turn_2"]]),
+  ],
+  [
+    "session turn show turn_1 --include-content",
+    turn("Remember the codeword marigold", "Noted"),
+  ],
+]);
+
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
+  ["backup-and-restore"]: recordedSource,
   fork: forkRun,
+  ["restore-source-stopped"]: recordedSource,
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
@@ -1732,7 +1785,18 @@ const MUTATIONS = [
     "start-and-send",
     [[turnKey("remote", true), turn("Reply with the word kumquat", "nope")]],
   ],
-  ["steer", [[eventsKey("remote"), events(typical)]]],
+  [
+    "steer",
+    [
+      [
+        "receipt show cmd_st",
+        ok("receipt show", {
+          receipt: {},
+          result: { path: "interrupt-restart", sourceTurnId: "st_t1" },
+        }),
+      ],
+    ],
+  ],
   ["sub-agent", [[LIST, list([row("s1"), row("s2")])]]],
   ["token-efficiency", [[turnKey("s1"), turn("Fix it", "Done", 0)]]],
   ["unattended-goal", [[LIST, list(stuck)]]],
@@ -1898,16 +1962,14 @@ void test("backup-and-restore passes on a restored Node that reads back, and fai
     },
     status: 70,
   };
-  const world = patched(healthyWorld(worldSize("backup-and-restore")), [
-    [eventsKey("s1"), storageCorrupt],
-  ]);
+  const world = patched(restoredWorld, [[eventsKey("s1"), storageCorrupt]]);
   const recordedFail = verify("backup-and-restore", { world });
   assert.equal(recordedFail.status, 1);
   assert.match(
     recordedFail.reason ?? "",
     /maia session events list --session s1 --limit 32 did not answer/u,
   );
-  const lost = patched(healthyWorld(worldSize("backup-and-restore")), [
+  const lost = patched(restoredWorld, [
     [eventsKey("s2"), events(["turn.queued", "turn.started"])],
   ]);
   assert.match(
@@ -1916,56 +1978,54 @@ void test("backup-and-restore passes on a restored Node that reads back, and fai
   );
 });
 
-/** Node A's events for s1 before its snapshot: a finished turn, and a working one queued. */
-/** @type {ReadonlyArray<readonly [string, string, string]>} */
-const sourceEvents = [
-  ["1", "session.created", ""],
-  ["2", "turn.queued", "turn_1"],
-  ["3", "turn.completed", "turn_1"],
-  ["4", "turn.queued", "turn_2"],
+/** A restore record file holding `record`, under `name`. @param {string} name @param {object} record */
+const restoreRecord = (name, record) => {
+  const path = join(scratch, `restore-${name}.json`);
+  writeFileSync(path, JSON.stringify(record));
+  return path;
+};
+
+/** The healthy record with its one Session patched. @param {object} patch */
+const partialSource = (patch) => ({
+  sessions: [{ ...SOURCE_SESSION, ...patch }],
+});
+
+/** Records that leave a restore nothing to judge: each name, record and the reason the verifier must give. @type {ReadonlyArray<readonly [string, object, RegExp]>} */
+const RESTORE_GAPS = [
+  ["no-sessions", { sessions: [] }, /no Session/u],
+  ["no-list", {}, /no Session/u],
+  ["no-events", partialSource({ events: [] }), /no events/u],
+  ["no-working", partialSource({ working: undefined }), /no working turn/u],
+  ["empty-working", partialSource({ working: "" }), /no working turn/u],
+  ["no-turn", partialSource({ turn: undefined }), /no finished turn/u],
+  [
+    "no-answer",
+    partialSource({ turn: { ...SOURCE_SESSION.turn, answer: "" } }),
+    /no finished turn/u,
+  ],
 ];
-/** The restored Node's reply with these events. @param {ReadonlyArray<readonly [string, string, string]>} rows @returns {Reply} */
-const restoredEvents = (rows) =>
-  ok("session events list", {
-    items: rows.map(([sessionCursor, eventType, turnId]) => ({
-      eventType,
-      payload: turnId === "" ? {} : { turnId },
-      sessionCursor,
-    })),
+
+void test("a restore story fails on an empty or partial record of the source Node, so a restore is never judged against nothing", () => {
+  RESTORE_GAPS.forEach(([name, record, reason]) => {
+    ["backup-and-restore", "restore-source-stopped"].forEach((id) => {
+      const result = verify(id, { expected: restoreRecord(name, record) });
+      assert.equal(
+        result.status,
+        1,
+        `${id} ${name}: ${result.reason ?? "no reason"}`,
+      );
+      assert.match(result.reason ?? "", reason, `${id} ${name}`);
+    });
   });
-const recordedSource = join(scratch, "expected.json");
-writeFileSync(
-  recordedSource,
-  JSON.stringify({
-    sessions: [
-      {
-        events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
-          eventType,
-          sessionCursor,
-          turnId,
-        })),
-        id: "s1",
-        turn: {
-          answer: "Noted",
-          id: "turn_1",
-          input: "Remember the codeword marigold",
-        },
-        working: "turn_2",
-      },
-    ],
-  }),
-);
-/** A restored Node that holds what Node A recorded for s1. @type {World} */
-const restoredWorld = patched(healthyWorld(2), [
-  [
-    eventsKey("s1"),
-    restoredEvents([...sourceEvents, ["5", "turn.started", "turn_2"]]),
-  ],
-  [
-    "session turn show turn_1 --include-content",
-    turn("Remember the codeword marigold", "Noted"),
-  ],
-]);
+});
+
+void test("a restore story without the source Node's record cannot be judged, so it never passes on a Node that merely settled", () => {
+  ["backup-and-restore", "restore-source-stopped"].forEach((id) => {
+    const { reason, status } = verify(id, { expected: undefined });
+    assert.equal(status, 3, `${id}: ${reason ?? "no reason"}`);
+    assert.match(reason ?? "", /no record of the source Node/u);
+  });
+});
 
 /** What a restore that lost Node A's records looks like: the reason, and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
 const RESTORE_FAILURES = [
@@ -2641,6 +2701,9 @@ void test("the session-worktrees story passes on two coding Sessions in their ow
   assert.equal(verify("session-worktrees", { expected: undefined }).status, 3);
 });
 
+/** A null as a record read from JSON holds it. @type {unknown} */
+const JSON_NULL = JSON.parse("null");
+
 /**
  * The fork story's failures, each the reason the verifier must give and
  * what differs from the healthy run: its record or the Node's replies.
@@ -2720,6 +2783,93 @@ const FORK_FAILURES = [
     { replies: [[historyKey("fk_r"), forkHistory(FORK_TWO)]] },
   ],
   [
+    /the fork's history holds 2 user messages, not its one handoff/u,
+    {
+      replies: [
+        [
+          historyKey("fk_f"),
+          historyOf([
+            { handoffFrom: "fk_s", role: "user", text: FORK_ASK },
+            { role: "assistant", text: "Heard: the handoff" },
+            { role: "user", text: FORK_TWO },
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the rerun fork's history holds 2 user messages, not its one handoff/u,
+    {
+      replies: [
+        [
+          historyKey("fk_r"),
+          historyOf([
+            { role: "user", text: FORK_ONE },
+            { handoffFrom: "fk_s", role: "user", text: FORK_EDIT },
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the source's history before the forks holds 0 messages, not the 6 of its three turns/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, messages: [] },
+        before: { ...FORK_SOURCE, messages: [] },
+      },
+    },
+  ],
+  [
+    /the source's history before the forks holds 4 messages, not the 6 of its three turns/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, messages: FORK_BEFORE.slice(0, 4) },
+        before: { ...FORK_SOURCE, messages: FORK_BEFORE.slice(0, 4) },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision undefined, newest turn fk_t3/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, revision: "undefined" },
+        before: { ...FORK_SOURCE, revision: "undefined" },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision 15, newest turn $/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, latestTurnId: "" },
+        before: { ...FORK_SOURCE, latestTurnId: "" },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision undefined, newest turn fk_t3/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, revision: undefined },
+        before: { ...FORK_SOURCE, revision: undefined },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision 15, newest turn null/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, latestTurnId: JSON_NULL },
+        before: { ...FORK_SOURCE, latestTurnId: JSON_NULL },
+      },
+    },
+  ],
+  [
+    /the source after the forks names no revision or newest turn: revision 15, newest turn undefined/u,
+    { record: { afterForks: { ...FORK_SOURCE, latestTurnId: undefined } } },
+  ],
+  [
     /a fork changed the source: revision 15 to 16/u,
     { record: { afterForks: { ...FORK_SOURCE, revision: "16" } } },
   ],
@@ -2777,4 +2927,72 @@ void test("the fork story passes on forks that hold the source's turns up to the
   assert.equal(status, 0, reason);
   assert.deepEqual(forkMissed(), []);
   assert.equal(verify("fork", { expected: undefined }).status, 3);
+});
+
+/** The fixture the steer runner gives its verifier. */
+const STEER_FIXTURE = join(stories, "fixtures", "steer");
+
+/** The receipt list of the turn sends on a steered Node. */
+const STEER_SENDS = "receipt list --method turn.send --limit 32";
+
+/** A steer the running turn `st_t1` took on the `native` path. @type {object} */
+const NATIVE_STEER = { path: "native", sourceTurnId: "st_t1" };
+
+/**
+ * A Node with one Session whose held turn `st_t1` ended on `answer`, and
+ * the receipt of its `--now` send: `result`, by default a native steer.
+ * @param {string} answer @param {object} [result] @returns {World}
+ */
+const steeredWorld = (answer, result = NATIVE_STEER) =>
+  patched(healthyWorld(worldSize("steer")), [
+    [LIST, list([row("st1")])],
+    [turnKey("st1"), ok("session turn show", { turn: { id: "st_t1" } })],
+    [STEER_SENDS, flat("receipt list", { items: [{ commandId: "cmd_st" }] })],
+    ["receipt show cmd_st", ok("receipt show", { receipt: {}, result })],
+    [
+      historyKey("st1"),
+      ok("session history read", {
+        executor: "codex-cli",
+        messages: [
+          { index: 0, role: "user", text: "Hold: keep working until steered." },
+          { index: 1, role: "user", text: "take the second fix, run 1" },
+          { index: 2, role: "assistant", text: answer },
+        ],
+      }),
+    ],
+  ]);
+
+void test("the steer story, with the fixture its runner gives, passes on a Session whose held turn ended on the second fix, and fails on one that took the first", () => {
+  const passed = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Steered: take the second fix, run 1"),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const first = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Heard: Hold: keep working until steered."),
+  });
+  assert.equal(first.status, 1, first.reason ?? "no reason");
+  assert.match(first.reason ?? "", /the fixture check fails/u);
+});
+
+void test("the steer story fails on a message that only queued behind the running turn, since no turn took it mid-task", () => {
+  const { reason, status } = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Steered: take the second fix, run 1", {
+      id: "st_t2",
+      sessionId: "st1",
+      state: "queued",
+    }),
+  });
+  assert.equal(status, 1, reason ?? "no reason");
+  assert.match(reason ?? "", /no Session's running turn took the steer/u);
+  const other = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Steered: take the second fix, run 1", {
+      path: "native",
+      sourceTurnId: "st_t9",
+    }),
+  });
+  assert.equal(other.status, 1, other.reason ?? "no reason");
 });
