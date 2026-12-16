@@ -146,15 +146,32 @@ export const browserActParametersEffectSchema = Schema.Struct({
 
 export const browserScreenshotParametersEffectSchema = Schema.Struct({
   ...command,
+  /**
+   * The artifact of this Session's earlier screenshot of the same URL and
+   * capture: the result then records the two as a before and after pair.
+   */
+  before: Schema.optional(id),
   fullPage: Schema.optional(Schema.Boolean),
+});
+
+const sha256EffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-f0-9]{64}$/u),
+);
+const imageBytesEffectSchema = Schema.Int.check(
+  Schema.isBetween({ maximum: MAX_BROWSER_SCREENSHOT_BYTES, minimum: 1 }),
+);
+
+/** One stored capture a pair names: its artifact, size and digest. */
+export const browserCaptureEffectSchema = Schema.Struct({
+  artifactId: id,
+  bytes: imageBytesEffectSchema,
+  sha256: sha256EffectSchema,
 });
 
 /** A screenshot the Node stored as the Session's artifact. */
 export const browserImageEffectSchema = Schema.Struct({
   artifactId: id,
-  bytes: Schema.Int.check(
-    Schema.isBetween({ maximum: MAX_BROWSER_SCREENSHOT_BYTES, minimum: 1 }),
-  ),
+  bytes: imageBytesEffectSchema,
   /** Base64 PNG; absent when a retry replays the first receipt. */
   data: Schema.optional(
     Schema.String.check(
@@ -162,8 +179,25 @@ export const browserImageEffectSchema = Schema.Struct({
       Schema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u),
     ),
   ),
+  /** Whether it holds the whole page; absent on a receipt from before pairs. */
+  fullPage: Schema.optional(Schema.Boolean),
   mediaType: Schema.Literal("image/png"),
-  sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  sha256: sha256EffectSchema,
+});
+
+/**
+ * Two captures of one URL at one viewport, before and after a change: the
+ * proof an agent cites for a UI change. The page's URL is its own data.
+ */
+export const browserScreenshotPairEffectSchema = Schema.Struct({
+  after: browserCaptureEffectSchema,
+  before: browserCaptureEffectSchema,
+  fullPage: Schema.Boolean,
+  url: pageUrlEffectSchema,
+  viewport: Schema.Struct({
+    height: Schema.Int.check(Schema.isGreaterThan(0)),
+    width: Schema.Int.check(Schema.isGreaterThan(0)),
+  }),
 });
 
 const mutation = {
@@ -212,12 +246,39 @@ export const browserActResultEffectSchema = Schema.Struct({
   ref: refEffectSchema,
 }).check(boundToReceipt);
 
+/** A pair names this capture as its after, an earlier one as its before, and this page's URL and mode. */
+const pairMatches = (value: {
+  readonly image: typeof browserImageEffectSchema.Type;
+  readonly page: typeof browserPageEffectSchema.Type;
+  readonly pair?: typeof browserScreenshotPairEffectSchema.Type;
+}): boolean => {
+  const { image, page, pair } = value;
+  if (pair === undefined) return true;
+  return (
+    pair.after.artifactId === image.artifactId &&
+    pair.after.sha256 === image.sha256 &&
+    pair.after.bytes === image.bytes &&
+    pair.before.artifactId !== image.artifactId &&
+    pair.url === page.url &&
+    pair.fullPage === (image.fullPage ?? false)
+  );
+};
+
 export const browserScreenshotResultEffectSchema = Schema.Struct({
   ...mutation,
   image: browserImageEffectSchema,
   method: Schema.Literal("browser.screenshot"),
   page: browserPageEffectSchema,
-}).check(boundToReceipt);
+  /** Present when the request named a `before` capture. */
+  pair: Schema.optional(browserScreenshotPairEffectSchema),
+})
+  .check(boundToReceipt)
+  .check(
+    Schema.makeFilter(pairMatches, {
+      expected:
+        "a pair whose after is this capture and whose URL and mode are this page's",
+    }),
+  );
 
 export const browserCloseResultEffectSchema = Schema.Struct({
   ...mutation,

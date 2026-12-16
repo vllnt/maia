@@ -89,3 +89,26 @@ export const storeBrowserArtifact = (
     ),
     Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)),
   );
+
+/**
+ * The SHA-256 of a Session's stored screenshot, or none when the Node
+ * pruned it, never stored it or cannot read it.
+ */
+export const readBrowserArtifactDigest = (
+  root: string,
+  sessionId: string,
+  artifactId: string,
+): Effect.Effect<Option.Option<string>> => {
+  const name = `${artifactId}.png`;
+  if (!ARTIFACT_PATTERN.test(name)) return Effect.succeedNone;
+  return Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    return yield* fileSystem.readFile(join(root, sessionId, name));
+  }).pipe(
+    Effect.map((png) =>
+      Option.some(createHash("sha256").update(png).digest("hex")),
+    ),
+    Effect.orElseSucceed(Option.none<string>),
+    Effect.provide(NodeFileSystem.layer),
+  );
+};

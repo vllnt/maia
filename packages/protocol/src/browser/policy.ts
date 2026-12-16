@@ -58,9 +58,10 @@ export type BrowserDriver = (typeof BROWSER_DRIVERS)[number];
 /**
  * Typed failures a browser client can branch on: no browser on this Node,
  * the Node's context limit, a navigation the network policy refuses, no open
- * browser for the Session, a reference the last snapshot does not hold, an
- * action the page did not complete, and a browser the Node cannot run now
- * (its memory is unmeasurable or over the cap).
+ * browser for the Session, a before capture of another URL or mode than
+ * the after one, a reference the last snapshot does not hold, an action the
+ * page did not complete, and a browser the Node cannot run now (its memory
+ * is unmeasurable or over the cap).
  */
 export const BROWSER_ERROR_CODES = [
   "browser_action_failed",
@@ -68,6 +69,7 @@ export const BROWSER_ERROR_CODES = [
   "browser_navigation_blocked",
   "browser_not_installed",
   "browser_not_open",
+  "browser_pair_mismatch",
   "browser_ref_not_found",
   "browser_unavailable",
 ] as const;

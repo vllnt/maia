@@ -69,6 +69,24 @@ const imageEntries = (image: {
   ["SHA-256", image.sha256],
 ];
 
+type ScreenshotPair = Extract<
+  BrowserResult,
+  { readonly method: "browser.screenshot" }
+>["pair"];
+
+/** A before and after pair: each capture's artifact and digest, the URL and the viewport. */
+const pairEntries = (pair: ScreenshotPair): Entries => {
+  if (pair === undefined) return [];
+  const { after, before, fullPage, url, viewport } = pair;
+  const size = `${String(viewport.width)}x${String(viewport.height)}`;
+  return [
+    ["Before", `${before.artifactId} ${before.sha256}`],
+    ["After", `${after.artifactId} ${after.sha256}`],
+    ["URL", url],
+    ["Viewport", fullPage ? `${size} full page` : size],
+  ];
+};
+
 type BrowserDriver = Extract<
   BrowserResult,
   { readonly method: "browser.open" }
@@ -109,7 +127,7 @@ const detailEntries = (
         ...pageEntries(result.page),
       ];
     case "browser.screenshot":
-      return imageEntries(result.image);
+      return [...imageEntries(result.image), ...pairEntries(result.pair)];
     case "browser.close":
       return [["Closed", result.closed ? "yes" : "no browser was open"]];
   }
@@ -268,7 +286,11 @@ const writePng = (path: string, base64: string | undefined) =>
     Effect.provide(NodeFileSystem.layer),
   );
 
-/** `maia session browser screenshot <session-id>`: a PNG the Node keeps as the Session's artifact, also written to `--out`. */
+/**
+ * `maia session browser screenshot <session-id>`: a PNG the Node keeps as
+ * the Session's artifact, also written to `--out`. `--before` names an
+ * earlier capture of the same URL, recorded with this one as a pair.
+ */
 export const runSessionBrowserScreenshot = (
   tokens: readonly string[],
   context: BrowserContext,
@@ -276,10 +298,12 @@ export const runSessionBrowserScreenshot = (
   Effect.gen(function* () {
     const parsed = parseOptionsWith(
       tokens,
-      spec(["--command-id", "--out"], ["--full-page"]),
+      spec(["--before", "--command-id", "--out"], ["--full-page"]),
     );
+    const before = parsed.options.get("--before");
     const parameters = yield* withCommandId(parsed, {
       sessionId: sessionOf(parsed, 1),
+      ...(before === undefined ? {} : { before }),
       ...(parsed.flags.has("--full-page") ? { fullPage: true } : {}),
     });
     const out = parsed.options.get("--out");

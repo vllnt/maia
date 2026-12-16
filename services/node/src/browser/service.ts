@@ -39,7 +39,11 @@ import {
 } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
-import { storeBrowserArtifact } from "./artifacts.js";
+import {
+  type BrowserArtifact,
+  readBrowserArtifactDigest,
+  storeBrowserArtifact,
+} from "./artifacts.js";
 import { detectBrowserAutomation, nodeSearchPath } from "./automation.js";
 import {
   type BrowserHostOptions,
@@ -47,7 +51,7 @@ import {
   makeBrowserHost,
 } from "./host.js";
 import { systemBrowserMemory } from "./memory.js";
-import type { BrowserClosure } from "./policy.js";
+import { BROWSER_VIEWPORT, type BrowserClosure } from "./policy.js";
 
 export type BrowserRequest = Extract<
   LocalNodeRequestPayload,
@@ -106,8 +110,12 @@ const canonicalInput = (request: MutationRequest): readonly unknown[] => {
     }
     case "browser.navigate":
       return [request.parameters.url];
-    case "browser.screenshot":
-      return [request.parameters.fullPage ?? false];
+    case "browser.screenshot": {
+      const { before, fullPage } = request.parameters;
+      return before === undefined
+        ? [fullPage ?? false]
+        : [fullPage ?? false, before];
+    }
     case "browser.close":
     case "browser.open":
       return [];
@@ -322,8 +330,94 @@ const requireSession = (
 
 type Performed = { readonly extra?: Stored; readonly stored: Stored };
 
-/** Takes the screenshot and keeps it as the Session's artifact; the first answer carries its bytes. */
-const takeScreenshot = (
+type Capture = {
+  readonly fullPage: boolean;
+  readonly image: BrowserArtifact;
+  readonly url: string;
+};
+
+const earlierCapture = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      image: Schema.Struct({
+        artifactId: Schema.String,
+        bytes: Schema.Number,
+        fullPage: Schema.Boolean,
+        sha256: Schema.String,
+      }),
+      page: Schema.Struct({ url: Schema.String }),
+    }),
+  ),
+);
+
+/** The receipt of this Session's screenshot that stored `artifactId`. */
+const screenshotReceipt = (
+  context: ServiceContext,
+  sessionId: string,
+  artifactId: string,
+) =>
+  wrapStoreRead(() =>
+    context.database
+      .prepare(
+        `SELECT result_json AS resultJson FROM command_receipts
+         WHERE target_type = ? AND target_id = ? AND method = 'browser.screenshot'
+           AND json_extract(result_json, '$.image.artifactId') = ?`,
+      )
+      .get(BROWSER_AGGREGATE_TYPE, sessionId, artifactId),
+  ).pipe(Effect.map((row) => earlierCapture(row?.resultJson)));
+
+/**
+ * The Session's earlier screenshot a pair names as its before: a receipt on
+ * this Session's browser records it, and its stored PNG still matches.
+ */
+const beforeCapture = (
+  context: ServiceContext,
+  sessionId: string,
+  artifactId: string,
+): Effect.Effect<Capture, NodeRuntimeError> =>
+  Effect.gen(function* () {
+    const recorded = yield* screenshotReceipt(context, sessionId, artifactId);
+    if (Option.isNone(recorded))
+      return yield* failure(
+        "resource_not_found",
+        "The before capture is not a screenshot this Session's browser took.",
+      );
+    const { image, page } = recorded.value;
+    const stored = yield* readBrowserArtifactDigest(
+      context.artifactDirectory,
+      sessionId,
+      artifactId,
+    );
+    if (!Option.contains(stored, image.sha256))
+      return yield* failure(
+        "resource_not_found",
+        "The Node no longer holds the before capture unchanged: capture it again.",
+      );
+    return { fullPage: image.fullPage, image, url: page.url };
+  });
+
+const pairOf = (before: Capture, after: Capture) => {
+  if (before.url !== after.url || before.fullPage !== after.fullPage)
+    return failure(
+      "browser_pair_mismatch",
+      "The before capture shows another URL or capture mode: capture the same URL the same way.",
+    );
+  const capture = ({ image }: Capture) => ({
+    artifactId: image.artifactId,
+    bytes: image.bytes,
+    sha256: image.sha256,
+  });
+  return Effect.succeed({
+    after: capture(after),
+    before: capture(before),
+    fullPage: after.fullPage,
+    url: after.url,
+    viewport: BROWSER_VIEWPORT,
+  });
+};
+
+/** Captures the page and stores the PNG as the Session's artifact. */
+const capture = (
   context: ServiceContext,
   sessionId: string,
   fullPage: boolean,
@@ -335,11 +429,36 @@ const takeScreenshot = (
       sessionId,
       taken.png,
     );
-    const image = { ...artifact, mediaType: "image/png" };
-    const data = Buffer.from(taken.png).toString("base64");
+    const image = { ...artifact, fullPage, mediaType: "image/png" };
+    return { image, page: taken.page, png: taken.png };
+  });
+
+/**
+ * Takes the screenshot and keeps it as the Session's artifact; the first
+ * answer carries its bytes. A named `before` capture makes the two a pair
+ * of one URL and viewport; the Node refuses the pair, before any receipt,
+ * when it cannot prove the before capture or the two differ.
+ */
+const takeScreenshot = (
+  context: ServiceContext,
+  sessionId: string,
+  parameters: { readonly before?: string; readonly fullPage?: boolean },
+) =>
+  Effect.gen(function* () {
+    const fullPage = parameters.fullPage ?? false;
+    const before =
+      parameters.before === undefined
+        ? undefined
+        : yield* beforeCapture(context, sessionId, parameters.before);
+    const { image, page, png } = yield* capture(context, sessionId, fullPage);
+    const pair =
+      before === undefined
+        ? {}
+        : { pair: yield* pairOf(before, { fullPage, image, url: page.url }) };
+    const data = Buffer.from(png).toString("base64");
     return {
       extra: { image: { ...image, data } },
-      stored: { image, page: taken.page },
+      stored: { image, page, ...pair },
     };
   });
 
@@ -382,11 +501,7 @@ const perform = (
     case "browser.act":
       return actFor(context, sessionId, request.parameters);
     case "browser.screenshot":
-      return takeScreenshot(
-        context,
-        sessionId,
-        request.parameters.fullPage ?? false,
-      );
+      return takeScreenshot(context, sessionId, request.parameters);
     case "browser.close":
       return Effect.map(host.close(sessionId), (closed) => ({
         stored: { closed },

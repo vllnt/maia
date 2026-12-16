@@ -161,7 +161,7 @@ export const BROWSER_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Capture the open page as a PNG (fullPage: true for the whole page), at most 2 MiB, stored as this Session's artifact. commandId: a fresh UUID, reused only to retry; a retry returns the first artifact without its image.",
+          "Capture the open page as a PNG (fullPage: true for the whole page), at most 2 MiB, stored as this Session's artifact. To prove a UI change, pass before: the artifactId of an earlier capture of the same URL and fullPage; the result's pair names both artifacts, their sha256, the URL and viewport, to cite (else browser_pair_mismatch). commandId: a fresh UUID, reused only to retry; a retry returns the first artifact without its image.",
         destructive: false,
         readOnly: false,
         target: "sessionId",
