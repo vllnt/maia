@@ -23,14 +23,12 @@ export const REMOVING_PREFIX = ".removing-";
 
 const NONCE_LIMIT = 2_147_483_647;
 
-export type KeptVersion = {
-  readonly reason: string;
-  readonly version: string;
-};
-
 /** What the clean-up after an install, an update or a switch did to the completed installs. */
 export type PruneReport = {
-  readonly kept: readonly KeptVersion[];
+  readonly kept: readonly {
+    readonly reason: string;
+    readonly version: string;
+  }[];
   readonly removed: readonly string[];
   /** Why the clean-up removed nothing, when the command could not tell what is safe to remove. */
   readonly skipped?: string;
@@ -47,9 +45,6 @@ export type HomeFacts = {
   readonly selection?: Selection;
   readonly unfinished: readonly string[];
 };
-
-/** Every version that stays whatever runs, each with the reason it stays, first reason first. */
-export type Keepers = ReadonlyMap<string, string>;
 
 type KeeperInput = {
   /** The versions the running command installed or targets. */
@@ -82,7 +77,7 @@ const newestOfEachChannel = (installed: readonly string[]) =>
  * an older version), the versions the restore point names, the newest build
  * of each channel, unfinished updates and what this command installed.
  */
-export const keepersOf = (input: KeeperInput): Keepers => {
+export const keepersOf = (input: KeeperInput): ReadonlyMap<string, string> => {
   const weakestFirst: readonly (readonly [readonly string[], string])[] = [
     [input.command, "this command installed it"],
     [input.unfinished, "an unfinished update targets it"],
