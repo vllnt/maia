@@ -4,7 +4,7 @@
     "agents.lock.json": "sha256:c7471c3dcf31927d3d2a6cc1f8cb14aa654c56a3bda502abced7f15ae6bfe27c",
     "approval.lock.json": "sha256:852e3ff1cb37434e59b0315bccb64e78747d30592bd679dff7061c1f1e680bf0",
     "board.lock.json": "sha256:a2e16723ae58545e16e1222fcc14a52a492991b1eded0ec5172f50b1289dabe8",
-    "browser.lock.json": "sha256:2bc3d2f82d1ccf5e84c5ada1c0b49a938700294fb27f030496553eb20c4a11e6",
+    "browser.lock.json": "sha256:7062323aee1d7f2cc936c522014a377cd198f73eeb8f0aeb8d701e168b31c457",
     "connection.lock.json": "sha256:24e2a0ea831f56d2211d9fe1547482d9905cc60b148dd38e88f7024d4848b9dd",
     "discovery.lock.json": "sha256:25f5da57b461b61ca80e2565632f8a4a2cb0693c600e15a4922811e360adf9f5",
     "editor.lock.json": "sha256:dcade1010259beba501a5dd6d93d1406ccfb6e5dd2eff6d24c8dc0e2b6d2bf0c",
