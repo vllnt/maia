@@ -381,38 +381,38 @@ describe("reset boundaries", () => {
   });
 });
 
+const TEARDOWN = "session.teardown.completed";
+const UNREGISTERED = "session.unregistered.kind";
+
+/** A row journaled outside `appendEvent`: an earlier Node's payload version, or a kind the registry does not know. */
+const insertRaw = (
+  database: DatabaseSync,
+  row: {
+    readonly id: string;
+    readonly kind: string;
+    readonly payload: unknown;
+    readonly subject: string;
+    readonly version: number;
+  },
+): void => {
+  database
+    .prepare(
+      `INSERT INTO domain_events(event_id, source, event_type, schema_version, ts_ms,
+        recorded_at, aggregate_type, aggregate_id, aggregate_sequence, command_id, payload_json)
+       VALUES (?, 'session', ?, ?, ?, ?, 'session-worktree-teardown', ?, 1, NULL, ?)`,
+    )
+    .run(
+      row.id,
+      row.kind,
+      row.version,
+      Date.parse(at),
+      at,
+      row.subject,
+      JSON.stringify(row.payload),
+    );
+};
+
 describe("payload versions", () => {
-  const TEARDOWN = "session.teardown.completed";
-  const UNREGISTERED = "session.unregistered.kind";
-
-  /** A row journaled outside `appendEvent`: an earlier Node's payload version, or a kind the registry does not know. */
-  const insertRaw = (
-    database: DatabaseSync,
-    row: {
-      readonly id: string;
-      readonly kind: string;
-      readonly payload: unknown;
-      readonly subject: string;
-      readonly version: number;
-    },
-  ): void => {
-    database
-      .prepare(
-        `INSERT INTO domain_events(event_id, source, event_type, schema_version, ts_ms,
-          recorded_at, aggregate_type, aggregate_id, aggregate_sequence, command_id, payload_json)
-         VALUES (?, 'session', ?, ?, ?, ?, 'session-worktree-teardown', ?, 1, NULL, ?)`,
-      )
-      .run(
-        row.id,
-        row.kind,
-        row.version,
-        Date.parse(at),
-        at,
-        row.subject,
-        JSON.stringify(row.payload),
-      );
-  };
-
   it("serves a kind at its registered version alone, and never a kind the registry does not know", () => {
     const database = openJournal();
     insertRaw(database, {
