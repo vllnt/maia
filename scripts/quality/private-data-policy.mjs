@@ -4,7 +4,7 @@ import { lstatSync, readFileSync } from "node:fs";
  * The one policy that decides whether text holds private data, for every
  * scanner: the genericity scan (tracked files, commits, pull request text),
  * the pre-push public-data rules, `pnpm public:check` and the npm tarball
- * check. Three classes, each found per line:
+ * check. Four classes, each found per line:
  *
  * - a user-home path (`/home/<name>`, `/Users/<name>`, `C:\Users\<name>`),
  *   which names an account; `$HOME`, `~` and templates (`/home/<user>`,
@@ -14,6 +14,11 @@ import { lstatSync, readFileSync } from "node:fs";
  *   fc00::/7. A range written with its prefix length (`10.0.0.0/8`) describes
  *   a network, not a host, and passes; so do the documentation ranges and
  *   loopback;
+ * - a private hostname: a name under `.internal` or with an `internal` label,
+ *   a tailnet's `.ts.net`, `.home.arpa`, `.lan`, `.corp`, `.intranet` or
+ *   `.localdomain`. A name with an `example` label is a placeholder, a
+ *   template (`<tailnet>.ts.net`) is none, and `.local` stays out: code
+ *   reads `input.local`;
  * - a private term from the configured list (`MAIA_GEN_DENYLIST`, and the
  *   file `MAIA_GEN_DENYLIST_FILE` names), as a whole word, ignoring case.
  *
@@ -23,7 +28,7 @@ import { lstatSync, readFileSync } from "node:fs";
 /** A reason a scan cannot verify; its message never holds scanned text. */
 export class Unverified extends Error {}
 
-/** @typedef {"private address" | "private term" | "user-home path"} PrivateDataKind */
+/** @typedef {"private address" | "private hostname" | "private term" | "user-home path"} PrivateDataKind */
 /** @typedef {Readonly<{ kind: PrivateDataKind; line: number }>} PrivateDataHit */
 /** @typedef {(text: string, path?: string) => ReadonlyArray<PrivateDataHit>} Matcher */
 
@@ -136,6 +141,16 @@ const holdsPrivateAddress = (line) =>
     );
   });
 
+/** A DNS name that ends in a private suffix, or holds an `internal` label. */
+const privateHostnamePattern =
+  /(?<![\w.-])(?:[\da-z](?:[\da-z-]*[\da-z])?\.)+(?:internal(?:\.[\da-z-]+)*|ts\.net|home\.arpa|lan|corp|intranet|localdomain)(?![\w-]|\.[\da-z])/giu;
+
+/** @param {string} line */
+const holdsPrivateHostname = (line) =>
+  [...line.matchAll(privateHostnamePattern)].some(
+    ([name]) => !/(?:^|\.)example(?:\.|$)/iu.test(name),
+  );
+
 const maximumCodePoint = 1_114_111;
 
 /**
@@ -167,6 +182,7 @@ export const locationClasses = Object.freeze([
     test: (/** @type {string} */ line) => homePathPattern.test(line),
   },
   { kind: "private address", test: holdsPrivateAddress },
+  { kind: "private hostname", test: holdsPrivateHostname },
 ]);
 
 /** The location classes a test or fixture file skips: both. */

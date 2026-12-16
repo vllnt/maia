@@ -36,12 +36,15 @@ const fakeCgnat = ["100", "100", "1", "2"].join(".");
 const fakeLinkLocal = ["169", "254", "3", "4"].join(".");
 const fakeUla = ["fd00", "", "1"].join(":");
 const fakeIpv6LinkLocal = ["fe80", "", "1"].join(":");
+const fakeTailnet = ["build-box", "tail0000", "ts", "net"].join(".");
+const fakeInternal = ["db", "internal"].join(".");
 const fakeTerm = "zeta-fixture-private";
 
 /** Every class, with a value of it, as `[kind, value]`. */
 const classes = /** @type {const} */ ([
   ["user-home path", fakeHome],
   ["private address", fakeRfc1918],
+  ["private hostname", fakeTailnet],
   ["private term", fakeTerm],
 ]);
 
@@ -55,6 +58,8 @@ const allowed = [
   "127.0.0.1, ::1 and 2001:db8::1",
   "the ranges 10.0.0.0/8, 100.64.0.0/10 and fc00::/7",
   "version 1.10.0.0-canary and 8.8.8.8",
+  "panel.example.internal, host.internal.example and <tailnet>.ts.net",
+  "a Node at <host>.lan, and input.local or result.local in code",
 ];
 
 const matches = privateDataMatcher({ terms: [fakeTerm] });
@@ -71,6 +76,14 @@ void test("finds each class, naming the class and line, never the value", () => 
     ["private address", fakeLinkLocal],
     ["private address", `[${fakeUla}]:7788`],
     ["private address", `${fakeIpv6LinkLocal}%eth0`],
+    ["private hostname", `https://${fakeTailnet}:8443/`],
+    ["private hostname", fakeInternal],
+    ["private hostname", ["db", "internal", "fixture-corp", "com"].join(".")],
+    ["private hostname", ["NAS", "Home", "Arpa"].join(".")],
+    ["private hostname", ["printer", "lan"].join(".")],
+    ["private hostname", `git@${["git", "corp"].join(".")}`],
+    ["private hostname", ["wiki", "intranet"].join(".")],
+    ["private hostname", ["box", "localdomain"].join(".")],
     ["private term", fakeTerm.toUpperCase()],
   ].forEach(([kind, value]) => {
     assert.deepEqual(
@@ -158,7 +171,7 @@ void test("a real-looking account stays flagged, even one a placeholder starts",
 
 void test("test files and test folders skip the location classes, never the terms", () => {
   const text = classes.map(([, value]) => value).join("\n");
-  const termOnly = [{ kind: "private term", line: 3 }];
+  const termOnly = [{ kind: "private term", line: 4 }];
   [
     "apps/cli/src/x.test.ts",
     "scripts/hooks/run.test.mjs",
@@ -174,7 +187,7 @@ void test("test files and test folders skip the location classes, never the term
     "docs/latest.md",
     "src/contest.ts",
   ].forEach((path) => {
-    assert.equal(matches(text, path).length, 3, path);
+    assert.equal(matches(text, path).length, 4, path);
   });
 });
 
@@ -261,13 +274,14 @@ void test("the genericity scan passes the placeholders in a tracked file", (cont
   assert.equal(runGenericity({}, { environment, root }).status, "clean");
 });
 
-void test("without a term list, a home path or address still fails the scan", (context) => {
+void test("without a term list, a home path, address or hostname still fails the scan", (context) => {
   const root = fixtureRepository(context, {
-    "docs/guide.md": `${fakeHome}\n${fakeTerm}\n`,
+    "docs/guide.md": `${fakeHome}\n${fakeTerm}\n${fakeInternal}\n`,
   });
   const unset = runGenericity({}, { environment: {}, root });
   assert.equal(unset.status, "failed");
   assert.equal(unset.lines[0], "docs/guide.md:1 holds a user-home path");
+  assert.equal(unset.lines[1], "docs/guide.md:3 holds a private hostname");
   const clean = fixtureRepository(context, { "docs/guide.md": "clean\n" });
   assert.equal(
     runGenericity({}, { environment: {}, root: clean }).status,
