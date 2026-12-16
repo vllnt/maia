@@ -7,6 +7,7 @@ import { runIsolatedGit } from "../lib/process.mjs";
 
 import {
   descriptionFindings,
+  gateVerdict,
   metricsFindings,
   storyNote,
   touchedStories,
@@ -60,7 +61,7 @@ void test("names each acceptance line the squash would drop", () => {
       `Row sess.fork, the \`fork\` story.\n\n${growth}\n\nMore prose after it.\n`,
     ),
     [
-      "A Growth-Accepted line sits outside the last paragraph, where the squash drops it: move it there.",
+      "git interpret-trailers does not read every Growth-Accepted line: put them in a trailer-only last paragraph, after a blank line.",
     ],
   );
 });
@@ -71,7 +72,7 @@ void test("names a trailer paragraph Git cannot read", () => {
       `Row sess.fork, the \`fork\` story.\n\n${growth}\nand an unindented prose line that is no trailer\nnor a wrapped one either.\n`,
     ),
     [
-      "git interpret-trailers reads Growth-Accepted differently from the merge queue: keep the last paragraph trailers alone, each wrapped line indented.",
+      "git interpret-trailers does not read every Growth-Accepted line: put them in a trailer-only last paragraph, after a blank line.",
     ],
   );
 });
@@ -149,5 +150,56 @@ void test("the canary plan's verified KPIs name the story whose verifier they ru
   verifies.forEach(([id, story]) => {
     assert.equal(story, id);
   });
-  assert.ok(verifies.some(([id]) => id === "secrets"));
+  assert.deepEqual(
+    [
+      "backup-and-restore",
+      "remote-node",
+      "restore-source-stopped",
+      "secrets",
+    ].filter((id) => verifies.some(([named]) => named === id)),
+    ["backup-and-restore", "remote-node", "restore-source-stopped", "secrets"],
+  );
+});
+
+void test("names an acceptance line Git does not read, even in the last paragraph", () => {
+  assert.deepEqual(
+    findingsOf(
+      `Row sess.fork, the \`fork\` story.\n\nWhat changes.\n${growth}\n`,
+    ),
+    [
+      "git interpret-trailers does not read every Growth-Accepted line: put them in a trailer-only last paragraph, after a blank line.",
+    ],
+  );
+});
+
+void test("accepts a Playwright spec as the proof", () => {
+  assert.deepEqual(
+    findingsOf("Row sess.fork: `apps/web/e2e/fork.spec.ts` covers it.\n"),
+    [],
+  );
+});
+
+void test("a dirty tree never passes the full gate, whatever the stamp says", () => {
+  const scope = "affected packages @maiaos/sdk";
+  const stamp = { at: "2026-12-16T17:00:00.000Z", seconds: "300" };
+  assert.deepEqual(gateVerdict({ dirty: false, scope, stamp }), {
+    findings: [],
+    passed: [`The full gate passed at ${stamp.at}: ${scope}.`],
+  });
+  assert.deepEqual(gateVerdict({ dirty: true, scope, stamp }), {
+    findings: [
+      `Commit the uncommitted changes, then run \`pnpm check:changed\`: its stamp covers HEAD's committed tree alone, and it lints, typechecks, builds and tests ${scope}.`,
+    ],
+    passed: [],
+  });
+});
+
+void test("a story YAML keeps its whole name, and a story with no verifier yet has no planted test", () => {
+  assert.deepEqual(
+    touchedStories(
+      ["new-story", "new"],
+      ["scripts/benchmarks/stories/new-story.yaml"],
+    ),
+    ["new-story"],
+  );
 });

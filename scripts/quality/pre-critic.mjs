@@ -54,36 +54,18 @@ import { changeGrowth, failLines } from "./growth.mjs";
 const rowPattern =
   /\bRow `?(?:[a-z][\da-z-]*\.[\da-z.-]*[\da-z]|[A-Z][\dA-Z]*-[\dA-Z.-]*[\dA-Z])\b|^No row: \S/mu;
 const proofPatterns = [
-  /[\w./-]+\.test\.[cm]?[jt]sx?\b/u,
+  /[\w./-]+\.(?:spec|test)\.[cm]?[jt]sx?\b/u,
   /`[\w.-]+` stor(?:y|ies)\b/u,
   /\bstor(?:y|ies) `?(?:[\w.-]+`|[A-Z][\dA-Z]*-[\dA-Z-]+)/u,
 ];
-const keyLine = new RegExp(`^(${acceptanceKeys.join("|")})[\\t ]*:`, "gimu");
-
-/** @param {string} value */
-const collapse = (value) => value.trim().replaceAll(/\s+/gu, " ");
-
-/** @param {string} text */
-const paragraphs = (text) =>
-  text
-    .replaceAll("\r\n", "\n")
-    .trim()
-    .split(/\n[\t ]*\n/u);
 
 /**
- * The values of a key in `git interpret-trailers --parse` output.
- * @param {string} parsed @param {string} key
+ * How often a key starts a line of `text`; Git's `--parse` output prints
+ * each trailer it reads on one line.
+ * @param {string} text @param {string} key
  */
-const parsedValues = (parsed, key) =>
-  parsed
-    .split("\n")
-    .flatMap((line) => {
-      const separator = line.indexOf(":");
-      return line.slice(0, separator).toLowerCase() === key.toLowerCase()
-        ? [collapse(line.slice(separator + 1))]
-        : [];
-    })
-    .toSorted();
+const keyLines = (text, key) =>
+  [...text.matchAll(new RegExp(`^${key}[\\t ]*:`, "gimu"))].length;
 
 /**
  * What the description lacks: its row, its proof, and acceptance trailers
@@ -103,23 +85,12 @@ export const descriptionFindings = (description, parsed) => [
     : [
         "Name the proof: a test file (`name.test.ts`) or a story (the `fork` story).",
       ]),
-  ...paragraphs(description)
-    .slice(0, -1)
-    .flatMap((paragraph) => [...paragraph.matchAll(keyLine)])
+  ...acceptanceKeys
+    .filter((key) => keyLines(description, key) > keyLines(parsed, key))
     .map(
-      ([, key]) =>
-        `A ${String(key)} line sits outside the last paragraph, where the squash drops it: move it there.`,
+      (key) =>
+        `git interpret-trailers does not read every ${key} line: put them in a trailer-only last paragraph, after a blank line.`,
     ),
-  ...acceptanceKeys.flatMap((key) => {
-    const queue = descriptionTrailerValues(description, key)
-      .map(collapse)
-      .toSorted();
-    return JSON.stringify(queue) === JSON.stringify(parsedValues(parsed, key))
-      ? []
-      : [
-          `git interpret-trailers reads ${key} differently from the merge queue: keep the last paragraph trailers alone, each wrapped line indented.`,
-        ];
-  }),
 ];
 
 /**
@@ -213,11 +184,13 @@ const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
     description,
     "Growth-Accepted",
   );
+  const missing = missingTrailers(commitLog(root, base), description);
+  const growthMissing = missing.some((line) =>
+    line.startsWith("Growth-Accepted:"),
+  );
   return [
-    ...missingTrailers(commitLog(root, base), description).map(
-      (line) => `${toLastParagraph} ${line}`,
-    ),
-    ...(net > failLines && growthAccepted.length === 0
+    ...missing.map((line) => `${toLastParagraph} ${line}`),
+    ...(net > failLines && growthAccepted.length === 0 && !growthMissing
       ? [
           `${toLastParagraph} Growth-Accepted: <reason> (net +${String(net)} source lines, budget +${String(failLines)})`,
         ]
@@ -229,13 +202,17 @@ const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
 /**
  * The full gate's pass on HEAD's tree, which tested every package the
  * change affects; the quick checks leave a stamp without a time.
- * @param {Readonly<{ base: string; head: string; root: string }>} input
+ * @param {Readonly<{ dirty: boolean; scope: string; stamp: Readonly<{ at: string; seconds?: string }> | undefined }>} input
  */
-const gateFindings = ({ base, head, root }) => {
-  const scope = describeScope(
-    resolveChangeScope({ base, environment: process.env, root }),
-  );
-  const stamp = coveringStamp({ base, root, sha: head });
+export const gateVerdict = ({ dirty, scope, stamp }) => {
+  if (dirty) {
+    return {
+      findings: [
+        `Commit the uncommitted changes, then run \`pnpm check:changed\`: its stamp covers HEAD's committed tree alone, and it lints, typechecks, builds and tests ${scope}.`,
+      ],
+      passed: [],
+    };
+  }
   return stamp?.seconds === undefined
     ? {
         findings: [
@@ -248,6 +225,16 @@ const gateFindings = ({ base, head, root }) => {
         passed: [`The full gate passed at ${stamp.at}: ${scope}.`],
       };
 };
+
+/** @param {Readonly<{ base: string; head: string; root: string }>} input */
+const gateFindings = ({ base, head, root }) =>
+  gateVerdict({
+    dirty: git(root, ["status", "--porcelain"]).trim() !== "",
+    scope: describeScope(
+      resolveChangeScope({ base, environment: process.env, root }),
+    ),
+    stamp: coveringStamp({ base, root, sha: head }),
+  });
 
 const stories = "scripts/benchmarks/stories";
 
@@ -262,7 +249,9 @@ export const touchedStories = (ids, paths) => {
     paths
       .filter((path) => path.startsWith("scripts/benchmarks/"))
       .map((path) =>
-        basename(path).replace(/(?:-story)?(?:\.test)?\.\w+$/u, ""),
+        path.endsWith(".yaml")
+          ? basename(path, ".yaml")
+          : basename(path).replace(/(?:-story)?(?:\.test)?\.mjs$/u, ""),
       ),
   );
   return ids.filter((id) => named.has(id));
@@ -304,17 +293,16 @@ const storyNotes = (root, base) => {
     .map((name) => name.slice(0, -".yaml".length));
   const tests = readFileSync(join(root, stories, "verifiers.test.mjs"), "utf8");
   return touchedStories(ids, "error" in changed ? [] : changed.paths).map(
-    (id) =>
-      storyNote({
+    (id) => {
+      const verifier = join(root, stories, `verifiers/${id}.mjs`);
+      return storyNote({
         id,
         planned: id in CANARY_PLAN,
         runsVerifier: runsOwnVerifier(id),
-        source: readFileSync(
-          join(root, stories, `verifiers/${id}.mjs`),
-          "utf8",
-        ),
+        source: existsSync(verifier) ? readFileSync(verifier, "utf8") : "",
         tests,
-      }),
+      });
+    },
   );
 };
 
