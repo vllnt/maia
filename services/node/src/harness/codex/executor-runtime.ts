@@ -17,6 +17,7 @@ import {
 import {
   declareCapabilities,
   type ExecutorCommands,
+  fencedApproval,
   unavailableUnless,
 } from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
@@ -47,10 +48,11 @@ export const authorizedCodexExecutable = (
     const shown = yield* show();
     if (shown?.authorization.state === "cleanup_unknown")
       return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "Codex's approval on this node is fenced after a cleanup Maia could not prove. End any leftover Codex or maia-process-host process, then run 'maia integration remove codex'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan codex' and 'apply'.",
-        ),
+        fencedApproval({
+          approval: "Codex's approval",
+          integration: "codex",
+          leftover: "Codex or maia-process-host",
+        }),
       );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
