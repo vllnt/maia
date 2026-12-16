@@ -816,33 +816,56 @@ const restoredWorld = patched(healthyWorld(2), [
 
 /** The config file the node-settings run edited, a fake path. */
 const SETTINGS_CONFIG = "/srv/fake-root/maia-home/config.toml";
-/** What a canary printed for each bad setting, with that fake path. @param {string} key @param {string} message */
+/** What the CLI and the Node printed for a bad setting, with that fake path. @param {string} key @param {string} message */
 const settingsRefusal = (key, message) =>
-  `maia: ${SETTINGS_CONFIG}:2: ${key}: ${message}\n`;
+  `${SETTINGS_CONFIG}:2: ${key}: ${message}\n`;
 /**
  * One run's record, as the node-settings runner writes it.
- * @typedef {{ cap: number; config: string; defaultCap: number; planted: string; refused: Array<{ code: number; key: string; output: string; status: number; value: string }>; setup: { afterTamper: number; digest: string; project: string; slots: number; tampered: { code: number; output: string } }; started: number }} SettingsRun
+ * @typedef {{ code: unknown; output: string }} SettingsExit
+ * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; status: SettingsExit; value: string }} SettingsRefusal
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: SettingsRefusal[]; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest: string; previewed?: string; project: string; slots?: unknown; tampered: SettingsExit }; started?: unknown }} SettingsRun
  */
+/** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
+const refusalOf = (key, value, message) => {
+  const output = settingsRefusal(key, message);
+  return {
+    cli: { code: 70, output: `maia: ${output}` },
+    key,
+    listening: 0,
+    node: { code: 70, output },
+    status: { code: 70, output: `maia: ${output}` },
+    value,
+  };
+};
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
 const SETTINGS_RUN = {
   cap: 5,
   config: SETTINGS_CONFIG,
   defaultCap: 8,
+  listeningUp: 2,
   planted: "fake-planted-value",
   refused: [
-    ["node.max_active_sessions", '"fake-planted-value"', "Expected number"],
-    ["node.max_active_sessions", "6400", "Expected a value between 1 and 64"],
-    ["node.fake_unknown_key", '"fake-planted-value"', "unknown setting"],
-  ].map(([key = "", value = "", message = ""]) => ({
-    code: 70,
-    key,
-    output: settingsRefusal(key, message),
-    status: 70,
-    value,
-  })),
+    refusalOf(
+      "node.max_active_sessions",
+      '"fake-planted-value"',
+      "Expected number",
+    ),
+    refusalOf(
+      "node.max_active_sessions",
+      "6400",
+      "Expected a value between 1 and 64",
+    ),
+    refusalOf(
+      "node.fake_unknown_key",
+      '"fake-planted-value"',
+      "unknown setting",
+    ),
+  ],
   setup: {
-    afterTamper: 0,
+    afterTamper: { connections: 0, projects: 0 },
+    appliedDigest: "sha256:51f0",
     digest: "sha256:9a2c",
+    previewed: "sha256:51f0",
     project: "repository",
     slots: 3,
     tampered: {
@@ -863,17 +886,32 @@ const settingsRecord = (name, change) => {
   return file;
 };
 const settingsRun = settingsRecord("node-settings-run");
-/** The Node's caps as `maia node status` prints them. @param {number} maximumActiveSessions */
-const nodeStatus = (maximumActiveSessions) =>
+/** The Node's caps as `maia node status` prints them. @param {number} maximumActiveSessions @param {unknown} [defaultAccountSessions] */
+const nodeStatus = (maximumActiveSessions, defaultAccountSessions = 2) =>
   flat("node status", {
-    admissionCaps: { defaultAccountSessions: 2, maximumActiveSessions },
+    admissionCaps: { defaultAccountSessions, maximumActiveSessions },
   });
-/** One codex-cli account with these Session slots. @param {number} maxConcurrentSessions */
+/** One codex-cli account with these Session slots. @param {unknown} [maxConcurrentSessions] */
 const codexAccount = (maxConcurrentSessions) =>
   ok("connection list", {
-    items: [{ executor: "codex-cli", maxConcurrentSessions, name: "codex" }],
+    items: [
+      {
+        connectionId: "conn_codex",
+        executor: "codex-cli",
+        maxConcurrentSessions,
+        name: "codex",
+      },
+    ],
   });
-/** A Node that holds the cap, the account and the Project the run set. @type {World} */
+/** The Project's grants. @param {ReadonlyArray<object>} items */
+const projectGrants = (items) => ok("connection grant list", { items });
+const SETTINGS_GRANTS = "connection grant list --project project_1";
+const ACTIVE_GRANT = {
+  connectionId: "conn_codex",
+  scope: { id: "project_1", kind: "project" },
+  state: "active",
+};
+/** A Node that holds the cap, the account, the Project and its grant the run set. @type {World} */
 const settingsWorld = [
   ["node status", nodeStatus(5)],
   ["connection list", codexAccount(3)],
@@ -881,6 +919,9 @@ const settingsWorld = [
     "project list",
     ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
   ],
+  [SETTINGS_GRANTS, projectGrants([ACTIVE_GRANT])],
+  [receiptsKey("connection.create"), someReceipts],
+  [receiptsKey("project.register"), someReceipts],
 ];
 
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
@@ -3069,57 +3110,114 @@ void test("the steer story fails on a message that only queued behind the runnin
   assert.equal(other.status, 1, other.reason ?? "no reason");
 });
 
+/** The record's refusal at `index`, to change in place. @param {SettingsRun} run @param {number} index @returns {SettingsRefusal} */
+const refusalAt = (run, index) => {
+  const refusal = run.refused[index];
+  assert.ok(refusal !== undefined, String(index));
+  return refusal;
+};
+
 /** What a Node that breaks the node-settings promise looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [RegExp, World, ((run: SettingsRun) => void)?]>} */
 const SETTINGS_FAILURES = [
   [
     /maia node start with a bad node\.max_active_sessions exited 0, not 70/u,
     [],
     (run) => {
-      Object.assign(run.refused[0] ?? {}, { code: 0, output: "" });
+      refusalAt(run, 0).cli = { code: 0, output: "" };
     },
   ],
   [
-    /maia status after a bad node\.fake_unknown_key exited 0, not 70/u,
+    /maia status with a bad node\.fake_unknown_key exited 69, not 70/u,
     [],
     (run) => {
-      Object.assign(run.refused[2] ?? {}, { status: 0 });
+      refusalAt(run, 2).status.code = 69;
     },
   ],
   [
-    /the refusal of a bad node\.max_active_sessions prints its value/u,
+    /maia-node with a bad node\.max_active_sessions exited 0, not 70/u,
     [],
     (run) => {
-      Object.assign(run.refused[0] ?? {}, {
-        output: settingsRefusal(
-          "node.max_active_sessions",
-          'Expected number, got "fake-planted-value"',
-        ),
-      });
+      refusalAt(run, 1).node = { code: 0, output: "Maia Node ready" };
     },
   ],
   [
-    /the refusal of a bad node\.max_active_sessions prints its value/u,
+    /maia node start's refusal of a bad node\.max_active_sessions prints its value/u,
     [],
     (run) => {
-      Object.assign(run.refused[1] ?? {}, {
-        output: settingsRefusal("node.max_active_sessions", "6400 is above 64"),
-      });
+      refusalAt(run, 0).cli.output = settingsRefusal(
+        "node.max_active_sessions",
+        'Expected number, got "fake-planted-value"',
+      );
     },
   ],
   [
-    /the refusal of a bad node\.fake_unknown_key does not name the key/u,
+    /maia status's refusal of a bad node\.max_active_sessions prints its value/u,
     [],
     (run) => {
-      Object.assign(run.refused[2] ?? {}, {
-        output: `maia: ${SETTINGS_CONFIG}: unknown setting\n`,
-      });
+      refusalAt(run, 1).status.output = settingsRefusal(
+        "node.max_active_sessions",
+        "6400 is above 64",
+      );
     },
   ],
   [
-    /the run tried fewer than three bad settings/u,
+    /maia-node's refusal of a bad node\.fake_unknown_key prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).node.output = settingsRefusal(
+        "node.fake_unknown_key",
+        "unknown setting, set to fake-planted-value",
+      );
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.fake_unknown_key does not name the key/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).status.output =
+        `maia: ${SETTINGS_CONFIG}: unknown setting\n`;
+    },
+  ],
+  [
+    /maia-node's refusal of a bad node\.max_active_sessions does not name the key/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).node.output = "Expected number\n";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, 1 Node port\(s\) under the root accept a connection/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).listening = 1;
+    },
+  ],
+  [
+    /saw no port of the running Node/u,
+    [],
+    (run) => {
+      run.listeningUp = 0;
+    },
+  ],
+  [
+    /fewer than three distinct bad settings/u,
     [],
     (run) => {
       run.refused.pop();
+    },
+  ],
+  [
+    /fewer than three distinct bad settings/u,
+    [],
+    (run) => {
+      run.refused[2] = refusalAt(run, 0);
+    },
+  ],
+  [
+    /runtime\.root is no \[node\] setting/u,
+    [],
+    (run) => {
+      run.refused[2] = refusalOf("runtime.root", '"/fake"', "too long");
     },
   ],
   [
@@ -3138,6 +3236,21 @@ const SETTINGS_FAILURES = [
     [],
     (run) => {
       run.defaultCap = 5;
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      run.defaultCap = "8";
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [["node status", flat("node status", {})]],
+    (run) => {
+      delete run.cap;
+      delete run.started;
     },
   ],
   [
@@ -3163,11 +3276,42 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /a plan with a changed digest created an account/u,
+    /a plan with a changed digest created an account or a Project/u,
     [],
     (run) => {
-      run.setup.afterTamper = 1;
+      run.setup.afterTamper.connections = 1;
     },
+  ],
+  [
+    /a plan with a changed digest created an account or a Project/u,
+    [],
+    (run) => {
+      run.setup.afterTamper.projects = 1;
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = "sha256:01f0";
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = undefined;
+      run.setup.previewed = undefined;
+    },
+  ],
+  [
+    /the Node holds no single account and Project creation/u,
+    [
+      [
+        receiptsKey("project.register"),
+        flat("receipt list", { items: [{}, {}] }),
+      ],
+    ],
   ],
   [
     /the codex-cli account has 2 Session slots, not the file's 3/u,
@@ -3181,12 +3325,31 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
+    /the setup file asks for the default Session slots/u,
+    [["connection list", codexAccount()]],
+    (run) => {
+      delete run.setup.slots;
+    },
+  ],
+  [
+    /the setup file asks for the default Session slots/u,
+    [["node status", nodeStatus(5, "2")]],
+  ],
+  [
     /the Node holds no single codex-cli account/u,
     [["connection list", ok("connection list", { items: [] })]],
   ],
   [
     /the plan's Project repository is not registered/u,
     [["project list", ok("project list", { items: [{ name: "other" }] })]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [[SETTINGS_GRANTS, projectGrants([])]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [[SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, state: "revoked" }])]],
   ],
 ];
 

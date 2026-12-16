@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -515,34 +515,60 @@ export const sandboxFixture = async (product) => {
 };
 
 /**
- * Runs one of the fixture's programs in its repository, `command` its name
- * and arguments, with `input` on its standard input when given; resolves
- * with the exit code and the end of its output. A program still running
- * after two minutes gets SIGKILL.
- * @param {Guarded} fixture @param {readonly [string, ...string[]]} command @param {string} [input]
- * @returns {Promise<{ code: number | null; output: string }>}
+ * What a spawned program printed once it exits: its exit code, its whole
+ * standard output and the end of its standard error. A program that
+ * closes its standard input unread raises no error; any other failure to
+ * write the input does. A program still running after two minutes gets
+ * SIGKILL.
+ * @param {ChildProcess} child @returns {Promise<{ code: number | null; stderr: string; stdout: string }>}
  */
-export const runProgram = (fixture, [program, ...arguments_], input) => {
-  const child = spawn(join(fixture.bin, program), arguments_, {
-    cwd: fixture.repository,
-    env: fixture.environment,
-    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+const printedBy = (child) => {
+  const failed = /** @type {{ error?: NodeJS.ErrnoException }} */ ({});
+  child.stdin?.on("error", (/** @type {NodeJS.ErrnoException} */ error) => {
+    if (error.code !== "EPIPE") failed.error = error;
   });
-  child.stdin?.end(input);
-  const seen = { output: "" };
-  const collect = (/** @type {Buffer} */ chunk) => {
-    seen.output = (seen.output + chunk.toString("utf8")).slice(-4000);
-  };
-  child.stdout?.on("data", collect);
-  child.stderr?.on("data", collect);
+  const streams = [child.stdout, child.stderr].map((stream) =>
+    stream === null ? Promise.resolve([]) : stream.toArray(),
+  );
   const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
   return new Promise((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, output: seen.output });
+      Promise.all(streams)
+        .then(([out = [], error = []]) => {
+          if (failed.error !== undefined) throw failed.error;
+          resolve({
+            code,
+            stderr: Buffer.concat(error).toString("utf8").slice(-4000),
+            stdout: Buffer.concat(out).toString("utf8"),
+          });
+        })
+        .catch(reject);
     });
   });
+};
+
+/**
+ * Runs a program in the fixture's repository with its environment
+ * (`printedBy`): `command` holds the program, one of the fixture's by name
+ * or any by absolute path, then its arguments; `input`, when given, goes
+ * to its standard input.
+ * @param {Pick<Guarded, "bin" | "environment" | "repository">} fixture @param {readonly [string, ...string[]]} command @param {string} [input]
+ */
+export const runProgram = (fixture, [program, ...arguments_], input) => {
+  const child = spawn(
+    isAbsolute(program) ? program : join(fixture.bin, program),
+    arguments_,
+    {
+      cwd: fixture.repository,
+      env: fixture.environment,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    },
+  );
+  const printed = printedBy(child);
+  child.stdin?.end(input);
+  return printed;
 };
 
 /**
@@ -553,10 +579,14 @@ export const runProgram = (fixture, [program, ...arguments_], input) => {
  */
 export const startDocumented = async (fixture) => {
   const spawnedAt = Date.now();
-  const { code, output } = await runProgram(fixture, ["maia", "node", "start"]);
+  const { code, stderr, stdout } = await runProgram(fixture, [
+    "maia",
+    "node",
+    "start",
+  ]);
   if (code !== 0)
     throw new StoryFailure(
-      `maia node start exited ${String(code)}: ${output.trim().slice(-400)}`,
+      `maia node start exited ${String(code)}: ${`${stderr}${stdout}`.trim().slice(-400)}`,
     );
   const pid = at(await cli(fixture, ["status"]), ["pid"]);
   if (typeof pid !== "number")

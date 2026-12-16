@@ -763,7 +763,7 @@ Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 38 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of nineteen stories unattended
+`pnpm bench:measure` measures the KPIs of twenty stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -1251,25 +1251,33 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   verifier's pass.
 - `node-settings` (row setup.config): each run is a fresh root whose
   Node starts on its default settings and was never set up. The runner
-  reads the Node's active-Session cap with `maia node status`, writes a
+  reads the Node's active-Session cap with `maia node status` and counts
+  the Node ports under the root that accept a connection (each
+  `loopback-port` file names the port a Node of the root serves on, and
+  a restarted Node serves on it again), writes a
   setup file that asks for 3 Session slots for the stand-in's
   `codex-cli`, and previews it with
   `maia --json setup --config <file> --dry-run`. It pipes that plan back
   with `--confirm-stdin` twice: first with one digit of its digest
-  changed, which must be refused with exit 64 before any account exists,
-  then unchanged, which applies it. It stops the Node and starts it with
-  three bad `[node]` settings in turn, a text value and an out-of-range
-  value of `max_active_sessions` and an unknown key, each holding a
-  plainly fake value; each `maia node start`, and `maia status` after
-  it, must exit 70, naming the key and, the config file's path aside,
-  never the value. It then sets `max_active_sessions = 5`, starts the
-  Node, reads the cap and restarts it. The verifier
+  changed, which must be refused with exit 64 before any account or
+  Project exists, then unchanged, which applies it: the Node's
+  confirmation must name the input digest of that preview. It stops the
+  Node
+  and, for each of three bad `[node]` settings in turn (a text value and
+  an out-of-range value of `max_active_sessions` and an unknown key,
+  each holding a plainly fake value), runs `maia node start`,
+  `maia status` and the Node's own program as a start runs it: each must
+  exit 70, naming the key and, the config file's path aside, never the
+  value, and afterwards no Node port under the root may accept a
+  connection. It then sets `max_active_sessions = 5`, starts the Node,
+  reads the cap and restarts it. The verifier
   (`stories/verifiers/node-settings.mjs`) reads the runner's record and
   the Node: the cap was 5 at start and still is after the restart, the
   default it read first differs from 5, and the Node holds one
-  `codex-cli` account with the file's 3 slots, not the default, and the
-  plan's Project. The clock (`settings`) runs from the first
-  `maia node start` to the verifier's pass.
+  `codex-cli` account with the file's 3 slots, not the default, the
+  plan's Project, the account's active grant to it, and one receipt each
+  for the account's and the Project's creation. The clock (`settings`)
+  runs from the first `maia node start` to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a

@@ -1,15 +1,25 @@
 import { readFileSync } from "node:fs";
 
-import { environment, expect, read, unsupported, verify } from "../verify.mjs";
+import {
+  environment,
+  expect,
+  read,
+  receipts,
+  unsupported,
+  verify,
+} from "../verify.mjs";
 
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_EXPECTED`, a
- * JSON file): the cap it set and the one the Node read before, the plainly
- * fake value it planted, each start with a bad setting, and the setup it
- * applied by digest after a plan with a changed digest.
- * @typedef {Readonly<{ code: number | null; key: string; output: string; status: number | null; value: string }>} Refusal
- * @typedef {Readonly<{ afterTamper: number; digest: string; project: string; slots: number; tampered: Readonly<{ code: number | null; output: string }> }>} Setup
- * @typedef {Readonly<{ cap: number; config: string; defaultCap: unknown; planted: string; refused: ReadonlyArray<Refusal>; setup: Setup; started: unknown }>} Run
+ * JSON file): the cap it set and the one the Node read before, the count
+ * of ports a running Node served on, the plainly fake value it planted, each
+ * bad setting with what `maia node start`, `maia status` and `maia-node`
+ * did with it, and the setup it applied by digest after a plan with a
+ * changed digest.
+ * @typedef {Readonly<{ code: unknown; output: string }>} Exit
+ * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; status: Exit; value: string }>} Refusal
+ * @typedef {Readonly<{ afterTamper: Readonly<{ connections: unknown; projects: unknown }>; appliedDigest: unknown; digest: unknown; previewed: unknown; project: unknown; slots: unknown; tampered: Exit }>} Setup
+ * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: ReadonlyArray<Refusal>; setup: Setup; started: unknown }>} Run
  */
 
 /**
@@ -18,7 +28,10 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  */
 const as = (reply) => /** @type {T} */ (reply);
 
-/** The exit code of a Node that refuses its configuration. */
+/** Whether `value` holds a number. @param {unknown} value @returns {value is number} */
+const isNumber = (value) => typeof value === "number";
+
+/** The exit code of a CLI or a Node that refuses its configuration. */
 const CONFIG_REFUSED = 70;
 /** The exit code of a piped plan that does not match its digest. */
 const PLAN_REFUSED = 64;
@@ -34,69 +47,146 @@ const recorded = () => {
 };
 
 /**
- * Each bad setting stopped the Node: its start and the status after it
- * exit 70, the output names the key, and, the config file's path aside,
- * never the value or the planted text.
+ * One program's refusal of a bad setting: exit 70, the key named and,
+ * the config file's path aside, neither the value nor the planted text.
+ * @param {Run} run @param {Refusal} refusal @param {"cli" | "node" | "status"} who
+ */
+const refusedBy = ({ config, planted }, refusal, who) => {
+  const name = {
+    cli: "maia node start",
+    node: "maia-node",
+    status: "maia status",
+  }[who];
+  const { code, output } = refusal[who];
+  const { key, value } = refusal;
+  expect(
+    code === CONFIG_REFUSED,
+    `${name} with a bad ${key} exited ${String(code)}, not ${String(CONFIG_REFUSED)}`,
+  );
+  expect(
+    output.includes(`${key}:`),
+    `${name}'s refusal of a bad ${key} does not name the key`,
+  );
+  const shown = output.replaceAll(config, "");
+  expect(
+    !shown.includes(value) && !shown.includes(planted),
+    `${name}'s refusal of a bad ${key} prints its value`,
+  );
+};
+
+/**
+ * Each of three or more distinct bad `[node]` settings stopped the CLI and
+ * the Node itself (`refusedBy`), and no Node port under the root accepted a
+ * connection after them, where a running Node's did.
  * @param {Run} run
  */
-const refusedBadSettings = ({ config, planted, refused }) => {
-  expect(refused.length >= 3, "the run tried fewer than three bad settings");
-  refused.forEach(({ code, key, output, status, value }) => {
+const refusedBadSettings = (run) => {
+  const { listeningUp, refused } = run;
+  const pairs = new Set(refused.map(({ key, value }) => `${key}=${value}`));
+  expect(
+    refused.length >= 3 && pairs.size === refused.length,
+    "the run tried fewer than three distinct bad settings",
+  );
+  expect(
+    isNumber(listeningUp) && listeningUp > 0,
+    "the run saw no port of the running Node, so it cannot tell that none listens",
+  );
+  refused.forEach((refusal) => {
     expect(
-      code === CONFIG_REFUSED,
-      `maia node start with a bad ${key} exited ${String(code)}, not ${String(CONFIG_REFUSED)}`,
+      refusal.key.startsWith("node."),
+      `${refusal.key} is no [node] setting`,
     );
+    refusedBy(run, refusal, "cli");
+    refusedBy(run, refusal, "status");
+    refusedBy(run, refusal, "node");
     expect(
-      status === CONFIG_REFUSED,
-      `maia status after a bad ${key} exited ${String(status)}, not ${String(CONFIG_REFUSED)}`,
-    );
-    expect(
-      output.includes(`${key}:`),
-      `the refusal of a bad ${key} does not name the key`,
-    );
-    const shown = output.replaceAll(config, "");
-    expect(
-      !shown.includes(value) && !shown.includes(planted),
-      `the refusal of a bad ${key} prints its value`,
+      refusal.listening === 0,
+      `after a bad ${refusal.key}, ${String(refusal.listening)} Node port(s) under the root accept a connection`,
     );
   });
 };
 
 /**
- * The setup file took effect by its digest alone: a changed digest was
- * refused before setup created anything, and the Node now holds one account
- * of the agent with the file's Session slots, not the default, and the
- * plan's Project.
+ * The CLI refused a plan with a changed digest before setup created anything:
+ * no account and no Project then, and one of each on the Node now, from a
+ * confirmation of the input the run previewed.
+ * @param {Setup} setup
+ */
+const refusedTamper = ({
+  afterTamper,
+  appliedDigest,
+  digest,
+  previewed,
+  tampered,
+}) => {
+  expect(
+    tampered.code === PLAN_REFUSED && tampered.output.includes("digest"),
+    `a plan with a changed digest exited ${String(tampered.code)}, not a digest refusal`,
+  );
+  expect(
+    afterTamper.connections === 0 && afterTamper.projects === 0,
+    "a plan with a changed digest created an account or a Project",
+  );
+  expect(
+    typeof digest === "string" &&
+      typeof previewed === "string" &&
+      appliedDigest === previewed,
+    "the Node confirmed an input other than the one the run previewed",
+  );
+  expect(
+    receipts("connection.create") === 1 && receipts("project.register") === 1,
+    "the Node holds no single account and Project creation",
+  );
+};
+
+/**
+ * The account holds an active grant to the Project.
+ * @param {unknown} connection @param {Readonly<{ id: string; name: unknown }>} project
+ */
+const granted = (connection, { id, name }) => {
+  /** @type {ReadonlyArray<{ connectionId?: unknown; scope?: { id?: unknown; kind?: unknown }; state?: unknown }>} */
+  const grants = as(read("connection", "grant", "list", "--project", id).items);
+  expect(
+    grants.some(
+      ({ connectionId, scope, state }) =>
+        connectionId === connection &&
+        scope?.kind === "project" &&
+        scope.id === id &&
+        state === "active",
+    ),
+    `the codex-cli account holds no active grant to the Project ${String(name)}`,
+  );
+};
+
+/**
+ * The setup file took effect by its digest alone (`refusedTamper`): the
+ * Node holds one account of the agent with the file's Session slots, not
+ * the default, the plan's Project, and the account's grant to it.
  * @param {Setup} setup @param {unknown} defaultSlots
  */
 const appliedByDigest = (setup, defaultSlots) => {
+  refusedTamper(setup);
+  const { project, slots } = setup;
   expect(
-    setup.tampered.code === PLAN_REFUSED &&
-      setup.tampered.output.includes("digest"),
-    `a plan with a changed digest exited ${String(setup.tampered.code)}, not a digest refusal`,
-  );
-  expect(
-    setup.afterTamper === 0,
-    "a plan with a changed digest created an account",
-  );
-  expect(
-    setup.slots !== defaultSlots,
+    isNumber(slots) && isNumber(defaultSlots) && slots !== defaultSlots,
     "the setup file asks for the default Session slots, so it proves nothing",
   );
-  /** @type {ReadonlyArray<{ executor?: unknown; maxConcurrentSessions?: unknown }>} */
+  /** @type {ReadonlyArray<{ connectionId?: unknown; executor?: unknown; maxConcurrentSessions?: unknown }>} */
   const listed = as(read("connection", "list").items);
   const accounts = listed.filter(({ executor }) => executor === "codex-cli");
   expect(accounts.length === 1, "the Node holds no single codex-cli account");
   expect(
-    accounts[0]?.maxConcurrentSessions === setup.slots,
-    `the codex-cli account has ${String(accounts[0]?.maxConcurrentSessions)} Session slots, not the file's ${String(setup.slots)}`,
+    accounts[0]?.maxConcurrentSessions === slots,
+    `the codex-cli account has ${String(accounts[0]?.maxConcurrentSessions)} Session slots, not the file's ${String(slots)}`,
   );
-  /** @type {ReadonlyArray<{ name?: unknown }>} */
+  /** @type {ReadonlyArray<{ id?: unknown; name?: unknown }>} */
   const projects = as(read("project", "list").items);
+  const registered = projects.find(({ name }) => name === project);
   expect(
-    projects.some(({ name }) => name === setup.project),
-    `the plan's Project ${setup.project} is not registered`,
+    typeof registered?.id === "string",
+    `the plan's Project ${String(project)} is not registered`,
   );
+  granted(accounts[0]?.connectionId, { id: registered.id, name: project });
 };
 
 verify(import.meta.url, () => {
@@ -105,7 +195,7 @@ verify(import.meta.url, () => {
   const status = as(read("node", "status"));
   const caps = status.admissionCaps ?? {};
   expect(
-    typeof run.defaultCap === "number" && run.defaultCap !== run.cap,
+    isNumber(run.cap) && isNumber(run.defaultCap) && run.defaultCap !== run.cap,
     "the run set the cap the Node already had, so it proves nothing",
   );
   expect(

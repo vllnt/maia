@@ -38,6 +38,7 @@ import {
   raiseCapacity,
   resultOf,
   rssOf,
+  runProgram,
   sandboxFixture,
   setUp,
   strayProcesses,
@@ -458,6 +459,33 @@ const fakeCli = (directory) => {
   const fixture = { bin: directory, environment, repository: directory };
   return { fixture: { ...fixture, root: directory }, log };
 };
+
+void test("runProgram keeps a program's whole standard output apart from its standard error, and a program that never reads its input is no error", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "measure-program-"));
+  context.after(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const fixture = {
+    bin: directory,
+    environment: process.env,
+    repository: directory,
+  };
+  const body = JSON.stringify({ plan: "x".repeat(6000) });
+  const printed = await runProgram(fixture, [
+    process.execPath,
+    "-e",
+    `process.stderr.write("a warning\\n"); process.stdout.write(${JSON.stringify(body)});`,
+  ]);
+  assert.equal(printed.code, 0);
+  assert.equal(printed.stdout, body);
+  assert.equal(printed.stderr, "a warning\n");
+  const closed = await runProgram(
+    fixture,
+    [process.execPath, "-e", "process.exit(3)"],
+    "y".repeat(4 * 1024 * 1024),
+  );
+  assert.equal(closed.code, 3);
+});
 
 void test("setUp registers the Project alone; raising the Session limit is its own step", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "measure-cli-"));
