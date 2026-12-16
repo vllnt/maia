@@ -32,6 +32,12 @@ import {
  * refused with the one code that check produces; the story's verifier then
  * reads the Node's records and state for the outcome and the value.
  *
+ * A status from `https://example.com` does not prove the Node put the value
+ * in the request, as that origin answers whatever the header holds. The
+ * Node's unit test "a request with a secret"
+ * (`services/node/src/secret/use.test.ts`) proves it sends the value in the
+ * bound header and masks it in the body it returns.
+ *
  * @typedef {import("./measure.mjs").Options} Options
  * @typedef {import("./measure.mjs").Measured} Measured
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
@@ -135,15 +141,28 @@ const callTool = async ({ fixture, session }, tool, input) =>
   );
 
 /**
- * A tool step that must succeed: the Node's missing secret store blocks the
- * story, as the host cannot keep a value; any other refusal fails it.
+ * The Node's refusals that name a missing secret store
+ * (`services/node/src/secret/custody.ts` and `application.ts`): the host
+ * cannot keep a value, so they block the story rather than fail it.
+ */
+const STORE_MISSING =
+  /has no secret store|secret store cannot hold a secret set by name/u;
+
+/**
+ * Whether a reply is the Node's refusal for a missing secret store, and no
+ * other refusal with the same code.
+ * @param {ToolReply} reply @returns {boolean}
+ */
+export const storeMissing = (reply) =>
+  (reply.code === "configuration_invalid" ||
+    reply.code === "command_not_implemented") &&
+  STORE_MISSING.test(reply.message);
+
+/**
+ * A tool step that must succeed: any refusal fails the story.
  * @param {string} what @param {ToolReply} reply @returns {unknown}
  */
 const succeeded = (what, reply) => {
-  if (reply.code === "configuration_invalid")
-    throw new Error(
-      `${what}: this host has no usable secret store: ${reply.message}`,
-    );
   if (reply.result === undefined)
     throw new StoryFailure(
       `${what} failed: ${reply.code ?? ""} ${reply.message}`,
@@ -246,18 +265,33 @@ const send = (where, { commandId, reference: ref, url }) =>
   });
 
 /**
- * The Session uses a reference once at the bound origin. A host with no
- * route to the origin blocks the story; any other failure fails it.
- * @param {Readonly<{ fixture: Guarded; session: string }>} where @param {string} once
+ * Whether the runner itself reaches the bound origin, with a 15-second
+ * limit: a GET it gets any answer to.
+ * @returns {Promise<boolean>}
  */
-const firstUse = async (where, once) => {
-  const reply = await send(where, {
-    commandId: COMMANDS.use,
-    reference: once,
-    url: `${ORIGIN}/`,
-  });
-  if (reply.code === "transport_failed" || reply.code === "deadline_exceeded")
-    throw new Error(`the first use reached no origin: ${reply.message}`);
+const originReachable = () =>
+  globalThis
+    .fetch(`${ORIGIN}/`, { signal: globalThis.AbortSignal.timeout(15_000) })
+    .then(
+      () => true,
+      () => false,
+    );
+
+/**
+ * Judges the first use of a reference at the bound origin. A reply that
+ * reached no origin blocks the story when the runner's own request to the
+ * origin fails too (`reachable`, asked in that case alone); with the origin
+ * reachable, the Node's failure to reach it fails the story, as does any
+ * other refusal and a result without a status.
+ * @param {ToolReply} reply @param {() => Promise<boolean>} reachable
+ */
+export const judgeFirstUse = async (reply, reachable) => {
+  const unreached =
+    reply.code === "transport_failed" || reply.code === "deadline_exceeded";
+  if (unreached && !(await reachable()))
+    throw new Error(
+      `the first use reached no origin, and neither did the runner's own request to ${ORIGIN}: ${reply.message}`,
+    );
   const used = succeeded("the first use", reply);
   if (typeof at(used, ["status"]) !== "number")
     throw new StoryFailure(
@@ -265,23 +299,38 @@ const firstUse = async (where, once) => {
     );
 };
 
+/**
+ * The Session uses a reference once at the bound origin.
+ * @param {Readonly<{ fixture: Guarded; session: string }>} where @param {string} once
+ */
+const firstUse = async (where, once) =>
+  judgeFirstUse(
+    await send(where, {
+      commandId: COMMANDS.use,
+      reference: once,
+      url: `${ORIGIN}/`,
+    }),
+    originReachable,
+  );
+
 /** The second use of a reference, at the bound origin. */
 const REUSE = { commandId: COMMANDS.reuse, url: `${ORIGIN}/` };
 
 /**
  * The agent's side: ask by name, wait for the person, use the reference
  * once at the bound origin; the Node then refuses a second use of it and a
- * fresh reference at another origin.
+ * fresh reference at another origin. A request the Node refuses for a
+ * missing secret store blocks the story; any other refusal fails it.
  * @param {Readonly<{ fixture: Guarded; session: string }>} where
  */
 const agentSide = async (where) => {
-  succeeded(
-    "secret_request",
-    await callTool(where, "secret_request", {
-      commandId: COMMANDS.request,
-      name: NAME,
-    }),
-  );
+  const asked = await callTool(where, "secret_request", {
+    commandId: COMMANDS.request,
+    name: NAME,
+  });
+  if (storeMissing(asked))
+    throw new Error(`this host has no usable secret store: ${asked.message}`);
+  succeeded("secret_request", asked);
   await setByPerson(where.fixture);
   const once = await reference(where);
   await firstUse(where, once);
@@ -392,7 +441,8 @@ export const secrets = async ({ product, runs }) => {
     notes: [
       `the Session asks for ${NAME} with secret_request; a person previews it for ${ORIGIN} and confirms it with a fake value on standard input, after a confirmation with a changed digest, which must be refused with the digest check`,
       `the Session uses a one-use reference once at ${ORIGIN}; a second use of it must be refused with secret_reference_invalid and a fresh reference at ${OTHER_ORIGIN} with secret_origin_refused`,
-      "the story's verifier then reads the inbox, the receipts and the transcript, and every file under the Node's state, logs and runtime folders, for the outcome and the value",
+      "the story's verifier then reads the inbox, the receipts and the transcript, every file under the test's home, temporary, Maia and XDG folders, and the test's processes, for the outcome and the value in any form",
+      "a status from the origin does not prove the Node attached the value; services/node/src/secret/use.test.ts (a request with a secret) proves that",
       "the clock runs from the agent's request to the verifier's verdict",
     ],
     series: [

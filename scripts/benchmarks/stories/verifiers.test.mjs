@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { spawn } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -188,10 +190,39 @@ writeFileSync(
     value: SECRET_VALUE,
   }),
 );
-/** A Node's state folder with no copy of the value. */
-const cleanState = join(scratch, "state-clean");
-mkdirSync(join(cleanState, "maia"), { recursive: true });
-writeFileSync(join(cleanState, "maia", "node.log"), "secret.set fake_token\n");
+/**
+ * A test home for the secrets story, with a Node log that names the
+ * secret, and one more file when given: its path under the home and bytes.
+ * @param {string} name @param {readonly [string, string | Buffer]} [planted]
+ */
+const secretsHome = (name, planted) => {
+  const home = join(scratch, name);
+  mkdirSync(join(home, "maia"), { recursive: true });
+  writeFileSync(join(home, "maia", "node.log"), "secret.set fake_token\n");
+  if (planted !== undefined) {
+    mkdirSync(dirname(join(home, planted[0])), { recursive: true });
+    writeFileSync(join(home, planted[0]), planted[1]);
+  }
+  return home;
+};
+/** A test home with no copy of the value. */
+const cleanState = secretsHome("home-clean");
+/**
+ * The secrets verifier's environment: the test home is the home, the
+ * temporary folder and the state folder, and it names no other folder of
+ * this host, so it searches nothing outside the home.
+ * @param {string} home
+ */
+const secretsEnvironment = (home) => ({
+  ["HOME"]: home,
+  ["MAIA_HOME"]: undefined,
+  ["TMPDIR"]: home,
+  ["XDG_CACHE_HOME"]: undefined,
+  ["XDG_CONFIG_HOME"]: undefined,
+  ["XDG_DATA_HOME"]: undefined,
+  ["XDG_RUNTIME_DIR"]: undefined,
+  ["XDG_STATE_HOME"]: home,
+});
 /** The receipts of one method, by command ID. @param {ReadonlyArray<string>} commandIds @returns {Reply} */
 const receiptsOf = (commandIds) =>
   flat("receipt list", {
@@ -285,7 +316,7 @@ const verify = (id, overrides = {}) => {
       ["MAIA_BENCH_EXPECTED"]: options.expected,
       ["MAIA_BENCH_FAULTS"]: options.faults,
       ["MAIA_BENCH_FIXTURE"]: options.fixture,
-      ["XDG_STATE_HOME"]: options.state,
+      ...(id === "secrets" ? secretsEnvironment(options.state) : {}),
     },
     timeoutMilliseconds: 120_000,
   });
@@ -806,13 +837,8 @@ void test("both restore stories pass when the restored Node returns Node A's eve
   });
 });
 
-/** A state folder whose Node log holds the value. */
-const leakedState = join(scratch, "state-leaked");
-mkdirSync(join(leakedState, "maia"), { recursive: true });
-writeFileSync(
-  join(leakedState, "maia", "node.log"),
-  `secret.set.confirm secretValue=${SECRET_VALUE}\n`,
-);
+const SECRET_BASE64 = Buffer.from(SECRET_VALUE).toString("base64");
+const SECRET_HEX = Buffer.from(SECRET_VALUE).toString("hex");
 
 /** What a broken Node of the secrets story looks like: the reason, the replies to swap in, and its state folder. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
 const SECRET_FAILURES = [
@@ -865,7 +891,52 @@ const SECRET_FAILURES = [
     [[historyKey("s1"), transcript("Use the token", SECRET_VALUE)]],
     cleanState,
   ],
-  [/the secret's value is in .*node\.log/u, [], leakedState],
+  [
+    /the secret's value is in .*state-log.*node\.log/u,
+    [],
+    secretsHome("home-state-log", [
+      "maia/node.log",
+      `secretValue=${SECRET_VALUE}`,
+    ]),
+  ],
+  [
+    /the secret's value is in .*home-tmp.*tmp-creds/u,
+    [],
+    secretsHome("home-tmp", ["tmp-creds-123", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-config.*\.config/u,
+    [],
+    secretsHome("home-config", [".config/maia/x", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-cache.*\.cache/u,
+    [],
+    secretsHome("home-cache", [".cache/maia/x", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-base64.*node\.db/u,
+    [],
+    secretsHome("home-base64", ["maia/node.db", SECRET_BASE64]),
+  ],
+  [
+    /the secret's value is in .*home-hex.*node\.db/u,
+    [],
+    secretsHome("home-hex", ["maia/node.db", SECRET_HEX]),
+  ],
+  [
+    /the secret's value is in .*home-utf16.*node\.db/u,
+    [],
+    secretsHome("home-utf16", [
+      "maia/node.db",
+      Buffer.from(SECRET_VALUE, "utf16le"),
+    ]),
+  ],
+  [
+    /the Session's transcript shows the secret's value/u,
+    [[historyKey("s1"), transcript("Use the token", SECRET_BASE64)]],
+    cleanState,
+  ],
   [
     /no settled inbox card asked for fake_token/u,
     [[SETTLED_CARDS, ok("inbox list", { items: [] })]],
@@ -884,6 +955,35 @@ void test("the secrets story passes on the Node's records of one use, and fails 
     assert.match(said, reason);
   });
   assert.equal(verify("secrets", { expected: undefined }).status, 3);
+});
+
+void test("the secrets story fails when a process of the test holds the value in its environment", async (context) => {
+  if (process.platform !== "linux") {
+    context.skip("only Linux shows another process's environment");
+    return;
+  }
+  const home = secretsHome("home-process");
+  const holder = spawn("sleep", ["30"], {
+    env: {
+      ["HOME"]: home,
+      ["LEAKED"]: SECRET_VALUE,
+      ["PATH"]: process.env.PATH,
+    },
+    stdio: "ignore",
+  });
+  await new Promise((resolve) => {
+    holder.once("spawn", resolve);
+  });
+  try {
+    const { reason = "", status } = verify("secrets", { state: home });
+    assert.equal(status, 1);
+    assert.match(
+      reason,
+      new RegExp(`process ${String(holder.pid)} holds the secret's value`, "u"),
+    );
+  } finally {
+    holder.kill("SIGKILL");
+  }
 });
 
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {

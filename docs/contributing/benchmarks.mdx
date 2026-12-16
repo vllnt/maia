@@ -947,10 +947,18 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   `https://example.org` with `secret_origin_refused`. The story's
   verifier, given the run's record (`MAIA_BENCH_EXPECTED`), then reads
   the inbox card (settled), the receipts (one request, one confirmation,
-  the previewed one, one use) and the transcript, and searches every
-  file under `MAIA_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` for the
-  value; a copy anywhere fails it. A host with no secret store blocks
-  the story, and a first use that reaches no origin blocks it too. The
+  the previewed one, one use) and the transcript. It searches every file
+  under the test's home and temporary folders, `MAIA_HOME` and each XDG
+  folder, and the environment and command line of each process of the
+  test, for the value as it is and in base64, hex and UTF-16; a copy
+  anywhere fails it. The story is blocked only for a cause it confirms
+  on its own: the Node's refusal of the request names a missing secret
+  store, or the first use reaches no origin and the runner's own request
+  to `https://example.com` fails too. Any other outcome fails it. A
+  status from `https://example.com` does not prove the Node put the value
+  in the request; the Node's unit test "a request with a secret"
+  (`services/node/src/secret/use.test.ts`) proves that it sends the
+  value in the bound header and masks it in the body it returns. The
   clock (`secrets`) runs from the agent's request to the verifier's
   verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
