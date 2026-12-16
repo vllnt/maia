@@ -275,6 +275,35 @@ void test("agents detect names the shared folder and the fix when Maia's data li
   });
 });
 
+void test("agents detect writes no control character of the folder into the hint", async () => {
+  const detected = {
+    harnesses: [{ folders: [], found: false, id: "claude-code" }],
+    method: "agents.detect",
+    scopes: {
+      user: {
+        folder: "/var/tmp\u001B[2J",
+        reason: "read_denial_shared_ancestor",
+        status: "unavailable",
+      },
+    },
+  } as const;
+  const text = answering(detected);
+  assert.equal(await text.run(["agents", "detect"]), 70);
+  assert.ok(text.stderr.join("").includes("the shared folder /var/tmp"));
+  assert.ok(!text.stderr.join("").includes("\u001B"));
+  assert.ok(!text.stdout.join("").includes("\u001B"));
+  const json = answering(detected);
+  assert.equal(await json.run(["--json", "agents", "detect"]), 70);
+  const output: unknown = JSON.parse(json.stdout.join(""));
+  assert.ok(
+    typeof output === "object" &&
+      output !== null &&
+      "hint" in output &&
+      typeof output.hint === "string" &&
+      !output.hint.includes("\u001B"),
+  );
+});
+
 void test("agents detect refuses a positional and an unknown option", async () => {
   const output = answering({});
   assert.notEqual(await output.run(["agents", "detect", "extra"]), 0);
