@@ -38,29 +38,30 @@ export const WORK_FILE = "work-of-a.txt";
 
 /**
  * The Project setup script: it marks the worktree it runs in, then tries to
- * write the Project checkout (its first argument) and the home folder, which
- * its sandbox keeps off the disk.
+ * write the Project checkout (its first argument) and the Node's home folder
+ * (its second), which its sandbox keeps off the disk. The Node gives the
+ * script its own scratch `HOME`, so the real home comes as an argument.
  */
 const SETUP_SCRIPT = `#!/bin/sh
 printf 'setup ran\\n' > .setup-ran
 printf x > "$1/setup-escape" 2>/dev/null
-printf x > "$HOME/setup-escape" 2>/dev/null
+printf x > "$2/setup-escape" 2>/dev/null
 exit 0
 `;
 
 /**
  * Commits the setup script and the Project's `.maia/worktree.json` to the
  * checkout, so each new worktree holds both.
- * @param {string} checkout
+ * @param {string} checkout @param {string} home the Node's home folder
  */
-const commitSetup = async (checkout) => {
+const commitSetup = async (checkout, home) => {
   await mkdir(join(checkout, ".maia"), { recursive: true });
   await mkdir(join(checkout, "scripts"), { recursive: true });
   await writeFile(
     join(checkout, ".maia", "worktree.json"),
     JSON.stringify({
       schemaVersion: 1,
-      setup: ["/bin/sh", "scripts/setup.sh", checkout],
+      setup: ["/bin/sh", "scripts/setup.sh", checkout, home],
     }),
   );
   await writeFile(join(checkout, "scripts", "setup.sh"), SETUP_SCRIPT);
@@ -106,8 +107,8 @@ const sessionIds = async (fixture) =>
 /**
  * The first Session's create, which the Node refuses while the new script
  * waits for a person: the refusal, the Session it left, and what the Node
- * held then (the setup's state, and whether the script marked the
- * worktree).
+ * held then (the setup's state, whether the worktree existed, and whether
+ * the script marked it).
  * @param {Ready} ready @param {string} text
  */
 const refusedFirst = async (ready, text) => {
@@ -129,6 +130,7 @@ const refusedFirst = async (ready, text) => {
   const pending = {
     marker: path !== undefined && existsSync(join(path, ".setup-ran")),
     setup: at(held, ["worktree", "setup"]),
+    worktree: path !== undefined && existsSync(path),
   };
   return {
     pending,
@@ -205,7 +207,9 @@ export const sessionWorktrees = verifiedKpi({
   act: async (/** @type {Ready} */ ready) => {
     if (ready.placement.includes("--host-authority"))
       throw await noSandbox(ready.fixture);
-    await commitSetup(ready.fixture.repository);
+    const home = ready.fixture.environment.HOME;
+    if (home === undefined) throw new Error("the Node runs with no HOME");
+    await commitSetup(ready.fixture.repository, home);
     const first = await refusedFirst(ready, TEXT);
     await confirmedAndResumed(ready.fixture, first, TEXT);
     const second = await answered(ready, ready.placement, "second coding");
@@ -217,6 +221,7 @@ export const sessionWorktrees = verifiedKpi({
         a: first.session,
         b: second,
         checkout: ready.fixture.repository,
+        home,
         pending: first.pending,
         refusal: first.refusal,
       }),

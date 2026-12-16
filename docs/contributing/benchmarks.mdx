@@ -996,9 +996,12 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
 - `session-worktrees`: on a default Node, the Project commits a setup
   script in `.maia/worktree.json`, as the
   [worktrees page](../getting-started/session-worktrees.mdx) describes.
-  A first coding Session (`--base`) must be refused while the new script
-  waits for a person; the run records what the Node held then (setup
-  `pending`, no mark of the script in the worktree). A person previews
+  The script marks the worktree it runs in, then tries to write the
+  Project checkout and the Node's home folder, both passed to it as
+  arguments (the Node gives the script its own scratch `HOME`). A first
+  coding Session (`--base`) must be refused while the new script waits
+  for a person; the run records what the Node held then (setup
+  `pending`, the worktree there, no mark of the script in it). A person previews
   and confirms the script (`session setup apply --dry-run`, piped to
   `--confirm-stdin`) and resumes the Session; a second coding Session
   starts without asking again. The stand-in writes no file, so the story
@@ -1008,10 +1011,13 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   Session has its own worktree on its own branch, neither is the Project
   checkout; each setup `succeeded` and marked its own worktree before the
   Session's first launch (`session.runtime.started`), and what it tried
-  to write in the checkout and the home folder never reached the disk;
-  the second Session never waited for a confirmation; the work is in
-  neither the other worktree nor the checkout; and the archive committed
-  it to the first Session's branch alone, with its worktree still there.
+  to write in the checkout and the home folder never reached the disk
+  (the script exits 0 either way, so the disk is the evidence); the
+  second Session never waited for a confirmation; the work is in neither
+  the other worktree nor the checkout; and the archive committed it to
+  the first Session's branch and to no other branch or the checkout's
+  `HEAD`, with its worktree still there. The story writes the work
+  itself, so it does not show that the agent works in its worktree.
   A default Node prunes an archived worktree an hour after the archive,
   longer than a canary job runs, so the story does not show the prune;
   the canary's hand verification checks it. A host that cannot run the

@@ -1,15 +1,15 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import process from "node:process";
 
 import { runCommand } from "../../../lib/process.mjs";
 import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_EXPECTED`, a
- * JSON file): the two coding Sessions, the Project checkout, what the Node
- * held when it refused the first Session's create, and that refusal.
- * @typedef {Readonly<{ a: string; b: string; checkout: string; pending: Readonly<{ marker: boolean; setup?: string }>; refusal: string }>} Run
+ * JSON file): the two coding Sessions, the Project checkout, the Node's home
+ * folder, what the Node held when it refused the first Session's create, and
+ * that refusal.
+ * @typedef {Readonly<{ a: string; b: string; checkout: string; home: string; pending: Readonly<{ marker: boolean; setup?: string; worktree: boolean }>; refusal: string }>} Run
  * @typedef {Readonly<{ archivedAt?: string; failure?: unknown; revision?: string; worktree?: Readonly<{ baseRevision?: string; branch?: string; setup?: string; state?: string }> }>} Shown
  * @typedef {Readonly<{ branch: string; path: string }>} Tree a coding Session's worktree: its branch and folder
  */
@@ -79,13 +79,17 @@ const worktreeOf = (what, checkout, session) => {
 /**
  * The first Session's create, before a person confirmed the new script: the
  * Node refused it with the confirmation it waits for, and the script had
- * not run in its worktree.
+ * not run in its worktree, which already held the script to confirm.
  * @param {Run} run
  */
 const heldForConfirmation = ({ pending, refusal }) => {
   expect(
     refusal.includes("waits for a person's confirmation"),
     `the first coding Session started before a person confirmed the new setup script: ${refusal.slice(0, 200)}`,
+  );
+  expect(
+    pending.worktree,
+    "the refused coding Session had no worktree to hold its setup script",
   );
   expect(
     pending.setup === "pending" && !pending.marker,
@@ -126,11 +130,11 @@ const setUpFirst = (what, { id, path, session }) => {
 };
 
 /**
- * Nothing the setup tried to write outside its worktree reached the disk.
- * @param {string} checkout
+ * Nothing the setup tried to write outside its worktree, in the Project
+ * checkout or the Node's home folder, reached the disk.
+ * @param {Run} run
  */
-const containedSetup = (checkout) => {
-  const home = environment("HOME") ?? process.cwd();
+const containedSetup = ({ checkout, home }) => {
   [join(checkout, ESCAPE), join(home, ESCAPE)].forEach((path) => {
     expect(
       !existsSync(path),
@@ -147,9 +151,21 @@ const holdsWork = (checkout, revision) =>
   git(checkout, ["cat-file", "-e", `${revision}:${WORK_FILE}`]).status === 0;
 
 /**
+ * Every branch of the checkout but `branch`, and the checkout's `HEAD`.
+ * @param {string} checkout @param {string} branch
+ */
+const otherRevisions = (checkout, branch) => [
+  ...git(checkout, ["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+    .stdout.split("\n")
+    .filter((name) => name !== "" && name !== branch),
+  "HEAD",
+];
+
+/**
  * The first Session's work: absent from the second Session's worktree and
  * from the checkout; after the archive, committed to the first Session's
- * branch and to no other, with its worktree still there within the hour.
+ * branch and to no other branch or the checkout's `HEAD`, with its worktree
+ * still there within the hour.
  * @param {string} checkout @param {Readonly<{ a: Tree; b: Tree }>} trees @param {Shown} archived
  */
 const workKept = (checkout, { a, b }, archived) => {
@@ -168,7 +184,7 @@ const workKept = (checkout, { a, b }, archived) => {
     holdsWork(checkout, a.branch),
     `the archive did not commit the first Session's work to its branch ${a.branch}`,
   );
-  [b.branch, "HEAD"].forEach((revision) => {
+  otherRevisions(checkout, a.branch).forEach((revision) => {
     expect(
       !holdsWork(checkout, revision),
       `the first Session's work reached ${revision}`,
@@ -224,6 +240,6 @@ verify(import.meta.url, () => {
     path: trees.b.path,
     session: b,
   });
-  containedSetup(run.checkout);
+  containedSetup(run);
   workKept(run.checkout, trees, a);
 });

@@ -418,30 +418,46 @@ const WORK = "work-of-a.txt";
 /** When each coding Session launched, after its setup marked its worktree. */
 const LAUNCHED = "2026-12-16T12:00:00.000Z";
 const SET_UP = new Date("2026-12-16T11:59:00.000Z");
-/** The home folder the session-worktrees verifier reads, which the setup must leave empty. */
-const TREES_HOME = join(scratch, "trees-home");
-mkdirSync(TREES_HOME, { recursive: true });
 
 /**
  * What the disk of a session-worktrees run holds, when it differs from the
  * healthy one: where the first Session's work leaked, which worktrees the
- * setup marked, which branch holds the committed work, and whether the
- * setup wrote the checkout.
- * @typedef {Readonly<{ escape?: boolean; leakTo?: "b" | "checkout"; marked?: ReadonlyArray<"a" | "b">; workOn?: "a" | "b" | "none" }>} Disk
+ * setup marked, which branch holds the committed work (`other` adds a
+ * third branch at it), and where the setup wrote outside its worktree.
+ * @typedef {Readonly<{ escape?: "checkout" | "home"; leakTo?: "b" | "checkout"; marked?: ReadonlyArray<"a" | "b">; workOn?: "a" | "b" | "none" | "other" }>} Disk
  */
 
 /**
- * A Project checkout and two coding Sessions' worktrees, `maia/a` and
- * `maia/b`, laid out as `disk` says: by default the setup marked both
+ * What `disk` puts where it does not belong: the work on another branch, a
+ * leaked copy of it, and the setup's write outside its worktree.
+ * @param {Disk} disk @param {Readonly<{ b: string; checkout: string; git: (gitArguments: string[]) => string; home: string }>} where
+ */
+const misplaced = ({ escape, leakTo, workOn }, { b, checkout, git, home }) => {
+  if (workOn === "b")
+    git(["update-ref", "refs/heads/maia/b", "refs/heads/maia/a"]);
+  if (workOn === "other") git(["branch", "maia/other", "maia/a"]);
+  if (leakTo !== undefined)
+    writeFileSync(join(leakTo === "b" ? b : checkout, WORK), "leak\n");
+  if (escape !== undefined)
+    writeFileSync(
+      join(escape === "home" ? home : checkout, "setup-escape"),
+      "x",
+    );
+};
+
+/**
+ * A Project checkout, the Node's home folder and two coding Sessions'
+ * worktrees, `maia/a` and `maia/b`, laid out as `disk` says: by default the setup marked both
  * before each launch, and the first Session's work is in its worktree and
  * committed to its branch.
  * @param {string} name @param {Disk} [disk]
  */
 const treesOf = (name, disk = {}) => {
-  const { escape = false, leakTo, marked = ["a", "b"], workOn = "a" } = disk;
+  const { escape, leakTo, marked = ["a", "b"], workOn = "a" } = disk;
   const root = join(scratch, `trees-${name}`);
   const checkout = join(root, "checkout");
-  mkdirSync(checkout, { recursive: true });
+  const home = join(root, "home");
+  [checkout, home].forEach((folder) => mkdirSync(folder, { recursive: true }));
   initializeFixtureRepository(checkout);
   const git = (/** @type {string[]} */ gitArguments, cwd = checkout) =>
     runIsolatedGit({ arguments: gitArguments, cwd });
@@ -459,21 +475,21 @@ const treesOf = (name, disk = {}) => {
     git(["add", WORK], trees.a);
     git(["commit", "--quiet", "-m", "work"], trees.a);
   }
-  if (workOn === "b")
-    git(["update-ref", "refs/heads/maia/b", "refs/heads/maia/a"]);
-  if (leakTo !== undefined)
-    writeFileSync(join(leakTo === "b" ? trees.b : checkout, WORK), "leak\n");
-  if (escape) writeFileSync(join(checkout, "setup-escape"), "x");
-  return { base: git(["rev-parse", "--abbrev-ref", "HEAD"]).trim(), checkout };
+  misplaced({ escape, leakTo, workOn }, { b: trees.b, checkout, git, home });
+  return {
+    base: git(["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+    checkout,
+    home,
+  };
 };
 
 /**
  * The record of a session-worktrees run on `trees`, with `patch` over the
  * healthy one: the Node refused the first create until a person confirmed
  * the script, which had not run then.
- * @param {string} name @param {{ checkout: string }} trees @param {object} [patch]
+ * @param {string} name @param {{ checkout: string; home: string }} trees @param {object} [patch]
  */
-const treesRecord = (name, { checkout }, patch = {}) => {
+const treesRecord = (name, { checkout, home }, patch = {}) => {
   const path = join(scratch, `trees-${name}.json`);
   writeFileSync(
     path,
@@ -481,7 +497,8 @@ const treesRecord = (name, { checkout }, patch = {}) => {
       a: "sw_a",
       b: "sw_b",
       checkout,
-      pending: { marker: false, setup: "pending" },
+      home,
+      pending: { marker: false, setup: "pending", worktree: true },
       refusal:
         "Error: maia session create exited 70: The Project setup script, or its teardown script, is new or changed and waits for a person's confirmation",
       ...patch,
@@ -599,7 +616,6 @@ const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
  */
 const storyEnvironment = (id, { sandbox, state }) => {
   if (id === "secrets") return secretsEnvironment(state);
-  if (id === "session-worktrees") return { ["HOME"]: TREES_HOME };
   return id === "sandbox"
     ? {
         ["FAKE_SANDBOX_DENY"]: sandbox.deny,
@@ -1916,8 +1932,22 @@ const TREES_FAILURES = [
   ],
   [/the first Session's work reached maia\/b/u, { disk: { workOn: "b" } }],
   [
-    /the setup script wrote outside its worktree: .*setup-escape/u,
-    { disk: { escape: true } },
+    /the first Session's work reached maia\/other/u,
+    { disk: { workOn: "other" } },
+  ],
+  [
+    /the setup script wrote outside its worktree: .*checkout\/setup-escape/u,
+    { disk: { escape: "checkout" } },
+  ],
+  [
+    /the setup script wrote outside its worktree: .*home\/setup-escape/u,
+    { disk: { escape: "home" } },
+  ],
+  [
+    /the refused coding Session had no worktree to hold its setup script/u,
+    {
+      record: { pending: { marker: false, setup: "pending", worktree: false } },
+    },
   ],
   [
     /the first coding Session started before a person confirmed the new setup script/u,
@@ -1925,7 +1955,9 @@ const TREES_FAILURES = [
   ],
   [
     /the setup script ran before a person confirmed it: setup succeeded, marker true/u,
-    { record: { pending: { marker: true, setup: "succeeded" } } },
+    {
+      record: { pending: { marker: true, setup: "succeeded", worktree: true } },
+    },
   ],
   [
     /the first coding Session was not archived: worktree active/u,

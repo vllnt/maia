@@ -1136,7 +1136,6 @@ export const KPIS = {
     runs: 3,
     warmup: 0,
   },
-
   secrets: {
     budgets: [
       p95Of("secrets", "wallSeconds", { series: "secrets", toUnit: MS }),
