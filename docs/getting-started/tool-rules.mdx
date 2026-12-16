@@ -71,7 +71,11 @@ command only as written. It does not catch:
 - an absolute path to the program, such as `/usr/bin/git push --force`;
 - moved flags, such as `git push origin --force`;
 - a shell inside the command beyond the one wrapper the Node takes off,
-  such as `sh -c "bash -c '…'"`, or a script that runs the command.
+  such as `sh -c "bash -c '…'"`, or a script that runs the command;
+- any other wrapper: only `sh`, `bash` or `zsh` with exactly `-c` or `-lc`
+  and one quoted script is taken off, so `zsh -ic '…'`,
+  `bash --login -c '…'`, `bash -l -c '…'`, `dash -c '…'` and
+  `env bash -c '…'` meet the rules whole. Codex sends only `-lc` or `-c`.
 
 A path glob matches the path as written and does not follow links, and it
 is case-sensitive. Use rules to save yourself the same answers; do not
@@ -81,7 +85,8 @@ A rule never allows a change to the Project's `.maia` folder, in the
 worktree or in the canonical checkout, so a worker cannot approve its own
 rules: such a file change goes to you, and so does a command whose text
 names `.maia`. A deny still declines it. A command that writes the folder
-without naming it, such as a script, is not caught.
+without naming it is not caught: a script, a quoted or globbed spelling
+such as `.ma""ia` or `.m*`, or a link to the folder.
 
 ## Where rules apply
 
@@ -89,7 +94,8 @@ Rules decide the requests that carry a command or the files they write:
 
 - a host-authority Session's Codex command and patch requests;
 - a host-authority Session's Claude Code permission prompts for Bash, and
-  for an edit when Claude Code names the file it blocks;
+  for an edit by the file Claude Code blocks or, failing that, the file its
+  input names;
 - a coding worker's Claude Code edit outside its worktree.
 
 Everything else goes to you, whatever the rules say: Pi and ACP requests,
