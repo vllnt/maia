@@ -307,7 +307,10 @@ export const verify = (url, checks) => {
 /** @returns {ReadonlyArray<Source>} */
 const recorded = () => {
   const path = environment("MAIA_BENCH_EXPECTED");
-  if (path === undefined) return [];
+  if (path === undefined)
+    unsupported(
+      "no record of the source Node names what the restore must hold",
+    );
   /** @type {{ sessions: ReadonlyArray<Source> }} */
   const record = JSON.parse(readFileSync(path, "utf8"));
   return record.sessions;

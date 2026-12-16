@@ -933,7 +933,8 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   `turn.completed`, and its transcript, with the agent's answer; Node A's
   Session returns the same events in the same order, the working turn
   among them, and the same input and answer in its turn and transcript.
-  Without a record the verifier checks the first part only. The Session
+  Without a record the verifier answers `unsupported`, so a Node that
+  merely settled never passes. The Session
   must then answer a new message naming kumquat. Each check is judged on
   its own, so a failed run names every broken one. The clock (`restore`)
   runs from the snapshot to the verifier's verdict.
@@ -1123,9 +1124,9 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   between runs gets a note naming the runs. Its root follows
   `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
   Node whose runtime folder lies there. The runner stops where the story's
-  one intervention, the sign-in, begins: it does not run the story's
-  verifier, which checks the signed-in end state, and does not count
-  interventions. Each smoke may wait 45 s, so a run whose smokes time out
+  one intervention, the sign-in, begins: it runs the story's verifier on
+  the stand-in control's Node, where a failure fails the run, and does not
+  count interventions. Each smoke may wait 45 s, so a run whose smokes time out
   exceeds `wallSeconds` and fails its budget. The clean machine runs a
   default Node outside test mode and raises its load limit only on a
   crowded host; the stand-in control runs in test mode on this checkout's
@@ -1320,6 +1321,10 @@ from the one connection descriptor and refuses none, two, or one
 without a loopback origin.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
+Every story in the canary's default plan runs its own verifier on the
+Node it measured: a measure that returns a result without running it
+fails the story with "the `<id>` verifier never ran".
+`canary-verify.test.mjs` checks this for each story of the plan.
 
 `provider-connect.test.mjs` proves that the story covers every executor
 the protocol registers, that its clean machine keeps every folder under its

@@ -59,9 +59,28 @@ const history = (session) =>
   ).messages;
 
 /**
+ * A fork's history: `last` handed off from the source as its one user
+ * message.
+ * @param {string} what @param {Readonly<{ last: string; session: string; source: string }>} fork
+ */
+const soleHandoff = (what, { last, session, source }) => {
+  const messages = history(session);
+  const asked = messages.filter(({ role }) => role === "user").length;
+  expect(
+    asked === 1,
+    `${what}'s history holds ${String(asked)} user messages, not its one handoff`,
+  );
+  const [first] = messages;
+  expect(
+    first?.handoffFrom === source && first.text === last,
+    `${what}'s history does not show "${last}" handed off from the source: ${JSON.stringify(first)?.slice(0, 200)}`,
+  );
+};
+
+/**
  * A fork's first message: the turn the Node ran holds a handoff of the
  * source's turns `held`, none of `left`, and ends with `last`; the
- * history shows `last` alone, naming the source.
+ * history shows `last` alone, naming the source, as its one user message.
  * @param {string} what @param {Readonly<{ held: ReadonlyArray<string>; last: string; left: ReadonlyArray<string>; session: string; source: string }>} fork
  */
 const handedOff = (what, { held, last, left, session, source }) => {
@@ -87,10 +106,27 @@ const handedOff = (what, { held, last, left, session, source }) => {
     typeof turn?.responseText === "string" && turn.responseText !== "",
     `${what} never answered`,
   );
-  const [first] = history(session);
+  soleHandoff(what, { last, session, source });
+};
+
+/** A value the runner read from the Node, not a missing one written as text. @param {string} value */
+const named = (value) => value !== "" && value !== "undefined";
+
+/**
+ * The source as the runner read it before the forks: its three turns and
+ * their answers, its revision and its newest turn, so an empty snapshot
+ * never compares equal to another empty one.
+ * @param {Snapshot} before
+ */
+const fullSnapshot = ({ latestTurnId, messages, revision }) => {
+  const turns = 2 * PROMPTS.length;
   expect(
-    first?.handoffFrom === source && first.text === last,
-    `${what}'s history does not show "${last}" handed off from the source: ${JSON.stringify(first)?.slice(0, 200)}`,
+    messages.length >= turns,
+    `the source's history before the forks holds ${String(messages.length)} messages, not the ${String(turns)} of its three turns`,
+  );
+  expect(
+    named(revision) && named(latestTurnId),
+    `the source's snapshot names no revision or newest turn: revision ${revision}, newest turn ${latestTurnId}`,
   );
 };
 
@@ -101,6 +137,7 @@ const handedOff = (what, { held, last, left, session, source }) => {
  * @param {Run} run
  */
 const sourceKept = ({ afterForks, before, source }) => {
+  fullSnapshot(before);
   expect(
     afterForks.revision === before.revision &&
       afterForks.latestTurnId === before.latestTurnId,

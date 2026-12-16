@@ -687,8 +687,10 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
  */
 const worldOf = (id) =>
   new Map([
+    ["backup-and-restore", restoredWorld],
     ["confirm-before-change", confirmTrail],
     ["fork", forkWorld],
+    ["restore-source-stopped", restoredWorld],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
 
@@ -743,9 +745,62 @@ const storyEnvironment = (id, { sandbox, state }) => {
     : {};
 };
 
+/** Node A's events for s1 before its snapshot: a finished turn, and a working one queued. */
+/** @type {ReadonlyArray<readonly [string, string, string]>} */
+const sourceEvents = [
+  ["1", "session.created", ""],
+  ["2", "turn.queued", "turn_1"],
+  ["3", "turn.completed", "turn_1"],
+  ["4", "turn.queued", "turn_2"],
+];
+/** The restored Node's reply with these events. @param {ReadonlyArray<readonly [string, string, string]>} rows @returns {Reply} */
+const restoredEvents = (rows) =>
+  ok("session events list", {
+    items: rows.map(([sessionCursor, eventType, turnId]) => ({
+      eventType,
+      payload: turnId === "" ? {} : { turnId },
+      sessionCursor,
+    })),
+  });
+const recordedSource = join(scratch, "expected.json");
+writeFileSync(
+  recordedSource,
+  JSON.stringify({
+    sessions: [
+      {
+        events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
+          eventType,
+          sessionCursor,
+          turnId,
+        })),
+        id: "s1",
+        turn: {
+          answer: "Noted",
+          id: "turn_1",
+          input: "Remember the codeword marigold",
+        },
+        working: "turn_2",
+      },
+    ],
+  }),
+);
+/** A restored Node that holds what Node A recorded for s1. @type {World} */
+const restoredWorld = patched(healthyWorld(2), [
+  [
+    eventsKey("s1"),
+    restoredEvents([...sourceEvents, ["5", "turn.started", "turn_2"]]),
+  ],
+  [
+    "session turn show turn_1 --include-content",
+    turn("Remember the codeword marigold", "Noted"),
+  ],
+]);
+
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
+  ["backup-and-restore"]: recordedSource,
   fork: forkRun,
+  ["restore-source-stopped"]: recordedSource,
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
@@ -1713,16 +1768,14 @@ void test("backup-and-restore passes on a restored Node that reads back, and fai
     },
     status: 70,
   };
-  const world = patched(healthyWorld(worldSize("backup-and-restore")), [
-    [eventsKey("s1"), storageCorrupt],
-  ]);
+  const world = patched(restoredWorld, [[eventsKey("s1"), storageCorrupt]]);
   const recordedFail = verify("backup-and-restore", { world });
   assert.equal(recordedFail.status, 1);
   assert.match(
     recordedFail.reason ?? "",
     /maia session events list --session s1 --limit 32 did not answer/u,
   );
-  const lost = patched(healthyWorld(worldSize("backup-and-restore")), [
+  const lost = patched(restoredWorld, [
     [eventsKey("s2"), events(["turn.queued", "turn.started"])],
   ]);
   assert.match(
@@ -1731,56 +1784,13 @@ void test("backup-and-restore passes on a restored Node that reads back, and fai
   );
 });
 
-/** Node A's events for s1 before its snapshot: a finished turn, and a working one queued. */
-/** @type {ReadonlyArray<readonly [string, string, string]>} */
-const sourceEvents = [
-  ["1", "session.created", ""],
-  ["2", "turn.queued", "turn_1"],
-  ["3", "turn.completed", "turn_1"],
-  ["4", "turn.queued", "turn_2"],
-];
-/** The restored Node's reply with these events. @param {ReadonlyArray<readonly [string, string, string]>} rows @returns {Reply} */
-const restoredEvents = (rows) =>
-  ok("session events list", {
-    items: rows.map(([sessionCursor, eventType, turnId]) => ({
-      eventType,
-      payload: turnId === "" ? {} : { turnId },
-      sessionCursor,
-    })),
+void test("a restore story without the source Node's record cannot be judged, so it never passes on a Node that merely settled", () => {
+  ["backup-and-restore", "restore-source-stopped"].forEach((id) => {
+    const { reason, status } = verify(id, { expected: undefined });
+    assert.equal(status, 3, `${id}: ${reason ?? "no reason"}`);
+    assert.match(reason ?? "", /no record of the source Node/u);
   });
-const recordedSource = join(scratch, "expected.json");
-writeFileSync(
-  recordedSource,
-  JSON.stringify({
-    sessions: [
-      {
-        events: sourceEvents.map(([sessionCursor, eventType, turnId]) => ({
-          eventType,
-          sessionCursor,
-          turnId,
-        })),
-        id: "s1",
-        turn: {
-          answer: "Noted",
-          id: "turn_1",
-          input: "Remember the codeword marigold",
-        },
-        working: "turn_2",
-      },
-    ],
-  }),
-);
-/** A restored Node that holds what Node A recorded for s1. @type {World} */
-const restoredWorld = patched(healthyWorld(2), [
-  [
-    eventsKey("s1"),
-    restoredEvents([...sourceEvents, ["5", "turn.started", "turn_2"]]),
-  ],
-  [
-    "session turn show turn_1 --include-content",
-    turn("Remember the codeword marigold", "Noted"),
-  ],
-]);
+});
 
 /** What a restore that lost Node A's records looks like: the reason, and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
 const RESTORE_FAILURES = [
@@ -2496,6 +2506,71 @@ const FORK_FAILURES = [
   [
     /the rerun fork's history does not show "Remember the word zulu\." handed off from the source/u,
     { replies: [[historyKey("fk_r"), forkHistory(FORK_TWO)]] },
+  ],
+  [
+    /the fork's history holds 2 user messages, not its one handoff/u,
+    {
+      replies: [
+        [
+          historyKey("fk_f"),
+          historyOf([
+            { handoffFrom: "fk_s", role: "user", text: FORK_ASK },
+            { role: "assistant", text: "Heard: the handoff" },
+            { role: "user", text: FORK_TWO },
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the rerun fork's history holds 2 user messages, not its one handoff/u,
+    {
+      replies: [
+        [
+          historyKey("fk_r"),
+          historyOf([
+            { role: "user", text: FORK_ONE },
+            { handoffFrom: "fk_s", role: "user", text: FORK_EDIT },
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the source's history before the forks holds 0 messages, not the 6 of its three turns/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, messages: [] },
+        before: { ...FORK_SOURCE, messages: [] },
+      },
+    },
+  ],
+  [
+    /the source's history before the forks holds 4 messages, not the 6 of its three turns/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, messages: FORK_BEFORE.slice(0, 4) },
+        before: { ...FORK_SOURCE, messages: FORK_BEFORE.slice(0, 4) },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision undefined, newest turn fk_t3/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, revision: "undefined" },
+        before: { ...FORK_SOURCE, revision: "undefined" },
+      },
+    },
+  ],
+  [
+    /the source's snapshot names no revision or newest turn: revision 15, newest turn $/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, latestTurnId: "" },
+        before: { ...FORK_SOURCE, latestTurnId: "" },
+      },
+    },
   ],
   [
     /a fork changed the source: revision 15 to 16/u,

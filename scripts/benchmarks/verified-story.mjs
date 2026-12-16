@@ -49,13 +49,51 @@ export const verdictOf = (story, { code, stderr, stdout }) => {
   );
 };
 
+/** The count of each story's verifier runs in this process. @type {Map<string, number>} */
+const verifierRuns = new Map();
+
+/** Counts one run of a story's verifier. @param {string} story */
+export const recordVerifierRun = (story) => {
+  verifierRuns.set(story, (verifierRuns.get(story) ?? 0) + 1);
+};
+
+/** The story each measure that `verifying` made checks. @type {WeakMap<Function, string>} */
+const verifyingStories = new WeakMap();
+
+/**
+ * A KPI's measure that must run its story's verifier: a run that measured
+ * the story, neither blocked nor failed, without running the verifier
+ * fails the story.
+ * @param {string} story @param {(options: Options) => Promise<Measured>} measure
+ * @returns {(options: Options) => Promise<Measured>}
+ */
+export const verifying = (story, measure) => {
+  const checked = async (/** @type {Options} */ options) => {
+    const before = verifierRuns.get(story) ?? 0;
+    const measured = await measure(options);
+    const judged =
+      measured.blocked === undefined && measured.failed === undefined;
+    if (judged && (verifierRuns.get(story) ?? 0) === before)
+      throw new StoryFailure(`the ${story} verifier never ran`);
+    return measured;
+  };
+  verifyingStories.set(checked, story);
+  return checked;
+};
+
+/** The story whose verifier a KPI's measure must run, if `verifying` made it. @param {Function | undefined} measure */
+export const verifyingStory = (measure) =>
+  measure === undefined ? undefined : verifyingStories.get(measure);
+
 /**
  * Runs a story's verifier against the fixture's Node, with the fixture's
- * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own.
- * @param {Guarded} fixture @param {string} story
- * @param {Readonly<Record<string, string>>} own @returns {Promise<void>}
+ * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own. A
+ * failure fails the story; a verifier that cannot judge blocks it.
+ * @param {Pick<Guarded, "environment" | "repository">} fixture @param {string} story
+ * @param {Readonly<Record<string, string>>} [own] @returns {Promise<void>}
  */
-const verified = (fixture, story, own) => {
+export const runVerifier = (fixture, story, own = {}) => {
+  recordVerifierRun(story);
   const child = spawn(process.execPath, [verifierOf(story)], {
     cwd: fixture.repository,
     env: { ...fixture.environment, ...own },
@@ -116,7 +154,7 @@ const once = async ({ act, story }, product) => {
   try {
     const began = Date.now();
     const own = await act(ready);
-    await verified(ready.fixture, story, own ?? {});
+    await runVerifier(ready.fixture, story, own ?? {});
     return { ms: Date.now() - began, settings: ready.settings };
   } finally {
     await tearDown(ready.fixture, ready.node);
@@ -127,9 +165,8 @@ const once = async ({ act, story }, product) => {
  * The KPI of a verified story: `runs` runs, each on its own fresh root.
  * @param {VerifiedStory} story @returns {(options: Options) => Promise<Measured>}
  */
-export const verifiedKpi =
-  (story) =>
-  async ({ product, runs }) => {
+export const verifiedKpi = (story) =>
+  verifying(story.story, async ({ product, runs }) => {
     const loads = /** @type {number[]} */ ([]);
     const samples = await Array.from({ length: runs }).reduce(
       (/** @type {Promise<Sample[]>} */ previous) =>
@@ -152,4 +189,4 @@ export const verifiedKpi =
       ],
       settings: [...new Set(samples.flatMap(({ settings }) => settings))],
     };
-  };
+  });

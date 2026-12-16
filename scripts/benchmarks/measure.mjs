@@ -77,6 +77,7 @@ import {
 } from "./self-host.mjs";
 import { sessionWorktrees } from "./session-worktrees-story.mjs";
 import { teamRoles } from "./team-roles.mjs";
+import { runVerifier, verifying } from "./verified-story.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -185,6 +186,7 @@ const startAndSend = async ({ product, runs, warmup }) => {
       loads.push(load1());
       return sendOnce(ready);
     });
+    await runVerifier(ready.fixture, "start-and-send");
     const counted = samples.slice(warmup);
     const notes = [
       ...ready.notes,
@@ -298,6 +300,16 @@ const backToWork = async (fixture, session, { queued, signal, working }) => {
   );
 };
 
+/** The story of each way the Node stops, and the fault its runner injects. */
+const STORY_OF_SIGNAL = {
+  ["SIGKILL"]: "resume-after-kill",
+  ["SIGTERM"]: "resume-after-restart",
+};
+const FAULT_OF_SIGNAL = {
+  ["SIGKILL"]: "kill-mid-turn",
+  ["SIGTERM"]: "service-restart",
+};
+
 /** The note for how the Node stops. @param {"SIGKILL" | "SIGTERM"} signal */
 const stopNote = (signal) =>
   signal === "SIGKILL"
@@ -326,6 +338,9 @@ const resumeAfter =
       const samples = await repeat(runs, (index) => {
         loads.push(load1());
         return restartOnce(state, target, index);
+      });
+      await runVerifier(ready.fixture, STORY_OF_SIGNAL[signal], {
+        ["MAIA_BENCH_FAULTS"]: FAULT_OF_SIGNAL[signal],
       });
       return {
         executor: STAND_IN,
@@ -475,6 +490,7 @@ const steer = async ({ product, runs, warmup }) => {
       loads.push(load1());
       return steerOnce(ready, index);
     });
+    await runVerifier(ready.fixture, "steer");
     const notes = [
       ...ready.notes,
       "the steer goes 0.5 s after the held turn's first record, so the agent holds the turn",
@@ -527,7 +543,9 @@ const selfSetupOnce = async (product) => {
       throw new StoryFailure(
         "maia project list named no Project after maia setup --yes",
       );
-    return { ms: Date.now() - began, settings: ready.settings };
+    const ms = Date.now() - began;
+    await runVerifier(ready.fixture, "self-setup");
+    return { ms, settings: ready.settings };
   } finally {
     await tearDown(ready.fixture, ready.node);
   }
@@ -925,7 +943,11 @@ export const pnpmOf = (environment) => {
  */
 const firstRunOnce = async (install, { drive, notes, settings }) => {
   try {
-    const result = await drive({ headroom: !crowdedHost(), install });
+    const result = await drive({
+      headroom: !crowdedHost(),
+      install,
+      verify: (fixture) => runVerifier(fixture, "first-run"),
+    });
     settings.push(...result.substitutions);
     notes.push(
       ...result.adaptations,
@@ -1035,7 +1057,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: backupAndRestore,
+    measure: verifying("backup-and-restore", backupAndRestore),
     runs: 1,
     warmup: 0,
   },
@@ -1054,7 +1076,7 @@ export const KPIS = {
     budgets: [
       p95Of("first-run", "wallSeconds", { series: "first-answer", toUnit: MS }),
     ],
-    measure: firstRunFromPack,
+    measure: verifying("first-run", firstRunFromPack),
     runs: 5,
     warmup: 0,
   },
@@ -1088,7 +1110,7 @@ export const KPIS = {
     budgets: [
       p95Of("provider-connect", "wallSeconds", { series: "flow", toUnit: MS }),
     ],
-    measure: providerConnect,
+    measure: verifying("provider-connect", providerConnect),
     runs: 5,
     warmup: 0,
   },
@@ -1099,7 +1121,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: remoteNode,
+    measure: verifying("remote-node", remoteNode),
     runs: 3,
     warmup: 0,
   },
@@ -1110,7 +1132,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: restoreSourceStopped,
+    measure: verifying("restore-source-stopped", restoreSourceStopped),
     runs: 1,
     warmup: 0,
   },
@@ -1121,7 +1143,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: resumeAfter("SIGKILL"),
+    measure: verifying("resume-after-kill", resumeAfter("SIGKILL")),
     runs: 5,
     warmup: 0,
   },
@@ -1132,7 +1154,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: resumeAfter("SIGTERM"),
+    measure: verifying("resume-after-restart", resumeAfter("SIGTERM")),
     runs: 5,
     warmup: 0,
   },
@@ -1156,7 +1178,7 @@ export const KPIS = {
     budgets: [
       p95Of("self-setup", "wallSeconds", { series: "setup", toUnit: MS }),
     ],
-    measure: selfSetup,
+    measure: verifying("self-setup", selfSetup),
     runs: 3,
     warmup: 0,
   },
@@ -1178,7 +1200,7 @@ export const KPIS = {
         toUnit: MS,
       }),
     ],
-    measure: startAndSend,
+    measure: verifying("start-and-send", startAndSend),
     runs: 20,
     warmup: 3,
   },
@@ -1186,7 +1208,7 @@ export const KPIS = {
     budgets: [
       p95Of("steer", "wallSeconds", { series: "steer-seen", toUnit: MS }),
     ],
-    measure: steer,
+    measure: verifying("steer", steer),
     runs: 20,
     warmup: 3,
   },

@@ -14,10 +14,17 @@ import {
   summaryOf,
 } from "./canary-verify.mjs";
 import { KPIS, parseArguments } from "./measure.mjs";
+import { StoryFailure } from "./onboarding-drive.mjs";
+import {
+  recordVerifierRun,
+  verifying,
+  verifyingStory,
+} from "./verified-story.mjs";
 
 /**
  * @typedef {import("./kpi-result.mjs").KpiResult} KpiResult
  * @typedef {import("./canary-verify.mjs").StoryRun} StoryRun
+ * @typedef {import("./measure.mjs").Measured} Measured
  */
 
 const PRODUCT = {
@@ -328,4 +335,53 @@ void test("the coverage and the summary say when a provider configuration change
   ]);
   assert.equal(changed.providerConfig, "changed");
   assert.match(summaryOf(changed, []), /configuration under the real home/u);
+});
+
+void test("every story a canary proves by default runs its own verifier, so none counts as proof on the runner's word alone", () => {
+  const unchecked = Object.keys(CANARY_PLAN).filter(
+    (id) => verifyingStory(KPIS[id]?.measure) !== id,
+  );
+  assert.deepEqual(unchecked, []);
+});
+
+/** A measured run of a fake story, `patch` over it. @param {object} [patch] @returns {Measured} */
+const measuredRun = (patch = {}) => ({
+  executor: "fake-executor",
+  loads: [],
+  notes: [],
+  series: [],
+  settings: [],
+  ...patch,
+});
+const { options: OPTIONS } = parseArguments(["steer"]);
+
+void test("a measure that never runs its story's verifier fails the story, and one that does, or that blocked or failed first, keeps its own result", async () => {
+  const measured = measuredRun();
+  const skipped = verifying("fake-story", () => Promise.resolve(measured));
+  await assert.rejects(
+    skipped(OPTIONS),
+    (error) =>
+      error instanceof StoryFailure &&
+      error.message === "the fake-story verifier never ran",
+  );
+  const checked = verifying("fake-story", () => {
+    recordVerifierRun("fake-story");
+    return Promise.resolve(measured);
+  });
+  assert.equal(await checked(OPTIONS), measured);
+  const blocked = measuredRun({ blocked: "fake-reason" });
+  assert.equal(
+    await verifying("fake-story", () => Promise.resolve(blocked))(OPTIONS),
+    blocked,
+  );
+  const failed = measuredRun({ failed: "fake-reason" });
+  assert.equal(
+    await verifying("fake-story", () => Promise.resolve(failed))(OPTIONS),
+    failed,
+  );
+  const other = verifying("fake-other", () => {
+    recordVerifierRun("fake-story");
+    return Promise.resolve(measured);
+  });
+  await assert.rejects(other(OPTIONS), /the fake-other verifier never ran/u);
 });

@@ -29,6 +29,7 @@ import {
   storyStep,
   withinTime,
 } from "./onboarding-drive.mjs";
+import { recordVerifierRun } from "./verified-story.mjs";
 
 /**
  * The self-hosting stories (plat.selfhost), each on two fresh roots with
@@ -93,6 +94,7 @@ const VERIFIERS = join(REPOSITORY_ROOT, "scripts/benchmarks/stories/verifiers");
  * @returns {Promise<string[]>}
  */
 const verifierFailures = async (fixture, id, environment = {}) => {
+  recordVerifierRun(id);
   const child = spawn(process.execPath, [join(VERIFIERS, `${id}.mjs`)], {
     cwd: fixture.repository,
     env: { ...fixture.environment, ...environment },
