@@ -889,7 +889,8 @@ record does not count. An answer is a completed assistant message
   it. The clock starts at `maia session create` and stops at the first
   answer (`first-answer`) and at the kumquat reply (`kumquat-reply`, which
   the story's budget judges). Each run opens a new Session on the same Node
-  and stops it once it has its reply; warm-up Sessions do not count. The
+  and stops it once it has its reply, except the last, which stays idle
+  until the story's verifier has counted it; warm-up Sessions do not count. The
   stand-in echoes each message (`Heard: <words>`), so this check and the
   resume stories' queued-answer check prove that a message went through
   and its answer came back, not what a model would answer.
@@ -1076,6 +1077,15 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   skipped.
 - `steer`: a Session holds its turn running, and a message goes to it with
   `session turn send --now`. The clock stops at the agent's answer to it.
+  As with `start-and-send`, the last Session stays idle until the verifier
+  has counted it. The stand-in edits no repository, so the story's fixture
+  (`stories/fixtures/steer/check.mjs`, given to the verifier as
+  `MAIA_BENCH_FIXTURE`) reads the Node instead: every Session's last answer
+  must take the second fix, the steer's direction. The verifier then needs
+  a Session whose completed turn took the steer: the send's receipt names
+  that running turn (`sourceTurnId`) on the `native` path, as the Session
+  messages page documents for a `--now` send, so a message that waited
+  behind the turn never counts.
 - `install`: the quick start's install lines put the published canary into
   an empty pnpm home with an empty store, then its first-run path runs to a
   first answer from a coding-agent CLI already signed in on the machine.

@@ -118,6 +118,29 @@ const repeat = (count, step) =>
     Promise.resolve(/** @type {T[]} */ ([])),
   );
 
+/**
+ * Runs `count` samples in turn, each on a Session it opens, then `judge`,
+ * the story's verifier: each Session but the last stops once its sample
+ * ends, and the last stays idle after its completed turn until `judge` has
+ * read the Node, then stops. A verifier that counts Sessions idle after a
+ * completed turn so sees one, and one whose turn never completed still
+ * fails it.
+ * @template T
+ * @param {Readonly<{ count: number; judge: () => Promise<void>; sample: (index: number) => Promise<Readonly<{ session: string; value: T }>>; stop: (session: string) => Promise<void> }>} run
+ * @returns {Promise<T[]>}
+ */
+export const judgedSamples = async ({ count, judge, sample, stop }) => {
+  const runs = await repeat(count, async (index) => {
+    const run = await sample(index);
+    if (index < count - 1) await stop(run.session);
+    return run;
+  });
+  await judge();
+  const last = runs.at(-1);
+  if (last !== undefined) await stop(last.session);
+  return runs.map(({ value }) => value);
+};
+
 /** The values present, without `undefined`. @template T @param {ReadonlyArray<T | undefined>} values @returns {T[]} */
 const defined = (values) =>
   values.flatMap((value) => (value === undefined ? [] : [value]));
@@ -143,11 +166,15 @@ const answeredSession = async (ready) => {
   return session;
 };
 
+/** How a start-and-send run samples the Node. */
+const SEND_NOTE =
+  "each run opens a new Session on the same Node, sends it a second message and stops it once that has its reply; the last stops after the verifier counts it";
+
 /**
  * One start-and-send run, as the story has it: a new Session with a first
  * message, then a second message asking for the word kumquat, whose reply
- * must name it. Resolves with the times from `maia session create` to the
- * first answer and to the kumquat reply.
+ * must name it. Resolves with the Session, left idle, and the times from
+ * `maia session create` to the first answer and to the kumquat reply.
  * @param {Ready} ready
  */
 const sendOnce = async (ready) => {
@@ -166,8 +193,7 @@ const sendOnce = async (ready) => {
       answerOf(turn, (text) => /\bkumquat\b/iu.test(text)),
     ),
   );
-  await stopSession(ready.fixture, session);
-  return { first: first - began, replied: replied - began };
+  return { session, value: { first: first - began, replied: replied - began } };
 };
 
 /**
@@ -182,20 +208,20 @@ const startAndSend = async ({ product, runs, warmup }) => {
   const ready = await readyNode({ ...productOf(product), warm: true });
   const loads = /** @type {number[]} */ ([]);
   try {
-    const samples = await repeat(warmup + runs, () => {
-      loads.push(load1());
-      return sendOnce(ready);
+    const samples = await judgedSamples({
+      count: warmup + runs,
+      judge: () => runVerifier(ready.fixture, "start-and-send"),
+      sample: () => {
+        loads.push(load1());
+        return sendOnce(ready);
+      },
+      stop: (session) => stopSession(ready.fixture, session),
     });
-    await runVerifier(ready.fixture, "start-and-send");
     const counted = samples.slice(warmup);
-    const notes = [
-      ...ready.notes,
-      "each run opens a new Session on the same Node, sends it a second message and stops it once that has its reply",
-    ];
     return {
       executor: STAND_IN,
       loads,
-      notes,
+      notes: [...ready.notes, SEND_NOTE],
       series: [
         seriesOf("first-answer", "ms", pick(counted, "first")),
         seriesOf("kumquat-reply", "ms", pick(counted, "replied")),
@@ -453,6 +479,7 @@ const idleFootprint = async (options) => {
  * One steer: a Session holds its turn running (`Hold:`), the steer goes with
  * `session turn send --now` half a second after the turn's first record, and
  * the clock stops at the `recordedAt` of the agent's answer to the steer.
+ * Resolves with the Session, left idle, and that time.
  * @param {Ready} ready @param {number} index
  */
 const steerOnce = async (ready, index) => {
@@ -477,28 +504,48 @@ const steerOnce = async (ready, index) => {
       answerOf(undefined, (text) => text.startsWith(`Steered: ${words}`)),
     ),
   );
-  await stopSession(ready.fixture, session);
-  return seen - began;
+  return { session, value: seen - began };
 };
+
+/**
+ * The steer story's fixture with the stand-in agent, which edits no
+ * repository: its check accepts a Session when its held turn ended on the
+ * second direction, the steer's, and refuses every other ending.
+ */
+const STEER_FIXTURE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "stories",
+  "fixtures",
+  "steer",
+);
+
+/** How a steer run samples the Node. */
+const STEER_NOTES = [
+  "the steer goes 0.5 s after the held turn's first record, so the agent holds the turn",
+  "each steered Session stops once it answers the steer; the last stops after the verifier counts it",
+];
 
 /** KPI 5: a steer to the agent's answer to the steer. @param {Options} options @returns {Promise<Measured>} */
 const steer = async ({ product, runs, warmup }) => {
   const ready = await readyNode({ ...productOf(product), warm: true });
   const loads = /** @type {number[]} */ ([]);
   try {
-    const samples = await repeat(warmup + runs, (index) => {
-      loads.push(load1());
-      return steerOnce(ready, index);
+    const samples = await judgedSamples({
+      count: warmup + runs,
+      judge: () =>
+        runVerifier(ready.fixture, "steer", {
+          ["MAIA_BENCH_FIXTURE"]: STEER_FIXTURE,
+        }),
+      sample: (index) => {
+        loads.push(load1());
+        return steerOnce(ready, index);
+      },
+      stop: (session) => stopSession(ready.fixture, session),
     });
-    await runVerifier(ready.fixture, "steer");
-    const notes = [
-      ...ready.notes,
-      "the steer goes 0.5 s after the held turn's first record, so the agent holds the turn",
-    ];
     return {
       executor: STAND_IN,
       loads,
-      notes,
+      notes: [...ready.notes, ...STEER_NOTES],
       series: [seriesOf("steer-seen", "ms", samples.slice(warmup))],
       settings: ready.settings,
     };

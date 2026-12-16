@@ -682,8 +682,9 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
  * The world a story's verifier passes in: the confirm-before-change and
- * team-roles replies answer each call in order, so they stand alone; every
- * other story shares the healthy Node. @param {string} id @returns {World}
+ * team-roles replies answer each call in order, so they stand alone, and
+ * the steer story's Node holds a steered Session; every other story shares
+ * the healthy Node. @param {string} id @returns {World}
  */
 const worldOf = (id) =>
   new Map([
@@ -691,6 +692,7 @@ const worldOf = (id) =>
     ["confirm-before-change", confirmTrail],
     ["fork", forkWorld],
     ["restore-source-stopped", restoredWorld],
+    ["steer", steeredWorld("Steered: take the second fix, run 1")],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
 
@@ -1602,7 +1604,18 @@ const MUTATIONS = [
     "start-and-send",
     [[turnKey("remote", true), turn("Reply with the word kumquat", "nope")]],
   ],
-  ["steer", [[eventsKey("remote"), events(typical)]]],
+  [
+    "steer",
+    [
+      [
+        "receipt show cmd_st",
+        ok("receipt show", {
+          receipt: {},
+          result: { path: "interrupt-restart", sourceTurnId: "st_t1" },
+        }),
+      ],
+    ],
+  ],
   ["sub-agent", [[LIST, list([row("s1"), row("s2")])]]],
   ["token-efficiency", [[turnKey("s1"), turn("Fix it", "Done", 0)]]],
   ["unattended-goal", [[LIST, list(stuck)]]],
@@ -2630,4 +2643,72 @@ void test("the fork story passes on forks that hold the source's turns up to the
   assert.equal(status, 0, reason);
   assert.deepEqual(forkMissed(), []);
   assert.equal(verify("fork", { expected: undefined }).status, 3);
+});
+
+/** The fixture the steer runner gives its verifier. */
+const STEER_FIXTURE = join(stories, "fixtures", "steer");
+
+/** The receipt list of the turn sends on a steered Node. */
+const STEER_SENDS = "receipt list --method turn.send --limit 32";
+
+/** A steer the running turn `st_t1` took on the `native` path. @type {object} */
+const NATIVE_STEER = { path: "native", sourceTurnId: "st_t1" };
+
+/**
+ * A Node with one Session whose held turn `st_t1` ended on `answer`, and
+ * the receipt of its `--now` send: `result`, by default a native steer.
+ * @param {string} answer @param {object} [result] @returns {World}
+ */
+const steeredWorld = (answer, result = NATIVE_STEER) =>
+  patched(healthyWorld(worldSize("steer")), [
+    [LIST, list([row("st1")])],
+    [turnKey("st1"), ok("session turn show", { turn: { id: "st_t1" } })],
+    [STEER_SENDS, flat("receipt list", { items: [{ commandId: "cmd_st" }] })],
+    ["receipt show cmd_st", ok("receipt show", { receipt: {}, result })],
+    [
+      historyKey("st1"),
+      ok("session history read", {
+        executor: "codex-cli",
+        messages: [
+          { index: 0, role: "user", text: "Hold: keep working until steered." },
+          { index: 1, role: "user", text: "take the second fix, run 1" },
+          { index: 2, role: "assistant", text: answer },
+        ],
+      }),
+    ],
+  ]);
+
+void test("the steer story, with the fixture its runner gives, passes on a Session whose held turn ended on the second fix, and fails on one that took the first", () => {
+  const passed = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Steered: take the second fix, run 1"),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const first = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Heard: Hold: keep working until steered."),
+  });
+  assert.equal(first.status, 1, first.reason ?? "no reason");
+  assert.match(first.reason ?? "", /the fixture check fails/u);
+});
+
+void test("the steer story fails on a message that only queued behind the running turn, since no turn took it mid-task", () => {
+  const { reason, status } = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Steered: take the second fix, run 1", {
+      id: "st_t2",
+      sessionId: "st1",
+      state: "queued",
+    }),
+  });
+  assert.equal(status, 1, reason ?? "no reason");
+  assert.match(reason ?? "", /no Session's running turn took the steer/u);
+  const other = verify("steer", {
+    fixture: STEER_FIXTURE,
+    world: steeredWorld("Steered: take the second fix, run 1", {
+      path: "native",
+      sourceTurnId: "st_t9",
+    }),
+  });
+  assert.equal(other.status, 1, other.reason ?? "no reason");
 });

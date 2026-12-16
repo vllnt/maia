@@ -13,7 +13,7 @@ import {
   storyOutcome,
   summaryOf,
 } from "./canary-verify.mjs";
-import { KPIS, parseArguments } from "./measure.mjs";
+import { judgedSamples, KPIS, parseArguments } from "./measure.mjs";
 import { StoryFailure } from "./onboarding-drive.mjs";
 import {
   recordVerifierRun,
@@ -384,4 +384,26 @@ void test("a measure that never runs its story's verifier fails the story, and o
     return Promise.resolve(measured);
   });
   await assert.rejects(other(OPTIONS), /the fake-other verifier never ran/u);
+});
+
+void test("a sampled story's verifier counts its last Session idle after its turn, every other Session stopped, and that Session stops after the count", async () => {
+  /** @type {string[]} */
+  const stopped = [];
+  const seen = { stopped: /** @type {string[]} */ ([]) };
+  const values = await judgedSamples({
+    count: 3,
+    judge: () => {
+      seen.stopped = [...stopped];
+      return Promise.resolve();
+    },
+    sample: (index) =>
+      Promise.resolve({ session: `fake-s${String(index)}`, value: index }),
+    stop: (session) => {
+      stopped.push(session);
+      return Promise.resolve();
+    },
+  });
+  assert.deepEqual(values, [0, 1, 2]);
+  assert.deepEqual(seen.stopped, ["fake-s0", "fake-s1"]);
+  assert.deepEqual(stopped, ["fake-s0", "fake-s1", "fake-s2"]);
 });
