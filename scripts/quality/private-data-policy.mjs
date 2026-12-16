@@ -14,14 +14,15 @@ import { lstatSync, readFileSync } from "node:fs";
  *   fc00::/7. A range written with its prefix length (`10.0.0.0/8`) describes
  *   a network, not a host, and passes; so do the documentation ranges and
  *   loopback;
- * - a private hostname, JSON's `\/` read as `/`: a name in a
- *   private-network zone (`.home.arpa`, `.cluster.local`) anywhere; a name
- *   of three or more labels under `.internal`, `.lan`, `.corp`, `.intranet`
- *   or `.localdomain`, or starting with an `internal` label, anywhere; and,
- *   in a host's place (after `://` or a user's `@`, or before a port), a
- *   two-label one, a `.local` one, or one with an `internal` label two or
- *   more labels deep. Code reads `config.internal` and `value.local`, so a
- *   bare two-label or `.local` name is none. A placeholder
+ * - a private hostname, JSON's `\/` and `\\/` read as `/`, its labels in
+ *   any script: a name in a private-network zone (`.home.arpa`,
+ *   `.cluster.local`) anywhere; a name of three or more labels under `.lan`,
+ *   `.corp`, `.intranet` or `.localdomain` anywhere but a path; and, in a
+ *   host's place (after `://` or a user's `@`, or before a port), any name
+ *   under those, `.internal` or `.local`, or with an `internal` label two or
+ *   more labels deep. Code reads `config.internal`, `internal.state.count`
+ *   and `value.local`, and file names hold `internal.bundle.js`, so outside
+ *   a host's place an `.internal`, `internal.` or `.local` name is none. A placeholder
  *   (`<host>.home.arpa`, a name that ends in `example.<private suffix>` or
  *   an RFC 2606 `example` domain) and `localhost.localdomain` pass;
  * - a private term from the configured list (`MAIA_GEN_DENYLIST`, and the
@@ -146,28 +147,31 @@ const holdsPrivateAddress = (line) =>
     );
   });
 
-const label = String.raw`[\da-z_](?:[\w-]*[\da-z_])?`;
-const nameEnd = String.raw`(?![\w-]|\.[\da-z])`;
+/** A label's first and last character: a letter of any script, a digit or `_`. */
+const word = String.raw`[\p{L}\p{N}_]`;
+const label = String.raw`${word}(?:[\p{L}\p{N}_-]*${word})?`;
+const nameStart = String.raw`(?<![\p{L}\p{N}_.-])`;
+const nameEnd = String.raw`(?![\p{L}\p{N}_-]|\.${word})`;
 
 /** A name in a private-network zone, which code never spells. */
 const privateZonePattern = new RegExp(
-  String.raw`(?<![\w.-])(?:${label}\.)+(?:home\.arpa|cluster\.local)${nameEnd}`,
+  String.raw`${nameStart}(?:${label}\.)+(?:home\.arpa|cluster\.local)${nameEnd}`,
   "giu",
 );
 
 /**
  * A dotted name in a host's place: after `://`, after a user's `@` (not a
- * package scope's), or before a port of two or more digits; userinfo
- * (`<name>@`) is none.
+ * package scope's), or before a port of two or more digits, a root `.`
+ * allowed; userinfo (`<name>@`, `<name>:<digits>@`) is none.
  */
 const networkHostPattern = new RegExp(
-  String.raw`(?<=:\/\/|[\w%+-]@)${label}(?:\.${label})+${nameEnd}(?!@)|(?<![\w.-])${label}(?:\.${label})+(?=:\d{2})`,
+  String.raw`(?<=:\/\/|[\p{L}\p{N}_%+.~-]@)${label}(?:\.${label})+${nameEnd}(?!(?::[^\s/@]*)?@)|${nameStart}${label}(?:\.${label})+(?=\.?:\d{2}(?!\d*@))`,
   "giu",
 );
 
-/** A bare name of three or more labels; the tracked code ends none in a private suffix. */
+/** A bare name of three or more labels, not a path's segment (after `/`). */
 const bareNamePattern = new RegExp(
-  String.raw`(?<![\w.-])${label}(?:\.${label}){2,}${nameEnd}`,
+  String.raw`(?<![\p{L}\p{N}_./-])${label}(?:\.${label}){2,}${nameEnd}`,
   "giu",
 );
 
@@ -180,20 +184,19 @@ const privateSuffixes = new Set([
 ]);
 
 /**
- * A name under a private suffix (`.local` in a host's place alone, as code
- * reads `reading.value.local`), or with an `internal` label two or more
- * labels deep (bare: the first label).
+ * A name under a private suffix, or with an `internal` label two or more
+ * labels deep. A bare name counts under a suffix code never spells as a
+ * word: code reads `app.config.internal` and `reading.value.local`.
  * @param {string} name @param {boolean} inHostPlace
  */
 const isPrivateName = (name, inHostPlace) => {
   const labels = name.toLowerCase().split(".");
   const last = labels.at(-1) ?? "";
+  if (!inHostPlace) return last !== "internal" && privateSuffixes.has(last);
   return (
     privateSuffixes.has(last) ||
-    (inHostPlace && last === "local") ||
-    (inHostPlace ? labels.slice(0, -2) : labels.slice(0, 1)).includes(
-      "internal",
-    )
+    last === "local" ||
+    labels.slice(0, -2).includes("internal")
   );
 };
 
@@ -202,12 +205,13 @@ const placeholderName =
   /^localhost\.localdomain$|(?:^|\.)example\.(?:corp|internal|intranet|lan|local|localdomain|home\.arpa|cluster\.local)$|(?:^|\.)example(?:\.(?:com|net|org))?$/iu;
 
 /**
- * Whether a line names a private host, JSON's escaped `\/` read as `/` (a
- * regular expression's `\/` would make other classes misread code).
+ * Whether a line names a private host, JSON's escaped `\/` read as `/`, as
+ * nested JSON's `\\/` is (a regular expression's `\/` would make other
+ * classes misread code).
  * @param {string} text
  */
 const holdsPrivateHostname = (text) => {
-  const line = text.replaceAll("\\/", "/");
+  const line = text.replaceAll(/\\+\//gu, "/");
   return [
     ...[...line.matchAll(privateZonePattern)].map(([name]) => name),
     ...[...line.matchAll(networkHostPattern)]
@@ -230,10 +234,13 @@ const readable = (line) =>
     .replaceAll(/(?:%|\\x)([\da-f]{2})/giu, (_, hex) =>
       String.fromCodePoint(Number.parseInt(String(hex), 16)),
     )
-    .replaceAll(/\\u\{?([\da-f]{4,6})\}?/giu, (escape, hex) => {
-      const code = Number.parseInt(String(hex), 16);
-      return code > maximumCodePoint ? escape : String.fromCodePoint(code);
-    })
+    .replaceAll(
+      /\\u(?:\{([\da-f]{1,6})\}|([\da-f]{4}))/giu,
+      (escape, braced, fixed) => {
+        const code = Number.parseInt(String(braced ?? fixed), 16);
+        return code > maximumCodePoint ? escape : String.fromCodePoint(code);
+      },
+    )
     .replaceAll(/\p{Cf}/gu, "")
     .normalize("NFKC");
 

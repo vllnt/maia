@@ -168,7 +168,7 @@ void test("finds a term in a tracked file and prints the file and line alone", (
   assert.ok(!printed(verdict).includes(term));
 });
 
-void test("finds a private hostname in a test fixture and a pull request body, with no term set", (context) => {
+void test("finds a private hostname in a test fixture and a pull request body, with a term list that does not name it", (context) => {
   const host = ["db", "internal"].join(".");
   const root = fixtureRepository(context, {
     ["fixtures/run.jsonl"]: `{"url":"https:\\/\\/${host}\\/v1"}\n`,

@@ -1178,21 +1178,24 @@ classes apply from the tree on). It has four classes, each found per line:
   (`10.0.0.0/8`). An address a URL path follows (`<host>/v1`), a host
   prefix (`/32`, `/128`) or a host address with a mask (`<host>/24`)
   still counts;
-- a private hostname, a name read with JSON's escaped `\/` as `/`:
+- a private hostname, a name read with JSON's escaped `\/` (and nested
+  JSON's `\\/`) as `/`, its labels in any script:
   - a name in a private-network zone (`<host>.home.arpa`,
     `<service>.cluster.local`), anywhere;
-  - a name of three or more labels under `.internal`, `.lan`, `.corp`,
-    `.intranet` or `.localdomain` (`<host>.<site>.internal`), or one that
-    starts with an `internal` label (`internal.<domain>.<tld>`), anywhere.
-    A two-label name is checked in a host's place alone, as code reads
-    `config.internal`: a config value such as `host: <host>.internal`
-    counts once it has three labels or sits in a host's place;
+  - a name of three or more labels under `.lan`, `.corp`, `.intranet` or
+    `.localdomain` (`<host>.<site>.lan`), anywhere but a path segment
+    (after `/`). A config value such as `host: <host>.<site>.lan` counts;
   - in a host's place (after `://`, after a user's `@`, or before a port
-    of two or more digits, as in `https://<host>.internal/` or
-    `<host>.lan:8080`), a name under those suffixes or `.local`, or with
-    an `internal` label two or more labels deep. A bare `.local` name is
-    not checked, as code reads `reading.value.local`; a package scope
-    (`@<scope>.internal/`) and userinfo (`https://<user>@`) are no host.
+    of two or more digits, a root `.` allowed, as in
+    `https://<host>.internal/` or `<host>.lan:8080`), a name under those
+    suffixes, `.internal` or `.local`, or with an `internal` label two or
+    more labels deep (`internal.<domain>.<tld>`). Outside a host's place
+    an `.internal`, `internal.` or `.local` name is not checked, as code
+    reads `app.config.internal`, `internal.state.count` and
+    `reading.value.local` and files are named `internal.bundle.js`: a
+    config value such as `host: <host>.internal` counts only in a URL or
+    before a port. A package scope (`@<scope>.internal/`) and userinfo
+    (`https://<user>@`, `https://<user>:<password>@`) are no host.
 
   A template, a name ending in `example.<private suffix>`
   (`panel.example.internal`), an RFC 2606 `example` domain and

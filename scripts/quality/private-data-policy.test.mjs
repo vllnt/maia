@@ -72,6 +72,12 @@ const allowed = [
   "host: db.internal and const x = ok?config.internal:0;",
   'import x from "@acme.internal/pkg" and https://svc.internal@example.com/',
   String.raw`const link = /^harness\/[^/]+\/home\/tmp\//u;`,
+  "https://example.com/a.b.internal and https://example.com/x/staging.acme.lan",
+  "https://cdn.example.com/assets/internal.bundle.js",
+  'internal.bundle.js, docs/internal.api.md and "./internal.options.ts"',
+  "internal.state.count, app.config.internal and host: db.acme.internal",
+  "obj.home.arpa._cache and const y = obj.home.arpa_x;",
+  [`https://${host("svc", "internal")}`, "8080@example.com/"].join(":"),
 ];
 
 const matches = privateDataMatcher({ terms: [fakeTerm] });
@@ -132,9 +138,8 @@ void test("finds a private-zone name anywhere, and other private names in a host
 void test("finds a JSON-escaped, three-label, mDNS or underscored private name", () => {
   [
     `{"url":"https:\\/\\/${fakeInternal}\\/v1"}`,
-    `deployed to ${host("staging", "acme", "internal")} today`,
+    `deployed to ${host("staging", "acme", "corp")} today`,
     `host: ${host("db", "acme", "lan")}`,
-    `see ${host("internal", "acme", "com")} for docs`,
     `https://${host("alice-macbook", "local")}:7788/`,
     `ssh alice@${host("nas", "local")}`,
     `https://${host("my_db", "internal")}/v1`,
@@ -146,13 +151,48 @@ void test("finds a JSON-escaped, three-label, mDNS or underscored private name",
       value,
     );
   });
-  assert.deepEqual(
-    matches(
-      `{"url":"https:\\/\\/${fakeInternal}\\/v1"}`,
-      "services/node/src/harness/replay/fixtures/run.jsonl",
-    ),
-    [{ kind: "private hostname", line: 1 }],
-  );
+});
+
+/** A tool's JSON stdout inside a JSONL frame: its `\\/` escapes twice. */
+const nested = JSON.stringify({
+  stdout: JSON.stringify({ url: `https://${fakeInternal}/v1` }).replaceAll(
+    "/",
+    "\\/",
+  ),
+});
+
+void test("finds a private name behind a \\u, nested JSON, a root dot or a non-ASCII label", () => {
+  [
+    String.raw`https:\u002f\u002f${fakeInternal}/v1`,
+    String.raw`https:\/\u002f${fakeInternal}/v1`,
+    String.raw`https:\u{2f}\u{2F}${host("api", "internal")}/v1`,
+    nested,
+    `${fakeInternal}.:5432`,
+    `https://user.@${fakeInternal}/`,
+    `https://${host("münchen", "internal")}/`,
+    `https://${host("db", "café", "internal")}/`,
+    host("café", "acme", "lan"),
+    host("büro", "home", "arpa"),
+  ].forEach((value) => {
+    assert.deepEqual(
+      matches(value),
+      [{ kind: "private hostname", line: 1 }],
+      value,
+    );
+  });
+});
+
+void test("reads an escaped private name in a recorded replay fixture", () => {
+  [`{"url":"https:\\/\\/${fakeInternal}\\/v1"}`, nested].forEach((value) => {
+    assert.deepEqual(
+      matches(value, "services/node/src/harness/replay/fixtures/run.jsonl"),
+      [{ kind: "private hostname", line: 1 }],
+      value,
+    );
+  });
+  assert.deepEqual(matches(fakeHome.replaceAll("/", String.raw`\u002f`)), [
+    { kind: "user-home path", line: 1 },
+  ]);
 });
 
 void test("passes every placeholder, documentation range and loopback", () => {
@@ -232,7 +272,7 @@ void test("a real-looking account stays flagged, even one a placeholder starts",
 
 void test("test files and test folders skip home paths and addresses alone", () => {
   const text = classes.map(([, value]) => value).join("\n");
-  const termOnly = [
+  const hostnamesAndTerm = [
     { kind: "private hostname", line: 3 },
     { kind: "private hostname", line: 4 },
     { kind: "private term", line: 5 },
@@ -246,7 +286,7 @@ void test("test files and test folders skip home paths and addresses alone", () 
     "services/node/src/harness/replay/fixtures/run.jsonl",
     "docs/testing/guide.mdx",
   ].forEach((path) => {
-    assert.deepEqual(matches(text, path), termOnly, path);
+    assert.deepEqual(matches(text, path), hostnamesAndTerm, path);
   });
   [
     "docs/guide.mdx",
@@ -259,14 +299,16 @@ void test("test files and test folders skip home paths and addresses alone", () 
 });
 
 void test("a reviewed file skips its one reviewed class alone", () => {
-  const text = `${fakeHome}\n${fakeRfc1918}\n${fakeTerm}`;
+  const text = `${fakeHome}\n${fakeRfc1918}\n${fakeZone}\n${fakeTerm}`;
   assert.deepEqual(matches(text, "apps/desktop/src-tauri/src/node_setup.rs"), [
     { kind: "private address", line: 2 },
-    { kind: "private term", line: 3 },
+    { kind: "private hostname", line: 3 },
+    { kind: "private term", line: 4 },
   ]);
   assert.deepEqual(matches(text, "apps/cli/src/reach/commands.ts"), [
     { kind: "user-home path", line: 1 },
-    { kind: "private term", line: 3 },
+    { kind: "private hostname", line: 3 },
+    { kind: "private term", line: 4 },
   ]);
 });
 
@@ -356,18 +398,19 @@ void test("without a term list, a home path, address or hostname still fails the
   );
 });
 
-void test("an unreadable term list still fails on a home path or address", (context) => {
+void test("an unreadable term list still fails on a home path, address or hostname", (context) => {
   const root = fixtureRepository(context, {
-    "docs/guide.md": `${fakeHome}\n${fakeRfc1918}\n`,
+    "docs/guide.md": `${fakeHome}\n${fakeRfc1918}\n${fakeZone}\n`,
   });
   const missing = {
     ["MAIA_GEN_DENYLIST_FILE"]: join(root, "no-such-list.txt"),
   };
   const broken = runGenericity({}, { environment: missing, root });
   assert.equal(broken.status, "failed");
-  assert.deepEqual(broken.lines.slice(0, 2), [
+  assert.deepEqual(broken.lines.slice(0, 3), [
     "docs/guide.md:1 holds a user-home path",
     "docs/guide.md:2 holds a private address",
+    "docs/guide.md:3 holds a private hostname",
   ]);
   const clean = fixtureRepository(context, { "docs/guide.md": "clean\n" });
   assert.match(
