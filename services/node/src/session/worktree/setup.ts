@@ -39,6 +39,9 @@ import {
 } from "./files/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
+/** Which of the Project's two scripts a command is: it names the script in refusals. */
+export type ProjectScriptRole = "setup" | "teardown";
+
 /** The verified worktree a Project setup command runs in. */
 export type SetupWorktree = {
   readonly gitCommonDevice: bigint;
@@ -63,6 +66,8 @@ export type SessionWorktreeSetupInput = {
   readonly onSpawn: Effect.Effect<void>;
   /** Mounts the worktree without write access, for a script that decides and changes nothing. */
   readonly readOnlyWorktree?: boolean;
+  /** The script a refusal names; setup when absent. */
+  readonly role?: ProjectScriptRole;
   readonly temporaryDirectory: string;
   /** Stops the command sooner than the setup limit. */
   readonly wallTimeMilliseconds?: number;
@@ -284,12 +289,15 @@ const launchRequest = (
 const succeeded = (exit: ManagedProcessExit): boolean =>
   exit.state === "exited" && exit.code === 0 && typeof exit.signal !== "string";
 
+const roleOf = (setup: SessionWorktreeSetupInput): ProjectScriptRole =>
+  setup.role ?? "setup";
+
 const reportFailure = (
   setup: SessionWorktreeSetupInput,
   exit: ManagedProcessExit,
 ) =>
   Effect.logWarning(
-    "maia.node.session_worktree_setup_failed",
+    `maia.node.session_worktree_${roleOf(setup)}_failed`,
     new Map<string, unknown>([
       ["exit", exit.state === "exited" ? String(exit.code) : exit.state],
       ["workspaceId", setup.worktree.workspaceId],
@@ -299,8 +307,8 @@ const reportFailure = (
       Effect.fail(
         setupFailed(
           exit.state === "exited"
-            ? `The Project setup command exited with code ${String(exit.code)}.`
-            : "The Project setup command did not finish.",
+            ? `The Project ${roleOf(setup)} command exited with code ${String(exit.code)}.`
+            : `The Project ${roleOf(setup)} command did not finish.`,
         ),
       ),
     ),
@@ -539,7 +547,7 @@ const containedLaunch = Effect.fn("SessionWorktree.containedLaunch")(function* (
   });
   if (Option.isNone(executable))
     return yield* Effect.fail(
-      setupFailed("The Project setup command was not found."),
+      setupFailed(`The Project ${roleOf(setup)} command was not found.`),
     );
   return yield* input.contain({
     arguments_: setup.command.slice(1),
@@ -630,9 +638,9 @@ const WRAP_IT =
 const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
-const namesOutside = (argument: string, what: string): NodeRuntimeError =>
+const namesOutside = (reading: Reading, what: string): NodeRuntimeError =>
   refused(
-    `The Project setup command names ${JSON.stringify(argument)}, ${what}. Name a file inside the worktree.`,
+    `The Project ${reading.role} command names ${JSON.stringify(reading.argument)}, ${what}. Name a file inside the worktree.`,
   );
 
 const insideProc = (path: string): boolean =>
@@ -644,6 +652,7 @@ type Reading = {
   readonly fileSystem: FileSystem.FileSystem;
   /** The command's first word: the program, which may be a system tool outside the worktree. */
   readonly program: boolean;
+  readonly role: ProjectScriptRole;
   readonly root: string;
 };
 
@@ -662,9 +671,7 @@ const realFolder = (
         Effect.flatMap((kind) =>
           kind === "missing"
             ? Effect.succeed(Option.none<string>())
-            : Effect.fail(
-                namesOutside(reading.argument, "a path that leads nowhere"),
-              ),
+            : Effect.fail(namesOutside(reading, "a path that leads nowhere")),
         ),
       ),
     ),
@@ -680,26 +687,23 @@ const linkEnd = (
   path: string,
 ): Effect.Effect<string, NodeRuntimeError> =>
   reading.fileSystem.readLink(path).pipe(
-    Effect.mapError(() =>
-      namesOutside(reading.argument, "a link that cannot be read"),
-    ),
+    Effect.mapError(() => namesOutside(reading, "a link that cannot be read")),
     Effect.filterOrFail(
       (target) => !insideProc(resolve(dirname(path), target)),
-      () => namesOutside(reading.argument, "a link into /proc"),
+      () => namesOutside(reading, "a link into /proc"),
     ),
     Effect.andThen(
       reading.fileSystem
         .realPath(path)
         .pipe(
           Effect.mapError(() =>
-            namesOutside(reading.argument, "a link that leads nowhere"),
+            namesOutside(reading, "a link that leads nowhere"),
           ),
         ),
     ),
     Effect.filterOrFail(
       (end) => isInside(reading.root, end),
-      () =>
-        namesOutside(reading.argument, "which resolves outside the worktree"),
+      () => namesOutside(reading, "which resolves outside the worktree"),
     ),
   );
 
@@ -708,17 +712,17 @@ const linkEnd = (
  * into `/proc` fails the review: the sandbox resolves such a path to something
  * other than what the Node reads.
  */
-const namedPath = ({
-  argument,
-  root,
-}: Reading): Effect.Effect<string, NodeRuntimeError> => {
+const namedPath = (
+  reading: Reading,
+): Effect.Effect<string, NodeRuntimeError> => {
+  const { argument, role, root } = reading;
   if (argument.split("/").includes(".."))
-    return Effect.fail(namesOutside(argument, "a path that goes through .."));
+    return Effect.fail(namesOutside(reading, "a path that goes through .."));
   const path = resolve(root, argument);
   return insideProc(path)
     ? Effect.fail(
         refused(
-          `The Project setup command names ${JSON.stringify(argument)}, a /proc path: inside the sandbox the path is not the file the Node confirms. ${WRAP_IT}`,
+          `The Project ${role} command names ${JSON.stringify(argument)}, a /proc path: inside the sandbox the path is not the file the Node confirms. ${WRAP_IT}`,
         ),
       )
     : Effect.succeed(path);
@@ -740,7 +744,7 @@ const refuseFileOutside = (
       kind === "file"
         ? Effect.fail(
             namesOutside(
-              reading.argument,
+              reading,
               "a file outside the worktree, which a confirmation does not cover",
             ),
           )
@@ -765,10 +769,7 @@ const resolvedFile = Effect.fn("SessionWorktree.resolvedFile")(function* (
   if (!isInside(reading.root, folder.value)) {
     if (!isAbsolute(reading.argument))
       return yield* Effect.fail(
-        namesOutside(
-          reading.argument,
-          "a path through a link that leaves the worktree",
-        ),
+        namesOutside(reading, "a path through a link that leaves the worktree"),
       );
     return reading.program
       ? Option.none<string>()
@@ -803,6 +804,8 @@ const namedFile = Effect.fn("SessionWorktree.namedFile")(function* (
 
 type SetupScriptInput = {
   readonly command: readonly string[];
+  /** The script a refusal names; setup when absent. */
+  readonly role?: ProjectScriptRole;
   readonly rootPath: string;
 };
 
@@ -826,8 +829,9 @@ export const readSetupScript = Effect.fn("SessionWorktree.readSetupScript")(
     const root = yield* fileSystem
       .realPath(input.rootPath)
       .pipe(Effect.mapError(() => refused("The worktree cannot be resolved.")));
+    const role = input.role ?? "setup";
     const named = yield* Effect.forEach(wordsOf(input.command), (word) =>
-      namedFile({ ...word, fileSystem, root }),
+      namedFile({ ...word, fileSystem, role, root }),
     );
     const files = named
       .flatMap(Option.toArray)
@@ -835,7 +839,7 @@ export const readSetupScript = Effect.fn("SessionWorktree.readSetupScript")(
     if (files.length === 0)
       return yield* Effect.fail(
         refused(
-          `The Project setup command names no script file inside the worktree, so a confirmation could not cover what it runs. ${WRAP_IT}`,
+          `The Project ${role} command names no script file inside the worktree, so a confirmation could not cover what it runs. ${WRAP_IT}`,
         ),
       );
     return {
