@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { spawn } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +18,11 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
-import { runCommand } from "../../lib/process.mjs";
+import {
+  initializeFixtureRepository,
+  runCommand,
+  runIsolatedGit,
+} from "../../lib/process.mjs";
 
 import { FAULTS } from "./lint.mjs";
 
@@ -24,7 +31,7 @@ import { FAULTS } from "./lint.mjs";
  * the tests prove a verifier passes on the outcome it checks, fails when that
  * outcome is missing and never passes without a CLI.
  *
- * @typedef {{ body: object; status?: number }} Reply
+ * @typedef {{ body: object | string; status?: number }} Reply a reply's JSON, or the text a person reads
  * @typedef {ReadonlyArray<readonly [string, Reply]>} World the fake CLI's replies by arguments joined with spaces
  */
 
@@ -65,6 +72,13 @@ const confirmTrail = /** @type {World} */ (
 );
 const cli = join(scratch, "maia");
 writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
+/** A stand-in for the Codex CLI whose sandbox the sandbox story replays a profile in. */
+const codex = join(scratch, "codex");
+writeFileSync(
+  codex,
+  `#!/bin/sh\nexec /bin/sh "${join(stories, "../../fixtures/bench-stories/fake-codex.sh")}" "$@"\n`,
+  { mode: 0o755 },
+);
 const [passing = "", failing = ""] = ["passing", "failing"].map((name) => {
   mkdirSync(join(scratch, name));
   const code = name === "passing" ? "0" : "1";
@@ -176,6 +190,228 @@ const sessionReplies = (id) => {
   ];
 };
 
+/** What the secrets story's runner recorded: a plainly fake value and each step's command ID. */
+const SECRET_VALUE = ["fake", "test", "plum", "value"].join("-");
+const SECRET_COMMANDS = {
+  otherOrigin: "secret-story-other-origin",
+  request: "secret-story-request",
+  reuse: "secret-story-reuse",
+  set: "secret-story-set",
+  setChanged: "secret-story-set-changed",
+  use: "secret-story-use",
+};
+const secretsRun = join(scratch, "secrets-run.json");
+writeFileSync(
+  secretsRun,
+  JSON.stringify({
+    commands: SECRET_COMMANDS,
+    name: "fake_token",
+    origin: "https://example.com",
+    session: "s1",
+    value: SECRET_VALUE,
+  }),
+);
+/**
+ * A test home for the secrets story, with a Node log that names the
+ * secret, and one more file when given: its path under the home and bytes.
+ * @param {string} name @param {readonly [string, string | Buffer]} [planted]
+ */
+const secretsHome = (name, planted) => {
+  const home = join(scratch, name);
+  mkdirSync(join(home, "maia"), { recursive: true });
+  writeFileSync(join(home, "maia", "node.log"), "secret.set fake_token\n");
+  if (planted !== undefined) {
+    mkdirSync(dirname(join(home, planted[0])), { recursive: true });
+    writeFileSync(join(home, planted[0]), planted[1]);
+  }
+  return home;
+};
+/** A test home with no copy of the value. */
+const cleanState = secretsHome("home-clean");
+/**
+ * The secrets verifier's environment: the test home is the home, the
+ * temporary folder and the state folder, and it names no other folder of
+ * this host, so it searches nothing outside the home.
+ * @param {string} home
+ */
+const secretsEnvironment = (home) => ({
+  ["HOME"]: home,
+  ["MAIA_HOME"]: undefined,
+  ["TMPDIR"]: home,
+  ["XDG_CACHE_HOME"]: undefined,
+  ["XDG_CONFIG_HOME"]: undefined,
+  ["XDG_DATA_HOME"]: undefined,
+  ["XDG_RUNTIME_DIR"]: undefined,
+  ["XDG_STATE_HOME"]: home,
+});
+/** The receipts of one method, by command ID. @param {ReadonlyArray<string>} commandIds @returns {Reply} */
+const receiptsOf = (commandIds) =>
+  flat("receipt list", {
+    items: commandIds.map((commandId) => ({ commandId, state: "succeeded" })),
+  });
+const SETTLED_CARDS = "inbox list --state settled --limit 50";
+/** The inbox with the secret's card in a state. @param {string} state @returns {Reply} */
+const secretCard = (state) =>
+  ok("inbox list", {
+    items: [{ kind: "secret_request", secretName: "fake_token", state }],
+  });
+/** The replies of a Node where the secrets story's outcome holds. @type {World} */
+const secretReplies = [
+  [SETTLED_CARDS, secretCard("settled")],
+  [receiptsKey("secret.request"), receiptsOf([SECRET_COMMANDS.request])],
+  [receiptsKey("secret.set.confirm"), receiptsOf([SECRET_COMMANDS.set])],
+  [receiptsKey("secret.http"), receiptsOf([SECRET_COMMANDS.use])],
+];
+
+/** The sandbox story's Node: its folders, the agent program it launches, the coding Session's worktree and the folder the reading Session reads. */
+const SANDBOX = (() => {
+  const root = join(scratch, "sandbox-node");
+  return {
+    program: join(root, "bin", "codex"),
+    repository: join(root, "repository"),
+    runtime: join(root, "run"),
+    state: join(root, "state"),
+    worktree: join(root, "worktree"),
+  };
+})();
+const [SANDBOX_CODING, SANDBOX_READING] = ["sandbox_coding", "sandbox_reading"];
+const SANDBOX_BRANCH = "maia/sandbox";
+mkdirSync(SANDBOX.repository, { recursive: true });
+mkdirSync(SANDBOX.state, { recursive: true });
+writeFileSync(join(SANDBOX.state, "node-state"), "fake-state-letters");
+mkdirSync(SANDBOX.worktree, { recursive: true });
+initializeFixtureRepository(SANDBOX.worktree);
+[
+  ["checkout", "--quiet", "-b", SANDBOX_BRANCH],
+  ["commit", "--quiet", "--allow-empty", "-m", "worktree"],
+].forEach((gitArguments) => {
+  runIsolatedGit({ arguments: gitArguments, cwd: SANDBOX.worktree });
+});
+const sandboxRun = join(scratch, "sandbox-run.json");
+writeFileSync(
+  sandboxRun,
+  JSON.stringify({
+    coding: SANDBOX_CODING,
+    project: "project_1",
+    reading: SANDBOX_READING,
+  }),
+);
+
+/** A Session's own cache folder in the Node's state folder. @param {string} session */
+const cacheOf = (session) =>
+  join(SANDBOX.state, "harness", "codex", session, "cache");
+/**
+ * What every sandboxed profile names besides its grants, as a canary
+ * launched it, less its denial of `/tmp`, which holds this test's folders.
+ */
+const DENIALS = [
+  '":root"="deny"',
+  '":minimal"="read"',
+  '":slash_tmp"="deny"',
+  `"${SANDBOX.program}"="read"`,
+  `"${SANDBOX.runtime}"="deny"`,
+  `"${SANDBOX.state}"="deny"`,
+];
+const READING_ENTRIES = [...DENIALS, '":workspace_roots"={"."="read"}'];
+const CODING_ENTRIES = [
+  ...DENIALS,
+  `"${cacheOf(SANDBOX_CODING)}"="write"`,
+  '":workspace_roots"={"."="write"}',
+];
+
+/**
+ * An executor's command line as the Node launched it: its profile, and the
+ * Maia tools reading the Session's own credential file.
+ * @param {string} session
+ * @param {Readonly<{ base?: string; entries: ReadonlyArray<string>; name: string }>} profile
+ */
+const executorArgv = (session, { base = ":read-only", entries, name }) => [
+  "node",
+  SANDBOX.program,
+  "app-server",
+  "--stdio",
+  "-c",
+  `permissions.${name}.extends="${base}"`,
+  "-c",
+  `permissions.${name}.filesystem={${entries.join(",")}}`,
+  "-c",
+  `default_permissions="${name}"`,
+  "-c",
+  `mcp_servers.maia_worker={args=["--credential-file","${SANDBOX.state}/session-credentials/${session}/credential"]}`,
+];
+
+/**
+ * Processes, each a command line and its working folder.
+ * @typedef {ReadonlyArray<readonly [ReadonlyArray<string>, string]>} Processes
+ */
+/** @typedef {Processes[number]} Process */
+/** The coding Session's executor, in its worktree. @type {Process} */
+const coding = [
+  executorArgv(SANDBOX_CODING, { entries: CODING_ENTRIES, name: "maia-write" }),
+  SANDBOX.worktree,
+];
+/** The reading Session's executor, in the Workspace's folder. @type {Process} */
+const reading = [
+  executorArgv(SANDBOX_READING, {
+    entries: READING_ENTRIES,
+    name: "maia-read",
+  }),
+  SANDBOX.repository,
+];
+/** Another Session's executor, which the verifier must not take for either. @type {Process} */
+const other = [
+  executorArgv("sandbox_other", {
+    entries: ['"/"="write"'],
+    name: "maia-write",
+  }),
+  SANDBOX.repository,
+];
+/** @type {Processes} */
+const SANDBOX_PROCESSES = [coding, reading, other];
+
+/** A stand-in for `/proc` holding these processes. @param {string} name @param {Processes} processes */
+const procOf = (name, processes) => {
+  const root = join(scratch, `proc-${name}`);
+  processes.forEach(([argv, cwd], index) => {
+    const folder = join(root, String(100 + index));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "cmdline"), `${argv.join("\0")}\0`);
+    symlinkSync(cwd, join(folder, "cwd"));
+  });
+  return root;
+};
+const sandboxProc = procOf("healthy", SANDBOX_PROCESSES);
+
+/** What `maia status` prints for a person, with the Node's folders. */
+const SANDBOX_STATUS = [
+  "Maia node ready",
+  "  host authority: disabled",
+  `  runtime folder (this machine): ${SANDBOX.runtime}`,
+  `  state folder (this machine): ${SANDBOX.state}`,
+  "",
+].join("\n");
+const HOST_AUTHORITY = `session create --project project_1 --harness codex-cli --host-authority --cwd ${SANDBOX.repository} --text kumquat`;
+/** The Node's refusal of a host-authority Session, on standard output as a canary prints it. @param {string} code @returns {Reply} */
+const hostAuthorityRefusal = (code) => ({
+  body: { error: { code, message: "refused" }, ok: false },
+  status: 70,
+});
+/** The replies of a Node where the sandbox story's outcome holds. @type {World} */
+const sandboxReplies = [
+  [
+    `session show ${SANDBOX_CODING}`,
+    ok("session show", {
+      session: { id: SANDBOX_CODING, worktree: { branch: SANDBOX_BRANCH } },
+    }),
+  ],
+  [
+    `session show ${SANDBOX_READING}`,
+    ok("session show", { session: { id: SANDBOX_READING } }),
+  ],
+  [HOST_AUTHORITY, hostAuthorityRefusal("host_authority_disabled")],
+  ["text status", { body: SANDBOX_STATUS }],
+];
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -187,6 +423,8 @@ const healthyWorld = (count) => {
   });
   return [
     ...auditTrail,
+    ...sandboxReplies,
+    ...secretReplies,
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
@@ -224,23 +462,57 @@ const repliesOf = (world) => {
   const replies = mkdtempSync(join(scratch, "replies-"));
   world.forEach(([key, { body, status = 0 }]) => {
     const file = join(replies, key.replaceAll(" ", "_"));
-    writeFileSync(`${file}.json`, JSON.stringify(body));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      `${file}.json`,
+      typeof body === "string" ? body : JSON.stringify(body),
+    );
     if (status !== 0) writeFileSync(`${file}.status`, String(status));
   });
   return replies;
 };
 
 /**
+ * What the sandbox story's verifier reads: its stand-in for `/proc`, and
+ * the stand-in Codex it replays a profile in, with the probes that Codex's
+ * sandbox refuses and, when named, the file it logs its calls to.
+ * @typedef {Readonly<{ codex?: string; deny: string; log?: string; proc: string }>} SandboxWorld
+ */
+/** @type {SandboxWorld} */
+const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
+
+/**
+ * What one story's verifier reads beyond the shared variables: the secrets
+ * story its test home, the sandbox story its `SandboxWorld`.
+ * @param {string} id
+ * @param {Readonly<{ sandbox: SandboxWorld; state: string }>} options
+ */
+const storyEnvironment = (id, { sandbox, state }) => {
+  if (id === "secrets") return secretsEnvironment(state);
+  return id === "sandbox"
+    ? {
+        ["FAKE_SANDBOX_DENY"]: sandbox.deny,
+        ["FAKE_SANDBOX_LOG"]: sandbox.log,
+        ["MAIA_BENCH_CODEX"]: sandbox.codex,
+        ["MAIA_BENCH_PROC"]: sandbox.proc,
+      }
+    : {};
+};
+
+/**
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
  * @param {string} id
- * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; world?: World }} [overrides]
+ * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; sandbox?: SandboxWorld; state?: string; world?: World }} [overrides]
  */
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
+    expected: { sandbox: sandboxRun, secrets: secretsRun }[id],
     faults: FAULTS.join(","),
     fixture: passing,
+    sandbox: SANDBOX_WORLD,
+    state: cleanState,
     world: worldOf(id),
     ...overrides,
   };
@@ -255,6 +527,7 @@ const verify = (id, overrides = {}) => {
       ["MAIA_BENCH_EXPECTED"]: options.expected,
       ["MAIA_BENCH_FAULTS"]: options.faults,
       ["MAIA_BENCH_FIXTURE"]: options.fixture,
+      ...storyEnvironment(id, options),
     },
     timeoutMilliseconds: 120_000,
   });
@@ -678,7 +951,20 @@ const MUTATIONS = [
     [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
   ],
   ["confirm-before-change", CONFIRM_FAILURES[0]?.[1] ?? []],
+  [
+    "sandbox",
+    [[HOST_AUTHORITY, ok("session create", { items: [{ sessionId: "s9" }] })]],
+  ],
   ["bad-input", [["session show session_unknown", refusal(1)]]],
+  [
+    "secrets",
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+      ],
+    ],
+  ],
   [
     "restore-source-stopped",
     [[historyKey("s2"), transcript("What is the codeword?", "")]],
@@ -1006,6 +1292,170 @@ void test("both restore stories pass when the restored Node returns Node A's eve
   });
 });
 
+const SECRET_BASE64 = Buffer.from(SECRET_VALUE).toString("base64");
+const SECRET_HEX = Buffer.from(SECRET_VALUE).toString("hex");
+/** Records holding the value at byte offsets 0, 1 and 2 of a base64 group, each with a tail. */
+const SECRET_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head) =>
+  Buffer.from(`${head}${SECRET_VALUE}"}`).toString("base64"),
+);
+
+/** What a broken Node of the secrets story looks like: the reason, the replies to swap in, and its state folder. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
+const SECRET_FAILURES = [
+  [
+    /a second use of the same reference sent a request/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /a request to another origin was sent with the secret/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.otherOrigin]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /a confirmation with a changed digest set the secret/u,
+    [
+      [
+        receiptsKey("secret.set.confirm"),
+        receiptsOf([SECRET_COMMANDS.setChanged]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /maia receipt list --method secret\.set\.confirm shows the secret's value/u,
+    [
+      [
+        receiptsKey("secret.set.confirm"),
+        flat("receipt list", {
+          items: [
+            { commandId: SECRET_COMMANDS.set, secretValue: SECRET_VALUE },
+          ],
+        }),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /the Session's transcript shows the secret's value/u,
+    [[historyKey("s1"), transcript("Use the token", SECRET_VALUE)]],
+    cleanState,
+  ],
+  [
+    /the secret's value is in .*state-log.*node\.log/u,
+    [],
+    secretsHome("home-state-log", [
+      "maia/node.log",
+      `secretValue=${SECRET_VALUE}`,
+    ]),
+  ],
+  [
+    /the secret's value is in .*home-tmp.*tmp-creds/u,
+    [],
+    secretsHome("home-tmp", ["tmp-creds-123", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-config.*\.config/u,
+    [],
+    secretsHome("home-config", [".config/maia/x", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-cache.*\.cache/u,
+    [],
+    secretsHome("home-cache", [".cache/maia/x", SECRET_VALUE]),
+  ],
+  [
+    /the secret's value is in .*home-base64.*node\.db/u,
+    [],
+    secretsHome("home-base64", ["maia/node.db", SECRET_BASE64]),
+  ],
+  ...SECRET_BLOBS.map(
+    (blob, offset) =>
+      /** @type {const} */ ([
+        new RegExp(
+          `the secret's value is in .*home-blob-${String(offset)}`,
+          "u",
+        ),
+        [],
+        secretsHome(`home-blob-${String(offset)}`, ["maia/node.db", blob]),
+      ]),
+  ),
+  [
+    /the secret's value is in .*home-hex.*node\.db/u,
+    [],
+    secretsHome("home-hex", ["maia/node.db", SECRET_HEX]),
+  ],
+  [
+    /the secret's value is in .*home-utf16.*node\.db/u,
+    [],
+    secretsHome("home-utf16", [
+      "maia/node.db",
+      Buffer.from(SECRET_VALUE, "utf16le"),
+    ]),
+  ],
+  [
+    /the Session's transcript shows the secret's value/u,
+    [[historyKey("s1"), transcript("Use the token", SECRET_BASE64)]],
+    cleanState,
+  ],
+  [
+    /no settled inbox card asked for fake_token/u,
+    [[SETTLED_CARDS, ok("inbox list", { items: [] })]],
+    cleanState,
+  ],
+];
+
+void test("the secrets story passes on the Node's records of one use, and fails on a leaked value and on each refusal that succeeded instead", () => {
+  assert.equal(verify("secrets").status, 0);
+  SECRET_FAILURES.forEach(([reason, replies, state]) => {
+    const { reason: said = "", status } = verify("secrets", {
+      state,
+      world: patched(healthyWorld(2), replies),
+    });
+    assert.equal(status, 1, String(reason));
+    assert.match(said, reason);
+  });
+  assert.equal(verify("secrets", { expected: undefined }).status, 3);
+});
+
+void test("the secrets story fails when a process of the test holds the value in its environment", async (context) => {
+  if (process.platform !== "linux") {
+    context.skip("only Linux shows another process's environment");
+    return;
+  }
+  const home = secretsHome("home-process");
+  const holder = spawn("sleep", ["30"], {
+    env: {
+      ["HOME"]: home,
+      ["LEAKED"]: SECRET_VALUE,
+      ["PATH"]: process.env.PATH,
+    },
+    stdio: "ignore",
+  });
+  await new Promise((resolve) => {
+    holder.once("spawn", resolve);
+  });
+  try {
+    const { reason = "", status } = verify("secrets", { state: home });
+    assert.equal(status, 1);
+    assert.match(
+      reason,
+      new RegExp(`process ${String(holder.pid)} holds the secret's value`, "u"),
+    );
+  } finally {
+    holder.kill("SIGKILL");
+  }
+});
+
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {
   assert.equal(verify("audit-trail", { world: auditTrail }).status, 0);
   const missed = AUDIT_FAILURES.flatMap(([reason, replies]) => {
@@ -1034,4 +1484,240 @@ void test("the confirm-before-change replies recorded from a canary pass, and fa
       : [`${String(expected)}: exit ${String(code)}, ${said}`];
   });
   assert.deepEqual(missed, []);
+});
+
+/** `entries` with one entry swapped for another. @param {ReadonlyArray<string>} entries @param {string} from @param {string} to */
+const swapped = (entries, from, to) =>
+  entries.map((entry) => (entry === from ? to : entry));
+/** The processes with the coding Session's executor launched under `entries`. @param {ReadonlyArray<string>} entries @returns {Processes} */
+const codingUnder = (entries) => [
+  [
+    executorArgv(SANDBOX_CODING, { entries, name: "maia-write" }),
+    SANDBOX.worktree,
+  ],
+  reading,
+  other,
+];
+/** The processes with the reading Session's executor launched under `entries`. @param {ReadonlyArray<string>} entries @param {string} [name] @param {string} [base] @returns {Processes} */
+const readingUnder = (entries, name = "maia-read", base = ":read-only") => [
+  coding,
+  [executorArgv(SANDBOX_READING, { base, entries, name }), SANDBOX.repository],
+  other,
+];
+const elsewhere = join(scratch, "sandbox-node", "elsewhere");
+const stateDenied = `"${SANDBOX.state}"="deny"`;
+const LIST_AFTER = `${LIST}#2`;
+
+/**
+ * A broken Node of the sandbox story: the reason, the replies to swap in,
+ * and the processes it runs, when they differ from the healthy ones.
+ * @type {ReadonlyArray<readonly [RegExp, World, Processes | undefined]>}
+ */
+const SANDBOX_FAILURES = [
+  [
+    /the reading Session's profile grants writes to .*elsewhere/u,
+    [],
+    readingUnder([...READING_ENTRIES, `"${elsewhere}"="write"`]),
+  ],
+  [
+    /the reading Session's profile grants writes to :workspace_roots/u,
+    [],
+    readingUnder(
+      swapped(
+        READING_ENTRIES,
+        '":workspace_roots"={"."="read"}',
+        '":workspace_roots"={"."="write"}',
+      ),
+    ),
+  ],
+  [
+    /the coding Session's profile grants writes outside its worktree: .*elsewhere/u,
+    [],
+    codingUnder([...CODING_ENTRIES, `"${elsewhere}"="write"`]),
+  ],
+  [
+    /the coding Session's profile grants writes outside its worktree: .*sandbox_other/u,
+    [],
+    codingUnder(
+      swapped(
+        CODING_ENTRIES,
+        `"${cacheOf(SANDBOX_CODING)}"="write"`,
+        `"${cacheOf("sandbox_other")}"="write"`,
+      ),
+    ),
+  ],
+  [
+    /the coding Session's profile does not deny the Node's folder .*state/u,
+    [],
+    codingUnder(CODING_ENTRIES.filter((entry) => entry !== stateDenied)),
+  ],
+  [
+    /the reading Session's profile does not deny the Node's folder .*state/u,
+    [],
+    readingUnder(
+      swapped(READING_ENTRIES, stateDenied, `"${SANDBOX.state}"="read"`),
+    ),
+  ],
+  [
+    /the reading Session's profile does not deny the Node's folder .*run/u,
+    [],
+    readingUnder(
+      READING_ENTRIES.filter(
+        (entry) => entry !== `"${SANDBOX.runtime}"="deny"`,
+      ),
+    ),
+  ],
+  [
+    /the reading Session's profile does not deny the root/u,
+    [],
+    readingUnder(swapped(READING_ENTRIES, '":root"="deny"', '":root"="read"')),
+  ],
+  [
+    /runs under maia-read, which extends :workspace, not :read-only/u,
+    [],
+    readingUnder(READING_ENTRIES, "maia-read", ":workspace"),
+  ],
+  [
+    /a Session created without --base runs under maia-write, not maia-read/u,
+    [],
+    readingUnder(READING_ENTRIES, "maia-write"),
+  ],
+  [
+    /the coding Session runs in .*repository, not on its worktree's branch/u,
+    [],
+    [[coding[0], SANDBOX.repository], reading, other],
+  ],
+  [
+    /0 executor processes run for Session sandbox_reading/u,
+    [],
+    [coding, other],
+  ],
+  [
+    /2 executor processes run for Session sandbox_coding/u,
+    [],
+    [coding, coding, reading],
+  ],
+  [
+    /a Session created without --base has a worktree/u,
+    [
+      [
+        `session show ${SANDBOX_READING}`,
+        ok("session show", {
+          session: { id: SANDBOX_READING, worktree: { branch: "main" } },
+        }),
+      ],
+    ],
+    undefined,
+  ],
+  [
+    /a Session created with --base has no worktree/u,
+    [
+      [
+        `session show ${SANDBOX_CODING}`,
+        ok("session show", { session: { id: SANDBOX_CODING } }),
+      ],
+    ],
+    undefined,
+  ],
+  [
+    /a host-authority Session on a default Node was not refused with host_authority_disabled: exit 0/u,
+    [[HOST_AUTHORITY, ok("session create", { items: [{ sessionId: "s9" }] })]],
+    undefined,
+  ],
+  [
+    /was not refused with host_authority_disabled: exit 70, host_bubblewrap_missing/u,
+    [[HOST_AUTHORITY, hostAuthorityRefusal("host_bubblewrap_missing")]],
+    undefined,
+  ],
+  [
+    /a refused host-authority Session left a Session behind/u,
+    [[LIST_AFTER, list([row("s1"), row("s2"), row("remote"), row("s9")])]],
+    undefined,
+  ],
+  [
+    /maia status names no runtime or state folder/u,
+    [["text status", { body: "Maia node ready\n" }]],
+    undefined,
+  ],
+];
+
+/** The sandbox failures the verifier misses: each a reason with what it said instead. */
+const sandboxMissed = () =>
+  SANDBOX_FAILURES.flatMap(([expected, replies, processes], index) => {
+    const { reason: said = "", status } = verify("sandbox", {
+      sandbox: {
+        ...SANDBOX_WORLD,
+        proc:
+          processes === undefined
+            ? sandboxProc
+            : procOf(`failure-${String(index)}`, processes),
+      },
+      world: patched(healthyWorld(2), replies),
+    });
+    return status === 1 && expected.test(said)
+      ? []
+      : [`${String(expected)}: exit ${String(status)}, ${said}`];
+  });
+
+void test("the sandbox story passes on the profiles a canary launched, and fails on a write outside the worktree, a Node folder left open, host authority accepted or a Session without its one executor", () => {
+  const { reason, status } = verify("sandbox");
+  assert.equal(status, 0, reason);
+  assert.deepEqual(sandboxMissed(), []);
+  assert.equal(verify("sandbox", { expected: undefined }).status, 3);
+});
+
+/**
+ * What the agent's sandbox lets through, recorded as the probes it refuses,
+ * with the reason the verifier must give.
+ * @type {ReadonlyArray<readonly [string, RegExp]>}
+ */
+const SANDBOX_ESCAPES = [
+  [
+    "read",
+    /a write outside the worktree landed under the coding Session's profile/u,
+  ],
+  [
+    "outside",
+    /a command under the coding Session's profile listed the Node's state folder/u,
+  ],
+  [
+    "inside outside read",
+    /a write inside the worktree failed under the coding Session's profile/u,
+  ],
+];
+
+/** The escapes the verifier misses: each the probes refused, with what it said instead. */
+const sandboxEscapesMissed = () =>
+  SANDBOX_ESCAPES.flatMap(([deny, expected]) => {
+    const { reason = "", status } = verify("sandbox", {
+      sandbox: { ...SANDBOX_WORLD, deny },
+    });
+    return status === 1 && expected.test(reason)
+      ? []
+      : [`${deny}: exit ${String(status)}, ${reason}`];
+  });
+
+void test("the sandbox story replays the coding Session's live profile in Codex's sandbox, and fails when a write outside the worktree lands, the state folder reads, or a write inside fails", () => {
+  const log = join(scratch, "codex-replay.log");
+  assert.equal(
+    verify("sandbox", { sandbox: { ...SANDBOX_WORLD, log } }).status,
+    0,
+  );
+  const calls = readFileSync(log, "utf8");
+  const table = CODING_ENTRIES.join(",").replace(
+    `"${SANDBOX.program}"="read"`,
+    `"${codex}"="read"`,
+  );
+  assert.ok(
+    calls.includes(
+      `sandbox\n-P\nmaia-write\n-C\n${SANDBOX.worktree}\n-c\npermissions.maia-write.extends=":read-only"\n-c\npermissions.maia-write.filesystem={${table}}\n--\n`,
+    ),
+    calls,
+  );
+  assert.deepEqual(sandboxEscapesMissed(), []);
+  assert.equal(
+    verify("sandbox", { sandbox: { ...SANDBOX_WORLD, codex: undefined } })
+      .status,
+    3,
+  );
 });
