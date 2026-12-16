@@ -267,6 +267,8 @@ session browser navigate <session-id> <url> [--command-id <id>]
 session browser open <session-id> [--command-id <id>]
 session browser screenshot <session-id> [--full-page] [--before <artifact-id>] [--out <path>] [--command-id <id>]
 session browser snapshot <session-id> [--max-bytes <1024..65536>]
+session checkpoint list --session <session-id>
+session checkpoint restore (<checkpoint-id> --session <session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session command list --session <session-id>
 session command send (<session-id> <command> [--expected-revision <revision>] [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--tools <groups>] [--mcp <servers>] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]

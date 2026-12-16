@@ -4,6 +4,7 @@ const session = () => import("../index.js");
 const move = () => import("../move/index.js");
 const fork = () => import("../fork/index.js");
 const setup = () => import("../setup/index.js");
+const checkpoint = () => import("../checkpoint/index.js");
 const switchSession = () => import("../switch/index.js");
 const spawn = () => import("../spawn/index.js");
 const turn = () => import("../turn/index.js");
@@ -38,6 +39,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
     ["session setup", "Worktree setup scripts."],
+    ["session checkpoint", "A coding Session's file checkpoints."],
     ["session tools", "A Session's tools."],
     ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
@@ -140,6 +142,33 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [setup, "runSessionSetupApply"],
+      },
+    ],
+    [
+      "session checkpoint list --session <session-id>",
+      1,
+      "session.checkpoint.list",
+      "List a coding Session's file checkpoints, one per turn, oldest first.",
+      {
+        example: "maia --json session checkpoint list --session session_1",
+        route: "--session",
+        run: [checkpoint, "runSessionCheckpointList"],
+      },
+    ],
+    [
+      "session checkpoint restore (<checkpoint-id> --session <session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      [
+        "session.checkpoint.rewind.preview",
+        "session.checkpoint.rewind.confirm",
+      ],
+      "Rewind a coding Session's files to a checkpoint after a preview.",
+      {
+        example:
+          "maia --json session checkpoint restore 3 --session session_1 --dry-run",
+        kind: "two-phase",
+        route: "--session",
+        run: [checkpoint, "runSessionCheckpointRestore"],
       },
     ],
     [

@@ -166,6 +166,30 @@ It never runs the script unconfined. Every Node has this contained runner, macOS
 
 When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. The worker itself cannot commit: the Git directory is read-only inside its sandbox, and the `maia-worker` Skill tells it to leave its changes uncommitted for the archive. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes. The Project's teardown runs right before that removal.
 
+## Rewind a Session's files to a checkpoint
+
+Each time a turn of a coding Session ends, whether it completed, failed or was interrupted, the Node records the worktree's files as a checkpoint. These commands are a source candidate: built and tested, but not release-qualified.
+
+```sh
+maia session checkpoint list --session <session-id>
+maia session checkpoint restore <checkpoint-id> --session <session-id> --dry-run
+maia session checkpoint restore <checkpoint-id> --session <session-id>
+```
+
+- **`session checkpoint list`** (`session.checkpoint.list`) lists the Session's checkpoints, oldest first: a number counting up from 1, the kind (`turn` with its turn ID, or `rewind`), when the Node recorded it and its commit. It is a read: it writes nothing and leaves no receipt. A coordinator agent may call it as the `session_checkpoint_list` tool.
+- **`session checkpoint restore`** rewinds the worktree's files to one checkpoint. Its preview (`session.checkpoint.rewind.preview`) lists each file the rewind adds, rewrites or removes, at most 500, with the total, and under **Uncommitted** the changed files that hold work no commit of the Session's branch has. The confirmation (`session.checkpoint.rewind.confirm`) is a person's alone: no agent tool can call it. It binds the checkpoint and its commit, the files the worktree held at the preview, the Session's revision, the actor and the command ID. When any of them changed since the preview, the Node refuses with `storage_conflict` and asks for a new preview. A retry with the same command ID answers the recorded receipt.
+
+Before a rewind writes a file, the Node keeps the worktree's current files in a new `rewind` checkpoint, and the result names it as `kept`. To undo a rewind, restore that checkpoint. A rewind changes the files alone: the branch, its commits and `HEAD` stay where they were. It appends a `session.checkpoint.rewound` event under its own receipt.
+
+The Node refuses a rewind with `storage_conflict` while a turn of the Session is queued or runs. A turn that starts during the rewind is caught before the receipt: the Node puts the files back and refuses the same way.
+
+What a checkpoint holds and how long it stays:
+
+- Each checkpoint is a commit under a hidden ref, `refs/maia/checkpoints/<digest of the Session ID>/<number>`, in the Project's repository. It is not a branch or a tag, so a push, a pull request or `git branch` never shows it, and a fetch from another clone never brings it.
+- The files are the ones a commit of the worktree would hold: Git-ignored files and the files the Project copies into a new worktree are not in it, and a rewind leaves them as they are.
+- A Session keeps its newest 50 checkpoints; recording the 51st drops the oldest. The Node drops every checkpoint of a Session right before it prunes the Session's worktree, after the Project's teardown. Git's own garbage collection then removes the commits no ref names.
+- A Session without its own worktree has no checkpoint: `list` and `restore` refuse with `configuration_invalid`. An archived Session refuses the same way until you restore it.
+
 ## Start in a worktree you made
 
 `session create --cwd <path>` starts a Session in a folder of its Workspace. A sandboxed Session's folder must lie inside the Workspace root, because its sandbox never grows past the root. A host-authority Session (`--host-authority`) has no Maia sandbox, so it may also start in a Git worktree of the Project's repository kept elsewhere, for example one made with `git worktree add` outside the checkout:

@@ -190,6 +190,7 @@ session browser navigate
 session browser open
 session browser screenshot
 session browser snapshot
+session checkpoint list
 session command list
 session command send
 session create

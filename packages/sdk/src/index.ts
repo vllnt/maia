@@ -1807,6 +1807,7 @@ export {
   sessionBackgroundCancelConfirmParametersSchema,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
+  sessionCheckpointRewindConfirmParametersSchema,
   sessionCommandConfirmParametersSchema,
   sessionCreateParametersSchema,
   sessionCreateResultSchema,
