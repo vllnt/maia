@@ -166,6 +166,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.fork.confirm",
       "session.switch.confirm",
       "session.setup.confirm",
+      "session.checkpoint.rewind.confirm",
       "session.tools.set.confirm",
       "session.git.ship.confirm",
       "session.background.cancel.confirm",

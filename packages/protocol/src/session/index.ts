@@ -36,6 +36,23 @@ export {
   sessionBackgroundMarkResultSchema,
 } from "./background/index.js";
 export {
+  MAX_REWIND_PREVIEW_FILES,
+  SESSION_CHECKPOINTS_KEPT,
+  type SessionCheckpointListParameters,
+  sessionCheckpointListParametersSchema,
+  type SessionCheckpointListResult,
+  sessionCheckpointListResultSchema,
+  type SessionCheckpointRequestPayload,
+  type SessionCheckpointRewindConfirmParameters,
+  sessionCheckpointRewindConfirmParametersSchema,
+  type SessionCheckpointRewindConfirmResult,
+  sessionCheckpointRewindConfirmResultSchema,
+  type SessionCheckpointRewindPreviewParameters,
+  sessionCheckpointRewindPreviewParametersSchema,
+  type SessionCheckpointRewindPreviewResult,
+  sessionCheckpointRewindPreviewResultSchema,
+} from "./checkpoint/index.js";
+export {
   type FailureDetail,
   type Session,
   type SessionArchiveParameters,

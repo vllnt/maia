@@ -73,9 +73,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * Project archive and restore (PROJECT-LIFECYCLE: four preview and confirm
  * schemas, and the optional archive time every Project result now expands)
  * beside it bring it to 2,488,475 B.
+ * A coding Session's file checkpoints and their rewind behind a person's
+ * confirmation (`session.checkpoint.list`, `.rewind.preview` and
+ * `.rewind.confirm`) bring it to 2,499,780 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_488_475 + 8 * 1024;
+const maximumGraphBytes = 2_499_780 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -217,17 +220,19 @@ const maximumGraphBytes = 2_488_475 + 8 * 1024;
  * package entry, measured (287).
  * The meta-tool scope (entry and contract) adds two more to the package
  * entry, measured (289).
+ * The Session checkpoint scope (entry and contract) adds two more to both,
+ * measured (291 and 250).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 289,
+      ["."]: 291,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 248,
+      ["./feature-registry"]: 250,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

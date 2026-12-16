@@ -547,6 +547,7 @@ import type {
   SecretSetPreviewResult,
 } from "../secret/index.js";
 import type { SessionBackgroundRequestPayload } from "../session/background/index.js";
+import type { SessionCheckpointRequestPayload } from "../session/checkpoint/index.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
@@ -1477,6 +1478,7 @@ export type LocalNodeRequestPayload =
   | ProjectLinksRequestPayload
   | ProjectMetadataChangeRequest
   | SessionBackgroundRequestPayload
+  | SessionCheckpointRequestPayload
   | SessionGitShipRequest
   | SessionTriageRequestPayload;
 
