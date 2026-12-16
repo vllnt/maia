@@ -63,6 +63,7 @@ void test("each verified story's KPI runs its own verifier", () => {
     "sandbox",
     "secrets",
     "session-worktrees",
+    "team-roles",
   ].forEach((story) => {
     assert.ok(KPIS[story] !== undefined, story);
     assert.ok(existsSync(verifierOf(story)), story);

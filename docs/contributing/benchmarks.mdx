@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 36 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 37 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of seventeen stories unattended
+`pnpm bench:measure` measures the KPIs of eighteen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -835,6 +835,7 @@ pnpm bench:measure secrets [--runs 3]
 pnpm bench:measure session-worktrees [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure confirm-before-change [--runs 3]
+pnpm bench:measure team-roles [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -1154,9 +1155,44 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   both Projects and the receipt list unchanged. Expiry, a confirmation
   by another actor and a preview that goes stale before its
   confirmation are left to the Node's integration tests. The clock
-  (`confirm`) runs from creating the Project to the verifier's pass. Both
-  verified stories share their runner (`verified-story.mjs`): a verifier
-  failure fails the story, and a verifier that cannot judge blocks it.
+  (`confirm`) runs from creating the Project to the verifier's pass.
+
+- `team-roles` (row id.team): each run is a fresh, set-up Node with no
+  bot. The runner reads the Node's loopback origin from its connection
+  descriptor, as [serve the panel](../getting-started/serve-the-panel.mdx)
+  tells a person to, and hands it to the story's verifier
+  (`stories/verifiers/team-roles.mjs`). Through the public CLI, the
+  verifier adds a `reader` bot and an `operator` bot, each with
+  `maia principal add bot <name> --role <role> --dry-run` piped to
+  `--confirm-stdin`, then calls the Node's MCP endpoint with each bot's
+  token through `curl`, which takes the token on its standard input,
+  never in its arguments. It passes when each preview changes neither
+  the bots nor the receipts, and each confirmation adds the bot with its
+  role, a token, and one receipt that succeeded, names the bot, and names
+  the local person `context show` names as its actor; the reader lists
+  no tool that changes something and not `node_update_pause` by name,
+  the operator lists `node_update_pause`,
+  and the reader's `project_list` answers the Projects `maia project
+list` shows; the reader's `node_update_pause` call fails with JSON-RPC
+  error `-32602` and `Tool 'node_update_pause' not found`, the answer to
+  a tool it was not listed, while the operator's call with the same tool
+  and input answers `confirmation_required` for a person, naming the
+  operator, so the role alone tells the two apart; neither call adds a
+  receipt, and the person's inbox holds the operator's proposal alone,
+  pending and naming the operator; and after `maia principal revoke`,
+  through the same preview and with its own receipt naming the person,
+  the reader is `revoked`, its token fails with HTTP 401 and
+  `authentication_failed`, and the operator's token still lists its
+  tools. The Node answers a reader's call to a tool outside its role as
+  it answers a tool that does not exist; the operator's call is what
+  shows that the tool exists and the input is valid. Approving the
+  proposal needs a person at an interactive terminal, which a stand-in
+  is not, so the story does not approve it. The clock (`team`) runs from
+  reading the origin to the verifier's pass.
+
+The three verified stories share their runner (`verified-story.mjs`): a
+verifier failure fails the story, and a verifier that cannot judge, or a
+missing `curl`, blocks it.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
@@ -1239,6 +1275,28 @@ another target, not applied, adding two receipts or one that failed; a
 retry delivered new, with another receipt or revision, or that moved the
 Project or added a receipt; and the command ID accepted for a restore or
 leaving a change behind.
+`verifiers.test.mjs` also runs the team-roles verifier against the
+replies the published canary 0.1.0-canary.399 gave it, the CLI's and
+`curl`'s, recorded call by call in
+`scripts/fixtures/bench-stories/team-roles.json`, with each bot's token
+and each preview's proof replaced by a fake one and each listed tool
+kept to its name and annotations. These replies also stand alone. The
+verifier passes on them and fails, for its own reason, on the reader's
+`node_update_pause` answered as the operator's proposal, refused with
+another code, another message or another HTTP status; a receipt naming
+another actor, no actor or the bot, or one that failed; a preview that
+added a bot or a receipt; a confirmation with two receipts or no token;
+the reader listing a tool that changes something, or listing
+`node_update_pause` marked read-only; the operator not
+listing `node_update_pause`, or its call refused or naming another bot;
+the reader's `project_list` answering other Projects; a bot call that
+added a receipt; an inbox without the proposal, or one naming another
+bot; a revocation that left the reader active; and a revoked token that
+still works or fails with another code or another HTTP status, or
+that took the operator's
+token with it. `team-roles.test.mjs` proves the runner reads the origin
+from the one connection descriptor and refuses none, two, or one
+without a loopback origin.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
 
@@ -1280,7 +1338,7 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 By default it runs `audit-trail`, `backup-and-restore`,
 `confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
 `restore-source-stopped`, `sandbox`, `secrets`, `self-setup`,
-`session-worktrees`, `start-and-send`, `steer`, `resume-after-restart` and
+`session-worktrees`, `start-and-send`, `steer`, `team-roles`, `resume-after-restart` and
 `resume-after-kill`, with fewer runs than `bench:measure` takes, so the
 whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than

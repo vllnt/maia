@@ -6,7 +6,10 @@
 # `<name>#<n>.json` instead when that file exists, so a command can answer
 # differently each time. A call without `--json` first answers from the
 # name `text_<arguments joined by _>`, for a command a person reads as text.
-# Any other command is an unknown command (64).
+# Any other command is an unknown command (64). It reads its standard input
+# to the end first, so a caller that pipes input never writes to a closed
+# pipe.
+[ -t 0 ] || cat > /dev/null
 if [ "$1" = "--json" ]; then shift; name=; else name=text; fi
 for argument in "$@"; do name="${name:+${name}_}${argument}"; done
 reply="${FAKE_MAIA_REPLIES}/${name}"

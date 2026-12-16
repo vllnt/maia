@@ -48,6 +48,7 @@ const SHIPPED = [
   "start-and-send",
   "steer",
   "sub-agent",
+  "team-roles",
   "token-efficiency",
   "unattended-goal",
   "uninstall",
@@ -211,11 +212,11 @@ void test("invalid YAML and an empty folder fail", () => {
   assert.deepEqual(lint([]).findings.length, 1);
 });
 
-void test("the shipped suite holds the 36 stories, all valid", () => {
+void test("the shipped suite holds the 37 stories, all valid", () => {
   const directory = dirname(fileURLToPath(import.meta.url));
   const ids = readdirSync(directory)
     .filter((name) => name.endsWith(".yaml"))
     .map((name) => name.slice(0, -".yaml".length));
   assert.deepEqual(ids, SHIPPED);
-  assert.deepEqual(lintStories(directory), { count: 36, findings: [] });
+  assert.deepEqual(lintStories(directory), { count: 37, findings: [] });
 });
