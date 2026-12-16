@@ -769,6 +769,81 @@ const revalidateRepository = Effect.fn("RepositoryInspector.revalidate")(
   },
 );
 
+/** A volume's device number when the Node recorded it and now: a reboot can renumber a volume (macOS does), and its inodes stay. */
+export type VolumeRenumbering = { readonly from: bigint; readonly to: bigint };
+
+const VOLUME_UNPROVEN =
+  "The recorded directory does not prove a renumbered volume.";
+
+/** Every directory a record names: the root, the Git common directory and a worktree's own Git directory. */
+const recordedDirectories = (recorded: RevalidatableRepositoryIdentity) => [
+  { identity: recorded.rootIdentity, path: recorded.rootPath },
+  {
+    identity: recorded.gitCommonDirectoryIdentity,
+    path: recorded.gitCommonDirectory,
+  },
+  ...(recorded.gitDirectory === undefined ||
+  recorded.gitDirectoryIdentity === undefined ||
+  recorded.gitDirectory === recorded.gitCommonDirectory
+    ? []
+    : [
+        {
+          identity: recorded.gitDirectoryIdentity,
+          path: recorded.gitDirectory,
+        },
+      ]),
+];
+
+/** A recorded directory today: an owned directory, no link, whose path still resolves to itself. */
+const resolvedDirectory = Effect.fn("RepositoryInspector.resolvedDirectory")(
+  function* (path: string) {
+    const metadata = yield* statDirectory(path, VOLUME_UNPROVEN);
+    const resolved = yield* Effect.tryPromise({
+      catch: () => makeNodeRuntimeError("repository_invalid", VOLUME_UNPROVEN),
+      try: () => realpath(path),
+    });
+    if (resolved !== path)
+      return yield* Effect.fail(
+        makeNodeRuntimeError("repository_invalid", VOLUME_UNPROVEN),
+      );
+    return metadata;
+  },
+);
+
+/**
+ * How a reboot renumbered the volume under a recorded repository or
+ * worktree, when one did: every directory the record names still resolves
+ * to its path and keeps its inode, and all moved together from the one
+ * recorded device to one new device. None for anything else, so
+ * revalidation refuses it as before: a folder swapped in (another inode), a
+ * link, a missing path, or a Git directory on another volume.
+ */
+export const volumeRenumbering = Effect.fn(
+  "RepositoryInspector.volumeRenumbering",
+)(
+  function* (recorded: RevalidatableRepositoryIdentity) {
+    const directories = recordedDirectories(recorded);
+    const current = yield* Effect.forEach(directories, ({ path }) =>
+      resolvedDirectory(path),
+    );
+    const from = recorded.rootIdentity.device;
+    const to = current[0]?.dev;
+    const renumbered =
+      to !== undefined &&
+      to !== from &&
+      directories.every(
+        ({ identity }, index) =>
+          identity.device === from &&
+          current[index]?.dev === to &&
+          current[index].ino === identity.inode,
+      );
+    return renumbered
+      ? Option.some<VolumeRenumbering>({ from, to })
+      : Option.none<VolumeRenumbering>();
+  },
+  Effect.orElseSucceed(() => Option.none<VolumeRenumbering>()),
+);
+
 const inspectedRepository = (input: {
   readonly paths: Effect.Success<ReturnType<typeof resolveGitPaths>>;
   readonly snapshot: RepositorySnapshot;

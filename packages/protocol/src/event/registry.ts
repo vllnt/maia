@@ -21,6 +21,7 @@ import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
   admissionRefusedSchema,
   nodeMemoryChangedSchema,
+  nodeRepositoryReadoptedSchema,
   nodeStartedSchema,
   nodeStoppingSchema,
 } from "./lifecycle/index.js";
@@ -350,6 +351,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "principal.changed",
       "reach.changed",
       "memory.changed",
+      "repository.readopted",
       "snapshot.restored",
       "update.apply-requested",
       "update.paused",
@@ -465,6 +467,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
       payloadSchema: nodeMemoryChangedSchema,
+    },
+  ],
+  [
+    "node.repository.readopted",
+    {
+      maxPayloadBytes: LIFECYCLE_PAYLOAD_BYTES,
+      payloadSchema: nodeRepositoryReadoptedSchema,
     },
   ],
   [

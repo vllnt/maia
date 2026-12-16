@@ -1,4 +1,10 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  readdir,
+  readFile,
+  rename,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -10,6 +16,8 @@ import type { ExecutorRuntimeService } from "../../harness/conversation/index.js
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/contract/index.js";
+import { verifyProcessLaunchAuthority } from "../../runtime/process/resource/launch/index.js";
+import { readLiveTerminalLaunchContext } from "../../terminal/storage/live/index.js";
 import {
   steerUnsupported,
   testRegistration,
@@ -665,5 +673,140 @@ describe("forking a coding Session", () => {
       },
     };
     expect(results).toMatchObject([refusal, refusal]);
+  });
+});
+
+/** A coding Session create's refusal code, or its method once it succeeds. */
+const createdOrRefused = (fixture: Fixture, commandId: string) =>
+  create(fixture, commandId).then((result) =>
+    result._tag === "Failure" ? result.failure.code : result.success.method,
+  );
+
+/** What a Terminal launch in `workspaceId` checks at the process boundary: its refusal code, or none. */
+const terminalLaunch = (database: DatabaseSync, workspaceId: string) => {
+  const context = readLiveTerminalLaunchContext(database, workspaceId);
+  return Effect.runPromise(
+    Effect.result(
+      verifyProcessLaunchAuthority({
+        arguments_: [],
+        environment: {},
+        executable: "/bin/sh",
+        limits: {
+          maximumCpuTimeMilliseconds: 1000,
+          maximumMemoryBytes: 1024 * 1024,
+          maximumProcessCount: 1,
+          maximumWallTimeMilliseconds: 1000,
+        },
+        owner: {
+          commandId: "command_terminal_launch",
+          kind: "interactive-terminal",
+          terminalId: "terminal_01",
+          workspaceId,
+        },
+        repositoryAuthority: {
+          gitCommonDevice: context.gitCommonDirectoryIdentity.device.toString(),
+          gitCommonDirectory: context.gitCommonDirectory,
+          gitCommonInode: context.gitCommonDirectoryIdentity.inode.toString(),
+          rootDevice: context.rootIdentity.device.toString(),
+          rootInode: context.rootIdentity.inode.toString(),
+          rootPath: context.rootPath,
+        },
+        selectedTier: "local_user_interactive_terminal",
+        standardInput: "ignore",
+        streamLimits: {
+          maximumDataChunkBytes: 1024,
+          maximumPendingInputBytes: 1024,
+          maximumPendingOutputBytes: 1024,
+        },
+        workingDirectory: context.rootPath,
+      }),
+    ),
+  ).then((result) =>
+    result._tag === "Failure" ? result.failure.code : "admitted",
+  );
+};
+
+/** What a reboot that renumbers the volume leaves: every recorded device is the volume's old number. */
+const recordBeforeReboot = (database: DatabaseSync): void => {
+  database.exec(`
+    UPDATE repositories SET
+      root_device = CAST(root_device AS INTEGER) + 2,
+      git_common_device = CAST(git_common_device AS INTEGER) + 2;
+    UPDATE execution_worktree_identities SET
+      root_device = CAST(root_device AS INTEGER) + 2,
+      git_directory_device = CAST(git_directory_device AS INTEGER) + 2,
+      git_common_device = CAST(git_common_device AS INTEGER) + 2;
+  `);
+};
+
+const readoptedEvents = (database: DatabaseSync) =>
+  database
+    .prepare(
+      "SELECT payload_json AS payload FROM domain_events WHERE event_type = 'node.repository.readopted' ORDER BY rowid",
+    )
+    .all()
+    .map(({ payload }) => JSON.parse(String(payload)) as unknown);
+
+describe("a volume a reboot renumbered", () => {
+  it("re-adopts the Project and its Session worktree at the Node's start, so Session create and a Terminal launch work again", async () => {
+    const fixture = await fixtureWith();
+    expect(await createdOrRefused(fixture, "command_before_reboot")).toBe(
+      "session.create",
+    );
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    const [worktree] = database
+      .prepare("SELECT workspace_id AS id FROM execution_worktree_identities")
+      .all() as { readonly id: string }[];
+    if (worktree === undefined) throw new Error("No Session worktree.");
+    recordBeforeReboot(database);
+
+    expect(await createdOrRefused(fixture, "command_stuck")).toBe(
+      "repository_invalid",
+    );
+    expect(await terminalLaunch(database, fixture.workspaceId)).toBe(
+      "repository_invalid",
+    );
+    expect(await terminalLaunch(database, worktree.id)).toBe(
+      "repository_invalid",
+    );
+
+    expect(
+      await Effect.runPromise(fixture.database.readoptRenumberedVolumes),
+    ).toBe(2);
+    expect(await createdOrRefused(fixture, "command_after_reboot")).toBe(
+      "session.create",
+    );
+    expect(await terminalLaunch(database, fixture.workspaceId)).toBe(
+      "admitted",
+    );
+    expect(await terminalLaunch(database, worktree.id)).toBe("admitted");
+    expect(readoptedEvents(database)).toEqual([
+      expect.objectContaining({ subject: "repository" }),
+      expect.objectContaining({ subject: "worktree" }),
+    ]);
+    expect(
+      await Effect.runPromise(fixture.database.readoptRenumberedVolumes),
+    ).toBe(0);
+  });
+
+  it("re-adopts nothing for a root a folder or a link replaced, and every check still refuses it", async () => {
+    const fixture = await fixtureWith();
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    recordBeforeReboot(database);
+    const moved = `${fixture.repository}-moved`;
+    roots.push(moved);
+    await rename(fixture.repository, moved);
+    await symlink(moved, fixture.repository, "dir");
+
+    expect(
+      await Effect.runPromise(fixture.database.readoptRenumberedVolumes),
+    ).toBe(0);
+    expect(await createdOrRefused(fixture, "command_swapped")).toBe(
+      "repository_invalid",
+    );
+    expect(await terminalLaunch(database, fixture.workspaceId)).toBe(
+      "repository_invalid",
+    );
+    expect(readoptedEvents(database)).toEqual([]);
   });
 });

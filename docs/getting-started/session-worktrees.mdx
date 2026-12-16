@@ -193,6 +193,8 @@ maia session create --workspace <workspace-id> --connection <connection-id> --ho
 
 The path must be the worktree's root, and Git must name the same common directory (the repository's `.git` folder) as the Project's checkout, compared by device and inode, not by name. The Node checks this each time the Session starts or resumes. Right before each launch it checks that the folder still has the same device and inode, so a folder swapped after the check fails the launch with `path_invalid`. Any other folder outside the root, such as another repository or a subfolder of the worktree, fails the start with `path_invalid`.
 
+A reboot can give a volume a new device number (macOS does) while its folders keep their inodes. When it starts, before it accepts a request, the Node checks each registered repository and each Session worktree: if every folder it recorded still resolves to its own path, keeps its inode and moved with the others to one new device, the Node records the new device and journals `node.repository.readopted`. Anything else stays as recorded, so a folder swapped in, a link or a missing folder still fails every check above.
+
 A worktree is a checkout of its Project, not a new Project: `project register` refuses it with `storage_conflict`.
 
 ## Read the Git state

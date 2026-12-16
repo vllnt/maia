@@ -4,4 +4,7 @@ export {
   RepositoryInspector,
   repositoryInspectorInternals,
   repositoryPathKey,
+  type RevalidatableRepositoryIdentity,
+  type VolumeRenumbering,
+  volumeRenumbering,
 } from "./inspector.js";
