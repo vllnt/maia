@@ -9,7 +9,7 @@ import type {
   WorkspaceCodeHostShowParameters,
   WorkspaceCodeHostShowResult,
 } from "@maiaos/protocol";
-import { Duration, Effect, Schedule } from "effect";
+import { Duration, Effect, Schedule, type Scope } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionSkill, SessionSkills } from "../../skills-sync/index.js";
@@ -43,10 +43,12 @@ import {
   type SetupApproval,
   type SetupReview,
   snapshotSessionWorktree,
+  startSessionPreviewServer,
   teardownBeforeRemoval,
 } from "./lifecycle.js";
 import { sessionWorktreePolicy } from "./policy.js";
 import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
+import type { ContainedProcess } from "./setup.js";
 import { makeSessionShipGit, type SessionShipGit } from "./ship-git.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
@@ -132,6 +134,14 @@ export type SessionWorktreeService = {
   readonly snapshot: (
     record: SessionWorktreeRecord,
   ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
+  /**
+   * Starts the Session's confirmed dev server on `port` in the caller's
+   * scope, which stops it when it closes.
+   */
+  readonly startPreviewServer: (
+    sessionId: string,
+    port: number,
+  ) => Effect.Effect<ContainedProcess, NodeRuntimeError, Scope.Scope>;
 };
 
 /** The sweep that runs each Project's teardown, then removes the worktree. */
@@ -170,6 +180,16 @@ const discardLogged = (
     ),
   );
 
+/** The worktree's root path, or nothing once Git no longer finds its repository. */
+const livePath = (input: SessionWorktreeServiceInput, workspaceId: string) =>
+  requireLiveWorktree(input, workspaceId).pipe(
+    Effect.map(({ rootPath }) => rootPath),
+    Effect.catchIf(
+      (error) => error.code === "repository_invalid",
+      () => Effect.undefined,
+    ),
+  );
+
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => ({
@@ -182,14 +202,7 @@ export const makeSessionWorktreeService = (
   diff: (parameters) => diffSessionWorktree(input, parameters),
   discard: (workspaceId) => discardLogged(input, workspaceId),
   gitStatus: (parameters) => sessionGitStatus(input, parameters),
-  path: (workspaceId) =>
-    requireLiveWorktree(input, workspaceId).pipe(
-      Effect.map(({ rootPath }) => rootPath),
-      Effect.catchIf(
-        (error) => error.code === "repository_invalid",
-        () => Effect.undefined,
-      ),
-    ),
+  path: (workspaceId) => livePath(input, workspaceId),
   prepare: (sessionId, syncedSkills) =>
     prepareSessionWorktree(input, sessionId, syncedSkills),
   pruneAfter: pruneAfter(input),
@@ -198,4 +211,6 @@ export const makeSessionWorktreeService = (
   runPruning: runPruning(input),
   ship: makeSessionShipGit(shipWorktreeAccess(input)),
   snapshot: (record) => snapshotSessionWorktree(input, record),
+  startPreviewServer: (sessionId, port) =>
+    startSessionPreviewServer(input, sessionId, port),
 });

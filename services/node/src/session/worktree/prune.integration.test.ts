@@ -48,6 +48,7 @@ type Launch = {
  * containment records each launch and runs it as given.
  */
 const openProject = (input: {
+  readonly dev?: readonly string[];
   readonly teardown?: readonly string[];
   /** The teardown script's text, given the fixture root. */
   readonly teardownScript?: (root: string) => string;
@@ -73,6 +74,7 @@ const openProject = (input: {
           ["README.md", "fixture\n"],
           ["setup.sh", "printf one > setup-ran.txt\n"],
           ["teardown.sh", input.teardownScript?.(root) ?? marking],
+          ["dev.sh", "true\n"],
         ],
         contain,
         ignored: [
@@ -84,6 +86,7 @@ const openProject = (input: {
               ...(input.teardown === undefined
                 ? {}
                 : { teardown: input.teardown }),
+              ...(input.dev === undefined ? {} : { dev: input.dev }),
             }),
           ],
         ],
@@ -498,5 +501,48 @@ it.effect(
           }),
         ),
       );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the setup and teardown digest byte-identical without a dev command, and folds a dev command into it",
+  () =>
+    Effect.gen(function* () {
+      const plain = yield* withTeardown();
+      const plainSession = yield* create(plain);
+      const without = yield* preview(plain, plainSession.id, "command_plain");
+      const developmentFixture = yield* start({
+        dev: ["/bin/sh", "dev.sh"],
+        teardown: teardownCommand,
+      });
+      const developmentSession = yield* create(developmentFixture);
+      const withDevelopment = yield* preview(
+        developmentFixture,
+        developmentSession.id,
+        "command_dev",
+      );
+
+      expect(without.dev).toBeUndefined();
+      expect(without.setupDigest).toBe(
+        hash(
+          canonicalJson({
+            command: without.setup.command,
+            files: without.setup.files,
+            teardown: without.teardown,
+          }),
+        ),
+      );
+      expect(withDevelopment.dev?.command).toEqual(["/bin/sh", "dev.sh"]);
+      expect(withDevelopment.setupDigest).toBe(
+        hash(
+          canonicalJson({
+            command: withDevelopment.setup.command,
+            dev: withDevelopment.dev,
+            files: withDevelopment.setup.files,
+            teardown: withDevelopment.teardown,
+          }),
+        ),
+      );
+      expect(withDevelopment.setupDigest).not.toBe(without.setupDigest);
     }).pipe(Effect.scoped),
 );

@@ -2,6 +2,8 @@
 export const sessionWorktreePolicy = {
   /** The person-authored file in the canonical checkout. */
   configPath: ".maia/worktree.json",
+  /** A dev server stops at this ceiling, of wall time and of CPU time, if its Session has not stopped it. */
+  devWallTimeMilliseconds: 12 * 60 * 60 * 1000,
   /** The largest ref listing a branch read takes from Git at once. */
   maximumBranchListBytes: 1024 * 1024,
   maximumConfigBytes: 16 * 1024,

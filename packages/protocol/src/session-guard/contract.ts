@@ -133,6 +133,8 @@ const workerOperations = [
   "browser.close",
   "browser.navigate",
   "browser.open",
+  "browser.preview.start",
+  "browser.preview.stop",
   "browser.screenshot",
   "browser.snapshot",
   "context.show",

@@ -28,7 +28,7 @@ import { runRepositoryGit } from "../lib/process.mjs";
 
 /** @typedef {Readonly<{ failed: boolean; message: string }>} Verdict */
 
-const acceptanceKeys = [
+export const acceptanceKeys = [
   "Growth-Accepted",
   "Instruction-Budget-Accepted",
   "Metrics-Accepted",
