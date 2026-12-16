@@ -1,0 +1,318 @@
+{
+  "record": {
+    "installs": [
+      {
+        "asked": "0.1.0-canary.407",
+        "version": "0.1.0-canary.407"
+      },
+      {
+        "asked": "canary",
+        "version": "0.1.0-canary.408"
+      }
+    ],
+    "older": "0.1.0-canary.407",
+    "tags": {
+      "@maiaos/protocol": {
+        "canary": "0.1.0-canary.408",
+        "latest": "0.1.0-canary.408"
+      },
+      "@maiaos/sdk": {
+        "canary": "0.1.0-canary.408",
+        "latest": "0.1.0-canary.408"
+      },
+      "@maiaos/agent": {
+        "canary": "0.1.0-canary.408",
+        "latest": "0.1.0-canary.408"
+      },
+      "@maiaos/client-core": {
+        "canary": "0.1.0-canary.408",
+        "latest": "0.1.0-canary.408"
+      },
+      "@maiaos/cli": {
+        "canary": "0.1.0-canary.408",
+        "latest": "0.1.0-canary.408"
+      },
+      "@maiaos/node": {
+        "canary": "0.1.0-canary.408",
+        "latest": "0.1.0-canary.408"
+      }
+    },
+    "stages": [
+      {
+        "after": {
+          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+          "pid": 3096149
+        },
+        "cli": {
+          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+          "version": "0.1.0-canary.407"
+        },
+        "history": [
+          {
+            "role": "user",
+            "text": "Reply with apricot."
+          },
+          {
+            "role": "tool",
+            "text": "git status"
+          },
+          {
+            "role": "assistant",
+            "text": "Heard: Reply with apricot."
+          }
+        ],
+        "node": {
+          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+          "pid": 3096149
+        },
+        "session": "session_8f044376253e49e2b8ca2f4afbe679d2",
+        "turn": "turn_5b1c91b546354bb2bb95e9726c5189c9",
+        "use": {
+          "applied": true,
+          "asked": "0.1.0-canary.407",
+          "selected": {
+            "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
+            "profile": "default",
+            "version": "0.1.0-canary.407"
+          }
+        }
+      },
+      {
+        "after": {
+          "commit": "9989c773fd1170ec92f2ed7d6ee86cdfa49dcb65",
+          "pid": 3107294
+        },
+        "cli": {
+          "commit": "9989c773fd1170ec92f2ed7d6ee86cdfa49dcb65",
+          "version": "0.1.0-canary.408"
+        },
+        "history": [
+          {
+            "role": "user",
+            "text": "Reply with apricot."
+          },
+          {
+            "role": "tool",
+            "text": "git status"
+          },
+          {
+            "role": "assistant",
+            "text": "Heard: Reply with apricot."
+          },
+          {
+            "role": "user",
+            "text": "Reply with basil."
+          },
+          {
+            "role": "tool",
+            "text": "git status"
+          },
+          {
+            "role": "assistant",
+            "text": "Heard: Reply with basil."
+          }
+        ],
+        "node": {
+          "commit": "9989c773fd1170ec92f2ed7d6ee86cdfa49dcb65",
+          "pid": 3107294
+        },
+        "session": "session_8f044376253e49e2b8ca2f4afbe679d2",
+        "turn": "turn_10cbcb2f074a41a19fc653f89fa890ca",
+        "use": {
+          "applied": true,
+          "asked": "canary",
+          "selected": {
+            "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
+            "previous": "0.1.0-canary.407",
+            "profile": "default",
+            "version": "0.1.0-canary.408"
+          }
+        }
+      },
+      {
+        "after": {
+          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+          "pid": 3112924
+        },
+        "cli": {
+          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+          "version": "0.1.0-canary.407"
+        },
+        "history": [
+          {
+            "role": "user",
+            "text": "Reply with apricot."
+          },
+          {
+            "role": "tool",
+            "text": "git status"
+          },
+          {
+            "role": "assistant",
+            "text": "Heard: Reply with apricot."
+          },
+          {
+            "role": "user",
+            "text": "Reply with basil."
+          },
+          {
+            "role": "tool",
+            "text": "git status"
+          },
+          {
+            "role": "assistant",
+            "text": "Heard: Reply with basil."
+          },
+          {
+            "role": "user",
+            "text": "Reply with cedar."
+          },
+          {
+            "role": "tool",
+            "text": "git status"
+          },
+          {
+            "role": "assistant",
+            "text": "Heard: Reply with cedar."
+          }
+        ],
+        "node": {
+          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+          "pid": 3112924
+        },
+        "session": "session_8f044376253e49e2b8ca2f4afbe679d2",
+        "turn": "turn_44fad79a1d894bb1850453fd0228b5d0",
+        "use": {
+          "applied": true,
+          "asked": "previous",
+          "selected": {
+            "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
+            "previous": "0.1.0-canary.408",
+            "profile": "default",
+            "version": "0.1.0-canary.407"
+          }
+        }
+      }
+    ]
+  },
+  "world": [
+    [
+      "version",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "version",
+            "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+            "name": "maia",
+            "protocol": "maia.protocol/v1alpha1",
+            "version": "0.1.0-canary.407"
+          }
+        }
+      }
+    ],
+    [
+      "status",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "status",
+            "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+            "lifecycle": "ready",
+            "pid": 3112924,
+            "profile": "default"
+          }
+        }
+      }
+    ],
+    [
+      "session history read session_8f044376253e49e2b8ca2f4afbe679d2",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.history.read",
+            "result": {
+              "executor": "codex-cli",
+              "messages": [
+                {
+                  "index": 0,
+                  "role": "user",
+                  "text": "Reply with apricot.",
+                  "truncated": false,
+                  "turnId": "turn_5b1c91b546354bb2bb95e9726c5189c9"
+                },
+                {
+                  "index": 1,
+                  "role": "tool",
+                  "text": "git status",
+                  "toolName": "command",
+                  "toolOutcome": "succeeded",
+                  "truncated": false,
+                  "turnId": "turn_5b1c91b546354bb2bb95e9726c5189c9"
+                },
+                {
+                  "index": 2,
+                  "role": "assistant",
+                  "text": "Heard: Reply with apricot.",
+                  "truncated": false,
+                  "turnId": "turn_5b1c91b546354bb2bb95e9726c5189c9"
+                },
+                {
+                  "index": 3,
+                  "role": "user",
+                  "text": "Reply with basil.",
+                  "truncated": false,
+                  "turnId": "turn_10cbcb2f074a41a19fc653f89fa890ca"
+                },
+                {
+                  "index": 4,
+                  "role": "tool",
+                  "text": "git status",
+                  "toolName": "command",
+                  "toolOutcome": "succeeded",
+                  "truncated": false,
+                  "turnId": "turn_10cbcb2f074a41a19fc653f89fa890ca"
+                },
+                {
+                  "index": 5,
+                  "role": "assistant",
+                  "text": "Heard: Reply with basil.",
+                  "truncated": false,
+                  "turnId": "turn_10cbcb2f074a41a19fc653f89fa890ca"
+                },
+                {
+                  "index": 6,
+                  "role": "user",
+                  "text": "Reply with cedar.",
+                  "truncated": false,
+                  "turnId": "turn_44fad79a1d894bb1850453fd0228b5d0"
+                },
+                {
+                  "index": 7,
+                  "role": "tool",
+                  "text": "git status",
+                  "toolName": "command",
+                  "toolOutcome": "succeeded",
+                  "truncated": false,
+                  "turnId": "turn_44fad79a1d894bb1850453fd0228b5d0"
+                },
+                {
+                  "index": 8,
+                  "role": "assistant",
+                  "text": "Heard: Reply with cedar.",
+                  "truncated": false,
+                  "turnId": "turn_44fad79a1d894bb1850453fd0228b5d0"
+                }
+              ],
+              "method": "session.history.read",
+              "nativeId": "thread_0001",
+              "offset": 0
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

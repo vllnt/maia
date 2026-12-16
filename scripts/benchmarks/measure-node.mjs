@@ -298,17 +298,21 @@ export const memoryOf = (pid, root, proc = "/proc") => {
 };
 
 /**
- * Stops the Node and anything left from it, removes the fixture, then
- * releases its guard.
+ * Stops the Node, every Node the fixture still tracks and anything left
+ * from them, removes the fixture, then releases its guard.
  * @param {Guarded} fixture @param {RunningNode} [node]
  */
 export const tearDown = async (fixture, node) => {
   try {
     if (node?.child !== undefined) await stop(node.child);
-    else if (node !== undefined) {
-      await stopNode(node.pid);
-      forget(fixture, node.pid);
-    }
+    // A Node the fixture forgot has stopped, and its PID may name another
+    // process by now; a Node it still tracks, such as one a story started
+    // after `node`, gets SIGTERM and time to exit before the SIGKILL below.
+    await [...fixture.nodes].reduce(async (previous, pid) => {
+      await previous;
+      await stopNode(pid);
+      forget(fixture, pid);
+    }, Promise.resolve());
   } finally {
     fixture.nodes.forEach((pid) => {
       try {
@@ -754,11 +758,13 @@ const setUpNode = async (fixture, state, { published, warm, wide }) => {
  * when the host cannot run the agent sandbox; for the published packages,
  * the Node then starts again with host authority allowed, and the settings
  * say so. `product` runs installed programs in place of this checkout's
- * build; `wide` lets 64 Sessions stay open.
- * @param {Readonly<{ product?: Product; warm?: boolean; wide?: boolean }>} [options]
+ * build; `wide` lets 64 Sessions stay open; `prepare` runs on the fixture
+ * before its Node first starts.
+ * @param {Readonly<{ prepare?: (fixture: Guarded) => Promise<void>; product?: Product; warm?: boolean; wide?: boolean }>} [options]
  * @returns {Promise<Ready>}
  */
 export const readyNode = async ({
+  prepare,
   product,
   warm = false,
   wide = false,
@@ -767,6 +773,7 @@ export const readyNode = async ({
   /** @type {{ node?: RunningNode }} */
   const state = {};
   try {
+    await prepare?.(fixture);
     return await setUpNode(fixture, state, {
       published: product !== undefined,
       warm,
