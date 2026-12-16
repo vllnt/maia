@@ -60,7 +60,9 @@ type Exchange = {
 };
 
 /** An `http:` URL's port, 80 when it names none. */
-const portOf = (url: URL): number => (url.port === "" ? 80 : Number(url.port));
+/** The port an http URL names, 80 when it names none. */
+export const portOf = (url: URL): number =>
+  url.port === "" ? 80 : Number(url.port);
 
 /** Sends the request upstream to the checked address and streams the answer back. */
 const relay = ({ request, response }: Exchange, address: string, url: URL) => {
@@ -103,7 +105,7 @@ const forwardRequest = (link: Link, exchange: Exchange): void => {
   }
   const target = { host: url.hostname, port: portOf(url) };
   link.run(
-    Effect.map(resolveHost(link.gate, target, grant.network), (found) => {
+    Effect.map(resolveHost(link.gate, target, grant), (found) => {
       if (found.admitted) {
         relay(exchange, found.address, url);
         return;
@@ -153,7 +155,7 @@ const tunnel = (link: Link, connection: Connection): void => {
     return;
   }
   link.run(
-    Effect.map(resolveHost(link.gate, target, grant.network), (found) => {
+    Effect.map(resolveHost(link.gate, target, grant), (found) => {
       if (found.admitted) {
         splice(connection, target.port, found.address);
         return;

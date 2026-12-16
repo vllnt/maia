@@ -104,8 +104,11 @@ export {
 } from "./turn/storage/index.js";
 export {
   bubblewrapReady,
+  type ContainedProcess,
   type ContainedScriptRunner,
+  type ContainedServer,
   makeBubblewrapScriptRunner,
+  makeBubblewrapServer,
   makeContainedScriptRunner,
   makeSessionWorktreeService,
   readFileInside,

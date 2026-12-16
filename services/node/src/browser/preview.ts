@@ -1,0 +1,320 @@
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Schedule,
+  Scope,
+  type Semaphore,
+} from "effect";
+
+import type { listSessionPortLeases, PortProbe } from "../port-lease/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+import type { ManagedProcessExit } from "../runtime/process/resource/contract/index.js";
+import { wrapStoreRead } from "../storage/journal/index.js";
+
+import { PREVIEW_HOST } from "./gate.js";
+import type { BrowserHostService } from "./host.js";
+
+/** A running dev server: how it ends, once it does. */
+export type PreviewServer = {
+  readonly exit: Effect.Effect<ManagedProcessExit, NodeRuntimeError>;
+};
+
+/**
+ * Where a Session's dev server comes from: the Project's confirmed dev
+ * command, started on `port` in the caller's scope, which stops it.
+ */
+export type PreviewServers = {
+  readonly start: (
+    sessionId: string,
+    port: number,
+  ) => Effect.Effect<PreviewServer, NodeRuntimeError, Scope.Scope>;
+};
+
+/**
+ * Preview servers from a source the Node builds after its browser: a
+ * start waits until `ready` holds that source.
+ */
+export const deferredPreviewServers = <
+  TSource extends { readonly startPreviewServer: PreviewServers["start"] },
+>(
+  ready: Deferred.Deferred<TSource>,
+): PreviewServers => ({
+  start: (sessionId, port) =>
+    Effect.flatMap(Deferred.await(ready), (source) =>
+      source.startPreviewServer(sessionId, port),
+    ),
+});
+
+/** How a preview ended without a request: its server exited, or its Session ended. */
+export type PreviewEnding =
+  | {
+      readonly code?: null | number;
+      readonly kind: "browser.preview.exited";
+      readonly signal?: null | string;
+      readonly state: string;
+    }
+  | {
+      readonly kind: "browser.preview.stopped";
+      readonly reason: "session_ended";
+    };
+
+/** What a preview answers and its receipt keeps. */
+export type PreviewView = {
+  readonly leaseId: string;
+  readonly port: number;
+  readonly url: string;
+};
+
+/** A Session's running preview: its server's scope and the fiber that watches it exit. */
+type Running = {
+  readonly scope: Scope.Closeable;
+  readonly watcher: Fiber.Fiber<void>;
+};
+
+/** The previews of one browser service, one per Session at most. */
+export type Previews = {
+  readonly host: BrowserHostService;
+  readonly lock: Semaphore.Semaphore;
+  /** Records how a preview's server ended by itself, or why the Node stopped it. */
+  readonly onEnded: (
+    sessionId: string,
+    ended: PreviewEnding,
+  ) => Effect.Effect<void>;
+  readonly previewServers?: PreviewServers;
+  readonly probe: PortProbe;
+  readonly readLeases: (
+    sessionId: string,
+  ) => ReturnType<typeof listSessionPortLeases>;
+  readonly running: Map<string, Running>;
+  /** The browser service's own scope, which outlives each request. */
+  readonly scope: Scope.Scope;
+};
+
+/** How long a dev server has to listen on its port. */
+const READY_WITHIN = Duration.seconds(60);
+
+const previewFailed = (message: string) =>
+  makeNodeRuntimeError("browser_preview_failed", message);
+
+const exitText = (exit: ManagedProcessExit): string =>
+  exit.state === "exited"
+    ? `exited with code ${String(exit.code)}${exit.signal === null ? "" : ` (${exit.signal})`}`
+    : `ended (${exit.state})`;
+
+/** Waits until the server listens on `port`; it fails when the server exits first or stays silent too long. */
+const awaitReady = (previews: Previews, server: PreviewServer, port: number) =>
+  Effect.raceFirst(
+    previews.probe.listening(port).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(Duration.millis(200)),
+        until: (listening) => listening,
+      }),
+      Effect.asVoid,
+      Effect.timeoutOrElse({
+        duration: READY_WITHIN,
+        orElse: () =>
+          Effect.fail(
+            makeNodeRuntimeError(
+              "deadline_exceeded",
+              `The dev server did not listen on ${PREVIEW_HOST}:${String(port)} within 60 seconds: have it listen on the HOST and PORT the Node sets.`,
+            ),
+          ),
+      }),
+    ),
+    server.exit.pipe(
+      Effect.flatMap((exit) =>
+        Effect.fail(
+          previewFailed(
+            `The dev server ${exitText(exit)} before it listened on port ${String(port)}.`,
+          ),
+        ),
+      ),
+    ),
+  );
+
+/** Stops the Session's preview, if any; answers whether one ran. */
+const stopRunning = (
+  previews: Previews,
+  sessionId: string,
+): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    const running = previews.running.get(sessionId);
+    if (running === undefined) return false;
+    previews.running.delete(sessionId);
+    yield* previews.host.allowPreview(sessionId);
+    yield* Fiber.interrupt(running.watcher);
+    yield* Scope.close(running.scope, Exit.void);
+    return true;
+  });
+
+/** When the server ends by itself, the Node closes the preview and records how it ended. */
+const watchExit = (
+  previews: Previews,
+  sessionId: string,
+  input: { readonly scope: Scope.Closeable; readonly server: PreviewServer },
+) =>
+  input.server.exit.pipe(
+    Effect.exit,
+    Effect.flatMap((ended) =>
+      previews.lock.withPermits(1)(
+        Effect.gen(function* () {
+          if (previews.running.get(sessionId)?.scope !== input.scope) return;
+          previews.running.delete(sessionId);
+          yield* previews.host.allowPreview(sessionId);
+          yield* Scope.close(input.scope, Exit.void);
+          const exit = Exit.isSuccess(ended) ? ended.value : undefined;
+          yield* previews.onEnded(sessionId, {
+            kind: "browser.preview.exited",
+            ...(exit?.state === "exited"
+              ? { code: exit.code, signal: exit.signal }
+              : {}),
+            state: exit?.state ?? "unknown",
+          });
+        }),
+      ),
+    ),
+  );
+
+/** The Session's active lease with this ID, and its first port. */
+const leasedPort = (
+  previews: Previews,
+  sessionId: string,
+  leaseId: string,
+): Effect.Effect<number, NodeRuntimeError> =>
+  wrapStoreRead(() => previews.readLeases(sessionId)).pipe(
+    Effect.flatMap((leases) => {
+      const port = leases.find(({ lease }) => lease.leaseId === leaseId)?.lease
+        .ports[0];
+      return port === undefined
+        ? Effect.fail(
+            makeNodeRuntimeError(
+              "resource_not_found",
+              "The Session holds no active port lease with that ID: lease a port with port.lease.acquire, then name its leaseId.",
+            ),
+          )
+        : Effect.succeed(port);
+    }),
+  );
+
+/** The Node's preview servers, or a refusal when it runs none. */
+const serversOf = (
+  previews: Previews,
+): Effect.Effect<PreviewServers, NodeRuntimeError> =>
+  previews.previewServers === undefined
+    ? Effect.fail(previewFailed("This Node runs no dev server."))
+    : Effect.succeed(previews.previewServers);
+
+/** Refuses a leased port something already listens on, so the page the browser opens is the preview's. */
+const requireFreePort = (
+  previews: Previews,
+  port: number,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.flatMap(previews.probe.listening(port), (listening) =>
+    listening
+      ? Effect.fail(
+          previewFailed(
+            `Something already listens on the leased port ${String(port)}: stop it, then start the preview.`,
+          ),
+        )
+      : Effect.void,
+  );
+
+/** Starts the server in a scope of its own, which a failure before the server listens closes. */
+const launch = (
+  previews: Previews,
+  servers: PreviewServers,
+  target: { readonly port: number; readonly sessionId: string },
+) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const server = yield* servers.start(target.sessionId, target.port).pipe(
+      Effect.tap((started) => awaitReady(previews, started, target.port)),
+      Scope.provide(scope),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    );
+    return { scope, server };
+  });
+
+/** Records the ready server, watches it exit and admits its port in the Session's browser. */
+const admitRunning = (
+  previews: Previews,
+  sessionId: string,
+  started: Effect.Success<ReturnType<typeof launch>> & {
+    readonly port: number;
+  },
+) =>
+  Effect.gen(function* () {
+    const watcher = yield* Effect.forkIn(
+      watchExit(previews, sessionId, started),
+      previews.scope,
+    );
+    previews.running.set(sessionId, { scope: started.scope, watcher });
+    yield* previews.host.allowPreview(sessionId, started.port);
+    yield* Effect.logInfo(
+      "maia.node.browser.preview_ready",
+      new Map<string, unknown>([
+        ["port", started.port],
+        ["sessionId", sessionId],
+      ]),
+    );
+  });
+
+/**
+ * Starts the Session's dev server on its leased port and admits that one
+ * loopback URL in its browser. An earlier preview of the Session stops
+ * first; the port must be free, so the page the browser opens is this
+ * server's.
+ */
+export const startPreview = (
+  previews: Previews,
+  sessionId: string,
+  leaseId: string,
+): Effect.Effect<PreviewView, NodeRuntimeError> =>
+  previews.lock.withPermits(1)(
+    Effect.gen(function* () {
+      const servers = yield* serversOf(previews);
+      const port = yield* leasedPort(previews, sessionId, leaseId);
+      yield* stopRunning(previews, sessionId);
+      yield* requireFreePort(previews, port);
+      const started = yield* launch(previews, servers, { port, sessionId });
+      yield* admitRunning(previews, sessionId, { ...started, port });
+      return { leaseId, port, url: `http://${PREVIEW_HOST}:${String(port)}/` };
+    }),
+  );
+
+/** Stops the Session's preview; answers whether one ran. */
+export const stopPreview = (
+  previews: Previews,
+  sessionId: string,
+): Effect.Effect<boolean> =>
+  previews.lock.withPermits(1)(stopRunning(previews, sessionId));
+
+/** The Session ended: its preview stops, and the journal says why. */
+export const stopEndedPreview = (
+  previews: Previews,
+  sessionId: string,
+): Effect.Effect<void> =>
+  stopPreview(previews, sessionId).pipe(
+    Effect.flatMap((stopped) =>
+      stopped
+        ? previews.onEnded(sessionId, {
+            kind: "browser.preview.stopped",
+            reason: "session_ended",
+          } as const)
+        : Effect.void,
+    ),
+  );
+
+/** Stops every preview, as the browser service's scope ends. */
+export const stopAllPreviews = (previews: Previews): Effect.Effect<void> =>
+  Effect.forEach(
+    [...previews.running.keys()],
+    (sessionId) => stopPreview(previews, sessionId),
+    { discard: true },
+  );

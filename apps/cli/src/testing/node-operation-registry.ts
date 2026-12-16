@@ -209,6 +209,8 @@ const inventoryRows = [
   [1, "browser.act", "call"],
   [1, "browser.screenshot", "call"],
   [1, "browser.close", "call"],
+  [1, "browser.preview.start", "call"],
+  [1, "browser.preview.stop", "call"],
   [1, "source-control.status", "call"],
   [1, "source-control.repositories.list", "call"],
   [1, "editor.list", "call"],

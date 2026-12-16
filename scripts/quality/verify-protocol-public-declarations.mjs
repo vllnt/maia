@@ -73,9 +73,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * Project archive and restore (PROJECT-LIFECYCLE: four preview and confirm
  * schemas, and the optional archive time every Project result now expands)
  * beside it bring it to 2,488,475 B.
+ * A Session's dev server preview (`browser.preview.start` and `.stop`, their
+ * results, and the dev script a setup preview names) brings it to
+ * 2,497,985 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_488_475 + 8 * 1024;
+const maximumGraphBytes = 2_497_985 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

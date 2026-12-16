@@ -11,8 +11,9 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { CurrentNodeSettings } from "../settings/index.js";
 
-import type { PortProbe } from "./bind-probe.js";
+import { type PortProbe, systemPortProbe } from "./bind-probe.js";
 import type {
   PortLeaseActor,
   PortLeaseRequest,
@@ -20,6 +21,7 @@ import type {
 } from "./contract.js";
 import {
   BROWSER_BLOCKED_PORTS,
+  parsePortLeaseRange,
   portLeasePolicy,
   type PortLeaseRange,
 } from "./policy.js";
@@ -346,5 +348,19 @@ export const makePortLeaseService = Effect.fn("PortLease.makeService")(
       execute: execute(context),
       leasedPorts: leasedPorts(context),
     } satisfies PortLeaseService;
+  },
+);
+
+/** A Node's advisory port leases over `store`; an invalid range disables leasing, never the Node. */
+export const makeNodePortLeaseService = Effect.fn("PortLease.makeNodeService")(
+  function* (store: PortLeaseStore) {
+    const range = parsePortLeaseRange((yield* CurrentNodeSettings).portRange);
+    if (range === undefined)
+      yield* Effect.logWarning("maia.node.port_lease_range_invalid");
+    return yield* makePortLeaseService({
+      probe: systemPortProbe,
+      ...(range === undefined ? {} : { range }),
+      store,
+    });
   },
 );

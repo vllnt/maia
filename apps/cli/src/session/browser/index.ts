@@ -4,6 +4,8 @@ export {
   runSessionBrowserClose,
   runSessionBrowserNavigate,
   runSessionBrowserOpen,
+  runSessionBrowserPreviewStart,
+  runSessionBrowserPreviewStop,
   runSessionBrowserScreenshot,
   runSessionBrowserSnapshot,
 } from "./browser.js";

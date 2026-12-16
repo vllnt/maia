@@ -265,6 +265,8 @@ session browser act <session-id> <click|type|press|select> <ref> [--text <text> 
 session browser close <session-id> [--command-id <id>]
 session browser navigate <session-id> <url> [--command-id <id>]
 session browser open <session-id> [--command-id <id>]
+session browser preview start <session-id> --lease-id <id> [--command-id <id>]
+session browser preview stop <session-id> [--command-id <id>]
 session browser screenshot <session-id> [--full-page] [--before <artifact-id>] [--out <path>] [--command-id <id>]
 session browser snapshot <session-id> [--max-bytes <1024..65536>]
 session command list --session <session-id>

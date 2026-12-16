@@ -101,17 +101,37 @@ const DRIVER_TEXT: Readonly<Record<NonNullable<BrowserDriver>, string>> = {
 const driverText = (driver: BrowserDriver): string | undefined =>
   driver === undefined ? undefined : DRIVER_TEXT[driver];
 
+/** The opened browser's Session, network scope, driver and opening time. */
+const openEntries = ({
+  browser,
+  sessionId,
+}: Extract<BrowserResult, { readonly method: "browser.open" }>): Entries => [
+  ["Session", sessionId],
+  ["Network", browser.network],
+  ["Driver", driverText(browser.driver)],
+  ["Opened", browser.openedAt],
+];
+
+/** The dev server preview's URL, its leased port and the lease. */
+const previewEntries = ({
+  leaseId,
+  port,
+  url,
+}: Extract<
+  BrowserResult,
+  { readonly method: "browser.preview.start" }
+>["preview"]): Entries => [
+  ["URL", url],
+  ["Port", String(port)],
+  ["Lease", leaseId],
+];
+
 const detailEntries = (
   result: Exclude<BrowserResult, { readonly method: "browser.snapshot" }>,
 ): Entries => {
   switch (result.method) {
     case "browser.open":
-      return [
-        ["Session", result.sessionId],
-        ["Network", result.browser.network],
-        ["Driver", driverText(result.browser.driver)],
-        ["Opened", result.browser.openedAt],
-      ];
+      return openEntries(result);
     case "browser.navigate":
       return [
         ...pageEntries(result.page),
@@ -129,6 +149,10 @@ const detailEntries = (
       return [...imageEntries(result.image), ...pairEntries(result.pair)];
     case "browser.close":
       return [["Closed", result.closed ? "yes" : "no browser was open"]];
+    case "browser.preview.start":
+      return previewEntries(result.preview);
+    case "browser.preview.stop":
+      return [["Stopped", result.stopped ? "yes" : "no preview was running"]];
   }
 };
 
@@ -329,4 +353,39 @@ export const runSessionBrowserClose = (
       sessionId: sessionOf(parsed, 1),
     });
     return yield* send(context, "browser.close", parameters);
+  });
+
+/** `maia session browser preview start <session-id> --lease-id <id>`: the Session's dev server on its leased port. */
+export const runSessionBrowserPreviewStart = (
+  tokens: readonly string[],
+  context: BrowserContext,
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
+  Effect.gen(function* () {
+    const parsed = parseOptionsWith(
+      tokens,
+      spec(["--command-id", "--lease-id"]),
+    );
+    const leaseId = parsed.options.get("--lease-id");
+    if (leaseId === undefined)
+      return yield* Effect.fail(
+        new CliArgumentError("Name the Session's port lease with --lease-id."),
+      );
+    const parameters = yield* withCommandId(parsed, {
+      leaseId,
+      sessionId: sessionOf(parsed, 1),
+    });
+    return yield* send(context, "browser.preview.start", parameters);
+  });
+
+/** `maia session browser preview stop <session-id>`. */
+export const runSessionBrowserPreviewStop = (
+  tokens: readonly string[],
+  context: BrowserContext,
+): Effect.Effect<number, CliArgumentError, SecureRandom.SecureRandom> =>
+  Effect.gen(function* () {
+    const parsed = parseOptionsWith(tokens, spec(["--command-id"]));
+    const parameters = yield* withCommandId(parsed, {
+      sessionId: sessionOf(parsed, 1),
+    });
+    return yield* send(context, "browser.preview.stop", parameters);
   });

@@ -67,11 +67,13 @@ import { idleHostCapacity } from "./host-capacity.js";
  * session_list (SESSION-TRIAGE) fits within it after a trim of
  * session_list's own description (measured 52,684 bytes).
  * browser_screenshot's `before` (VISUAL-VERIFY) takes it to the measured
- * 52,995 bytes, which this review sets.
+ * 52,995 bytes, which this review sets. Its dev preview tools,
+ * browser_preview_start and browser_preview_stop, take it to the
+ * measured 54,425 bytes.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
-const MAX_TOOL_LIST_BYTES = 52_995;
+const MAX_TOOL_LIST_BYTES = 54_425;
 
 const succeeded = (result: CoordinatorToolResult): unknown => {
   expect(result.isError, JSON.stringify(result.value)).toBe(false);

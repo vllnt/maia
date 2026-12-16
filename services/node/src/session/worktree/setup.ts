@@ -10,7 +10,7 @@ import {
 } from "node:path";
 
 import { EXECUTOR_HOST_ERROR_CODES } from "@maiaos/protocol";
-import { Effect, type FileSystem, Option, Stream } from "effect";
+import { Effect, type FileSystem, Option, type Scope, Stream } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
@@ -39,8 +39,8 @@ import {
 } from "./files/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
-/** Which of the Project's two scripts a command is: it names the script in refusals. */
-export type ProjectScriptRole = "setup" | "teardown";
+/** Which of the Project's scripts a command is: it names the script in refusals. */
+export type ProjectScriptRole = "dev" | "setup" | "teardown";
 
 /** The verified worktree a Project setup command runs in. */
 export type SetupWorktree = {
@@ -57,6 +57,8 @@ export type SessionWorktreeSetupInput = {
   readonly command: readonly string[];
   /** The start command the setup belongs to. */
   readonly commandId: string;
+  /** Variables the command gets beside the Node's own, such as the port a dev server listens on. */
+  readonly environment?: Readonly<Record<string, string>>;
   /**
    * Whether the command may read the repository's Git directory: not when its
    * configuration holds a credential, such as a remote URL with a token.
@@ -233,17 +235,22 @@ const runManaged = Effect.fn("SessionWorktree.runSetup")(function* (
   return { cleanup, exit } as const;
 });
 
-/** A shorter limit the caller asks for, never a longer one than setup's. */
+/** A dev server serves until its Session stops it, within its own ceiling. */
+const ceilingOf = (input: SessionWorktreeSetupInput): number =>
+  input.role === "dev"
+    ? sessionWorktreePolicy.devWallTimeMilliseconds
+    : sessionWorktreePolicy.setupWallTimeMilliseconds;
+
+/** A shorter limit the caller asks for, never a longer one than the script's ceiling. */
 const wallTimeOf = (input: SessionWorktreeSetupInput): number =>
-  Math.min(
-    input.wallTimeMilliseconds ??
-      sessionWorktreePolicy.setupWallTimeMilliseconds,
-    sessionWorktreePolicy.setupWallTimeMilliseconds,
-  );
+  Math.min(input.wallTimeMilliseconds ?? ceilingOf(input), ceilingOf(input));
 
 const setupLimits = (input: SessionWorktreeSetupInput) =>
   ({
-    maximumCpuTimeMilliseconds: sessionWorktreePolicy.setupCpuTimeMilliseconds,
+    maximumCpuTimeMilliseconds:
+      input.role === "dev"
+        ? sessionWorktreePolicy.devWallTimeMilliseconds
+        : sessionWorktreePolicy.setupCpuTimeMilliseconds,
     maximumMemoryBytes: sessionWorktreePolicy.setupMemoryBytes,
     maximumProcessCount: sessionWorktreePolicy.setupProcessCount,
     maximumWallTimeMilliseconds: wallTimeOf(input),
@@ -565,10 +572,10 @@ const runContained = Effect.fn("SessionWorktree.runContained")(function* (
   setup: SessionWorktreeSetupInput,
 ) {
   const launch = yield* containedLaunch(input, setup);
-  const environment = setupEnvironment(
-    input.environment,
-    setup.temporaryDirectory,
-  );
+  const environment = {
+    ...setupEnvironment(input.environment, setup.temporaryDirectory),
+    ...setup.environment,
+  };
   const managed = yield* Effect.scoped(
     runManaged(
       input.manager,
@@ -589,6 +596,50 @@ export const makeContainedScriptRunner =
   (setup) =>
     runContained(input, setup);
 
+/** A command that keeps running: how it ends, once it does. */
+export type ContainedProcess = {
+  readonly exit: Effect.Effect<ManagedProcessExit, NodeRuntimeError>;
+};
+
+/**
+ * The contained script runner for a command that keeps running, such as a
+ * dev server: it starts the command in the caller's scope, which stops the
+ * command and its whole tree when it closes, and drains its output.
+ */
+export type ContainedServer = (
+  input: SessionWorktreeSetupInput,
+) => Effect.Effect<ContainedProcess, NodeRuntimeError, Scope.Scope>;
+
+const serveContained = Effect.fn("SessionWorktree.serveContained")(function* (
+  input: SessionWorktreeSetupRunnerInput,
+  setup: SessionWorktreeSetupInput,
+) {
+  const launch = yield* containedLaunch(input, setup);
+  const environment = {
+    ...setupEnvironment(input.environment, setup.temporaryDirectory),
+    ...setup.environment,
+  };
+  const process_ = yield* input.manager.spawn(
+    launchRequest(setup, launch, environment),
+  );
+  yield* setup.onSpawn;
+  if (process_.control !== "process")
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The dev command received an invalid control authority.",
+      ),
+    );
+  yield* Effect.forkScoped(drainOutput(process_));
+  return { exit: process_.exit } satisfies ContainedProcess;
+});
+
+/** The contained server over the Node's process manager, with the same environment rules as setup. */
+export const makeContainedServer =
+  (input: SessionWorktreeSetupRunnerInput): ContainedServer =>
+  (setup) =>
+    serveContained(input, setup);
+
 /** The Project setup over the contained script runner: an exit other than 0 fails the setup. */
 export const setupRunnerOver =
   (run: ContainedScriptRunner): SessionWorktreeSetupRunner =>
@@ -604,22 +655,35 @@ export const makeSessionWorktreeSetupRunner = (
 ): SessionWorktreeSetupRunner =>
   setupRunnerOver(makeContainedScriptRunner(input));
 
+type BubblewrapRunnerInput = Omit<
+  SessionWorktreeSetupRunnerInput,
+  "contain"
+> & {
+  readonly nodePaths: NodePrivatePaths;
+};
+
+const inBubblewrap = (
+  input: BubblewrapRunnerInput,
+): SessionWorktreeSetupRunnerInput => ({
+  ...input,
+  contain: bubblewrapContainment({
+    ...input,
+    hidden: setupHiddenFolders(input.nodePaths),
+  }),
+});
+
 /**
  * The runner a Node composes: every command runs inside bubblewrap, out of
  * sight of the user's home and the Node's own folders.
  */
 export const makeBubblewrapScriptRunner = (
-  input: Omit<SessionWorktreeSetupRunnerInput, "contain"> & {
-    readonly nodePaths: NodePrivatePaths;
-  },
-): ContainedScriptRunner =>
-  makeContainedScriptRunner({
-    ...input,
-    contain: bubblewrapContainment({
-      ...input,
-      hidden: setupHiddenFolders(input.nodePaths),
-    }),
-  });
+  input: BubblewrapRunnerInput,
+): ContainedScriptRunner => makeContainedScriptRunner(inBubblewrap(input));
+
+/** The dev server runner a Node composes, inside the same bubblewrap sandbox as setup. */
+export const makeBubblewrapServer = (
+  input: BubblewrapRunnerInput,
+): ContainedServer => makeContainedServer(inBubblewrap(input));
 
 /** A file the command names: the path as named, and the SHA-256 of the file it resolves to. */
 type SetupFile = { readonly path: string; readonly sha256: string };

@@ -28,6 +28,7 @@ import {
 } from "../service.js";
 import {
   bubblewrapContainment,
+  makeContainedServer,
   makeSessionWorktreeSetupRunner,
   type NodePrivatePaths,
   type SetupContainment,
@@ -260,16 +261,15 @@ export const bubblewrap: SetupContainment = bubblewrapHiding(
   setupHiddenFolders(nodePathsIn(tmpdir())),
 );
 
-const setupRunner = (input: {
+const runnerInput = (input: {
   readonly contain?: SetupContainment;
   readonly manager: ProcessResourceManagerService;
-}) =>
-  makeSessionWorktreeSetupRunner({
-    contain: input.contain ?? uncontained,
-    environment: setupEnvironment,
-    fileSystem: fileSystemService,
-    manager: input.manager,
-  });
+}) => ({
+  contain: input.contain ?? uncontained,
+  environment: setupEnvironment,
+  fileSystem: fileSystemService,
+  manager: input.manager,
+});
 
 const makeService = (input: {
   readonly contain?: SetupContainment;
@@ -285,7 +285,8 @@ const makeService = (input: {
     manager: input.manager,
     nodePrivateRoot: join(input.root, "state"),
     pruneDelayMilliseconds: 0,
-    setup: setupRunner(input),
+    serve: makeContainedServer(runnerInput(input)),
+    setup: makeSessionWorktreeSetupRunner(runnerInput(input)),
     worktrees: makeExecutionWorktreeGitAdapter(input),
   });
 

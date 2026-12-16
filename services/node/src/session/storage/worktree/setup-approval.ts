@@ -62,6 +62,25 @@ export const readSetupApproval = (
     : Schema.decodeUnknownSync(approvalRow)(row).setupDigest;
 };
 
+/**
+ * The confirmed digest a Session's Project scripts held when its setup ran,
+ * none before the setup process started.
+ */
+export const readSetupRunDigest = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT setup_digest AS setupDigest
+       FROM session_worktrees WHERE session_id = ? AND setup_digest IS NOT NULL`,
+    )
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(approvalRow)(row).setupDigest;
+};
+
 /** Decodes a stored or replayed approval with its receipt. */
 const approvalFromCommand = (
   commandId: string,

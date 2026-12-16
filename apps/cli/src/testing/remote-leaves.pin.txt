@@ -242,6 +242,8 @@ session browser act
 session browser close
 session browser navigate
 session browser open
+session browser preview start
+session browser preview stop
 session browser screenshot
 session browser snapshot
 session command list

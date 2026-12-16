@@ -53,7 +53,7 @@ import {
   type BrowserLimits,
   DEFAULT_BROWSER_LIMITS,
 } from "./policy.js";
-import { openBrowserProxy } from "./proxy.js";
+import { openBrowserProxy, portOf } from "./proxy.js";
 
 /** The page a context shows; both values come from the page: untrusted data. */
 export type BrowserPageState = {
@@ -66,6 +66,14 @@ export type BrowserHostService = {
     sessionId: string,
     input: BrowserActionInput,
   ) => Effect.Effect<{ readonly page: BrowserPageState }, NodeRuntimeError>;
+  /**
+   * Admits the Session's dev server preview on `port` from now on, in its
+   * open browser and in one it opens later; without a port it admits none.
+   */
+  readonly allowPreview: (
+    sessionId: string,
+    port?: number,
+  ) => Effect.Effect<void>;
   /** Closes the Session's context; false when it had none. A reason marks a close the Node made itself. */
   readonly close: (
     sessionId: string,
@@ -154,12 +162,13 @@ type Running = {
   readonly scope: Scope.Closeable;
 };
 
-/** One host's state: its browsers by Session, and the gate while one is open. */
+/** One host's state: its browsers by Session, each Session's preview port, and the gate while one is open. */
 type HostState = {
   readonly entries: Map<string, Entry>;
   readonly lifecycle: Semaphore.Semaphore;
   readonly limits: BrowserLimits;
   readonly options: BrowserHostOptions;
+  readonly previews: Map<string, number>;
   running?: Running;
 };
 
@@ -607,7 +616,7 @@ const openContext = (state: HostState, { network, sessionId }: OpenRequest) =>
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const { proxy } = yield* startGate(state);
-        const credential = proxy.grant(network);
+        const credential = proxy.grant(network, state.previews.get(sessionId));
         const opened = yield* restore(
           launchScoped(state, { credential, proxy }),
         ).pipe(
@@ -738,9 +747,10 @@ const navigatePage =
   (sessionId, url) =>
     withPage(state, sessionId, (entry, proxy) =>
       Effect.gen(function* () {
-        const host = new URL(url).hostname;
+        const target = new URL(url);
+        const host = target.hostname;
         yield* proxy
-          .admit(host, entry.network)
+          .admit(entry.credential.password, { host, port: portOf(target) })
           .pipe(Effect.mapError((reason) => blockedNavigation(host, reason)));
         const response = yield* loadChecked(entry, proxy, url);
         const page = yield* pageState(entry.page, state.limits);
@@ -826,8 +836,20 @@ const closeAll = (state: HostState): Effect.Effect<void> =>
     ).pipe(Effect.andThen(shutDownGate(state))),
   );
 
+const allowPreviewOf =
+  (state: HostState): BrowserHostService["allowPreview"] =>
+  (sessionId, port) =>
+    Effect.sync(() => {
+      if (port === undefined) state.previews.delete(sessionId);
+      else state.previews.set(sessionId, port);
+      const entry = state.entries.get(sessionId);
+      if (entry !== undefined)
+        state.running?.proxy.preview(entry.credential.password, port);
+    });
+
 const serviceOf = (state: HostState): BrowserHostService => ({
   act: actOnPage(state),
+  allowPreview: allowPreviewOf(state),
   close: closeEntry(state),
   navigate: navigatePage(state),
   open: openEntry(state),
@@ -852,6 +874,7 @@ export const makeBrowserHost = (
       lifecycle: yield* Semaphore.make(1),
       limits: { ...DEFAULT_BROWSER_LIMITS, ...options.limits },
       options,
+      previews: new Map(),
     };
     yield* Effect.addFinalizer(() => closeAll(state));
     const service = serviceOf(state);

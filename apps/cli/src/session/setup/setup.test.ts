@@ -74,6 +74,8 @@ const approvedBy = (parameters: unknown, delivery: "duplicate" | "new") => {
 
 type Script = {
   readonly delivery?: "duplicate" | "new";
+  /** The preview also names the Project's dev script. */
+  readonly dev?: boolean;
   readonly input?: string;
   readonly prompt?: string;
   readonly refuse?: "confirm" | "preview";
@@ -92,10 +94,22 @@ const withTeardown = (preview: ReturnType<typeof previewOf>) => ({
   },
 });
 
-const previewFor = (script: Script, parameters: unknown) =>
-  script.teardown === true
-    ? withTeardown(previewOf(parameters))
-    : previewOf(parameters);
+/** A Project that also names a dev command: the preview shows it beside the setup. */
+const withDevelopment = (preview: ReturnType<typeof previewOf>) => ({
+  ...preview,
+  dev: {
+    command: ["/bin/sh", "scripts/dev.sh"],
+    files: [{ path: "scripts/dev.sh", sha256: TEARDOWN_DIGEST }],
+  },
+});
+
+const previewFor = (script: Script, parameters: unknown) => {
+  const preview =
+    script.teardown === true
+      ? withTeardown(previewOf(parameters))
+      : previewOf(parameters);
+  return script.dev === true ? withDevelopment(preview) : preview;
+};
 
 const run = async (argv: readonly string[], script: Script = {}) => {
   const log: (readonly [string, unknown])[] = [];
@@ -185,6 +199,15 @@ void test("session setup apply --dry-run shows the teardown script and its files
   assert.match(text.stdout, new RegExp(`^Digest: +${SETUP_DIGEST}$`, "mu"));
   const plain = await run([...SETUP, "--dry-run"]);
   assert.equal(plain.stdout.includes("Teardown"), false);
+});
+
+void test("session setup apply --dry-run shows the dev script a person confirms with the setup", async () => {
+  const text = await run([...SETUP, "--dry-run"], { dev: true });
+  assert.equal(text.code, 0);
+  assert.match(text.stdout, /^Dev: +\/bin\/sh scripts\/dev\.sh$/mu);
+  assert.match(text.stdout, /^File scripts\/dev\.sh: /mu);
+  const plain = await run([...SETUP, "--dry-run"]);
+  assert.equal(plain.stdout.includes("Dev:"), false);
 });
 
 void test("a piped preview confirms the exact digest it showed and reports the receipt", async () => {

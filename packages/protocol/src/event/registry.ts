@@ -88,7 +88,19 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   ["approval", ["requested", "resolved"]],
-  ["browser", ["acted", "closed", "navigated", "opened", "screenshot.taken"]],
+  [
+    "browser",
+    [
+      "acted",
+      "closed",
+      "navigated",
+      "opened",
+      "preview.exited",
+      "preview.started",
+      "preview.stopped",
+      "screenshot.taken",
+    ],
+  ],
   ["editor", ["opened"]],
   ["trigger", ["cancelled", "created", "expired", "failed", "fired"]],
   [

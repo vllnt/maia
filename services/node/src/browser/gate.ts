@@ -38,11 +38,22 @@ export const systemBrowserNetwork: BrowserNetwork = {
     ),
 };
 
-/** One context's proxy credential and what it last refused. */
+/**
+ * One context's proxy credential and what it last refused. `preview` is the
+ * Session's leased port its dev server listens on: the gate admits
+ * `127.0.0.1` on that one port whatever the network scope says.
+ */
 type Grant = {
   blocked?: { readonly host: string; readonly reason: BrowserRefusal };
   readonly network: BrowserNetworkScope;
+  preview?: number;
 };
+
+/** The one address a dev server preview listens on. */
+export const PREVIEW_HOST = "127.0.0.1";
+
+/** A connection's target: a host and, when the request names one, a port. */
+type Target = { readonly host: string; readonly port?: number };
 
 export type BrowserProxyCredential = {
   readonly password: string;
@@ -58,15 +69,20 @@ export type BrowserProxyCredential = {
  * TLS tunnels all pass through it, so none reach a refused address.
  */
 export type BrowserProxy = {
-  /** Admits `host` for `network`, or names why not. */
+  /** Admits `target` for the context with this credential, or names why not. */
   readonly admit: (
-    host: string,
-    network: BrowserNetworkScope,
+    password: string,
+    target: Target,
   ) => Effect.Effect<string, BrowserRefusal>;
   /** What the gate last refused the context with this credential, since the last clear. */
   readonly blocked: (password: string) => Grant["blocked"];
   readonly clearBlocked: (password: string) => void;
-  readonly grant: (network: BrowserNetworkScope) => BrowserProxyCredential;
+  readonly grant: (
+    network: BrowserNetworkScope,
+    preview?: number,
+  ) => BrowserProxyCredential;
+  /** Admits the context's dev server preview on `port`, or no longer admits one. */
+  readonly preview: (password: string, port: number | undefined) => void;
   readonly release: (port: number) => void;
   /** Refuses `port` on every private address while a Session's browser listens on it, until its release. */
   readonly reserve: (port: number) => void;
@@ -132,19 +148,30 @@ const reservedTarget = (
   gate.reserved.has(port) &&
   addresses.some((address) => isPrivateAddress(address));
 
-/** Resolves `host` once and admits it when every address fits `scope` and none is a browser's own port. */
+/** Whether `target` is the context's dev server preview, as the Node serves it. */
+const isPreview = (grant: Pick<Grant, "preview">, target: Target): boolean =>
+  grant.preview !== undefined &&
+  target.port === grant.preview &&
+  bareHost(target.host) === PREVIEW_HOST;
+
+/**
+ * Resolves `host` once and admits the context's preview, or a host whose
+ * every address fits the grant's scope and none is a browser's own port.
+ */
 export const resolveHost = (
   gate: Gate,
-  target: { readonly host: string; readonly port?: number },
-  scope: BrowserNetworkScope,
+  target: Target,
+  grant: Pick<Grant, "network" | "preview">,
 ): Effect.Effect<Admission> => {
+  if (isPreview(grant, target))
+    return Effect.succeed({ address: PREVIEW_HOST, admitted: true });
   const name = bareHost(target.host);
   const addresses =
     isIP(name) === 0 ? gate.network.lookup(name) : Effect.succeed([name]);
   return Effect.map(addresses, (found): Admission => {
     const [first] = found;
     if (first === undefined) return { admitted: false, reason: "unresolved" };
-    if (!admitsAddresses(scope, found))
+    if (!admitsAddresses(grant.network, found))
       return { admitted: false, reason: "private_address" };
     return reservedTarget(gate, found, target.port)
       ? { admitted: false, reason: "node_port" }
@@ -161,24 +188,47 @@ export const recordRefusal = (
   grant.blocked = { host: bareHost(host), reason };
 };
 
+/** Admits a target for the context whose grant holds `password`. */
+const admitWith =
+  (gate: Gate): BrowserProxy["admit"] =>
+  (password, target) => {
+    const grant = gate.grants.get(password);
+    return grant === undefined
+      ? Effect.fail("unresolved")
+      : Effect.flatMap(resolveHost(gate, target, grant), (admission) =>
+          admission.admitted
+            ? Effect.succeed(admission.address)
+            : Effect.fail(admission.reason),
+        );
+  };
+
+/** Sets or clears the dev server preview port a grant admits. */
+const previewWith =
+  (gate: Gate): BrowserProxy["preview"] =>
+  (password, port) => {
+    const grant = gate.grants.get(password);
+    if (grant === undefined) return;
+    if (port === undefined) delete grant.preview;
+    else grant.preview = port;
+  };
+
 /** The browser host's view of a gate served at `serverUrl`. */
 export const proxyOf = (gate: Gate, serverUrl: string): BrowserProxy => ({
-  admit: (host, scope) =>
-    Effect.flatMap(resolveHost(gate, { host }, scope), (admission) =>
-      admission.admitted
-        ? Effect.succeed(admission.address)
-        : Effect.fail(admission.reason),
-    ),
+  admit: admitWith(gate),
   blocked: (password) => gate.grants.get(password)?.blocked,
   clearBlocked: (password) => {
     const grant = gate.grants.get(password);
     if (grant !== undefined) delete grant.blocked;
   },
-  grant: (scope) => {
+  grant: (scope, preview) => {
     const password = randomBytes(32).toString("base64url");
-    gate.grants.set(password, { network: scope });
+    gate.grants.set(password, {
+      network: scope,
+      ...(preview === undefined ? {} : { preview }),
+    });
     return { password, server: serverUrl, username: PROXY_USERNAME };
   },
+  preview: previewWith(gate),
   release: (port) => {
     gate.reserved.delete(port);
   },

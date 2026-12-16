@@ -225,7 +225,7 @@ export const BROWSER_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Start the Project's confirmed dev command in this Session's worktree on the port of a lease you hold (leaseId from port_lease_acquire), bound to 127.0.0.1, and wait until it listens. Then browser_navigate to the url it returns: your browser reaches that one loopback port. Refused with configuration_invalid when the Project's .maia/worktree.json names no confirmed dev command. It stops when the Session ends. commandId: a fresh UUID.",
+          "Run the Project's confirmed dev command in this Session's worktree on the port of a lease you hold (port_lease_acquire), on 127.0.0.1, and wait until it listens; then browser_navigate to the url it returns. configuration_invalid: no confirmed dev command. It stops with the Session. commandId: a fresh UUID.",
         destructive: false,
         readOnly: false,
         target: "sessionId",
@@ -257,7 +257,7 @@ export const BROWSER_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Stop this Session's dev server preview. Stopping when none runs succeeds and stops nothing (stopped: false). commandId: a fresh UUID.",
+          "Stop this Session's dev server preview; stopped: false when none ran. commandId: a fresh UUID.",
         destructive: false,
         readOnly: false,
         target: "sessionId",

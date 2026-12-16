@@ -69,11 +69,12 @@ const scriptRows = (label: string, script: Script) => [
 ];
 
 /** What a person reads before confirming: each command, the files it names and their digests. The proof stays out of human text and in `--json`, for the confirmation. */
-const previewText = ({ setup, teardown, ...preview }: Preview): string =>
+const previewText = ({ dev, setup, teardown, ...preview }: Preview): string =>
   fields([
     ["Session", preview.sessionId],
     ...scriptRows("Command", setup),
     ...(teardown === undefined ? [] : scriptRows("Teardown", teardown)),
+    ...(dev === undefined ? [] : scriptRows("Dev", dev)),
     ["Confirmed", preview.approved ? "yes" : "no"],
     ["Digest", preview.setupDigest],
     ["Command ID", preview.commandId],

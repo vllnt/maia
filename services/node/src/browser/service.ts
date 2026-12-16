@@ -8,6 +8,8 @@ import {
   browserCloseResultSchema,
   browserNavigateResultSchema,
   browserOpenResultSchema,
+  browserPreviewStartResultSchema,
+  browserPreviewStopResultSchema,
   browserScreenshotResultSchema,
   browserSnapshotResultSchema,
   DEFAULT_BROWSER_SNAPSHOT_BYTES,
@@ -20,7 +22,9 @@ import { constVoid } from "effect/Function";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
+  listSessionPortLeases,
   readSessionState,
+  systemPortProbe,
   TERMINAL_SESSION_STATES,
 } from "../port-lease/index.js";
 import {
@@ -53,6 +57,15 @@ import {
 } from "./host.js";
 import { systemBrowserMemory } from "./memory.js";
 import { BROWSER_VIEWPORT, type BrowserClosure } from "./policy.js";
+import {
+  type PreviewEnding,
+  type Previews,
+  type PreviewServers,
+  startPreview,
+  stopAllPreviews,
+  stopEndedPreview,
+  stopPreview,
+} from "./preview.js";
 
 export type BrowserRequest = Extract<
   LocalNodeRequestPayload,
@@ -96,6 +109,8 @@ export type BrowserServiceInput = {
   readonly artifactDirectory: string;
   readonly database: DatabaseSync;
   readonly host: Omit<BrowserHostOptions, "onClosed">;
+  /** Each Session's confirmed dev server; a Node without it previews none. */
+  readonly previewServers?: PreviewServers;
   readonly semaphore: Semaphore.Semaphore;
 };
 
@@ -117,8 +132,11 @@ const canonicalInput = (request: MutationRequest): readonly unknown[] => {
         ? [fullPage ?? false]
         : [fullPage ?? false, before];
     }
+    case "browser.preview.start":
+      return [request.parameters.leaseId];
     case "browser.close":
     case "browser.open":
+    case "browser.preview.stop":
       return [];
   }
 };
@@ -154,6 +172,8 @@ const EVENT_TYPES = {
   "browser.close": "browser.closed",
   "browser.navigate": "browser.navigated",
   "browser.open": "browser.opened",
+  "browser.preview.start": "browser.preview.started",
+  "browser.preview.stop": "browser.preview.stopped",
   "browser.screenshot": "browser.screenshot.taken",
 } as const;
 
@@ -175,6 +195,10 @@ const parseResult = (method: MutationRequest["method"], value: Stored) => {
       return browserNavigateResultSchema.parse(value);
     case "browser.open":
       return browserOpenResultSchema.parse(value);
+    case "browser.preview.start":
+      return browserPreviewStartResultSchema.parse(value);
+    case "browser.preview.stop":
+      return browserPreviewStopResultSchema.parse(value);
     case "browser.screenshot":
       return browserScreenshotResultSchema.parse(value);
   }
@@ -225,6 +249,10 @@ const eventPayload = (request: MutationRequest, stored: Stored): Stored => {
   if (request.method === "browser.screenshot") return { image: stored.image };
   if (request.method === "browser.open") return { browser: stored.browser };
   if (request.method === "browser.close") return { closed: stored.closed };
+  if (request.method === "browser.preview.start")
+    return { preview: stored.preview };
+  if (request.method === "browser.preview.stop")
+    return { stopped: stored.stopped };
   return {};
 };
 
@@ -236,6 +264,7 @@ type Journal = {
 type ServiceContext = Journal & {
   readonly artifactDirectory: string;
   readonly host: BrowserHostService;
+  readonly previews: Previews;
   /**
    * One screenshot at a time, from its checks to its receipt, so another
    * screenshot's pruning cannot drop a pair's before capture first.
@@ -262,6 +291,26 @@ const recordClosure =
     }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("maia.node.browser.closure_unrecorded", error.code),
+      ),
+    );
+
+/** A preview ended without a request; the journal says how. */
+const recordPreviewEnding =
+  (journal: Journal) =>
+  (sessionId: string, { kind, ...detail }: PreviewEnding) =>
+    write(journal, (now) => {
+      inImmediateTransaction(journal.database, () => {
+        appendDerivedEvent(journal.database, {
+          aggregateId: sessionId,
+          aggregateType: BROWSER_AGGREGATE_TYPE,
+          kind,
+          payloadJson: JSON.stringify({ ...detail, sessionId }),
+          recordedAt: now,
+        });
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("maia.node.browser.preview_unrecorded", error.code),
       ),
     );
 
@@ -315,7 +364,13 @@ const commit = (
     });
   });
 
-/** The Session must exist; `browser.close` alone reaches one that ended. */
+/** Requests that still reach a Session that ended: they stop what it held. */
+const ENDED_SESSION_METHODS = new Set<BrowserRequest["method"]>([
+  "browser.close",
+  "browser.preview.stop",
+]);
+
+/** The Session must exist; a close or a preview stop alone reaches one that ended. */
 const requireSession = (
   context: ServiceContext,
   sessionId: string,
@@ -325,7 +380,10 @@ const requireSession = (
     Effect.flatMap((state) => {
       if (state === undefined)
         return failure("resource_not_found", "The Session was not found.");
-      if (method !== "browser.close" && TERMINAL_SESSION_STATES.has(state))
+      if (
+        !ENDED_SESSION_METHODS.has(method) &&
+        TERMINAL_SESSION_STATES.has(state)
+      )
         return failure(
           "browser_not_open",
           "The Session has ended, so it has no browser.",
@@ -490,6 +548,24 @@ const actFor = (
     stored: { action: parameters.action, page, ref: parameters.ref },
   }));
 
+/** Starts or stops the Session's dev server preview. */
+const previewFor = (
+  { previews }: ServiceContext,
+  sessionId: string,
+  request: Extract<
+    BrowserRequest,
+    { readonly method: "browser.preview.start" | "browser.preview.stop" }
+  >,
+): Effect.Effect<Performed, NodeRuntimeError> =>
+  request.method === "browser.preview.start"
+    ? Effect.map(
+        startPreview(previews, sessionId, request.parameters.leaseId),
+        (preview) => ({ stored: { preview } }),
+      )
+    : Effect.map(stopPreview(previews, sessionId), (stopped) => ({
+        stored: { stopped },
+      }));
+
 /** Runs the action and returns what its receipt stores, plus what the first answer alone carries. */
 const perform = (
   context: ServiceContext,
@@ -512,6 +588,9 @@ const perform = (
       return Effect.map(host.close(sessionId), (closed) => ({
         stored: { closed },
       }));
+    case "browser.preview.start":
+    case "browser.preview.stop":
+      return previewFor(context, sessionId, request);
   }
 };
 
@@ -585,13 +664,34 @@ const releaseEndedSession =
     wrapStoreRead(() => readSessionState(context.database, sessionId)).pipe(
       Effect.flatMap((state) =>
         state === undefined || TERMINAL_SESSION_STATES.has(state)
-          ? context.host.close(sessionId, "session_ended")
+          ? stopEndedPreview(context.previews, sessionId).pipe(
+              Effect.andThen(context.host.close(sessionId, "session_ended")),
+            )
           : Effect.succeed(false),
       ),
       Effect.catch(() => Effect.void),
       Effect.asVoid,
     );
 
+/** The service's dev server previews, which its scope stops as it ends. */
+const makePreviews = (
+  { database, previewServers, semaphore }: BrowserServiceInput,
+  host: BrowserHostService,
+): Effect.Effect<Previews, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const previews: Previews = {
+      ...(previewServers === undefined ? {} : { previewServers }),
+      host,
+      lock: yield* Semaphore.make(1),
+      onEnded: recordPreviewEnding({ database, semaphore }),
+      probe: systemPortProbe,
+      readLeases: (sessionId) => listSessionPortLeases(database, sessionId),
+      running: new Map(),
+      scope: yield* Effect.scope,
+    };
+    yield* Effect.addFinalizer(() => stopAllPreviews(previews));
+    return previews;
+  });
 /**
  * The browser service over a Node database: it owns the host for the life
  * of its scope and records a receipt for every browser mutation, on the
@@ -601,15 +701,17 @@ export const makeBrowserService = (
   input: BrowserServiceInput,
 ): Effect.Effect<BrowserService, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const { artifactDirectory, database, semaphore } = input;
+    const { artifactDirectory, database, host: hostInput, semaphore } = input;
     const host = yield* makeBrowserHost({
-      ...input.host,
+      ...hostInput,
       onClosed: recordClosure({ database, semaphore }),
     });
+    const previews = yield* makePreviews(input, host);
     const context: ServiceContext = {
       artifactDirectory,
       database,
       host,
+      previews,
       screenshots: yield* Semaphore.make(1),
       semaphore,
     };
