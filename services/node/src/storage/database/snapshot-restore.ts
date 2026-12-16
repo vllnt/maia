@@ -770,6 +770,16 @@ const APPROVAL_TABLES = [
   "pi_rpc_authorization_revisions",
 ] as const;
 
+const FENCE_COLUMNS = `SET state = 'cleanup_unknown', revocation_started_at = ?,
+    cleanup_unknown_at = ?, updated_at = ?
+  WHERE authorization_revision = ? AND state = 'active'`;
+
+/** Each approval table's fence, a literal statement naming its own table. */
+const FENCE_SQL = {
+  ["integration_authorization_revisions"]: `UPDATE integration_authorization_revisions ${FENCE_COLUMNS}`,
+  ["pi_rpc_authorization_revisions"]: `UPDATE pi_rpc_authorization_revisions ${FENCE_COLUMNS}`,
+} as const satisfies Record<(typeof APPROVAL_TABLES)[number], string>;
+
 /**
  * The approvals a database holds active, each keyed by its table, revision,
  * plan and plan digest. A plan ID derives from the apply command and the
@@ -842,12 +852,7 @@ const fenceForeignApprovals = (
     .filter(({ key }) => !held.has(key))
     .forEach(({ revision, table }) => {
       database
-        .prepare(
-          `UPDATE ${table}
-           SET state = 'cleanup_unknown', revocation_started_at = ?,
-               cleanup_unknown_at = ?, updated_at = ?
-           WHERE authorization_revision = ? AND state = 'active'`,
-        )
+        .prepare(FENCE_SQL[table])
         .run(recordedAt, recordedAt, recordedAt, revision);
     });
 };

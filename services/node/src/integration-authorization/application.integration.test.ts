@@ -13,6 +13,11 @@ import { readSessionHistory } from "../discovery/sessions/index.js";
 import { makeCodexThreadStore } from "../discovery/sources/index.js";
 import { authorizedCodexExecutable } from "../harness/codex/index.js";
 import {
+  applyPiRpcIntegrationAuthorization,
+  createPiRpcIntegrationPlan,
+  showPiRpcIntegrationAuthorization,
+} from "../harness/pi-rpc/authorization/index.js";
+import {
   executeNodeSnapshotRequest,
   type NodeSnapshotRequestServices,
 } from "../node-snapshot/index.js";
@@ -503,6 +508,98 @@ describe("an approval restored onto another profile, whatever Node A's state (pl
           "Refactor the parser.",
         ]);
         yield* node.release;
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+});
+
+const sha = (value: string): string =>
+  createHash("sha256").update(value).digest("hex");
+
+/** Node A with Pi RPC approved for the Pi package A's host planned. */
+const approvePiRpcOnNodeA = (database: DatabaseSync) => {
+  const entry = {
+    byteCount: 20,
+    executable: false,
+    ordinal: 0,
+    relativePath: "dist/cli.js",
+    sha256: sha("entry"),
+  };
+  const manifest = JSON.stringify([
+    {
+      byteCount: entry.byteCount,
+      executable: entry.executable,
+      relativePath: entry.relativePath,
+      sha256: entry.sha256,
+    },
+  ]);
+  const piPolicy = {
+    adapterVersion: "pi-rpc-v1",
+    conversationPolicyRevision: "adr-009-pi-rpc-conversation-v1",
+    vouchPolicyRevision: "adr-009-pi-rpc-vouch-v1",
+  } as const;
+  createPiRpcIntegrationPlan(database, {
+    commandId: "command_plan_pi_a",
+    planId: "plan_pi_rpc_node_a",
+    recordedAt: "2024-08-16T10:00:01.000Z",
+    requestDigest: sha("plan pi a"),
+    target: {
+      ...piPolicy,
+      artifact: {
+        closureSha256: sha(manifest),
+        entries: [entry],
+        entryIdentity: { device: 17, inode: 18, sizeBytes: 20 },
+        entryPath: "/node-a/pi/dist/cli.js",
+        entrySha256: entry.sha256,
+        excludedBinEntryCount: 0,
+        fileCount: 1,
+        interpreterArchitecture: "x64",
+        interpreterIdentity: { device: 19, inode: 20, sizeBytes: 1000 },
+        interpreterPath: "/node-a/bin/node",
+        interpreterSha256: sha("node"),
+        interpreterVersion: "24.22.1",
+        manifestBytes: Buffer.byteLength(manifest),
+        packageManifestSha256: sha("package"),
+        packageName: "@earendil-works/pi-coding-agent",
+        packageRootIdentity: { device: 17, inode: 16 },
+        packageRootPath: "/node-a/pi",
+        packageVersion: "0.84.2",
+        totalBytes: 20,
+      },
+      ownerKinds: ["pi-rpc-probe"],
+    },
+  });
+  applyPiRpcIntegrationAuthorization(database, {
+    commandId: "command_apply_pi_a",
+    planId: "plan_pi_rpc_node_a",
+    policy: piPolicy,
+    recordedAt: "2024-08-16T10:00:02.000Z",
+    requestDigest: sha("apply pi a"),
+  });
+};
+
+describe("a Pi RPC approval restored from Node A's snapshot", () => {
+  effectIt.effect.each([
+    { expected: "cleanup_unknown", onto: "b" },
+    { expected: "active", onto: "a" },
+  ] as const)(
+    "settles $expected when restored onto profile $onto",
+    ({ expected, onto }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2099-01-01T00:00:00.000Z"));
+        const root = yield* scopedDirectory;
+        const paths = yield* restoreSnapshotOfA(root, {
+          onto,
+          seed: approvePiRpcOnNodeA,
+        });
+        const node = yield* acquire(paths);
+        yield* node.release;
+        expect(
+          withRaw(
+            paths.databasePath,
+            (database) =>
+              showPiRpcIntegrationAuthorization(database)?.authorization.state,
+          ),
+        ).toBe(expected);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

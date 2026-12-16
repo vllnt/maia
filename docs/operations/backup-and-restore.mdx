@@ -178,6 +178,8 @@ Sessions, their turns, approvals, inbox items and events stay readable without a
 
   `status` shows whether the approval is fenced and the path it names. `remove` retires the restored approval; `plan` finds Codex on this host and `apply` approves it. Claude Code takes the same commands with `claude-code`. If `remove` settles `cleanup_unknown` again, end any leftover agent or `maia-process-host` process, restart the Node and run `remove` once more. The refusal names this step: `To approve it on this host again, run 'maia integration remove codex', then 'maia integration plan codex' and 'apply'.`
 
+A profile restored from another profile's snapshot by Maia 0.1.0-canary.394 or earlier kept that profile's approvals active, and a later restore keeps them too. Approve each agent again on that profile: `maia integration remove codex`, then `maia integration plan codex` and `apply`, and the same for each other agent you use.
+
 An agent's own transcript lives in that agent's account folder, not in the snapshot. A history read on another machine finds it only where that folder is present.
 
 ## Who can run them
