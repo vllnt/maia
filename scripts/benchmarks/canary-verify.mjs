@@ -67,6 +67,7 @@ export const COVERAGE_SCHEMA = /** @type {const} */ ("maia.bench.coverage/v1");
  */
 export const CANARY_PLAN = {
   ["audit-trail"]: ["--runs", "1"],
+  ["confirm-before-change"]: ["--runs", "1"],
   ["first-run"]: ["--runs", "1"],
   ["provider-connect"]: ["--runs", "2"],
   ["resume-after-kill"]: ["--runs", "3"],

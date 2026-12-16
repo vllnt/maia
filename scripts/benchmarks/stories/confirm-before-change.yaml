@@ -1,0 +1,13 @@
+id: confirm-before-change
+title: Preview and confirm before consequential changes
+intent: Archive a project only after seeing what the change will do, find that nothing changed before confirming, that the confirmation applies to that change alone and only once, and that retrying it does not apply it again.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, and with one new project that has no session
+verifier: verifiers/confirm-before-change.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+tags:
+  - trust
+  - safety

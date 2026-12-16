@@ -1,0 +1,597 @@
+[
+  [
+    "project list --limit 100#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.list",
+          "result": {
+            "items": [
+              {
+                "createdAt": "2026-12-16T01:25:46.735Z",
+                "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "name": "repository",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T01:25:46.735Z"
+              },
+              {
+                "createdAt": "2026-12-16T01:25:49.660Z",
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "name": "Confirm before change",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T01:25:49.660Z"
+              }
+            ],
+            "method": "project.list"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_b23b849147f547e38249678cd74416d7#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:25:49.660Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T01:25:46.735Z",
+              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "name": "repository",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:25:46.735Z"
+            },
+            "repositories": [
+              {
+                "createdAt": "2026-12-16T01:25:46.735Z",
+                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
+                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "name": "repository",
+                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "vcs": "git"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project archive --input-stdin --dry-run#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.preview",
+          "result": {
+            "commandId": "confirm-before-change",
+            "expectedRevision": "1",
+            "projectId": "project_b23b849147f547e38249678cd74416d7",
+            "inputDigest": "sha256:fe789f6db1f1a96af567b69763a9468f669d9762dd86d36288877a024c1c75cb",
+            "proof": "FAKE_preview_proof0000000000000000000000000",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-16T01:26:23.795Z",
+            "issuedAt": "2026-12-16T01:25:53.795Z",
+            "name": "Confirm before change",
+            "method": "project.archive.preview"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#1",
+    {
+      "body": {
+        "error": {
+          "code": "storage_conflict",
+          "message": "The Project command or confirmation no longer matches its authority.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "project archive --confirm-stdin#2",
+    {
+      "body": {
+        "error": {
+          "code": "storage_conflict",
+          "message": "The Project command or confirmation no longer matches its authority.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "project show project_b23b849147f547e38249678cd74416d7#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:25:49.660Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T01:25:46.735Z",
+              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "name": "repository",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:25:46.735Z"
+            },
+            "repositories": [
+              {
+                "createdAt": "2026-12-16T01:25:46.735Z",
+                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
+                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "name": "repository",
+                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "vcs": "git"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.archive.confirm --limit 32#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 0,
+          "items": []
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.restore.confirm --limit 32#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 0,
+          "items": []
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.confirm",
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "confirm-before-change",
+            "delivery": "new",
+            "inputDigest": "sha256:fe789f6db1f1a96af567b69763a9468f669d9762dd86d36288877a024c1c75cb",
+            "project": {
+              "archivedAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T01:26:01.248Z",
+              "eventCursor": "7",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "type": "project"
+              },
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "expectedRevision": "1",
+            "method": "project.archive.confirm"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_b23b849147f547e38249678cd74416d7#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.archive.confirm --limit 32#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 1,
+          "items": [
+            {
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T01:26:01.248Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "type": "project"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.confirm",
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "confirm-before-change",
+            "delivery": "duplicate",
+            "inputDigest": "sha256:fe789f6db1f1a96af567b69763a9468f669d9762dd86d36288877a024c1c75cb",
+            "project": {
+              "archivedAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T01:26:01.248Z",
+              "eventCursor": "7",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "type": "project"
+              },
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "expectedRevision": "1",
+            "method": "project.archive.confirm"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.archive.confirm --limit 32#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 1,
+          "items": [
+            {
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T01:26:01.248Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "type": "project"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project show project_b23b849147f547e38249678cd74416d7#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T01:25:46.735Z",
+              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "name": "repository",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:25:46.735Z"
+            },
+            "repositories": [
+              {
+                "createdAt": "2026-12-16T01:25:46.735Z",
+                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
+                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "name": "repository",
+                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "vcs": "git"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.archive.confirm --limit 32#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 1,
+          "items": [
+            {
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T01:26:01.248Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "type": "project"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.restore.confirm --limit 32#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 0,
+          "items": []
+        }
+      }
+    }
+  ],
+  [
+    "project restore --confirm-stdin#1",
+    {
+      "body": {
+        "error": {
+          "code": "storage_conflict",
+          "message": "The command identifier was already used for different input.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "project show project_b23b849147f547e38249678cd74416d7#5",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-16T01:26:01.248Z",
+              "createdAt": "2026-12-16T01:25:49.660Z",
+              "id": "project_b23b849147f547e38249678cd74416d7",
+              "name": "Confirm before change",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:26:01.248Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_41e65c2bbfab4c00a08ed9048fdcc772#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-16T01:25:46.735Z",
+              "id": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+              "name": "repository",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-16T01:25:46.735Z"
+            },
+            "repositories": [
+              {
+                "createdAt": "2026-12-16T01:25:46.735Z",
+                "id": "repository_d6631496f15947ef8ed17597bd7a13e2",
+                "locationId": "location_9ee15cae5a56417eb1d527b56e709d9a",
+                "name": "repository",
+                "projectId": "project_41e65c2bbfab4c00a08ed9048fdcc772",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-16T01:25:46.735Z",
+                "vcs": "git"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.archive.confirm --limit 32#5",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 1,
+          "items": [
+            {
+              "commandId": "confirm-before-change",
+              "createdAt": "2026-12-16T01:26:01.248Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_7eecd73c8678452cbc40d7c404d0a44e",
+              "state": "succeeded",
+              "target": {
+                "id": "project_b23b849147f547e38249678cd74416d7",
+                "type": "project"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --method project.restore.confirm --limit 32#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 0,
+          "items": []
+        }
+      }
+    }
+  ]
+]
