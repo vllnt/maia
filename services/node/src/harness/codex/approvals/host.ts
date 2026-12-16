@@ -137,7 +137,12 @@ type AskBase = Pick<
 
 /** The worker ask this module fills, from the protocol, outside the harness's type cycle. */
 type HostApprovalAsk = AskBase &
-  Pick<Approval, "forSessionOffered" | "kind" | "reason" | "summary">;
+  Pick<Approval, "forSessionOffered" | "kind" | "reason" | "summary"> & {
+    /** What a Project's tool rules match: the command, or the written paths. */
+    readonly subject:
+      | { readonly command: string; readonly kind: "command" }
+      | { readonly kind: "file_change"; readonly paths: readonly string[] };
+  };
 
 const commandAsk = (
   parameters: unknown,
@@ -153,6 +158,7 @@ const commandAsk = (
     forSessionOffered: false,
     kind: "command",
     ...(reason === undefined ? {} : { reason }),
+    subject: { command, kind: "command" },
     summary: cwd === undefined ? command : `${command}\n(in ${cwd})`,
   };
 };
@@ -174,6 +180,13 @@ const fileChangeAsk = (
     forSessionOffered: false,
     kind: "file_change",
     ...(reason === undefined ? {} : { reason }),
+    subject: {
+      kind: "file_change",
+      paths: [
+        ...changes.map(({ path }) => path),
+        ...(grantRoot === undefined ? [] : [grantRoot]),
+      ],
+    },
     summary:
       grantRoot === undefined
         ? patchSummary(changes)

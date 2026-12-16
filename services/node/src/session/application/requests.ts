@@ -33,10 +33,10 @@ import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
   hostAuthorityWiderForChildren,
-  isHostAuthoritySession,
+  type LaunchCheckServices,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
-  requireOperatorForHostSession,
+  requireLaunchAllowed,
   requirePermissionForExecutor,
 } from "../host-authority/index.js";
 import {
@@ -169,6 +169,7 @@ export type SessionRequestServices = SessionSettingsServices &
     };
     /** The synced Skills a Session launching now gets; absent without a skills sync. */
     readonly syncedSkills?: SessionActivationServices["syncedSkills"];
+    readonly woken?: LaunchCheckServices["woken"];
     /** Coding Sessions; a Node without it refuses them. */
     readonly worktrees?: SessionWorktreeService;
   };
@@ -1449,22 +1450,6 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   },
 );
 
-/**
- * Start and resume of a host-authority Session answer to the operator alone and
- * refuse while the Node's owner has the mode off; the persisted mode decides.
- */
-const requireHostAuthorityAllowed = Effect.fn("Session.requireHostAuthority")(
-  function* (
-    services: SessionRequestServices,
-    sessionId: string,
-    actorId: string,
-  ) {
-    yield* requireOperatorForHostSession(services.database, sessionId, actorId);
-    if (yield* isHostAuthoritySession(services.database, sessionId))
-      yield* requireHostAuthorityEnabled(services.hostAuthority);
-  },
-);
-
 const activationServices = (services: SessionRequestServices) => ({
   ...(services.adoptionGuard === undefined
     ? {}
@@ -1662,7 +1647,7 @@ export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   actor: Omit<ResumeCommand, "requestDigest"> | string = LOCAL_USER_ACTOR_ID,
 ) {
   const identity = typeof actor === "string" ? { actorId: actor } : actor;
-  yield* requireHostAuthorityAllowed(
+  yield* requireLaunchAllowed(
     services,
     request.parameters.sessionId,
     identity.actorId,
@@ -1687,11 +1672,7 @@ export const startSessionRequest = Effect.fn("Session.start")(function* (
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
-  yield* requireHostAuthorityAllowed(
-    services,
-    request.parameters.sessionId,
-    actorId,
-  );
+  yield* requireLaunchAllowed(services, request.parameters.sessionId, actorId);
   const result = yield* persistOrReplaySessionStart(services, request, actorId);
   return yield* scheduleNewSessionActivation(
     activationServices(services),

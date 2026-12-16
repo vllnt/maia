@@ -27,6 +27,9 @@ export const WRITE_TOOLS = [
 
 const EDIT_TOOLS = new Set(["Edit", "NotebookEdit", "Write"]);
 
+/** Whether the tool writes a file: an edit, a notebook edit or a write. */
+export const isEditTool = (tool: string): boolean => EDIT_TOOLS.has(tool);
+
 /**
  * Claude's tool search: it fetches a deferred tool's schema and grants no
  * call. A worker with Maia's MCP server gets it, because Claude shows tools

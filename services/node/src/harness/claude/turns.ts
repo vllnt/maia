@@ -15,6 +15,7 @@ import {
   makeSaturatedError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import type { ToolRuleSubject } from "../../tool-rules/index.js";
 import {
   type BackgroundJobSink,
   ConversationActivityTracker,
@@ -53,6 +54,7 @@ import {
   type DenialReach,
   editTarget,
   guardToolUse,
+  isEditTool,
   placeCall,
   type ToolDecision,
 } from "./policy.js";
@@ -130,6 +132,38 @@ export const claudeQuestionAsk = (
   };
 };
 
+/** The string Claude's tool input holds under `key`, if it holds one. */
+const inputString = (toolInput: unknown, key: string): string | undefined =>
+  Predicate.hasProperty(toolInput, key) && typeof toolInput[key] === "string"
+    ? toolInput[key]
+    : undefined;
+
+/** The file an editor writes: the path Claude blocked, else the one its input names. */
+const editedPath = (call: {
+  readonly target: string;
+  readonly tool: string;
+  readonly toolInput: unknown;
+}): string | undefined =>
+  call.target === call.tool
+    ? (inputString(call.toolInput, "file_path") ??
+      inputString(call.toolInput, "notebook_path"))
+    : call.target;
+
+/** What a Project's tool rules match: a Bash command, or the file an editor writes. */
+const toolSubject = (call: {
+  readonly target: string;
+  readonly tool: string;
+  readonly toolInput: unknown;
+}): ToolRuleSubject | undefined => {
+  const command =
+    call.tool === "Bash" ? inputString(call.toolInput, "command") : undefined;
+  if (command !== undefined) return { command, kind: "command" };
+  const path = isEditTool(call.tool) ? editedPath(call) : undefined;
+  return path === undefined
+    ? undefined
+    : { kind: "file_change", paths: [path] };
+};
+
 /**
  * The exact call a person approves: the tool, the real location its path
  * leads to, and its whole input.
@@ -142,13 +176,17 @@ export const claudeToolAsk = (
     readonly toolInput: unknown;
   },
   base: Base,
-): WorkerApprovalAsk => ({
-  ...base,
-  forSessionOffered: false,
-  kind: "tool",
-  reason: call.reason,
-  summary: `${call.target === call.tool ? call.tool : `${call.tool} on ${call.target}`}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
-});
+): WorkerApprovalAsk => {
+  const subject = toolSubject(call);
+  return {
+    ...base,
+    forSessionOffered: false,
+    kind: "tool",
+    reason: call.reason,
+    ...(subject === undefined ? {} : { subject }),
+    summary: `${call.target === call.tool ? call.tool : `${call.tool} on ${call.target}`}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
+  };
+};
 
 /**
  * Claude's tool input with the person's answers, keyed by each question's

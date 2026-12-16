@@ -343,6 +343,10 @@ const question = {
   question: "Which one?",
 };
 
+/** The command or file a Claude permission prompt names for the Project's tool rules. */
+const subjectOf = (tool: string, target: string, toolInput: unknown) =>
+  claudeToolAsk({ reason: "Asked.", target, tool, toolInput }, askBase).subject;
+
 describe("Claude approval requests", () => {
   it("asks one single-choice question, with its options for a client that reads one", () => {
     expect(claudeQuestionAsk({ questions: [question] }, askBase)).toEqual({
@@ -437,6 +441,51 @@ describe("Claude approval requests", () => {
       ]),
       questions: [],
     });
+  });
+
+  it("names the Bash command or the edited file a Project's tool rules match", () => {
+    expect(subjectOf("Bash", "Bash", { command: "pnpm publish" })).toEqual({
+      command: "pnpm publish",
+      kind: "command",
+    });
+    expect(
+      subjectOf(
+        "Edit",
+        "/tmp/real/x",
+        Object.fromEntries([["file_path", "x"]]),
+      ),
+    ).toEqual({
+      kind: "file_change",
+      paths: ["/tmp/real/x"],
+    });
+    expect(
+      subjectOf(
+        "Read",
+        "/tmp/real/x",
+        Object.fromEntries([["file_path", "x"]]),
+      ),
+    ).toBeUndefined();
+    expect(subjectOf("Bash", "Bash", { command: 1 })).toBeUndefined();
+  });
+
+  it("names the file an edit's input names when Claude Code blocks no path", () => {
+    expect(
+      subjectOf(
+        "Write",
+        "Write",
+        Object.fromEntries([["file_path", "/w/a.ts"]]),
+      ),
+    ).toEqual({ kind: "file_change", paths: ["/w/a.ts"] });
+    expect(
+      subjectOf(
+        "NotebookEdit",
+        "NotebookEdit",
+        Object.fromEntries([["notebook_path", "/w/n.ipynb"]]),
+      ),
+    ).toEqual({ kind: "file_change", paths: ["/w/n.ipynb"] });
+    expect(
+      subjectOf("Edit", "Edit", Object.fromEntries([["file_path", 1]])),
+    ).toBeUndefined();
   });
 
   it("shows a tool call whole and answers only with a person's answer", () => {
