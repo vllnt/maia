@@ -15,7 +15,11 @@ import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
-import { declareCapabilities, unavailableUnless } from "../registry/index.js";
+import {
+  declareCapabilities,
+  fencedApproval,
+  unavailableUnless,
+} from "../registry/index.js";
 
 import {
   openPiExecutorConversation,
@@ -44,10 +48,11 @@ export const authorizedPiExecutable = (
     const shown = yield* show();
     if (shown?.authorization.state === "cleanup_unknown")
       return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          `The ${executorId} approval on this node is fenced after a cleanup Maia could not prove. End any leftover agent process, then run 'maia integration remove ${executorId}'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan ${executorId}' and 'apply'.`,
-        ),
+        fencedApproval({
+          approval: `The ${executorId} approval`,
+          integration: executorId,
+          leftover: "agent",
+        }),
       );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
