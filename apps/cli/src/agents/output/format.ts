@@ -89,7 +89,14 @@ const detectLines = ({ harnesses, scopes }: AgentsDetectResult): string =>
     )
     .join("\n")}\n${
     scopes.user.status === "unavailable"
-      ? tab(["user", "unavailable", scopes.user.reason])
+      ? tab([
+          "user",
+          "unavailable",
+          scopes.user.reason,
+          ...("folder" in scopes.user && scopes.user.folder !== undefined
+            ? [cell(scopes.user.folder)]
+            : []),
+        ])
       : tab(["user", "ok"])
   }\n`;
 
