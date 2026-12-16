@@ -23,6 +23,10 @@ import {
   parseBranchReferences,
   parseRemoteUrls,
 } from "./checkout/index.js";
+import type {
+  CheckpointAccess,
+  CheckpointWorktree,
+} from "./checkpoint/index.js";
 import {
   checkoutOf,
   gitFor,
@@ -37,13 +41,19 @@ import {
   diffFiles,
   diffPatch,
   type DiffSource,
+  exitCode,
   listBranchReferences,
   remoteUrls,
   requireSessionBranch,
+  runGit,
   statusSnapshot,
 } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
-import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
+import {
+  readWorktreeTree,
+  type ShipWorktree,
+  type ShipWorktreeAccess,
+} from "./ship-git.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the
@@ -325,4 +335,60 @@ export const shipWorktreeAccess = (
       Effect.map((folder) => join(folder, "index")),
     ),
   live: (sessionId) => liveShipWorktree(input, sessionId),
+});
+
+/** Checkpoints' view of a Session worktree: Git there, a private index and the tree a commit would hold. */
+const checkpointWorktree = (
+  input: SessionWorktreeServiceInput,
+  live: ShipWorktree,
+): CheckpointWorktree => {
+  const access = shipWorktreeAccess(input);
+  return {
+    git: (arguments_, indexFile) =>
+      runGit(live.git, {
+        args: arguments_,
+        ...(indexFile === undefined ? {} : { indexFile }),
+        rootPath: live.rootPath,
+      }).pipe(
+        Effect.map((result) => ({
+          exitCode: exitCode(result),
+          stdout: result.stdout,
+        })),
+      ),
+    index: access.index(),
+    snapshot: readWorktreeTree(access, live),
+  };
+};
+
+/** An active coding Session's worktree on its own branch, as checkpoints use it. */
+export const checkpointAccess = (
+  input: SessionWorktreeServiceInput,
+): CheckpointAccess => ({
+  live: (sessionId) =>
+    liveShipWorktree(input, sessionId).pipe(
+      Effect.map((live) => checkpointWorktree(input, live)),
+    ),
+});
+
+/** An archived Session's worktree, still on disk right before its removal. */
+export const archivedCheckpointWorktree = Effect.fn(
+  "SessionWorktree.archivedCheckpoints",
+)(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  const git = gitFor(
+    input,
+    { workspaceId: record.workspaceId },
+    worktree.gitDirectory,
+  );
+  return checkpointWorktree(input, {
+    branch: record.branch,
+    excluded: excludedFromGit(git, worktree.rootPath, record),
+    git,
+    gitDirectory: worktree.gitDirectory,
+    rootPath: worktree.rootPath,
+    workspaceId: record.workspaceId,
+  });
 });

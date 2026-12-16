@@ -1583,7 +1583,7 @@ describe("session activation turn handoff across a restart", () => {
 });
 
 describe("session activation runtime interrupt routing", () => {
-  it("routes onInterrupted through turn-id settlement and preserves the turn barrier", async () => {
+  it("routes onInterrupted through turn-id settlement, then checkpoints the files, and preserves the turn barrier", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const activeDatabase = database;
     const activePaths = paths;
@@ -1631,6 +1631,7 @@ describe("session activation runtime interrupt routing", () => {
         return activeDatabase.settleRuntimeTurnInterrupt(turnId);
       },
     };
+    const checkpointCalls: string[] = [];
     let interruptCommandId: string | undefined;
     const pi: PiManagedRuntimeService = {
       activateSession: (input) =>
@@ -1690,12 +1691,27 @@ describe("session activation runtime interrupt routing", () => {
           inspector: healthyInspector,
           pi,
           runtime: runtime(activePaths),
+          worktrees: {
+            checkpoints: {
+              turn: (sessionId, turnId) =>
+                Effect.sync(() => {
+                  checkpointCalls.push(
+                    `${sessionId} ${turnId} after ${String(settlementCalls.length)}`,
+                  );
+                }),
+            },
+            prepare: () =>
+              Effect.die("A reading Session prepares no worktree."),
+          },
         },
         created.session.id,
       ),
     );
 
     expect(settlementCalls).toHaveLength(1);
+    expect(checkpointCalls).toEqual([
+      `${created.session.id} ${settlementCalls[0] ?? ""} after 1`,
+    ]);
     expect(legacyInterruptCalls).toEqual([]);
     expect(interruptCommandId).toBeDefined();
     const command = await Effect.runPromise(

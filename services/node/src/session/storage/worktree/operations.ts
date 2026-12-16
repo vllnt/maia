@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type {
   SessionArchiveResult,
+  SessionCheckpointRewindConfirmResult,
   SessionSetupConfirmResult,
   SessionUnarchiveResult,
 } from "@maiaos/protocol";
@@ -32,6 +33,12 @@ import {
   type SessionWorktreeTeardown,
   sessionWorktreeTeardownRecorded,
 } from "./record.js";
+import {
+  recordRewind,
+  replayRewind,
+  type RewindInput,
+  turnActive,
+} from "./rewind.js";
 import {
   approveSessionWorktreeSetup,
   readSetupApproval,
@@ -74,6 +81,10 @@ export type SessionWorktreeStore = {
   readonly recordRemoved: (
     input: SessionWorktreeRemoval,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Records a rewind under its receipt, refused once the Session has a turn waiting or running. */
+  readonly recordRewind: (
+    input: RewindInput,
+  ) => Effect.Effect<SessionCheckpointRewindConfirmResult, NodeRuntimeError>;
   readonly recordSetup: (input: {
     readonly sessionId: string;
     /** The digest of the script that launched; none when none did. */
@@ -88,12 +99,23 @@ export type SessionWorktreeStore = {
   readonly recordTeardown: (
     input: SessionWorktreeTeardown,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** The rewind a command already recorded; a retry replays it. */
+  readonly replayRewind: (
+    input: Pick<RewindInput, "actorId" | "commandId" | "requestDigest">,
+  ) => Effect.Effect<
+    SessionCheckpointRewindConfirmResult | undefined,
+    NodeRuntimeError
+  >;
   /** The approval a command already recorded; a retry replays it. */
   readonly replaySetupApproval: (
     input: Pick<SetupApprovalInput, "actorId" | "commandId" | "requestDigest">,
   ) => Effect.Effect<SessionSetupConfirmResult | undefined, NodeRuntimeError>;
   /** Whether the Session's teardown already has its record. */
   readonly teardownRecorded: (
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
+  /** Whether a turn of the Session is waiting, dispatching or running. */
+  readonly turnActive: (
     sessionId: string,
   ) => Effect.Effect<boolean, NodeRuntimeError>;
   /** Restores an archived Session, and its worktree while the Node has not pruned it. */
@@ -200,6 +222,22 @@ const recordSkills =
       },
     );
 
+/** A person's rewinds to a checkpoint, each under its receipt. */
+const rewinds = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionWorktreeStore,
+  "recordRewind" | "replayRewind" | "turnActive"
+> => ({
+  recordRewind: (input) =>
+    write(semaphore, "The Maia session rewind could not be persisted.", (at) =>
+      recordRewind(database, input, at),
+    ),
+  replayRewind: (input) => read(() => replayRewind(database, input)),
+  turnActive: (sessionId) => read(() => turnActive(database, sessionId)),
+});
+
 /** Archive and its reverse, each one write. */
 const archives = (
   database: DatabaseSync,
@@ -224,6 +262,7 @@ export const makeSessionWorktreeStore = (
   ...setupApprovals(database),
   ...archives(database, semaphore),
   ...teardowns(database, semaphore),
+  ...rewinds(database, semaphore),
   approveSetup: approveSetup(database, semaphore),
   isReferenced: (workspaceId) =>
     read(() => isWorkspaceReferencedBySession(database, workspaceId)),

@@ -243,6 +243,24 @@ const readCodeHost = (live: Live) =>
     }),
   );
 
+/** HEAD, the tree a commit of the worktree would hold and the paths that differ from HEAD; it changes nothing. */
+export const readWorktreeTree = Effect.fn("SessionShip.readTree")(function* (
+  access: ShipWorktreeAccess,
+  live: ShipWorktree,
+) {
+  const head = yield* gitRevision(
+    live,
+    ["rev-parse", "--verify", "HEAD"],
+    "Git could not read the branch tip.",
+  );
+  const staged = yield* stagedSnapshot(access, live, head);
+  return {
+    head,
+    tree: staged.tree,
+    uncommitted: staged.files.map(({ path }) => path),
+  };
+});
+
 /** Reads what a ship of the Session's worktree would publish; it changes nothing. */
 export const readShipSnapshot = Effect.fn("SessionShip.read")(function* (
   access: ShipWorktreeAccess,

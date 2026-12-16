@@ -21,6 +21,11 @@ import type {
 } from "../storage/index.js";
 
 import {
+  dropCheckpoints,
+  makeSessionCheckpoints,
+  type SessionCheckpoints,
+} from "./checkpoint/index.js";
+import {
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
 } from "./context.js";
@@ -30,6 +35,8 @@ import {
   sessionCheckpoint,
 } from "./create.js";
 import {
+  archivedCheckpointWorktree,
+  checkpointAccess,
   diffSessionWorktree,
   listWorkspaceBranches,
   sessionGitStatus,
@@ -69,6 +76,8 @@ export type SessionWorktreeService = {
   readonly checkpoint: (
     sessionId: string,
   ) => Effect.Effect<string, NodeRuntimeError>;
+  /** The Session's file checkpoints, one per ended turn, and the rewind to one. */
+  readonly checkpoints: SessionCheckpoints;
   /**
    * Creates the worktree Workspace a coding Session will run in; its receipts
    * name `actorId`, the operator when absent.
@@ -134,11 +143,33 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
 };
 
-/** The sweep that runs each Project's teardown, then removes the worktree. */
+/** Drops the Session's checkpoints with its worktree; a failure stays in the log. */
+const dropLogged = (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+): Effect.Effect<void> =>
+  archivedCheckpointWorktree(input, record).pipe(
+    Effect.flatMap((worktree) => dropCheckpoints(worktree, record.sessionId)),
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.session_checkpoint_drop_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", record.sessionId],
+        ]),
+      ),
+    ),
+  );
+
+/** The sweep that runs each Project's teardown and drops its checkpoints, then removes the worktree. */
 const pruneDueWithTeardown = (
   input: SessionWorktreeServiceInput,
 ): Effect.Effect<number> =>
-  pruneDue(input, (record) => teardownBeforeRemoval(input, record));
+  pruneDue(input, (record) =>
+    teardownBeforeRemoval(input, record).pipe(
+      Effect.andThen(dropLogged(input, record)),
+    ),
+  );
 
 const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
   pruneDueWithTeardown(input).pipe(
@@ -176,6 +207,7 @@ export const makeSessionWorktreeService = (
   approveSetup: (approval) => approveSessionSetup(input, approval),
   branches: (parameters) => listWorkspaceBranches(input, parameters),
   checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
+  checkpoints: makeSessionCheckpoints(checkpointAccess(input)),
   codeHost: (parameters) => showWorkspaceCodeHost(input, parameters),
   create: (parameters, actorId) =>
     createSessionWorktree(input, parameters, actorId),

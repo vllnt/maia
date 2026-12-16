@@ -68,6 +68,7 @@ import {
 import { logAutoResumeOutcome } from "../resume/index.js";
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
+import type { SessionCheckpoints } from "../worktree/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
 
@@ -83,6 +84,8 @@ export type SessionActivationRuntime = {
  * injected: `synced` lists the synced Skills it wrote and those it skipped.
  */
 export type SessionWorktreePreparation = {
+  /** Checkpoints a coding Session's files after each of its turns ends. */
+  readonly checkpoints?: Pick<SessionCheckpoints, "turn">;
   readonly prepare: (
     sessionId: string,
     syncedSkills?: readonly SessionSkill[],
@@ -306,7 +309,27 @@ const turnSettingsOf = ({
         ...(useDefaultEffort === true ? { useDefaultEffort } : {}),
       };
 
-const makePiTurnOperations = (
+/** Checkpoints a coding Session's files once each turn settled; a checkpoint never fails the turn. */
+const checkpointingTurns = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  turns: PiManagedTurnOperations,
+): PiManagedTurnOperations => {
+  const checkpoint = (turnId: string): Effect.Effect<void> =>
+    services.worktrees?.checkpoints?.turn(activation.sessionId, turnId) ??
+    Effect.void;
+  return {
+    ...turns,
+    onCompleted: (input) =>
+      turns.onCompleted(input).pipe(Effect.andThen(checkpoint(input.turnId))),
+    onFailed: (input) =>
+      turns.onFailed(input).pipe(Effect.andThen(checkpoint(input.turnId))),
+    onInterrupted: (turnId) =>
+      turns.onInterrupted(turnId).pipe(Effect.andThen(checkpoint(turnId))),
+  };
+};
+
+const makeSettledTurnOperations = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ): PiManagedTurnOperations => ({
@@ -333,6 +356,16 @@ const makePiTurnOperations = (
     .readSessionRuntimeSettings(activation.sessionId)
     .pipe(Effect.map(turnSettingsOf)),
 });
+
+const makePiTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): PiManagedTurnOperations =>
+  checkpointingTurns(
+    services,
+    activation,
+    makeSettledTurnOperations(services, activation),
+  );
 
 const activationCommand =
   (services: SessionActivationServices, activation: SessionRuntimeActivation) =>

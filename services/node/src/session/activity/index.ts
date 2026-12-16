@@ -6,6 +6,7 @@ export {
 } from "./activity.js";
 export { decodePrompt } from "./prompt.js";
 export {
+  hasActiveTurn,
   markSessionActivity,
   readSessionActivity,
   readSessionStatus,
