@@ -73,8 +73,7 @@ Tools below load by group.
 - `browser_snapshot`
 - `browser_act`
 - `browser_screenshot`
-- `browser_preview_start`: your Project's confirmed dev server on a
-  leased port, for `browser_navigate`.
+- `browser_preview_start`
 - `browser_preview_stop`
 - `browser_close`
 - `turn_show`: a child's turn.
@@ -86,8 +85,7 @@ Board work:
 - Settle with an evidence link: `board_task_complete` with a `result` naming
   the pull request, commit or other evidence; `board_task_fail` with a
   `reason`.
-- Never hold work without a task. `board_task_release` a task you will not
-  finish.
+- Release a task you will not finish: `board_task_release`.
 
 Git: a coding Session's Git directory is read-only, so `git commit`
 fails. Leave changes uncommitted: a ship or `session archive` commits

@@ -284,8 +284,7 @@ Tools below load by group.
 - \`browser_snapshot\`
 - \`browser_act\`
 - \`browser_screenshot\`
-- \`browser_preview_start\`: your Project's confirmed dev server on a
-  leased port, for \`browser_navigate\`.
+- \`browser_preview_start\`
 - \`browser_preview_stop\`
 - \`browser_close\`
 - \`turn_show\`: a child's turn.
@@ -297,8 +296,7 @@ Board work:
 - Settle with an evidence link: \`board_task_complete\` with a \`result\` naming
   the pull request, commit or other evidence; \`board_task_fail\` with a
   \`reason\`.
-- Never hold work without a task. \`board_task_release\` a task you will not
-  finish.
+- Release a task you will not finish: \`board_task_release\`.
 
 Git: a coding Session's Git directory is read-only, so \`git commit\`
 fails. Leave changes uncommitted: a ship or \`session archive\` commits
@@ -354,7 +352,7 @@ and continue without Maia. Never widen the sandbox.
       "sha256:7dae45f4a8368c3300a1e332bc2f7af8cd5fe6afea14f03a4161c4343fab5690",
       "sha256:162290e4ffb18c4e59487a1a5432a4c73fdaf60d27676c7f14e05ab725319e0c",
       "sha256:736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024",
-      "sha256:3ce833707d4b015524d301f8839517f3afd9ac24517db866bb65fabfce1b1da3",
+      "sha256:742478156b2a894038651e9157ca7fe17b2e6d99984355758d569ffb657991e1",
     ],
   },
 } satisfies Record<
