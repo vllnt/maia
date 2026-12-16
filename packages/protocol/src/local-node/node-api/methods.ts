@@ -247,6 +247,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "project.restore.confirm",
   "project.restore.preview",
   "project.show",
+  "project.tool-rules.show",
   "provider.pool.list",
   "receipt.get",
   "receipt.list",

@@ -665,6 +665,10 @@ import type {
   TerminalWaitParameters,
 } from "../terminal/index.js";
 import type {
+  ProjectToolRulesShowParameters,
+  ProjectToolRulesShowResult,
+} from "../tool-rules/index.js";
+import type {
   TriggerCancelParameters,
   TriggerCancelResult,
   TriggerCreateParameters,
@@ -1195,6 +1199,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
+  | LocalNodeRequest<"project.tool-rules.show", ProjectToolRulesShowParameters>
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
   | LocalNodeRequest<"receipt.list", ReceiptListParameters>
@@ -1689,6 +1694,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardShowResult
   | ProjectLinksResultPayload
   | ProjectPageOperationResult
+  | ProjectToolRulesShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | ReachConfirmResult

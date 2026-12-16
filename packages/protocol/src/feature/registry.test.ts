@@ -117,6 +117,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "editor",
       "trigger",
       "project-links",
+      "tool-rules",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -944,6 +945,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.page.show",
       "project.register",
       "project.show",
+      "project.tool-rules.show",
       "provider.pool.list",
       "receipt.get",
       "receipt.list",

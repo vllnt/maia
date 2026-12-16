@@ -309,6 +309,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["project.list", "pending"],
   ["project.register", "pending"],
   ["project.show", "pending"],
+  ["project.tool-rules.show", "pending"],
   ["provider.pool.list", "pending"],
   ["receipt.get", "pending"],
   ["receipt.list", "pending"],
