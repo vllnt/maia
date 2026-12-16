@@ -32,6 +32,7 @@ import { environment, expect, read, run, verify } from "../verify.mjs";
 const WORDS = ["apricot", "basil", "cedar"];
 const DEFAULT_CAP = 2;
 const WAIT = ["--timeout", "3m"];
+const SEND = ["session", "turn", "send", "--session"];
 
 /** A reply in the shape the caller names. @template T @param {ReadonlyArray<string>} arguments_ @param {string} [input] @returns {T} */
 const reply = (arguments_, input) => {
@@ -55,18 +56,7 @@ const revisionOf = (session) => {
 /** A message to `session`, with `flags`; resolves with its turn. @param {string} session @param {string} text @param {ReadonlyArray<string>} [flags] */
 const send = (session, text, flags = []) => {
   /** @type {{ turnId: string }} */
-  const sent = reply(
-    [
-      "session",
-      "turn",
-      "send",
-      "--session",
-      session,
-      "--prompt-stdin",
-      ...flags,
-    ],
-    text,
-  );
+  const sent = reply([...SEND, session, "--prompt-stdin", ...flags], text);
   return sent.turnId;
 };
 
@@ -166,10 +156,8 @@ const startThree = () => {
  * on its held turn at the same moment. @param {ReadonlyArray<Started>} three
  */
 const workingTogether = (three) => {
-  expect(
-    new Set(three.map(({ session }) => session)).size === 3,
-    `the three Sessions are ${three.map(({ session }) => session).join(", ")}`,
-  );
+  const ids = three.map(({ session }) => session);
+  expect(new Set(ids).size === 3, `the three Sessions are ${ids.join(", ")}`);
   three.forEach(({ session }) => {
     /** @type {{ satisfied: boolean }} */
     const working = reply([
@@ -297,7 +285,7 @@ const archiveAndResume = ({ session, word }) => {
     );
   revised("archive");
   const refused = run(
-    ["session", "turn", "send", "--session", session, "--prompt-stdin"],
+    [...SEND, session, "--prompt-stdin"],
     `Reply with ${word}-archived.`,
   );
   expect(
