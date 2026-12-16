@@ -124,32 +124,37 @@ const once = async ({ act, prepare, story }, product) => {
 };
 
 /**
- * The KPI of a verified story: `runs` runs, each on its own fresh root.
- * @param {VerifiedStory} story @returns {(options: Options) => Promise<Measured>}
+ * The KPI of a verified story: `runs` runs, each on its own fresh root. It
+ * names the story it verifies, so a check can tell which KPIs run their
+ * story's own verifier.
+ * @param {VerifiedStory} story
+ * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
  */
-export const verifiedKpi =
-  (story) =>
-  async ({ product, runs }) => {
-    const loads = /** @type {number[]} */ ([]);
-    const samples = await Array.from({ length: runs }).reduce(
-      (/** @type {Promise<Sample[]>} */ previous) =>
-        previous.then(async (done) => {
-          loads.push(load1());
-          return [...done, await once(story, product)];
-        }),
-      Promise.resolve([]),
-    );
-    return {
-      executor: "codex-cli (stand-in agent)",
-      loads,
-      notes: [story.note],
-      series: [
-        seriesOf(
-          story.series,
-          "ms",
-          samples.map(({ ms }) => ms),
-        ),
-      ],
-      settings: [...new Set(samples.flatMap(({ settings }) => settings))],
-    };
-  };
+export const verifiedKpi = (story) =>
+  Object.assign(
+    async (/** @type {Options} */ { product, runs }) => {
+      const loads = /** @type {number[]} */ ([]);
+      const samples = await Array.from({ length: runs }).reduce(
+        (/** @type {Promise<Sample[]>} */ previous) =>
+          previous.then(async (done) => {
+            loads.push(load1());
+            return [...done, await once(story, product)];
+          }),
+        Promise.resolve([]),
+      );
+      return {
+        executor: "codex-cli (stand-in agent)",
+        loads,
+        notes: [story.note],
+        series: [
+          seriesOf(
+            story.series,
+            "ms",
+            samples.map(({ ms }) => ms),
+          ),
+        ],
+        settings: [...new Set(samples.flatMap(({ settings }) => settings))],
+      };
+    },
+    { verifies: story.story },
+  );
