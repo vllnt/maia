@@ -547,6 +547,104 @@ const treesReplies = [
   [eventsKey("sw_b"), launchedAt(LAUNCHED)],
 ];
 
+/** The fork story's source turns, the fork's message, the rerun's edit and the source's turn after the forks. */
+const FORK_PROMPTS = [
+  "Remember the codeword marigold.",
+  "Remember the word bravo.",
+  "Remember the word charlie.",
+];
+const [FORK_ONE = "", FORK_TWO = ""] = FORK_PROMPTS;
+const FORK_ASK = "Which codeword were you told?";
+const FORK_EDIT = "Remember the word zulu.";
+const FORK_AGAIN = "Are you still there?";
+
+/**
+ * A fork's first message as the Node builds it: a handoff of `prompts`,
+ * each with the stand-in's echo, then `last`.
+ * @param {ReadonlyArray<string>} prompts @param {string} last
+ */
+const handoff = (prompts, last) =>
+  [
+    "Context handoff from Session fk_s. Its earlier turns follow, oldest first, then the message to answer.",
+    ...prompts.map(
+      (prompt) => `User:\n${prompt}\n\nAssistant:\nHeard: ${prompt}`,
+    ),
+    `User:\n${last}`,
+  ].join("\n\n");
+
+/** A Session's history: `messages`, each with its index. @param {ReadonlyArray<object>} messages @returns {Reply} */
+const historyOf = (messages) =>
+  ok("session history read", {
+    executor: "codex-cli",
+    messages: messages.map((message, index) => ({ index, ...message })),
+  });
+
+/** The source's history before the forks: each turn and the stand-in's echo. */
+const FORK_BEFORE = FORK_PROMPTS.flatMap((text) => [
+  { role: "user", text },
+  { role: "assistant", text: `Heard: ${text}` },
+]);
+
+/** A fork's history, its first message handed off from the source. @param {string} text @returns {Reply} */
+const forkHistory = (text) =>
+  historyOf([
+    { handoffFrom: "fk_s", role: "user", text },
+    { role: "assistant", text: "Heard: the handoff" },
+  ]);
+
+/** The replies of a Node where the fork story's outcome holds. @type {World} */
+const forkWorld = [
+  [
+    turnKey("fk_f", true),
+    turn(handoff([FORK_ONE, FORK_TWO], FORK_ASK), "Heard"),
+  ],
+  [historyKey("fk_f"), forkHistory(FORK_ASK)],
+  [turnKey("fk_r", true), turn(handoff([FORK_ONE], FORK_EDIT), "Heard")],
+  [historyKey("fk_r"), forkHistory(FORK_EDIT)],
+  [turnKey("fk_s", true), turn(FORK_AGAIN, `Heard: ${FORK_AGAIN}`)],
+  [
+    historyKey("fk_s"),
+    historyOf([
+      ...FORK_BEFORE,
+      { role: "user", text: FORK_AGAIN },
+      { role: "assistant", text: `Heard: ${FORK_AGAIN}` },
+    ]),
+  ],
+  [LIST, list(["fk_s", "fk_f", "fk_r", "fk_c"].map((id) => row(id)))],
+];
+
+/** The source as the runner read it before and after the forks. */
+const FORK_SOURCE = {
+  latestTurnId: "fk_t3",
+  messages: FORK_BEFORE,
+  revision: "15",
+};
+
+/**
+ * The record of a fork run, with `patch` over the healthy one.
+ * @param {string} name @param {object} [patch]
+ */
+const forkRecord = (name, patch = {}) => {
+  const path = join(scratch, `fork-${name}.json`);
+  writeFileSync(
+    path,
+    JSON.stringify({
+      afterForks: FORK_SOURCE,
+      before: FORK_SOURCE,
+      coding: "fk_c",
+      fork: "fk_f",
+      refusal:
+        "Error: maia session fork fk_c --turn fk_c1 --yes exited 64: A coding Session forks at its newest turn: its worktree keeps no earlier checkpoint.",
+      rerun: "fk_r",
+      source: "fk_s",
+      turns: ["fk_t1", "fk_t2", "fk_t3"],
+      ...patch,
+    }),
+  );
+  return path;
+};
+const forkRun = forkRecord("healthy");
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -590,6 +688,7 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 const worldOf = (id) =>
   new Map([
     ["confirm-before-change", confirmTrail],
+    ["fork", forkWorld],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
 
@@ -646,6 +745,7 @@ const storyEnvironment = (id, { sandbox, state }) => {
 
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
+  fork: forkRun,
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
@@ -1408,7 +1508,10 @@ const MUTATIONS = [
     [[historyKey("s2"), transcript("What is the codeword?", "")]],
   ],
   ["first-run", [["status", flat("status", { lifecycle: "starting" })]]],
-  ["fork", [[turnKey("s2", true), turn("What is the codeword?", "no idea")]]],
+  [
+    "fork",
+    [[turnKey("fk_f", true), turn(handoff(FORK_PROMPTS, FORK_ASK), "Heard")]],
+  ],
   [
     "idle-footprint",
     [
@@ -2314,4 +2417,142 @@ void test("the session-worktrees story passes on two coding Sessions in their ow
   assert.equal(status, 0, reason);
   assert.deepEqual(treesMissed(), []);
   assert.equal(verify("session-worktrees", { expected: undefined }).status, 3);
+});
+
+/**
+ * The fork story's failures, each the reason the verifier must give and
+ * what differs from the healthy run: its record or the Node's replies.
+ * @type {ReadonlyArray<readonly [RegExp, Readonly<{ record?: object; replies?: World }>]>}
+ */
+const FORK_FAILURES = [
+  [
+    /the fork holds "Remember the word charlie\.", a turn past its fork point/u,
+    {
+      replies: [
+        [turnKey("fk_f", true), turn(handoff(FORK_PROMPTS, FORK_ASK), "Heard")],
+      ],
+    },
+  ],
+  [
+    /the fork lacks the source's turn "Remember the word bravo\."/u,
+    {
+      replies: [
+        [turnKey("fk_f", true), turn(handoff([FORK_ONE], FORK_ASK), "Heard")],
+      ],
+    },
+  ],
+  [
+    /the fork's first message does not end with "Which codeword were you told\?"/u,
+    {
+      replies: [
+        [
+          turnKey("fk_f", true),
+          turn(handoff([FORK_ONE, FORK_TWO], "Something else."), "Heard"),
+        ],
+      ],
+    },
+  ],
+  [
+    /the fork never answered/u,
+    {
+      replies: [
+        [
+          turnKey("fk_f", true),
+          turn(handoff([FORK_ONE, FORK_TWO], FORK_ASK), ""),
+        ],
+      ],
+    },
+  ],
+  [
+    /the fork's history does not show "Which codeword were you told\?" handed off from the source/u,
+    {
+      replies: [
+        [historyKey("fk_f"), historyOf([{ role: "user", text: FORK_ASK }])],
+      ],
+    },
+  ],
+  [
+    /the rerun fork holds "Remember the word bravo\.", a turn past its fork point/u,
+    {
+      replies: [
+        [
+          turnKey("fk_r", true),
+          turn(handoff([FORK_ONE, FORK_TWO], FORK_EDIT), "Heard"),
+        ],
+      ],
+    },
+  ],
+  [
+    /the rerun fork's first message does not end with "Remember the word zulu\."/u,
+    {
+      replies: [
+        [
+          turnKey("fk_r", true),
+          turn(handoff([FORK_ONE], "Remember the word yankee."), "Heard"),
+        ],
+      ],
+    },
+  ],
+  [
+    /the rerun fork's history does not show "Remember the word zulu\." handed off from the source/u,
+    { replies: [[historyKey("fk_r"), forkHistory(FORK_TWO)]] },
+  ],
+  [
+    /a fork changed the source: revision 15 to 16/u,
+    { record: { afterForks: { ...FORK_SOURCE, revision: "16" } } },
+  ],
+  [
+    /a fork changed the source: .*newest turn fk_t3 to fk_t9/u,
+    { record: { afterForks: { ...FORK_SOURCE, latestTurnId: "fk_t9" } } },
+  ],
+  [
+    /a fork changed the source's history/u,
+    {
+      record: {
+        afterForks: { ...FORK_SOURCE, messages: FORK_BEFORE.slice(2) },
+      },
+    },
+  ],
+  [
+    /the source's earlier history changed/u,
+    { replies: [[historyKey("fk_s"), historyOf(FORK_BEFORE.slice(0, 4))]] },
+  ],
+  [
+    /the source did not answer a new turn after the forks/u,
+    { replies: [[turnKey("fk_s", true), turn(FORK_AGAIN, "")]] },
+  ],
+  [
+    /the coding Session forked at an older turn: accepted/u,
+    { record: { refusal: "accepted" } },
+  ],
+  [
+    /a Session the story did not expect: fk_x/u,
+    {
+      replies: [
+        [
+          LIST,
+          list(["fk_s", "fk_f", "fk_r", "fk_c", "fk_x"].map((id) => row(id))),
+        ],
+      ],
+    },
+  ],
+];
+
+/** The fork failures the verifier misses: each a reason with what it said instead. */
+const forkMissed = () =>
+  FORK_FAILURES.flatMap(([expected, { record, replies = [] }], index) => {
+    const { reason: said = "", status } = verify("fork", {
+      expected: forkRecord(`failure-${String(index)}`, record),
+      world: patched(forkWorld, replies),
+    });
+    return status === 1 && expected.test(said)
+      ? []
+      : [`${String(expected)}: exit ${String(status)}, ${said}`];
+  });
+
+void test("the fork story passes on forks that hold the source's turns up to their fork point and an unchanged source, and fails on a turn past the fork point, a missing turn, a wrong last message, a fork that names no source, a changed source or one that stopped answering, and a coding fork at an older turn", () => {
+  const { reason, status } = verify("fork");
+  assert.equal(status, 0, reason);
+  assert.deepEqual(forkMissed(), []);
+  assert.equal(verify("fork", { expected: undefined }).status, 3);
 });
