@@ -215,6 +215,7 @@ void test("--warmup counts for a KPI that runs warm-up and fails for one that ru
     "resume-after-kill",
     "resume-after-restart",
     "self-setup",
+    "session-worktrees",
   ]
     .map((id) => [id, "--warmup", "3"])
     .forEach((argv) => {

@@ -74,6 +74,7 @@ import {
   remoteNode,
   restoreSourceStopped,
 } from "./self-host.mjs";
+import { sessionWorktrees } from "./session-worktrees-story.mjs";
 import { teamRoles } from "./team-roles.mjs";
 
 /**
@@ -1149,6 +1150,17 @@ export const KPIS = {
       p95Of("self-setup", "wallSeconds", { series: "setup", toUnit: MS }),
     ],
     measure: selfSetup,
+    runs: 3,
+    warmup: 0,
+  },
+  ["session-worktrees"]: {
+    budgets: [
+      p95Of("session-worktrees", "wallSeconds", {
+        series: "session-worktrees",
+        toUnit: MS,
+      }),
+    ],
+    measure: sessionWorktrees,
     runs: 3,
     warmup: 0,
   },
