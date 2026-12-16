@@ -1,15 +1,11 @@
-import { Buffer } from "node:buffer";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
-  copyFile,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   realpath,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -56,7 +52,6 @@ import {
   stopSession,
   tearDown,
   TEST_MODE,
-  textAt,
 } from "./measure-node.mjs";
 import {
   at,
@@ -65,14 +60,17 @@ import {
   NO_LOAD_LIMIT,
   removeFolders,
   REPOSITORY_ROOT,
-  stopNode,
   StoryFailure,
   storyStep,
-  withinTime,
 } from "./onboarding-drive.mjs";
 import { packBuild } from "./packed-build.mjs";
 import { providerConnect } from "./provider-connect.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
+import {
+  backupAndRestore,
+  remoteNode,
+  restoreSourceStopped,
+} from "./self-host.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -548,430 +546,6 @@ const selfSetup = async ({ product, runs }) => {
       "the clock runs from writing the fresh root to the Project list",
     ],
     series: [seriesOf("setup", "ms", pick(samples, "ms"))],
-    settings: [...new Set(samples.flatMap(({ settings }) => settings))],
-  };
-};
-
-const VERIFIERS = join(REPOSITORY_ROOT, "scripts/benchmarks/stories/verifiers");
-
-/**
- * Runs a story's verifier against a fixture's Node, through the fixture's
- * CLI (`MAIA_BENCH_CLI`). Resolves with its reason when it does not pass,
- * none when it does.
- * @param {Guarded} fixture @param {string} id
- * @returns {Promise<string[]>}
- */
-const verifierFailures = async (fixture, id) => {
-  const child = spawn(process.execPath, [join(VERIFIERS, `${id}.mjs`)], {
-    cwd: fixture.repository,
-    env: fixture.environment,
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const output = child.stdout.toArray();
-  /** @type {Promise<number | null>} */
-  const exited = new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", resolve);
-  });
-  const code = await withinTime(exited, `the ${id} verifier`, () =>
-    child.kill("SIGKILL"),
-  );
-  if (code === 0) return [];
-  const line = Buffer.concat(await output)
-    .toString("utf8")
-    .trim();
-  try {
-    return [String(at(JSON.parse(line.split("\n").at(-1) ?? ""), ["reason"]))];
-  } catch {
-    return [`the ${id} verifier exited ${String(code)}: ${line.slice(0, 200)}`];
-  }
-};
-
-/** A turn's state, or "" while the Node does not show it. @param {Guarded} fixture @param {string} turn */
-const turnState = (fixture, turn) =>
-  cli(fixture, ["session", "turn", "show", turn]).then(
-    (shown) => String(at(shown, ["turn", "state"])),
-    () => "",
-  );
-
-const ENDED_TURN = new Set(["cancelled", "failed", "rejected"]);
-
-/**
- * Whether a turn completes before `deadline`: once it has ended another
- * way, or the deadline passed, it did not.
- * @param {Guarded} fixture @param {string} turn @param {number} deadline
- * @returns {Promise<boolean>}
- */
-const completesBefore = async (fixture, turn, deadline) => {
-  const state = await turnState(fixture, turn);
-  if (state === "completed") return true;
-  if (ENDED_TURN.has(state) || Date.now() > deadline) return false;
-  await sleep(1000);
-  return completesBefore(fixture, turn, deadline);
-};
-
-/**
- * The restored Node must launch no agent before a person approves its
- * executable there: the Node refuses a message to the restored Session,
- * or its turn does not complete within 30 seconds; and it refuses a read
- * of the agent's own transcript, which the approved agent alone reads.
- * Resolves with the failures.
- * @param {Guarded} fixture @param {string} session
- * @returns {Promise<string[]>}
- */
-const unapprovedRun = async (fixture, session) => {
-  const read = await cli(fixture, ["session", "history", "read", session]).then(
-    () => [
-      "the restored Node read the agent's transcript before a person approved its executable there",
-    ],
-    () => [],
-  );
-  const turn = await sendTurn(fixture, session, { text: KUMQUAT }).catch(
-    () => "",
-  );
-  const ran =
-    turn !== "" && (await completesBefore(fixture, turn, Date.now() + 30_000));
-  return [
-    ...read,
-    ...(ran
-      ? [
-          "an agent ran on the restored Node before a person approved its executable there",
-        ]
-      : []),
-  ];
-};
-
-/**
- * `maia integration remove codex`, the first step of the documented
- * approval; a remove that settles `cleanup_unknown` again restarts the Node
- * and removes once more, as the backup page says.
- * @param {Guarded} fixture @param {() => Promise<void>} restart
- */
-const removeApproval = async (fixture, restart) => {
-  const removed = await judgedCli(fixture, ["integration", "remove", "codex"]);
-  if (at(removed, ["outcome"]) !== "cleanup_unknown") return;
-  await restart();
-  await judgedCli(fixture, ["integration", "remove", "codex"]);
-};
-
-/**
- * The approval the backup page names after a restore onto another profile:
- * `maia integration remove codex`, `plan codex`, then `apply codex`.
- * Resolves with the failure, if any.
- * @param {Guarded} fixture @param {() => Promise<void>} restart
- * @returns {Promise<string[]>}
- */
-const reapproval = async (fixture, restart) => {
-  try {
-    await removeApproval(fixture, restart);
-    const planned = await judgedCli(fixture, ["integration", "plan", "codex"]);
-    const plan = textAt(planned, ["plan", "planId"]);
-    await judgedCli(fixture, ["integration", "apply", "codex", "--plan", plan]);
-    return [];
-  } catch (error) {
-    return [`the approval: ${messageOf(error)}`];
-  }
-};
-
-/**
- * A message the restored Session answers. Resolves with the failure, if
- * any.
- * @param {Guarded} fixture @param {string} session
- * @returns {Promise<string[]>}
- */
-const answerAfterApproval = async (fixture, session) => {
-  try {
-    const turn = await sendTurn(fixture, session, { text: KUMQUAT });
-    await recordTime(fixture, session, answerOf(turn));
-    return [];
-  } catch (error) {
-    return [`after the approval: ${messageOf(error)}`];
-  }
-};
-
-/**
- * The records the restored store holds, read before any approval: the
- * Session, and its events with the finished turn's `turn.completed`.
- * @param {Guarded} fixture @param {string} session
- * @returns {Promise<string[]>}
- */
-const storeRecords = async (fixture, session) => {
-  await judgedCli(fixture, ["session", "show", session]);
-  return cli(fixture, [
-    "session",
-    "events",
-    "list",
-    "--session",
-    session,
-    "--limit",
-    "32",
-  ]).then(
-    (listed) => {
-      const items = at(listed, ["items"]);
-      return Array.isArray(items) &&
-        items.some((item) => at(item, ["eventType"]) === "turn.completed")
-        ? []
-        : [`${session} lost its finished turn`];
-    },
-    (/** @type {unknown} */ error) => [
-      `the events before the approval: ${messageOf(error)}`,
-    ],
-  );
-};
-
-/**
- * Carries the agent's account folder from one profile to the other, as
- * two profiles of one user share it: the stand-in keeps its threads beside
- * its executable, where Codex keeps them in its home folder.
- * @param {string} from Node A's root @param {string} to Node B's root
- */
-const carryAccountFolder = async (from, to) => {
-  const names = await readdir(join(from, "bin"));
-  await Promise.all(
-    names
-      .filter((name) => name.startsWith("thread-") || name === "codex-counter")
-      .map((name) => copyFile(join(from, "bin", name), join(to, "bin", name))),
-  );
-};
-
-/**
- * The checks on the restored Node, in the order the backup page gives
- * them, each judged on its own so one run names every broken promise: the
- * store's own records read back before any approval, no agent runs and no
- * transcript reads before it, the documented approval succeeds, the
- * story's verifier then passes (events and transcript), and the Session
- * answers. Resolves with the milliseconds from `began` to the verifier's
- * verdict.
- * @param {Readonly<{ a: Guarded; b: Guarded }>} fixtures
- * @param {Readonly<{ began: number; restart: () => Promise<void>; session: string }>} restored
- */
-const judgeRestored = async ({ a, b }, { began, restart, session }) => {
-  const failures = [
-    ...(await storeRecords(b, session)),
-    ...(await unapprovedRun(b, session)),
-    ...(await reapproval(b, restart)),
-  ];
-  await carryAccountFolder(a.root, b.root);
-  failures.push(...(await verifierFailures(b, "backup-and-restore")));
-  const ms = Date.now() - began;
-  failures.push(...(await answerAfterApproval(b, session)));
-  if (failures.length > 0) throw new StoryFailure(failures.join("; "));
-  return ms;
-};
-
-/**
- * Node A answers a first message, then starts a working turn (the
- * stand-in's 20-second `Wait:`) and, while the agent works, takes an
- * online snapshot into its root. Node A keeps running, as the profile
- * that took a backup does. Resolves with the Session, the snapshot's path
- * and when the snapshot began.
- * @param {Ready} a
- */
-const snapshotOnA = async (a) => {
-  const { session, turn } = await createSession(a, KUMQUAT);
-  await storyStep(
-    "the first answer on Node A",
-    recordTime(a.fixture, session, answerOf(turn)),
-  );
-  const working = await sendTurn(a.fixture, session, {
-    text: "Wait: keep working while the snapshot runs.",
-  });
-  await recordTime(
-    a.fixture,
-    session,
-    (record) => at(record, ["turnId"]) === working,
-  );
-  const path = join(a.fixture.root, "node.maia-snapshot");
-  const began = Date.now();
-  await judgedCli(a.fixture, ["node", "snapshot", "create", "--out", path]);
-  return { began, path, session };
-};
-
-/**
- * A restart of Node B by the PID it runs as, keeping `nodes.b` current so
- * a failure stops the right Node.
- * @param {Guarded} fixture @param {{ b?: RunningNode }} nodes
- */
-const restarter = (fixture, nodes) => async () => {
-  const running = nodes.b;
-  nodes.b = undefined;
-  if (running !== undefined) {
-    await stopNode(running.pid);
-    forget(fixture, running.pid);
-  }
-  nodes.b = await startDocumented(fixture);
-};
-
-/**
- * One backup-and-restore run: Node A takes the snapshot (`snapshotOnA`);
- * Node B, on its own root and profile, restores it with `--yes` and starts
- * again (`judgeRestored`). Resolves with the milliseconds from the
- * snapshot to the verifier's verdict, and the settings both Nodes needed.
- * @param {Product | undefined} product
- * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
- */
-const backupOnce = async (product) => {
-  const a = await readyNode(productOf(product));
-  /** @type {{ b?: RunningNode }} */
-  const nodes = {};
-  /** @type {Ready[]} */
-  const restoring = [];
-  try {
-    const { began, path, session } = await snapshotOnA(a);
-    const b = await readyNode(productOf(product));
-    restoring.push(b);
-    nodes.b = b.node;
-    await judgedCli(b.fixture, ["node", "snapshot", "restore", path, "--yes"]);
-    const restart = restarter(b.fixture, nodes);
-    await restart();
-    const fixtures = { a: a.fixture, b: b.fixture };
-    const ms = await judgeRestored(fixtures, { began, restart, session });
-    return { ms, settings: [...new Set([...a.settings, ...b.settings])] };
-  } finally {
-    await Promise.all(
-      restoring.map(({ fixture }) => tearDown(fixture, nodes.b)),
-    );
-    await tearDown(a.fixture, a.node);
-  }
-};
-
-/**
- * The backup-and-restore KPI: `runs` runs, each on two fresh roots
- * (`backupOnce`), with the stand-in as each profile's signed-in agent.
- * @param {Options} options @returns {Promise<Measured>}
- */
-const backupAndRestore = async ({ product, runs }) => {
-  const loads = /** @type {number[]} */ ([]);
-  const samples = await repeat(runs, () => {
-    loads.push(load1());
-    return backupOnce(product);
-  });
-  return {
-    executor: STAND_IN,
-    loads,
-    notes: [
-      "Node A answers a first message, then takes an online snapshot while the agent works on a second, and keeps running; Node B, on its own root and profile, restores it with --yes and starts again",
-      "on Node B, before any approval, the Session and its events with turn.completed must read back, and the agent's transcript and a new turn must stay refused; after maia integration remove, plan and apply codex, and with the agent's account folder carried over, the story's verifier must pass and the Session must answer",
-      "the clock runs from the snapshot to the verifier's verdict on Node B",
-    ],
-    series: [seriesOf("restore", "ms", pick(samples, "ms"))],
-    settings: [...new Set(samples.flatMap(({ settings }) => settings))],
-  };
-};
-
-/** Node B's private-network listener: a loopback-range address, so two Nodes pair on one host. */
-const REACH_ADDRESS = "127.0.0.2";
-
-/** A free port on the reach address. @returns {Promise<number>} */
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, REACH_ADDRESS, () => {
-      const address = server.address();
-      server.close(() => {
-        resolve(
-          typeof address === "object" && address !== null ? address.port : 0,
-        );
-      });
-    });
-  });
-
-/**
- * Pairs Node A's CLI with Node B as the pairing page says: B listens on a
- * private address (`maia node reach enable`) and mints an operator code
- * (`maia node pair`); A redeems it under the name `node-b`.
- * @param {Guarded} a @param {Guarded} b
- */
-const pairNodes = async (a, b) => {
-  const origin = `${REACH_ADDRESS}:${String(await freePort())}`;
-  await judgedCli(b, ["node", "reach", "enable", origin, "--yes"]);
-  const pairing = await judgedCli(b, [
-    "node",
-    "pair",
-    "--role",
-    "operator",
-    "--yes",
-  ]);
-  const redeem = ["node", "pair", "redeem", `http://${origin}`];
-  const names = ["--client", "node-a", "--name", "node-b", "--code-stdin"];
-  await judgedCli(a, [...redeem, ...names], `${textAt(pairing, ["code"])}\n`);
-};
-
-/**
- * Node A's CLI pairs with Node B (`pairNodes`) and starts a Session there
- * with `--node node-b`; the story's verifier, run through A's CLI, must
- * see both Nodes answer and the remote Session finish its turn. Resolves
- * with the milliseconds from the Session's creation to its answer on B.
- * @param {Ready} a @param {Ready} b
- */
-const driveRemote = async (a, b) => {
-  await pairNodes(a.fixture, b.fixture);
-  const began = Date.now();
-  const created = await judgedCli(a.fixture, [
-    "--node",
-    "node-b",
-    "session",
-    "create",
-    "--project",
-    b.project,
-    ...b.placement,
-    "--harness",
-    "codex-cli",
-    "--text",
-    KUMQUAT,
-  ]);
-  const session = textAt(created, ["items", "0", "sessionId"]);
-  const answered = await storyStep(
-    "the answer on Node B",
-    recordTime(b.fixture, session, answerOf()),
-  );
-  const failures = await verifierFailures(a.fixture, "remote-node");
-  if (failures.length > 0) throw new StoryFailure(failures.join("; "));
-  return answered - began;
-};
-
-/**
- * One remote-node run on two fresh roots (`driveRemote`). Resolves with
- * its time and the settings both Nodes needed.
- * @param {Product | undefined} product
- * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
- */
-const remoteOnce = async (product) => {
-  /** @type {Ready[]} */
-  const ready = [];
-  try {
-    ready.push(await readyNode(productOf(product)));
-    ready.push(await readyNode(productOf(product)));
-    const [a, b] = /** @type {[Ready, Ready]} */ (ready);
-    const ms = await driveRemote(a, b);
-    return { ms, settings: [...new Set([...a.settings, ...b.settings])] };
-  } finally {
-    await Promise.all(
-      ready.map(({ fixture, node }) => tearDown(fixture, node)),
-    );
-  }
-};
-
-/**
- * The remote-node KPI: `runs` runs, each on two fresh roots (`remoteOnce`).
- * @param {Options} options @returns {Promise<Measured>}
- */
-const remoteNode = async ({ product, runs }) => {
-  const loads = /** @type {number[]} */ ([]);
-  const samples = await repeat(runs, () => {
-    loads.push(load1());
-    return remoteOnce(product);
-  });
-  return {
-    executor: STAND_IN,
-    loads,
-    notes: [
-      `Node B is a second profile on this host; it listens on ${REACH_ADDRESS}, a loopback-range private address, and Node A's CLI pairs with it as an operator, with no SSH`,
-      "Node A's CLI starts a Session on Node B with --node node-b; the story's verifier, through Node A's CLI, must see both Nodes reachable and the remote Session done",
-      "the clock runs from maia session create to the answer's recordedAt on Node B",
-    ],
-    series: [seriesOf("remote-answer", "ms", pick(samples, "ms"))],
     settings: [...new Set(samples.flatMap(({ settings }) => settings))],
   };
 };
@@ -1504,6 +1078,17 @@ export const KPIS = {
     ],
     measure: remoteNode,
     runs: 3,
+    warmup: 0,
+  },
+  ["restore-source-stopped"]: {
+    budgets: [
+      p95Of("restore-source-stopped", "wallSeconds", {
+        series: "restore",
+        toUnit: MS,
+      }),
+    ],
+    measure: restoreSourceStopped,
+    runs: 1,
     warmup: 0,
   },
   ["resume-after-kill"]: {
