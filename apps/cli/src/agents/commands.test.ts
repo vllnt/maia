@@ -239,6 +239,71 @@ void test("agents detect keeps the result and exits 70 with ok false when the us
   });
 });
 
+void test("agents detect names the shared folder and the fix when Maia's data lies below one", async () => {
+  const detected = {
+    harnesses: [{ folders: [], found: false, id: "claude-code" }],
+    method: "agents.detect",
+    scopes: {
+      user: {
+        folder: "/var/tmp",
+        reason: "read_denial_shared_ancestor",
+        status: "unavailable",
+      },
+    },
+  } as const;
+  const hint =
+    "Maia's runtime folder or Maia home lies below the shared folder /var/tmp, which other users can write, so the Node will not read Skills. Set XDG_RUNTIME_DIR (or runtime.root) and MAIA_HOME to private folders, for example under $HOME, then restart the Node.";
+  const text = answering(detected);
+  assert.equal(await text.run(["agents", "detect"]), 70);
+  assert.equal(
+    text.stdout.join(""),
+    "claude-code\tnot found\nuser\tunavailable\tread_denial_shared_ancestor\t/var/tmp\n",
+  );
+  assert.equal(text.stderr.join(""), `${hint}\n`);
+  const json = answering(detected);
+  assert.equal(await json.run(["--json", "agents", "detect"]), 70);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    error: {
+      code: "read_denial_shared_ancestor",
+      message:
+        "The user Skills folders are unavailable: read_denial_shared_ancestor.",
+      retryable: false,
+    },
+    hint,
+    ok: false,
+    result: { command: "agents.detect", result: detected },
+  });
+});
+
+void test("agents detect writes no control character of the folder into the hint", async () => {
+  const detected = {
+    harnesses: [{ folders: [], found: false, id: "claude-code" }],
+    method: "agents.detect",
+    scopes: {
+      user: {
+        folder: "/var/tmp\u001B[2J",
+        reason: "read_denial_shared_ancestor",
+        status: "unavailable",
+      },
+    },
+  } as const;
+  const text = answering(detected);
+  assert.equal(await text.run(["agents", "detect"]), 70);
+  assert.ok(text.stderr.join("").includes("the shared folder /var/tmp"));
+  assert.ok(!text.stderr.join("").includes("\u001B"));
+  assert.ok(!text.stdout.join("").includes("\u001B"));
+  const json = answering(detected);
+  assert.equal(await json.run(["--json", "agents", "detect"]), 70);
+  const output: unknown = JSON.parse(json.stdout.join(""));
+  assert.ok(
+    typeof output === "object" &&
+      output !== null &&
+      "hint" in output &&
+      typeof output.hint === "string" &&
+      !output.hint.includes("\u001B"),
+  );
+});
+
 void test("agents detect refuses a positional and an unknown option", async () => {
   const output = answering({});
   assert.notEqual(await output.run(["agents", "detect", "extra"]), 0);

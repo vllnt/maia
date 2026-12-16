@@ -385,6 +385,30 @@ describeContained("Skills listing through the real process host", () => {
       expect(denied.reading).toEqual({ folders: [], status: "ok" });
     });
 
+    it("names the shared sticky folder above Maia's data when the helper refuses the read", async () => {
+      const root = await realpath(
+        await mkdtemp(join(process.cwd(), ".maia-skills-shared-")),
+      );
+      const shared = join(root, "shared");
+      const data = join(shared, "maia");
+      await mkdir(data, { recursive: true });
+      // World-writable with the sticky bit, as /var/tmp is.
+      await chmod(shared, 0o1777);
+      const auth = join(data, "auth.json");
+      await writeFile(auth, "{}");
+      const { launches, left, reading } = await run("process.exit(0);\n", {
+        readDenials: [auth],
+      });
+      await rm(root, { force: true, recursive: true });
+      expect(launches).toBe(1);
+      expect(reading).toEqual({
+        folder: shared,
+        reason: "read_denial_shared_ancestor",
+        status: "unavailable",
+      });
+      expect(left).toEqual(NOTHING_LEFT);
+    });
+
     it("reads a failing exit as failed", async () => {
       const { left, reading } = await run("process.exit(3);\n");
       expect(reading).toEqual({ reason: "failed", status: "unavailable" });

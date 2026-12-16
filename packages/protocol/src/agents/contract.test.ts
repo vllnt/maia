@@ -213,6 +213,24 @@ describe("Agent definition contract", () => {
         },
       }).success,
     ).toBe(false);
+    const shared = {
+      ...result,
+      scopes: {
+        user: {
+          folder: "/var/tmp",
+          reason: "read_denial_shared_ancestor",
+          status: "unavailable",
+        },
+      },
+    } as const;
+    expect(agentsDetectResultSchema.parse(shared)).toEqual(shared);
+    expect(localNodeSuccessResultSchema.parse(shared)).toEqual(shared);
+    expect(
+      agentsDetectResultSchema.safeParse({
+        ...result,
+        scopes: { user: { ...result.scopes.user, folder: "/var/tmp" } },
+      }).success,
+    ).toBe(false);
     expect(agentExposureOf("agents.detect").access).toBe("unsupported");
     expect(COORDINATOR_TOOL_OPERATIONS.includes("agents.detect" as never)).toBe(
       false,
