@@ -81,7 +81,7 @@ describe("Project tool rules on a Codex command request", () => {
           'Rule 1 of .maia/tool-rules.json denies commands starting "touch".',
       },
       status: "denied",
-      summary: "touch /tmp/outside\n(in /work)",
+      summary: "/bin/zsh -lc 'touch /tmp/outside'\n(in /work)",
     });
     expect(receiptOf(asking, approval.approvalId)).toEqual({
       actorId: "tool-rule:1",

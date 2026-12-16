@@ -670,7 +670,7 @@ describe("Codex host-authority approvals", () => {
       forSessionOffered: false,
       kind: "command",
       reason: "Writes outside the worktree.",
-      summary: "touch /tmp/outside\n(in /work)",
+      summary: "/bin/zsh -lc 'touch /tmp/outside'\n(in /work)",
     });
     expect(await replyTo(asking)).toEqual({
       id: "server_1",

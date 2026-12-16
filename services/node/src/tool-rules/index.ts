@@ -1,6 +1,7 @@
 export {
   matchToolRules,
   type ToolRuleMatch,
+  type ToolRulePlace,
   type ToolRuleSubject,
 } from "./match.js";
 export {

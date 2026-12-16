@@ -1,14 +1,14 @@
 ---
 title: Allow, ask or deny agent tools
-description: Write a Project's rules once so every harness approves, asks you or declines the same commands and file changes.
+description: Write a Project's rules once so Maia approves, asks you or declines the same agent commands and file changes.
 ---
 
 A worker that needs your approval to run a command or write a file asks
 you through the [inbox](./inbox.mdx). Tool rules answer the requests you
-always answer the same way, for every harness in the Project: always deny
-`git push --force`, always ask before a write outside the repository,
-always allow `pnpm test`. Tool rules are a source candidate: built and
-tested, but not release-qualified.
+always answer the same way: always deny `git push --force`, always allow
+`pnpm test`, always allow edits under `src/`. They apply to the requests
+listed under [where rules apply](#where-rules-apply). Tool rules are a
+source candidate: built and tested, but not release-qualified.
 
 ## Write the rules
 
@@ -22,8 +22,8 @@ command that changes them; you edit the file.
   "schemaVersion": 1,
   "rules": [
     { "action": "deny", "kind": "command", "prefix": "git push --force" },
-    { "action": "ask", "kind": "file_change", "path": "../**" },
     { "action": "allow", "kind": "command", "prefix": "pnpm test" },
+    { "action": "ask", "kind": "file_change", "path": "src/generated/**" },
     { "action": "allow", "kind": "file_change", "path": "src/**" }
   ]
 }
@@ -38,21 +38,64 @@ Each rule has:
 - a match: `prefix` for a command, which matches a command that starts with
   those words (`git push --force` matches `git push --force origin`, not
   `git push --force-with-lease`), or `path` for a file change, a glob taken
-  relative to the Session's worktree. `*` matches within one folder name,
-  `**` matches any number of folders, and only a literal `..` matches a
-  path outside the worktree, so `**` never allows a write outside it.
+  relative to the Session's worktree. `*` matches within one folder name
+  and `**` matches any number of folders. A wildcard never matches `..`,
+  so `**` never matches a path outside the worktree, and `../**` matches
+  only paths that go one folder up, such as `../other/file`, not
+  `../../file` or `/etc/hosts`.
 
 The first rule that matches decides. A request no rule matches goes to you,
 exactly as without rules, and a Project with no rules file behaves as
 before. A file holds at most 64 rules of up to 512 bytes each.
 
-A command joined with `&&`, `||`, `;`, `|` or `&` meets the rules part by
-part: a deny on any part declines it, and an allow needs every part
-allowed. A command with a substitution or a redirection (`$(…)`, a
-backtick, `<` or `>`) is never allowed by a rule. A file change that writes
-several files works the same way. Rules guard the requests a harness
-brings to Maia; they are no sandbox. A deny rule does not see a command
-hidden behind a variable or another program.
+## How commands match
+
+A command joined with `&&`, `||`, `;`, `|`, `&` or a new line meets the
+rules part by part: a deny on any part declines it, and an allow needs
+every part allowed. Codex runs each command through a shell, as
+`/bin/zsh -lc '<command>'`; the Node takes the command out of one such
+`sh`, `bash` or `zsh` wrapper with `-c` or `-lc` before it matches.
+
+A command with a substitution or a redirection (`$(…)`, a backtick, `<` or
+`>`) is never allowed by a rule. An allow on `pnpm test` still allows any
+arguments after it, such as `pnpm test --config=other.ts`.
+
+## Rules are policy, not a sandbox
+
+A rule matches the text of the request, so a deny on a prefix catches the
+command only as written. It does not catch:
+
+- the program behind `env` or a variable assignment, such as
+  `env X=1 git push --force`;
+- quoted or escaped words, such as `"git" push --force`;
+- an absolute path to the program, such as `/usr/bin/git push --force`;
+- moved flags, such as `git push origin --force`;
+- a shell inside the command beyond the one wrapper the Node takes off,
+  such as `sh -c "bash -c '…'"`, or a script that runs the command.
+
+A path glob matches the path as written and does not follow links, and it
+is case-sensitive. Use rules to save yourself the same answers; do not
+rely on a deny to contain a worker.
+
+A rule never allows a change to the Project's `.maia` folder, in the
+worktree or in the canonical checkout, so a worker cannot approve its own
+rules: such a file change goes to you, and so does a command whose text
+names `.maia`. A deny still declines it. A command that writes the folder
+without naming it, such as a script, is not caught.
+
+## Where rules apply
+
+Rules decide the requests that carry a command or the files they write:
+
+- a host-authority Session's Codex command and patch requests;
+- a host-authority Session's Claude Code permission prompts for Bash, and
+  for an edit when Claude Code names the file it blocks;
+- a coding worker's Claude Code edit outside its worktree.
+
+Everything else goes to you, whatever the rules say: Pi and ACP requests,
+a coding worker's Claude Code Bash calls, which never ask, and questions.
+A sandboxed coding worker's Codex declines escalations itself, so those
+never reach a rule.
 
 ## What a rule's decision records
 
@@ -63,12 +106,6 @@ number in the file, counted from 1. A denial tells the worker which rule
 declined it, such as `Rule 1 of .maia/tool-rules.json denies commands
 starting "git push --force".` Read them with
 `maia session approval list --all` or `maia --json session approval show <approval-id>`.
-
-Rules apply where a harness asks Maia: a host-authority Session's Codex
-command and patch requests and Claude Code permission prompts, and a
-coding worker's Claude Code edit outside its worktree. A sandboxed coding
-worker's Codex declines escalations itself, so those never reach a rule.
-Questions always go to you.
 
 ## Show the rules
 
@@ -81,14 +118,17 @@ the Project has no rules file.
 
 ## A broken rules file stops new launches
 
-When the file is not valid JSON or a rule is malformed, the Node refuses to
-start or resume a Session in that Project, and `project tool-rules show`
-fails the same way. The error names the file and the key to fix, never the
-value:
+When the file is not valid JSON or a rule is malformed, the Node refuses
+`session start`, `session resume`, a routine's start or resume and a
+parent's start of its child for a Session in that Project, and
+`project tool-rules show` fails the same way. The error names the file
+and the key to fix, never the value:
 
 ```text
 The Project's .maia/tool-rules.json is invalid: check rule 1's 'prefix'; it takes schemaVersion 1 and a 'rules' list of allow, ask or deny rules.
 ```
 
-A Session already running when the file breaks keeps asking you, as
-without rules, until the file is fixed.
+A message sent to a stopped Session still wakes it: the Node does not
+refuse that resume. A woken Session, like one already running when the
+file breaks, asks you for every request, as without rules, until the file
+is fixed.
