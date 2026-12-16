@@ -67,7 +67,7 @@ void test("a clean machine keeps every folder under its root and takes no Maia, 
   assert.equal(environment.LANG, "en_US.UTF-8");
   assert.equal(environment.USER, "person");
   assert.ok(environment.PATH?.startsWith("/b:"));
-  assert.ok(environment.PATH?.endsWith(":/usr/bin"));
+  assert.ok(environment.PATH?.endsWith(":/usr/bin:/r/signed-out"));
   assert.equal(environment.ANTHROPIC_API_KEY, undefined);
   assert.equal(environment.DBUS_SESSION_BUS_ADDRESS, undefined);
   assert.ok(

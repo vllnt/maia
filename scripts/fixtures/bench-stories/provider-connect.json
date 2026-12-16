@@ -1,0 +1,442 @@
+{
+  "record": {
+    "clean": {
+      "entries": [
+        {
+          "connected": true,
+          "detected": true,
+          "harness": "claude-code",
+          "standIn": false,
+          "personSteps": [
+            "signed out; sign in with the CLI itself first; run 'claude auth login'",
+            "No claude-code account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login claude --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'."
+          ],
+          "reason": "No claude-code account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login claude --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'.",
+          "verified": "needs-sign-in"
+        },
+        {
+          "connected": true,
+          "detected": true,
+          "harness": "codex-cli",
+          "standIn": false,
+          "personSteps": [
+            "signed out; sign in with the CLI itself first; run 'codex login'",
+            "No codex-cli account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login codex --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'."
+          ],
+          "reason": "No codex-cli account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login codex --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'.",
+          "verified": "needs-sign-in"
+        },
+        {
+          "connected": true,
+          "detected": true,
+          "harness": "grok-cli",
+          "standIn": false,
+          "personSteps": [
+            "The grok-cli executor cannot keep a reading Session read-only, so it runs no Session."
+          ],
+          "reason": "The grok-cli executor cannot keep a reading Session read-only, so it runs no Session.",
+          "verified": "refused"
+        },
+        {
+          "connected": false,
+          "detected": true,
+          "harness": "antigravity",
+          "standIn": false,
+          "personSteps": [
+            "The Antigravity executable at $HOME/.local/bin/agy is a script or forwarding shim."
+          ],
+          "reason": "The Antigravity executable at $HOME/.local/bin/agy is a script or forwarding shim.",
+          "verified": "no"
+        },
+        {
+          "connected": true,
+          "detected": true,
+          "harness": "pi",
+          "standIn": false,
+          "personSteps": [
+            "The pi executor has no vendor account to pick: name a gateway account that serves it with '--connection'."
+          ],
+          "reason": "The pi executor has no vendor account to pick: name a gateway account that serves it with '--connection'.",
+          "verified": "needs-sign-in"
+        },
+        {
+          "connected": true,
+          "detected": true,
+          "harness": "maia-agent",
+          "standIn": false,
+          "personSteps": [
+            "The maia-agent executor has no vendor account to pick: name a gateway account that serves it with '--connection'."
+          ],
+          "reason": "The maia-agent executor has no vendor account to pick: name a gateway account that serves it with '--connection'.",
+          "verified": "needs-sign-in"
+        }
+      ],
+      "items": [
+        {
+          "auth": "none",
+          "executor": "claude-code",
+          "reason": "signed-out"
+        },
+        {
+          "auth": "none",
+          "executor": "codex-cli",
+          "reason": "signed-out"
+        }
+      ],
+      "steps": [
+        {
+          "command": "claude auth login",
+          "executor": "claude-code",
+          "state": "skipped",
+          "step": "use",
+          "text": "signed out; sign in with the CLI itself first"
+        },
+        {
+          "command": "codex login",
+          "executor": "codex-cli",
+          "state": "skipped",
+          "step": "use",
+          "text": "signed out; sign in with the CLI itself first"
+        }
+      ]
+    },
+    "control": {
+      "entries": [
+        {
+          "connected": true,
+          "detected": true,
+          "harness": "codex-cli",
+          "standIn": true,
+          "personSteps": [],
+          "verified": "yes"
+        }
+      ],
+      "executable": "/run/user/1001/maia-onboarding-H69TQe/bin/codex"
+    }
+  },
+  "world": [
+    [
+      "connection detect",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.detect",
+            "result": {
+              "executors": [
+                {
+                  "auth": "none",
+                  "binary": {
+                    "found": true,
+                    "onNodePath": true,
+                    "path": "/opt/node-v24.22.1-linux-x64/bin/claude",
+                    "version": "2.1.325",
+                    "pathScope": "node-local"
+                  },
+                  "executableApproved": false,
+                  "executor": "claude-code",
+                  "upkeep": {
+                    "policy": "notify"
+                  }
+                },
+                {
+                  "accountKind": "chatgpt",
+                  "auth": "vendor-login",
+                  "binary": {
+                    "found": true,
+                    "onNodePath": true,
+                    "path": "/run/user/1001/maia-onboarding-H69TQe/bin/codex",
+                    "version": "0.153.4",
+                    "pathScope": "node-local"
+                  },
+                  "connection": {
+                    "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
+                    "name": "codex",
+                    "state": "enabled"
+                  },
+                  "executableApproved": true,
+                  "executor": "codex-cli",
+                  "upkeep": {
+                    "approved": {
+                      "launchable": "yes",
+                      "version": "0.153.4"
+                    },
+                    "policy": "notify"
+                  },
+                  "workerPrompt": "inconclusive"
+                }
+              ],
+              "method": "connection.detect"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "connection list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.list",
+            "result": {
+              "items": [
+                {
+                  "configRoot": {
+                    "kind": "system-default"
+                  },
+                  "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
+                  "createdAt": "2026-12-16T23:25:23.774Z",
+                  "executor": "codex-cli",
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 2,
+                  "name": "codex",
+                  "revision": "1",
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-16T23:25:23.774Z"
+                }
+              ],
+              "method": "connection.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "integration status codex",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "integration.status",
+            "result": {
+              "integration": "codex",
+              "releaseQualified": false,
+              "schemaVersion": 1,
+              "items": [
+                {
+                  "activeUnsettledPermits": 0,
+                  "authorization": {
+                    "adapterVersion": "codex-app-server-v1",
+                    "executableSha256": "2af13421aa678906feef4c59a4d0140a3d1db4448f356853c0b39909a86e12d0",
+                    "ownerKinds": ["codex-probe", "codex-session"],
+                    "planDigest": "67b3dd27155cef30ce628dd417d43d18f0a93ecd04baa4aa5e3c3a86d2217f73",
+                    "planId": "plan_codex_02c8a9931f25247251bda74b8a4bca4224e43c2d517ce676",
+                    "revision": "1",
+                    "sandboxPolicyRevision": "adr-009-codex-sandbox-v1",
+                    "vouchPolicyRevision": "adr-009-codex-vouch-v1",
+                    "state": "active"
+                  },
+                  "authorizationAvailable": true,
+                  "nextAction": "none",
+                  "revokingUnsettledPermits": 0
+                }
+              ],
+              "method": "integration.status.codex"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "doctor",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "checks": [
+              {
+                "code": "cli",
+                "detail": "0.1.0-canary.413 (commit 36d511206cf5a89c12736a737ef60f7b6a13a760)",
+                "ok": true,
+                "scope": "machine"
+              },
+              {
+                "code": "node",
+                "detail": "ready",
+                "ok": true,
+                "scope": "node"
+              },
+              {
+                "code": "claude-code",
+                "detail": "signed out",
+                "next": "claude auth login, then maia setup",
+                "ok": true,
+                "state": "not-set-up",
+                "scope": "node"
+              },
+              {
+                "code": "codex-cli.account",
+                "ok": true,
+                "scope": "node"
+              },
+              {
+                "code": "codex-cli.executable",
+                "ok": true,
+                "scope": "node"
+              },
+              {
+                "code": "codex-cli.worker-prompt",
+                "detail": "probe inconclusive",
+                "ok": true,
+                "scope": "node"
+              },
+              {
+                "code": "session-cli",
+                "detail": "/tmp/maia-onboarding-bin-HoUksO/maia",
+                "ok": true,
+                "scope": "node"
+              },
+              {
+                "code": "antigravity.integration",
+                "detail": "not authorized",
+                "ok": true,
+                "scope": "node"
+              }
+            ],
+            "command": "doctor",
+            "ok": true,
+            "version": "0.1.0-canary.413"
+          }
+        }
+      }
+    ],
+    [
+      "setup --dry-run",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.system.preview",
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_934331fbe2fc49cc8fe47260f45daee9",
+              "expiresAt": "2026-12-16T23:26:37.498Z",
+              "inputDigest": "sha256:b1966c2e31389bdc98cc95f2ccd4b93c08b85b32048ce7ac1e7215dc9884cf6d",
+              "issuedAt": "2026-12-16T23:25:37.498Z",
+              "items": [
+                {
+                  "auth": "none",
+                  "executor": "claude-code",
+                  "reason": "signed-out"
+                },
+                {
+                  "auth": "vendor-login",
+                  "connection": {
+                    "action": "existing",
+                    "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
+                    "maxConcurrentSessions": 2,
+                    "name": "codex"
+                  },
+                  "executable": {
+                    "action": "existing",
+                    "path": "/run/user/1001/maia-onboarding-H69TQe/bin/codex",
+                    "version": "0.153.4",
+                    "pathScope": "node-local"
+                  },
+                  "executor": "codex-cli"
+                }
+              ],
+              "method": "connection.system.preview",
+              "proof": "BA7Z1AEdeEln8FZXFH4C2kX1p7rI8SVTzXAj7yodysk",
+              "plan": {
+                "project": {
+                  "name": "repository",
+                  "path": "/run/user/1001/maia-onboarding-H69TQe/repository",
+                  "pathScope": "node-local",
+                  "projectId": "project_06f001f006174201b934b1b232af6778"
+                },
+                "steps": [
+                  {
+                    "command": "claude auth login",
+                    "executor": "claude-code",
+                    "state": "skipped",
+                    "step": "use",
+                    "text": "signed out; sign in with the CLI itself first"
+                  },
+                  {
+                    "executor": "codex-cli",
+                    "state": "done",
+                    "step": "executable",
+                    "text": "approve the installed build 0.153.4"
+                  },
+                  {
+                    "executor": "codex-cli",
+                    "state": "done",
+                    "step": "account",
+                    "text": "use account codex (system default, 2 Sessions)"
+                  },
+                  {
+                    "state": "done",
+                    "step": "project",
+                    "text": "use Project repository (project_06f001f006174201b934b1b232af6778)"
+                  },
+                  {
+                    "executor": "codex-cli",
+                    "state": "done",
+                    "step": "grant",
+                    "text": "grant account codex to Project repository"
+                  }
+                ],
+                "digest": "sha256:4b21a8321b9746d58a8fbd8140fc843ad51ff33e30af3366095451e0efba6e9d",
+                "resume": "maia setup --non-interactive --yes"
+              }
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session list",
+      {
+        "body": {
+          "ok": true,
+          "resolved": [
+            {
+              "argument": "--project",
+              "id": "project_06f001f006174201b934b1b232af6778",
+              "kind": "project",
+              "label": "repository",
+              "match": "path"
+            }
+          ],
+          "result": {
+            "command": "session.list",
+            "result": {
+              "attention": [],
+              "items": [
+                {
+                  "createdAt": "2026-12-16T23:25:26.957Z",
+                  "id": "session_7322e108717d460cb5420ebeefa36e30",
+                  "projectId": "project_06f001f006174201b934b1b232af6778",
+                  "revision": "9",
+                  "state": "stopped",
+                  "updatedAt": "2026-12-16T23:25:28.232Z",
+                  "workspaceId": "workspace_a83eedc8b43f420ca4682f32acc64efc",
+                  "workspaceRevision": "1",
+                  "activity": "stopped",
+                  "archivedAt": "2026-12-16T23:25:28.232Z",
+                  "executor": {
+                    "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
+                    "kind": "codex-cli"
+                  },
+                  "heldTaskCount": 0,
+                  "heldTasks": [],
+                  "latestTurnId": "turn_fa44c1abec724977b7040346f3612686",
+                  "latestTurnState": "completed",
+                  "schemaVersion": 4,
+                  "status": "ended",
+                  "title": "maia doctor smoke",
+                  "unread": true,
+                  "wakeOnChildSettle": true
+                }
+              ],
+              "method": "session.list"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

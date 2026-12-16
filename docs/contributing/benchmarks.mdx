@@ -1143,7 +1143,10 @@ canary` installed; that each switch applied and `release status`
   supports. Each run starts this checkout's Node on a fresh root whose HOME
   and XDG folders are empty, so no CLI is signed in and no credential is
   read; the CLIs come from the caller's `PATH`, and the Node gets no
-  `MAIA_*`, desktop bus or key variable of the caller. The run takes the
+  `MAIA_*`, desktop bus or key variable of the caller. Last on that `PATH`
+  come stand-in `claude` and `codex` programs that answer the Node's
+  sign-in probes as signed out, so a host without those CLIs still runs the
+  signed-out path, and a host that has them runs its own first. The run takes the
   documented path: `maia connection detect` (series `detect`),
   `maia setup --dry-run` and `--yes` when it has work
   (`setup`), `maia project register` when setup registered no Project
@@ -1169,9 +1172,20 @@ canary` installed; that each switch applied and `release status`
   between runs gets a note naming the runs. Its root follows
   `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
   Node whose runtime folder lies there. The runner stops where the story's
-  one intervention, the sign-in, begins: it runs the story's verifier on
-  the stand-in control's Node, where a failure fails the run, and does not
-  count interventions. Each smoke may wait 45 s, so a run whose smokes time out
+  one intervention, the sign-in, begins, and does not count interventions.
+  It writes a record of the run (`MAIA_BENCH_EXPECTED`): both machines'
+  rows, what `maia setup` said of each clean-machine CLI and the steps it
+  planned, and the stand-in Codex's path. It then runs the story's verifier
+  on the stand-in control's Node, where a failure fails the run. The
+  verifier checks that each machine has one row per executor the protocol
+  registers and that each row's fields agree; that no clean-machine row
+  answered a smoke; that signed-out Claude Code and Codex are detected,
+  read as signed out and left a person `claude auth login` and
+  `codex login`; and, reading the control's Node itself, that it found the
+  stand-in at that path, approved and signed in, holds one enabled
+  system-default codex-cli account with an active approval, passes
+  `maia doctor`, would change nothing on a second `maia setup`, and ran and
+  archived the smoke's Session on that account. Each smoke may wait 45 s, so a run whose smokes time out
   exceeds `wallSeconds` and fails its budget. The clean machine runs a
   default Node outside test mode and raises its load limit only on a
   crowded host; the stand-in control runs in test mode on this checkout's
@@ -1447,6 +1461,16 @@ from the Node's error codes, a smoke's verdict and setup's person steps,
 that a stand-in control Maia did not detect, connect and verify blocks the
 run, or fails it on an installed Node, and that a
 harness row with an unknown verdict or field fails to decode.
+`stories/provider-connect.test.mjs` runs that verifier on a run recorded
+from a published canary and plants one mistake per case: a row missing,
+twice or unknown; a field that contradicts another; a clean-machine
+smoke that answered; a signed-out CLI not detected, read as unknown or
+signed in, or left without its own sign-in; a control row that is not
+one verified stand-in Codex; a stand-in found elsewhere, not approved or
+signed out; no, two or the wrong account; a revoked approval; a failing
+doctor check; a setup step left to change; and a smoke on another
+account, unfinished or not archived. Removing any one check from the
+verifier fails a case.
 
 ### Canary verification
 

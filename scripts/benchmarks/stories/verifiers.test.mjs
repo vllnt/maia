@@ -668,6 +668,18 @@ const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
 const releaseRun = join(scratch, "release-channels-run.json");
 writeFileSync(releaseRun, JSON.stringify(releaseChannels.record));
 
+/** What a published canary did and answered in the provider-connect story: the run's record and the control Node's replies to the verifier's reads. */
+const providerConnect = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/provider-connect.json"),
+      "utf8",
+    ),
+  )
+);
+const providerRun = join(scratch, "provider-connect-run.json");
+writeFileSync(providerRun, JSON.stringify(providerConnect.record));
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -705,10 +717,10 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
  * The world a story's verifier passes in: the confirm-before-change, fork,
- * team-roles, parallel-sessions and release-channels replies answer each
- * call in order, so they stand alone, the restore stories' Node holds what
- * the source Node recorded and the steer story's Node holds a steered
- * Session; every other story shares the healthy Node.
+ * team-roles, parallel-sessions, provider-connect and release-channels
+ * replies answer each call in order, so they stand alone, the restore
+ * stories' Node holds what the source Node recorded and the steer story's
+ * Node holds a steered Session; every other story shares the healthy Node.
  * @param {string} id @returns {World}
  */
 const worldOf = (id) =>
@@ -717,6 +729,7 @@ const worldOf = (id) =>
     ["confirm-before-change", confirmTrail],
     ["fork", forkWorld],
     ["parallel-sessions", parallelTrail],
+    ["provider-connect", providerConnect.world],
     ["release-channels", releaseChannels.world],
     ["restore-source-stopped", restoredWorld],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
@@ -830,6 +843,7 @@ const restoredWorld = patched(healthyWorld(2), [
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
   fork: forkRun,
+  ["provider-connect"]: providerRun,
   ["release-channels"]: releaseRun,
   ["restore-source-stopped"]: recordedSource,
   sandbox: sandboxRun,
