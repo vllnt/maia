@@ -105,7 +105,10 @@ const tagsOf = async (fixture, id) => {
   return [id, { canary: tags.canary, latest: tags.latest }];
 };
 
-/** The published Node release before `version`. @param {Guarded} fixture @param {string} version */
+/**
+ * The canary published before `version`, past any nightly between them.
+ * @param {Guarded} fixture @param {string} version
+ */
 const releaseBefore = async (fixture, version) => {
   const { code, stdout } = await called(fixture, join(fixture.bin, "pnpm"), [
     "view",
@@ -116,10 +119,13 @@ const releaseBefore = async (fixture, version) => {
   if (code !== 0)
     throw new Error(`pnpm view @maiaos/node versions exited ${String(code)}`);
   /** @type {ReadonlyArray<string>} */
-  const versions = JSON.parse(stdout);
-  const older = versions[versions.indexOf(version) - 1];
+  const published = JSON.parse(stdout);
+  const canaries = published.filter((each) => /-canary\.\d+$/u.test(each));
+  const older = canaries[canaries.indexOf(version) - 1];
   if (older === undefined)
-    throw new Error(`the registry lists no @maiaos/node before ${version}`);
+    throw new Error(
+      `the registry lists no @maiaos/node canary before ${version}`,
+    );
   return older;
 };
 

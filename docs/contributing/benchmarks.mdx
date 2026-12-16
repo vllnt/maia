@@ -1051,11 +1051,14 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   from the source's create to the verifier's verdict.
 - `release-channels`: before the Node first starts, the published
   `maia-node` reads the `canary` and `latest` dist-tags of every public
-  package, installs the canary at once and then the release before it
-  (`release install`), so no release published in between sets the tags
-  and the canary apart, and selects the older one (`release use`), with
-  `pnpm` on the `PATH` as the [install page](../getting-started/install.mdx)
-  asks. `maia` and `maia-node` then run the Maia home's launchers. The
+  package, installs the canary at once and then the canary before it
+  (`release install`), and selects the older one (`release use`). A
+  release published between reading the tags and installing still sets
+  them apart and fails the story, since npm moves each package's tags
+  one after another; installing first shrinks that window from the
+  length of an install to about a second. `pnpm` is on the
+  `PATH`, as the [install page](../getting-started/install.mdx) asks.
+  `maia` and `maia-node` then run the Maia home's launchers. The
   runner sets the Node up on the older release and a Session answers.
   It then stops the Node, runs `release use canary`, starts it, and the
   same Session answers a new turn; then the same with `release use
@@ -1410,16 +1413,21 @@ earlier turns, replayed a message or answered a turn twice; an answer
 from the older release's Node after selecting the canary, or from
 another Node than the one read before the turn; a CLI left on the older
 release; a rollback to the wrong release or naming the wrong previous
-one; a switch to the canary naming the wrong previous one; a rollback to
-a third build; a switch that applied nothing, kept the running Node or
-started the same build again; a package whose `canary` or `latest` tag
-differs; an older release installed as another; a run that stopped
+one; a switch to the canary naming the wrong previous one, or asking
+for it by its version; a rollback to a third build; a switch that
+applied nothing, kept the running Node or started the same build again;
+another build answering than the one read before the turn; a package
+whose `canary` or `latest` tag differs; an older release installed as
+another, or the two installed in the other order; a run that stopped
 after two releases; an answer holding another turn's word; a record
-with a build or PID missing, empty tags or an empty Session; and, read
-at the end, a Node on another release or build than the CLI, another
-Node than the last one, or a Session missing a turn. The story's own
+with a build or PID missing or only spaces, empty tags, no older
+release or an empty Session; and, read at the end, a Node on another
+release or build than the CLI, the CLI and the Node on a third build,
+another Node than the last one, or a Session missing a turn. Removing
+any one check from the verifier fails a case. The story's own
 `scripts/benchmarks/release-channels.test.mjs` proves that it installs
-the canary right after reading the tags, against a registry that
+the canary right after reading the tags and then the canary before it,
+past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
 `measure-node.test.mjs` proves that `tearDown` stops each Node the
 fixture still tracks with SIGTERM and never signals a PID it forgot.

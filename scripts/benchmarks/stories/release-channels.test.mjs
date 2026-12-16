@@ -371,6 +371,66 @@ const MISTAKES = [
     /the Node runs build \S+ as \d+ and the CLI \S+ at the end, not \S+ as \d+/u,
   ],
   [
+    "a run that names no release before the canary",
+    {
+      run: (run) => {
+        run.older = "";
+      },
+    },
+    /no release before it: 0\.1\.0-canary\.\d+, $/u,
+  ],
+  [
+    "a runner that installed the canary first under the older release's name",
+    {
+      run: (run) => {
+        const [first, second] = run.installs;
+        if (first !== undefined && second !== undefined)
+          [first.asked, second.asked] = [second.asked, first.asked];
+      },
+    },
+    /the runner installed canary, 0\.1\.0-canary\.\d+, not/u,
+  ],
+  [
+    "a switch that asked for the canary by its version",
+    {
+      run: (run) => {
+        stageOf(run, 1).use.asked = newerOf(run);
+      },
+    },
+    /^release use 0\.1\.0-canary\.\d+ selected/u,
+  ],
+  [
+    "another build that answered than the one read before the turn",
+    {
+      run: (run) => {
+        stageOf(run, 1).after.commit = stageOf(run, 0).node.commit;
+      },
+    },
+    /after release use canary the turn was answered by the Node of build/u,
+  ],
+  [
+    "a CLI and a Node on a third build at the end",
+    {
+      world: (world) => {
+        replyOf(world, "version").body.result.commit = "0".repeat(40);
+        replyOf(world, "status").body.result.commit = "0".repeat(40);
+      },
+    },
+    /the Node runs build 0+ as \d+ and the CLI/u,
+  ],
+  [
+    "a canary whose build is only spaces",
+    {
+      run: (run) => {
+        const stage = stageOf(run, 1);
+        stage.cli.commit = " ";
+        stage.node.commit = " ";
+        stage.after.commit = " ";
+      },
+    },
+    /after release use canary the CLI names no build or the Node no PID/u,
+  ],
+  [
     "a Node on the canary at the end",
     {
       world: (world) => {
