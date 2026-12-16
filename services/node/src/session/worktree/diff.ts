@@ -13,7 +13,10 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect, Option } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
 import {
@@ -293,19 +296,21 @@ export const showWorkspaceCodeHost = Effect.fn("SessionWorktree.codeHost")(
   },
 );
 
-const archived = () =>
+/** The refusal for an archived Session, naming what it blocks. */
+const archived = (blocked: string) => () =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    "The Session's worktree is archived; restore the Session before shipping it.",
+    `The Session's worktree is archived; restore the Session before ${blocked}.`,
   );
 
 /** An active coding Session's live worktree, on its own branch, as a ship reads it. */
 const liveShipWorktree = Effect.fn("SessionShip.liveWorktree")(function* (
   input: SessionWorktreeServiceInput,
   sessionId: string,
+  refused: () => NodeRuntimeError = archived("shipping it"),
 ) {
   const record = yield* requireRecord(input, sessionId);
-  if (record.state !== "active") return yield* Effect.fail(archived());
+  if (record.state !== "active") return yield* Effect.fail(refused());
   const worktree = yield* requireLiveWorktree(input, record.workspaceId);
   const git = gitFor(
     input,
@@ -365,7 +370,7 @@ export const checkpointAccess = (
   input: SessionWorktreeServiceInput,
 ): CheckpointAccess => ({
   live: (sessionId) =>
-    liveShipWorktree(input, sessionId).pipe(
+    liveShipWorktree(input, sessionId, archived("using its checkpoints")).pipe(
       Effect.map((live) => checkpointWorktree(input, live)),
     ),
 });
