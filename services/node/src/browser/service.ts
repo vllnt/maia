@@ -39,7 +39,12 @@ import {
 } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
-import { storeBrowserArtifact } from "./artifacts.js";
+import {
+  type BrowserArtifact,
+  pngSize,
+  readBrowserArtifact,
+  storeBrowserArtifact,
+} from "./artifacts.js";
 import { detectBrowserAutomation, nodeSearchPath } from "./automation.js";
 import {
   type BrowserHostOptions,
@@ -47,7 +52,7 @@ import {
   makeBrowserHost,
 } from "./host.js";
 import { systemBrowserMemory } from "./memory.js";
-import type { BrowserClosure } from "./policy.js";
+import { BROWSER_VIEWPORT, type BrowserClosure } from "./policy.js";
 
 export type BrowserRequest = Extract<
   LocalNodeRequestPayload,
@@ -106,8 +111,12 @@ const canonicalInput = (request: MutationRequest): readonly unknown[] => {
     }
     case "browser.navigate":
       return [request.parameters.url];
-    case "browser.screenshot":
-      return [request.parameters.fullPage ?? false];
+    case "browser.screenshot": {
+      const { before, fullPage } = request.parameters;
+      return before === undefined
+        ? [fullPage ?? false]
+        : [fullPage ?? false, before];
+    }
     case "browser.close":
     case "browser.open":
       return [];
@@ -322,24 +331,135 @@ const requireSession = (
 
 type Performed = { readonly extra?: Stored; readonly stored: Stored };
 
-/** Takes the screenshot and keeps it as the Session's artifact; the first answer carries its bytes. */
+type PngSize = ReturnType<typeof pngSize>;
+
+/** A capture a pair compares: its stored artifact, its URL and its size in pixels. */
+type Capture = {
+  readonly image: BrowserArtifact;
+  readonly size: PngSize;
+  readonly url: string;
+};
+
+const earlierCapture = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      image: Schema.Struct({
+        artifactId: Schema.String,
+        bytes: Schema.Number,
+        sha256: Schema.String,
+      }),
+      page: Schema.Struct({ url: Schema.String }),
+    }),
+  ),
+);
+
+/** The receipt of this Session's screenshot that stored `artifactId`. */
+const screenshotReceipt = (
+  context: ServiceContext,
+  sessionId: string,
+  artifactId: string,
+) =>
+  wrapStoreRead(() =>
+    context.database
+      .prepare(
+        `SELECT result_json AS resultJson FROM command_receipts
+         WHERE target_type = ? AND target_id = ? AND method = 'browser.screenshot'
+           AND json_extract(result_json, '$.image.artifactId') = ?`,
+      )
+      .get(BROWSER_AGGREGATE_TYPE, sessionId, artifactId),
+  ).pipe(Effect.map((row) => earlierCapture(row?.resultJson)));
+
+const sha256Of = (png: Uint8Array): string =>
+  createHash("sha256").update(png).digest("hex");
+
+/**
+ * The Session's earlier screenshot a pair names as its before: a receipt on
+ * this Session's browser records it, and its stored PNG still matches.
+ */
+const beforeCapture = (
+  context: ServiceContext,
+  sessionId: string,
+  artifactId: string,
+): Effect.Effect<Capture, NodeRuntimeError> =>
+  Effect.gen(function* () {
+    const recorded = yield* screenshotReceipt(context, sessionId, artifactId);
+    if (Option.isNone(recorded))
+      return yield* failure(
+        "resource_not_found",
+        "No screenshot of this Session's browser stored the before capture: take the before screenshot again.",
+      );
+    const { image, page } = recorded.value;
+    const stored = yield* readBrowserArtifact(
+      context.artifactDirectory,
+      sessionId,
+      artifactId,
+    );
+    if (Option.isNone(stored) || sha256Of(stored.value) !== image.sha256)
+      return yield* failure(
+        "resource_not_found",
+        "The Node no longer holds the before capture unchanged: take the before screenshot again.",
+      );
+    return { image, size: pngSize(stored.value), url: page.url };
+  });
+
+/** Refuses an after capture that shows another URL or size than the before one. */
+const matchPair = (
+  before: Capture,
+  after: Pick<Capture, "size" | "url">,
+): Effect.Effect<void, NodeRuntimeError> =>
+  before.url === after.url &&
+  before.size !== undefined &&
+  before.size.width === after.size?.width &&
+  before.size.height === after.size.height
+    ? Effect.void
+    : failure(
+        "browser_pair_mismatch",
+        "The before capture shows another URL or viewport: capture the same URL's viewport.",
+      );
+
+const pairOf = (before: Capture, after: BrowserArtifact, url: string) => {
+  const { artifactId, bytes, sha256 } = before.image;
+  return {
+    after,
+    before: { artifactId, bytes, sha256 },
+    url,
+    viewport: BROWSER_VIEWPORT,
+  };
+};
+
+/**
+ * Takes the screenshot and keeps it as the Session's artifact; the first
+ * answer carries its bytes. A named `before` capture makes the two a pair
+ * of one URL and viewport. The Node refuses the pair, before it stores the
+ * after capture or records a receipt, when it cannot prove the before
+ * capture or the two differ; storing the after capture keeps the before.
+ */
 const takeScreenshot = (
   context: ServiceContext,
   sessionId: string,
-  fullPage: boolean,
+  parameters: { readonly before?: string; readonly fullPage?: boolean },
 ) =>
   Effect.gen(function* () {
-    const taken = yield* context.host.screenshot(sessionId, fullPage);
+    const { before: beforeId, fullPage = false } = parameters;
+    const before =
+      beforeId === undefined
+        ? undefined
+        : yield* beforeCapture(context, sessionId, beforeId);
+    const { page, png } = yield* context.host.screenshot(sessionId, fullPage);
+    if (before !== undefined)
+      yield* matchPair(before, { size: pngSize(png), url: page.url });
     const artifact = yield* storeBrowserArtifact(
       context.artifactDirectory,
       sessionId,
-      taken.png,
+      { keep: beforeId, png },
     );
     const image = { ...artifact, mediaType: "image/png" };
-    const data = Buffer.from(taken.png).toString("base64");
+    const pair =
+      before === undefined ? {} : { pair: pairOf(before, artifact, page.url) };
+    const data = Buffer.from(png).toString("base64");
     return {
       extra: { image: { ...image, data } },
-      stored: { image, page: taken.page },
+      stored: { image, page, ...pair },
     };
   });
 
@@ -382,11 +502,7 @@ const perform = (
     case "browser.act":
       return actFor(context, sessionId, request.parameters);
     case "browser.screenshot":
-      return takeScreenshot(
-        context,
-        sessionId,
-        request.parameters.fullPage ?? false,
-      );
+      return takeScreenshot(context, sessionId, request.parameters);
     case "browser.close":
       return Effect.map(host.close(sessionId), (closed) => ({
         stored: { closed },

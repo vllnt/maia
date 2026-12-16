@@ -266,7 +266,7 @@ session browser act <session-id> <click|type|press|select> <ref> [--text <text> 
 session browser close <session-id> [--command-id <id>]
 session browser navigate <session-id> <url> [--command-id <id>]
 session browser open <session-id> [--command-id <id>]
-session browser screenshot <session-id> [--full-page] [--out <path>] [--command-id <id>]
+session browser screenshot <session-id> [--full-page] [--before <artifact-id>] [--out <path>] [--command-id <id>]
 session browser snapshot <session-id> [--max-bytes <1024..65536>]
 session command list --session <session-id>
 session command send (<session-id> <command> [--expected-revision <revision>] [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
