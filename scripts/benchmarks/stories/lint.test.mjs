@@ -17,6 +17,7 @@ import { FAULTS, lintStories } from "./lint.mjs";
 
 const SHIPPED = [
   "audit-trail",
+  "backup-and-restore",
   "bad-input",
   "first-run",
   "flaky-network",
@@ -34,6 +35,7 @@ const SHIPPED = [
   "provider-connect",
   "queue-and-cancel",
   "remote-node",
+  "restore-source-stopped",
   "resume-after-kill",
   "resume-after-restart",
   "schedule",
@@ -205,11 +207,11 @@ void test("invalid YAML and an empty folder fail", () => {
   assert.deepEqual(lint([]).findings.length, 1);
 });
 
-void test("the shipped suite holds the 30 stories, all valid", () => {
+void test("the shipped suite holds the 32 stories, all valid", () => {
   const directory = dirname(fileURLToPath(import.meta.url));
   const ids = readdirSync(directory)
     .filter((name) => name.endsWith(".yaml"))
     .map((name) => name.slice(0, -".yaml".length));
   assert.deepEqual(ids, SHIPPED);
-  assert.deepEqual(lintStories(directory), { count: 30, findings: [] });
+  assert.deepEqual(lintStories(directory), { count: 32, findings: [] });
 });
