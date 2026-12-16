@@ -1254,7 +1254,9 @@ draft rules of pre-push: an attribution trailer whose address is not a
 noreply one, another address outside placeholder domains, and the
 [private-data policy](#private-data-policy): a user-home path, a private
 address, and the terms when a term list is set (without one, a note when
-nothing else matched, and the other rules still run). Exit 0: the draft may be published; exit 1: a finding,
+nothing else matched, and the other rules still run). It also refuses a
+credential-shaped value, with the pre-commit secret patterns, named by its
+line and kind. Exit 0: the draft may be published; exit 1: a finding,
 named by its line, never by its text; exit 2: no draft given.
 
 ```bash
