@@ -1,8 +1,4 @@
-import {
-  type ProjectToolRulesShowResult,
-  TOOL_RULES_PATH,
-  type ToolRule,
-} from "@maiaos/protocol";
+import { type ToolRule, TOOL_RULES_PATH } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
 import type { WorkerApprovalAsk } from "../harness/conversation/index.js";
