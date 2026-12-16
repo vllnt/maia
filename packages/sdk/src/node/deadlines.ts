@@ -101,6 +101,14 @@ const SNAPSHOT_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
 /** A terminal wait bounds itself at `MAX_TERMINAL_OBSERVER_WAIT_MS`; outlast it so the Node answers `timeout` first. */
 export const TERMINAL_WAIT_DEADLINE_MS = MAX_TERMINAL_OBSERVER_WAIT_MS + 5000;
 
+/**
+ * A person's interrupt waits for the runtime to confirm it stopped the turn.
+ * The Node bounds that wait at its 10 s stop window, then stops the worker
+ * (`services/node/src/harness/codex/session.ts`, `STOP_WINDOW`); the client
+ * outlasts it so the Node answers first. Keep this above it.
+ */
+export const TURN_INTERRUPT_DEADLINE_MS = 15_000;
+
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -116,6 +124,8 @@ export const requestDeadlineMs = (
     return LOGIN_COMPLETE_DEADLINE_MS;
   if (method === ("terminal.wait" satisfies LocalNodeRequestMethod))
     return TERMINAL_WAIT_DEADLINE_MS;
+  if (method === ("turn.interrupt" satisfies LocalNodeRequestMethod))
+    return TURN_INTERRUPT_DEADLINE_MS;
   if (HARNESS_CHANGE_METHODS.has(method as LocalNodeRequestMethod))
     return HARNESS_CHANGE_DEADLINE_MS;
   if (SNAPSHOT_METHODS.has(method as LocalNodeRequestMethod))

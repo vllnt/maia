@@ -12,8 +12,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it as effectIt } from "@effect/vitest";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, FileSystem, Layer, Logger, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -48,13 +58,13 @@ import {
 } from "../../runtime/process/resource/native-host/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
+import {
+  FAKE_CODEX_APP_SERVER_SOURCE,
+  FAKE_CODEX_HANG_MARKER,
+} from "../../testing/fake-codex-app-server.js";
 import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import type {
-  ConversationPromptRun,
-  ExecutorSessionActivationInput,
-} from "../conversation/index.js";
+import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { forbiddenGatewayProxy } from "../testing/gateway-proxy.js";
 import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
@@ -65,7 +75,9 @@ import {
 import { codexHostLaunch } from "./session-launch.js";
 import {
   activation,
+  failureOf,
   setup,
+  untilReceived,
   useSessionFixture,
 } from "./testing/session-fixture.js";
 import { acquireCodexSessionProcess } from "./transport/index.js";
@@ -892,13 +904,38 @@ describe("host-authority Codex launch", () => {
 
 useSessionFixture();
 
-/** The failure a turn ends with; a turn that settles fails the test. */
-const failureOf = (run: ConversationPromptRun) =>
-  Effect.flip(
-    run.settled.pipe(
-      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
-    ),
+describe("a person's interrupt Codex ignores", () => {
+  effectIt.effect(
+    "stops the worker by force when Codex ignores a person's interrupt for the stop window",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("deaf-interrupt"),
+        );
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+        });
+        const run = yield* conversation.prompt({
+          message: FAKE_CODEX_HANG_MARKER,
+          requestId: "codex.turn.deaf-interrupt",
+          turnId: "turn_01",
+        });
+        const settled = yield* Effect.forkChild(failureOf(run));
+        const runtime = yield* Effect.forkChild(
+          Effect.flip(conversation.failure),
+        );
+        yield* run.interrupt ?? Effect.void;
+        yield* untilReceived(harness.log, "turn/interrupt");
+        yield* TestClock.adjust("10 seconds");
+
+        const forced = yield* Fiber.join(settled);
+        expect(forced.code).toBe("deadline_exceeded");
+        expect((yield* Fiber.join(runtime)).code).toBe("deadline_exceeded");
+      }).pipe(Effect.scoped),
+    30_000,
   );
+});
 
 describe("a Codex Session that names its model", () => {
   it("names the model when Codex finds no provider for it", async () => {

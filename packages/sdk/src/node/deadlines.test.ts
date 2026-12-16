@@ -10,6 +10,7 @@ import {
   requestDeadlineMs,
   SNAPSHOT_DEADLINE_MS,
   TERMINAL_WAIT_DEADLINE_MS,
+  TURN_INTERRUPT_DEADLINE_MS,
   USAGE_DEADLINE_MS,
 } from "./deadlines.js";
 
@@ -114,4 +115,11 @@ void test("terminal.wait outlasts the Node's 30 s wait bound, and the bridge out
   assert.ok(requestDeadlineMs(wait) > 30_000);
   assert.equal(requestDeadlineMs(wait), TERMINAL_WAIT_DEADLINE_MS);
   assert.ok(bridgeDeadlineMs(wait) > requestDeadlineMs(wait));
+});
+
+void test("turn.interrupt outlasts the Node's 10 s stop window, and the bridge outlasts it", () => {
+  const interrupt = envelope("turn.interrupt");
+  assert.ok(requestDeadlineMs(interrupt) > 10_000);
+  assert.equal(requestDeadlineMs(interrupt), TURN_INTERRUPT_DEADLINE_MS);
+  assert.ok(bridgeDeadlineMs(interrupt) > requestDeadlineMs(interrupt));
 });

@@ -11,6 +11,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   FiberSet,
   type FileSystem,
   Option,
@@ -369,10 +370,14 @@ const openThread = Effect.fn("CodexSession.openThread")(function* (
 const RETRY_WINDOW = Duration.seconds(30);
 
 /**
- * How long Codex has to confirm it stopped a turn Maia failed; without that
- * confirmation the turn's outcome stays unknown.
+ * How long Codex has to confirm it stopped a turn. Without that confirmation
+ * a turn Maia failed keeps an unknown outcome, and a turn a person stopped
+ * ends with its worker.
  */
 const STOP_WINDOW = Duration.seconds(10);
+
+const FORCED_STOP =
+  "Codex did not stop the turn within the stop window; Maia stopped its worker.";
 
 export type TurnState = {
   /** Done when Maia fails a turn Codex still runs, such as a refused key. */
@@ -394,6 +399,8 @@ export type TurnState = {
   retried: boolean;
   /** Done at the first retry after progress: a retry window starts. */
   retrying: Deferred.Deferred<void>;
+  /** Done when a person asks Codex to stop the turn. */
+  readonly stopped: Deferred.Deferred<void>;
   /** When the stop window ends, from the first wait on Codex's stop. */
   stopUntil?: number;
   turnId?: string;
@@ -959,6 +966,7 @@ export const freshTurnState = (
   progressed: Deferred.makeUnsafe(),
   retried: false,
   retrying: Deferred.makeUnsafe(),
+  stopped: Deferred.makeUnsafe(),
   usage,
 });
 
@@ -1108,23 +1116,39 @@ const stopWindowLeft = (state: TurnState) =>
   });
 
 /**
+ * A turn the stop window ran out on. When a person asked to stop it, the
+ * conversation ends too, so its worker ends and the Session recovers for its
+ * next turn.
+ */
+const stopExpired = (
+  context: PromptContext,
+  state: TurnState,
+  error: NodeRuntimeError,
+) =>
+  Effect.sync(() => {
+    if (Deferred.isDoneUnsafe(state.stopped)) context.channel.end(error);
+  }).pipe(Effect.andThen(Effect.fail(error)));
+
+/** Codex's own end of the turn within the rest of the stop window, if it comes. */
+const settledInWindow = (turn: ReturnType<typeof startTurn>) =>
+  stopWindowLeft(turn.state).pipe(
+    Effect.flatMap((left) =>
+      Deferred.await(turn.deferreds.settled).pipe(Effect.timeoutOption(left)),
+    ),
+  );
+
+/**
  * After Maia failed a turn Codex still runs, Codex has the stop window to
  * confirm it stopped: then the failure is definite, or a turn Codex finished
  * after all completed. Without that, its outcome stays unknown.
  */
 const stopDeclared = (
+  context: PromptContext,
   turn: ReturnType<typeof startTurn>,
-  interrupt: Effect.Effect<void>,
   failure: FailureDetail,
 ): Effect.Effect<ConversationSettlement, NodeRuntimeError> =>
-  interrupt.pipe(
-    Effect.andThen(stopWindowLeft(turn.state)),
-    Effect.flatMap((left) =>
-      Deferred.await(turn.deferreds.settled).pipe(
-        Effect.timeoutOption(left),
-        Effect.result,
-      ),
-    ),
+  settledInWindow(turn).pipe(
+    Effect.result,
     Effect.flatMap((ended) => {
       if (ended._tag === "Success" && ended.success._tag === "Some")
         return Effect.succeed(ended.success.value);
@@ -1134,7 +1158,9 @@ const stopDeclared = (
         return Effect.fail(
           turn.state.ended ? codexTurnFailure(failure) : ended.failure,
         );
-      return Effect.fail(
+      return stopExpired(
+        context,
+        turn.state,
         new NodeRuntimeError({
           code: "deadline_exceeded",
           failure,
@@ -1145,32 +1171,61 @@ const stopDeclared = (
     }),
   );
 
-/**
- * The turn's end: Codex's own settlement, or Maia's failure once Codex keeps
- * retrying without progress or retries a refused credential.
- */
-const turnSettled = (
+/** A person's stop: Codex's own end of the turn within the stop window, or none. */
+const stopAsked = (
   context: PromptContext,
   turn: ReturnType<typeof startTurn>,
-  interrupt: Effect.Effect<void>,
-) =>
+): Effect.Effect<ConversationSettlement, NodeRuntimeError> =>
+  settledInWindow(turn).pipe(
+    Effect.flatMap((ended) =>
+      ended._tag === "Some"
+        ? Effect.succeed(ended.value)
+        : stopExpired(
+            context,
+            turn.state,
+            makeNodeRuntimeError("deadline_exceeded", FORCED_STOP),
+          ),
+    ),
+  );
+
+/**
+ * What comes first: Codex's own settlement, Maia's failure once Codex keeps
+ * retrying without progress or retries a refused credential, or a person's
+ * stop.
+ */
+const firstEnd = (turn: ReturnType<typeof startTurn>) =>
   Effect.raceFirst(
     Effect.map(
       Deferred.await(turn.deferreds.settled).pipe(Effect.exit),
       (exit) => ({ exit, kind: "settled" }) as const,
     ),
-    Effect.map(
-      Deferred.await(turn.state.declared).pipe(
-        Effect.raceFirst(retryDeadline(turn.state)),
+    Effect.raceFirst(
+      Effect.map(
+        Deferred.await(turn.state.declared).pipe(
+          Effect.raceFirst(retryDeadline(turn.state)),
+        ),
+        (failure) => ({ failure, kind: "declared" }) as const,
       ),
-      (failure) => ({ failure, kind: "declared" }) as const,
+      Effect.as(Deferred.await(turn.state.stopped), {
+        kind: "stopped",
+      } as const),
     ),
-  ).pipe(
-    Effect.flatMap((ended) =>
-      ended.kind === "settled"
-        ? ended.exit
-        : stopDeclared(turn, interrupt, ended.failure),
-    ),
+  );
+
+/** The turn's end, once Codex confirms it or the stop window runs out. */
+const turnSettled = (
+  context: PromptContext,
+  turn: ReturnType<typeof startTurn>,
+  interrupt: Effect.Effect<void>,
+) =>
+  firstEnd(turn).pipe(
+    Effect.flatMap((ended) => {
+      if (ended.kind === "settled") return ended.exit;
+      if (ended.kind === "stopped") return stopAsked(context, turn);
+      return interrupt.pipe(
+        Effect.andThen(stopDeclared(context, turn, ended.failure)),
+      );
+    }),
     Effect.ensuring(endTurn(context, turn)),
     Effect.catch((error) => enrichUsageLimit(context, error)),
   );
@@ -1294,7 +1349,9 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
     yield* Ref.set(context.appliedEffort, request.effort);
   const interrupt = interruptTurn(context, turnId);
   return {
-    interrupt,
+    interrupt: Deferred.done(turn.state.stopped, Exit.void).pipe(
+      Effect.andThen(interrupt),
+    ),
     nativeTurnId: turnId,
     requestId: input.requestId,
     settled: turnSettled(context, turn, interrupt),
