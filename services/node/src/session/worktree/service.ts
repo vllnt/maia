@@ -43,6 +43,7 @@ import {
   type SetupApproval,
   type SetupReview,
   snapshotSessionWorktree,
+  teardownBeforeRemoval,
 } from "./lifecycle.js";
 import { sessionWorktreePolicy } from "./policy.js";
 import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
@@ -133,8 +134,14 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
 };
 
+/** The sweep that runs each Project's teardown, then removes the worktree. */
+const pruneDueWithTeardown = (
+  input: SessionWorktreeServiceInput,
+): Effect.Effect<number> =>
+  pruneDue(input, (record) => teardownBeforeRemoval(input, record));
+
 const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
-  pruneDue(input).pipe(
+  pruneDueWithTeardown(input).pipe(
     Effect.repeat(
       Schedule.spaced(
         Duration.millis(
@@ -186,7 +193,7 @@ export const makeSessionWorktreeService = (
   prepare: (sessionId, syncedSkills) =>
     prepareSessionWorktree(input, sessionId, syncedSkills),
   pruneAfter: pruneAfter(input),
-  pruneDue: pruneDue(input),
+  pruneDue: pruneDueWithTeardown(input),
   reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
   runPruning: runPruning(input),
   ship: makeSessionShipGit(shipWorktreeAccess(input)),

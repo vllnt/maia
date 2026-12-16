@@ -105,4 +105,5 @@ export {
   type SessionWorktreeRemoval,
   type SessionWorktreeSource,
   type SessionWorktreeStore,
+  type SessionWorktreeTeardown,
 } from "./worktree/index.js";

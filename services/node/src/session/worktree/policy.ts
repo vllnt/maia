@@ -23,4 +23,6 @@ export const sessionWorktreePolicy = {
   setupOutputTailBytes: 4 * 1024,
   setupProcessCount: 256,
   setupWallTimeMilliseconds: 15 * 60 * 1000,
+  /** The sweep removes one worktree at a time, so a hung teardown holds back every later removal this long at most. */
+  teardownWallTimeMilliseconds: 5 * 60 * 1000,
 } as const;

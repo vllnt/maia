@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 32 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 33 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of thirteen stories unattended
+`pnpm bench:measure` measures the KPIs of fourteen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -803,6 +803,9 @@ not fire (`MAIA_BENCH_FAULTS`, comma-separated) or when Maia has no command for
 the outcome yet (the signed trigger). `scripts/benchmarks/stories/verify.mjs` holds the shared
 checks, and `verifiers.test.mjs` runs every verifier against a fake CLI to prove
 it passes on its outcome, fails without it and never passes with no CLI.
+A verifier may pipe input to a command (`run(arguments, input)`). The fake
+CLI answers the nth call of a command from `<arguments>#<n>` when the test
+gives one, so a command can answer differently each time it runs.
 
 ### Measured KPIs
 
@@ -828,6 +831,7 @@ pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
 pnpm bench:measure remote-node [--runs 3]
+pnpm bench:measure confirm-before-change [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
 pnpm bench:measure <kpi> --from <dist-tag or version>    # the published packages, not this build
 ```
@@ -1039,6 +1043,33 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   that cannot judge blocks it. The clock (`audit`) runs from the first
   change to the verifier's pass.
 
+- `confirm-before-change` (row id.confirm): each run is a fresh, set-up
+  Node with a new Project made through `maia project create`. The story's
+  verifier (`stories/verifiers/confirm-before-change.mjs`) then archives
+  it through the public CLI, reading the Project, the set-up Project and
+  the Node's whole receipt list after each step. It passes when
+  `maia project archive --input-stdin --dry-run` previews the archive of
+  that Project at its revision, for the local person `context show`
+  names, with an input digest and a future expiry, and nothing changes
+  before the confirmation; the Node refuses the preview's confirmation
+  aimed at the set-up Project, under another command ID, and with an
+  input digest that is not the preview's (only the digest check can
+  refuse that one, since its other fields match the preview); piping
+  the preview to `maia project archive --confirm-stdin` archives the
+  Project one revision on, with the preview's command ID, digest and
+  actor, and adds one receipt that names it and succeeded; the same
+  confirmation again answers `duplicate` with that receipt and the same
+  revision; and after the change, the Node refuses the confirmation's
+  command ID for another change, piped to
+  `maia project restore --confirm-stdin`. Each refusal must be
+  `storage_conflict` with the Node's message for its cause, and leave
+  both Projects and the receipt list unchanged. Expiry, a confirmation
+  by another actor and a preview that goes stale before its
+  confirmation are left to the Node's integration tests. The clock
+  (`confirm`) runs from creating the Project to the verifier's pass. Both
+  verified stories share their runner (`verified-story.mjs`): a verifier
+  failure fails the story, and a verifier that cannot judge blocks it.
+
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
 setting a run needs beyond a user's default Node is listed in the result's
@@ -1104,8 +1135,24 @@ fails, for its own reason, on a missing or doubled receipt, a wrong
 target, a receipt with no actor, an actor other than the local person, a
 second actor, a gap in the Session's events or the journal, a journal
 out of order, and a receipt that neither setup nor a change explains.
-`audit-trail.test.mjs` proves that the KPI fails the story on a verifier
-failure and blocks it on any other verifier exit.
+`verifiers.test.mjs` also runs the confirm-before-change verifier
+against the replies the published canary 0.1.0-canary.396 gave it,
+recorded call by call in
+`scripts/fixtures/bench-stories/confirm-before-change.json` with the
+preview's proof replaced by a fake one. These replies answer each call
+in order, so the story runs against them alone, not the shared healthy
+Node. It passes on them and fails, for its own reason, on a preview that
+changed either Project or added a receipt, names another Project or
+another actor, or lacks its digest, proof or future expiry; any of the
+three wrong confirmations accepted, refused with another code, or
+refused with another cause's message; a confirmation refused, delivered
+as a duplicate, carrying another command ID, digest or actor, aimed at
+another target, not applied, adding two receipts or one that failed; a
+retry delivered new, with another receipt or revision, or that moved the
+Project or added a receipt; and the command ID accepted for a restore or
+leaving a change behind.
+`verified-story.test.mjs` proves that a verified story's KPI fails the
+story on a verifier failure and blocks it on any other verifier exit.
 
 `provider-connect.test.mjs` proves that the story covers every executor
 the protocol registers, that its clean machine keeps every folder under its
@@ -1142,10 +1189,11 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`, `first-run`,
-`provider-connect`, `remote-node`, `self-setup`, `start-and-send`, `steer`,
-`resume-after-restart` and `resume-after-kill`, with fewer runs than
-`bench:measure` takes, so the whole run fits a CI job of under 30 minutes.
+By default it runs `audit-trail`, `backup-and-restore`,
+`confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
+`self-setup`, `start-and-send`, `steer`, `resume-after-restart` and
+`resume-after-kill`, with fewer runs than `bench:measure` takes, so the
+whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its
