@@ -66,6 +66,18 @@ jobs:
       # The stories need the root's own packages alone.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter .
+      # The sandbox story replays a Session's live permission profile in the
+      # agent's own sandbox (`codex sandbox`) to show its effect on disk. The
+      # Codex CLI goes to a folder of its own, off PATH and out of every
+      # package manifest, for this job alone.
+      - name: Install the Codex CLI the sandbox story replays profiles in
+        env:
+          # The exact release Maia's coding-CLI install pins (0.172.0).
+          CODEX_VERSION: 0.172.0
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex" --ignore-scripts \
+            --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+          echo "MAIA_BENCH_CODEX=$RUNNER_TEMP/codex/node_modules/.bin/codex" >> "$GITHUB_ENV"
       # npm can serve a new version some minutes after the publish: both
       # packages must answer at the version the tag names.
       - name: Wait until the registry serves the version
@@ -94,6 +106,7 @@ jobs:
             "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
             "--setenv=LANG=$LANG" "--setenv=RUNNER_TEMP=$RUNNER_TEMP" \
             "--setenv=DO_NOT_TRACK=$DO_NOT_TRACK" \
+            "--setenv=MAIA_BENCH_CODEX=$MAIA_BENCH_CODEX" \
             -- "$(command -v pnpm)" canary:verify --from "$FROM" --out "$OUT" \
             ${STORIES:+--stories "$STORIES"}
       - name: Write the job summary

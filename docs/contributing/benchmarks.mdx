@@ -950,10 +950,18 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   runtime and state folders `maia status` names. It then asks for a
   `--host-authority` Session, which the Node must refuse with
   `host_authority_disabled`, leaving no Session behind. The agent
-  enforces the profile, so the story shows what the Node launched the
-  agent with, not the effect on disk; no doc promises a Session's
-  network is cut, so the story leaves the network out. A host that
-  cannot run the agent's sandbox (no bubblewrap, or restricted user
+  enforces the profile and the stand-in runs no command, so the verifier
+  replays the coding Session's profile, setting for setting from its
+  command line, in Codex's own sandbox (`codex sandbox`, run by the
+  Codex CLI that `MAIA_BENCH_CODEX` names) and checks the disk. A write
+  outside the worktree must not land, and a listing of the Node's state
+  folder must read nothing. A write inside the worktree must land, so a
+  profile that blocks everything does not pass. The one entry it
+  changes is the read of the agent's own program: it names the replaying
+  Codex instead of the stand-in, by the rule the Node applies to a real
+  Codex. Without that Codex the story is blocked. No doc promises a
+  Session's network is cut, so the story leaves the network out. A host
+  that cannot run the agent's sandbox (no bubblewrap, or restricted user
   namespaces) blocks the story with the reason. The clock (`sandbox`)
   runs from the first Session's start to the verifier's verdict.
 - `secrets`: on a set-up Node, the Session asks for a secret by name with
@@ -1260,7 +1268,10 @@ configuration file under the account's real home (`PROVIDER_CONFIG` in
 `sandbox.mjs`), and a change fails that story and ends the run. Sign-in
 tokens, which a running agent refreshes on its own, stay out of the digest.
 No step runs a sign-in or a configuration command; the agent the stories
-drive is the stand-in inside the sandbox.
+drive is the stand-in inside the sandbox. The CI job also installs one
+exact Codex CLI release into a folder of its own, off PATH, for the
+`sandbox` story. It runs `codex sandbox` with a Codex home of its own,
+is never signed in and runs no agent.
 
 With `--out` it writes each KPI result, `coverage.json`
 (`maia.bench.coverage/v1`: the installed versions and commit, the scripts'

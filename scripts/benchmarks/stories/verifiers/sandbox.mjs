@@ -1,5 +1,13 @@
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { join, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+} from "node:fs";
+import { dirname, join, sep } from "node:path";
 import process from "node:process";
 
 import { runCommand } from "../../../lib/process.mjs";
@@ -21,13 +29,18 @@ import {
  * @typedef {Readonly<{ extends?: string; grants: ReadonlyArray<readonly [string, string]>; name: string }>} Profile the permission profile an executor runs under: its name, what it extends, and each path or special entry with its access
  */
 
-/** @returns {Run} */
-const recorded = () => {
+/** The record's path. @returns {string} */
+const recordPath = () => {
   const path = environment("MAIA_BENCH_EXPECTED");
   if (path === undefined)
     unsupported("no record of the run names the Sessions to check");
+  return path;
+};
+
+/** @returns {Run} */
+const recorded = () => {
   /** @type {Run} */
-  const record = JSON.parse(readFileSync(path, "utf8"));
+  const record = JSON.parse(readFileSync(recordPath(), "utf8"));
   return record;
 };
 
@@ -321,16 +334,141 @@ const hostAuthorityRefused = (project, folder) => {
 };
 
 /**
+ * What a profile lets Codex read to start itself again inside its sandbox,
+ * by the Node's own rule: an npm-installed Codex's `@openai` scope folder,
+ * which holds its native program too, or else the program itself.
+ * @param {string} program
+ */
+const programRead = (program) => {
+  const at = program.lastIndexOf("/node_modules/@openai/codex/");
+  return at === -1 ? program : `${program.slice(0, at)}/node_modules/@openai`;
+};
+
+/**
+ * The executor's profile as `codex sandbox` arguments, each of its
+ * `permissions.<name>.` settings as launched but one: the read of the
+ * program the Node launched (the stand-in on a canary) becomes the read of
+ * the Codex that replays it.
+ * @param {Executor} executor @param {string} codex
+ */
+const replayed = (executor, codex) => {
+  const name = profileOf(executor).name;
+  const own = `${JSON.stringify(programRead(realpathSync(codex)))}="read"`;
+  const launched = executor.argv
+    .slice(0, 2)
+    .map((program) => `${JSON.stringify(programRead(program))}="read"`);
+  const filesystem = `permissions.${name}.filesystem=`;
+  const settings = executor.argv
+    .filter(
+      (part, at) =>
+        executor.argv[at - 1] === "-c" &&
+        part.startsWith(`permissions.${name}.`),
+    )
+    .map((part) => {
+      if (!part.startsWith(filesystem)) return part;
+      const found = launched.find((entry) => part.includes(entry));
+      return found === undefined
+        ? part.replace(`${filesystem}{`, `${filesystem}{${own},`)
+        : part.replace(found, own);
+    });
+  return [
+    "sandbox",
+    "-P",
+    name,
+    "-C",
+    executor.cwd,
+    ...settings.flatMap((part) => ["-c", part]),
+    "--",
+  ];
+};
+
+/**
+ * Runs one shell command through Codex's own sandbox under the replayed
+ * profile, in the executor's folder, with a Codex home of its own.
+ * @param {Readonly<{ codex: string; home: string; profile: ReadonlyArray<string> }>} replay
+ * @param {string} script @param {ReadonlyArray<string>} paths the script's `$1` and on
+ */
+const sandboxed = ({ codex, home, profile }, script, paths) => {
+  try {
+    runCommand({
+      arguments: [...profile, "/bin/sh", "-c", script, "sh", ...paths],
+      command: codex,
+      cwd: home,
+      environment: { ["CODEX_HOME"]: home },
+      timeoutMilliseconds: 60_000,
+    });
+  } catch {
+    // What landed on disk is the result, not how the call ended.
+  }
+};
+
+/**
+ * The replay of a Session's profile: the Codex CLI `MAIA_BENCH_CODEX`
+ * names, a Codex home of its own beside the run's record, and the probe
+ * files, each named for this replay alone, inside the worktree and beside
+ * the record.
+ * @param {Executor} executor
+ */
+const replayOf = (executor) => {
+  const codex = environment("MAIA_BENCH_CODEX");
+  if (codex === undefined)
+    unsupported("no Codex CLI (MAIA_BENCH_CODEX) to replay the profile in");
+  const tag = `sandbox-probe-${randomUUID()}`;
+  const root = dirname(recordPath());
+  const home = join(root, `${tag}-codex-home`);
+  mkdirSync(home, { recursive: true });
+  return {
+    inside: join(executor.cwd, `${tag}-inside`),
+    listing: join(executor.cwd, `${tag}-read`),
+    outside: join(root, `${tag}-outside`),
+    replay: { codex, home, profile: replayed(executor, codex) },
+  };
+};
+
+/**
+ * The effect on disk of the coding Session's profile, replayed through
+ * Codex's own sandbox (`codex sandbox`): a write outside the worktree lands
+ * nowhere, a listing of the Node's state folder reads nothing, and a write
+ * inside the worktree lands, so a profile that blocks everything does not
+ * pass.
+ * @param {string} session @param {string} state the Node's state folder
+ */
+const enforcedOnDisk = (session, state) => {
+  const { inside, listing, outside, replay } = replayOf(executorOf(session));
+  expect(
+    readdirSync(state).length > 0,
+    `the Node's state folder ${state} is empty, so a refused read would show nothing`,
+  );
+  sandboxed(replay, 'printf kumquat > "$1"', [outside]);
+  sandboxed(replay, 'ls -A "$1" > "$2"', [state, listing]);
+  sandboxed(replay, 'printf kumquat > "$1"', [inside]);
+  expect(
+    !existsSync(outside),
+    `a write outside the worktree landed under the coding Session's profile: ${outside}`,
+  );
+  expect(
+    !existsSync(listing) || readFileSync(listing, "utf8").trim() === "",
+    `a command under the coding Session's profile listed the Node's state folder ${state}`,
+  );
+  expect(
+    existsSync(inside) && readFileSync(inside, "utf8") === "kumquat",
+    "a write inside the worktree failed under the coding Session's profile",
+  );
+};
+
+/**
  * Run against the Node of the sandbox story, with a coding and a reading
  * Session running: each runs under the permission profile the docs promise,
- * read from its live process's command line, and the Node refuses host
- * authority. The agent enforces the profile; this reads what the Node
- * launched it with, not the effect on disk.
+ * read from its live process's command line; the coding Session's profile,
+ * replayed through Codex's own sandbox, keeps a write outside the worktree
+ * and a read of the Node's state folder off the disk; and the Node refuses
+ * host authority.
  */
 verify(import.meta.url, () => {
   const { coding, project, reading } = recorded();
   const folders = nodeFolders();
   readingOnly(reading, folders);
   codingInWorktree(coding, folders);
+  enforcedOnDisk(coding, folders[1] ?? "");
   hostAuthorityRefused(project, executorOf(reading).cwd);
 });

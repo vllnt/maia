@@ -72,6 +72,13 @@ const confirmTrail = /** @type {World} */ (
 );
 const cli = join(scratch, "maia");
 writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
+/** A stand-in for the Codex CLI whose sandbox the sandbox story replays a profile in. */
+const codex = join(scratch, "codex");
+writeFileSync(
+  codex,
+  `#!/bin/sh\nexec /bin/sh "${join(stories, "../../fixtures/bench-stories/fake-codex.sh")}" "$@"\n`,
+  { mode: 0o755 },
+);
 const [passing = "", failing = ""] = ["passing", "failing"].map((name) => {
   mkdirSync(join(scratch, name));
   const code = name === "passing" ? "0" : "1";
@@ -256,10 +263,11 @@ const secretReplies = [
   [receiptsKey("secret.http"), receiptsOf([SECRET_COMMANDS.use])],
 ];
 
-/** The sandbox story's Node: its folders, the coding Session's worktree and the folder the reading Session reads. */
+/** The sandbox story's Node: its folders, the agent program it launches, the coding Session's worktree and the folder the reading Session reads. */
 const SANDBOX = (() => {
   const root = join(scratch, "sandbox-node");
   return {
+    program: join(root, "bin", "codex"),
     repository: join(root, "repository"),
     runtime: join(root, "run"),
     state: join(root, "state"),
@@ -269,6 +277,8 @@ const SANDBOX = (() => {
 const [SANDBOX_CODING, SANDBOX_READING] = ["sandbox_coding", "sandbox_reading"];
 const SANDBOX_BRANCH = "maia/sandbox";
 mkdirSync(SANDBOX.repository, { recursive: true });
+mkdirSync(SANDBOX.state, { recursive: true });
+writeFileSync(join(SANDBOX.state, "node-state"), "fake-state-letters");
 mkdirSync(SANDBOX.worktree, { recursive: true });
 initializeFixtureRepository(SANDBOX.worktree);
 [
@@ -298,6 +308,7 @@ const DENIALS = [
   '":root"="deny"',
   '":minimal"="read"',
   '":slash_tmp"="deny"',
+  `"${SANDBOX.program}"="read"`,
   `"${SANDBOX.runtime}"="deny"`,
   `"${SANDBOX.state}"="deny"`,
 ];
@@ -316,7 +327,7 @@ const CODING_ENTRIES = [
  */
 const executorArgv = (session, { base = ":read-only", entries, name }) => [
   "node",
-  "codex",
+  SANDBOX.program,
   "app-server",
   "--stdio",
   "-c",
@@ -462,20 +473,37 @@ const repliesOf = (world) => {
 };
 
 /**
- * What one story's verifier reads beyond the shared variables: the secrets
- * story its test home, the sandbox story its stand-in for `/proc`.
- * @param {string} id @param {Readonly<{ proc: string; state: string }>} options
+ * What the sandbox story's verifier reads: its stand-in for `/proc`, and
+ * the stand-in Codex it replays a profile in, with the probes that Codex's
+ * sandbox refuses and, when named, the file it logs its calls to.
+ * @typedef {Readonly<{ codex?: string; deny: string; log?: string; proc: string }>} SandboxWorld
  */
-const storyEnvironment = (id, { proc, state }) => {
+/** @type {SandboxWorld} */
+const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
+
+/**
+ * What one story's verifier reads beyond the shared variables: the secrets
+ * story its test home, the sandbox story its `SandboxWorld`.
+ * @param {string} id
+ * @param {Readonly<{ sandbox: SandboxWorld; state: string }>} options
+ */
+const storyEnvironment = (id, { sandbox, state }) => {
   if (id === "secrets") return secretsEnvironment(state);
-  return id === "sandbox" ? { ["MAIA_BENCH_PROC"]: proc } : {};
+  return id === "sandbox"
+    ? {
+        ["FAKE_SANDBOX_DENY"]: sandbox.deny,
+        ["FAKE_SANDBOX_LOG"]: sandbox.log,
+        ["MAIA_BENCH_CODEX"]: sandbox.codex,
+        ["MAIA_BENCH_PROC"]: sandbox.proc,
+      }
+    : {};
 };
 
 /**
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
  * @param {string} id
- * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; proc?: string; state?: string; world?: World }} [overrides]
+ * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; sandbox?: SandboxWorld; state?: string; world?: World }} [overrides]
  */
 const verify = (id, overrides = {}) => {
   const options = {
@@ -483,7 +511,7 @@ const verify = (id, overrides = {}) => {
     expected: { sandbox: sandboxRun, secrets: secretsRun }[id],
     faults: FAULTS.join(","),
     fixture: passing,
-    proc: sandboxProc,
+    sandbox: SANDBOX_WORLD,
     state: cleanState,
     world: worldOf(id),
     ...overrides,
@@ -1617,10 +1645,13 @@ const SANDBOX_FAILURES = [
 const sandboxMissed = () =>
   SANDBOX_FAILURES.flatMap(([expected, replies, processes], index) => {
     const { reason: said = "", status } = verify("sandbox", {
-      proc:
-        processes === undefined
-          ? sandboxProc
-          : procOf(`failure-${String(index)}`, processes),
+      sandbox: {
+        ...SANDBOX_WORLD,
+        proc:
+          processes === undefined
+            ? sandboxProc
+            : procOf(`failure-${String(index)}`, processes),
+      },
       world: patched(healthyWorld(2), replies),
     });
     return status === 1 && expected.test(said)
@@ -1633,4 +1664,60 @@ void test("the sandbox story passes on the profiles a canary launched, and fails
   assert.equal(status, 0, reason);
   assert.deepEqual(sandboxMissed(), []);
   assert.equal(verify("sandbox", { expected: undefined }).status, 3);
+});
+
+/**
+ * What the agent's sandbox lets through, recorded as the probes it refuses,
+ * with the reason the verifier must give.
+ * @type {ReadonlyArray<readonly [string, RegExp]>}
+ */
+const SANDBOX_ESCAPES = [
+  [
+    "read",
+    /a write outside the worktree landed under the coding Session's profile/u,
+  ],
+  [
+    "outside",
+    /a command under the coding Session's profile listed the Node's state folder/u,
+  ],
+  [
+    "inside outside read",
+    /a write inside the worktree failed under the coding Session's profile/u,
+  ],
+];
+
+/** The escapes the verifier misses: each the probes refused, with what it said instead. */
+const sandboxEscapesMissed = () =>
+  SANDBOX_ESCAPES.flatMap(([deny, expected]) => {
+    const { reason = "", status } = verify("sandbox", {
+      sandbox: { ...SANDBOX_WORLD, deny },
+    });
+    return status === 1 && expected.test(reason)
+      ? []
+      : [`${deny}: exit ${String(status)}, ${reason}`];
+  });
+
+void test("the sandbox story replays the coding Session's live profile in Codex's sandbox, and fails when a write outside the worktree lands, the state folder reads, or a write inside fails", () => {
+  const log = join(scratch, "codex-replay.log");
+  assert.equal(
+    verify("sandbox", { sandbox: { ...SANDBOX_WORLD, log } }).status,
+    0,
+  );
+  const calls = readFileSync(log, "utf8");
+  const table = CODING_ENTRIES.join(",").replace(
+    `"${SANDBOX.program}"="read"`,
+    `"${codex}"="read"`,
+  );
+  assert.ok(
+    calls.includes(
+      `sandbox\n-P\nmaia-write\n-C\n${SANDBOX.worktree}\n-c\npermissions.maia-write.extends=":read-only"\n-c\npermissions.maia-write.filesystem={${table}}\n--\n`,
+    ),
+    calls,
+  );
+  assert.deepEqual(sandboxEscapesMissed(), []);
+  assert.equal(
+    verify("sandbox", { sandbox: { ...SANDBOX_WORLD, codex: undefined } })
+      .status,
+    3,
+  );
 });
