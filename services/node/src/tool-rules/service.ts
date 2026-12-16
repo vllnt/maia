@@ -1,4 +1,8 @@
-import { TOOL_RULES_PATH, type ToolRule } from "@maiaos/protocol";
+import {
+  type ProjectToolRulesShowResult,
+  TOOL_RULES_PATH,
+  type ToolRule,
+} from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
 import {
@@ -33,6 +37,9 @@ export type ToolRuleRequest = {
 export type ToolRulesService = {
   /** Fails, naming the file and key, when the Session's Project holds an invalid rules file. */
   readonly check: (sessionId: string) => Effect.Effect<void, NodeRuntimeError>;
+  readonly show: (
+    projectId: string,
+  ) => Effect.Effect<ProjectToolRulesShowResult, NodeRuntimeError>;
   /** The rule that decides the request, if one does; none leaves it to a person. */
   readonly verdict: (
     request: ToolRuleRequest,
@@ -42,6 +49,9 @@ export type ToolRulesService = {
 /** The canonical checkout of the Project's first repository holds the rules. */
 const FIRST_ROOT = `(SELECT root_path FROM repositories
   WHERE repositories.project_id = %PROJECT% ORDER BY sequence LIMIT 1)`;
+
+const projectSql = `SELECT ${FIRST_ROOT.replace("%PROJECT%", "projects.project_id")} AS rootPath
+  FROM projects WHERE project_id = ?`;
 
 const sessionSql = `SELECT ${FIRST_ROOT.replace("%PROJECT%", "workspaces.project_id")} AS rootPath,
     (SELECT path FROM workspace_checkouts
@@ -112,6 +122,18 @@ const verdictWith =
           return match === undefined ? undefined : verdictOf(match);
         });
 
+const showWith =
+  (projectRoots: ReturnType<typeof rootsReader>) => (projectId: string) =>
+    projectRoots(projectId).pipe(
+      Effect.flatMap(({ rootPath }) => rulesAt(rootPath)),
+      Effect.map((rules) => ({
+        method: "project.tool-rules.show" as const,
+        projectId,
+        rules: rules ?? [],
+        source: rules === undefined ? ("none" as const) : ("file" as const),
+      })),
+    );
+
 export const makeToolRulesService = (input: {
   readonly database: ToolRulesDatabase;
 }): ToolRulesService => {
@@ -126,6 +148,9 @@ export const makeToolRulesService = (input: {
         Effect.flatMap(({ rootPath }) => rulesAt(rootPath)),
         Effect.asVoid,
       ),
+    show: showWith(
+      rootsReader(input.database, projectSql, "The Project was not found."),
+    ),
     verdict: verdictWith(sessionRoots),
   };
 };

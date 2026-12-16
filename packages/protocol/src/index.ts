@@ -2764,6 +2764,10 @@ export {
 export {
   MAX_TOOL_RULE_MATCH_BYTES,
   MAX_TOOL_RULES,
+  type ProjectToolRulesShowParameters,
+  projectToolRulesShowParametersSchema,
+  type ProjectToolRulesShowResult,
+  projectToolRulesShowResultSchema,
   TOOL_RULES_PATH,
   type ToolRule,
   toolRuleSchema,

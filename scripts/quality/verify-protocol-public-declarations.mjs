@@ -218,20 +218,21 @@ const maximumGraphBytes = 2_488_475 + 8 * 1024;
  * The meta-tool scope (entry and contract) adds two more to the package
  * entry, measured (289).
  * The tool rules scope (entry, contract and policy) adds three more to the
- * package entry, measured (292).
+ * package entry, measured (292); its descriptor adds one more there and
+ * four to the feature registry, measured (293 and 252).
  * The Session worktree outcome events (their scope: entry, schemas and
- * runtime schemas) add two more to both, measured (294 and 250).
+ * runtime schemas) add two more to both, measured (295 and 254).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 294,
+      ["."]: 295,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 250,
+      ["./feature-registry"]: 254,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

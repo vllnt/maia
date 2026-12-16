@@ -1,4 +1,4 @@
-import { expect, read, run, verify } from "../verify.mjs";
+import { allReceipts, expect, read, run, verify } from "../verify.mjs";
 
 /**
  * Preview and confirm before a consequential change, on the Project the
@@ -36,7 +36,6 @@ import { expect, read, run, verify } from "../verify.mjs";
 const NAME = "Confirm before change";
 const COMMAND = "confirm-before-change";
 const ARCHIVE = "project.archive.confirm";
-const PAGE = 32;
 /** The Node's refusal of a confirmation that does not match its preview. */
 const UNBOUND =
   "The Project command or confirmation no longer matches its authority.";
@@ -92,22 +91,6 @@ const stateOf = (id) => {
   /** @type {{ project: Project }} */
   const { project } = reply(["project", "show", id]);
   return `${project.revision}${project.archivedAt === undefined ? "" : " archived"}`;
-};
-
-/** Every receipt the Node holds, on one page. @returns {ReadonlyArray<Receipt>} */
-const allReceipts = () => {
-  /** @type {{ items: ReadonlyArray<Receipt>; nextCursor?: string }} */
-  const { items, nextCursor } = reply([
-    "receipt",
-    "list",
-    "--limit",
-    String(PAGE),
-  ]);
-  expect(
-    nextCursor === undefined,
-    "the Node holds more receipts than the verifier reads",
-  );
-  return items;
 };
 
 /** The receipts' IDs. @param {ReadonlyArray<Receipt>} receipts */
