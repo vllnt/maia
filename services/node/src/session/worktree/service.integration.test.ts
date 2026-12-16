@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import type { LocalNodeRequestPayload } from "@maiaos/protocol";
-import { Duration, Effect, Schedule } from "effect";
+import { Duration, Effect, Fiber, Schedule } from "effect";
 import { expect, vi } from "vitest";
 
 import { type BrowserRequest, isBrowserRequest } from "../../browser/index.js";
@@ -48,9 +48,14 @@ const bubblewrapUsable =
     "/usr/bin/true",
   ]).status === 0;
 
-/** A dev server that listens where the Node says, redirects `/away` to the next loopback port and exits with 3 at `/quit`. */
+/**
+ * A dev server that listens where the Node says, redirects `/away` to the
+ * next loopback port and exits with 3 at `/quit`. Given `--hang`, it never
+ * listens and runs until something stops it.
+ */
 const DEV_SERVER = `import { createServer } from "node:http";
-createServer((request, response) => {
+if (process.argv.includes("--hang")) setInterval(() => {}, 1000);
+else createServer((request, response) => {
   if (request.url === "/quit") {
     response.end("bye", () => process.exit(3));
     return;
@@ -94,6 +99,7 @@ const committed: RepositoryFiles = [
 const previewFixture = (input: {
   readonly bubblewrap?: boolean;
   readonly dev: boolean;
+  readonly extra?: readonly string[];
 }) =>
   Effect.gen(function* () {
     const fixture = yield* Effect.acquireRelease(
@@ -102,7 +108,9 @@ const previewFixture = (input: {
         const made = await makeCodingFixture({
           committed,
           ...(input.bubblewrap === true ? { contain: bubblewrap } : {}),
-          ignored: [[".maia/worktree.json", configWith(input.dev)]],
+          ignored: [
+            [".maia/worktree.json", configWith(input.dev, input.extra)],
+          ],
           root,
         });
         return { ...made, root };
@@ -298,6 +306,91 @@ it.live.skipIf(!installed)("stops the dev server when its Session ends", () =>
       ["browser.preview.stopped", "session_ended"],
     ]);
   }).pipe(Effect.scoped),
+);
+
+/** Fails the test, naming `what`, when it takes over 10 s. */
+const within =
+  (what: string) =>
+  <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
+    Effect.timeoutOrElse(effect, {
+      duration: Duration.seconds(10),
+      orElse: () => Effect.die(new Error(`${what} took over 10 s.`)),
+    });
+
+/** Whether a process whose arguments hold `marker` still runs. */
+const running = (marker: string) =>
+  spawnSync("ps", ["-eo", "args"], { encoding: "utf8" })
+    .stdout.split("\n")
+    .some((line) => line.includes(marker));
+
+/** A preview whose dev server never listens, its start in progress once the server runs. */
+const hungStart = Effect.gen(function* () {
+  const marker = `hang-${String(process.pid)}-${String(Date.now())}`;
+  const preview = yield* previewFixture({
+    dev: true,
+    extra: ["--hang", marker],
+  });
+  const start = yield* Effect.forkChild(
+    failureOf(
+      send(preview, "browser.preview.start", {
+        commandId: "command_preview",
+        leaseId: preview.leaseId,
+      }),
+    ),
+  );
+  yield* Effect.sync(() => running(marker)).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced(Duration.millis(100)),
+      until: (found) => found,
+    }),
+    within("The dev server's launch"),
+  );
+  return { marker, preview, start };
+});
+
+it.live.skipIf(!installed)(
+  "a stop during the start stops a dev server that has not listened yet",
+  () =>
+    Effect.gen(function* () {
+      const { marker, preview, start } = yield* hungStart;
+
+      const stopped = yield* send(preview, "browser.preview.stop", {
+        commandId: "command_stop",
+      }).pipe(within("The stop"));
+      const refused = yield* Fiber.join(start).pipe(
+        within("The refused start"),
+      );
+
+      expect(stopped.method === "browser.preview.stop" && stopped.stopped).toBe(
+        true,
+      );
+      expect(refused.code).toBe("browser_preview_failed");
+      expect(running(marker)).toBe(false);
+    }).pipe(Effect.scoped),
+);
+
+it.live.skipIf(!installed)(
+  "stops a dev server that has not listened yet when its Session ends",
+  () =>
+    Effect.gen(function* () {
+      const { marker, preview, start } = yield* hungStart;
+      const second = new DatabaseSync(
+        join(preview.fixture.root, "maia.sqlite"),
+      );
+      setSessionState(second, preview.sessionId, "stopped");
+      second.close();
+
+      yield* preview.browser
+        .releaseEndedSession(preview.sessionId)
+        .pipe(within("Releasing the ended Session"));
+      const refused = yield* Fiber.join(start).pipe(
+        within("The refused start"),
+      );
+
+      expect(refused.code).toBe("browser_preview_failed");
+      expect(running(marker)).toBe(false);
+      expect(yield* listening(preview.port)).toBe(false);
+    }).pipe(Effect.scoped),
 );
 
 it.live.skipIf(!installed || !bubblewrapUsable)(

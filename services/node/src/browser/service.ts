@@ -688,6 +688,7 @@ const makePreviews = (
       readLeases: (sessionId) => listSessionPortLeases(database, sessionId),
       running: new Map(),
       scope: yield* Effect.scope,
+      starting: new Map(),
     };
     yield* Effect.addFinalizer(() => stopAllPreviews(previews));
     return previews;

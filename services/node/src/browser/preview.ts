@@ -94,6 +94,8 @@ export type Previews = {
   readonly running: Map<string, Running>;
   /** The browser service's own scope, which outlives each request. */
   readonly scope: Scope.Scope;
+  /** The scope of each Session's server that has not listened yet; a stop closes it. */
+  readonly starting: Map<string, Scope.Closeable>;
 };
 
 /** How long a dev server has to listen on its port. */
@@ -225,7 +227,11 @@ const requireFreePort = (
       : Effect.void,
   );
 
-/** Starts the server in a scope of its own, which a failure before the server listens closes. */
+/**
+ * Starts the server in a scope of its own, which a failure before the server
+ * listens closes. A stop while the server has not listened yet closes the
+ * scope at once, and the start fails.
+ */
 const launch = (
   previews: Previews,
   servers: PreviewServers,
@@ -233,12 +239,37 @@ const launch = (
 ) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const server = yield* servers.start(target.sessionId, target.port).pipe(
-      Effect.tap((started) => awaitReady(previews, started, target.port)),
-      Scope.provide(scope),
-      Effect.onError(() => Scope.close(scope, Exit.void)),
+    previews.starting.set(target.sessionId, scope);
+    const outcome = yield* Effect.exit(
+      servers.start(target.sessionId, target.port).pipe(
+        Effect.tap((started) => awaitReady(previews, started, target.port)),
+        Scope.provide(scope),
+      ),
     );
-    return { scope, server };
+    const stopped = previews.starting.get(target.sessionId) !== scope;
+    if (!stopped) previews.starting.delete(target.sessionId);
+    if (Exit.isSuccess(outcome) && !stopped)
+      return { scope, server: outcome.value };
+    yield* Scope.close(scope, Exit.void);
+    if (Exit.isFailure(outcome) && !stopped)
+      return yield* Effect.failCause(outcome.cause);
+    return yield* Effect.fail(
+      previewFailed(
+        "The preview stopped before its dev server listened, and the Node stopped the server.",
+      ),
+    );
+  });
+
+/** Stops the Session's server that has not listened yet, if any, without waiting for its start; answers whether one was starting. */
+const cancelStart = (
+  previews: Previews,
+  sessionId: string,
+): Effect.Effect<boolean> =>
+  Effect.suspend(() => {
+    const scope = previews.starting.get(sessionId);
+    if (scope === undefined) return Effect.succeed(false);
+    previews.starting.delete(sessionId);
+    return Scope.close(scope, Exit.void).pipe(Effect.as(true));
   });
 
 /** Records the ready server, watches it exit and admits its port in the Session's browser. */
@@ -288,19 +319,26 @@ export const startPreview = (
     }),
   );
 
-/** Stops the Session's preview; answers whether one ran. */
+/** Stops the Session's preview, or its start in progress; answers whether either ran. */
 export const stopPreview = (
   previews: Previews,
   sessionId: string,
 ): Effect.Effect<boolean> =>
-  previews.lock.withPermits(1)(stopRunning(previews, sessionId));
+  Effect.flatMap(cancelStart(previews, sessionId), (cancelled) =>
+    previews.lock
+      .withPermits(1)(stopRunning(previews, sessionId))
+      .pipe(Effect.map((stopped) => cancelled || stopped)),
+  );
 
-/** The Session ended: its preview stops, and the journal says why. */
+/** The Session ended: its preview stops, any start in progress with it, and the journal says why. */
 export const stopEndedPreview = (
   previews: Previews,
   sessionId: string,
 ): Effect.Effect<void> =>
-  stopPreview(previews, sessionId).pipe(
+  cancelStart(previews, sessionId).pipe(
+    Effect.andThen(
+      previews.lock.withPermits(1)(stopRunning(previews, sessionId)),
+    ),
     Effect.flatMap((stopped) =>
       stopped
         ? previews.onEnded(sessionId, {
@@ -314,7 +352,7 @@ export const stopEndedPreview = (
 /** Stops every preview, as the browser service's scope ends. */
 export const stopAllPreviews = (previews: Previews): Effect.Effect<void> =>
   Effect.forEach(
-    [...previews.running.keys()],
+    [...new Set([...previews.running.keys(), ...previews.starting.keys()])],
     (sessionId) => stopPreview(previews, sessionId),
     { discard: true },
   );
