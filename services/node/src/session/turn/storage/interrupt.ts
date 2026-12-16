@@ -23,6 +23,7 @@ import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   readSession,
   SESSION_AGGREGATE_TYPE,
+  type SessionEventWrite,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
 
@@ -391,13 +392,12 @@ const requireSessionProjection = (database: DatabaseSync, row: TurnRow) => {
   return session;
 };
 
-type SessionTurnEventWrite = {
+type SessionTurnEventWrite = SessionEventWrite & {
   readonly commandId: string;
   readonly database: DatabaseSync;
-  readonly eventPayload: unknown;
-  readonly eventType: string;
   readonly nextSessionRevision: bigint;
   readonly recordedAt: string;
+  readonly runtimeProfile: ReturnType<typeof sessionRuntimeProfile>;
   readonly sessionId: string;
 };
 
@@ -408,7 +408,10 @@ const insertSessionTurnEvent = (input: SessionTurnEventWrite): void => {
     aggregateType: SESSION_AGGREGATE_TYPE,
     commandId: input.commandId,
     kind: input.eventType,
-    payloadJson: JSON.stringify(input.eventPayload),
+    payloadJson: JSON.stringify({
+      ...input.runtimeProfile,
+      ...input.eventPayload,
+    }),
     recordedAt: input.recordedAt,
     version: 1,
   });
@@ -444,10 +447,8 @@ const updateSessionRevision = (input: {
   markSessionActivity(input.database, input.sessionId, input.recordedAt);
 };
 
-type SessionTurnMutation = {
+type SessionTurnMutation = SessionEventWrite & {
   readonly database: DatabaseSync;
-  readonly eventPayload: Readonly<Record<string, unknown>>;
-  readonly eventType: string;
   readonly mutateTurn: (revisions: {
     readonly nextRevision: bigint;
     readonly nextSessionRevision: bigint;
@@ -470,15 +471,10 @@ const applySessionTurnMutation = (input: SessionTurnMutation): void => {
     sessionId: input.row.sessionId,
   });
   insertSessionTurnEvent({
+    ...input,
     commandId: input.row.commandId,
-    database: input.database,
-    eventPayload: {
-      ...sessionRuntimeProfile(session),
-      ...input.eventPayload,
-    },
-    eventType: input.eventType,
     nextSessionRevision,
-    recordedAt: input.recordedAt,
+    runtimeProfile: sessionRuntimeProfile(session),
     sessionId: input.row.sessionId,
   });
 };

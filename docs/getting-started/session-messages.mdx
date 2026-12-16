@@ -108,7 +108,7 @@ Both print the running turn, then each queued message in the order it will run, 
 maia session turn queue promote turn_2 --expected-turn-revision 1
 ```
 
-A promoted message reaches the Session now, as a `now` send does. If a turn is running and its executor steers (Claude Code and Codex do), the running turn takes the message's text, on the `native` path: the message leaves the queue as `completed`, with no answer of its own, and the running turn answers it. Otherwise the message goes ahead of the rest of the queue, and the Node interrupts the running turn and runs it next, on the `interrupt-restart` path. Either way the message runs once. On an idle Session it goes first and starts at once.
+A promoted message reaches the Session now, as a `now` send does. If a turn is running and its executor steers (Claude Code and Codex do), the running turn takes the message's text, on the `native` path: the message leaves the queue as `completed`, with no answer of its own, and the running turn answers it. Otherwise the message goes ahead of the rest of the queue, and the Node interrupts the running turn and runs it next, on the `interrupt-restart` path. Either way the message runs once. On an idle Session it goes first and starts at once. On the `native` path the Session's events record the handover as one `turn.steered` event of the promoted message, whose `sourceTurnId` names the running turn that took it.
 
 If the running turn ends just as the promote steers it, the message goes first in the queue instead, and runs next.
 
