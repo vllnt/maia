@@ -43,6 +43,7 @@ import { ReleaseSource } from "./source.js";
 import {
   ensureHome,
   failedTo,
+  homeFacts,
   INSTALL_RECORD_FILE,
   isSymlink,
   isTemporaryOf,
@@ -53,6 +54,7 @@ import {
   STAGING_PREFIX,
   syncDirectory,
   syncTree,
+  type UpdateLister,
   withInstallLock,
 } from "./store.js";
 
@@ -69,8 +71,12 @@ export type InstallResult = {
   readonly record: InstallRecord;
 };
 
-/** After an install, under its lock: the clean-up, which keeps the version the command installed. */
-const thenPrune = (layout: ReleaseLayout) =>
+/**
+ * After an install, under its lock: the clean-up, which keeps the version
+ * the command installed. It needs the update records, which the caller lists
+ * (`list`); without them it removes nothing.
+ */
+const thenPrune = (layout: ReleaseLayout, list: undefined | UpdateLister) =>
   Effect.flatMap(
     (
       result: InstallResult,
@@ -79,10 +85,15 @@ const thenPrune = (layout: ReleaseLayout) =>
       never,
       ChildProcessSpawner | FileSystem.FileSystem
     > =>
-      Effect.map(pruneVersions(layout, [result.record.version]), (pruned) => ({
-        ...result,
-        pruned,
-      })),
+      list === undefined
+        ? Effect.succeed(result)
+        : Effect.map(
+            pruneVersions(layout, {
+              command: [result.record.version],
+              facts: homeFacts(layout, list),
+            }),
+            (pruned) => ({ ...result, pruned }),
+          ),
   );
 
 export const resolveRequest = (request: string) =>
@@ -471,6 +482,8 @@ export const resolveHome = (layout: ReleaseLayout) =>
  */
 export const installRelease = (input: {
   readonly layout: ReleaseLayout;
+  /** Lists the update records, so the clean-up after the install keeps their targets; without it the install removes nothing. */
+  readonly listUpdates?: UpdateLister;
   readonly platform: string;
   readonly request: string;
 }) =>
@@ -482,7 +495,7 @@ export const installRelease = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(installLocked(layout, version)),
-        thenPrune(layout),
+        thenPrune(layout, input.listUpdates),
       ),
     );
   });
@@ -592,6 +605,8 @@ const populateFromArchive = (
 export const installReleaseFromArchive = (input: {
   readonly archive: string;
   readonly layout: ReleaseLayout;
+  /** As for `installRelease`. */
+  readonly listUpdates?: UpdateLister;
   readonly platform: string;
   readonly version: string;
 }) =>
@@ -611,7 +626,7 @@ export const installReleaseFromArchive = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(unlessInstalled(layout, version, install)),
-        thenPrune(layout),
+        thenPrune(layout, input.listUpdates),
       ),
     );
   });

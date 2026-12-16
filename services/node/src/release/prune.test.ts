@@ -32,6 +32,8 @@ import {
 import { installRelease } from "./install.js";
 import { programPath } from "./layout.js";
 import { keepersOf, pruneVersions, REMOVING_PREFIX } from "./prune.js";
+import { homeFacts } from "./store.js";
+import { listUpdates } from "./update-record.js";
 import { useRelease } from "./use.js";
 
 // Each test installs and selects up to four releases through real child processes: about 2 s idle, 10 s under gate load.
@@ -48,6 +50,7 @@ const installAt = (
 ) =>
   installRelease({
     layout: world.layout,
+    listUpdates,
     platform: "darwin-arm64",
     request: version,
   }).pipe(
@@ -324,7 +327,10 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         "maia.release-current/v9\n",
       );
 
-      const report = yield* pruneVersions(world.layout);
+      const report = yield* pruneVersions(world.layout, {
+        command: [],
+        facts: homeFacts(world.layout, listUpdates),
+      });
 
       expect(report.removed).toEqual([]);
       expect(report.skipped).toContain("Nothing was removed");

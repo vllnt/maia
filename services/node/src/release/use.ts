@@ -39,6 +39,7 @@ import {
 import {
   ensureDirectory,
   ensureHome,
+  homeFacts,
   nonce,
   readStatus,
   type ReleaseStatus,
@@ -46,7 +47,7 @@ import {
   sweepTemporaries,
   withInstallLock,
 } from "./store.js";
-import { retireUpdates } from "./update-record.js";
+import { listUpdates, retireUpdates } from "./update-record.js";
 
 const PLAN_SCHEMA = "maia.release-plan/v2";
 const STATE_CHECK_DEADLINE = "30 seconds";
@@ -589,7 +590,10 @@ const applyLocked = (input: UseInput) =>
     const restored = yield* commit(input, plan, selection);
     const pruned = plan.unchanged
       ? undefined
-      : yield* pruneVersions(input.layout);
+      : yield* pruneVersions(input.layout, {
+          command: [],
+          facts: homeFacts(input.layout, listUpdates),
+        });
     return {
       applied: !plan.unchanged,
       plan,

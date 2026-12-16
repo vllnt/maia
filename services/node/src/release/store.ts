@@ -28,6 +28,7 @@ import {
   type Selection,
   versionDirectory,
 } from "./layout.js";
+import type { HomeFacts } from "./prune.js";
 import { decodeInstallRecord, type InstallRecord } from "./records.js";
 
 export const STAGING_PREFIX = ".staging-";
@@ -557,4 +558,28 @@ export const readStatus = (layout: ReleaseLayout) =>
       ...found,
       ...(selection === undefined ? {} : { selection }),
     } satisfies ReleaseStatus;
+  });
+
+/** Lists the update records; the caller passes it in, so this module keeps out of the record's import cycle. */
+export type UpdateLister = (
+  layout: ReleaseLayout,
+) => Effect.Effect<
+  readonly { readonly phase: string; readonly to: string }[],
+  NodeRuntimeError,
+  FileSystem.FileSystem
+>;
+
+/** What a clean-up of installed versions reads, under the install lock: the selection, the completed installs and the unfinished updates. */
+export const homeFacts = (layout: ReleaseLayout, list: UpdateLister) =>
+  Effect.gen(function* () {
+    const selection = yield* readSelection(layout);
+    const { installed } = yield* listInstalled(layout);
+    const unfinished = (yield* list(layout))
+      .filter(({ phase }) => phase === "planned" || phase === "applying")
+      .map(({ to }) => to);
+    return {
+      installed: installed.map(({ version }) => version),
+      ...(selection === undefined ? {} : { selection }),
+      unfinished,
+    } satisfies HomeFacts;
   });

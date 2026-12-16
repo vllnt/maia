@@ -469,10 +469,16 @@ const installResult = (
   platform: string,
 ) =>
   (command.archive === undefined
-    ? installRelease({ layout, platform, request: command.request })
+    ? installRelease({
+        layout,
+        listUpdates,
+        platform,
+        request: command.request,
+      })
     : installReleaseFromArchive({
         archive: command.archive,
         layout,
+        listUpdates,
         platform,
         version: command.request,
       })

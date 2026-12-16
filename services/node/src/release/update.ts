@@ -23,6 +23,7 @@ import {
 import { type PruneReport, pruneVersions } from "./prune.js";
 import {
   canonicalPath,
+  homeFacts,
   readStatus,
   type ReleaseStatus,
   withInstallLock,
@@ -435,7 +436,10 @@ export const updateRelease = (input: UpdateInput) =>
       reconciled({ ...input, layout }).pipe(
         Effect.flatMap((result) =>
           Effect.map(
-            pruneVersions(layout, [result.to]),
+            pruneVersions(layout, {
+              command: [result.to],
+              facts: homeFacts(layout, listUpdates),
+            }),
             (pruned): UpdateResult => ({ ...result, pruned }),
           ),
         ),
