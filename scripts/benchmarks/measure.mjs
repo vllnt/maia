@@ -1135,8 +1135,8 @@ const packagesOf = async (from, folder) =>
 
 /**
  * The first run's opening notes and the settings each run of it has that a
- * user's default Node does not: the drive's config.toml allows host
- * authority, and this checkout's build runs in test mode.
+ * user's default Node does not: this checkout's build runs in test mode.
+ * The installed Node's config.toml keeps a user's defaults.
  * @param {string | undefined} from
  */
 const firstRunContext = (from) => ({
@@ -1146,10 +1146,7 @@ const firstRunContext = (from) => ({
       : `the install line takes the published ${from}; every package downloads into an empty pnpm store`,
     "the install lines run the pnpm that runs the command, with a fresh HOME",
   ],
-  settings: [
-    "the Node's config.toml allows host-authority Sessions; the documented Session asks for none",
-    ...(from === undefined ? [TEST_MODE] : []),
-  ],
+  settings: from === undefined ? [TEST_MODE] : [],
 });
 
 /**
@@ -1340,8 +1337,7 @@ export const SPEC = /^[\da-z][\w.+-]*$/iu;
 /**
  * The published packages `--from` names, or undefined without it. A spec
  * that is no dist-tag or version throws, and so does `--from` for
- * `install`, which installs the canary itself, or `provider-connect`,
- * which drives this checkout's build.
+ * `install`, which installs the canary itself.
  * @param {string} id @param {ReadonlyArray<string>} rest
  */
 const fromOf = (id, rest) => {
@@ -1350,10 +1346,6 @@ const fromOf = (id, rest) => {
   if (id === "install")
     throw new Error(
       "install installs the canary itself, so it takes no --from",
-    );
-  if (id === "provider-connect")
-    throw new Error(
-      "provider-connect drives this checkout's build, so it takes no --from",
     );
   if (!SPEC.test(from))
     throw new Error(

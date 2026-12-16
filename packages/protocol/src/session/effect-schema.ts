@@ -376,12 +376,21 @@ const sessionRuntimeResumedEventEffectSchema =
   );
 
 /**
- * A person stopped the Session, directly or through the emergency hold that
- * `holdId` names; its runtime ended and pending turns settled.
+ * The Session stopped; its runtime ended and pending turns settled. A person
+ * stopped it directly or through the emergency hold that `holdId` names, or
+ * `reason` is `restored`: a snapshot restore stopped a Session it left live.
  */
 const sessionStoppedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.stopped",
-  Schema.Struct({ holdId: Schema.optional(holdIdentifierEffectSchema) }),
+  Schema.Struct({
+    holdId: Schema.optional(holdIdentifierEffectSchema),
+    reason: Schema.optional(Schema.Literal("restored")),
+  }).check(
+    Schema.makeFilter(
+      (payload) => payload.holdId === undefined || payload.reason === undefined,
+      { expected: "a hold's stop or a restore's stop, not both" },
+    ),
+  ),
 );
 
 /** A person resumed a stopped or failed Session on its recorded thread. */

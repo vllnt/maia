@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   EXECUTOR_IDS,
   type Session,
+  type SessionEvent,
   type SessionResumeParameters,
   type SessionResumeResult,
   sessionResumeResultSchema,
@@ -299,8 +300,14 @@ type HoldStopInput = {
   readonly sessionId: string;
 };
 
+/** What a stop event's payload says caused it, as the protocol admits it. */
+type StopCause = Extract<
+  SessionEvent,
+  { readonly eventType: "session.stopped" }
+>["payload"];
+
 type CommandStop = {
-  readonly cause: Readonly<Record<string, string>>;
+  readonly cause: StopCause;
   readonly commandId: string;
   readonly sessionId: string;
 };

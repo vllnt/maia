@@ -162,6 +162,23 @@ describe("Session stop and resume protocol", () => {
       ),
     ).toEqual([true, false, false]);
   });
+
+  it("accepts the stop a snapshot restore records, and no other reason", () => {
+    expect(
+      [
+        { reason: "restored" },
+        { reason: "hold" },
+        { holdId: `hold_${"a".repeat(32)}`, reason: "restored" },
+        { reason: "restored", runtime: "codex" },
+      ].map(
+        (payload) =>
+          sessionEventSchema.safeParse({
+            ...event("session.stopped"),
+            payload,
+          }).success,
+      ),
+    ).toEqual([true, false, false, false]);
+  });
 });
 
 const supervisedAt = "2026-11-26T10:00:00.000Z";

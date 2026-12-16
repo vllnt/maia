@@ -142,7 +142,7 @@ Stop the Node and start it again (`maia node start`, or the service manager that
 2. refuses when a Session on the current store became live after the confirmation;
 3. moves the store, its `-wal` and its `-shm` into `snapshot-restore/replaced-<time>/`;
 4. renames the staged copy into place, then opens, migrates and checks it;
-5. records the receipt in the restored store and stops every Session the snapshot left live, so the start continues no turn and launches no runtime. Open approvals and inbox items stay as they were; answering an approval later is your action.
+5. records the receipt in the restored store and stops every Session the snapshot left live, so the start continues no turn and launches no runtime. Each stop is a `session.stopped` event with payload `{ "reason": "restored" }` in the Session's event history. Open approvals and inbox items stay as they were; answering an approval later is your action.
 
 On success it removes `pending.json` and keeps `replaced-<time>/` as the rollback copy; a retry of the confirmation then answers `state: "applied"` with the folder's path in `replaced`. Any failure puts the previous store back, renames `pending.json` to `failed-<time>.json` and stops the start with the step it failed at; the next start opens the previous store. A start that dies part way leaves `pending.json`, and the next start puts any moved file back before it tries again.
 
@@ -156,6 +156,29 @@ Secret values never travel. Each profile has its own secret store, marked in the
   - a GitHub App key: `maia connection github revoke <github-id> --expected-revision <revision>` (`maia connection github show <github-id>` prints the revision, App ID and installation ID), then `maia connection github create --name <new name> --app-id <app-id> --installation-id <installation-id> --private-key-stdin`;
   - a trigger's signing secret: `maia routine trigger disable <trigger-id> --expected-revision <revision>` (`maia routine trigger list --routine <routine-id>` prints the revision), then `maia routine trigger add <routine-id> --yes --secret-stdin`;
   - a named secret: no command yet. A named secret is set once, so entering one again is a **Planned** operation.
+
+### Agent approvals
+
+A snapshot holds each agent approval a person gave with `maia integration apply`, and the executable path it names on the machine that took the snapshot. When an agent process was running under an approval at the moment of the snapshot, the restored Node cannot prove that process ended: it runs on the other Node, or on this machine under the other profile. The first start after the restore fences that approval as `cleanup_unknown`, and stays fail closed:
+
+- a new Session or turn of that agent is refused;
+- `maia session history read` of a Codex Session is refused too: Codex keeps its own transcript, and Maia reads it through the approved `codex app-server`, which a fenced approval does not launch.
+
+Sessions, their turns, approvals, inbox items and events stay readable without any approval: `maia session show <session-id>` and `maia session events list --session <session-id>` read the restored store alone.
+
+- **The profile that took the snapshot.** Nothing to do unless an approval is fenced; then follow the refusal's step below.
+- **Any other profile**, on this machine or another. Approve each agent you use again, on this host, before its next Session. For Codex:
+
+  ```sh
+  maia integration status codex
+  maia integration remove codex
+  maia integration plan codex
+  maia integration apply codex --plan <plan-id>
+  ```
+
+  `status` shows whether the approval is fenced and the path it names. `remove` retires the restored approval; `plan` finds Codex on this host and `apply` approves it. Claude Code takes the same commands with `claude-code`. If `remove` settles `cleanup_unknown` again, end any leftover agent or `maia-process-host` process, restart the Node and run `remove` once more. The refusal names this step: `To approve it on this host again, run 'maia integration remove codex', then 'maia integration plan codex' and 'apply'.`
+
+An agent's own transcript lives in that agent's account folder, not in the snapshot. A history read on another machine finds it only where that folder is present.
 
 ## Who can run them
 

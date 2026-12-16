@@ -193,6 +193,7 @@ import {
   migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
   migrationOneHundredFiftyOneSql,
+  migrationOneHundredFiftySevenSql,
   migrationOneHundredFiftySixSql,
   migrationOneHundredFiftySql,
   migrationOneHundredFiftyThreeSql,
@@ -1156,6 +1157,12 @@ const migrations: readonly Migration[] = [
     name: "terminal-cleanup-failure",
     sql: migrationOneHundredFiftySixSql,
     version: 156,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftySevenSql),
+    name: "worktree-live-identity",
+    sql: migrationOneHundredFiftySevenSql,
+    version: 157,
   },
 ];
 

@@ -63,7 +63,7 @@ describe("Codex executor authorization gate", () => {
     ]);
   });
 
-  it("names the Node restart a fence held by the running Node needs", async () => {
+  it("leads a fenced refusal with the step that approves Codex again, then the restart", async () => {
     const fenced = await Effect.runPromise(
       Effect.flip(
         authorizedCodexExecutable(() =>
@@ -74,7 +74,7 @@ describe("Codex executor authorization gate", () => {
       ),
     );
     expect(fenced.message).toContain(
-      "then run 'maia integration remove codex'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan codex' and 'apply'.",
+      "run 'maia integration remove codex', then 'maia integration plan codex' and 'apply'. If remove settles cleanup_unknown again, end any leftover Codex or maia-process-host process, restart the Node and run remove once more.",
     );
   });
 });

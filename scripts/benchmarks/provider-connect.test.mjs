@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { decodeKpiResult, environmentOf, KPI_SCHEMA } from "./kpi-result.mjs";
-import { REPOSITORY_ROOT } from "./onboarding-drive.mjs";
+import { REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
 import {
   connectEnvironment,
   detectedOf,
@@ -315,6 +315,31 @@ void test("a stand-in control that does not verify, or gives no row, blocks the 
   assert.throws(() => {
     requireControl([]);
   }, blocking);
+});
+
+void test("a stand-in control Maia did not detect and connect does not count, and on an installed Node it fails the story", () => {
+  /** @type {Partial<Harness>} */
+  const control = { harness: "codex-cli", standIn: true, verified: "yes" };
+  /** @type {ReadonlyArray<Partial<Harness>>} */
+  const missingSteps = [{ detected: false }, { connected: false }];
+  missingSteps.forEach((missing) => {
+    assert.throws(
+      () => {
+        requireControl([row({ ...control, ...missing })]);
+      },
+      (/** @type {unknown} */ error) =>
+        error instanceof Error && !(error instanceof StoryFailure),
+    );
+  });
+  assert.throws(
+    () => {
+      requireControl([row({ ...control, verified: "no" })], true);
+    },
+    (/** @type {unknown} */ error) => error instanceof StoryFailure,
+  );
+  assert.doesNotThrow(() => {
+    requireControl([row(control)], true);
+  });
 });
 
 void test("each phase gets one series over the runs that reached it", () => {

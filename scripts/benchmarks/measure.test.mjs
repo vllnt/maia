@@ -138,10 +138,10 @@ void test("--from names published packages by dist-tag or version, and install r
   );
 });
 
-void test("provider-connect drives this checkout's build and takes no --from", () => {
-  assert.throws(
-    () => parseArguments(["provider-connect", "--from", "canary"]),
-    /provider-connect drives this checkout's build/u,
+void test("provider-connect takes --from, so it can drive the published packages", () => {
+  assert.equal(
+    parseArguments(["provider-connect", "--from", "canary"]).options.from,
+    "canary",
   );
 });
 
