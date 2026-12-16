@@ -1,27 +1,16 @@
-import { Buffer } from "node:buffer";
-import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import process from "node:process";
 
-import { load1, seriesOf } from "./kpi-result.mjs";
 import {
   answerOf,
   cli,
   createSession,
   messageOf,
-  readyNode,
   recordTime,
   sendTurn,
-  tearDown,
 } from "./measure-node.mjs";
-import {
-  at,
-  REPOSITORY_ROOT,
-  StoryFailure,
-  storyStep,
-  withinTime,
-} from "./onboarding-drive.mjs";
+import { at, StoryFailure, storyStep } from "./onboarding-drive.mjs";
+import { verifiedKpi } from "./verified-story.mjs";
 
 /**
  * The secrets story (id.secrets), on a set-up Node with the stand-in as the
@@ -38,18 +27,11 @@ import {
  * (`services/node/src/secret/use.test.ts`) proves it sends the value in the
  * bound header and masks it in the body it returns.
  *
- * @typedef {import("./measure.mjs").Options} Options
- * @typedef {import("./measure.mjs").Measured} Measured
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
- * @typedef {Readonly<{ ms: number; settings: ReadonlyArray<string> }>} Sample one run's time and the settings its Node needed
  * @typedef {Readonly<{ code?: string; message: string; result?: unknown }>} ToolReply what one worker tool answered: its result, or its error's code and message
  */
 
-const VERIFIER = join(
-  REPOSITORY_ROOT,
-  "scripts/benchmarks/stories/verifiers/secrets.mjs",
-);
 const NAME = "fake_token";
 const ORIGIN = "https://example.com";
 const OTHER_ORIGIN = "https://example.org";
@@ -352,38 +334,6 @@ const agentSide = async (where) => {
 };
 
 /**
- * Runs the story's verifier with the run's record: a pass resolves, a
- * failure fails the story, an outcome it cannot judge blocks it.
- * @param {Guarded} fixture @param {string} expected
- */
-const verified = async (fixture, expected) => {
-  const child = spawn(process.execPath, [VERIFIER], {
-    cwd: fixture.repository,
-    env: { ...fixture.environment, ["MAIA_BENCH_EXPECTED"]: expected },
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const output = child.stdout.toArray();
-  /** @type {Promise<number | null>} */
-  const exited = new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", resolve);
-  });
-  const code = await withinTime(exited, "the secrets verifier", () =>
-    child.kill("SIGKILL"),
-  );
-  const line =
-    Buffer.concat(await output)
-      .toString("utf8")
-      .trim()
-      .split("\n")
-      .at(-1) ?? "";
-  if (code === 0) return;
-  const reason = String(at(JSON.parse(line || "{}"), ["reason"]) ?? line);
-  if (code === 1) throw new StoryFailure(`the secrets verifier: ${reason}`);
-  throw new Error(`the secrets verifier exited ${String(code)}: ${reason}`);
-};
-
-/**
  * Writes the run's record for the verifier beside the fixture's state,
  * outside the folders it searches for the value; resolves with its path.
  * @param {Guarded} fixture @param {string} session
@@ -396,13 +346,13 @@ const runRecord = async (fixture, session) => {
 };
 
 /**
- * One run on a fresh, set-up Node: the clock runs from the agent's request
- * to the verifier's pass.
- * @param {Options["product"]} product @returns {Promise<Sample>}
+ * The secrets KPI: each run on its own fresh root, so a person sets each
+ * name once. The clock (`secrets`) runs from the Session's start to the
+ * verifier's pass; the verifier reads the run's record
+ * (`MAIA_BENCH_EXPECTED`).
  */
-const secretsOnce = async (product) => {
-  const ready = await readyNode(product === undefined ? {} : { product });
-  try {
+export const secrets = verifiedKpi({
+  act: async (/** @type {Ready} */ ready) => {
     const { session, turn } = await createSession(
       ready,
       "Reply with the single word kumquat.",
@@ -411,47 +361,10 @@ const secretsOnce = async (product) => {
       "the first answer",
       recordTime(ready.fixture, session, answerOf(turn)),
     );
-    const began = Date.now();
     await agentSide({ fixture: ready.fixture, session });
-    await verified(ready.fixture, await runRecord(ready.fixture, session));
-    return { ms: Date.now() - began, settings: ready.settings };
-  } finally {
-    await tearDown(ready.fixture, ready.node);
-  }
-};
-
-/**
- * The secrets KPI: `runs` runs, each on its own fresh root, so each name is
- * set once.
- * @param {Options} options @returns {Promise<Measured>}
- */
-export const secrets = async ({ product, runs }) => {
-  const loads = /** @type {number[]} */ ([]);
-  const samples = await Array.from({ length: runs }).reduce(
-    (/** @type {Promise<Sample[]>} */ previous) =>
-      previous.then(async (done) => {
-        loads.push(load1());
-        return [...done, await secretsOnce(product)];
-      }),
-    Promise.resolve(/** @type {Sample[]} */ ([])),
-  );
-  return {
-    executor: "codex-cli (stand-in agent)",
-    loads,
-    notes: [
-      `the Session asks for ${NAME} with secret_request; a person previews it for ${ORIGIN} and confirms it with a fake value on standard input, after a confirmation with a changed digest, which must be refused with the digest check`,
-      `the Session uses a one-use reference once at ${ORIGIN}; a second use of it must be refused with secret_reference_invalid and a fresh reference at ${OTHER_ORIGIN} with secret_origin_refused`,
-      "the story's verifier then reads the inbox, the receipts and the transcript, every file under the test's home, temporary, Maia and XDG folders, and the test's processes, for the outcome and the value in any form",
-      "a status from the origin does not prove the Node attached the value; services/node/src/secret/use.test.ts (a request with a secret) proves that",
-      "the clock runs from the agent's request to the verifier's verdict",
-    ],
-    series: [
-      seriesOf(
-        "secrets",
-        "ms",
-        samples.map(({ ms }) => ms),
-      ),
-    ],
-    settings: [...new Set(samples.flatMap(({ settings }) => settings))],
-  };
-};
+    return { ["MAIA_BENCH_EXPECTED"]: await runRecord(ready.fixture, session) };
+  },
+  note: `the Session asks for ${NAME} with secret_request; a person previews it for ${ORIGIN} and confirms it with a fake value on standard input, after a confirmation with a changed digest, which must be refused with the digest check; the Session uses a one-use reference once at ${ORIGIN}, and a second use of it must be refused with secret_reference_invalid and a fresh reference at ${OTHER_ORIGIN} with secret_origin_refused; the story's verifier then reads the inbox, the receipts and the transcript, every file under the test's home, temporary, Maia and XDG folders, and the test's processes, for the outcome and the value in any form; a status from the origin does not prove the Node attached the value, which services/node/src/secret/use.test.ts (a request with a secret) proves`,
+  series: "secrets",
+  story: "secrets",
+});

@@ -963,7 +963,7 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   in the request; the Node's unit test "a request with a secret"
   (`services/node/src/secret/use.test.ts`) proves that it sends the
   value in the bound header and masks it in the body it returns. The
-  clock (`secrets`) runs from the agent's request to the verifier's
+  clock (`secrets`) runs from the Session's start to the verifier's
   verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
