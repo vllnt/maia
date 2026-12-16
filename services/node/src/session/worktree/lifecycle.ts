@@ -5,7 +5,10 @@ import { Effect, type FileSystem, Ref } from "effect";
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionSkill, SessionSkills } from "../../skills-sync/index.js";
-import type { SessionWorktreeRecord } from "../storage/index.js";
+import type {
+  SessionWorktreeRecord,
+  SessionWorktreeTeardown,
+} from "../storage/index.js";
 
 import { readSessionWorktreeConfig } from "./config.js";
 import {
@@ -648,3 +651,110 @@ export const snapshotSessionWorktree = Effect.fn("SessionWorktree.snapshot")(
     });
   },
 );
+
+type Outcome = Omit<SessionWorktreeTeardown, "sessionId">;
+
+const UNCONFIRMED =
+  "The Project's setup and teardown scripts are new or changed and wait for a person's confirmation (session.setup.preview, then session.setup.confirm), so the teardown did not run.";
+
+const skipped = (reason: string): Outcome => ({ reason, state: "skipped" });
+
+/** Runs a confirmed teardown and answers how it ended; `digest` names the confirmed scripts. */
+const runTeardown = Effect.fn("SessionWorktree.runTeardown")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  confirmed: { readonly command: readonly string[]; readonly digest: string },
+) {
+  const spawned = yield* Ref.make(false);
+  const ran = yield* Effect.result(
+    runProjectScript(input, record, {
+      command: confirmed.command,
+      onSpawn: Ref.set(spawned, true),
+      role: "teardown",
+    }),
+  );
+  const launched = yield* Ref.get(spawned);
+  return {
+    ...(ran._tag === "Failure" ? { reason: ran.failure.message } : {}),
+    state: ran._tag === "Failure" ? "failed" : "succeeded",
+    ...(launched ? { teardownDigest: confirmed.digest } : {}),
+  } satisfies Outcome;
+});
+
+/**
+ * Runs the teardown of a confirmed Project script pair and answers how it
+ * ended, or nothing when the Project names no teardown. A new or changed
+ * script, or one the Node cannot read, never runs: the Node skips it and
+ * names the reason.
+ */
+const attempt = Effect.fn("SessionWorktree.teardownAttempt")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  const command = yield* Effect.result(readProjectTeardown(input, record));
+  if (command._tag === "Failure") return skipped(command.failure.message);
+  if (command.success === undefined) return;
+  const scripts = yield* Effect.result(
+    readProjectScripts(input, record, command.success),
+  );
+  if (scripts._tag === "Failure") return skipped(scripts.failure.message);
+  const { digest } = scripts.success.script;
+  const approved = yield* input.database.sessionWorktrees.readSetupApproval(
+    record.sourceWorkspaceId,
+  );
+  if (approved !== digest) return skipped(UNCONFIRMED);
+  return yield* runTeardown(input, record, {
+    command: command.success,
+    digest,
+  });
+});
+
+const reported = (record: SessionWorktreeRecord, outcome: Outcome) =>
+  outcome.state === "succeeded"
+    ? Effect.void
+    : Effect.logWarning(
+        `maia.node.session_worktree_teardown_${outcome.state}`,
+        new Map<string, unknown>([
+          ["reason", outcome.reason ?? ""],
+          ["sessionId", record.sessionId],
+        ]),
+      );
+
+const teardownOnce = Effect.fn("SessionWorktree.teardown")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  if (record.setupCommand === undefined) return;
+  if (yield* input.database.sessionWorktrees.teardownRecorded(record.sessionId))
+    return;
+  const outcome = yield* attempt(input, record);
+  if (outcome === undefined) return;
+  yield* input.database.sessionWorktrees.recordTeardown({
+    ...outcome,
+    sessionId: record.sessionId,
+  });
+  yield* reported(record, outcome);
+});
+
+/**
+ * The Project's teardown, once, right before the Node removes a Session's
+ * worktree. It never fails the removal: a failed or skipped teardown is
+ * journaled as `session.teardown.completed` with its reason and logged, and
+ * the removal goes on. Leased ports are not held for it; they end when the
+ * Session stops.
+ */
+export const teardownBeforeRemoval = (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+): Effect.Effect<void> =>
+  teardownOnce(input, record).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.session_worktree_teardown_unrecorded",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", record.sessionId],
+        ]),
+      ),
+    ),
+  );
