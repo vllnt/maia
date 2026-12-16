@@ -5,13 +5,18 @@ import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import { Effect, FileSystem } from "effect";
+import { Effect, Fiber, FileSystem } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { readSessionHistory } from "../discovery/sessions/index.js";
 import { makeCodexThreadStore } from "../discovery/sources/index.js";
 import { authorizedCodexExecutable } from "../harness/codex/index.js";
+import {
+  applyPiRpcIntegrationAuthorization,
+  createPiRpcIntegrationPlan,
+  showPiRpcIntegrationAuthorization,
+} from "../harness/pi-rpc/authorization/index.js";
 import {
   executeNodeSnapshotRequest,
   type NodeSnapshotRequestServices,
@@ -27,6 +32,7 @@ import {
   createCodexIntegrationPlan,
   dispatchCodexIntegrationPermit,
   issueCodexIntegrationPermit,
+  settleCodexIntegrationPermit,
   startCodexIntegrationPermit,
 } from "../runtime/process/resource/integration-authorization/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
@@ -105,16 +111,22 @@ const approveCodex = (
   });
 };
 
-/**
- * Node A at the moment of its snapshot: Codex approved at A's path, and a
- * Codex process started under that approval and still running.
- */
-const seedNodeA = (database: DatabaseSync) => {
+/** Node A with Codex approved at A's path and no Codex process running. */
+const approveOnNodeA = (database: DatabaseSync) => {
   approveCodex(database, {
     at: "2024-08-16T10:00:01.000Z",
     executablePath: "/node-a/bin/codex",
     id: "node_a",
   });
+};
+
+/**
+ * Node A at the moment of its snapshot: Codex approved at A's path, and a
+ * Codex process started under that approval and still running. With
+ * `containment`, the permit records where A's host keeps that process tree.
+ */
+const seedNodeA = (database: DatabaseSync, containment?: string): string => {
+  approveOnNodeA(database);
   const issued = issueCodexIntegrationPermit(database, {
     commandId: "command_issue_a",
     fenceId: "fence_a",
@@ -134,10 +146,12 @@ const seedNodeA = (database: DatabaseSync) => {
   startCodexIntegrationPermit(database, {
     ...permit,
     commandId: "command_start_a",
+    ...(containment === undefined ? {} : { containmentJson: containment }),
     processTreeId: "process_a",
     recordedAt: "2024-08-16T10:00:03.200Z",
     requestDigest: "digest_start_a",
   });
+  return issued.permit.id;
 };
 
 const servicesOf = (
@@ -154,14 +168,23 @@ const acquire = (paths: ResolvedProfilePaths) =>
     nodeDatabaseInternals.latestSchemaVersion,
   );
 
-/** Snapshots Node A and restores it onto Node B, through B's next start. */
-const restoreAOntoB = (root: string) =>
+/**
+ * Snapshots Node A after `seed` and restores it onto the Node at `onto`
+ * (Node B's own root, or Node A's again), through that Node's next start.
+ */
+const restoreSnapshotOfA = (
+  root: string,
+  input: {
+    readonly onto: "a" | "b";
+    readonly seed: (database: DatabaseSync) => void;
+  },
+) =>
   Effect.gen(function* () {
     const pathsA = pathsIn(join(root, "a"));
-    const pathsB = pathsIn(join(root, "b"));
+    const pathsB = pathsIn(join(root, input.onto));
     const path = join(root, "node-a.maia-snapshot");
     const nodeA = yield* acquire(pathsA);
-    withRaw(pathsA.databasePath, seedNodeA);
+    withRaw(pathsA.databasePath, input.seed);
     yield* executeNodeSnapshotRequest(servicesOf(nodeA), {
       method: "node.snapshot.create",
       parameters: { path },
@@ -272,7 +295,12 @@ describe("an approval restored onto another profile (F3)", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2099-01-01T00:00:00.000Z"));
         const root = yield* scopedDirectory;
-        const pathsB = yield* restoreAOntoB(root);
+        const pathsB = yield* restoreSnapshotOfA(root, {
+          onto: "b",
+          seed: (database) => {
+            seedNodeA(database);
+          },
+        });
         const nodeB = yield* acquire(pathsB);
         /** Node B's manager runs none of the trees Node A started. */
         const nodeBTrees = {
@@ -328,6 +356,250 @@ describe("an approval restored onto another profile (F3)", () => {
           "Refactor the parser.",
         ]);
         yield* nodeB.release;
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+});
+
+/** Node B's manager: it runs none of the trees Node A started. */
+const managerOwningNoTrees = () => ({
+  ...makeTestProcessResourceManager().manager,
+  [processResourceManagerRevokeCodexAuthorization]: () =>
+    Effect.succeed({ matchedTrees: 0, state: "clean" as const }),
+});
+
+/** Where Node A's host on this machine kept its Codex tree. */
+const NODE_A_GROUP = JSON.stringify({
+  kind: "darwin_process_group",
+  processGroupId: 4242,
+});
+
+/** A Linux process group recorded in another boot: another machine's, or before a reboot. */
+const OTHER_BOOT_GROUP = JSON.stringify({
+  bootId: "00000000-0000-4000-8000-000000000000",
+  kind: "linux_process_group",
+  processGroupId: 4242,
+  startTicks: 1,
+});
+
+/** What the restored Node finds of Node A's recorded tree. */
+type SourceTree =
+  | { readonly found: "alive" | "ended" }
+  | { readonly found: "by the host's own check" };
+
+/**
+ * Starts the restored Node's recovery, past the grace a live tree gets, and
+ * reads a Codex Session's history through its approval: the read launches
+ * Codex when the approval lets it through, and never otherwise.
+ */
+const startRestoredNode = (
+  root: string,
+  paths: ResolvedProfilePaths,
+  tree: SourceTree,
+) =>
+  Effect.gen(function* () {
+    const node = yield* acquire(paths);
+    const recovery = yield* Effect.forkChild(
+      withCodexIntegrationAuthorization({
+        ...(tree.found === "by the host's own check"
+          ? {}
+          : { checkContainment: () => Effect.succeed(tree.found) }),
+        databasePath: paths.databasePath,
+        enabled: true,
+        manager: managerOwningNoTrees(),
+      }),
+    );
+    yield* TestClock.adjust("10 seconds");
+    yield* Fiber.join(recovery);
+    return { node, read: yield* historyOn(root, node) };
+  });
+
+const authorizationStateOf = (
+  node: Effect.Success<ReturnType<typeof acquire>>,
+) =>
+  node
+    .showCodexIntegrationAuthorization()
+    .pipe(Effect.map((shown) => shown?.authorization.state));
+
+describe("an approval restored onto another profile, whatever Node A's state (plat.selfhost)", () => {
+  effectIt.effect.each([
+    {
+      name: "Node A stopped on this machine, its tree ended",
+      seed: (database: DatabaseSync) => {
+        seedNodeA(database, NODE_A_GROUP);
+      },
+      tree: { found: "ended" },
+    },
+    {
+      name: "Node A's tree recorded in another boot",
+      seed: (database: DatabaseSync) => {
+        seedNodeA(database, OTHER_BOOT_GROUP);
+      },
+      tree: { found: "by the host's own check" },
+    },
+    {
+      name: "Node A stopped with no Codex process in flight",
+      seed: approveOnNodeA,
+      tree: { found: "ended" },
+    },
+    {
+      name: "an idle snapshot after A's Session stopped, then Node A stopped",
+      seed: (database: DatabaseSync) => {
+        settleCodexIntegrationPermit(database, {
+          commandId: "command_settle_a",
+          permitId: seedNodeA(database, NODE_A_GROUP),
+          reason: "completed",
+          recordedAt: "2024-08-16T10:00:04.000Z",
+          requestDigest: "digest_settle_a",
+        });
+      },
+      tree: { found: "ended" },
+    },
+    {
+      name: "Node A still running its tree",
+      seed: (database: DatabaseSync) => {
+        seedNodeA(database, NODE_A_GROUP);
+      },
+      tree: { found: "alive" },
+    },
+  ] satisfies readonly {
+    readonly name: string;
+    readonly seed: (database: DatabaseSync) => void;
+    readonly tree: SourceTree;
+  }[])(
+    "fences Codex until a person approves it on Node B ($name)",
+    ({ seed, tree }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2099-01-01T00:00:00.000Z"));
+        const root = yield* scopedDirectory;
+        const pathsB = yield* restoreSnapshotOfA(root, { onto: "b", seed });
+        const { node, read } = yield* startRestoredNode(root, pathsB, tree);
+
+        const fenced = yield* Effect.flip(read);
+        expect(yield* authorizationStateOf(node)).toBe("cleanup_unknown");
+        expect(fenced.message).toContain(
+          "To approve it on this host again, run 'maia integration remove codex', then 'maia integration plan codex' and 'apply'.",
+        );
+        yield* node.release;
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  effectIt.effect.each([
+    { name: "no Codex process in flight", seed: approveOnNodeA },
+    {
+      name: "a started permit whose tree ended",
+      seed: (database: DatabaseSync) => {
+        seedNodeA(database, NODE_A_GROUP);
+      },
+    },
+  ])(
+    "keeps Codex approved when the snapshot is restored onto the profile that took it ($name)",
+    ({ seed }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2099-01-01T00:00:00.000Z"));
+        const root = yield* scopedDirectory;
+        const pathsA = yield* restoreSnapshotOfA(root, { onto: "a", seed });
+        const { node, read } = yield* startRestoredNode(root, pathsA, {
+          found: "ended",
+        });
+
+        expect(yield* authorizationStateOf(node)).toBe("active");
+        const history = yield* read;
+        expect(history.messages.map(({ text }) => text)).toEqual([
+          "Refactor the parser.",
+        ]);
+        yield* node.release;
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+});
+
+const sha = (value: string): string =>
+  createHash("sha256").update(value).digest("hex");
+
+/** Node A with Pi RPC approved for the Pi package A's host planned. */
+const approvePiRpcOnNodeA = (database: DatabaseSync) => {
+  const entry = {
+    byteCount: 20,
+    executable: false,
+    ordinal: 0,
+    relativePath: "dist/cli.js",
+    sha256: sha("entry"),
+  };
+  const manifest = JSON.stringify([
+    {
+      byteCount: entry.byteCount,
+      executable: entry.executable,
+      relativePath: entry.relativePath,
+      sha256: entry.sha256,
+    },
+  ]);
+  const piPolicy = {
+    adapterVersion: "pi-rpc-v1",
+    conversationPolicyRevision: "adr-009-pi-rpc-conversation-v1",
+    vouchPolicyRevision: "adr-009-pi-rpc-vouch-v1",
+  } as const;
+  createPiRpcIntegrationPlan(database, {
+    commandId: "command_plan_pi_a",
+    planId: "plan_pi_rpc_node_a",
+    recordedAt: "2024-08-16T10:00:01.000Z",
+    requestDigest: sha("plan pi a"),
+    target: {
+      ...piPolicy,
+      artifact: {
+        closureSha256: sha(manifest),
+        entries: [entry],
+        entryIdentity: { device: 17, inode: 18, sizeBytes: 20 },
+        entryPath: "/node-a/pi/dist/cli.js",
+        entrySha256: entry.sha256,
+        excludedBinEntryCount: 0,
+        fileCount: 1,
+        interpreterArchitecture: "x64",
+        interpreterIdentity: { device: 19, inode: 20, sizeBytes: 1000 },
+        interpreterPath: "/node-a/bin/node",
+        interpreterSha256: sha("node"),
+        interpreterVersion: "24.22.1",
+        manifestBytes: Buffer.byteLength(manifest),
+        packageManifestSha256: sha("package"),
+        packageName: "@earendil-works/pi-coding-agent",
+        packageRootIdentity: { device: 17, inode: 16 },
+        packageRootPath: "/node-a/pi",
+        packageVersion: "0.84.2",
+        totalBytes: 20,
+      },
+      ownerKinds: ["pi-rpc-probe"],
+    },
+  });
+  applyPiRpcIntegrationAuthorization(database, {
+    commandId: "command_apply_pi_a",
+    planId: "plan_pi_rpc_node_a",
+    policy: piPolicy,
+    recordedAt: "2024-08-16T10:00:02.000Z",
+    requestDigest: sha("apply pi a"),
+  });
+};
+
+describe("a Pi RPC approval restored from Node A's snapshot", () => {
+  effectIt.effect.each([
+    { expected: "cleanup_unknown", onto: "b" },
+    { expected: "active", onto: "a" },
+  ] as const)(
+    "settles $expected when restored onto profile $onto",
+    ({ expected, onto }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2099-01-01T00:00:00.000Z"));
+        const root = yield* scopedDirectory;
+        const paths = yield* restoreSnapshotOfA(root, {
+          onto,
+          seed: approvePiRpcOnNodeA,
+        });
+        const node = yield* acquire(paths);
+        yield* node.release;
+        expect(
+          withRaw(
+            paths.databasePath,
+            (database) =>
+              showPiRpcIntegrationAuthorization(database)?.authorization.state,
+          ),
+        ).toBe(expected);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

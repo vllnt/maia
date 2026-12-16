@@ -60,12 +60,20 @@ const previewSetup = (
   );
 };
 
-/** What a person reads before confirming: the command, the files it names and their digests. The proof stays out of human text and in `--json`, for the confirmation. */
-const previewText = ({ setup, ...preview }: Preview): string =>
+type Script = Preview["setup"];
+
+/** One script's rows: its command, then each file it names with its digest. */
+const scriptRows = (label: string, script: Script) => [
+  [label, script.command.join(" ")] as const,
+  ...script.files.map((file) => [`File ${file.path}`, file.sha256] as const),
+];
+
+/** What a person reads before confirming: each command, the files it names and their digests. The proof stays out of human text and in `--json`, for the confirmation. */
+const previewText = ({ setup, teardown, ...preview }: Preview): string =>
   fields([
     ["Session", preview.sessionId],
-    ["Command", setup.command.join(" ")],
-    ...setup.files.map((file) => [`File ${file.path}`, file.sha256] as const),
+    ...scriptRows("Command", setup),
+    ...(teardown === undefined ? [] : scriptRows("Teardown", teardown)),
     ["Confirmed", preview.approved ? "yes" : "no"],
     ["Digest", preview.setupDigest],
     ["Command ID", preview.commandId],

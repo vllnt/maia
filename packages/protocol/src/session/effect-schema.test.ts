@@ -17,6 +17,7 @@ import {
   sessionSchema,
   sessionSettingsSetParametersSchema,
   sessionSettingsSetResultSchema,
+  sessionSetupPreviewResultSchema,
   sessionShowParametersSchema,
   sessionShowResultSchema,
   sessionSpawnCapsConfirmParametersSchema,
@@ -698,5 +699,52 @@ describe("session.switch in-place mode schema", () => {
         sourceSessionId: "session_01",
       }).success,
     ).toBe(true);
+  });
+});
+
+/** A Project script as a preview shows it: its command and the file it names. */
+const script = (name: string, digest: string) => ({
+  command: ["bash", `scripts/${name}.sh`],
+  files: [{ path: `scripts/${name}.sh`, sha256: digest.repeat(64) }],
+});
+
+describe("the Project scripts a setup preview shows", () => {
+  const previewed = {
+    approved: false,
+    commandId: "command_setup",
+    expectedRevision: "2",
+    inputDigest: "a".repeat(64),
+    method: "session.setup.preview",
+    proof: "p".repeat(43),
+    sessionId: "session_coding",
+    setup: script("setup", "d"),
+    setupDigest: "c".repeat(64),
+    validUntil: "2026-12-16T10:00:30.000Z",
+  } as const;
+  const withTeardown = (teardown: unknown) =>
+    sessionSetupPreviewResultSchema.safeParse({ ...previewed, teardown })
+      .success;
+
+  it("shows a teardown beside the setup, or none, as the Node API answers it", () => {
+    const teardown = script("teardown", "e");
+    expect(sessionSetupPreviewResultSchema.safeParse(previewed).success).toBe(
+      true,
+    );
+    expect(withTeardown(teardown)).toBe(true);
+    expect(
+      localNodeSuccessResultSchema.safeParse({ ...previewed, teardown })
+        .success,
+    ).toBe(true);
+  });
+
+  it("bounds the teardown as it bounds the setup, and nothing else", () => {
+    expect(
+      [
+        { command: [], files: [] },
+        { ...script("teardown", "e"), extra: true },
+        { command: ["bash"], files: [{ path: "a", sha256: "short" }] },
+        "bash scripts/teardown.sh",
+      ].map(withTeardown),
+    ).toEqual([false, false, false, false]);
   });
 });

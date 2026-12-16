@@ -77,7 +77,25 @@ type Script = {
   readonly input?: string;
   readonly prompt?: string;
   readonly refuse?: "confirm" | "preview";
+  /** The preview also names the Project's teardown script. */
+  readonly teardown?: boolean;
 };
+
+const TEARDOWN_DIGEST = "c".repeat(64);
+
+/** A Project that also names a teardown: the preview shows it beside the setup. */
+const withTeardown = (preview: ReturnType<typeof previewOf>) => ({
+  ...preview,
+  teardown: {
+    command: ["/bin/sh", "scripts/teardown.sh"],
+    files: [{ path: "scripts/teardown.sh", sha256: TEARDOWN_DIGEST }],
+  },
+});
+
+const previewFor = (script: Script, parameters: unknown) =>
+  script.teardown === true
+    ? withTeardown(previewOf(parameters))
+    : previewOf(parameters);
 
 const run = async (argv: readonly string[], script: Script = {}) => {
   const log: (readonly [string, unknown])[] = [];
@@ -98,7 +116,7 @@ const run = async (argv: readonly string[], script: Script = {}) => {
       return {
         ok: true,
         result: method.endsWith("preview")
-          ? previewOf(parameters)
+          ? previewFor(script, parameters)
           : approvedBy(parameters, script.delivery ?? "new"),
       };
     }),
@@ -153,6 +171,20 @@ void test("session setup apply --dry-run previews the script and its files, send
   assert.match(text.stdout, new RegExp(`^Digest: +${SETUP_DIGEST}$`, "mu"));
   assert.equal(text.stdout.includes(PROOF), false);
   assert.deepEqual(methods(text.log), ["session.setup.preview"]);
+});
+
+void test("session setup apply --dry-run shows the teardown script and its files beside the setup", async () => {
+  const text = await run([...SETUP, "--dry-run"], { teardown: true });
+  assert.equal(text.code, 0);
+  assert.match(text.stdout, /^Command: +\/bin\/sh scripts\/setup\.sh$/mu);
+  assert.match(text.stdout, /^Teardown: +\/bin\/sh scripts\/teardown\.sh$/mu);
+  assert.match(
+    text.stdout,
+    new RegExp(`^File scripts/teardown\\.sh: +${TEARDOWN_DIGEST}$`, "mu"),
+  );
+  assert.match(text.stdout, new RegExp(`^Digest: +${SETUP_DIGEST}$`, "mu"));
+  const plain = await run([...SETUP, "--dry-run"]);
+  assert.equal(plain.stdout.includes("Teardown"), false);
 });
 
 void test("a piped preview confirms the exact digest it showed and reports the receipt", async () => {
