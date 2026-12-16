@@ -23,10 +23,14 @@ on:
         type: string
         default: ""
 
-# One run at a time; a newer canary waits for the run before it.
+# Post-publish runs go one at a time; a newer canary waits for the run
+# before it. GitHub keeps one pending run per group and a newer one
+# replaces it, so each dispatch gets a group of its own and can never drop
+# a pending post-publish run. Runs share no state: each has its own runner,
+# checkout, sandbox and artifact name.
 concurrency:
   cancel-in-progress: false
-  group: canary-verify
+  group: ${{ github.event_name == 'workflow_dispatch' && format('canary-verify-dispatch-{0}', github.run_id) || 'canary-verify' }}
 
 # The job reads the repository and the public registry: no secret, no write.
 permissions:
