@@ -1,0 +1,15 @@
+id: session-worktrees
+title: One worktree per coding run
+intent: On a default machine, each coding run of a project works in its own copy of the project on its own branch, prepared by the project's setup only after a person confirms it, with one run's work kept out of every other copy and saved to its own branch when the run is archived.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, on a host whose agent can run its own sandbox
+verifier: verifiers/session-worktrees.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 1
+  commands: 10
+tags:
+  - projects
+  - sessions
+  - trust

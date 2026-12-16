@@ -36,7 +36,7 @@ const TEXT = "Reply with the single word kumquat.";
  * this story proves.
  * @param {Guarded} fixture
  */
-const noSandbox = async (fixture) => {
+export const noSandbox = async (fixture) => {
   const status = await cli(fixture, ["status"]);
   const host =
     at(status, ["executorHost"]) ?? at(status, ["result", "executorHost"]);
@@ -50,7 +50,7 @@ const noSandbox = async (fixture) => {
  * executor runs when the verifier reads it.
  * @param {Ready} ready @param {ReadonlyArray<string>} placement @param {string} what
  */
-const answered = async (ready, placement, what) => {
+export const answered = async (ready, placement, what) => {
   const { session, turn } = await createSession({ ...ready, placement }, TEXT);
   await storyStep(
     `the ${what} Session's first answer`,
