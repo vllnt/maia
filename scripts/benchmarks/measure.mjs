@@ -22,6 +22,7 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
 import { auditTrail } from "./audit-trail.mjs";
 import { confirmBeforeChange } from "./confirm-before-change.mjs";
+import { fork } from "./fork-story.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -1055,6 +1056,12 @@ export const KPIS = {
     ],
     measure: firstRunFromPack,
     runs: 5,
+    warmup: 0,
+  },
+  fork: {
+    budgets: [p95Of("fork", "wallSeconds", { series: "fork", toUnit: MS })],
+    measure: fork,
+    runs: 3,
     warmup: 0,
   },
   ["idle-footprint"]: {

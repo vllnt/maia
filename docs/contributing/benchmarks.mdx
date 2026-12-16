@@ -763,7 +763,7 @@ Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 37 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of eighteen stories unattended
+`pnpm bench:measure` measures the KPIs of nineteen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -833,6 +833,7 @@ pnpm bench:measure restore-source-stopped [--runs 1]
 pnpm bench:measure sandbox [--runs 3]
 pnpm bench:measure secrets [--runs 3]
 pnpm bench:measure session-worktrees [--runs 3]
+pnpm bench:measure fork [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure confirm-before-change [--runs 3]
 pnpm bench:measure team-roles [--runs 3]
@@ -1002,8 +1003,8 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   arguments (the Node gives the script its own scratch `HOME`). A first
   coding Session (`--base`) must be refused while the new script waits
   for a person; the run records what the Node held then (setup
-  `pending`, the worktree there, no mark of the script in it). A person previews
-  and confirms the script (`session setup apply --dry-run`, piped to
+  `pending`, the worktree there, no mark of the script in it). A person
+  previews and confirms the script (`session setup apply --dry-run`, piped to
   `--confirm-stdin`) and resumes the Session; a second coding Session
   starts without asking again. The stand-in writes no file, so the story
   writes the first Session's work into its worktree on the host, then
@@ -1025,6 +1026,26 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   sandbox blocks the story with the reason. The clock
   (`session-worktrees`) runs from the first Session's create to the
   verifier's verdict.
+- `fork`: on a default Node, a reading Session takes three turns. The
+  story forks it after its second turn (`session fork --turn`) and asks
+  the fork a question, then forks it again to rerun that turn with
+  edited text (`--rerun --text`), then sends the source a new turn. It
+  also asks a coding Session (`--base`) with two turns to fork at its
+  first. The [Codex page](../executors/codex-cli.mdx) describes the
+  fork as a handoff of the source's turns in the fork's first message,
+  and the [Session tools page](../getting-started/session-tools.mdx)
+  lets a coding Session fork at its newest turn alone. The stand-in
+  only echoes, so the story's verifier, given the run's record
+  (`MAIA_BENCH_EXPECTED`), checks what the Node recorded rather than an
+  agent's recall: the fork's first message holds the first two turns
+  and not the third, then its question; the rerun's holds the first
+  turn alone, then the edit; each fork's history shows that message
+  alone, handed off from the source (`handoffFrom`), and each answered.
+  The source keeps its revision, newest turn and history through both
+  forks and then answers a new turn. The Node refuses the coding fork at
+  the older turn, and no other Session appears. A host that cannot run
+  the sandbox blocks the story with the reason. The clock (`fork`) runs
+  from the source's create to the verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1336,10 +1357,10 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`,
-`confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
-`restore-source-stopped`, `sandbox`, `secrets`, `self-setup`,
-`session-worktrees`, `start-and-send`, `steer`, `team-roles`, `resume-after-restart` and
-`resume-after-kill`, with fewer runs than `bench:measure` takes, so the
+`confirm-before-change`, `first-run`, `fork`, `provider-connect`,
+`remote-node`, `restore-source-stopped`, `sandbox`, `secrets`,
+`self-setup`, `session-worktrees`, `start-and-send`, `steer`,
+`team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer runs than `bench:measure` takes, so the
 whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
