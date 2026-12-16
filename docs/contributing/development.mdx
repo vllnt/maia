@@ -66,7 +66,6 @@ and create a Session with a first message.
 | `pnpm maia <args>`     | Runs this checkout's CLI and rebuilds it when its source is newer.                                                       |
 | `pnpm check:changed`   | Local gate: only the checks your changes since `origin/main` can affect, tests included. `--quick` is the pre-push hook. |
 | `pnpm check:quality`   | Format, policy, lint, typecheck, build, through the Turborepo cache.                                                     |
-| `pnpm pre-critic`      | Before a review: a description file's row, proof and acceptances, generated files, a full gate pass on HEAD.             |
 | `pnpm check:growth`    | The change's net source lines against the [growth budget](#growth-budget).                                               |
 | `pnpm dev:clean`       | Lists finished dev worktrees and build outputs to remove; `--yes` removes them ([clean up](#clean-up)).                  |
 | `pnpm check`           | Full gate: `check:quality` plus `pnpm test`.                                                                             |
@@ -1445,6 +1444,14 @@ lint, typecheck, build and tests on your machine when you want them before
 CI. CI runs only the jobs the change can affect ([CI](#ci)). Pull requests merge by
 squash, the only method the repository allows
 ([D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
+
+Before you ask for a review, `node scripts/quality/pre-critic.mjs
+<description-file>` reads the description you will squash with and lists
+every finding at once: a missing row or proof, an acceptance trailer
+outside the trailer-only last paragraph, each acceptance the squash still
+needs (commit trailers, growth, failing metrics), a stale generated file,
+and no full `pnpm check:changed` pass on HEAD, with the packages that
+gate would test.
 
 ### Guardrail map
 

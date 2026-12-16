@@ -24,9 +24,9 @@ import { changeGrowth, failLines } from "./growth.mjs";
 
 /**
  * The hygiene a critic would send back, checked before a builder asks for a
- * review and reported all at once: `pnpm pre-critic <description-file>
- * [--base <ref>]`, with the pull request description the merge queue
- * squashes with. It checks that the description
+ * review and reported all at once: `node scripts/quality/pre-critic.mjs
+ * <description-file> [--base <ref>]`, with the pull request description
+ * the merge queue squashes with. It checks that the description
  * - names its row (`Row <id>`, or a `No row: <reason>` line) and its proof,
  *   a test file or a story;
  * - keeps every acceptance trailer in its last paragraph, which must read
@@ -34,7 +34,8 @@ import { changeGrowth, failLines } from "./growth.mjs";
  * - holds every acceptance the squash needs: each one its commits carry
  *   (description-trailers.mjs), `Growth-Accepted` past the growth budget
  *   (growth.mjs), and a `Metrics-Accepted` line for each metric that fails
- *   in the comparison of HEAD that `pnpm check:changed` stored.
+ *   in the comparison of HEAD that `pnpm check:changed` stored when the
+ *   change reaches a package.
  * It runs the generated-file checks (the CLI command tree, llms.txt, the
  * replay fixtures) and requires a full `pnpm check:changed` pass on HEAD's
  * tree (its stamp, gate-stamp.mjs), which linted, typechecked, built and
@@ -224,11 +225,7 @@ const acceptanceFindings = ({ base, description, head, root }) => {
           `${toLastParagraph} Growth-Accepted: <reason> (net +${String(net)} source lines, budget +${String(failLines)})`,
         ]
       : []),
-    ...(rows === undefined
-      ? [
-          "No stored metrics comparison of HEAD: run `pnpm check:changed`, whose exact metrics step stores one.",
-        ]
-      : metricsFindings(rows, description)),
+    ...metricsFindings(rows ?? [], description),
   ];
 };
 
@@ -300,7 +297,9 @@ const parseArguments = (arguments_) => {
   ) {
     return { base, file };
   }
-  throw new Error("Usage: pnpm pre-critic <description-file> [--base <ref>]");
+  throw new Error(
+    "Usage: node scripts/quality/pre-critic.mjs <description-file> [--base <ref>]",
+  );
 };
 
 if (isDirectRun(import.meta.url)) {
