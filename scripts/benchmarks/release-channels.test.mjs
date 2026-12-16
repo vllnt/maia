@@ -10,8 +10,9 @@ import { prepare } from "./release-channels.mjs";
 
 /**
  * The release-channels story's `prepare` against a registry that publishes
- * the next canary as soon as anything installs: `pnpm` and `maia-node`
- * stand-ins that log each call to `calls` and answer from `published`.
+ * the next canary as soon as anything installs, with a nightly published
+ * between two canaries: `pnpm` and `maia-node` stand-ins that log each
+ * call to `calls` and answer from `published`.
  */
 const scratch = mkdtempSync(join(tmpdir(), "maia-release-prepare-"));
 test.after(() => {
@@ -30,7 +31,7 @@ program(
   "pnpm",
   `case "$3" in
   dist-tags) printf '{"canary":"0.1.0-canary.%s","latest":"0.1.0-canary.%s"}' "$n" "$n" ;;
-  versions) printf '["0.1.0-canary.1","0.1.0-canary.2","0.1.0-canary.3"]' ;;
+  versions) printf '["0.1.0-canary.1","0.1.0-nightly.20261216.1","0.1.0-canary.2","0.1.0-canary.3"]' ;;
 esac\n`,
 );
 const node = program(
@@ -57,10 +58,10 @@ const order = () =>
     .map(kindOf)
     .filter((kind, index, all) => kind !== all[index - 1]);
 
-void test("prepare installs the canary right after reading the dist-tags, so a release published meanwhile cannot set them apart", async () => {
+void test("prepare installs the canary right after reading the dist-tags, then the canary before it, past a nightly", async () => {
+  const fixture = await sandboxFixture({ cli: node, node });
   const path = process.env.PATH;
   process.env.PATH = `${scratch}:${String(path)}`;
-  const fixture = await sandboxFixture({ cli: node, node });
   try {
     await prepare(fixture);
     /** @type {{ installs: Array<{ asked: string; version: string }>; older: string; tags: Record<string, { canary: string }> }} */
