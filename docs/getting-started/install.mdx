@@ -104,6 +104,17 @@ maia-node service show --profile default
 
 `maia-node release use` selects a version that reads the profile's data or migrates it at its first start, after a backup. Switching back to a version that cannot read the migrated data restores that backup first, and refuses without changing anything when no backup applies (see [switch back after a migration](./control-updates.mdx#switch-back-after-a-migration)).
 
+Each version lives in `versions/<version>/` of the Maia home and takes about 0.6 GB. After every `release install`, every `release update` that returns a result and every `release use` that switches, Maia removes each installed version it does not keep. It keeps:
+
+- the selected version, and the previous one that `release use previous` switches back to;
+- the version whose folder holds the Node.js the selection runs on (the Desktop app can run a newer version on the runtime of an older one);
+- the versions the last switch's restore point (`.restore-point`) names;
+- the newest installed build of each channel, so an update that waits is not downloaded again;
+- the target of an update that is planned or unfinished, and the version the command itself installed;
+- any version a running process uses, by the path `versions/<version>/` on its command line.
+
+When nothing is selected, or Maia cannot read the selection, the installed versions, the restore point or the update records, it removes nothing; a version whose process check fails stays. A version it cannot remove stays, and the command still succeeds. A removed version is first renamed to `versions/.removing-<version>-<nonce>`, so a removal cut short never leaves part of a version under its name; the next clean-up finishes it. The `--json` result lists what was removed and why each other version stays, under `pruned`. So after two updates a home holds two versions.
+
 `maia-node release install <version> --from <archive>` installs a release from a local archive of an installed release tree instead of downloading it, with the same lock, layout, record and digest checks and no `pnpm` run; the archive's record must name `<version>`, and the path must be absolute. The Desktop app installs the Node it carries this way.
 
 `service install` writes the definition `~/Library/LaunchAgents/dev.maia.node.<profile>.plist`, readable by you alone, and hands it to the service manager for your user account. It also creates the log `~/Library/Logs/Maia/node-<profile>.log` and, when they are missing, the folders `~/Library/LaunchAgents`, `~/Library/Logs` and `~/Library/Logs/Maia`. It never asks for `sudo`. The file runs `<Maia home>/bin/maia-node --desktop --profile <profile>`, so a later `maia-node release use` changes the version the service starts without a new install. The Node's output goes to the log. The Node is not running at install, so the command writes no receipt, like `maia-node release use`. With `--updater`, install also writes and loads the profile's updater agent, `~/Library/LaunchAgents/dev.maia.update.<profile>.plist`, which runs the updater every 15 minutes and when an update is requested (see [the updater on macOS](./control-updates.mdx#the-updater-on-macos)).

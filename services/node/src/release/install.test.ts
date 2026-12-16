@@ -1262,6 +1262,11 @@ layer(platformLayer)("maia-node release install --from", (it) => {
         expect(first.record.version).toBe(NIGHTLY_1);
         expect(second).toEqual({
           alreadyInstalled: true,
+          pruned: {
+            kept: [],
+            removed: [],
+            skipped: "No version is selected. Nothing was removed.",
+          },
           record: first.record,
         });
         expect(yield* readInstalled(world.layout, NIGHTLY_1)).toEqual(

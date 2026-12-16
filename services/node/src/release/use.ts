@@ -27,6 +27,7 @@ import {
   type Selection,
   versionDirectory,
 } from "./layout.js";
+import { type PruneReport, pruneVersions } from "./prune.js";
 import { type InstallRecord, sha256Hex } from "./records.js";
 import {
   markRestorePoint,
@@ -101,6 +102,8 @@ type PlanBody = Omit<UsePlan, "digest" | "unchanged">;
 export type UseResult = {
   readonly applied: boolean;
   readonly plan: UsePlan;
+  /** After an applied switch: the installs it removed and why each other one stays. */
+  readonly pruned?: PruneReport;
   /** What the restore before the switch did, when the plan restores a backup. */
   readonly restored?: string;
 };
@@ -584,9 +587,13 @@ const applyLocked = (input: UseInput) =>
     }
     if (!plan.unchanged) yield* retireUpdates(input.layout);
     const restored = yield* commit(input, plan, selection);
+    const pruned = plan.unchanged
+      ? undefined
+      : yield* pruneVersions(input.layout);
     return {
       applied: !plan.unchanged,
       plan,
+      ...(pruned === undefined ? {} : { pruned }),
       ...(restored === undefined ? {} : { restored }),
     } satisfies UseResult;
   });
@@ -601,6 +608,8 @@ const applyLocked = (input: UseInput) =>
  * profile's instance lock, so a running Node stops it, recomputes the plan
  * under both locks, and refuses a confirmation bound to another plan. A
  * switch ends the updates that had not finished, so none of them applies later.
+ * An applied switch then removes the installs the home no longer keeps
+ * (`pruneVersions`).
  */
 export const useRelease = (input: UseInput) =>
   Effect.gen(function* () {

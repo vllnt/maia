@@ -16,6 +16,7 @@ import {
   installReleaseFromArchive,
   layoutOf,
   listUpdates,
+  type PruneReport,
   readStatus,
   releaseHttpClientLayer,
   type ReleaseLayout,
@@ -90,6 +91,7 @@ export type NodeReleaseResult =
   | {
       readonly alreadyInstalled: boolean;
       readonly command: "release.install";
+      readonly pruned?: PruneReport;
       readonly schema: typeof RELEASE_SCHEMA;
       readonly version: string;
     }
@@ -97,6 +99,7 @@ export type NodeReleaseResult =
       readonly applied: boolean;
       readonly command: "release.use";
       readonly plan: UsePlan;
+      readonly pruned?: PruneReport;
       readonly restored?: string;
       readonly schema: typeof RELEASE_SCHEMA;
     }
@@ -474,9 +477,10 @@ const installResult = (
         version: command.request,
       })
   ).pipe(
-    Effect.map(({ alreadyInstalled, record }) =>
+    Effect.map(({ alreadyInstalled, pruned, record }) =>
       envelope("release.install", {
         alreadyInstalled,
+        ...(pruned === undefined ? {} : { pruned }),
         version: record.version,
       }),
     ),
@@ -495,10 +499,11 @@ const useResult = (
     target: command.target,
     ...root,
   }).pipe(
-    Effect.map(({ applied, plan, restored }) =>
+    Effect.map(({ applied, plan, pruned, restored }) =>
       envelope("release.use", {
         applied,
         plan,
+        ...(pruned === undefined ? {} : { pruned }),
         ...(restored === undefined ? {} : { restored }),
       }),
     ),
@@ -587,6 +592,12 @@ const formatStatus = (
   return `${selected}\n${installed}\n${incomplete}${unfinished}This reports the selected version, not whether a Node is running or ready.\n`;
 };
 
+/** The line that names the installed versions a command removed, or nothing. */
+const prunedLine = (pruned: PruneReport | undefined): string =>
+  pruned === undefined || pruned.removed.length === 0
+    ? ""
+    : `Removed installed versions: ${pruned.removed.join(", ")}.\n`;
+
 const formatUse = (
   result: Extract<NodeReleaseResult, { command: "release.use" }>,
 ): string => {
@@ -649,8 +660,7 @@ const formatUpdate = (result: UpdateOutcome): string => {
   return `${done} ${RESTART_NOTE} To go back: 'maia-node release use previous --profile ${profile}'.\n`;
 };
 
-/** The text a person reads for a release command's result. */
-export const formatRelease = (result: NodeReleaseResult): string => {
+const formatOutcome = (result: NodeReleaseResult): string => {
   if (result.command === "release.status") return formatStatus(result);
   if (result.command === "release.use") return formatUse(result);
   if (result.command === "release.update") return formatUpdate(result);
@@ -658,3 +668,7 @@ export const formatRelease = (result: NodeReleaseResult): string => {
     ? `${result.version} is already installed; nothing was changed.\n`
     : `Installed ${result.version}. Select it with 'maia-node release use ${result.version} --profile <name>'.\n`;
 };
+
+/** The text a person reads for a release command's result. */
+export const formatRelease = (result: NodeReleaseResult): string =>
+  `${formatOutcome(result)}${"pruned" in result ? prunedLine(result.pruned) : ""}`;

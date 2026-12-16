@@ -19,6 +19,7 @@ import {
   names,
   NIGHTLY_1,
   NIGHTLY_2,
+  NIGHTLY_3,
   platformLayer,
   PROFILE,
   type ReleaseWorld,
@@ -31,6 +32,7 @@ import {
 
 import { FreeSpace } from "./disk/index.js";
 import { encodeSelection } from "./layout.js";
+import { REMOVING_PREFIX } from "./prune.js";
 import type { ReleaseSource } from "./source.js";
 import { STAGING_PREFIX, withInstallLock } from "./store.js";
 import {
@@ -263,6 +265,59 @@ const binOnItsOwnDevice = Layer.mergeAll(
 );
 
 layer(platformLayer)("maia-node release update", (it) => {
+  it.effect(
+    "each applied update keeps the selected and the previous version alone",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([]);
+        const update = updateOn(world);
+        yield* update(NIGHTLY_1, yes);
+        yield* update(NIGHTLY_2, yes);
+
+        const third = yield* update(NIGHTLY_3, yes);
+
+        expect(third.pruned?.removed).toEqual([NIGHTLY_1]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_2,
+          NIGHTLY_3,
+        ]);
+        expect(yield* selectionOf(world)).toMatchObject({
+          current: NIGHTLY_3,
+          previous: NIGHTLY_2,
+        });
+      }),
+  );
+
+  it.effect("a version it cannot remove does not fail the update", () =>
+    Effect.gen(function* () {
+      const world = yield* seeded([]);
+      const update = updateOn(world);
+      yield* update(NIGHTLY_1, yes);
+      yield* update(NIGHTLY_2, yes);
+
+      const third = yield* update(NIGHTLY_3, yes, {
+        files: fullDisk(new RegExp(`/\\${REMOVING_PREFIX}`, "u")),
+      });
+
+      expect(third).toMatchObject({
+        applied: true,
+        state: "selected_pending_restart",
+      });
+      expect(third.pruned?.kept).toContainEqual({
+        reason: expect.stringContaining("not removed"),
+        version: NIGHTLY_1,
+      });
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([
+        NIGHTLY_1,
+        NIGHTLY_2,
+        NIGHTLY_3,
+      ]);
+      expect(
+        (yield* recordsOf(world)).find(({ to }) => to === NIGHTLY_3)?.phase,
+      ).toBe("selected");
+    }),
+  );
+
   it.effect(
     "a preview installs the target, records the plan and selects nothing",
     () =>

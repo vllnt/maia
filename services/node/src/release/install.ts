@@ -2,6 +2,7 @@ import { dirname, isAbsolute, join } from "node:path";
 
 import { Effect, FileSystem, Option, Schema } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { NODE_BUNDLE_FILES } from "../bundle/index.js";
 import {
@@ -23,6 +24,7 @@ import {
   versionDirectory,
 } from "./layout.js";
 import { requireNoLivePnpm, runPnpmInstall } from "./pnpm.js";
+import { type PruneReport, pruneVersions } from "./prune.js";
 import {
   decodeInstallRecord,
   decodeJournal,
@@ -62,8 +64,26 @@ const UNPACK_DEADLINE = "5 minutes";
 
 export type InstallResult = {
   readonly alreadyInstalled: boolean;
+  /** The installs the command removed afterwards and why each other one stays. */
+  readonly pruned?: PruneReport;
   readonly record: InstallRecord;
 };
+
+/** After an install, under its lock: the clean-up, which keeps the version the command installed. */
+const thenPrune = (layout: ReleaseLayout) =>
+  Effect.flatMap(
+    (
+      result: InstallResult,
+    ): Effect.Effect<
+      InstallResult,
+      never,
+      ChildProcessSpawner | FileSystem.FileSystem
+    > =>
+      Effect.map(pruneVersions(layout, [result.record.version]), (pruned) => ({
+        ...result,
+        pruned,
+      })),
+  );
 
 export const resolveRequest = (request: string) =>
   request === "nightly" || request === "canary"
@@ -462,6 +482,7 @@ export const installRelease = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(installLocked(layout, version)),
+        thenPrune(layout),
       ),
     );
   });
@@ -590,6 +611,7 @@ export const installReleaseFromArchive = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(unlessInstalled(layout, version, install)),
+        thenPrune(layout),
       ),
     );
   });
