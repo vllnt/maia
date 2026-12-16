@@ -47,6 +47,7 @@ const classes = /** @type {const} */ ([
   ["user-home path", fakeHome],
   ["private address", fakeRfc1918],
   ["private hostname", fakeZone],
+  ["private hostname", `https://${fakeInternal}/`],
   ["private term", fakeTerm],
 ]);
 
@@ -66,6 +67,11 @@ const allowed = [
   "config.internal, obj.lan, x.corp, site.intranet and state.internal.count",
   'options.internal.ts, import { flag } from "./options.internal.js"',
   "localhost.localdomain and http://localhost.localdomain:8080/",
+  "https://host.internal.example/ and ssh://git@host.internal.example:22/x",
+  "file://host.example.local/tmp and reading.remote.value.local in code",
+  "host: db.internal and const x = ok?config.internal:0;",
+  'import x from "@acme.internal/pkg" and https://svc.internal@example.com/',
+  String.raw`const link = /^harness\/[^/]+\/home\/tmp\//u;`,
 ];
 
 const matches = privateDataMatcher({ terms: [fakeTerm] });
@@ -121,6 +127,32 @@ void test("finds a private-zone name anywhere, and other private names in a host
       String(value),
     );
   });
+});
+
+void test("finds a JSON-escaped, three-label, mDNS or underscored private name", () => {
+  [
+    `{"url":"https:\\/\\/${fakeInternal}\\/v1"}`,
+    `deployed to ${host("staging", "acme", "internal")} today`,
+    `host: ${host("db", "acme", "lan")}`,
+    `see ${host("internal", "acme", "com")} for docs`,
+    `https://${host("alice-macbook", "local")}:7788/`,
+    `ssh alice@${host("nas", "local")}`,
+    `https://${host("my_db", "internal")}/v1`,
+    host("my_nas", "home", "arpa"),
+  ].forEach((value) => {
+    assert.deepEqual(
+      matches(value),
+      [{ kind: "private hostname", line: 1 }],
+      value,
+    );
+  });
+  assert.deepEqual(
+    matches(
+      `{"url":"https:\\/\\/${fakeInternal}\\/v1"}`,
+      "services/node/src/harness/replay/fixtures/run.jsonl",
+    ),
+    [{ kind: "private hostname", line: 1 }],
+  );
 });
 
 void test("passes every placeholder, documentation range and loopback", () => {
@@ -202,7 +234,8 @@ void test("test files and test folders skip home paths and addresses alone", () 
   const text = classes.map(([, value]) => value).join("\n");
   const termOnly = [
     { kind: "private hostname", line: 3 },
-    { kind: "private term", line: 4 },
+    { kind: "private hostname", line: 4 },
+    { kind: "private term", line: 5 },
   ];
   [
     "apps/cli/src/x.test.ts",
@@ -221,7 +254,7 @@ void test("test files and test folders skip home paths and addresses alone", () 
     "docs/latest.md",
     "src/contest.ts",
   ].forEach((path) => {
-    assert.equal(matches(text, path).length, 4, path);
+    assert.equal(matches(text, path).length, 5, path);
   });
 });
 

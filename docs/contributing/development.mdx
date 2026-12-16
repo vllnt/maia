@@ -1178,17 +1178,28 @@ classes apply from the tree on). It has four classes, each found per line:
   (`10.0.0.0/8`). An address a URL path follows (`<host>/v1`), a host
   prefix (`/32`, `/128`) or a host address with a mask (`<host>/24`)
   still counts;
-- a private hostname: a name in a private-network zone
-  (`<host>.home.arpa`, `<service>.cluster.local`) anywhere. Where only a
-  host stands (after `://` or `@`, or before a port, as in
-  `https://<host>.internal/` or `<host>.lan:8080`), also a name under
-  `.internal`, `.lan`, `.corp`, `.intranet` or `.localdomain`, or with an
-  `internal` label two or more labels deep (`internal.<domain>.<tld>`). Code reads `config.internal` and files are
-  named `options.internal.ts`, so a bare name with those suffixes is none.
+- a private hostname, a name read with JSON's escaped `\/` as `/`:
+  - a name in a private-network zone (`<host>.home.arpa`,
+    `<service>.cluster.local`), anywhere;
+  - a name of three or more labels under `.internal`, `.lan`, `.corp`,
+    `.intranet` or `.localdomain` (`<host>.<site>.internal`), or one that
+    starts with an `internal` label (`internal.<domain>.<tld>`), anywhere.
+    A two-label name is checked in a host's place alone, as code reads
+    `config.internal`: a config value such as `host: <host>.internal`
+    counts once it has three labels or sits in a host's place;
+  - in a host's place (after `://`, after a user's `@`, or before a port
+    of two or more digits, as in `https://<host>.internal/` or
+    `<host>.lan:8080`), a name under those suffixes or `.local`, or with
+    an `internal` label two or more labels deep. A bare `.local` name is
+    not checked, as code reads `reading.value.local`; a package scope
+    (`@<scope>.internal/`) and userinfo (`https://<user>@`) are no host.
+
   A template, a name ending in `example.<private suffix>`
   (`panel.example.internal`), an RFC 2606 `example` domain and
-  `localhost.localdomain` pass; other `.local` names are not checked, as
-  code reads `input.local`;
+  `localhost.localdomain` pass. A public organization's domain
+  (`corp.<company>.com`) is out of reach of any syntax: only the term
+  list can name one;
+
 - a private term from the term list the genericity check reads.
 
 Test and fixture files hold made-up home paths and addresses, so those two
