@@ -59,13 +59,55 @@ const proofPatterns = [
   /\bstor(?:y|ies) `?(?:[\w.-]+`|[A-Z][\dA-Z]*-[\dA-Z-]+)/u,
 ];
 
+/** @param {string} value */
+const collapse = (value) => value.trim().replaceAll(/\s+/gu, " ");
+
 /**
- * How often a key starts a line of `text`; Git's `--parse` output prints
- * each trailer it reads on one line.
+ * How often a key starts a line of the description.
  * @param {string} text @param {string} key
  */
 const keyLines = (text, key) =>
   [...text.matchAll(new RegExp(`^${key}[\\t ]*:`, "gimu"))].length;
+
+/**
+ * Every value of a key in `git interpret-trailers --parse` output, which
+ * prints each trailer it reads on one line, an empty one included.
+ * @param {string} parsed @param {string} key
+ */
+const parsedValues = (parsed, key) =>
+  parsed.split("\n").flatMap((line) => {
+    const separator = line.indexOf(":");
+    return separator > 0 &&
+      line.slice(0, separator).trim().toLowerCase() === key.toLowerCase()
+      ? [collapse(line.slice(separator + 1))]
+      : [];
+  });
+
+/**
+ * Whether Git reads a key's lines as the description writes them: a line
+ * for each, and the values the repository's trailer reader takes.
+ * @param {string} description @param {string} parsed @param {string} key
+ */
+const readsAsWritten = (description, parsed, key) => {
+  const read = parsedValues(parsed, key);
+  const written = descriptionTrailerValues(description, key).map(collapse);
+  return (
+    keyLines(description, key) <= read.length &&
+    JSON.stringify(written.toSorted()) === JSON.stringify(read.toSorted())
+  );
+};
+
+/**
+ * The trailers `git interpret-trailers` reads in a description, the way it
+ * reads a squash commit's message: a `---` line is text, not a divider.
+ * @param {string} description @param {string} cwd
+ */
+export const parseTrailers = (description, cwd) =>
+  runRepositoryGit({
+    arguments: ["interpret-trailers", "--parse", "--no-divider"],
+    cwd,
+    input: description,
+  }).stdout;
 
 /**
  * What the description lacks: its row, its proof, and acceptance trailers
@@ -86,10 +128,10 @@ export const descriptionFindings = (description, parsed) => [
         "Name the proof: a test file (`name.test.ts`) or a story (the `fork` story).",
       ]),
   ...acceptanceKeys
-    .filter((key) => keyLines(description, key) > keyLines(parsed, key))
+    .filter((key) => !readsAsWritten(description, parsed, key))
     .map(
       (key) =>
-        `git interpret-trailers does not read every ${key} line: put them in a trailer-only last paragraph, after a blank line.`,
+        `git interpret-trailers does not read every ${key} line as written: put them in a trailer-only last paragraph, after a blank line, each wrapped line indented.`,
     ),
 ];
 
@@ -174,6 +216,23 @@ const git = (root, arguments_) => {
 const toLastParagraph = "Add to the last paragraph:";
 
 /**
+ * The trailers the commits carry and the description lacks, then a
+ * `Growth-Accepted` line past the budget unless one of them already is.
+ * @param {Readonly<{ growthAccepted: ReadonlyArray<string>; missing: ReadonlyArray<string>; net: number }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+export const growthFindings = ({ growthAccepted, missing, net }) => [
+  ...missing.map((line) => `${toLastParagraph} ${line}`),
+  ...(net > failLines &&
+  growthAccepted.length === 0 &&
+  !missing.some((line) => line.startsWith("Growth-Accepted:"))
+    ? [
+        `${toLastParagraph} Growth-Accepted: <reason> (net +${String(net)} source lines, budget +${String(failLines)})`,
+      ]
+    : []),
+];
+
+/**
  * Every acceptance the squash needs and the description lacks.
  * @param {Readonly<{ base: string; description: string; head: string; mergeBase: string; root: string }>} input
  * @returns {ReadonlyArray<string>}
@@ -185,16 +244,8 @@ const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
     "Growth-Accepted",
   );
   const missing = missingTrailers(commitLog(root, base), description);
-  const growthMissing = missing.some((line) =>
-    line.startsWith("Growth-Accepted:"),
-  );
   return [
-    ...missing.map((line) => `${toLastParagraph} ${line}`),
-    ...(net > failLines && growthAccepted.length === 0 && !growthMissing
-      ? [
-          `${toLastParagraph} Growth-Accepted: <reason> (net +${String(net)} source lines, budget +${String(failLines)})`,
-        ]
-      : []),
+    ...growthFindings({ growthAccepted, missing, net }),
     ...metricsFindings(storedRows(root, mergeBase, head), description),
   ];
 };
@@ -202,13 +253,14 @@ const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
 /**
  * The full gate's pass on HEAD's tree, which tested every package the
  * change affects; the quick checks leave a stamp without a time.
- * @param {Readonly<{ dirty: boolean; scope: string; stamp: Readonly<{ at: string; seconds?: string }> | undefined }>} input
+ * @param {Readonly<{ dirty: boolean; head: string; scope: string; stamp: Readonly<{ at: string; seconds?: string }> | undefined }>} input
  */
-export const gateVerdict = ({ dirty, scope, stamp }) => {
+export const gateVerdict = ({ dirty, head, scope, stamp }) => {
+  const short = head.slice(0, 9);
   if (dirty) {
     return {
       findings: [
-        `Commit the uncommitted changes, then run \`pnpm check:changed\`: its stamp covers HEAD's committed tree alone, and it lints, typechecks, builds and tests ${scope}.`,
+        `Commit the uncommitted changes on ${short}, then run \`pnpm check:changed\`: its stamp covers HEAD's committed tree alone, and it lints, typechecks, builds and tests ${scope}.`,
       ],
       passed: [],
     };
@@ -216,13 +268,13 @@ export const gateVerdict = ({ dirty, scope, stamp }) => {
   return stamp?.seconds === undefined
     ? {
         findings: [
-          `Run \`pnpm check:changed\` on this commit: no full pass on HEAD's tree is recorded, and it lints, typechecks, builds and tests ${scope}.`,
+          `Run \`pnpm check:changed\` on ${short}: no full pass on its tree is recorded, and it lints, typechecks, builds and tests ${scope}.`,
         ],
         passed: [],
       }
     : {
         findings: [],
-        passed: [`The full gate passed at ${stamp.at}: ${scope}.`],
+        passed: [`The full gate passed on ${short} at ${stamp.at}: ${scope}.`],
       };
 };
 
@@ -230,6 +282,7 @@ export const gateVerdict = ({ dirty, scope, stamp }) => {
 const gateFindings = ({ base, head, root }) =>
   gateVerdict({
     dirty: git(root, ["status", "--porcelain"]).trim() !== "",
+    head,
     scope: describeScope(
       resolveChangeScope({ base, environment: process.env, root }),
     ),
@@ -285,6 +338,15 @@ const runsOwnVerifier = (id) => {
   );
 };
 
+/**
+ * A story's verifier source; a new story may have none yet.
+ * @param {string} root @param {string} id
+ */
+export const verifierSource = (root, id) => {
+  const path = join(root, stories, `verifiers/${id}.mjs`);
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+};
+
 /** @param {string} root @param {string} base @returns {ReadonlyArray<string>} */
 const storyNotes = (root, base) => {
   const changed = localChangedPaths(root, base);
@@ -293,16 +355,14 @@ const storyNotes = (root, base) => {
     .map((name) => name.slice(0, -".yaml".length));
   const tests = readFileSync(join(root, stories, "verifiers.test.mjs"), "utf8");
   return touchedStories(ids, "error" in changed ? [] : changed.paths).map(
-    (id) => {
-      const verifier = join(root, stories, `verifiers/${id}.mjs`);
-      return storyNote({
+    (id) =>
+      storyNote({
         id,
         planned: id in CANARY_PLAN,
         runsVerifier: runsOwnVerifier(id),
-        source: existsSync(verifier) ? readFileSync(verifier, "utf8") : "",
+        source: verifierSource(root, id),
         tests,
-      });
-    },
+      }),
   );
 };
 
@@ -313,11 +373,7 @@ const storyNotes = (root, base) => {
 export const preCritic = ({ base, description, root }) => {
   const head = git(root, ["rev-parse", "HEAD"]).trim();
   const mergeBase = git(root, ["merge-base", base, "HEAD"]).trim();
-  const parsed = runRepositoryGit({
-    arguments: ["interpret-trailers", "--parse"],
-    cwd: root,
-    input: description,
-  }).stdout;
+  const parsed = parseTrailers(description, root);
   const gate = gateFindings({ base, head, root });
   return {
     findings: [
