@@ -132,21 +132,36 @@ export const claudeQuestionAsk = (
   };
 };
 
+/** The string Claude's tool input holds under `key`, if it holds one. */
+const inputString = (toolInput: unknown, key: string): string | undefined =>
+  Predicate.hasProperty(toolInput, key) && typeof toolInput[key] === "string"
+    ? toolInput[key]
+    : undefined;
+
+/** The file an editor writes: the path Claude blocked, else the one its input names. */
+const editedPath = (call: {
+  readonly target: string;
+  readonly tool: string;
+  readonly toolInput: unknown;
+}): string | undefined =>
+  call.target === call.tool
+    ? (inputString(call.toolInput, "file_path") ??
+      inputString(call.toolInput, "notebook_path"))
+    : call.target;
+
 /** What a Project's tool rules match: a Bash command, or the file an editor writes. */
 const toolSubject = (call: {
   readonly target: string;
   readonly tool: string;
   readonly toolInput: unknown;
 }): ToolRuleSubject | undefined => {
-  if (
-    call.tool === "Bash" &&
-    Predicate.hasProperty(call.toolInput, "command") &&
-    typeof call.toolInput.command === "string"
-  )
-    return { command: call.toolInput.command, kind: "command" };
-  return isEditTool(call.tool) && call.target !== call.tool
-    ? { kind: "file_change", paths: [call.target] }
-    : undefined;
+  const command =
+    call.tool === "Bash" ? inputString(call.toolInput, "command") : undefined;
+  if (command !== undefined) return { command, kind: "command" };
+  const path = isEditTool(call.tool) ? editedPath(call) : undefined;
+  return path === undefined
+    ? undefined
+    : { kind: "file_change", paths: [path] };
 };
 
 /**
