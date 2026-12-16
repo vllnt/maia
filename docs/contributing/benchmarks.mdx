@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 35 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 36 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of sixteen stories unattended
+`pnpm bench:measure` measures the KPIs of seventeen stories unattended
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -832,6 +832,7 @@ pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
 pnpm bench:measure sandbox [--runs 3]
 pnpm bench:measure secrets [--runs 3]
+pnpm bench:measure session-worktrees [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
 pnpm bench:measure confirm-before-change [--runs 3]
 pnpm bench:measure <kpi> --out <folder>    # also writes <folder>/<kpi>-<UTC time>.json, mode 600
@@ -992,6 +993,31 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   value in the bound header and masks it in the body it returns. The
   clock (`secrets`) runs from the Session's start to the verifier's
   verdict.
+- `session-worktrees`: on a default Node, the Project commits a setup
+  script in `.maia/worktree.json`, as the
+  [worktrees page](../getting-started/session-worktrees.mdx) describes.
+  A first coding Session (`--base`) must be refused while the new script
+  waits for a person; the run records what the Node held then (setup
+  `pending`, no mark of the script in the worktree). A person previews
+  and confirms the script (`session setup apply --dry-run`, piped to
+  `--confirm-stdin`) and resumes the Session; a second coding Session
+  starts without asking again. The stand-in writes no file, so the story
+  writes the first Session's work into its worktree on the host, then
+  archives that Session. The story's verifier, given the run's record
+  (`MAIA_BENCH_EXPECTED`), checks the disk and the Node's reads: each
+  Session has its own worktree on its own branch, neither is the Project
+  checkout; each setup `succeeded` and marked its own worktree before the
+  Session's first launch (`session.runtime.started`), and what it tried
+  to write in the checkout and the home folder never reached the disk;
+  the second Session never waited for a confirmation; the work is in
+  neither the other worktree nor the checkout; and the archive committed
+  it to the first Session's branch alone, with its worktree still there.
+  A default Node prunes an archived worktree an hour after the archive,
+  longer than a canary job runs, so the story does not show the prune;
+  the canary's hand verification checks it. A host that cannot run the
+  sandbox blocks the story with the reason. The clock
+  (`session-worktrees`) runs from the first Session's create to the
+  verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1248,7 +1274,7 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 By default it runs `audit-trail`, `backup-and-restore`,
 `confirm-before-change`, `first-run`, `provider-connect`, `remote-node`,
 `restore-source-stopped`, `sandbox`, `secrets`, `self-setup`,
-`start-and-send`, `steer`, `resume-after-restart` and
+`session-worktrees`, `start-and-send`, `steer`, `resume-after-restart` and
 `resume-after-kill`, with fewer runs than `bench:measure` takes, so the
 whole run fits a CI job of under 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than

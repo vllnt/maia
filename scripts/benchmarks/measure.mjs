@@ -74,6 +74,7 @@ import {
   remoteNode,
   restoreSourceStopped,
 } from "./self-host.mjs";
+import { sessionWorktrees } from "./session-worktrees-story.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
@@ -1135,6 +1136,7 @@ export const KPIS = {
     runs: 3,
     warmup: 0,
   },
+
   secrets: {
     budgets: [
       p95Of("secrets", "wallSeconds", { series: "secrets", toUnit: MS }),
@@ -1148,6 +1150,17 @@ export const KPIS = {
       p95Of("self-setup", "wallSeconds", { series: "setup", toUnit: MS }),
     ],
     measure: selfSetup,
+    runs: 3,
+    warmup: 0,
+  },
+  ["session-worktrees"]: {
+    budgets: [
+      p95Of("session-worktrees", "wallSeconds", {
+        series: "session-worktrees",
+        toUnit: MS,
+      }),
+    ],
+    measure: sessionWorktrees,
     runs: 3,
     warmup: 0,
   },
