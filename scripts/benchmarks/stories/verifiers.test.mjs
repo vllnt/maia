@@ -768,12 +768,6 @@ const grantsOf = (change = {}) =>
       },
     ],
   });
-/**
- * A fresh Node after the quick start: `maia setup --yes` made the
- * stand-in's account and the repository's Project, granted the one to the
- * other, and the first Session answered on them.
- * @type {World}
- */
 /** The stand-in's account as `connection list` gives it. @param {Record<string, unknown>} [change] @returns {Reply} */
 const accountsOf = (change = {}) =>
   ok("connection list", {
@@ -787,6 +781,12 @@ const accountsOf = (change = {}) =>
     ],
   });
 const WAIT_KEY = "session wait s1 --activity idle --timeout 60s";
+/**
+ * A fresh Node after the quick start: `maia setup` made the stand-in's
+ * account and the repository's Project, granted the one to the other, and
+ * the first Session answered on them.
+ * @type {World}
+ */
 const firstRunWorld = patched(healthyWorld(1), [
   ...firstListed([firstRow()]),
   ["connection list", accountsOf()],
@@ -4248,6 +4248,48 @@ const FIRST_RUN_FAILURES = [
     firstListed([
       firstRow({ executor: { connectionId: "conn_1", kind: "claude-code" } }),
     ]),
+  ],
+  [
+    /maia session wait s1 failed \(exit 0\)/u,
+    [
+      [
+        WAIT_KEY,
+        { body: { error: { code: "internal", message: "no" }, ok: false } },
+      ],
+    ],
+  ],
+  [
+    /maia session wait s1 failed \(exit 77\)/u,
+    [
+      [
+        WAIT_KEY,
+        {
+          body: {
+            error: { code: "unauthorized", message: "refused" },
+            ok: false,
+          },
+          status: 77,
+        },
+      ],
+    ],
+  ],
+  [
+    /s1 did not finish its turn/u,
+    [
+      ...firstListed([
+        firstRow({ activity: "working", latestTurnState: "running" }),
+      ]),
+      [
+        WAIT_KEY,
+        {
+          ...ok("session wait", {
+            satisfied: false,
+            session: firstRow({ activity: "working" }),
+          }),
+          status: 74,
+        },
+      ],
+    ],
   ],
   [
     /s1's account holds no active grant to its Project/u,

@@ -12,14 +12,30 @@ import {
 /** The executor the onboarding drive asks for: the stand-in is a Codex CLI. */
 const STAND_IN = "codex-cli";
 
+/** The exit of `maia session wait` when its timeout ends first. */
+const WAIT_DEADLINE = 74;
+
 /**
  * Waits up to a minute for each Session to go idle. The drive runs the
  * verifier at the first answer, which the Node records before the turn
- * ends; a Session still busy then fails `settledNode`.
+ * ends. A wait that timed out leaves the judgment to `settledNode`; any
+ * other failed wait fails the story.
  */
 const idleSessions = () => {
   sessions().forEach(({ id }) => {
-    run(["session", "wait", id, "--activity", "idle", "--timeout", "60s"]);
+    const { body, status } = run([
+      "session",
+      "wait",
+      id,
+      "--activity",
+      "idle",
+      "--timeout",
+      "60s",
+    ]);
+    expect(
+      (status === 0 || status === WAIT_DEADLINE) && body?.ok === true,
+      `maia session wait ${id} failed (exit ${String(status)})`,
+    );
   });
 };
 
