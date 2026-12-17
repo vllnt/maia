@@ -206,28 +206,14 @@ void test("a flag without its value fails", () => {
 
 void test("--warmup counts for a KPI that runs warm-up and fails for one that runs none", () => {
   assert.equal(parseArguments(["steer", "--warmup", "2"]).options.warmup, 2);
-  [
-    "backup-and-restore",
-    "client-gone",
-    "first-run",
-    "fork",
-    "install",
-    "node-reach",
-    "node-settings",
-    "remote-node",
-    "restore-source-stopped",
-    "sandbox",
-    "secrets",
-    "idle-footprint",
-    "resume-after-kill",
-    "resume-after-restart",
-    "self-setup",
-    "session-worktrees",
-  ]
-    .map((id) => [id, "--warmup", "3"])
-    .forEach((argv) => {
-      assert.throws(() => parseArguments(argv), /runs no warm-up/u);
-    });
+  const kpis = Object.entries(KPIS);
+  assert.ok(kpis.some(([, { warmup }]) => warmup === 0));
+  kpis.forEach(([id, { warmup }]) => {
+    const argv = [id, "--warmup", "3"];
+    if (warmup === 0)
+      assert.throws(() => parseArguments(argv), /runs no warm-up/u, id);
+    else assert.equal(parseArguments(argv).options.warmup, 3, id);
+  });
 });
 
 void test("first-run takes the pnpm that runs it, and refuses to start without one", () => {

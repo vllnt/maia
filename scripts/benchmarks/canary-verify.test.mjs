@@ -13,7 +13,7 @@ import {
   storyOutcome,
   summaryOf,
 } from "./canary-verify.mjs";
-import { judgedSamples, KPIS, parseArguments } from "./measure.mjs";
+import { judgedSamples, KPIS, parseArguments, STORY_KPIS } from "./measure.mjs";
 import { StoryFailure } from "./onboarding-drive.mjs";
 import {
   recordVerifierRun,
@@ -139,6 +139,16 @@ void test("the default run proves at least the hosted stories, backup-and-restor
     "resume-after-kill",
   ].forEach((id) => {
     assert.ok(options.stories.includes(id), id);
+  });
+});
+
+void test("the default run proves each story whose KPI module names its canary arguments, with those arguments", () => {
+  const planned = STORY_KPIS.filter(({ canary }) => canary !== undefined);
+  assert.ok(planned.length > 0);
+  const { stories } = parseVerifyArguments([]);
+  planned.forEach(({ canary, id }) => {
+    assert.ok(stories.includes(id), id);
+    assert.deepEqual(CANARY_PLAN[id], canary, id);
   });
 });
 
