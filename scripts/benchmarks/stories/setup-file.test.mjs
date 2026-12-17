@@ -16,8 +16,8 @@ import { runCommand } from "../../lib/process.mjs";
 
 /**
  * The setup-file verifier on one run: the runner's record and the replies
- * the Node gave the verifier's own reads, recorded from runs of this
- * checkout's build until a canary run records them. Each case changes one
+ * the Node gave the verifier's own reads, as a `canary-verify` run with
+ * `record` on kept them from the published packages. Each case changes one
  * value and must fail the verifier for its own reason.
  *
  * @typedef {{ body: { ok: boolean; result: { result?: Record<string, unknown> } & Record<string, unknown> }; status?: number }} Reply
@@ -629,7 +629,7 @@ const PERSON_MISTAKES = [
     "needsPerson giving another reason",
     personSays((message) =>
       message.replace(
-        "signed out; sign in with the CLI itself first",
+        /not installed|signed out; sign in with the CLI itself first/u,
         "Maia could not read its sign-in",
       ),
     ),
@@ -734,10 +734,12 @@ const LIVE_MISTAKES = [
     "a claude-code account",
     {
       world: (world) => {
-        itemsOf(world, "connection list").push({
-          connectionId: "connection_claude",
-          executor: "claude-code",
-          state: "enabled",
+        ["connection list", "connection list#2"].forEach((key) => {
+          itemsOf(world, key).push({
+            connectionId: "connection_claude",
+            executor: "claude-code",
+            state: "enabled",
+          });
         });
       },
     },
@@ -835,16 +837,15 @@ void test("the setup-file run passes, and fails on a refusal with the wrong exit
   assert.deepEqual(missed, [], `${String(missed.length)} mistakes still pass`);
 });
 
-void test("the setup-file run passes when the CLI that needs a person is not installed, as on a host without it", () => {
-  const missing = verdict(
-    personSays((message) =>
-      message.replace(
-        "signed out; sign in with the CLI itself first; run 'claude auth login'",
-        "not installed",
-      ),
-    ),
-  );
-  assert.equal(missing.status, 0, missing.reason);
+void test("the setup-file run passes when the CLI that needs a person is signed out, as on a host that has it", () => {
+  const signedOut =
+    "signed out; sign in with the CLI itself first; run 'claude auth login'";
+  const changed = personSays((message) => {
+    assert.ok(message.includes("(not installed)"), message);
+    return message.replace("not installed", signedOut);
+  });
+  const signedOutRun = verdict(changed);
+  assert.equal(signedOutRun.status, 0, signedOutRun.reason);
 });
 
 void test("the setup-file verifier cannot judge a run without its record", () => {

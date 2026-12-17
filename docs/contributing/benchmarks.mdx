@@ -1451,7 +1451,7 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   was never set up, and drives what
   [Set a host up from a file](../getting-started/setup-from-a-file.mdx)
   promises through `maia --json setup --config <file>`. Before the Node
-  first starts, eleven bad files must each exit 64 with
+  first starts, eleven bad files and options must each exit 64 with
   `invalid_argument` and the page's words: a folder and a file over
   8192 bytes (`must name a file of at most 8192 bytes`), a missing file
   (`must name a readable UTF-8 file`), text that is not JSON, an unknown
@@ -1713,8 +1713,9 @@ past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
 `stories/setup-file.test.mjs` runs the setup-file verifier on the
 runner's record and the replies its Node gave, recorded in
-`scripts/fixtures/bench-stories/setup-file.json`. It passes on them,
-also when the CLI that needs a person is not installed, and fails, for
+`scripts/fixtures/bench-stories/setup-file.json` by a `canary-verify`
+run with `record` on. It passes on them, also when the CLI that needs
+a person is signed out, and fails, for
 its own reason, on each refusal with another exit, `ok`, error code or
 word, or printing the fake value or the rejected number; a run that
 needed a person with its body on standard error, another CLI, reason or

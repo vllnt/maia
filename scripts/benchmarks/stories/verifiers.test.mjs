@@ -687,7 +687,7 @@ const reachProc = writeProc(
   nodeReach.proc.foreign,
 );
 
-/** What the setup-file runner recorded and the replies its Node gave the verifier, from runs of this checkout's build until a canary run records it (`setup-file.test.mjs` plants its mistakes). */
+/** What the setup-file runner recorded and the replies its Node gave the verifier, as a `canary-verify` run with `record` on kept them from the published packages (`setup-file.test.mjs` plants its mistakes). */
 const setupFile = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
     readFileSync(
@@ -967,7 +967,7 @@ const MORE_REFUSALS = [
   [
     "node.max_active_sessions",
     "fake-planted-value",
-    "the value must be a number",
+    'the value must be a "double-quoted string", a number, true or false',
   ],
   ["node.auto_resume_limit", "98765", "Expected a value between 0 and 100"],
   ["node.compile_cache", FAKE_QUOTED, "Expected boolean"],
@@ -976,11 +976,15 @@ const MORE_REFUSALS = [
     "98765",
     "Expected a value between 1 and 64",
   ],
-  ["node.editor_arguments", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.editor_arguments",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^\P{Cc}*\{path\}\P{Cc}*$`,
+  ],
   [
     "node.editor_command",
     '"fake-planted-value editor"',
-    "Expected a string matching",
+    String.raw`Expected a string matching the RegExp ^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$`,
   ],
   ["node.headless_approvals", FAKE_QUOTED, 'Expected "on" | "off"'],
   ["node.headroom_enabled", FAKE_QUOTED, "Expected boolean"],
@@ -996,16 +1000,24 @@ const MORE_REFUSALS = [
   [
     "node.panel_origin",
     '"http://fake-planted-value.example.com"',
-    "Expected one https origin",
+    "Expected one https origin, as `https://host` or `https://host:port`, with no user, path, query or fragment",
   ],
-  ["node.port_range", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.port_range",
+    FAKE_QUOTED,
+    "Expected a string matching the RegExp ^[0-9]{4,5}-[0-9]{4,5}$",
+  ],
   ["node.secret_store", FAKE_QUOTED, 'Expected "local" | "managed"'],
   [
     "node.turn_attachment_max_bytes",
     "987650",
     "Expected a value between 1 and 524288",
   ],
-  ["node.turn_attachment_types", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.turn_attachment_types",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^ *(?:image\/(?:gif|jpeg|png|svg\+xml|webp)|text\/html)(?: *, *(?:image\/(?:gif|jpeg|png|svg\+xml|webp)|text\/html))* *$`,
+  ],
   [
     "node.warn_memory_available_percent",
     "98765",
@@ -1017,8 +1029,16 @@ const MORE_REFUSALS = [
     `"${"fake-planted-value".repeat(250)}"`,
     "Expected a value with a length between 1 and 4096",
   ],
-  ["network.https_proxy", FAKE_QUOTED, "Expected a string matching"],
-  ["runtime.root", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "network.https_proxy",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^https?:\/\/\S+$`,
+  ],
+  [
+    "runtime.root",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^(?:\/|[A-Za-z]:[\\/]|\\\\)`,
+  ],
   ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
 ].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
@@ -1048,7 +1068,7 @@ const SETTINGS_RUN = {
     rootTooLong: {
       code: 70,
       output:
-        "runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\n",
+        "maia-node: runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\nRun 'maia-node --help' for usage.\n",
       timedOut: false,
     },
     running: 0,
@@ -1087,9 +1107,9 @@ const SETTINGS_RUN = {
   },
   setup: {
     afterTamper: { connections: 0, projects: 0 },
-    appliedDigest: "sha256:51f0",
-    digest: "sha256:9a2c",
-    previewed: "sha256:51f0",
+    appliedDigest: `sha256:${"51f0".repeat(16)}`,
+    digest: `sha256:${"9a2c".repeat(16)}`,
+    previewed: `sha256:${"51f0".repeat(16)}`,
     project: "repository",
     slots: 3,
     tampered: {
