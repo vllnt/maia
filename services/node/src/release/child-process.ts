@@ -1,5 +1,5 @@
 import { type Duration, Effect, type PlatformError, Stream } from "effect";
-import type * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcess from "effect/process/ChildProcess";
 import {
   type ChildProcessHandle,
   ChildProcessSpawner,
@@ -78,3 +78,52 @@ export const runProcess = (
       }),
     );
   });
+
+const PGREP = "/usr/bin/pgrep";
+const PS = "/bin/ps";
+const PROBE_DEADLINE = "30 seconds";
+
+const probe = (name: string, program: string, arguments_: readonly string[]) =>
+  runProcess(
+    name,
+    ChildProcess.make(program, arguments_, {
+      env: {},
+      extendEnv: false,
+      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+    }),
+    PROBE_DEADLINE,
+  ).pipe(
+    Effect.flatMap(({ exitCode, stdout }) =>
+      exitCode === 0 || exitCode === 1
+        ? Effect.succeed(exitCode === 0 ? stdout : "")
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "release_failed",
+              `the process list is unavailable (${name} exit ${String(exitCode)})`,
+            ),
+          ),
+    ),
+  );
+
+/** `text` as an extended regular expression that matches it and nothing else. */
+export const literally = (text: string): string =>
+  text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+
+/**
+ * The ids of the running processes whose command line matches `pattern`, an
+ * extended regular expression. The release commands run without a Node, so
+ * the Node's process manager does not exist there; the process list is the
+ * evidence. A list `pgrep` cannot read proves nothing, so that fails.
+ */
+export const matchingProcesses = (pattern: string) =>
+  probe("pgrep", PGREP, ["-f", "--", pattern]).pipe(
+    Effect.map((stdout) => stdout.trim().split("\n").filter(Boolean)),
+  );
+
+/** The whole command line of a running process, or nothing once it has gone. */
+export const commandLineOf = (id: string) =>
+  probe("ps", PS, ["-ww", "-o", "args=", "-p", id]).pipe(
+    Effect.map((stdout) => stdout.trim()),
+  );
