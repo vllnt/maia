@@ -22,6 +22,10 @@ on:
         description: Comma-separated story IDs to run instead of the default list
         type: string
         default: ""
+      record:
+        description: Keep each run's record and what its verifier read, for a test fixture
+        type: boolean
+        default: false
 
 # Post-publish runs go one at a time; a newer canary waits for the run
 # before it. GitHub keeps one pending run per group and a newer one
@@ -40,6 +44,7 @@ env:
   DO_NOT_TRACK: "1"
   FROM: ${{ inputs.from || 'canary' }}
   STORIES: ${{ inputs.stories || '' }}
+  RECORD: ${{ inputs.record && 'records' || '' }}
   OUT: ${{ github.workspace }}/.artifacts/canary-verify
 
 jobs:
@@ -100,7 +105,9 @@ jobs:
       # DelegateSubgroup=node); this job's own cgroup is the runner service's,
       # which root owns. A system unit run as this job's user, with the same
       # two properties, gives the stories that layout without a test setting.
-      # sudo resets the environment, so the unit gets this job's values.
+      # sudo resets the environment, so the unit gets this job's values. A
+      # dispatch with `record` keeps each verified run's record and the
+      # replies its verifier read under $OUT/records (verified-story.mjs).
       - name: Run the stories against the published packages
         run: |
           sudo systemd-run --quiet --wait --collect --pipe \
@@ -111,6 +118,7 @@ jobs:
             "--setenv=LANG=$LANG" "--setenv=RUNNER_TEMP=$RUNNER_TEMP" \
             "--setenv=DO_NOT_TRACK=$DO_NOT_TRACK" \
             "--setenv=MAIA_BENCH_CODEX=$MAIA_BENCH_CODEX" \
+            ${RECORD:+"--setenv=MAIA_BENCH_RECORDS=$OUT/$RECORD"} \
             -- "$(command -v pnpm)" canary:verify --from "$FROM" --out "$OUT" \
             ${STORIES:+--stories "$STORIES"}
       - name: Write the job summary
