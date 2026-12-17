@@ -158,27 +158,23 @@ export const refusedFirst = async (ready, text) => {
 };
 
 /**
- * The person's confirmation of the previewed script, the resume that runs
- * it, and the Session's answer to a new turn.
+ * The preview of the Session's setup, as `maia session setup apply
+ * --dry-run` prints it.
+ * @param {Guarded} fixture @param {string} session
+ */
+export const setupPreview = (fixture, session) =>
+  cli(fixture, ["session", "setup", "apply", session, "--dry-run"]);
+
+/**
+ * The resume that runs the confirmed script, and the Session's answer to a
+ * new turn.
  * @param {Guarded} fixture @param {Readonly<{ revision: string; session: string }>} first @param {string} text
  */
-export const confirmedAndResumed = async (
+export const resumedAndAnswered = async (
   fixture,
   { revision, session },
   text,
 ) => {
-  const preview = await cli(fixture, [
-    "session",
-    "setup",
-    "apply",
-    session,
-    "--dry-run",
-  ]);
-  await cli(
-    fixture,
-    ["session", "setup", "apply", "--confirm-stdin"],
-    JSON.stringify(preview),
-  );
   await cli(fixture, [
     "session",
     "resume",
@@ -191,6 +187,20 @@ export const confirmedAndResumed = async (
     "the first coding Session's answer",
     recordTime(fixture, session, answerOf(turn)),
   );
+};
+
+/**
+ * The person's confirmation of the previewed script through the CLI, then
+ * the resume and the answer (`resumedAndAnswered`).
+ * @param {Guarded} fixture @param {Readonly<{ revision: string; session: string }>} first @param {string} text
+ */
+const confirmedAndResumed = async (fixture, first, text) => {
+  await cli(
+    fixture,
+    ["session", "setup", "apply", "--confirm-stdin"],
+    JSON.stringify(await setupPreview(fixture, first.session)),
+  );
+  await resumedAndAnswered(fixture, first, text);
 };
 
 /**

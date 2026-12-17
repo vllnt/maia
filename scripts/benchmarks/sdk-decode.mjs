@@ -214,8 +214,8 @@ export const cliPackage = (product) => {
 };
 
 /**
- * The `@maiaos/sdk` the CLI package depends on: its Node entry, loaded, and
- * its version.
+ * The `@maiaos/sdk` the CLI package depends on: its Node entry, loaded and
+ * as a URL, and its version.
  * @param {string} cli the CLI package's folder
  */
 export const sdkOf = async (cli) => {
@@ -227,7 +227,7 @@ export const sdkOf = async (cli) => {
     JSON.parse(readFileSync(manifest, "utf8"))
   );
   const node = /** @type {SdkNode} */ (await import(pathToFileURL(entry).href));
-  return { node, version };
+  return { entry: pathToFileURL(entry).href, node, version };
 };
 
 /** What a call did: its result, or the code of the error it raised and the Node's error code it kept. @param {Promise<unknown>} call @returns {Promise<Outcome>} */

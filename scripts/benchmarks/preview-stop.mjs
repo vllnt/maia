@@ -1,14 +1,18 @@
+import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { cli, runProgram, strayProcesses, textAt } from "./measure-node.mjs";
 import { at } from "./onboarding-drive.mjs";
 import { noSandbox } from "./sandbox-story.mjs";
+import { cliPackage, sdkOf } from "./sdk-decode.mjs";
 import {
   commitProject,
-  confirmedAndResumed,
   refusedFirst,
+  resumedAndAnswered,
+  setupPreview,
 } from "./session-worktrees-story.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
@@ -20,6 +24,12 @@ import { verifiedKpi } from "./verified-story.mjs";
  * preview, and stops the Session while the start waits for the server to
  * listen. The verifier reads what the start answered and whether a
  * process of the server still runs.
+ *
+ * The confirmation goes through the CLI's own `@maiaos/sdk`, not `maia
+ * session setup apply --confirm-stdin`: that command refuses a preview
+ * whose Project names a dev command (RED-CLI-SETUP-CONFIRM-DEV), so this
+ * story steps around it and proves the Node's preview stop alone, not the
+ * CLI's confirm.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
@@ -140,6 +150,75 @@ const stoppedWhileStarting = async (fixture, session) => {
   return { after, before, session, start, stop };
 };
 
+/**
+ * The preview's fields its confirmation does not take: the ones the CLI's
+ * `confirmationOf` drops, plus the scripts the preview shows.
+ */
+const PREVIEW_ONLY = new Set([
+  "actorId",
+  "approved",
+  "dev",
+  "expiresAt",
+  "issuedAt",
+  "method",
+  "setup",
+  "teardown",
+]);
+
+/**
+ * A child of this Node that loads the SDK entry its first argument names, reads the
+ * confirmation on its input and sends it as `session.setup.confirm` to the
+ * Node the fixture's environment names.
+ */
+const CONFIRM = `
+const { connectNodeApi } = await import(process.argv[1]);
+const parameters = JSON.parse(await new Response(process.stdin).text());
+const { client } = await connectNodeApi();
+const result = await client.call("session.setup.confirm", parameters, {
+  messageId: "preview-stop-setup-confirm",
+});
+process.stdout.write(JSON.stringify(result));
+process.exit(0);
+`;
+
+/**
+ * The CLI package the fixture runs: the installed one its \`maia\` shim
+ * execs, or this checkout's.
+ * @param {Guarded} fixture
+ */
+const cliOf = (fixture) => {
+  const shim = readFileSync(join(fixture.bin, "maia"), "utf8");
+  const program = /^exec "([^"]+)"/mu.exec(shim)?.[1];
+  return fixture.environment.MAIA_BENCH_CLI === undefined ||
+    program === undefined
+    ? cliPackage()
+    : cliPackage({ cli: program, node: "" });
+};
+
+/**
+ * The person's confirmation of the Session's previewed setup, sent through
+ * the CLI's \`@maiaos/sdk\` (\`CONFIRM\`); a refusal fails the run.
+ * @param {Guarded} fixture @param {string} session
+ */
+const confirmedThroughSdk = async (fixture, session) => {
+  const preview = /** @type {Record<string, unknown>} */ (
+    await setupPreview(fixture, session)
+  );
+  const confirmation = Object.fromEntries(
+    Object.entries(preview).filter(([key]) => !PREVIEW_ONLY.has(key)),
+  );
+  const { entry } = await sdkOf(cliOf(fixture));
+  const sent = await runProgram(
+    fixture,
+    [process.execPath, "--input-type=module", "-e", CONFIRM, entry],
+    { input: JSON.stringify(confirmation) },
+  );
+  if (sent.code !== 0)
+    throw new Error(
+      `session.setup.confirm through the SDK exited ${String(sent.code)}: ${sent.stderr.slice(-400)}`,
+    );
+};
+
 const TEXT = "Reply with the single word quince.";
 
 /**
@@ -160,13 +239,14 @@ export const previewStop = verifiedKpi({
       },
     });
     const first = await refusedFirst(ready, TEXT);
-    await confirmedAndResumed(ready.fixture, first, TEXT);
+    await confirmedThroughSdk(ready.fixture, first.session);
+    await resumedAndAnswered(ready.fixture, first, TEXT);
     const run = await stoppedWhileStarting(ready.fixture, first.session);
     const path = join(ready.fixture.root, "preview-stop-run.json");
     await writeFile(path, JSON.stringify(run), { mode: 0o600 });
     return { ["MAIA_BENCH_EXPECTED"]: path };
   },
-  note: "the Project names a setup script and a dev command whose server never listens; after a person confirms the setup, the story leases a port for the coding Session, starts its preview and stops the Session while the start waits. The verifier checks the server ran, the start failed with browser_preview_failed, the stop succeeded and no process of the server still runs",
+  note: "the Project names a setup script and a dev command whose server never listens; after a person confirms the setup through the CLI's @maiaos/sdk (the CLI's own confirm refuses a dev command, RED-CLI-SETUP-CONFIRM-DEV), the story leases a port for the coding Session, starts its preview and stops the Session while the start waits. The verifier checks the server ran, the start failed with browser_preview_failed, the stop succeeded and no process of the server still runs",
   series: "preview-stop",
   story: "preview-stop",
 });

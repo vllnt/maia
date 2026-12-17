@@ -1127,9 +1127,13 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   commits a setup script and a dev command whose server never listens:
   it starts a child and waits, and both carry a plainly fake marker in
   their environment. A first coding Session (`--base`) is refused until
-  a person confirms the setup, then resumes. The story leases a port for
-  it (`maia port lease acquire --purpose dev-server --session`), starts
-  its preview (`maia session browser preview start --lease-id`) and,
+  a person confirms the setup, then resumes. The confirmation goes
+  through the CLI's own `@maiaos/sdk` (`session.setup.confirm`), not
+  `maia session setup apply --confirm-stdin`, which refuses a preview
+  that names a dev command (RED-CLI-SETUP-CONFIRM-DEV): the story proves
+  the Node's preview stop, not the CLI's confirm. The story leases a
+  port for it (`maia port lease acquire --purpose dev-server --session`),
+  starts its preview (`maia session browser preview start --lease-id`) and,
   once a process with the marker runs, stops the Session with
   `maia session stop` while the start still waits for the server to
   listen. It then counts the marked processes again, for up to 30
