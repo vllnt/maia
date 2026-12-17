@@ -305,6 +305,28 @@ layer(platformLayer)("maia-node release update", (it) => {
       }),
   );
 
+  it.effect("an update record that is a link keeps everything", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_4]);
+      yield* updateOn(world)(NIGHTLY_2, none);
+      const record = yield* soleRecord(world);
+      const file = join(world.layout.updatesDirectory, `${record.id}.json`);
+      const outside = join(world.ambientHome, `${record.id}.json`);
+      yield* fileSystem.rename(file, outside);
+      yield* fileSystem.symlink(outside, file);
+
+      const report = yield* pruneVersions(world.layout, {
+        command: [],
+        facts: homeFacts(world.layout, listUpdates),
+      }).pipe(Effect.provide(platformLayer));
+
+      expect(report.skipped).toBe(
+        "An update record is a symbolic link; Maia does not follow links in its home. Nothing was removed.",
+      );
+    }),
+  );
+
   it.effect(
     "a preview and an unfinished apply keep a target that is not the newest; an unreadable expiry keeps everything",
     () =>

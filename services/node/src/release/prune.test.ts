@@ -299,6 +299,16 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         ),
     },
     {
+      name: "a file with a key twice",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nrelease=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+    },
+    {
       name: "a file cut short",
       plant: (_world: ReleaseWorld, path: string) =>
         FileSystem.FileSystem.use((fileSystem) =>
@@ -384,6 +394,10 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
     {
       form: (tree: string) => `PATH=${tree}/bin:/usr/bin`,
       name: "a NAME= path",
+    },
+    {
+      form: (tree: string) => `PATH="${tree}":/usr/bin`,
+      name: "a quoted PATH entry of the tree itself",
     },
   ])(
     "keeps a version a process names by $name beside another home's path",
@@ -488,6 +502,51 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         NIGHTLY_4,
       ]);
     }),
+  );
+
+  it.effect(
+    "removes nothing when versions/ becomes a link after the facts are read",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* updateThroughFour(world, { files: removalFails });
+        const swapped = { after: false };
+        const linkedLater = Layer.mergeAll(
+          Layer.effect(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.use((real) =>
+              Effect.succeed<FileSystem.FileSystem>({
+                ...real,
+                readLink: (path) =>
+                  swapped.after && path === world.layout.versionsDirectory
+                    ? Effect.succeed(join(world.ambientHome, "outside"))
+                    : real.readLink(path),
+                realPath: (path) =>
+                  real.realPath(path).pipe(
+                    Effect.tap(() =>
+                      Effect.sync(() => {
+                        swapped.after ||= path === world.layout.root;
+                      }),
+                    ),
+                  ),
+              }),
+            ),
+          ).pipe(Layer.provide(NodeFileSystem.layer)),
+          spawnerLayer,
+        );
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: homeFacts(world.layout, listUpdates),
+        }).pipe(Effect.provide(linkedLater));
+
+        expect(report.removed).toEqual([]);
+        expect(report.failed).toContainEqual({
+          error: expect.stringContaining("versions/ became a symbolic link"),
+          version: NIGHTLY_2,
+        });
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(FOUR);
+      }),
   );
 
   it.effect("finishes a removal an earlier clean-up could not finish", () =>

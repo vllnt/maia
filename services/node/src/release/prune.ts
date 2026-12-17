@@ -12,6 +12,7 @@ import {
 import {
   channelOfVersion,
   compareVersions,
+  refuse,
   type ReleaseLayout,
   type Selection,
   versionDirectory,
@@ -108,7 +109,13 @@ export const keepersOf = (input: KeeperInput): ReadonlyMap<string, string> => {
 };
 
 /**
- * For each mention of `marker` (followed by `/`, a space or the end), the
+ * What may follow `/versions/<version>` where a command line names that
+ * tree: a `/`, a space, a quote, a `:` (a `PATH` list) or the end.
+ */
+const TREE_END = `[/ "':]`;
+
+/**
+ * For each mention of `marker` (followed by `TREE_END` or the end), the
  * paths before it that could start a path: from the start of `text` or after
  * a space, a quote, `=` or `:`. So a home whose path holds spaces counts,
  * and so does one in a quoted argument, a `NAME=<path>` or a `PATH` list.
@@ -119,7 +126,7 @@ const pathsBefore = (text: string, marker: string) => {
     ...Array.from(text.matchAll(/[\s"':=]/gu), ({ index }) => index + 1),
   ];
   return Array.from(
-    text.matchAll(new RegExp(`${literally(marker)}(?=/| |$)`, "gu")),
+    text.matchAll(new RegExp(`${literally(marker)}(?=${TREE_END}|$)`, "gu")),
     ({ index: end }) =>
       starts
         .filter((start) => start < end && text[start] === "/")
@@ -175,7 +182,7 @@ const holdingInterpreter = (
  * command line, the path the launcher execs, under any spelling of the home.
  */
 const runningFrom = (home: string, version: string) =>
-  matchingProcesses(`${literally(`/versions/${version}`)}(/| |$)`).pipe(
+  matchingProcesses(`${literally(`/versions/${version}`)}(${TREE_END}|$)`).pipe(
     Effect.flatMap((ids) => Effect.forEach(ids, commandLineOf)),
     Effect.flatMap((lines) =>
       Effect.forEach(lines, namesTreeOf(home, version)),
@@ -183,10 +190,31 @@ const runningFrom = (home: string, version: string) =>
     Effect.map((found) => found.includes(true)),
   );
 
+/**
+ * Fails when `versions/` became a symbolic link since the home's facts were
+ * read, right before a rename or removal in it, so a swap during the
+ * process checks moves nothing outside the home.
+ */
+const requireRealVersions = (layout: ReleaseLayout) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    Effect.exit(fileSystem.readLink(layout.versionsDirectory)),
+  ).pipe(
+    Effect.flatMap((read) =>
+      Exit.isSuccess(read)
+        ? Effect.fail(
+            refuse(
+              "versions/ became a symbolic link; Maia does not follow links in its home.",
+            ),
+          )
+        : Effect.void,
+    ),
+  );
+
 /** Moves the version out of the listing in one rename, then removes its files. */
 const removeVersion = (layout: ReleaseLayout, version: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
+    yield* requireRealVersions(layout);
     const suffix = (yield* Random.nextIntBetween(0, NONCE_LIMIT)).toString(16);
     const aside = join(
       layout.versionsDirectory,
@@ -223,11 +251,14 @@ const settleIn =
 
 /** Removes what an earlier clean-up moved aside and could not finish; the report names a failure, and the next clean-up tries again. */
 const sweepLeftover = (layout: ReleaseLayout) => (name: string) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.remove(join(layout.versionsDirectory, name), {
-      recursive: true,
-    }),
-  ).pipe(
+  requireRealVersions(layout).pipe(
+    Effect.andThen(
+      FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.remove(join(layout.versionsDirectory, name), {
+          recursive: true,
+        }),
+      ),
+    ),
     Effect.as<Settled>(name),
     Effect.catch((error) =>
       Effect.succeed({ error: error.message, version: name }),

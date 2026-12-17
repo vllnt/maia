@@ -4,11 +4,12 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect, FileSystem, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import type { ReleaseLayout } from "./layout.js";
+import { refuse, type ReleaseLayout } from "./layout.js";
 import { decoder } from "./records.js";
 import {
   ensureDirectory,
   failedTo,
+  isSymlink,
   replaceAtomically,
   sweepTemporaries,
 } from "./store.js";
@@ -72,20 +73,31 @@ const namesIn = (directory: string) =>
     Effect.mapError(failedTo("list update records")),
   );
 
+/** One record's text; a record that is a symbolic link fails, as every file Maia reads in its home does. */
+const recordText = (path: string) =>
+  Effect.gen(function* () {
+    if (yield* isSymlink(path)) {
+      return yield* Effect.fail(
+        refuse(
+          "An update record is a symbolic link; Maia does not follow links in its home.",
+        ),
+      );
+    }
+    return yield* FileSystem.FileSystem.use((fileSystem) =>
+      fileSystem.readFileString(path),
+    ).pipe(Effect.mapError(failedTo("read an update record")));
+  });
+
 /** Every update record, oldest expiry first. A missing folder holds none. */
 export const listUpdates = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
     const names = (yield* namesIn(layout.updatesDirectory)).filter((name) =>
       RECORD_FILE.test(name),
     );
     const records = yield* Effect.forEach(names, (name) =>
-      fileSystem
-        .readFileString(join(layout.updatesDirectory, name))
-        .pipe(
-          Effect.mapError(failedTo("read an update record")),
-          Effect.flatMap(decodeRecord),
-        ),
+      recordText(join(layout.updatesDirectory, name)).pipe(
+        Effect.flatMap(decodeRecord),
+      ),
     );
     return records.toSorted(
       (left, right) =>

@@ -629,8 +629,10 @@ const restorePointText = (path: string) =>
 /**
  * The versions `.restore-point` names: the one switched from (none before
  * the first switch), which a switch back restores to, and the one switched
- * to. A file without its `end` line or a name that is not an installable
- * version fails, as `restorePointText` does.
+ * to. A file without its `end` line, with a `release=` or `to=` line other
+ * than once, or naming something that is not an installable version
+ * fails, as `restorePointText` does: the restore script reads the first
+ * line of each, and this reader would read the last.
  */
 const restorePointIn = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
@@ -638,10 +640,18 @@ const restorePointIn = (layout: ReleaseLayout) =>
       join(layout.root, LOCAL_RESTORE_POINT),
     );
     if (text === undefined) return [];
+    const lines = text.split("\n");
     const values = keyValues(text);
     const release = values.get("release");
-    if (!text.split("\n").includes("end") || release === undefined) {
+    if (!lines.includes("end") || release === undefined) {
       return yield* unreadableRestorePoint("is incomplete");
+    }
+    if (
+      ["release=", "to="].some(
+        (key) => lines.filter((line) => line.startsWith(key)).length !== 1,
+      )
+    ) {
+      return yield* unreadableRestorePoint("names a release twice");
     }
     return yield* Effect.forEach(
       [...(release === "" ? [] : [release]), values.get("to") ?? ""],
