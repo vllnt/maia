@@ -7,6 +7,7 @@ import { Effect } from "effect";
 
 import { readDevelopmentCheckout } from "../application/index.js";
 import { readHeadlessApprovals } from "../approval/index.js";
+import { isInformationalCommand } from "../command-line/index.js";
 import {
   runDesktopNode,
   type RunDesktopNodeOptions,
@@ -120,7 +121,7 @@ if (process.versions.node === runtime.nodeVersion) {
 
   runCommand(
     withProcessSettings(
-      process.argv.slice(2),
+      { informational: isInformationalCommand(process.argv.slice(2)) },
       io.stderr,
     )(main).pipe(Effect.provide(NodeFileSystem.layer)),
     process,
