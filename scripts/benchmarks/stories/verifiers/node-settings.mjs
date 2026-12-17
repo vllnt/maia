@@ -2,11 +2,10 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  activeGrant,
   environment,
   expect,
   read,
-  receipts,
+  setupHeld,
   unsupported,
   verify,
 } from "../verify.mjs";
@@ -366,6 +365,7 @@ const heldCap = ({ lastCap, saturated }) => {
  * digest of the preview the run read, which covers the actor, the
  * command, the requested cap and the CLIs the Node found; the plan's
  * digest, its executors, Project, steps and grants stay in the CLI.
+ * `setupHeld` counts the creations on the Node now.
  * @param {Setup} setup
  */
 const refusedTamper = ({
@@ -388,55 +388,18 @@ const refusedTamper = ({
     isText(previewed) && appliedDigest === previewed,
     "the Node confirmed an input other than the one the run previewed",
   );
-  expect(
-    receipts("connection.create") === 1 && receipts("project.register") === 1,
-    "the Node holds no single account and Project creation",
-  );
-};
-
-/**
- * The account holds an active grant to the Project.
- * @param {unknown} connection @param {Readonly<{ id: string; name: unknown }>} project
- */
-const granted = (connection, { id, name }) => {
-  expect(isText(connection), "the codex-cli account has no connection ID");
-  expect(
-    activeGrant(connection, id),
-    `the codex-cli account holds no active grant to the Project ${String(name)}`,
-  );
 };
 
 /**
  * The setup file took effect through the plan the run previewed, after
  * the CLI refused it with a changed digest (`refusedTamper`): the Node
- * holds one account of the agent with the file's Session slots, not the
- * default, the plan's Project, and the account's grant to it.
+ * holds the file's setup (`setupHeld`).
  * @param {Setup} setup @param {unknown} defaultSlots
  */
 const appliedByDigest = (setup, defaultSlots) => {
   refusedTamper(setup);
   const { project, slots } = setup;
-  expect(isText(project), "the run recorded no Project name of the plan");
-  expect(
-    isNumber(slots) && slots !== defaultSlots,
-    "the setup file asks for the default Session slots, so it proves nothing",
-  );
-  /** @type {ReadonlyArray<{ connectionId?: unknown; executor?: unknown; maxConcurrentSessions?: unknown }>} */
-  const listed = as(read("connection", "list").items);
-  const accounts = listed.filter(({ executor }) => executor === "codex-cli");
-  expect(accounts.length === 1, "the Node holds no single codex-cli account");
-  expect(
-    accounts[0]?.maxConcurrentSessions === slots,
-    `the codex-cli account has ${String(accounts[0]?.maxConcurrentSessions)} Session slots, not the file's ${String(slots)}`,
-  );
-  /** @type {ReadonlyArray<{ id?: unknown; name?: unknown }>} */
-  const projects = as(read("project", "list").items);
-  const registered = projects.find(({ name }) => name === project);
-  expect(
-    isText(registered?.id),
-    `the plan's Project ${project} is not registered`,
-  );
-  granted(accounts[0]?.connectionId, { id: registered.id, name: project });
+  setupHeld({ defaultSlots, project, slots });
 };
 
 /**

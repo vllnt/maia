@@ -1,7 +1,7 @@
 import { type DetectedExecutor, isEndpointBaseUrl } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import { isVersion } from "../version/index.js";
+import { isBoundedVersion } from "../version/index.js";
 
 /**
  * Pure readers for what an installed vendor CLI prints or configures. They
@@ -42,14 +42,15 @@ const CODEX_VERSION_LINE = /^codex-cli v?([0-9A-Za-z.+-]{1,64})$/u;
 
 /**
  * The version on the line Codex prints for itself (`codex-cli 0.160.0`, or
- * `codex-cli v0.160.0`), when a whole SemVer 2.0.0 version. Every
- * other line, such as an update notice, is not Codex's version.
+ * `codex-cli v0.160.0`), when a bounded SemVer 2.0.0 version, the same bound
+ * a Session start reads Codex's version with. Every other line, such as an
+ * update notice, is not Codex's version.
  */
 export const parseCodexVersion = (output: string): string | undefined =>
   output
     .split("\n")
     .map((line) => CODEX_VERSION_LINE.exec(line.trim())?.[1])
-    .find((version) => version !== undefined && isVersion(version));
+    .find((version) => version !== undefined && isBoundedVersion(version));
 
 const kindOf = (value: string | undefined): string | undefined => {
   const kind = value?.toLowerCase();

@@ -12,9 +12,12 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * Session's history after it.
  * @typedef {Readonly<{ commit?: unknown; pid?: unknown }>} Node
  * @typedef {Readonly<{ previous?: unknown; version?: unknown }>} Selected
- * @typedef {Readonly<{ applied?: unknown; asked: string; selected?: Selected }>} Use
+ * @typedef {Readonly<{ backups: ReadonlyArray<unknown>; ended?: unknown; release?: unknown; state?: unknown; to?: unknown; version?: unknown }>} Mark
+ * @typedef {Readonly<{ kept?: unknown; removed?: unknown }>} Pruned
+ * @typedef {Readonly<{ applied?: unknown; confirmation?: unknown; selected?: unknown; state?: unknown }>} Preview
+ * @typedef {Readonly<{ applied?: unknown; asked: string; mark?: Mark; preview?: Preview; pruned?: Pruned; restore?: unknown; restored?: unknown; selected?: Selected; state?: unknown; verdict?: unknown }>} Use
  * @typedef {Readonly<{ role: string; text: string }>} Message
- * @typedef {Readonly<{ after: Node; cli: Readonly<{ commit?: unknown; version?: unknown }>; history: ReadonlyArray<Message>; node: Node; session: string; turn: string; use: Use }>} Stage
+ * @typedef {Readonly<{ after: Node; cli: Readonly<{ commit?: unknown; version?: unknown }>; check?: Readonly<{ available?: unknown; current?: unknown }>; history: ReadonlyArray<Message>; node: Node; session: string; turn: string; use: Use }>} Stage
  * @typedef {Readonly<{ installs: ReadonlyArray<Readonly<{ asked: string; version?: unknown }>>; older: string; stages: ReadonlyArray<Stage>; tags: Readonly<Record<string, Readonly<{ canary?: unknown; latest?: unknown }>>> }>} Run
  */
 
@@ -24,6 +27,10 @@ const ASKED = ["older", "canary", "previous"];
 
 /** A value the record names: a string with more than spaces. @param {unknown} value */
 const named = (value) => typeof value === "string" && value.trim() !== "";
+/** A migration backup a restore point lists. */
+const BACKUP = /^migration-v\d+-[\da-f]{32}\.sqlite$/u;
+/** The first 16 hex digits of a SHA-256, as the runner records a path. */
+const DIGEST = /^[\da-f]{16}$/u;
 /** A process the record names: a positive integer. @param {unknown} value */
 const running = (value) => Number.isInteger(value) && Number(value) > 0;
 
@@ -124,12 +131,16 @@ const selectedAsAsked = ({ newer, older }, use, index) => {
  * @param {number} index
  */
 const stageHeld = (releases, stage, index) => {
-  const { after, cli, history, node, session, use } = stage;
+  const { after, check, cli, history, node, session, use } = stage;
   const expected = selectedAsAsked(releases, use, index);
   const what = `release use ${use.asked}`;
   expect(
     cli.version === expected,
     `after ${what} the CLI is ${String(cli.version)}, not ${expected}`,
+  );
+  expect(
+    check?.current === expected && check.available === null,
+    `after ${what} maia node update check reports ${String(check?.current)} running and ${String(check?.available)} available, not ${expected} and none`,
   );
   expect(
     [cli.commit, node.commit].every(named) && running(node.pid),
@@ -159,6 +170,142 @@ const restarted = (stages) => {
       `release use ${use.asked} kept the Node ${String(node.pid)} of build ${String(node.commit)}`,
     );
   });
+};
+
+/**
+ * One switch's restore point: the release it left and its target, an
+ * `end` line, backups named as migration backups, and the schema version
+ * of the data when the profile has data.
+ * @param {Mark | undefined} mark @param {Readonly<{ asked: string; hasData: boolean; left?: string; target?: string }>} expected the switch, whether the profile has data, the release left and the target
+ */
+const markHeld = (mark, { asked, hasData, left, target }) => {
+  const what = `the restore point after release ${asked}`;
+  expect(
+    mark !== undefined && mark.release === left && mark.to === target,
+    `${what} names ${String(mark?.release)} to ${String(mark?.to)}, not ${String(left)} to ${String(target)}`,
+  );
+  expect(
+    mark?.ended === true &&
+      mark.backups.every(
+        (name) => typeof name === "string" && BACKUP.test(name),
+      ),
+    `${what} lists ${JSON.stringify(mark?.backups)} and ends ${String(mark?.ended)}`,
+  );
+  expect(
+    !hasData ||
+      (typeof mark?.version === "string" && /^\d+$/u.test(mark.version)),
+    `${what} names schema version ${String(mark?.version)}`,
+  );
+};
+
+/**
+ * Each switch left its own restore point: the release it left (none
+ * before the first selection), its target, the one state directory of the
+ * profile, the schema version of the data once there is data, backups
+ * named as migration backups, and an `end` line. @param {Releases} releases @param {ReadonlyArray<Stage>} stages
+ */
+const marksLeft = ({ newer, older }, stages) => {
+  const lefts = ["", older, newer];
+  const targets = [older, newer, older];
+  stages.forEach(({ use: { asked, mark } }, index) => {
+    markHeld(mark, {
+      asked,
+      hasData: index > 0,
+      left: lefts[index],
+      target: targets[index],
+    });
+  });
+  const states = new Set(stages.map(({ use }) => use.mark?.state));
+  expect(
+    states.size === 1 &&
+      [...states].every(
+        (state) => typeof state === "string" && DIGEST.test(state),
+      ),
+    `the restore points name ${String(states.size)} state directories, not the profile's one`,
+  );
+};
+
+/**
+ * The data each switch read holds together: no switch but the one back
+ * restores anything; the update to the canary migrates the data or reads
+ * it unchanged; the switch back then restores the backup, or restores
+ * nothing, to the data's schema before the update. @param {ReadonlyArray<Stage>} stages
+ */
+const dataHeld = (stages) => {
+  const [first, update, back] = stages.map(({ use }) => use);
+  [first, update].forEach((use) => {
+    expect(
+      use?.restore === false && use.restored === false,
+      `release ${String(use?.asked)} planned a restore or restored data`,
+    );
+  });
+  const migrated = update?.verdict === "migrates";
+  expect(
+    migrated || update?.verdict === "readable",
+    `the update to the canary read the data as ${String(update?.verdict)}, not migrates or readable`,
+  );
+  expect(
+    migrated
+      ? back?.verdict === "newer" &&
+          back.restore === true &&
+          back.restored === true
+      : back?.verdict === "readable" &&
+          back.restore === false &&
+          back.restored === false,
+    `after the canary read the data as ${migrated ? "migrates" : "readable"}, release use previous read it as ${String(back?.verdict)}, planned ${String(back?.restore)} and restored ${String(back?.restored)}`,
+  );
+  expect(
+    back?.mark?.version === update?.mark?.version,
+    `release use previous left the data at schema ${String(back?.mark?.version)}, not ${String(update?.mark?.version)} as before the update`,
+  );
+};
+
+/** The reason a clean-up kept `version`. @param {Pruned | undefined} pruned @param {string} version */
+const keptAs = (pruned, version) =>
+  /** @type {ReadonlyArray<{ reason?: unknown; version?: unknown }>} */ (
+    Array.isArray(pruned?.kept) ? pruned.kept : []
+  ).find((each) => each.version === version)?.reason;
+
+/**
+ * Each switch's clean-up removed nothing and kept the selected release
+ * and the previous one, which `release use previous` switches back to.
+ * @param {Releases} releases @param {ReadonlyArray<Stage>} stages
+ */
+const cleanedUp = ({ newer, older }, stages) => {
+  stages.forEach(({ use: { asked, pruned } }, index) => {
+    const [selected, previous] = index === 1 ? [newer, older] : [older, newer];
+    expect(
+      Array.isArray(pruned?.removed) && pruned.removed.length === 0,
+      `release ${asked} removed ${JSON.stringify(pruned?.removed)}`,
+    );
+    expect(
+      keptAs(pruned, selected) === "selected" &&
+        (index === 0
+          ? keptAs(pruned, previous) !== undefined
+          : keptAs(pruned, previous) === "previous"),
+      `release ${asked} kept ${JSON.stringify(pruned?.kept)}, not ${selected} as selected and ${previous} as previous`,
+    );
+  });
+};
+
+/**
+ * The canary came through `release update`: a preview that changed
+ * nothing and printed an `<id>:<digest>` confirmation, then the update
+ * that confirmation applied. @param {string} older @param {Use} use
+ */
+const updatePreviewed = (older, use) => {
+  const { preview, state } = use;
+  expect(
+    preview?.applied === false &&
+      preview.state === "planned" &&
+      preview.confirmation === true &&
+      preview.selected === older,
+    `the release update canary preview applied ${String(preview?.applied)} as ${String(preview?.state)}, printed a confirmation ${String(preview?.confirmation)} and left ${String(preview?.selected)} selected`,
+  );
+  expect(
+    state === "selected_pending_restart",
+    `the confirmed release update canary is ${String(state)}, not selected_pending_restart`,
+  );
 };
 
 /**
@@ -203,6 +350,10 @@ verify(import.meta.url, () => {
     stageHeld(releases, stage, index);
   });
   restarted(run.stages);
+  marksLeft(releases, run.stages);
+  dataHeld(run.stages);
+  cleanedUp(releases, run.stages);
+  updatePreviewed(run.older, /** @type {Stage} */ (run.stages[1]).use);
   const last = /** @type {Stage} */ (run.stages[2]);
   const first = /** @type {Stage} */ (run.stages[0]);
   expect(
