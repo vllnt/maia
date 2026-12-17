@@ -141,13 +141,15 @@ A confirmation cannot be revoked, only replaced. The Project keeps its confirmed
 
 When the setup runs, the Node keeps the digest of the script it ran with the Session's setup result, and it appends a `session.setup.completed` event with that digest and the outcome to the event journal. A setup that fails before any process exists (no `bwrap`, a command that is not found, a launch the process manager refuses) records no digest. Once the process starts, the digest is recorded, whether the script ran and failed or `bwrap` started and failed its own setup.
 
-Before the removal, the Node appends one `session.teardown.completed` event per Session with the state and, when not `succeeded`, the reason:
+Before the removal, the Node appends one `session.teardown.completed` event per Session with the state and, when not `succeeded`, a reason code:
 
-- `succeeded`: the teardown exited 0.
-- `failed`: the teardown exited with another code, ran past its time limit, or the sandbox refused it (`host_bubblewrap_missing`, for example). The reason names the exit code or the refusal.
-- `skipped`: the scripts are new or changed since the last confirmation, or the Node could not read them. Nothing ran.
+- `succeeded`: the teardown exited 0. No reason code.
+- `failed`: `timed_out` when the teardown ran past its time limit, otherwise `script_failed`: it exited with another code, or the sandbox refused it (`host_bubblewrap_missing`, for example).
+- `skipped`: `unconfirmed` when the scripts are new or changed since the last confirmation, `unreadable` when the Node could not read them. Nothing ran.
 
-The event keeps the digest of the scripts once the teardown process started, as the setup's does. The Node also logs a warning for a failed or skipped teardown. A teardown that already has its event never runs again, even when the removal itself is retried.
+The event keeps the digest of the scripts once the teardown process started, as the setup's does. The Node also logs a warning for a failed or skipped teardown, with the reason in words: the exit code or the refusal. A teardown that already has its event never runs again, even when the removal itself is retried.
+
+Both events are public, so `maia events read --kind session.setup.completed,session.teardown.completed` returns them. Their payloads hold identifiers, states, digests and reason codes, never text. A teardown event from a Node before reason codes (version 1, with the reason in words) stays in the journal but is never returned. A webhook does not deliver either event: webhooks send a fixed list of kinds.
 
 ## What contains the script
 
@@ -192,6 +194,10 @@ maia session create --workspace <workspace-id> --connection <connection-id> --ho
 ```
 
 The path must be the worktree's root, and Git must name the same common directory (the repository's `.git` folder) as the Project's checkout, compared by device and inode, not by name. The Node checks this each time the Session starts or resumes. Right before each launch it checks that the folder still has the same device and inode, so a folder swapped after the check fails the launch with `path_invalid`. Any other folder outside the root, such as another repository or a subfolder of the worktree, fails the start with `path_invalid`.
+
+A reboot can give a volume a new device number (macOS does) while its folders keep their inodes. When it starts, before it resumes a Session, the Node checks each registered repository together with its live Session worktrees. It records the repository's new device, and journals `node.repository.readopted`, when every folder the repository recorded (its root and its Git common directory, with that directory's `objects` and `refs`) is an owned folder its path names directly, through no link, keeps its inode, has a birth time before the record, and moved from the one recorded device to one new device. A worktree moves with its repository alone, and its folders must predate the worktree's own record, so no worktree holds a device its repository does not; one that read as `moved` because of the renumbering is ready again, and a removed one keeps its record. Volumes whose numbers swapped or went round all move together. A repository whose new device an unrelated record holds, or a worktree whose new identity another live worktree holds, stays as recorded, and the others still move.
+
+Anything else stays as recorded and still fails every check above: a folder swapped in, a link, a missing folder, a recorded time that does not read, or a file system that reports no birth time (some network, FUSE and FAT mounts), which the Node never re-adopts on its own. When a folder does not answer within two seconds, the Node reads nothing more on that volume, and after two such folders it reads no more folders at all: every repository and worktree it has not read keeps its record. The whole check ends after ten seconds, so a hung mount holds up no start. Each record it keeps logs `maia.node.repository_readopt_refused` with its reason. To work in such a repository again, register a clone of it at another path as a new Project. These checks guard against an accidental replacement, not against the account that owns the Project: that account, or root, can mount a crafted volume with the same inodes, or set a folder's birth time back on macOS.
 
 A worktree is a checkout of its Project, not a new Project: `project register` refuses it with `storage_conflict`.
 

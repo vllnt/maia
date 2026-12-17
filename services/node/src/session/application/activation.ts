@@ -1493,16 +1493,19 @@ const scheduleQueuedActivations = Effect.fn(
 });
 
 /**
- * Settles cut launches, continues the cut turns that may resume as the same
- * turns, settles the rest as cut, settles the open requests of the Sessions
- * that go on, then starts the workers, so a worker that asks again finds its
- * open request.
+ * Re-adopts renumbered volumes, settles cut launches, continues the cut
+ * turns that may resume as the same turns, settles the rest as cut, settles
+ * the open requests of the Sessions that go on, then starts the workers, so
+ * a worker that asks again finds its open request.
  */
 export const reconcileSessionActivations = Effect.fn(
   "Session.reconcileActivations",
 )(function* (
   services: SessionActivationServices,
 ): Effect.fn.Return<void, NodeRuntimeError> {
+  // A Session it resumes checks its repository, so a volume a reboot
+  // renumbered is re-adopted first.
+  yield* services.database.readoptRenumberedVolumes;
   const resume = yield* planAutoResume();
   yield* failUncertainLaunches(services.database);
   const kept = yield* resumeSessionsCut(services.database, resume);
