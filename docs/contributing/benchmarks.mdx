@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 39 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 40 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -807,6 +807,14 @@ A verifier may pipe input to a command (`run(arguments, input)`). The fake
 CLI answers the nth call of a command from `<arguments>#<n>` when the test
 gives one, so a command can answer differently each time it runs.
 
+Where no CLI answer can stand in for the operating system's own record, a
+verifier may read it directly. The `node-reach` verifier reads where the
+Node listens from `/proc` (`listening.mjs`: the socket inodes the Node's
+process tree holds, joined with the listening rows of `/proc/<pid>/net/tcp`
+and `tcp6`). Only Linux has `/proc`, so that verifier is `unsupported` on
+any other system unless `MAIA_BENCH_PROC` names a stand-in tree, as its
+tests do.
+
 ### Measured KPIs
 
 `scripts/benchmarks/measure.mjs` measures one story KPI without a person and
@@ -827,6 +835,7 @@ pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure self-setup [--runs 3]
+pnpm bench:measure node-reach [--runs 3]
 pnpm bench:measure node-settings [--runs 3]
 pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
@@ -1371,10 +1380,70 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   plan's Project, the account's active grant to it, and one receipt each
   for the account's and the Project's creation. The clock (`settings`)
   runs from the first `maia node start` to the verifier's pass.
+- `node-reach` (row plat.selfhost): each run is a fresh root whose Node
+  starts on its default settings. At each stage the runner reads where
+  the Node's process tree listens from the kernel's socket table
+  (`/proc/<pid>/fd` and `/proc/<pid>/net/tcp` and `tcp6`, in
+  `listening.mjs`), with the Node's PID, its loopback API port and
+  `maia node reach show`. It asks
+  `maia node reach enable <bind> --yes` for six binds the policy refuses:
+  `0.0.0.0`, the public `203.0.113.10`, one in the link-local
+  `169.254.0.0/16`, `localhost`, `[::1]` and port 80. It previews
+  `127.0.0.2:<port>` with `--dry-run`, then confirms it with `--yes`. It
+  sends eight requests:
+  `node.status` to the confirmed listener with no bearer, a wrong bearer
+  and the operator's, with a browser `Origin` and with the loopback API's
+  `Host`; `GET /panel/` there; and the loopback-only
+  `node.principal.show` there and on loopback. It restarts the Node,
+  enables reach on a port another program holds, and disables reach.
+  The verifier (`stories/verifiers/node-reach.mjs`) checks that, before
+  the confirmation, after the dry-run, on the busy port and after
+  disable, the Node listens on `127.0.0.1` and `[::1]` alone, its API
+  among them, with reach off, or failed with a code on the busy port.
+  After the confirmation and the restart it must listen on exactly one
+  more socket, the confirmed bind, with reach listening on it. A restart
+  between them must change the PID once. Each refused bind of each kind
+  must exit 64 or 70 with an error code and no result; the dry-run must
+  name `cleartext-http`. The bearer and loopback-only reads must be
+  refused with 401 or 403 and 403, the browser `Origin`, other `Host`
+  and panel with a client error, and the operator's read and the
+  loopback-only read on loopback must answer 200. Reading the Node
+  itself, the verifier checks that it runs as the run's last PID,
+  listens where the run last saw it on loopback alone, shows reach off
+  and holds exactly three `node.reach.confirm` receipts, so neither a
+  refused bind nor the dry-run wrote one. The verifier reads `/proc`, so
+  it runs on Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests)
+  and is unsupported elsewhere; macOS stays unproven. The listener runs
+  on `127.0.0.2` as in `remote-node`, so the run proves one host. It
+  leaves the row partial: Session, coordinator and Invocation
+  credentials refused on the listener, the `/mcp` endpoint there, the
+  bearer file's mode and its change at each restart, pairing between
+  two real machines, an HTTPS front and `--confirm-stdin` stay
+  unproven. The clock
+  (`reach`) runs from the first `maia node start` to the verifier's
+  pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
 missing `curl`, blocks it.
+
+When `MAIA_BENCH_RECORDS` names a folder, each verifier's CLI runs
+through `record-cli.mjs`, which answers as the real CLI and logs each
+call in a private temporary folder. `<story>-<n>.json` then holds the
+runner's record (`MAIA_BENCH_EXPECTED`) and every reply the verifier
+read, keyed as the stand-in CLI (`fixtures/bench-stories/fake-maia.sh`)
+reads them, so a run on a published canary becomes the verifier's test
+fixture; the folder holds nothing else. Before it writes, the recorder
+replaces the value of any key naming a token, secret, credential,
+password, proof, cookie, API key, authorization or bearer with
+`<redacted>`, as it does any bearer value and any run of 32 or more
+letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` and this
+host's name with `<host>`, the home folder with `$HOME` and a run's
+`maia-` scratch tree in the temporary folder with `<root>`. A call that
+prints over 1 MiB, or would take the recording over 4 MiB, fails with
+exit 1 and a message, and nothing of it is recorded. A `canary-verify`
+dispatch with `record` sets the folder to `records` inside the uploaded
+artifact.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
@@ -1581,7 +1650,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`,
-`confirm-before-change`, `first-run`, `fork`, `node-settings`,
+`confirm-before-change`, `first-run`, `fork`, `node-reach`,
+`node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
