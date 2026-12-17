@@ -149,6 +149,20 @@ const retainOutput = (child: ChildProcess): ChildProcess => {
   return child;
 };
 
+const ignoreInputError = (): void => undefined;
+
+/**
+ * A child that is stopping, or that closed its input, breaks the pipe under a
+ * pending write. Node reports that both to the write's callback, which fails
+ * the write with `transport_failed`, and as an `error` event on the stream,
+ * which with no listener becomes an uncaught exception. The listener leaves
+ * the callback as the one report.
+ */
+const reportInputErrorsThroughWrites = (child: ChildProcess): ChildProcess => {
+  child.stdin?.on("error", ignoreInputError);
+  return child;
+};
+
 /**
  * On Linux an authorized target starts behind a gate: a shell that leads a
  * new process group, waits for one line on descriptor 3 and then becomes
@@ -173,7 +187,7 @@ const spawnTestChild = (
     windowsHide: true,
   };
   const input = request.standardInput === "pipe" ? "pipe" : "ignore";
-  return retainOutput(
+  const child = retainOutput(
     gated
       ? spawn(
           "/bin/sh",
@@ -185,6 +199,7 @@ const spawnTestChild = (
           stdio: [input, "pipe", "pipe"],
         }),
   );
+  return reportInputErrorsThroughWrites(child);
 };
 
 /** Opens the gate, or closes it so the shell ends without running the target. */
