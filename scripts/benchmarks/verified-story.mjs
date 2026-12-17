@@ -6,6 +6,7 @@ import process from "node:process";
 import { load1, seriesOf } from "./kpi-result.mjs";
 import { cli, readyNode, tearDown, textAt } from "./measure-node.mjs";
 import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
+import { recorded } from "./record-cli.mjs";
 
 /**
  * A KPI whose story its own verifier judges: each run is a fresh, set-up
@@ -19,7 +20,7 @@ import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {Readonly<{ ms: number; settings: ReadonlyArray<string> }>} Sample one run's time and the settings its Node needed
- * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills and what one run does
+ * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; prepare?: (fixture: Guarded) => Promise<void>; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills, what one run does, and any step on the fixture before its Node first starts
  */
 
 /** A story's verifier. @param {string} story */
@@ -110,15 +111,21 @@ export const verifyingStory = (measure) =>
 /**
  * Runs a story's verifier against the fixture's Node, with the fixture's
  * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own. A
- * failure fails the story; a verifier that cannot judge blocks it.
+ * failure fails the story; a verifier that cannot judge blocks it. When
+ * `MAIA_BENCH_RECORDS` names a folder, the run's record and what the
+ * verifier read land there (`recorded`).
  * @param {Pick<Guarded, "environment" | "repository">} fixture @param {string} story
  * @param {Readonly<Record<string, string>>} [own] @returns {Promise<void>}
  */
 export const runVerifier = (fixture, story, own = {}) => {
   recordVerifierRun(story);
+  const recording = recorded({
+    environment: { ...fixture.environment, ...own },
+    story,
+  });
   const child = spawn(process.execPath, [verifierOf(story)], {
     cwd: fixture.repository,
-    env: { ...fixture.environment, ...own },
+    env: recording.environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
@@ -127,6 +134,7 @@ export const runVerifier = (fixture, story, own = {}) => {
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
+          recording.save?.();
           verdictOf(story, {
             code,
             stderr: Buffer.concat(error).toString("utf8"),
@@ -171,8 +179,8 @@ export const createProject = async (fixture, { commandId, name }) => {
  * @param {VerifiedStory} story @param {Options["product"]} product
  * @returns {Promise<Sample>}
  */
-const once = async ({ act, story }, product) => {
-  const ready = await readyNode(product === undefined ? {} : { product });
+const once = async ({ act, prepare, story }, product) => {
+  const ready = await readyNode({ prepare, product });
   try {
     const began = Date.now();
     const own = await act(ready);
@@ -184,20 +192,22 @@ const once = async ({ act, story }, product) => {
 };
 
 /**
- * The KPI of a verified story: `runs` runs, each on its own fresh root. It
- * names the story it verifies, so a check can tell which KPIs run their
- * story's own verifier.
- * @param {VerifiedStory} story
+ * The KPI of a story its verifier judges: `runs` runs in turn, each a
+ * `sample` on its own fresh root that runs the story's verifier. It names
+ * the story it verifies, so a check can tell which KPIs run their story's
+ * own verifier.
+ * @param {Readonly<{ note: string; series: string; story: string }>} story the story, what one run does and the series its clock fills
+ * @param {(product: Options["product"]) => Promise<Sample>} sample
  * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
  */
-export const verifiedKpi = (story) =>
+export const verifiedRuns = (story, sample) =>
   verifying(story.story, async ({ product, runs }) => {
     const loads = /** @type {number[]} */ ([]);
     const samples = await Array.from({ length: runs }).reduce(
       (/** @type {Promise<Sample[]>} */ previous) =>
         previous.then(async (done) => {
           loads.push(load1());
-          return [...done, await once(story, product)];
+          return [...done, await sample(product)];
         }),
       Promise.resolve([]),
     );
@@ -215,3 +225,10 @@ export const verifiedKpi = (story) =>
       settings: [...new Set(samples.flatMap(({ settings }) => settings))],
     };
   });
+
+/**
+ * The KPI of a verified story: each run is a fresh, set-up Node (`once`).
+ * @param {VerifiedStory} story
+ */
+export const verifiedKpi = (story) =>
+  verifiedRuns(story, (product) => once(story, product));

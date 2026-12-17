@@ -43,6 +43,10 @@ void test("delivers a credential to a real worker without files or output leakag
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
+  let inputError = "";
+  child.stdin.on("error", (error) => {
+    inputError += String(error);
+  });
   let stdout = "";
   let stderr = "";
   let markInitialized: (() => void) | undefined;
@@ -112,8 +116,46 @@ void test("delivers a credential to a real worker without files or output leakag
       false,
     );
     assert.equal(existsSync(join(agentDirectory, "auth.json")), false);
+    assert.equal(inputError, "");
   } finally {
     child.kill("SIGKILL");
     await rm(root, { force: true, recursive: true });
+  }
+});
+
+/**
+ * The reader of the worker's output goes away, as when the Node that owns it
+ * stops. Node reports the broken pipe both to the write's callback, which
+ * fails the write `write_failed`, and as an `error` event on stdout; without
+ * a listener the event crashes the worker with an unhandled error. With one,
+ * the worker ends through its own failure path: exit code 1, nothing on
+ * stderr.
+ */
+void test("ends through its failure path when its output reader is gone", async () => {
+  const child = spawn(process.execPath, [workerEntry], {
+    env: { ["PATH"]: process.env.PATH ?? "" },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  let inputError = "";
+  child.stdin.on("error", (error) => {
+    inputError += String(error);
+  });
+  const exited = new Promise<null | number>((resolve) =>
+    child.once("exit", resolve),
+  );
+  try {
+    child.stdout.destroy();
+    child.stdin.write("not a frame\n");
+    child.stdin.write("still not a frame\n");
+    child.stdin.end();
+    assert.equal(await timeout(exited, WORKER_HANG_GUARD_MS), 1);
+    assert.doesNotMatch(stderr, /Unhandled 'error' event|EPIPE/u);
+    assert.equal(inputError, "");
+  } finally {
+    child.kill("SIGKILL");
   }
 });

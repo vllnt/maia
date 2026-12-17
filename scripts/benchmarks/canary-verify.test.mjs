@@ -13,7 +13,7 @@ import {
   storyOutcome,
   summaryOf,
 } from "./canary-verify.mjs";
-import { judgedSamples, KPIS, parseArguments } from "./measure.mjs";
+import { judgedSamples, KPIS, parseArguments, STORY_KPIS } from "./measure.mjs";
 import { StoryFailure } from "./onboarding-drive.mjs";
 import {
   recordVerifierRun,
@@ -113,14 +113,17 @@ void test("every canary story is a KPI whose arguments parse, with the exact ver
   ]);
 });
 
-void test("the default run proves at least the hosted stories, backup-and-restore, restore-source-stopped, remote-node, provider-connect, sandbox, secrets, self-setup, session-worktrees, team-roles, fork and parallel-sessions among them", () => {
+void test("the default run proves at least the hosted stories, backup-and-restore, client-gone, restore-source-stopped, remote-node, provider-connect, sandbox, secrets, self-setup, node-reach, node-settings, session-worktrees, team-roles, fork and parallel-sessions among them", () => {
   const options = parseVerifyArguments([]);
   assert.equal(options.from, "canary");
   assert.equal(options.out, undefined);
   [
     "backup-and-restore",
+    "client-gone",
     "first-run",
     "fork",
+    "node-reach",
+    "node-settings",
     "parallel-sessions",
     "provider-connect",
     "remote-node",
@@ -136,6 +139,16 @@ void test("the default run proves at least the hosted stories, backup-and-restor
     "resume-after-kill",
   ].forEach((id) => {
     assert.ok(options.stories.includes(id), id);
+  });
+});
+
+void test("the default run proves each story whose KPI module names its canary arguments, with those arguments", () => {
+  const planned = STORY_KPIS.filter(({ canary }) => canary !== undefined);
+  assert.ok(planned.length > 0);
+  const { stories } = parseVerifyArguments([]);
+  planned.forEach(({ canary, id }) => {
+    assert.ok(stories.includes(id), id);
+    assert.deepEqual(CANARY_PLAN[id], canary, id);
   });
 });
 

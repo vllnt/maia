@@ -330,7 +330,7 @@ it.effect(
       );
       expect(teardownEvents(fixture, session.id)).toEqual([
         {
-          reason: expect.stringContaining("session.setup.confirm") as unknown,
+          reasonCode: "unconfirmed",
           sessionId: session.id,
           state: "skipped",
         },
@@ -364,7 +364,7 @@ it.effect(
       expect(yield* present(root)).toBe(false);
       expect(teardownEvents(fixture, session.id)).toEqual([
         {
-          reason: expect.stringContaining("session.setup.confirm") as unknown,
+          reasonCode: "unconfirmed",
           sessionId: session.id,
           state: "skipped",
         },
@@ -398,7 +398,7 @@ it.effect(
       expect(teardownLaunches(fixture)).toEqual([]);
       expect(teardownEvents(fixture, session.id)).toEqual([
         {
-          reason: expect.stringContaining("session.setup.confirm") as unknown,
+          reasonCode: "unconfirmed",
           sessionId: session.id,
           state: "skipped",
         },
@@ -447,7 +447,7 @@ it.effect(
       expect(yield* present(root)).toBe(false);
       expect(teardownEvents(fixture, session.id)).toEqual([
         expect.objectContaining({
-          reason: expect.stringContaining("time limit") as unknown,
+          reasonCode: "timed_out",
           sessionId: session.id,
           state: "failed",
         }),
@@ -456,7 +456,7 @@ it.effect(
 );
 
 it.effect(
-  "a failing teardown still removes the worktree, keeps the work and reports the reason",
+  "a failing teardown still removes the worktree, keeps the work and reports its reason code",
   () =>
     Effect.gen(function* () {
       const fixture = yield* withTeardown(() => failing);
@@ -474,7 +474,7 @@ it.effect(
       );
       expect(teardownEvents(fixture, session.id)).toEqual([
         {
-          reason: "The Project teardown command exited with code 3.",
+          reasonCode: "script_failed",
           sessionId: session.id,
           state: "failed",
           teardownDigest: minted.setupDigest,

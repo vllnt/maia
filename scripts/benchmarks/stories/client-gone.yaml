@@ -1,0 +1,14 @@
+id: client-gone
+title: Work goes on after the client leaves
+intent: "A long task keeps going when the person closes the app that started it: the task finishes on its own, and opening the app later shows the finished answer and the whole conversation."
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: running as its service, with a project registered for the fixture
+  - fixture: a small repository whose test fails until one function is fixed
+verifier: verifiers/client-gone.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 5
+tags:
+  - resilience

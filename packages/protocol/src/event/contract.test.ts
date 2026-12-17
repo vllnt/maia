@@ -359,6 +359,8 @@ describe("event kind registry", () => {
       "interaction.created",
       "interaction.answered",
       "interaction.cancelled",
+      "session.setup.completed",
+      "session.teardown.completed",
       "session.activity.changed",
       "session.status.changed",
       "node.started",

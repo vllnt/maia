@@ -594,10 +594,15 @@ export {
   MAX_EVENTS_READ_LIMIT,
   MAX_EVENTS_READ_PAGE_BYTES,
   SESSION_ACTIVITY_SUBJECT_TYPE,
+  SESSION_SETUP_SUBJECT_TYPE,
   SESSION_STATUS_SUBJECT_TYPE,
+  SESSION_TEARDOWN_EVENT_VERSION,
+  SESSION_TEARDOWN_REASON_CODES,
+  SESSION_TEARDOWN_SUBJECT_TYPE,
   type SessionActivity,
   type SessionStatus,
   sessionStatusSchema,
+  type SessionTeardownReasonCode,
 } from "./event/index.js";
 export {
   type EventsWatchFrame,

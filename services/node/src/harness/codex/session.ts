@@ -11,6 +11,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   FiberSet,
   type FileSystem,
   Option,
@@ -369,10 +370,21 @@ const openThread = Effect.fn("CodexSession.openThread")(function* (
 const RETRY_WINDOW = Duration.seconds(30);
 
 /**
- * How long Codex has to confirm it stopped a turn Maia failed; without that
- * confirmation the turn's outcome stays unknown.
+ * How long Codex has to confirm it stopped a turn. Without that confirmation
+ * a turn Maia failed keeps an unknown outcome, and a turn a person stopped
+ * ends with its worker. With `STOP_TEARDOWN_MS` and 5 s for a slow host, it
+ * stays within the SDK's `TURN_INTERRUPT_DEADLINE_MS`, so the Node answers
+ * a person's interrupt first.
  */
-const STOP_WINDOW = Duration.seconds(10);
+export const STOP_WINDOW_MS = 8000;
+
+/** The longest a stopped worker's process tree has to end before the interrupt answers. */
+export const STOP_TEARDOWN_MS = 2000;
+
+const STOP_WINDOW = Duration.millis(STOP_WINDOW_MS);
+
+const FORCED_STOP =
+  "Codex did not stop the turn within the stop window; Maia stopped its worker.";
 
 export type TurnState = {
   /** Done when Maia fails a turn Codex still runs, such as a refused key. */
@@ -394,6 +406,8 @@ export type TurnState = {
   retried: boolean;
   /** Done at the first retry after progress: a retry window starts. */
   retrying: Deferred.Deferred<void>;
+  /** Done when a person asks Codex to stop the turn. */
+  readonly stopped: Deferred.Deferred<void>;
   /** When the stop window ends, from the first wait on Codex's stop. */
   stopUntil?: number;
   turnId?: string;
@@ -693,6 +707,8 @@ type PromptContext = OpenThread & {
   readonly sink?: OpenInput["items"];
   /** The ended turns Maia asked Codex to stop; their commands' late ends wake nothing. */
   readonly stoppedTurns: Set<string>;
+  /** Ends the worker's process tree and waits, at most the teardown bound, for it to end. */
+  readonly stopWorker: Effect.Effect<void>;
   readonly usage: CodexTurnUsage;
   readonly wakes?: ConversationWakeSink;
 };
@@ -959,6 +975,7 @@ export const freshTurnState = (
   progressed: Deferred.makeUnsafe(),
   retried: false,
   retrying: Deferred.makeUnsafe(),
+  stopped: Deferred.makeUnsafe(),
   usage,
 });
 
@@ -1108,23 +1125,43 @@ const stopWindowLeft = (state: TurnState) =>
   });
 
 /**
+ * A turn the stop window ran out on. When a person asked to stop it, the
+ * conversation ends too, so its worker ends and the Session recovers for its
+ * next turn.
+ */
+const stopExpired = (
+  context: PromptContext,
+  state: TurnState,
+  error: NodeRuntimeError,
+) =>
+  Effect.suspend(() =>
+    Deferred.isDoneUnsafe(state.stopped)
+      ? Effect.sync(() => {
+          context.channel.end(error);
+        }).pipe(Effect.andThen(context.stopWorker), Effect.uninterruptible)
+      : Effect.void,
+  ).pipe(Effect.andThen(Effect.fail(error)));
+
+/** Codex's own end of the turn within the rest of the stop window, if it comes. */
+const settledInWindow = (turn: ReturnType<typeof startTurn>) =>
+  stopWindowLeft(turn.state).pipe(
+    Effect.flatMap((left) =>
+      Deferred.await(turn.deferreds.settled).pipe(Effect.timeoutOption(left)),
+    ),
+  );
+
+/**
  * After Maia failed a turn Codex still runs, Codex has the stop window to
  * confirm it stopped: then the failure is definite, or a turn Codex finished
  * after all completed. Without that, its outcome stays unknown.
  */
 const stopDeclared = (
+  context: PromptContext,
   turn: ReturnType<typeof startTurn>,
-  interrupt: Effect.Effect<void>,
   failure: FailureDetail,
 ): Effect.Effect<ConversationSettlement, NodeRuntimeError> =>
-  interrupt.pipe(
-    Effect.andThen(stopWindowLeft(turn.state)),
-    Effect.flatMap((left) =>
-      Deferred.await(turn.deferreds.settled).pipe(
-        Effect.timeoutOption(left),
-        Effect.result,
-      ),
-    ),
+  settledInWindow(turn).pipe(
+    Effect.result,
     Effect.flatMap((ended) => {
       if (ended._tag === "Success" && ended.success._tag === "Some")
         return Effect.succeed(ended.success.value);
@@ -1134,7 +1171,9 @@ const stopDeclared = (
         return Effect.fail(
           turn.state.ended ? codexTurnFailure(failure) : ended.failure,
         );
-      return Effect.fail(
+      return stopExpired(
+        context,
+        turn.state,
         new NodeRuntimeError({
           code: "deadline_exceeded",
           failure,
@@ -1145,32 +1184,61 @@ const stopDeclared = (
     }),
   );
 
-/**
- * The turn's end: Codex's own settlement, or Maia's failure once Codex keeps
- * retrying without progress or retries a refused credential.
- */
-const turnSettled = (
+/** A person's stop: Codex's own end of the turn within the stop window, or none. */
+const stopAsked = (
   context: PromptContext,
   turn: ReturnType<typeof startTurn>,
-  interrupt: Effect.Effect<void>,
-) =>
+): Effect.Effect<ConversationSettlement, NodeRuntimeError> =>
+  settledInWindow(turn).pipe(
+    Effect.flatMap((ended) =>
+      ended._tag === "Some"
+        ? Effect.succeed(ended.value)
+        : stopExpired(
+            context,
+            turn.state,
+            makeNodeRuntimeError("deadline_exceeded", FORCED_STOP),
+          ),
+    ),
+  );
+
+/**
+ * What comes first: Codex's own settlement, Maia's failure once Codex keeps
+ * retrying without progress or retries a refused credential, or a person's
+ * stop.
+ */
+const firstEnd = (turn: ReturnType<typeof startTurn>) =>
   Effect.raceFirst(
     Effect.map(
       Deferred.await(turn.deferreds.settled).pipe(Effect.exit),
       (exit) => ({ exit, kind: "settled" }) as const,
     ),
-    Effect.map(
-      Deferred.await(turn.state.declared).pipe(
-        Effect.raceFirst(retryDeadline(turn.state)),
+    Effect.raceFirst(
+      Effect.map(
+        Deferred.await(turn.state.declared).pipe(
+          Effect.raceFirst(retryDeadline(turn.state)),
+        ),
+        (failure) => ({ failure, kind: "declared" }) as const,
       ),
-      (failure) => ({ failure, kind: "declared" }) as const,
+      Effect.as(Deferred.await(turn.state.stopped), {
+        kind: "stopped",
+      } as const),
     ),
-  ).pipe(
-    Effect.flatMap((ended) =>
-      ended.kind === "settled"
-        ? ended.exit
-        : stopDeclared(turn, interrupt, ended.failure),
-    ),
+  );
+
+/** The turn's end, once Codex confirms it or the stop window runs out. */
+const turnSettled = (
+  context: PromptContext,
+  turn: ReturnType<typeof startTurn>,
+  interrupt: Effect.Effect<void>,
+) =>
+  firstEnd(turn).pipe(
+    Effect.flatMap((ended) => {
+      if (ended.kind === "settled") return ended.exit;
+      if (ended.kind === "stopped") return stopAsked(context, turn);
+      return interrupt.pipe(
+        Effect.andThen(stopDeclared(context, turn, ended.failure)),
+      );
+    }),
     Effect.ensuring(endTurn(context, turn)),
     Effect.catch((error) => enrichUsageLimit(context, error)),
   );
@@ -1294,7 +1362,9 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
     yield* Ref.set(context.appliedEffort, request.effort);
   const interrupt = interruptTurn(context, turnId);
   return {
-    interrupt,
+    interrupt: Deferred.done(turn.state.stopped, Exit.void).pipe(
+      Effect.andThen(interrupt),
+    ),
     nativeTurnId: turnId,
     requestId: input.requestId,
     settled: turnSettled(context, turn, interrupt),
@@ -1701,35 +1771,37 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
 });
 
 const promptContext = ({
-  channel,
-  gateway,
   input: { items, ...input },
-  requests,
   thread,
-}: {
-  readonly channel: CodexSessionChannel;
-  readonly gateway: boolean;
+  ...given
+}: Pick<PromptContext, "channel" | "gateway" | "requests" | "stopWorker"> & {
   readonly input: OpenInput;
-  readonly requests: PromptContext["requests"];
   readonly thread: OpenThread;
 }): PromptContext => {
   const usage = new CodexTurnUsage();
   return {
     ...input,
     ...thread,
-    channel,
+    ...given,
     commands: new CodexBackgroundCommands(input.background),
     endedTurns: new Set(),
     files: new CodexFileChanges(),
-    gateway,
     ...(items === undefined
       ? {}
       : { items: new CodexItemStream(items, usage), sink: items }),
-    requests,
     stoppedTurns: new Set(),
     usage,
   };
 };
+
+/** Ends the worker's process tree, waiting at most the teardown bound; its scope's release reports an unknown cleanup. */
+const stopWorkerOf = (
+  owned: Effect.Success<ReturnType<typeof launchCodexProcess>>["owned"],
+) =>
+  owned.process.terminate.pipe(
+    Effect.timeoutOption(Duration.millis(STOP_TEARDOWN_MS)),
+    Effect.ignore,
+  );
 
 /** Request waits live in the conversation's scope, so a stop interrupts them. */
 const requestWaits = Effect.fn("CodexSession.requestWaits")(function* () {
@@ -1770,11 +1842,10 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
     gateway: gateway !== undefined,
     input,
     requests: yield* requestWaits(),
+    stopWorker: stopWorkerOf(owned),
     thread,
   });
-  channel.observeIdle((record) => {
-    reportBackgroundEnd(context, record);
-  });
+  channel.observeIdle(reportBackgroundEnd.bind(undefined, context));
   const { openedModel, threadId } = thread;
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },

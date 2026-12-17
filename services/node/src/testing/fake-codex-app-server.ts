@@ -1,3 +1,6 @@
+/** The text that keeps a `deaf-interrupt` turn running past every interrupt. */
+export const FAKE_CODEX_HANG_MARKER = "FAKE-CODEX-HANG";
+
 /**
  * A module that emulates the subset of `codex app-server` Maia drives. Run it
  * with Node as `driver.mjs <log> <mode>`: it logs each request to `<log>`,
@@ -6,13 +9,22 @@
  * thread request with more than 512 KiB of earlier turns, `mcp-large`, whose
  * one MCP server has a tool catalog of more than 1 MiB, or `background`,
  * which reports a command's end after its turn ended, as Codex does for a
- * command its model left running.
+ * command its model left running. In `deaf-interrupt`, a turn whose input
+ * names {@link FAKE_CODEX_HANG_MARKER} never ends, whatever Maia asks.
+ * `--version` prints the version it reports at `initialize` (0.147.0 in
+ * `old`, else 0.153.4) and exits before it logs a launch, as a Node runs it
+ * before it plans the fake's approval.
  */
 export const FAKE_CODEX_APP_SERVER_SOURCE = `
 import { appendFileSync, writeFileSync } from "node:fs";
 const [log, mode, ...argv] = process.argv.slice(2);
+const version = mode === "old" ? "0.147.0" : "0.153.4";
+if (argv[0] === "--version") {
+  process.stdout.write("codex-cli " + version + "\\n");
+  process.exit(0);
+}
 writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null, ...(process.env.MAIA_PORTS === undefined ? {} : { MAIA_PORTS: process.env.MAIA_PORTS }), ...(process.env.PORT === undefined ? {} : { PORT: process.env.PORT }) } }));
-appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null }) + "\\n");
+appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null, pid: process.pid }) + "\\n");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 let turns = 0;
@@ -39,7 +51,6 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "initialize" && mode === "exit-at-start") {
       process.exit(3);
     } else if (message.method === "initialize") {
-      const version = mode === "old" ? "0.147.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
@@ -162,7 +173,7 @@ process.stdin.on("data", (chunk) => {
         setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("completed", 0), threadId: "thread_01", turnId: "turn_native" } }), 50);
       } else if (mode === "background-interrupt") {
         send({ method: "item/started", params: { item: backgroundCommand("inProgress", null), threadId: "thread_01", turnId: "turn_native" } });
-      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
+      } else if (mode !== "interrupt" && !(mode === "deaf-interrupt" && JSON.stringify(message.params.input).includes(${JSON.stringify(FAKE_CODEX_HANG_MARKER)})) && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
         complete();
       }
     } else if (message.method === "review/start") {
@@ -180,7 +191,7 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "turn/interrupt") {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });
-      if (mode !== "deaf-auth" && mode !== "deaf-reconnect") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
+      if (mode !== "deaf-auth" && mode !== "deaf-reconnect" && mode !== "deaf-interrupt") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
       if (mode === "background-interrupt") setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("failed", 130), threadId: "thread_01", turnId: "turn_native" } }), 50);
     } else if (message.method === "account/rateLimits/read") {
       send({ id: message.id, result: { rateLimits: { primary: { resetsAt: 1791046697, usedPercent: 100, windowDurationMins: 10080 }, secondary: null } } });

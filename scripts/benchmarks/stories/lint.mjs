@@ -136,7 +136,75 @@ const checkStory = (story, id, directory) => [
 ];
 
 /**
- * The count of stories in `directory` and the findings for them.
+ * The findings for the stories' own KPI modules (`kpis/<id>.mjs`): each
+ * needs its story's YAML, and none imports `measure.mjs`, which loads them
+ * and would wait on itself.
+ * @param {string} directory @param {string} root
+ * @returns {Problems}
+ */
+const checkKpiModules = (directory, root) => {
+  const kpis = join(directory, "kpis");
+  if (!existsSync(kpis)) return [];
+  return readdirSync(kpis)
+    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
+    .toSorted()
+    .flatMap((file) => {
+      const path = relative(root, join(kpis, file));
+      const id = file.slice(0, -".mjs".length);
+      const source = readFileSync(join(kpis, file), "utf8");
+      return [
+        ...(existsSync(join(directory, `${id}.yaml`))
+          ? []
+          : [`${path}: kpi: no story ${id}.yaml`]),
+        ...(/["'][^"']*measure\.mjs["']/u.test(source)
+          ? [`${path}: kpi: imports measure.mjs, which loads this module`]
+          : []),
+      ];
+    });
+};
+
+/**
+ * The findings for the stories' own verifier cases (`cases/<id>.mjs`):
+ * each needs its story's YAML and verifier, and none imports
+ * `verifiers.test.mjs`, which loads them.
+ * @param {string} directory @param {string} root
+ * @returns {Problems}
+ */
+const checkCaseModules = (directory, root) => {
+  const cases = join(directory, "cases");
+  if (!existsSync(cases)) return [];
+  return readdirSync(cases)
+    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
+    .toSorted()
+    .flatMap((file) => {
+      const path = relative(root, join(cases, file));
+      const id = file.slice(0, -".mjs".length);
+      const source = readFileSync(join(cases, file), "utf8");
+      return [
+        ...(existsSync(join(directory, `${id}.yaml`))
+          ? []
+          : [`${path}: cases: no story ${id}.yaml`]),
+        ...(existsSync(join(directory, "verifiers", `${id}.mjs`))
+          ? []
+          : [`${path}: cases: no verifier verifiers/${id}.mjs`]),
+        ...(/["'][^"']*verifiers\.test\.mjs["']/u.test(source)
+          ? [
+              `${path}: cases: imports verifiers.test.mjs, which loads this module`,
+            ]
+          : []),
+      ];
+    });
+};
+
+/** The findings for the stories' own KPI and cases modules. @param {string} directory @param {string} root */
+const checkModules = (directory, root) => [
+  ...checkKpiModules(directory, root),
+  ...checkCaseModules(directory, root),
+];
+
+/**
+ * The count of stories in `directory` and the findings for them and for
+ * their KPI and cases modules.
  * @param {string} directory @param {string} [root] findings name files relative to it
  */
 export const lintStories = (directory, root = repositoryRoot) => {
@@ -162,7 +230,10 @@ export const lintStories = (directory, root = repositoryRoot) => {
   });
   return {
     count: files.length,
-    findings: files.length === 0 ? [`${directory}: no stories`] : findings,
+    findings:
+      files.length === 0
+        ? [`${directory}: no stories`]
+        : [...findings, ...checkModules(directory, root)],
   };
 };
 

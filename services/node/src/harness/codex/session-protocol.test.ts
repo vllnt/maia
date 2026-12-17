@@ -7,11 +7,16 @@ import {
   codexFailureDetail,
   codexSignal,
   codexTurnInput,
+  isSupportedCodexVersion,
   requireSupportedCodexVersion,
 } from "./session-protocol.js";
 
 /** A synthetic numeric credential, as Codex could echo it in a version. */
 const DIGITS = "834729105638472910563847";
+
+const OLDER =
+  "Codex is older than 0.153.0, the oldest app-server protocol Maia qualified.";
+const UNREADABLE = "Codex reported no version Maia can read.";
 
 const versionOutcome = (userAgent: string) =>
   Effect.runSync(
@@ -28,6 +33,21 @@ describe("Codex's reported version", () => {
     expect(versionOutcome("maia_node/0.152.9")).toBe(
       "failed: Codex is older than 0.153.0, the oldest app-server protocol Maia qualified.",
     );
+  });
+
+  it.each([
+    ["0.153.0 (Mac OS 15.6.0; arm64)", "version: 0.153.0"],
+    ["0.152.9 (test)", `failed: ${OLDER}`],
+    ["0.153.0-alpha.1 (Mac OS 15.6.0; arm64)", `failed: ${OLDER}`],
+    ["0.153.1-beta.1 (test)", "version: 0.153.1-beta.1"],
+    ["0.153.0+build.1 (test)", "version: 0.153.0+build.1"],
+    ["0.153.00 (test)", `failed: ${UNREADABLE}`],
+    ["01.0.0 (test)", `failed: ${UNREADABLE}`],
+    ["1.garbage (test)", `failed: ${UNREADABLE}`],
+    ["0.153.0garbage (test)", `failed: ${UNREADABLE}`],
+    ["0.153.0.1 (test)", `failed: ${UNREADABLE}`],
+  ])("reads maia_node/%s by SemVer: %s", (agent, outcome) => {
+    expect(versionOutcome(`maia_node/${agent}`)).toBe(outcome);
   });
 
   it.each([`${DIGITS}.0.0`, `0.${DIGITS}.0`, `0.0.${DIGITS}`])(
@@ -231,4 +251,23 @@ describe("Codex turn input", () => {
       type: "text",
     });
   });
+});
+
+describe("the oldest Codex Maia supports", () => {
+  it.each([
+    ["0.153.0", true],
+    ["0.152.9", false],
+    ["0.153.0-alpha.1", false],
+    ["0.153.1-beta.1", true],
+    ["0.153.0+build.1", true],
+    ["0.154.0-alpha.1", true],
+    ["1.garbage", false],
+    ["0.154.garbage", false],
+    ["127.0.0.1", false],
+  ])(
+    "ranks %s by SemVer 2.0.0 precedence: supported %s",
+    (version, supported) => {
+      expect(isSupportedCodexVersion(version)).toBe(supported);
+    },
+  );
 });

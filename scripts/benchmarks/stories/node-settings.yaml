@@ -1,0 +1,15 @@
+id: node-settings
+title: Node settings from a file
+intent: Set a Node up from a JSON file applied by its plan's digest, and change Node settings in config.toml; a bad value of any documented key stops the CLI and the Node, naming the key and its line and never the value; a valid setting takes effect at start and not while the Node runs, wins over an old variable, is shared by a second profile whose Node keeps its own folder, and holds the Node to its cap.
+setup:
+  - host: no terminal attached and standard input closed
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, started on its default settings and never set up
+verifier: verifiers/node-settings.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+  commands: 14
+tags:
+  - onboarding
+  - agents

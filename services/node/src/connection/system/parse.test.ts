@@ -5,6 +5,7 @@ import {
   endpointHost,
   parseClaudeStatus,
   parseCodexStatus,
+  parseCodexVersion,
   parseVersion,
   readClaudeEndpoint,
   readClaudeEndpointLaunch,
@@ -39,6 +40,24 @@ describe("vendor status output", () => {
     expect(parseVersion("2.1.287 (Claude Code)\n")).toBe("2.1.287");
     expect(parseVersion("codex-cli 0.160.0\n")).toBe("0.160.0");
     expect(parseVersion("no version here")).toBeUndefined();
+  });
+
+  it("reads Codex's version from its own line alone", () => {
+    expect(parseCodexVersion("codex-cli 0.160.0\n")).toBe("0.160.0");
+    expect(parseCodexVersion("codex-cli v0.160.0-rc.1+b\n")).toBe(
+      "0.160.0-rc.1+b",
+    );
+    expect(
+      parseCodexVersion("Update available: 0.170.0\ncodex-cli 0.100.0\n"),
+    ).toBe("0.100.0");
+    expect(parseCodexVersion("0.160.0\n")).toBeUndefined();
+    expect(parseCodexVersion("codex-cli 0.160.0 (beta)\n")).toBeUndefined();
+    expect(parseCodexVersion(`codex-cli 0.160.0+${"b".repeat(56)}`)).toBe(
+      `0.160.0+${"b".repeat(56)}`,
+    );
+    expect(
+      parseCodexVersion(`codex-cli 0.160.0+${"b".repeat(57)}`),
+    ).toBeUndefined();
   });
 
   it("keeps the Claude sign-in method and drops the account", () => {

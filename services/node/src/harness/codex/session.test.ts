@@ -34,7 +34,6 @@ import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
-  ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
 import type { GatewayLaunch } from "../gateway/index.js";
@@ -67,11 +66,13 @@ import {
   CREDENTIAL_FILE,
   directory,
   driverPath,
+  failureOf,
   type Harness,
   received,
   receivedMethods,
   settledCode,
   setup,
+  untilReceived,
   useSessionFixture,
 } from "./testing/session-fixture.js";
 
@@ -83,14 +84,6 @@ const observe = (
   conversation: Effect.Success<ReturnType<typeof openCodexConversation>>,
 ) => conversation.observe ?? Effect.die(new Error("Codex must be observable."));
 
-/** The error a turn failed with; a settled turn fails the test. */
-const failureOf = (run: ConversationPromptRun) =>
-  Effect.flip(
-    run.settled.pipe(
-      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
-    ),
-  );
-
 /** Waits until the fake app-server received `count` turn interrupts. */
 const untilInterrupts = (log: string, count: number) =>
   Effect.promise(() =>
@@ -100,11 +93,6 @@ const untilInterrupts = (log: string, count: number) =>
         return methods.filter((method) => method === "turn/interrupt");
       })
       .toHaveLength(count),
-  );
-
-const untilReceived = (log: string, method: string) =>
-  Effect.promise(() =>
-    expect.poll(() => receivedMethods(log)).toContain(method),
   );
 
 const withConversation = <TValue>(

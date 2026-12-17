@@ -4,7 +4,7 @@ import { lstatSync, readFileSync } from "node:fs";
  * The one policy that decides whether text holds private data, for every
  * scanner: the genericity scan (tracked files, commits, pull request text),
  * the pre-push public-data rules, `pnpm public:check` and the npm tarball
- * check. Three classes, each found per line:
+ * check. Four classes, each found per line:
  *
  * - a user-home path (`/home/<name>`, `/Users/<name>`, `C:\Users\<name>`),
  *   which names an account; `$HOME`, `~` and templates (`/home/<user>`,
@@ -14,6 +14,17 @@ import { lstatSync, readFileSync } from "node:fs";
  *   fc00::/7. A range written with its prefix length (`10.0.0.0/8`) describes
  *   a network, not a host, and passes; so do the documentation ranges and
  *   loopback;
+ * - a private hostname, JSON's `\/` and `\\/` read as `/`, its labels in
+ *   any script: a name in a private-network zone (`.home.arpa`,
+ *   `.cluster.local`) anywhere; a name of three or more labels under `.lan`,
+ *   `.corp`, `.intranet` or `.localdomain` anywhere but a path; and, in a
+ *   host's place (after `://` or a user's `@`, or before a port), any name
+ *   under those, `.internal` or `.local`, or with an `internal` label two or
+ *   more labels deep. Code reads `config.internal`, `internal.state.count`
+ *   and `value.local`, and file names hold `internal.bundle.js`, so outside
+ *   a host's place an `.internal`, `internal.` or `.local` name is none. A placeholder
+ *   (`<host>.home.arpa`, a name that ends in `example.<private suffix>` or
+ *   an RFC 2606 `example` domain) and `localhost.localdomain` pass;
  * - a private term from the configured list (`MAIA_GEN_DENYLIST`, and the
  *   file `MAIA_GEN_DENYLIST_FILE` names), as a whole word, ignoring case.
  *
@@ -23,7 +34,7 @@ import { lstatSync, readFileSync } from "node:fs";
 /** A reason a scan cannot verify; its message never holds scanned text. */
 export class Unverified extends Error {}
 
-/** @typedef {"private address" | "private term" | "user-home path"} PrivateDataKind */
+/** @typedef {"private address" | "private hostname" | "private term" | "user-home path"} PrivateDataKind */
 /** @typedef {Readonly<{ kind: PrivateDataKind; line: number }>} PrivateDataHit */
 /** @typedef {(text: string, path?: string) => ReadonlyArray<PrivateDataHit>} Matcher */
 
@@ -136,6 +147,82 @@ const holdsPrivateAddress = (line) =>
     );
   });
 
+/** A label's first and last character: a letter of any script, a digit or `_`. */
+const word = String.raw`[\p{L}\p{N}_]`;
+const label = String.raw`${word}(?:[\p{L}\p{N}_-]*${word})?`;
+const nameStart = String.raw`(?<![\p{L}\p{N}_.-])`;
+const nameEnd = String.raw`(?![\p{L}\p{N}_-]|\.${word})`;
+
+/** A name in a private-network zone, which code never spells. */
+const privateZonePattern = new RegExp(
+  String.raw`${nameStart}(?:${label}\.)+(?:home\.arpa|cluster\.local)${nameEnd}`,
+  "giu",
+);
+
+/**
+ * A dotted name in a host's place: after `://`, after a user's `@` (not a
+ * package scope's), or before a port of two or more digits, a root `.`
+ * allowed; userinfo (`<name>@`, `<name>:<digits>@`) is none.
+ */
+const networkHostPattern = new RegExp(
+  String.raw`(?<=:\/\/|[\p{L}\p{N}_%+.~-]@)${label}(?:\.${label})+${nameEnd}(?!(?::[^\s/@]*)?@)|${nameStart}${label}(?:\.${label})+(?=\.?:\d{2}(?!\d*@))`,
+  "giu",
+);
+
+/** A bare name of three or more labels, not a path's segment (after `/`). */
+const bareNamePattern = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_./-])${label}(?:\.${label}){2,}${nameEnd}`,
+  "giu",
+);
+
+const privateSuffixes = new Set([
+  "corp",
+  "internal",
+  "intranet",
+  "lan",
+  "localdomain",
+]);
+
+/**
+ * A name under a private suffix, or with an `internal` label two or more
+ * labels deep. A bare name counts under a suffix code never spells as a
+ * word: code reads `app.config.internal` and `reading.value.local`.
+ * @param {string} name @param {boolean} inHostPlace
+ */
+const isPrivateName = (name, inHostPlace) => {
+  const labels = name.toLowerCase().split(".");
+  const last = labels.at(-1) ?? "";
+  if (!inHostPlace) return last !== "internal" && privateSuffixes.has(last);
+  return (
+    privateSuffixes.has(last) ||
+    last === "local" ||
+    labels.slice(0, -2).includes("internal")
+  );
+};
+
+/** A documentation name: `example` before the private suffix, or an RFC 2606 domain. */
+const placeholderName =
+  /^localhost\.localdomain$|(?:^|\.)example\.(?:corp|internal|intranet|lan|local|localdomain|home\.arpa|cluster\.local)$|(?:^|\.)example(?:\.(?:com|net|org))?$/iu;
+
+/**
+ * Whether a line names a private host, JSON's escaped `\/` read as `/`, as
+ * nested JSON's `\\/` is (a regular expression's `\/` would make other
+ * classes misread code).
+ * @param {string} text
+ */
+const holdsPrivateHostname = (text) => {
+  const line = text.replaceAll(/\\+\//gu, "/");
+  return [
+    ...[...line.matchAll(privateZonePattern)].map(([name]) => name),
+    ...[...line.matchAll(networkHostPattern)]
+      .map(([name]) => name)
+      .filter((name) => isPrivateName(name, true)),
+    ...[...line.matchAll(bareNamePattern)]
+      .map(([name]) => name)
+      .filter((name) => isPrivateName(name, false)),
+  ].some((name) => !placeholderName.test(name));
+};
+
 const maximumCodePoint = 1_114_111;
 
 /**
@@ -147,10 +234,13 @@ const readable = (line) =>
     .replaceAll(/(?:%|\\x)([\da-f]{2})/giu, (_, hex) =>
       String.fromCodePoint(Number.parseInt(String(hex), 16)),
     )
-    .replaceAll(/\\u\{?([\da-f]{4,6})\}?/giu, (escape, hex) => {
-      const code = Number.parseInt(String(hex), 16);
-      return code > maximumCodePoint ? escape : String.fromCodePoint(code);
-    })
+    .replaceAll(
+      /\\u(?:\{([\da-f]{1,6})\}|([\da-f]{4}))/giu,
+      (escape, braced, fixed) => {
+        const code = Number.parseInt(String(braced ?? fixed), 16);
+        return code > maximumCodePoint ? escape : String.fromCodePoint(code);
+      },
+    )
     .replaceAll(/\p{Cf}/gu, "")
     .normalize("NFKC");
 
@@ -158,7 +248,8 @@ const readable = (line) =>
 const asWrittenOrRead = (line, test) => test(line) || test(readable(line));
 
 /**
- * The location classes (home paths, addresses), each a test of one line.
+ * The location classes (home paths, addresses, hostnames), each a test of
+ * one line.
  * @type {ReadonlyArray<Readonly<{ kind: PrivateDataKind; test: (line: string) => boolean }>>}
  */
 export const locationClasses = Object.freeze([
@@ -167,16 +258,22 @@ export const locationClasses = Object.freeze([
     test: (/** @type {string} */ line) => homePathPattern.test(line),
   },
   { kind: "private address", test: holdsPrivateAddress },
+  { kind: "private hostname", test: holdsPrivateHostname },
 ]);
 
-/** The location classes a test or fixture file skips: both. */
-const bothLocationKinds = new Set(locationClasses.map(({ kind }) => kind));
+/**
+ * The location classes a test or fixture file skips: home paths and
+ * addresses. A private hostname has no made-up form a test needs (a
+ * placeholder passes), and a recorded fixture could hold a real one.
+ * @type {ReadonlySet<PrivateDataKind>}
+ */
+const testFileKinds = new Set(["private address", "user-home path"]);
 
 /**
  * Test and fixture files, whose made-up home paths and addresses stay:
  * fixtures build them from plainly fake parts. A test file goes by its name
  * (`*.test.ts`, `*.spec.mjs`), a test folder by a whole path segment; the
- * term class still applies.
+ * hostname and term classes still apply.
  */
 const testFile = /\.(?:spec|test)\.[cm]?[jt]sx?$/u;
 const testFolder =
@@ -210,7 +307,7 @@ export const reviewedLocationPaths = new Map([
  * @param {string} path @returns {ReadonlySet<PrivateDataKind>}
  */
 export const exemptClasses = (path) => {
-  if (testFile.test(path) || testFolder.test(path)) return bothLocationKinds;
+  if (testFile.test(path) || testFolder.test(path)) return testFileKinds;
   const reviewed = reviewedLocationPaths.get(path);
   return new Set(reviewed === undefined ? [] : [reviewed]);
 };

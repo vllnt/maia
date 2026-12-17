@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
+import { writeProc } from "../../fixtures/bench-stories/fake-proc.mjs";
 import {
   initializeFixtureRepository,
   runCommand,
@@ -26,17 +27,28 @@ import {
 } from "../../lib/process.mjs";
 
 import { FAULTS } from "./lint.mjs";
+import {
+  changedIn,
+  copied,
+  discoverCases,
+  keyIn,
+  recordedIn,
+  resultIn,
+} from "./verifier-cases.mjs";
 
 /**
  * Every verifier runs against a fake CLI whose answers this file writes, so
  * the tests prove a verifier passes on the outcome it checks, fails when that
- * outcome is missing and never passes without a CLI.
+ * outcome is missing and never passes without a CLI. A story's own cases
+ * live in `cases/<id>.mjs`, which this file finds by name.
  *
- * @typedef {{ body: object | string; status?: number }} Reply a reply's JSON, or the text a person reads or `curl` prints
- * @typedef {ReadonlyArray<readonly [string, Reply]>} World the fake CLI's replies by arguments joined with spaces
+ * @typedef {import("./verifier-cases.mjs").Reply} Reply
+ * @typedef {import("./verifier-cases.mjs").World} World
  */
 
 const stories = dirname(fileURLToPath(import.meta.url));
+const discovered = await discoverCases(join(stories, "cases"));
+const CASES = new Map(discovered.map((cases) => [cases.id, cases]));
 const verifiers = join(stories, "verifiers");
 const ids = readdirSync(verifiers).map((name) => name.slice(0, -".mjs".length));
 const source = (/** @type {string} */ id) =>
@@ -67,15 +79,6 @@ const confirmTrail = /** @type {World} */ (
   JSON.parse(
     readFileSync(
       join(stories, "../../fixtures/bench-stories/confirm-before-change.json"),
-      "utf8",
-    ),
-  )
-);
-/** What a published canary's CLI and `curl` answered the team-roles verifier, each call keyed `<arguments>#<n>` for its nth call, `curl`'s as the fake names a call without `--json`, `text --silent --config -`. @type {World} */
-const teamTrail = /** @type {World} */ (
-  JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/team-roles.json"),
       "utf8",
     ),
   )
@@ -656,6 +659,48 @@ const forkRecord = (name, patch = {}) => {
 };
 const forkRun = forkRecord("healthy");
 
+/** What a published canary did and answered in the release-channels story: the run's record and the replies to the verifier's reads. */
+const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/release-channels.json"),
+      "utf8",
+    ),
+  )
+);
+const releaseRun = join(scratch, "release-channels-run.json");
+writeFileSync(releaseRun, JSON.stringify(releaseChannels.record));
+
+/** What the node-reach runner recorded, the replies its Node gave the verifier and the Node's sockets in a stand-in `/proc`. */
+const nodeReach =
+  /** @type {{ proc: { foreign: string[]; processes: Array<{ parent: number; pid: number; sockets: string[] }> }; record: unknown; world: World }} */ (
+    JSON.parse(
+      readFileSync(
+        join(stories, "../../fixtures/bench-stories/node-reach.json"),
+        "utf8",
+      ),
+    )
+  );
+const reachRun = join(scratch, "node-reach-run.json");
+writeFileSync(reachRun, JSON.stringify(nodeReach.record));
+const reachProc = writeProc(
+  join(scratch, "proc-reach"),
+  nodeReach.proc.processes,
+  nodeReach.proc.foreign,
+);
+
+/** What a published canary did and answered in the provider-connect story: the run's record and the control Node's replies to the verifier's reads. */
+const providerConnect = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/provider-connect.json"),
+      "utf8",
+    ),
+  )
+);
+const providerRun = join(scratch, "provider-connect-run.json");
+writeFileSync(providerRun, JSON.stringify(providerConnect.record));
+
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
@@ -692,26 +737,91 @@ const healthyWorld = (count) => {
 const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
- * The world a story's verifier passes in: the confirm-before-change, fork,
- * team-roles and parallel-sessions replies answer each call in order, so
- * they stand alone, the restore stories' Node holds what the source Node
- * recorded and the steer story's Node holds a steered Session; every other
- * story shares the healthy Node.
+ * The world a story's verifier passes in: a story with its own cases
+ * module brings its world; the confirm-before-change, fork,
+ * parallel-sessions, node-reach, provider-connect and release-channels
+ * replies answer each call in order, so they stand alone, the restore
+ * stories' Node holds what the source Node recorded and the steer story's
+ * Node holds a steered Session; every other story shares the healthy Node.
  * @param {string} id @returns {World}
  */
 const worldOf = (id) =>
+  CASES.get(id)?.world ??
   new Map([
     ["backup-and-restore", restoredWorld],
+    ["client-gone", goneWorld],
     ["confirm-before-change", confirmTrail],
+    ["first-run", firstRunWorld],
     ["fork", forkWorld],
+    ["node-reach", nodeReach.world],
+    ["node-settings", settingsWorld],
     ["parallel-sessions", parallelTrail],
+    ["provider-connect", providerConnect.world],
+    ["release-channels", releaseChannels.world],
     ["restore-source-stopped", restoredWorld],
+    ["resume-after-kill", restartWorld],
+    ["resume-after-restart", restartWorld],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
-    ["team-roles", teamTrail],
-  ]).get(id) ?? healthyWorld(worldSize(id));
+  ]).get(id) ??
+  healthyWorld(worldSize(id));
 
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
+
+/** The first-run Session as `session list` gives it. @param {Record<string, unknown>} [change] */
+const firstRow = (change = {}) =>
+  row("s1", {
+    executor: { connectionId: "conn_1", kind: "codex-cli" },
+    projectId: "project_1",
+    ...change,
+  });
+/** The first-run listing with these rows. @param {ReadonlyArray<object>} rows @returns {World} */
+const firstListed = (rows) => [
+  [LIST, list(rows)],
+  ["session list --all", ok("session list", { items: rows })],
+];
+const GRANTS_KEY = "connection grant list --project project_1";
+/** An account's grants as `connection grant list` gives them. @param {Record<string, unknown>} [change] @returns {Reply} */
+const grantsOf = (change = {}) =>
+  ok("connection grant list", {
+    items: [
+      {
+        connectionId: "conn_1",
+        scope: { id: "project_1", kind: "project" },
+        state: "active",
+        ...change,
+      },
+    ],
+  });
+/** The stand-in's account as `connection list` gives it. @param {Record<string, unknown>} [change] @returns {Reply} */
+const accountsOf = (change = {}) =>
+  ok("connection list", {
+    items: [
+      {
+        connectionId: "conn_1",
+        executor: "codex-cli",
+        state: "enabled",
+        ...change,
+      },
+    ],
+  });
+const WAIT_KEY = "session wait s1 --activity idle --timeout 60s";
+/**
+ * A fresh Node after the quick start: `maia setup` made the stand-in's
+ * account and the repository's Project, granted the one to the other, and
+ * the first Session answered on them.
+ * @type {World}
+ */
+const firstRunWorld = patched(healthyWorld(1), [
+  ...firstListed([firstRow()]),
+  ["connection list", accountsOf()],
+  [WAIT_KEY, ok("session wait", { satisfied: true, session: firstRow() })],
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  [GRANTS_KEY, grantsOf()],
+]);
 
 /** A folder of the fake CLI's replies to a world. @param {World} world */
 const repliesOf = (world) => {
@@ -738,25 +848,23 @@ const repliesOf = (world) => {
 const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
 
 /**
- * What one story's verifier reads beyond the shared variables: the secrets
- * story its test home, the sandbox story its `SandboxWorld`, the team-roles
- * story its `curl` (the same fake) and the Node it calls, the
- * parallel-sessions story the Project and placement its Sessions start in.
+ * What one story's verifier reads beyond the shared variables: what its
+ * cases module's `environment` gives, the secrets story its test home, the
+ * sandbox story its `SandboxWorld`, the parallel-sessions story the
+ * Project and placement its Sessions start in.
  * @param {string} id
  * @param {Readonly<{ sandbox: SandboxWorld; state: string }>} options
  */
 const storyEnvironment = (id, { sandbox, state }) => {
+  const own = CASES.get(id)?.environment;
+  if (own !== undefined) return own({ cli });
   if (id === "secrets") return secretsEnvironment(state);
   if (id === "parallel-sessions")
     return {
       ["MAIA_BENCH_PLACEMENT"]: "--base HEAD",
       ["MAIA_BENCH_PROJECT"]: PARALLEL_PROJECT,
     };
-  if (id === "team-roles")
-    return {
-      ["MAIA_BENCH_CURL"]: cli,
-      ["MAIA_BENCH_NODE_ORIGIN"]: "http://127.0.0.1:1",
-    };
+  if (id === "node-reach") return { ["MAIA_BENCH_PROC"]: reachProc };
   return id === "sandbox"
     ? {
         ["FAKE_SANDBOX_DENY"]: sandbox.deny,
@@ -813,11 +921,420 @@ const restoredWorld = patched(healthyWorld(2), [
   ],
 ]);
 
+/** The config file the node-settings run edited, a fake path. */
+const SETTINGS_CONFIG = "/srv/fake-root/maia-home/config.toml";
+/** What the CLI and the Node printed for a bad setting, with that fake path. @param {string} key @param {string} message */
+const settingsRefusal = (key, message) =>
+  `${SETTINGS_CONFIG}:2: ${key}: ${message}\n`;
+/**
+ * One run's record, as the node-settings runner writes it.
+ * @typedef {{ code: unknown; output: string; timedOut: unknown }} SettingsExit
+ * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
+ * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
+ * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
+ */
+/** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
+const refusalOf = (key, value, message) => {
+  const output = settingsRefusal(key, message);
+  return {
+    cli: { code: 70, output: `maia: ${output}`, timedOut: false },
+    key,
+    listening: 0,
+    node: { code: 70, output, timedOut: false },
+    ports: 1,
+    running: 0,
+    status: { code: 70, output: `maia: ${output}`, timedOut: false },
+    value,
+  };
+};
+const FAKE_QUOTED = '"fake-planted-value"';
+/** The bad values after the first three, one of each other documented key, `telemetry.enabled` last. */
+const MORE_REFUSALS = [
+  [
+    "node.max_active_sessions",
+    "fake-planted-value",
+    "the value must be a number",
+  ],
+  ["node.auto_resume_limit", "98765", "Expected a value between 0 and 100"],
+  ["node.compile_cache", FAKE_QUOTED, "Expected boolean"],
+  [
+    "node.default_account_sessions",
+    "98765",
+    "Expected a value between 1 and 64",
+  ],
+  ["node.editor_arguments", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.editor_command",
+    '"fake-planted-value editor"',
+    "Expected a string matching",
+  ],
+  ["node.headless_approvals", FAKE_QUOTED, 'Expected "on" | "off"'],
+  ["node.headroom_enabled", FAKE_QUOTED, "Expected boolean"],
+  ["node.host_authority", FAKE_QUOTED, 'Expected "disabled" | "enabled"'],
+  ["node.max_load_per_cpu", "98765", "Expected a value between 0 and 1000"],
+  ["node.min_disk_free_gib", "98765", "Expected a value between 0 and 1024"],
+  ["node.min_disk_free_percent", "98765", "Expected a value between 0 and 100"],
+  [
+    "node.min_memory_available_percent",
+    "98765",
+    "Expected a value between 0 and 100",
+  ],
+  [
+    "node.panel_origin",
+    '"http://fake-planted-value.example.com"',
+    "Expected one https origin",
+  ],
+  ["node.port_range", FAKE_QUOTED, "Expected a string matching"],
+  ["node.secret_store", FAKE_QUOTED, 'Expected "local" | "managed"'],
+  [
+    "node.turn_attachment_max_bytes",
+    "987650",
+    "Expected a value between 1 and 524288",
+  ],
+  ["node.turn_attachment_types", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.warn_memory_available_percent",
+    "98765",
+    "Expected a value between 0 and 100",
+  ],
+  ["log.level", FAKE_QUOTED, 'Expected "error" | "warn" | "info" | "debug"'],
+  [
+    "network.ca_file",
+    `"${"fake-planted-value".repeat(250)}"`,
+    "Expected a value with a length between 1 and 4096",
+  ],
+  ["network.https_proxy", FAKE_QUOTED, "Expected a string matching"],
+  ["runtime.root", FAKE_QUOTED, "Expected a string matching"],
+  ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
+].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
+/** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
+const SETTINGS_RUN = {
+  cap: 5,
+  config: SETTINGS_CONFIG,
+  defaultCap: 8,
+  lastCap: 1,
+  lastStart: {
+    caFile: '"/fake-planted-value/ca.pem"',
+    extraCaCerts: "/etc/ssl/certs/ca-certificates.crt",
+  },
+  legacyCap: 7,
+  listeningUp: 1,
+  nodeOnly: {
+    caNotPem: {
+      code: 70,
+      output:
+        "network.ca_file in config.toml holds no valid PEM certificate.\n",
+      timedOut: false,
+    },
+    caUnreadable: {
+      code: 70,
+      output: "network.ca_file in config.toml could not be read.\n",
+      timedOut: false,
+    },
+    rootTooLong: {
+      code: 70,
+      output:
+        "runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\n",
+      timedOut: false,
+    },
+    running: 0,
+  },
+  planted: "fake-planted-value",
+  profile: "dev2",
+  profiles: {
+    cap: 1,
+    databases: ["a1b2/maia.sqlite", "c3d4/maia.sqlite"],
+    pid: 101,
+    ports: ["c3d4/loopback-port", "a1b2/loopback-port"],
+    profilePid: 202,
+  },
+  refused: [
+    refusalOf(
+      "node.max_active_sessions",
+      '"fake-planted-value"',
+      "Expected number",
+    ),
+    refusalOf(
+      "node.max_active_sessions",
+      "6400",
+      "Expected a value between 1 and 64",
+    ),
+    refusalOf(
+      "node.fake_unknown_key",
+      '"fake-planted-value"',
+      "unknown setting",
+    ),
+    ...MORE_REFUSALS,
+  ],
+  runningUp: 1,
+  saturated: {
+    ready: false,
+    refusal: { code: "saturated", measured: 1, required: 1 },
+  },
+  setup: {
+    afterTamper: { connections: 0, projects: 0 },
+    appliedDigest: "sha256:51f0",
+    digest: "sha256:9a2c",
+    previewed: "sha256:51f0",
+    project: "repository",
+    slots: 3,
+    tampered: {
+      code: 64,
+      output:
+        '{"error":{"code":"invalid_argument","message":"The piped plan does not match its digest or the file; preview again with \'--dry-run\'.","retryable":false},"ok":false}\n',
+      timedOut: false,
+    },
+  },
+  started: 5,
+  whileRunning: 5,
+};
+/** A node-settings record file with `change`, if any, applied to a copy. @param {string} name @param {(run: SettingsRun) => void} [change] */
+const settingsRecord = (name, change) => {
+  /** @type {SettingsRun} */
+  const run = JSON.parse(JSON.stringify(SETTINGS_RUN));
+  change?.(run);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(run));
+  return file;
+};
+const settingsRun = settingsRecord("node-settings-run");
+/** The Node's caps as `maia node status` prints them. @param {number} maximumActiveSessions @param {unknown} [defaultAccountSessions] */
+const nodeStatus = (maximumActiveSessions, defaultAccountSessions = 2) =>
+  flat("node status", {
+    admissionCaps: { defaultAccountSessions, maximumActiveSessions },
+  });
+/** One codex-cli account with these Session slots and this ID. @param {unknown} [maxConcurrentSessions] @param {unknown} [connectionId] */
+const codexAccount = (maxConcurrentSessions, connectionId = "conn_codex") =>
+  ok("connection list", {
+    items: [
+      {
+        connectionId,
+        executor: "codex-cli",
+        maxConcurrentSessions,
+        name: "codex",
+      },
+    ],
+  });
+/** The Project's grants. @param {ReadonlyArray<object>} items */
+const projectGrants = (items) => ok("connection grant list", { items });
+const SETTINGS_GRANTS = "connection grant list --project project_1";
+const ACTIVE_GRANT = {
+  connectionId: "conn_codex",
+  scope: { id: "project_1", kind: "project" },
+  state: "active",
+};
+/** A Node that holds the cap, the account, the Project and its grant the run set. @type {World} */
+const settingsWorld = [
+  ["node status", nodeStatus(1)],
+  ["connection list", codexAccount(3)],
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  [SETTINGS_GRANTS, projectGrants([ACTIVE_GRANT])],
+  [receiptsKey("connection.create"), someReceipts],
+  [receiptsKey("project.register"), someReceipts],
+];
+
+/**
+ * A resume story's record and the Node after the stop: s1 stayed idle, s2
+ * answered once, then had its `Wait:` turn cut by the stop and a kumquat
+ * message queued behind it; the cut turn went on as itself with the
+ * resume note, then the queued message got its answer.
+ * @typedef {{ index?: number; role: string; text: string; turnId?: string }} Said
+ * @typedef {{ before: { histories: Record<string, Said[]>; projects: Array<{ id: unknown; name: unknown }>; sessions: unknown[] }; cut: unknown; queued: unknown; session: unknown; working: unknown }} RestartRun
+ */
+const CUT = "Wait: keep working, run 1.";
+const QUEUED = "Reply with the word kumquat, run 1.";
+const RESUME_NOTE =
+  "Maia Node restarted, turn resumed: automatic resume 1 of 3 allowed in the last hour.";
+/** @type {Said[]} */
+const IDLE_SAID = [
+  { role: "user", text: "Remember the codeword marigold" },
+  { role: "tool", text: "git status" },
+  { role: "assistant", text: "Noted" },
+];
+/** @type {Said[]} */
+const WORKING_SAID = [
+  { role: "user", text: "Reply with the word kumquat" },
+  { role: "tool", text: "git status" },
+  { role: "assistant", text: "Heard: Reply with the word kumquat" },
+  { role: "user", text: CUT },
+];
+/** @type {Said[]} */
+const RESUMED_SAID = [
+  ...WORKING_SAID.map((message, index) =>
+    index < 3 ? { ...message, turnId: "turn_1" } : message,
+  ),
+  { role: "user", text: RESUME_NOTE, turnId: "turn_cut" },
+  { role: "tool", text: "git status", turnId: "turn_cut" },
+  { role: "assistant", text: `Heard: ${RESUME_NOTE}`, turnId: "turn_cut" },
+  { role: "user", text: QUEUED, turnId: "turn_q" },
+  { role: "tool", text: "git status", turnId: "turn_q" },
+  { role: "assistant", text: `Heard: ${QUEUED}`, turnId: "turn_q" },
+];
+/**
+ * A transcript as `session history read` gives it: the CLI's default
+ * call, which returns 20 messages, and each 50-message page the verifier
+ * asks for. A message keeps its own native index when it names one.
+ * @param {string} id @param {ReadonlyArray<Said>} said @returns {World}
+ */
+const historyReplies = (id, said) => {
+  const all = said.map((message, index) => ({
+    index,
+    truncated: false,
+    ...message,
+  }));
+  /** @param {number} offset @param {number} limit @returns {Reply} */
+  const page = (offset, limit) =>
+    ok("session history read", {
+      executor: "codex-cli",
+      messages: all.slice(offset, offset + limit),
+      offset,
+      ...(offset + limit < all.length ? { nextOffset: offset + limit } : {}),
+    });
+  const offsets = Array.from(
+    { length: Math.max(1, Math.ceil(all.length / 50)) },
+    (_, index) => index * 50,
+  );
+  return [
+    [historyKey(id), page(0, 20)],
+    ...offsets.map(
+      (offset) =>
+        /** @type {const} */ ([
+          `${historyKey(id)} --limit 50 --offset ${String(offset)}`,
+          page(offset, 50),
+        ]),
+    ),
+  ];
+};
+const CUT_KEY = "session turn show turn_cut --include-content";
+/** The cut turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
+const cutTurn = (state, input = CUT) =>
+  ok("session turn show", {
+    turn: { id: "turn_cut", input: { text: input }, state },
+  });
+/** @type {RestartRun} */
+const RESTART_RUN = {
+  before: {
+    histories: { s1: IDLE_SAID, s2: WORKING_SAID },
+    projects: [{ id: "project_1", name: "repository" }],
+    sessions: ["s1", "s2"],
+  },
+  cut: CUT,
+  queued: QUEUED,
+  session: "s2",
+  working: "turn_cut",
+};
+/** A resume story's record file with `change`, if any, applied to a copy. @param {string} name @param {(run: RestartRun, record: { runs: RestartRun[] }) => void} [change] */
+const restartRecord = (name, change) => {
+  /** @type {{ runs: RestartRun[] }} */
+  const record = { runs: [JSON.parse(JSON.stringify(RESTART_RUN))] };
+  const [run] = record.runs;
+  if (run !== undefined) change?.(run, record);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(record));
+  return file;
+};
+const restartRun = restartRecord("restart-run");
+/** The Node after the stop, as the resume stories' record expects it. @type {World} */
+const restartWorld = patched(healthyWorld(2), [
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  ...historyReplies("s1", IDLE_SAID),
+  ...historyReplies("s2", RESUMED_SAID),
+  [CUT_KEY, cutTurn("completed")],
+]);
+
+/**
+ * The client-gone record and the Node after it: s1 stayed idle; s2
+ * answered once, then a client sent its `Wait:` turn and got SIGINT while
+ * the turn ran; the Node, still the same process, finished the turn, and
+ * a later client read it completed with its answer.
+ * @typedef {{ code?: unknown; signal?: unknown; state: unknown }} Gone
+ * @typedef {{ alone: unknown; before: RestartRun["before"]; client: Gone; input: unknown; later: { answer: unknown; state: unknown }; nodePid: unknown; session: unknown; turn: unknown }} GoneRun
+ */
+const GONE_INPUT = "Wait: keep working with no client, run 1.";
+const GONE_ANSWER = `Heard: ${GONE_INPUT}`;
+/** @type {Said[]} */
+const GONE_BEFORE = WORKING_SAID.slice(0, 3).map((message) => ({
+  ...message,
+  turnId: "turn_1",
+}));
+/** The turn's input and answer as the transcript holds them. @type {Said} */
+const GONE_ASKED = { role: "user", text: GONE_INPUT, turnId: "turn_gone" };
+/** @type {Said} */
+const GONE_ANSWERED = {
+  role: "assistant",
+  text: GONE_ANSWER,
+  turnId: "turn_gone",
+};
+/** @type {Said[]} */
+const GONE_SAID = [
+  ...GONE_BEFORE,
+  GONE_ASKED,
+  { role: "tool", text: "git status", turnId: "turn_gone" },
+  GONE_ANSWERED,
+];
+/** @type {GoneRun} */
+const GONE_RUN = {
+  alone: "completed",
+  before: {
+    histories: { s1: IDLE_SAID, s2: GONE_BEFORE },
+    projects: [{ id: "project_1", name: "repository" }],
+    sessions: ["s1", "s2"],
+  },
+  client: { signal: "SIGINT", state: "running" },
+  input: GONE_INPUT,
+  later: { answer: GONE_ANSWER, state: "completed" },
+  nodePid: 4242,
+  session: "s2",
+  turn: "turn_gone",
+};
+/** The client-gone record file with `change`, if any, applied to a copy. @param {string} name @param {(run: GoneRun, record: { runs: GoneRun[] }) => void} [change] */
+const goneRecord = (name, change) => {
+  /** @type {{ runs: GoneRun[] }} */
+  const record = { runs: [JSON.parse(JSON.stringify(GONE_RUN))] };
+  const [run] = record.runs;
+  if (run !== undefined) change?.(run, record);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(record));
+  return file;
+};
+const goneRun = goneRecord("gone-run");
+const GONE_KEY = "session turn show turn_gone --include-content";
+/** The left turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
+const goneTurn = (state, input = GONE_INPUT) =>
+  ok("session turn show", {
+    turn: { id: "turn_gone", input: { text: input }, state },
+  });
+/** The Node after the client left, as the client-gone record expects it. @type {World} */
+const goneWorld = patched(healthyWorld(2), [
+  ["status", flat("status", { lifecycle: "ready", pid: 4242 })],
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  ...historyReplies("s1", IDLE_SAID),
+  ...historyReplies("s2", GONE_SAID),
+  [GONE_KEY, goneTurn("completed")],
+]);
+
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
+  ["client-gone"]: goneRun,
   fork: forkRun,
+  ["node-reach"]: reachRun,
+  ["node-settings"]: settingsRun,
+  ["provider-connect"]: providerRun,
+  ["release-channels"]: releaseRun,
   ["restore-source-stopped"]: recordedSource,
+  ["resume-after-kill"]: restartRun,
+  ["resume-after-restart"]: restartRun,
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
@@ -870,13 +1387,6 @@ const verify = (id, overrides = {}) => {
  * @typedef {{ subject: { seq: string; type: string } }} JournalItem
  * @typedef {Record<string, unknown>} Result
  */
-
-/** A deep copy of recorded JSON. @template T @param {T} value @returns {T} */
-const copied = (value) => {
-  /** @type {unknown} */
-  const parsed = JSON.parse(JSON.stringify(value));
-  return /** @type {T} */ (parsed);
-};
 
 /**
  * The recorded audit-trail reply whose arguments start with `prefix`, with
@@ -1027,12 +1537,6 @@ const AUDIT_FAILURES = [
     ],
   ],
 ];
-
-/** The result inside a recorded reply. @param {Reply} recorded @returns {Result} */
-const resultIn = (recorded) => {
-  const outer = /** @type {{ result: Result }} */ (recorded.body).result;
-  return /** @type {Result | undefined} */ (outer.result) ?? outer;
-};
 
 /** A copy of the recorded confirm-before-change call `key`. @param {string} key @returns {Reply} */
 const recordedReply = (key) => {
@@ -1267,296 +1771,6 @@ const CONFIRM_FAILURES = [
   ],
 ];
 
-/** A copy of the call `key` recorded in `trail`. @param {World} trail @param {string} key @returns {Reply} */
-const recordedIn = (trail, key) => {
-  const found = trail.find(([recorded]) => recorded === key);
-  assert.ok(found !== undefined, key);
-  return copied(found[1]);
-};
-
-/** The CLI call `key` recorded in `trail`, with `change` applied to a copy of its result. @param {World} trail @param {string} key @param {(result: Result) => void} change @returns {World} */
-const changedIn = (trail, key, change) => {
-  const copy = recordedIn(trail, key);
-  change(resultIn(copy));
-  return [[key, copy]];
-};
-
-/** The nth call recorded in `trail` whose key starts with `prefix`. @param {World} trail @param {string} prefix @param {number} index */
-const keyIn = (trail, prefix, index) => {
-  const key = trail
-    .map(([recorded]) => recorded)
-    .filter((recorded) => recorded.startsWith(prefix))[index];
-  assert.ok(key !== undefined, prefix);
-  return key;
-};
-
-/** A copy of the recorded team-roles call `key`. @param {string} key */
-const teamRecorded = (key) => recordedIn(teamTrail, key);
-
-/** The recorded team-roles CLI call `key`, changed. @param {string} key @param {(result: Result) => void} change */
-const teamChanged = (key, change) => changedIn(teamTrail, key, change);
-
-/** The nth recorded MCP call's key (`curl --silent --config -`). @param {number} call */
-const mcpKey = (call) => `text --silent --config -#${String(call)}`;
-
-/**
- * The recorded MCP call `call`, the nth `curl`, as its answer and HTTP status.
- * @param {number} call @returns {{ answer: Result; http: string }}
- */
-const mcpRecorded = (call) => {
-  const text = String(teamRecorded(mcpKey(call)).body);
-  const cut = text.lastIndexOf("\n");
-  return { answer: JSON.parse(text.slice(0, cut)), http: text.slice(cut + 1) };
-};
-
-/** `curl`'s output for `answer` and `http`. @param {Result} answer @param {string} http @returns {Reply} */
-const printed = (answer, http) => ({
-  body: `${JSON.stringify(answer)}\n${http}`,
-});
-
-/**
- * The recorded MCP call `call`, with `change` applied to a copy of its answer.
- * @param {number} call @param {(answer: Result) => void} change @returns {World}
- */
-const mcpChanged = (call, change) => {
-  const { answer, http } = mcpRecorded(call);
-  change(answer);
-  return [[mcpKey(call), printed(answer, http)]];
-};
-
-/** The recorded MCP call `call`, answered with HTTP `http` instead. @param {number} call @param {number} http @returns {World} */
-const mcpAnswered = (call, http) => {
-  const { answer } = mcpRecorded(call);
-  return [[mcpKey(call), printed(answer, String(http))]];
-};
-
-/** The nth recorded team-roles call whose key starts with `prefix`. @param {string} prefix @param {number} index */
-const teamKey = (prefix, index) => keyIn(teamTrail, prefix, index);
-
-/** The MCP calls in the order the verifier makes them. */
-const MCP = {
-  operatorAfterRevoke: 7,
-  operatorChange: 5,
-  operatorTools: 2,
-  readerChange: 4,
-  readerProjects: 3,
-  readerTools: 1,
-  revokedReader: 6,
-};
-const TEAM_RECEIPTS = "receipt list --limit 32";
-
-/** The recorded receipt list `key` with one more receipt. @param {string} key */
-const teamExtraReceipt = (key) =>
-  teamChanged(key, (result) => {
-    const items = /** @type {Listed[]} */ (result.items);
-    const [first] = items;
-    assert.ok(first !== undefined, key);
-    result.items = [...items, { ...first, receiptId: "receipt_extra" }];
-  });
-
-/** The recorded receipt `index` (0: the reader, 1: the operator, 2: the revocation) with `change` applied. @param {number} index @param {(receipt: Shown & Result) => void} change */
-const teamReceipt = (index, change) =>
-  teamChanged(teamKey("receipt show", index), (result) => {
-    change(/** @type {Shown & Result} */ (result.receipt));
-  });
-
-/** The reader's call to the tool that changes something, answered as the operator's was. */
-const readerProposed = () => {
-  const { answer, http } = mcpRecorded(MCP.operatorChange);
-  return [
-    /** @type {const} */ ([mcpKey(MCP.readerChange), printed(answer, http)]),
-  ];
-};
-
-/** A role check that lets a change through or refuses it for another cause, a receipt naming another actor, a preview or call that wrote something, and a revoked token that still works: each fails the team-roles story for its own reason. @type {ReadonlyArray<readonly [RegExp, World]>} */
-const TEAM_FAILURES = [
-  [
-    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, no error/u,
-    readerProposed(),
-  ],
-  [
-    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, -32601 Tool 'node_update_pause' not found/u,
-    mcpChanged(MCP.readerChange, (answer) => {
-      /** @type {Result} */ (answer.error).code = -32_601;
-    }),
-  ],
-  [
-    /the reader's node_update_pause was not refused as a tool outside its list \(-32602\): HTTP 200, -32602 Tool 'node_update_pause' is not allowed/u,
-    mcpChanged(MCP.readerChange, (answer) => {
-      answer.error = {
-        code: -32_602,
-        message: "Tool 'node_update_pause' is not allowed",
-      };
-    }),
-  ],
-  [
-    /the reader's node_update_pause was not refused .*: HTTP 403/u,
-    mcpAnswered(MCP.readerChange, 403),
-  ],
-  [
-    /the receipt for team-reader names actor_other as its actor, not actor_local_user/u,
-    teamReceipt(0, (receipt) => {
-      receipt.actorId = "actor_other";
-    }),
-  ],
-  [
-    /the receipt for team-operator names undefined as its actor/u,
-    teamReceipt(1, (receipt) => {
-      delete receipt.actorId;
-    }),
-  ],
-  [
-    /the receipt for team-reader names principal_\w+ as its actor, not actor_local_user/u,
-    teamReceipt(2, (receipt) => {
-      receipt.actorId = receipt.target.id;
-    }),
-  ],
-  [
-    /the receipt for team-reader names node\.principal\.confirm failed/u,
-    teamReceipt(0, (receipt) => {
-      receipt.state = "failed";
-    }),
-  ],
-  [
-    /after the preview of team-reader, the Node holds 5 receipts, not the 4 it held/u,
-    teamExtraReceipt(`${TEAM_RECEIPTS}#2`),
-  ],
-  [
-    /the confirmation for team-operator added 2 receipts, not its one/u,
-    teamExtraReceipt(`${TEAM_RECEIPTS}#6`),
-  ],
-  [
-    /after the bots' calls, the Node holds 7 receipts, not the 6 it held/u,
-    teamExtraReceipt(`${TEAM_RECEIPTS}#8`),
-  ],
-  [
-    /after the preview of team-reader, the bots are \[team-reader reader active\], not \[\]/u,
-    teamChanged("principal list#3", (result) => {
-      result.principals = resultIn(teamRecorded("principal list#4")).principals;
-    }),
-  ],
-  [
-    /the confirmation of team-reader added team-reader as reader, active, with no token/u,
-    teamChanged("principal add bot --confirm-stdin#1", (result) => {
-      delete result.token;
-    }),
-  ],
-  [
-    /the reader lists \d+ tools, node_update_pause of them changing something/u,
-    mcpChanged(MCP.readerTools, (answer) => {
-      const tools = /** @type {Result[]} */ (
-        /** @type {Result} */ (answer.result).tools
-      );
-      tools.push({
-        annotations: { readOnlyHint: false },
-        name: "node_update_pause",
-      });
-    }),
-  ],
-  [
-    /the reader lists node_update_pause/u,
-    mcpChanged(MCP.readerTools, (answer) => {
-      /** @type {Result[]} */ (
-        /** @type {Result} */ (answer.result).tools
-      ).push({
-        annotations: { readOnlyHint: true },
-        name: "node_update_pause",
-      });
-    }),
-  ],
-  [
-    /the operator does not list node_update_pause/u,
-    mcpChanged(MCP.operatorTools, (answer) => {
-      const result = /** @type {Result} */ (answer.result);
-      result.tools = /** @type {Result[]} */ (result.tools).filter(
-        ({ name }) => name !== "node_update_pause",
-      );
-    }),
-  ],
-  [
-    /the reader's project_list answers \[\], not the CLI's \[project_\w+\]/u,
-    mcpChanged(MCP.readerProjects, (answer) => {
-      const [content] = /** @type {Array<{ text: string }>} */ (
-        /** @type {Result} */ (answer.result).content
-      );
-      assert.ok(content !== undefined);
-      content.text = JSON.stringify({ items: [], method: "project.list" });
-    }),
-  ],
-  [
-    /the operator's node_update_pause did not answer: HTTP 200, Tool 'node_update_pause' not found/u,
-    mcpChanged(MCP.operatorChange, (answer) => {
-      delete answer.result;
-      answer.error = {
-        code: -32_602,
-        message: "Tool 'node_update_pause' not found",
-      };
-    }),
-  ],
-  [
-    /the operator's node_update_pause answered confirmation_required for principal_\w+, not a confirmation request for a person/u,
-    mcpChanged(MCP.operatorChange, (answer) => {
-      const [content] = /** @type {Array<{ text: string }>} */ (
-        /** @type {Result} */ (answer.result).content
-      );
-      assert.ok(content !== undefined);
-      content.text = JSON.stringify({
-        ...JSON.parse(content.text),
-        principalId: "principal_other",
-      });
-    }),
-  ],
-  [
-    /the inbox holds 0 items, not the operator's one proposal/u,
-    teamChanged("inbox list#1", (result) => {
-      result.items = [];
-    }),
-  ],
-  [
-    /the proposal in the inbox names node\.update\.pause by principal_other, pending/u,
-    teamChanged(teamKey("inbox show", 0), (result) => {
-      /** @type {Result} */ (result.confirmation).principalId =
-        "principal_other";
-    }),
-  ],
-  [
-    /the revocation left principal_\w+ active/u,
-    teamChanged("principal revoke --confirm-stdin#1", (result) => {
-      result.state = "active";
-    }),
-  ],
-  [
-    /after the revocation, the bots are \[team-operator operator active, team-reader reader active\]/u,
-    teamChanged("principal list#10", (result) => {
-      result.principals = resultIn(teamRecorded("principal list#9")).principals;
-    }),
-  ],
-  [
-    /the revoked reader's token answered HTTP 200 , not 401 authentication_failed/u,
-    [[mcpKey(MCP.revokedReader), teamRecorded(mcpKey(MCP.readerTools))]],
-  ],
-  [
-    /the revoked reader's token answered HTTP 401 frame_invalid, not 401 authentication_failed/u,
-    mcpChanged(MCP.revokedReader, (answer) => {
-      const payload = /** @type {Result} */ (answer.payload);
-      /** @type {Result} */ (payload.error).code = "frame_invalid";
-    }),
-  ],
-  [
-    /the revoked reader's token answered HTTP 403 authentication_failed, not 401 authentication_failed/u,
-    mcpAnswered(MCP.revokedReader, 403),
-  ],
-  [
-    /team-operator could not list its tools: HTTP 401/u,
-    [
-      [
-        mcpKey(MCP.operatorAfterRevoke),
-        teamRecorded(mcpKey(MCP.revokedReader)),
-      ],
-    ],
-  ],
-];
-
 /** The nth recorded parallel-sessions call starting `prefix`. @param {string} prefix @param {number} [index] */
 const parallelKey = (prefix, index = 0) => keyIn(parallelTrail, prefix, index);
 
@@ -1722,7 +1936,6 @@ const MUTATIONS = [
     [[historyKey("s1"), transcript("Remember the codeword marigold", "")]],
   ],
   ["confirm-before-change", CONFIRM_FAILURES[0]?.[1] ?? []],
-  ["team-roles", TEAM_FAILURES[0]?.[1] ?? []],
   [
     "sandbox",
     [[HOST_AUTHORITY, ok("session create", { items: [{ sessionId: "s9" }] })]],
@@ -1760,8 +1973,25 @@ const MUTATIONS = [
     ],
   ],
   ["install", [["version", flat("version", { name: "other", version: "1" })]]],
+  [
+    "release-channels",
+    [["version", flat("version", { name: "maia", version: "0.1.0" })]],
+  ],
   ["json-scripting", [["receipt list", refusal(70)]]],
   ["login-reuse", [["connection list", ok("connection list", { items: [] })]]],
+  [
+    "node-reach",
+    [
+      [
+        "node reach show",
+        ok("node reach show", {
+          bind: { address: "127.0.0.2", port: 41_000 },
+          state: "listening",
+        }),
+      ],
+    ],
+  ],
+  ["node-settings", [["node status", nodeStatus(8)]]],
   ["long-task", [[LIST, list(stuck)]]],
   ["multi-repository", [[LIST, list(stuck)]]],
   [
@@ -1863,17 +2093,25 @@ void test("without a CLI only the uninstall story passes", () => {
   });
 });
 
+/** The built-in mutations, then each cases module's first failure. @type {ReadonlyArray<readonly [string, World]>} */
+const EVERY_MUTATION = [
+  ...MUTATIONS,
+  ...discovered.map(
+    ({ failures, id }) => /** @type {const} */ ([id, failures[0]?.[1] ?? []]),
+  ),
+];
+
 void test("every story fails when its own outcome is missing", () => {
   const settled = ids.filter((id) => source(id).includes("settledNode();"));
-  const covered = new Set(MUTATIONS.map(([id]) => id));
+  const covered = new Set(EVERY_MUTATION.map(([id]) => id));
   assert.deepEqual(
     ids.filter(
       (id) => !covered.has(id) && !unchecked.has(id) && !settled.includes(id),
     ),
     [],
-    "a story needs an entry in MUTATIONS",
+    "a story needs an entry in MUTATIONS or a cases module with failures",
   );
-  MUTATIONS.forEach(([id, replies]) => {
+  EVERY_MUTATION.forEach(([id, replies]) => {
     const world = patched(worldOf(id), replies);
     const { reason, status } = verify(id, { world });
     assert.equal(status, 1, `${id} still passes: ${reason ?? "no reason"}`);
@@ -2288,18 +2526,29 @@ void test("the parallel-sessions replies recorded from a canary pass, and fail o
   assert.deepEqual(missed, []);
 });
 
-void test("the team-roles replies recorded from a canary pass, and fail on a change the reader's role lets through or refuses for another cause, a receipt naming another actor, a preview or call that wrote something, and a revoked token that still works", () => {
-  const { reason, status } = verify("team-roles", { world: teamTrail });
-  assert.equal(status, 0, reason);
-  const missed = TEAM_FAILURES.flatMap(([expected, replies]) => {
-    const { reason: said = "", status: code } = verify("team-roles", {
-      world: patched(teamTrail, replies),
+void test("each story's own cases pass on their world and fail each planted change for its named reason", () => {
+  CASES.forEach(({ failures, world }, id) => {
+    const { reason, status } = verify(id, { world });
+    assert.equal(status, 0, `${id}: ${reason ?? "no reason"}`);
+    const missed = failures.flatMap(([expected, replies]) => {
+      const { reason: said = "", status: code } = verify(id, {
+        world: patched(world, replies),
+      });
+      return code === 1 && expected.test(said)
+        ? []
+        : [`${id} ${String(expected)}: exit ${String(code)}, ${said}`];
     });
-    return code === 1 && expected.test(said)
-      ? []
-      : [`${String(expected)}: exit ${String(code)}, ${said}`];
+    assert.deepEqual(missed, []);
   });
-  assert.deepEqual(missed, []);
+});
+
+void test("a story keeps its cases in one place: a cases module or this file's built-in maps", () => {
+  const builtIn = new Set(MUTATIONS.map(([id]) => id));
+  assert.deepEqual(
+    [...CASES.keys()].filter((id) => builtIn.has(id) || !ids.includes(id)),
+    [],
+    "a cases module needs its story's verifier and no MUTATIONS entry",
+  );
 });
 
 void test("the fake CLI reads piped input to the end, so the caller never writes to a closed pipe", () => {
@@ -2995,4 +3244,1804 @@ void test("the steer story fails on a message that only queued behind the runnin
     }),
   });
   assert.equal(other.status, 1, other.reason ?? "no reason");
+});
+
+/** The record's refusal at `index`, to change in place. @param {SettingsRun} run @param {number} index @returns {SettingsRefusal} */
+const refusalAt = (run, index) => {
+  const refusal = run.refused[index];
+  assert.ok(refusal !== undefined, String(index));
+  return refusal;
+};
+
+/** What a Node that breaks the node-settings promise looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [RegExp, World, ((run: SettingsRun) => void)?]>} */
+const SETTINGS_FAILURES = [
+  [
+    /maia node start with a bad node\.max_active_sessions exited 0, not 70/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).cli = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia status with a bad node\.fake_unknown_key exited 69, not 70/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).status.code = 69;
+    },
+  ],
+  [
+    /maia-node with a bad node\.max_active_sessions exited 0, not 70/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).node = {
+        code: 0,
+        output: "Maia Node ready",
+        timedOut: false,
+      };
+    },
+  ],
+  [
+    /maia node start's refusal of a bad node\.max_active_sessions prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).cli.output = settingsRefusal(
+        "node.max_active_sessions",
+        'Expected number, got "fake-planted-value"',
+      );
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.max_active_sessions prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).status.output = settingsRefusal(
+        "node.max_active_sessions",
+        "6400 is above 64",
+      );
+    },
+  ],
+  [
+    /maia-node's refusal of a bad node\.fake_unknown_key prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).node.output = settingsRefusal(
+        "node.fake_unknown_key",
+        "unknown setting, set to fake-planted-value",
+      );
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.fake_unknown_key does not name the key/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).status.output =
+        `maia: ${SETTINGS_CONFIG}: unknown setting\n`;
+    },
+  ],
+  [
+    /maia-node's refusal of a bad node\.max_active_sessions does not name the key/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).node.output = "Expected number\n";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, 1 Node port\(s\) under the root accept a connection/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).listening = 1;
+    },
+  ],
+  [
+    /saw no port of the running Node/u,
+    [],
+    (run) => {
+      run.listeningUp = 0;
+    },
+  ],
+  [
+    /the run tried no bad telemetry\.enabled/u,
+    [],
+    (run) => {
+      run.refused.pop();
+    },
+  ],
+  [
+    /the run tried a bad setting twice/u,
+    [],
+    (run) => {
+      run.refused[2] = refusalAt(run, 0);
+    },
+  ],
+  [
+    /the run tried no unknown key/u,
+    [],
+    (run) => {
+      run.refused[2] = refusalOf(
+        "node.max_active_sessions",
+        '"other-fake-value"',
+        "Expected number",
+      );
+    },
+  ],
+  [
+    /read a cap of 8 at start, not the 5/u,
+    [],
+    (run) => {
+      run.started = 8;
+    },
+  ],
+  [
+    /after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=7, the Node's cap is 8, not the 1/u,
+    [["node status", nodeStatus(8)]],
+  ],
+  [
+    /after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=7, the Node's cap is 7, not the 1/u,
+    [["node status", nodeStatus(7)]],
+  ],
+  [
+    /a Node with no such keys has a cap of 5 and 2 account slots, not 8 and 2/u,
+    [],
+    (run) => {
+      run.defaultCap = 5;
+    },
+  ],
+  [
+    /a Node with no such keys has a cap of 8 and 2 account slots, not 8 and 2/u,
+    [],
+    (run) => {
+      run.defaultCap = "8";
+    },
+  ],
+  [
+    /a Node with no such keys has a cap of 8 and 3 account slots, not 8 and 2/u,
+    [["node status", nodeStatus(1, 3)]],
+  ],
+  [
+    /a Node with no such keys has a cap of 8 and undefined account slots/u,
+    [["node status", flat("node status", {})]],
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      run.cap = 8;
+      run.started = 8;
+      run.whileRunning = 8;
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      delete run.cap;
+      delete run.started;
+      delete run.whileRunning;
+    },
+  ],
+  [
+    /the running Node took the cap of 1 written after its start, not the 5 it read at start/u,
+    [],
+    (run) => {
+      run.whileRunning = 1;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(5)]],
+    (run) => {
+      run.lastCap = 5;
+      run.profiles.cap = 5;
+      run.saturated.refusal = { code: "saturated", measured: 1, required: 5 };
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(7)]],
+    (run) => {
+      run.lastCap = 7;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(8)]],
+    (run) => {
+      run.lastCap = 8;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.lastCap;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.legacyCap;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file undefined and NODE_EXTRA_CA_CERTS undefined/u,
+    [],
+    (run) => {
+      delete run.lastStart;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file "\/etc\/ssl\/ca\.pem"/u,
+    [],
+    (run) => {
+      run.lastStart = { ...run.lastStart, caFile: '"/etc/ssl/ca.pem"' };
+    },
+  ],
+  [
+    /and NODE_EXTRA_CA_CERTS undefined, not a file it cannot read/u,
+    [],
+    (run) => {
+      run.lastStart = { caFile: run.lastStart?.caFile };
+    },
+  ],
+  [
+    /the run tried no bare word that is no TOML value/u,
+    [],
+    (run) => {
+      run.refused.splice(3, 1);
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.auto_resume_limit does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(
+        ({ key }) => key === "node.auto_resume_limit",
+      );
+      assert.ok(refusal !== undefined);
+      refusal.status.output = "x:2: node.auto_resume_limit: bad\n";
+    },
+  ],
+  [
+    /maia-node with a certificate file that holds no certificate exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file that holds no certificate prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem.output =
+        "network.ca_file holds fake-planted-value, no certificate.\n";
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["/maia.sqlite", "c3d4/maia.sqlite"];
+      run.profiles.ports = ["c3d4/loopback-port", "/loopback-port"];
+    },
+  ],
+  [
+    /saw no process of the running Node/u,
+    [],
+    (run) => {
+      run.runningUp = 0;
+    },
+  ],
+  [
+    /saw no process of the running Node/u,
+    [],
+    (run) => {
+      run.runningUp = "1";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, 1 process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).running = 1;
+    },
+  ],
+  [
+    /after a bad telemetry\.enabled, undefined process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      delete refusalAt(run, run.refused.length - 1).running;
+    },
+  ],
+  [
+    /maia-node's refusal of a bad log\.level does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(({ key }) => key === "log.level");
+      assert.ok(refusal !== undefined);
+      refusal.node.output = 'log.level: Expected "error" | "warn"\n';
+    },
+  ],
+  [
+    /maia-node with a root too long for its socket exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.rootTooLong = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node with a certificate file it cannot read still ran at its deadline/u,
+    [],
+    (run) => {
+      run.nodeOnly.caUnreadable.timedOut = true;
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file it cannot read does not name network\.ca_file/u,
+    [],
+    (run) => {
+      run.nodeOnly.caUnreadable.output = "A file could not be read.\n";
+    },
+  ],
+  [
+    /maia-node's refusal of a root too long for its socket prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.rootTooLong.output =
+        "runtime.root /fake-planted-value is too long.\n";
+    },
+  ],
+  [
+    /after the values the Node alone refuses, 1 process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      run.nodeOnly.running = 1;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      run.profiles.profilePid = 101;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      delete run.profiles.profilePid;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      run.profiles.pid = "101";
+    },
+  ],
+  [
+    /the dev2 profile's Node has a cap of 8, not the 1 the shared config\.toml set/u,
+    [],
+    (run) => {
+      run.profiles.cap = 8;
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/maia.sqlite"];
+      run.profiles.ports = ["a1b2/loopback-port"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/state/maia.sqlite", "c3d4/maia.sqlite"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases.push("c3d4/maia.sqlite");
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports.push("c3d4/old/loopback-port");
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/maia.sqlite", "home/c3d4/maia.sqlite"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports = ["a1b2/loopback-port", "e5f6/loopback-port"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports = ["a1b2/loopback-port"];
+    },
+  ],
+  [
+    /placement answers undefined, not the cap's refusal/u,
+    [],
+    (run) => {
+      Reflect.deleteProperty(run, "saturated");
+    },
+  ],
+  [
+    /placement answers \{"ready":true\}, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated = { ready: true };
+    },
+  ],
+  [
+    /placement answers \{"ready":true,"refusal":.*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.ready = true;
+    },
+  ],
+  [
+    /placement answers .*not_installed.*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "not_installed" };
+    },
+  ],
+  [
+    /placement answers .*"saturation":"host".*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.refusal = {
+        code: "saturated",
+        measured: 1,
+        required: 1,
+        saturation: "host",
+      };
+    },
+  ],
+  [
+    /placement answers \{"ready":false\}, not the cap's refusal/u,
+    [],
+    (run) => {
+      delete run.saturated.refusal;
+    },
+  ],
+  [
+    /the cap's refusal counts 0 active of 1, not 1 of 1/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "saturated", measured: 0, required: 1 };
+    },
+  ],
+  [
+    /the cap's refusal counts 1 active of 5, not 1 of 1/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "saturated", measured: 1, required: 5 };
+    },
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "", name: "repository" }] }),
+      ],
+    ],
+  ],
+  [
+    /a plan with a changed digest exited 0, not a digest refusal/u,
+    [],
+    (run) => {
+      run.setup.tampered = {
+        code: 0,
+        output:
+          '{"ok":true,"result":{"result":{"plan":{"digest":"sha256:0a2c"}}}}\n',
+        timedOut: false,
+      };
+    },
+  ],
+  [
+    /a plan with a changed digest exited 64, not a digest refusal/u,
+    [],
+    (run) => {
+      run.setup.tampered = {
+        code: 64,
+        output:
+          '{"error":{"code":"invalid_argument","message":"maxSessions is out of range."},"ok":false}\n',
+        timedOut: false,
+      };
+    },
+  ],
+  [
+    /a plan with a changed digest created an account or a Project/u,
+    [],
+    (run) => {
+      run.setup.afterTamper.connections = 1;
+    },
+  ],
+  [
+    /a plan with a changed digest created an account or a Project/u,
+    [],
+    (run) => {
+      run.setup.afterTamper.projects = 1;
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = "sha256:01f0";
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = undefined;
+      run.setup.previewed = undefined;
+    },
+  ],
+  [
+    /the Node holds no single account and Project creation/u,
+    [
+      [
+        receiptsKey("project.register"),
+        flat("receipt list", { items: [{}, {}] }),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has 2 Session slots, not the file's 3/u,
+    [["connection list", codexAccount(2)]],
+  ],
+  [
+    /the setup file asks for the default Session slots/u,
+    [["connection list", codexAccount(2)]],
+    (run) => {
+      run.setup.slots = 2;
+    },
+  ],
+  [
+    /the setup file asks for the default Session slots/u,
+    [["connection list", codexAccount()]],
+    (run) => {
+      delete run.setup.slots;
+    },
+  ],
+  [
+    /a Node with no such keys has a cap of 8 and 2 account slots, not 8 and 2/u,
+    [["node status", nodeStatus(1, "2")]],
+  ],
+  [
+    /the Node holds no single codex-cli account/u,
+    [["connection list", ok("connection list", { items: [] })]],
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [["project list", ok("project list", { items: [{ name: "other" }] })]],
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "other" }] }),
+      ],
+    ],
+  ],
+  [
+    /the Node holds no single codex-cli account/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [
+            {
+              connectionId: "conn_codex",
+              executor: "claude-code",
+              maxConcurrentSessions: 3,
+              name: "claude",
+            },
+          ],
+        }),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [[SETTINGS_GRANTS, projectGrants([])]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [[SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, state: "revoked" }])]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([{ ...ACTIVE_GRANT, connectionId: "conn_other" }]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([
+          { ...ACTIVE_GRANT, scope: { id: "project_1", kind: "workspace" } },
+        ]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([
+          { ...ACTIVE_GRANT, scope: { id: "project_2", kind: "project" } },
+        ]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has no connection ID/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [{ executor: "codex-cli", maxConcurrentSessions: 3 }],
+        }),
+      ],
+      [
+        SETTINGS_GRANTS,
+        projectGrants([{ scope: ACTIVE_GRANT.scope, state: "active" }]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has no connection ID/u,
+    [
+      ["connection list", codexAccount(3, "")],
+      [SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, connectionId: "" }])],
+    ],
+  ],
+  [
+    /the run recorded no Project name of the plan/u,
+    [["project list", ok("project list", { items: [{ id: "project_1" }] })]],
+    (run) => {
+      delete run.setup.project;
+    },
+  ],
+  [
+    /the run recorded no Project name of the plan/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "" }] }),
+      ],
+    ],
+    (run) => {
+      run.setup.project = "";
+    },
+  ],
+  [
+    /the run recorded no digest of the plan it changed/u,
+    [],
+    (run) => {
+      delete run.setup.digest;
+    },
+  ],
+  [
+    /the run recorded no digest of the plan it changed/u,
+    [],
+    (run) => {
+      run.setup.digest = "";
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = "";
+      run.setup.previewed = "";
+    },
+  ],
+  [
+    /the Node holds no single account and Project creation/u,
+    [
+      [
+        receiptsKey("connection.create"),
+        flat("receipt list", { items: [{}, {}] }),
+      ],
+    ],
+  ],
+  [
+    /saw no port of the running Node/u,
+    [],
+    (run) => {
+      run.listeningUp = "1";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, the root names no Node port/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).ports = 0;
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, the root names no Node port/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).ports = "1";
+    },
+  ],
+  [
+    /maia-node with a bad node\.fake_unknown_key still ran at its deadline/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).node.timedOut = true;
+    },
+  ],
+  [
+    /maia node start with a bad node\.max_active_sessions still ran at its deadline/u,
+    [],
+    (run) => {
+      delete refusalAt(run, 0).cli.timedOut;
+    },
+  ],
+  [
+    /maia status with a bad node\.max_active_sessions still ran at its deadline/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).status.timedOut = true;
+    },
+  ],
+];
+
+void test("node-settings fails when a bad setting is accepted or printed, when a setting does not take effect, and when a changed plan is applied", () => {
+  SETTINGS_FAILURES.forEach(([reason, replies, change], index) => {
+    const failed = verify("node-settings", {
+      expected: settingsRecord(`node-settings-${String(index)}`, change),
+      world: patched(settingsWorld, replies),
+    });
+    assert.equal(
+      failed.status,
+      1,
+      `${String(index)}: ${failed.reason ?? "no reason"}`,
+    );
+    assert.match(failed.reason ?? "", reason);
+  });
+});
+
+void test("node-settings without a record of the run is unsupported", () => {
+  const { reason, status } = verify("node-settings", {
+    expected: undefined,
+  });
+  assert.equal(status, 3, reason ?? "no reason");
+});
+
+/** s2's transcript after the stop with `change` applied to a copy. @param {(said: Said[]) => void} change @returns {World} */
+const resumedAs = (change) => {
+  /** @type {Said[]} */
+  const said = JSON.parse(JSON.stringify(RESUMED_SAID));
+  change(said);
+  return historyReplies("s2", said);
+};
+/** The index of s2's message with this text and turn. @param {Said[]} said @param {string} text @param {string} [turnId] */
+const indexOf = (said, text, turnId) =>
+  said.findIndex(
+    (message) => message.text === text && message.turnId === turnId,
+  );
+
+/** s2's transcript with every answer of `turnId` holding `text`. @param {string} turnId @param {string} text @returns {World} */
+const answered = (turnId, text) =>
+  resumedAs((said) => {
+    said.forEach((message) => {
+      if (message.role === "assistant" && message.turnId === turnId)
+        message.text = text;
+    });
+  });
+
+/** What a Node that breaks the restart promise looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [RegExp, World, ((run: RestartRun, record: { runs: RestartRun[] }) => void)?]>} */
+const RESTART_FAILURES = [
+  [
+    /the Project project_1 \(repository\) is gone or renamed/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    /the Project project_1 \(repository\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "other" }] }),
+      ],
+    ],
+  ],
+  [
+    /the Project project_1 \(repository\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", {
+          items: [{ id: "project_2", name: "repository" }],
+        }),
+      ],
+    ],
+  ],
+  [
+    /s1 lost or changed its message 0 after the restart/u,
+    historyReplies(
+      "s1",
+      IDLE_SAID.map((message, index) =>
+        index === 0 ? { ...message, role: "assistant" } : message,
+      ),
+    ),
+  ],
+  [
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 1);
+      const answer = said[indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut")];
+      if (answer !== undefined) answer.text = RESUME_NOTE;
+    }),
+  ],
+  [
+    /the Session s9 is gone after the restart/u,
+    [],
+    (run) => {
+      run.before.sessions.push("s9");
+    },
+  ],
+  [
+    /s1 lost or changed its message 1 after the restart/u,
+    historyReplies(
+      "s1",
+      [IDLE_SAID[0], IDLE_SAID[2]].flatMap((message) =>
+        message === undefined ? [] : [message],
+      ),
+    ),
+  ],
+  [
+    /s1 lost or changed its message 0 after the restart/u,
+    historyReplies("s1", [...IDLE_SAID].reverse()),
+  ],
+  [
+    /s2 lost or changed its message 3 after the restart/u,
+    resumedAs((said) => {
+      said.splice(3, 1);
+    }),
+  ],
+  [
+    /s2 lost or changed its message 0 after the restart/u,
+    resumedAs((said) => {
+      said[0] = { role: "user", text: "Reply with the word fig" };
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 1);
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      const note = said[indexOf(said, RESUME_NOTE, "turn_cut")];
+      if (note !== undefined) note.turnId = "turn_new";
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      const note = said[indexOf(said, RESUME_NOTE, "turn_cut")];
+      if (note !== undefined) note.text = "Continue.";
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
+    [],
+    (run) => {
+      run.before.histories.s2?.push(...RESUMED_SAID.slice(4, 6));
+    },
+  ],
+  [
+    /s2: the cut turn turn_cut did not complete as itself/u,
+    [[CUT_KEY, cutTurn("failed")]],
+  ],
+  [
+    /s2: the cut turn turn_cut did not complete as itself/u,
+    [[CUT_KEY, cutTurn("completed", "Continue.")]],
+  ],
+  [
+    /s2: the cut turn turn_cut answered 2 time\(s\), not once after its resume note/u,
+    resumedAs((said) => {
+      said.splice(7, 0, {
+        role: "assistant",
+        text: "Done",
+        turnId: "turn_cut",
+      });
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once after its resume note/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"), 1);
+    }),
+  ],
+  [
+    /s2: the cut turn's input was sent again as a new turn/u,
+    resumedAs((said) => {
+      said.push(
+        { role: "user", text: CUT, turnId: "turn_redo" },
+        { role: "assistant", text: "Heard", turnId: "turn_redo" },
+      );
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, QUEUED, "turn_q"), 3);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.push(
+        { role: "user", text: QUEUED, turnId: "turn_q2" },
+        { role: "assistant", text: "Heard again", turnId: "turn_q2" },
+      );
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const queued = said.splice(indexOf(said, QUEUED, "turn_q"), 3);
+      said.splice(4, 0, ...queued);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, `Heard: ${QUEUED}`, "turn_q"), 1);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, `Heard: ${QUEUED}`, "turn_q"), 0, {
+        role: "assistant",
+        text: "Heard twice",
+        turnId: "turn_q",
+      });
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.forEach((message) => {
+        if (message.turnId === "turn_q") delete message.turnId;
+      });
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const queued = said[indexOf(said, QUEUED, "turn_q")];
+      if (queued !== undefined) queued.turnId = "turn_cut";
+    }),
+  ],
+  [
+    /the run recorded no stop/u,
+    [],
+    (_, record) => {
+      record.runs = [];
+    },
+  ],
+  [
+    /the run recorded no cut turn and queued message/u,
+    [],
+    (run) => {
+      run.working = "";
+    },
+  ],
+  [
+    /the run recorded no cut turn and queued message/u,
+    [],
+    (run) => {
+      delete run.queued;
+    },
+  ],
+  [
+    /the run recorded no Project or Session/u,
+    [],
+    (run) => {
+      run.before.projects = [];
+    },
+  ],
+  [
+    /the run recorded no Project or Session/u,
+    [],
+    (run) => {
+      run.before.sessions = [];
+    },
+  ],
+  [
+    /the run recorded no transcript of s1/u,
+    [],
+    (run) => {
+      run.before.histories.s1 = [];
+    },
+  ],
+  [
+    /the Project {2}\(repository\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "", name: "repository" }] }),
+      ],
+    ],
+    (run) => {
+      run.before.projects = [{ id: "", name: "repository" }];
+    },
+  ],
+  [
+    /the Session {2}is gone after the restart/u,
+    [],
+    (run) => {
+      run.before.sessions.push("");
+    },
+  ],
+  [
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once after its resume note/u,
+    answered("turn_cut", ""),
+  ],
+  [
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once after its resume note/u,
+    answered("turn_cut", " \n"),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    answered("turn_q", ""),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    answered("turn_q", " \n"),
+  ],
+  [
+    /s2: the cut turn turn_cut answered 1 time\(s\), not once after its resume note/u,
+    resumedAs((said) => {
+      const [answer] = said.splice(
+        indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"),
+        1,
+      );
+      if (answer !== undefined)
+        said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 0, answer);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const queued = said.splice(indexOf(said, QUEUED, "turn_q"), 3);
+      said.splice(
+        indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"),
+        0,
+        ...queued,
+      );
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const [answer] = said.splice(
+        indexOf(said, `Heard: ${QUEUED}`, "turn_q"),
+        1,
+      );
+      if (answer !== undefined)
+        said.splice(indexOf(said, QUEUED, "turn_q"), 0, answer);
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds 2 resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      said.push({ role: "user", text: RESUME_NOTE, turnId: "turn_cut" });
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds 1 resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      said.forEach((message, index) => {
+        message.index = index + 10;
+      });
+    }),
+    (run) => {
+      run.before.histories.s2?.push(...RESUMED_SAID.slice(4, 6));
+    },
+  ],
+  [
+    /the run recorded no transcript of s1/u,
+    [],
+    (run) => {
+      delete run.before.histories.s1;
+    },
+  ],
+  [
+    /the Project project_1 \(\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "" }] }),
+      ],
+    ],
+    (run) => {
+      run.before.projects = [{ id: "project_1", name: "" }];
+    },
+  ],
+  [
+    /s2: the cut turn turn_cut holds 1 resume note\(s\), not one after the recorded transcript/u,
+    [],
+    (run) => {
+      delete run.before.histories.s2;
+      run.before.sessions = ["s1"];
+    },
+  ],
+];
+
+void test("resume-after-kill and resume-after-restart fail when the Node loses or changes what it held, or does not resume the cut turn as itself", () => {
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    RESTART_FAILURES.forEach(([reason, replies, change], index) => {
+      const failed = verify(id, {
+        expected: restartRecord(`${id}-${String(index)}`, change),
+        world: patched(restartWorld, replies),
+      });
+      assert.equal(
+        failed.status,
+        1,
+        `${id} ${String(index)}: ${failed.reason ?? "no reason"}`,
+      );
+      assert.match(failed.reason ?? "", reason, `${id} ${String(index)}`);
+    });
+  });
+});
+
+void test("resume-after-kill and resume-after-restart pass when the agent repeats a message word for word in its answer", () => {
+  const echoed = resumedAs((said) => {
+    said.forEach((message) => {
+      if (message.turnId === "turn_q" && message.role === "assistant")
+        message.text = QUEUED;
+      if (message.turnId === "turn_cut" && message.role === "assistant")
+        message.text = CUT;
+    });
+  });
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    const { reason, status } = verify(id, {
+      world: patched(restartWorld, echoed),
+    });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+/** 30 turns s2 held before the run, 60 messages: more than one page. @type {Said[]} */
+const EARLIER_SAID = Array.from({ length: 30 }, (_, turn) => [
+  {
+    role: "user",
+    text: `Earlier ask ${String(turn)}`,
+    turnId: `turn_e${String(turn)}`,
+  },
+  {
+    role: "assistant",
+    text: `Earlier answer ${String(turn)}`,
+    turnId: `turn_e${String(turn)}`,
+  },
+]).flat();
+
+void test("resume-after-kill and resume-after-restart read every page of a transcript longer than one page", () => {
+  const long = historyReplies("s2", [...EARLIER_SAID, ...RESUMED_SAID]);
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    const { reason, status } = verify(id, {
+      expected: restartRecord(`${id}-long`, (run) => {
+        run.before.histories.s2 = [...EARLIER_SAID, ...WORKING_SAID];
+      }),
+      world: patched(restartWorld, long),
+    });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+void test("resume-after-kill and resume-after-restart without a record of the run are unsupported", () => {
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    const { reason, status } = verify(id, { expected: undefined });
+    assert.equal(status, 3, reason ?? "no reason");
+  });
+});
+
+/** s2's transcript after the client left, with `change` applied to a copy. @param {(said: Said[]) => void} change @returns {World} */
+const goneAs = (change) => {
+  /** @type {Said[]} */
+  const said = JSON.parse(JSON.stringify(GONE_SAID));
+  change(said);
+  return historyReplies("s2", said);
+};
+/** The tail's failure for `count` messages after the recorded transcript. @param {number} count */
+const goneTail = (count) =>
+  new RegExp(
+    `s2: after the recorded transcript the history holds ${String(count)} message\\(s\\), not the turn turn_gone alone`,
+    "u",
+  );
+
+/** What a Node that drops or redoes a turn its client left looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [string, RegExp, World, ((run: GoneRun, record: { runs: GoneRun[] }) => void)?]>} */
+const GONE_FAILURES = [
+  [
+    "the client waited for the end instead of leaving",
+    /s2: the client ended by 0 with its turn completed, not by SIGINT/u,
+    [],
+    (run) => {
+      run.client = { code: 0, state: "completed" };
+    },
+  ],
+  [
+    "the client left after its turn had ended",
+    /s2: the client ended by SIGINT with its turn completed, not by SIGINT while it ran/u,
+    [],
+    (run) => {
+      run.client.state = "completed";
+    },
+  ],
+  [
+    "the client ended another way",
+    /s2: the client ended by SIGKILL with its turn running/u,
+    [],
+    (run) => {
+      run.client.signal = "SIGKILL";
+    },
+  ],
+  [
+    "no turn recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.turn = "";
+    },
+  ],
+  [
+    "no input recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.input = "";
+    },
+  ],
+  [
+    "no Session recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.session = "";
+    },
+  ],
+  [
+    "no run recorded",
+    /the run recorded no client that left/u,
+    [],
+    (_, record) => {
+      record.runs = [];
+    },
+  ],
+  [
+    "the Node restarted while the turn ran",
+    /s2: the Node runs as 4343, not 4242, which ran the turn/u,
+    [["status", flat("status", { lifecycle: "ready", pid: 4343 })]],
+  ],
+  [
+    "a record whose Node PID is text",
+    /s2: the Node runs as 4242, not 4242, which ran the turn/u,
+    [],
+    (run) => {
+      run.nodePid = "4242";
+    },
+  ],
+  [
+    "neither the record nor the Node names a PID",
+    /s2: the Node runs as undefined, not undefined, which ran the turn/u,
+    [["status", flat("status", { lifecycle: "ready" })]],
+    (run) => {
+      run.nodePid = undefined;
+    },
+  ],
+  [
+    "the turn stopped when the client left",
+    /s2: the turn turn_gone did not complete as itself/u,
+    [[GONE_KEY, goneTurn("interrupted")]],
+  ],
+  [
+    "the turn completed with another input",
+    /s2: the turn turn_gone did not complete as itself/u,
+    [[GONE_KEY, goneTurn("completed", "Wait: something else.")]],
+  ],
+  [
+    "a later client attached before the turn ended",
+    /s2: with no client attached the turn turn_gone ended running, not completed/u,
+    [],
+    (run) => {
+      run.alone = "running";
+    },
+  ],
+  [
+    "a run on a Session the record holds no transcript of",
+    /s3: after the recorded transcript the history holds 0 message\(s\)/u,
+    historyReplies("s3", GONE_SAID.slice(GONE_BEFORE.length)),
+    (run) => {
+      run.session = "s3";
+    },
+  ],
+  [
+    "the Project gone",
+    /the Project project_1 \(repository\) is gone or renamed after the client left/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    "the idle Session gone",
+    /the Session s9 is gone after the client left/u,
+    [],
+    (run) => {
+      run.before.sessions.push("s9");
+      run.before.histories.s9 = IDLE_SAID;
+    },
+  ],
+  [
+    "an earlier message lost",
+    /s2 lost or changed its message 1 after the client left/u,
+    goneAs((said) => {
+      said.splice(1, 1);
+    }),
+  ],
+  [
+    "the answer missing",
+    goneTail(2),
+    goneAs((said) => {
+      said.pop();
+    }),
+  ],
+  [
+    "the answer blank",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(-1, 1, { ...GONE_ANSWERED, text: " \n" });
+    }),
+  ],
+  [
+    "a blank message from the agent after the answer, read as the answer",
+    goneTail(4),
+    goneAs((said) => {
+      said.push({ ...GONE_ANSWERED, text: "   " });
+    }),
+    (run) => {
+      run.later.answer = "   ";
+    },
+  ],
+  [
+    "a blank message from the agent before the answer",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(-1, 0, { ...GONE_ANSWERED, text: "   " });
+    }),
+  ],
+  [
+    "the input missing",
+    goneTail(2),
+    goneAs((said) => {
+      said.splice(3, 1);
+    }),
+  ],
+  [
+    "the turn redone as a new turn",
+    goneTail(6),
+    goneAs((said) => {
+      said.push(
+        { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+        { role: "tool", text: "git status", turnId: "turn_again" },
+        { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+      );
+    }),
+  ],
+  [
+    "the turn redone within itself",
+    goneTail(5),
+    goneAs((said) => {
+      said.push(
+        { role: "user", text: GONE_INPUT, turnId: "turn_gone" },
+        { role: "assistant", text: GONE_ANSWER, turnId: "turn_gone" },
+      );
+    }),
+  ],
+  [
+    "the turn resumed as if the Node had stopped",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(4, 0, {
+        role: "user",
+        text: RESUME_NOTE,
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the turn answered twice",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(4, 0, {
+        role: "assistant",
+        text: "Halfway",
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the answer not last",
+    goneTail(4),
+    goneAs((said) => {
+      said.push({ role: "tool", text: "git status", turnId: "turn_gone" });
+    }),
+  ],
+  [
+    "the input first shown as a tool message",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(3, 0, {
+        role: "tool",
+        text: GONE_INPUT,
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the transcript holding another input than the turn's",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(3, 1, { ...GONE_ASKED, text: "Wait: something else." });
+    }),
+  ],
+  [
+    "the input under another turn",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(3, 1, { ...GONE_ASKED, turnId: "turn_other" });
+    }),
+  ],
+  [
+    "the later client read the turn interrupted",
+    /s2: a later client read the turn interrupted, not completed with its answer/u,
+    [],
+    (run) => {
+      run.later.state = "interrupted";
+    },
+  ],
+  [
+    "the later client read another answer",
+    /s2: a later client read the turn completed, not completed with its answer/u,
+    [],
+    (run) => {
+      run.later.answer = "Halfway";
+    },
+  ],
+];
+
+void test("client-gone fails when the client did not leave mid-turn, or the Node stopped, cut, lost or redid the turn", () => {
+  GONE_FAILURES.forEach(([what, reason, replies, change], index) => {
+    const failed = verify("client-gone", {
+      expected: goneRecord(`gone-${String(index)}`, change),
+      world: patched(goneWorld, replies),
+    });
+    assert.equal(failed.status, 1, `${what}: ${failed.reason ?? "no reason"}`);
+    assert.match(failed.reason ?? "", reason, what);
+  });
+});
+
+void test("client-gone passes when the agent repeats the input word for word, and reads every page of a long transcript", () => {
+  const echoed = goneAs((said) => {
+    said.splice(-1, 1, { ...GONE_ANSWERED, text: GONE_INPUT });
+  });
+  const long = historyReplies("s2", [...EARLIER_SAID, ...GONE_SAID]);
+  /** @type {ReadonlyArray<readonly [string, World]>} */ ([
+    [
+      goneRecord("gone-echo", (run) => {
+        run.later.answer = GONE_INPUT;
+      }),
+      patched(goneWorld, echoed),
+    ],
+    [
+      goneRecord("gone-long", (run) => {
+        run.before.histories.s2 = [...EARLIER_SAID, ...GONE_BEFORE];
+      }),
+      patched(goneWorld, long),
+    ],
+  ]).forEach(([expected, world]) => {
+    const { reason, status } = verify("client-gone", { expected, world });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+/** The input of a second run on s2, after the first one's turn. */
+const NEXT_INPUT = "Wait: keep working with no client, run 3.";
+/** s2's second run's turn as the transcript holds it. @type {Said[]} */
+const NEXT_SAID = [
+  { role: "user", text: NEXT_INPUT, turnId: "turn_next" },
+  { role: "tool", text: "git status", turnId: "turn_next" },
+  { role: "assistant", text: `Heard: ${NEXT_INPUT}`, turnId: "turn_next" },
+];
+/** A record of two runs on s2, the second after the first's turn, as the runner takes turns between two Sessions. @param {string} name */
+const twoRuns = (name) =>
+  goneRecord(name, (run, record) => {
+    record.runs.push({
+      ...run,
+      before: {
+        ...run.before,
+        histories: { ...run.before.histories, s2: GONE_SAID },
+      },
+      input: NEXT_INPUT,
+      later: { answer: `Heard: ${NEXT_INPUT}`, state: "completed" },
+      turn: "turn_next",
+    });
+  });
+/** The Node after both runs on s2, with `between` said between the two turns. @param {Said[]} [between] @returns {World} */
+const twoRunsWorld = (between = []) =>
+  patched(goneWorld, [
+    ...historyReplies("s2", [...GONE_SAID, ...between, ...NEXT_SAID]),
+    [
+      "session turn show turn_next --include-content",
+      ok("session turn show", {
+        turn: {
+          id: "turn_next",
+          input: { text: NEXT_INPUT },
+          state: "completed",
+        },
+      }),
+    ],
+  ]);
+
+void test("client-gone reads each run's turn up to the next run's, when the same Session ran both", () => {
+  const passed = verify("client-gone", {
+    expected: twoRuns("gone-two"),
+    world: twoRunsWorld(),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const redone = verify("client-gone", {
+    expected: twoRuns("gone-two-redone"),
+    world: twoRunsWorld([
+      { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+      { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+    ]),
+  });
+  assert.equal(redone.status, 1, redone.reason ?? "no reason");
+  assert.match(redone.reason ?? "", goneTail(5));
+});
+
+/** The input of a run on s1, after s2's run. */
+const OTHER_INPUT = "Wait: keep working with no client, run 2.";
+/** s1's run's turn as the transcript holds it. @type {Said[]} */
+const OTHER_SAID = [
+  { role: "user", text: OTHER_INPUT, turnId: "turn_other" },
+  { role: "tool", text: "git status", turnId: "turn_other" },
+  { role: "assistant", text: `Heard: ${OTHER_INPUT}`, turnId: "turn_other" },
+];
+/** A record of a run on s2, then one on s1, as the runner takes turns between two Sessions. @param {string} name */
+const otherRuns = (name) =>
+  goneRecord(name, (run, record) => {
+    record.runs.push({
+      ...run,
+      before: {
+        ...run.before,
+        histories: { s1: IDLE_SAID, s2: GONE_SAID },
+      },
+      input: OTHER_INPUT,
+      later: { answer: `Heard: ${OTHER_INPUT}`, state: "completed" },
+      session: "s1",
+      turn: "turn_other",
+    });
+  });
+/** The Node after a run on s2 and one on s1, with `leaked` said in s2 after its turn. @param {Said[]} [leaked] @returns {World} */
+const otherRunsWorld = (leaked = []) =>
+  patched(goneWorld, [
+    ...historyReplies("s1", [...IDLE_SAID, ...OTHER_SAID]),
+    ...historyReplies("s2", [...GONE_SAID, ...leaked]),
+    [
+      "session turn show turn_other --include-content",
+      ok("session turn show", {
+        turn: {
+          id: "turn_other",
+          input: { text: OTHER_INPUT },
+          state: "completed",
+        },
+      }),
+    ],
+  ]);
+
+void test("client-gone ends a run's turn only at a later run's turn in the same Session", () => {
+  const passed = verify("client-gone", {
+    expected: otherRuns("gone-other"),
+    world: otherRunsWorld(),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const leaked = verify("client-gone", {
+    expected: otherRuns("gone-other-leaked"),
+    world: otherRunsWorld([
+      { role: "assistant", text: "leaked from s1", turnId: "turn_other" },
+      { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+      { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+    ]),
+  });
+  assert.equal(leaked.status, 1, leaked.reason ?? "no reason");
+  assert.match(leaked.reason ?? "", goneTail(6));
+});
+
+void test("client-gone without a record of the run is unsupported", () => {
+  const { reason, status } = verify("client-gone", { expected: undefined });
+  assert.equal(status, 3, reason ?? "no reason");
+});
+
+/** What a first run that setup or the first Session broke looks like: the reason and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const FIRST_RUN_FAILURES = [
+  [/no session survived/u, firstListed([])],
+  [
+    /s1 did not finish its turn/u,
+    firstListed([firstRow({ latestTurnState: "running" })]),
+  ],
+  [
+    /s1 did not finish its turn/u,
+    firstListed([firstRow({ activity: "waiting_approval" })]),
+  ],
+  [
+    /s1 did not finish its turn/u,
+    firstListed([firstRow({ latestTurnState: "failed" })]),
+  ],
+  [/s1 is failed/u, firstListed([firstRow({ state: "failed" })])],
+  [
+    /s1 has no answer with text/u,
+    [[turnKey("s1", true), turn("Describe this repository", "")]],
+  ],
+  [
+    /s1 has no answer with text/u,
+    [[turnKey("s1", true), turn("Describe this repository", " \n")]],
+  ],
+  [
+    /s1 belongs to no Project the Node lists/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    /s1 belongs to no Project the Node lists/u,
+    firstListed([firstRow({ projectId: "project_2" })]),
+  ],
+  [
+    /s1 runs on no enabled codex-cli account/u,
+    [["connection list", ok("connection list", { items: [] })]],
+  ],
+  [
+    /s1 runs on no enabled codex-cli account/u,
+    [["connection list", accountsOf({ state: "disabled" })]],
+  ],
+  [
+    /s1 runs on no enabled codex-cli account/u,
+    firstListed([
+      firstRow({ executor: { connectionId: "conn_2", kind: "codex-cli" } }),
+    ]),
+  ],
+  [
+    /s1 runs on no enabled codex-cli account/u,
+    [["connection list", accountsOf({ executor: "claude-code" })]],
+  ],
+  [
+    /s1 runs claude-code, not codex-cli/u,
+    firstListed([
+      firstRow({ executor: { connectionId: "conn_1", kind: "claude-code" } }),
+    ]),
+  ],
+  [
+    /maia session wait s1 failed \(exit 0\)/u,
+    [
+      [
+        WAIT_KEY,
+        { body: { error: { code: "internal", message: "no" }, ok: false } },
+      ],
+    ],
+  ],
+  [
+    /maia session wait s1 failed \(exit 77\)/u,
+    [
+      [
+        WAIT_KEY,
+        {
+          body: {
+            error: { code: "unauthorized", message: "refused" },
+            ok: false,
+          },
+          status: 77,
+        },
+      ],
+    ],
+  ],
+  [
+    /s1 did not finish its turn/u,
+    [
+      ...firstListed([
+        firstRow({ activity: "working", latestTurnState: "running" }),
+      ]),
+      [
+        WAIT_KEY,
+        {
+          ...ok("session wait", {
+            satisfied: false,
+            session: firstRow({ activity: "working" }),
+          }),
+          status: 74,
+        },
+      ],
+    ],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, ok("connection grant list", { items: [] })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ connectionId: "conn_2" })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ scope: { id: "project_1", kind: "workspace" } })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ scope: { id: "project_2", kind: "project" } })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ state: "revoked" })]],
+  ],
+];
+
+void test("first-run fails when setup left no account, Project or grant, or the first Session did not answer", () => {
+  FIRST_RUN_FAILURES.forEach(([reason, replies], index) => {
+    const failed = verify("first-run", {
+      world: patched(firstRunWorld, replies),
+    });
+    assert.equal(
+      failed.status,
+      1,
+      `${String(index)}: ${failed.reason ?? "no reason"}`,
+    );
+    assert.match(failed.reason ?? "", reason, String(index));
+  });
+});
+
+void test("first-run waits for the first Session to go idle before it judges the Node", () => {
+  const { reason, status } = verify("first-run", {
+    world: patched(firstRunWorld, [
+      [
+        `${LIST}#1`,
+        list([firstRow({ activity: "working", latestTurnState: "running" })]),
+      ],
+    ]),
+  });
+  assert.equal(status, 0, reason ?? "no reason");
 });

@@ -117,6 +117,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * Maia's attachment header names its file in the reply
  * ("Heard: <words> [files: chart.html]").
  *
+ * `--version` prints `codex-cli <CODEX_DRIVER_VERSION>` and exits, as Codex
+ * does: a Node runs it before it plans the stand-in's approval, and refuses
+ * one that prints no version.
+ *
  * It lists three models and a hidden one (`model/list`, {@link
  * CODEX_DRIVER_MODELS}). Opening a thread reports its effective model,
  * including the account default. When launched with a model (`-c model="<id>"`),
@@ -128,6 +132,10 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * provider for model <id>").
  */
 export const CODEX_DRIVER_SOURCE = `
+if (process.argv[2] === "--version") {
+  process.stdout.write("codex-cli ${CODEX_DRIVER_VERSION}\\n");
+  process.exit(0);
+}
 const { existsSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");

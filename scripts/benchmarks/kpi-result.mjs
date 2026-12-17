@@ -54,6 +54,18 @@ import { percentile } from "./onboarding-drive.mjs";
 
 export const KPI_SCHEMA = /** @type {const} */ ("maia.bench.kpi/v1");
 
+/** Milliseconds in a second, a budget's `toUnit` for a series in ms. */
+export const MS = 1000;
+
+/** A p95 rule. @param {string} story @param {string} budget @param {Readonly<{ series: string; toUnit: number }>} target @returns {BudgetRule} */
+export const p95Of = (story, budget, { series, toUnit }) => ({
+  budget,
+  series,
+  statistic: "p95",
+  story,
+  toUnit,
+});
+
 /** A load average above this marks the result `busyHost`. */
 export const BUSY_LOAD = 10;
 
@@ -69,6 +81,15 @@ const seriesSchema = Schema.Struct({
   unit: Schema.Literals(["bytes", "ms", "s"]),
 });
 
+/** How far a harness got, from a smoke that answered to none. */
+export const VERDICTS = /** @type {const} */ ([
+  "needs-sign-in",
+  "no",
+  "refused",
+  "unsupported",
+  "yes",
+]);
+
 const harnessSchema = Schema.Struct({
   connected: Schema.Boolean,
   detected: Schema.Boolean,
@@ -76,13 +97,7 @@ const harnessSchema = Schema.Struct({
   personSteps: Schema.Array(text),
   reason: Schema.optionalKey(text),
   standIn: Schema.Boolean,
-  verified: Schema.Literals([
-    "needs-sign-in",
-    "no",
-    "refused",
-    "unsupported",
-    "yes",
-  ]),
+  verified: Schema.Literals(VERDICTS),
 });
 
 const resultSchema = Schema.Struct({

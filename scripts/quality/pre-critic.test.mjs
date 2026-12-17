@@ -7,6 +7,8 @@ import test from "node:test";
 import { CANARY_PLAN } from "../benchmarks/canary-verify.mjs";
 
 import {
+  ciProof,
+  ciState,
   descriptionFindings,
   gateVerdict,
   growthFindings,
@@ -134,6 +136,20 @@ void test("notes whether canary verification runs a story's own verifier and pla
   );
 });
 
+void test("counts a story's cases module as its own planted-mistake test", () => {
+  assert.equal(
+    storyNote({
+      cases: true,
+      id: "team-roles",
+      planned: true,
+      runsVerifier: true,
+      source: "",
+      tests: "",
+    }),
+    "team-roles: canary verification runs its own verifier; verifier tests: its own planted-mistake test.",
+  );
+});
+
 void test("the canary plan's verified KPIs name the story whose verifier they run", async () => {
   const { KPIS } = await import("../benchmarks/measure.mjs");
   const verifies = Object.keys(CANARY_PLAN).flatMap((id) => {
@@ -198,6 +214,182 @@ void test("a dirty tree never passes the full gate, and each verdict names the c
       passed: [],
     },
   );
+});
+
+const ciHead = "3db5e42f4a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
+const ciScope = "affected packages @maiaos/node";
+const actions = 15_368;
+const required = [
+  { context: "CI result", integrationId: actions },
+  { context: "Deployment-specific identifiers", integrationId: actions },
+];
+/** @param {import("./pre-critic.mjs").CheckRun} run */
+const checkRun = (run) => run;
+const resultGreen = checkRun({
+  appId: actions,
+  conclusion: "success",
+  id: 1,
+  name: "CI result",
+  status: "completed",
+});
+const identifiersGreen = {
+  ...resultGreen,
+  id: 2,
+  name: required[1]?.context ?? "",
+};
+const greenRuns = [resultGreen, identifiersGreen];
+/** @param {ReadonlyArray<import("./pre-critic.mjs").CheckRun>} runs */
+const onHead = (runs) => ({ required, runs, total: runs.length });
+/** The gate verdict without a full gate stamp, with `ci` as GitHub reports it. @param {import("./pre-critic.mjs").CiState} ci */
+const withoutStamp = (ci) =>
+  gateVerdict({
+    ci: () => ci,
+    dirty: false,
+    head: ciHead,
+    scope: ciScope,
+    stamp: undefined,
+  });
+/** The finding the verdict gives when `ci` cannot stand in. @param {import("./pre-critic.mjs").CiState} ci */
+const unproven = (ci) => withoutStamp(ci).findings.join("");
+
+void test("every required check green on HEAD stands in for a missing full gate pass, and the verdict names CI", () => {
+  assert.deepEqual(withoutStamp(onHead(greenRuns)), {
+    findings: [],
+    passed: [
+      `CI passed every required check on 3db5e42f4, in place of a full gate pass on its tree: ${ciScope}.`,
+    ],
+  });
+  const olderFailure = { ...resultGreen, conclusion: "failure", id: 0 };
+  assert.equal(
+    withoutStamp(onHead([...greenRuns, olderFailure])).findings.length,
+    0,
+    "the latest run counts",
+  );
+});
+
+void test("a pending or failed required check never stands in for the full gate", () => {
+  const pending = {
+    ...identifiersGreen,
+    conclusion: undefined,
+    status: "in_progress",
+  };
+  assert.match(
+    unproven(onHead([resultGreen, pending])),
+    /CI cannot stand in: "Deployment-specific identifiers" is in_progress\.$/u,
+  );
+  const failed = { ...resultGreen, conclusion: "failure", id: 3 };
+  assert.match(
+    unproven(onHead([...greenRuns, failed])),
+    /"CI result" is failure/u,
+  );
+});
+
+/** The finding when the latest "CI result" run completed with `conclusion`. @param {string} [conclusion] */
+const concluded = (conclusion) =>
+  unproven(onHead([...greenRuns, { ...resultGreen, conclusion, id: 3 }]));
+
+void test("a skipped, neutral or blank conclusion never stands in for the full gate", () => {
+  assert.match(concluded("skipped"), /"CI result" is skipped\.$/u);
+  assert.match(concluded("neutral"), /"CI result" is neutral\.$/u);
+  assert.match(concluded(), /"CI result" is unfinished\.$/u);
+});
+
+void test("a missing check, no required check or unread CI never stands in for the full gate", () => {
+  assert.match(
+    unproven(onHead([resultGreen])),
+    /"Deployment-specific identifiers" is missing/u,
+  );
+  assert.match(
+    unproven({ required: [], runs: greenRuns, total: 2 }),
+    /requires no check/u,
+  );
+  assert.match(
+    unproven({ error: "HTTP 401" }),
+    /CI could not be read \(HTTP 401\)/u,
+  );
+});
+
+void test("a required check reported by another app never counts, and a rule naming no app takes any", () => {
+  const otherApp = { ...resultGreen, appId: 9, id: 5 };
+  assert.match(
+    unproven(onHead([otherApp, identifiersGreen])),
+    /"CI result" is missing/u,
+  );
+  const anyApp = required.map(({ context }) => ({ context }));
+  assert.deepEqual(
+    ciProof({ required: anyApp, runs: [otherApp, identifiersGreen], total: 2 }),
+    { green: true },
+  );
+});
+
+void test("fewer check runs read than GitHub counts on HEAD never stand in for the full gate", () => {
+  assert.deepEqual(ciProof({ required, runs: greenRuns, total: 3 }), {
+    green: false,
+    reason: "GitHub lists 3 check runs on HEAD and returned 2",
+  });
+});
+
+/** A fake `gh` that prints each page's `--jq` output, every page with `--paginate` and the first without. @param {ReadonlyArray<ReadonlyArray<unknown>>} runPages */
+const pagedGh =
+  (runPages) => (/** @type {ReadonlyArray<string>} */ arguments_) => {
+    const pages = arguments_.some((argument) => argument.includes("/rules/"))
+      ? [required]
+      : runPages;
+    const read = arguments_.includes("--paginate") ? pages : pages.slice(0, 1);
+    return {
+      status: 0,
+      stderr: "",
+      stdout: read
+        .flat()
+        .map((value) => JSON.stringify(value))
+        .join("\n"),
+    };
+  };
+
+void test("CI reads every page of check runs, so a red check on page 2 keeps the finding", () => {
+  const filler = Array.from({ length: 98 }, (_, index) => ({
+    ...resultGreen,
+    id: 10 + index,
+    name: `job ${String(index)}`,
+  }));
+  const red = { ...resultGreen, conclusion: "failure", id: 200 };
+  const total = { total: 101 };
+  const ci = ciState(
+    pagedGh([
+      [total, ...greenRuns, ...filler],
+      [total, red],
+    ]),
+    ciHead,
+  );
+  assert.equal("runs" in ci ? ci.runs.length : 0, 101);
+  assert.deepEqual(ciProof(ci), {
+    green: false,
+    reason: '"CI result" is failure',
+  });
+});
+
+/** A fake `gh` whose API call fails. */
+const failingGh = () => ({ status: 1, stderr: "HTTP 403\n", stdout: "" });
+
+void test("a gh failure or a listing without a count leaves CI unread", () => {
+  assert.deepEqual(ciState(failingGh, ciHead), { error: "HTTP 403" });
+  assert.deepEqual(ciState(pagedGh([greenRuns]), ciHead), {
+    error: "no check run count",
+  });
+});
+
+void test("a full gate stamp or a dirty tree decides without reading CI", (context) => {
+  const ci = context.mock.fn(() => onHead(greenRuns));
+  const stamp = { at: "2026-12-17T05:00:00.000Z", seconds: "300" };
+  gateVerdict({ ci, dirty: false, head: ciHead, scope: ciScope, stamp });
+  gateVerdict({
+    ci,
+    dirty: true,
+    head: ciHead,
+    scope: ciScope,
+    stamp: undefined,
+  });
+  assert.equal(ci.mock.callCount(), 0);
 });
 
 void test("a story YAML keeps its whole name, and a story with no verifier yet has no planted test", () => {

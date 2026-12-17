@@ -20,6 +20,7 @@ import { parse } from "yaml";
 import { seriesOf } from "./kpi-result.mjs";
 import {
   commandOf,
+  discoverKpis,
   installEnvironments,
   KPIS,
   parseArguments,
@@ -29,6 +30,7 @@ import {
   settled,
   verdictsOf,
   versionIn,
+  withStories,
 } from "./measure.mjs";
 import {
   answerOf,
@@ -38,6 +40,7 @@ import {
   raiseCapacity,
   resultOf,
   rssOf,
+  runProgram,
   sandboxFixture,
   setUp,
   strayProcesses,
@@ -203,25 +206,14 @@ void test("a flag without its value fails", () => {
 
 void test("--warmup counts for a KPI that runs warm-up and fails for one that runs none", () => {
   assert.equal(parseArguments(["steer", "--warmup", "2"]).options.warmup, 2);
-  [
-    "backup-and-restore",
-    "first-run",
-    "fork",
-    "install",
-    "remote-node",
-    "restore-source-stopped",
-    "sandbox",
-    "secrets",
-    "idle-footprint",
-    "resume-after-kill",
-    "resume-after-restart",
-    "self-setup",
-    "session-worktrees",
-  ]
-    .map((id) => [id, "--warmup", "3"])
-    .forEach((argv) => {
-      assert.throws(() => parseArguments(argv), /runs no warm-up/u);
-    });
+  const kpis = Object.entries(KPIS);
+  assert.ok(kpis.some(([, { warmup }]) => warmup === 0));
+  kpis.forEach(([id, { warmup }]) => {
+    const argv = [id, "--warmup", "3"];
+    if (warmup === 0)
+      assert.throws(() => parseArguments(argv), /runs no warm-up/u, id);
+    else assert.equal(parseArguments(argv).options.warmup, 3, id);
+  });
 });
 
 void test("first-run takes the pnpm that runs it, and refuses to start without one", () => {
@@ -330,6 +322,22 @@ void test("the process tree follows parent IDs and a stray process names the roo
   assert.deepEqual(processTree(12, proc), [12]);
   assert.deepEqual(strayProcesses("/tmp/root-a", proc), [11]);
   assert.deepEqual(strayProcesses("/tmp/none", proc), []);
+});
+
+void test("a stray process names the root in its environment when the caller asks", (context) => {
+  const proc = fakeProc({ 20: [1, "maia-node --desktop"], 21: [1, "other"] });
+  writeFileSync(
+    join(proc, "20", "environ"),
+    "MAIA_HOME=/tmp/root-c/maia-home\0",
+  );
+  context.after(() => {
+    rmSync(proc, { force: true, recursive: true });
+  });
+  assert.deepEqual(strayProcesses("/tmp/root-c", proc), []);
+  assert.deepEqual(
+    strayProcesses("/tmp/root-c", proc, ["cmdline", "environ"]),
+    [20],
+  );
 });
 
 void test("a Node that ended before its PSS was read fails, not 0 bytes", (context) => {
@@ -458,6 +466,49 @@ const fakeCli = (directory) => {
   return { fixture: { ...fixture, root: directory }, log };
 };
 
+void test("runProgram keeps a program's whole standard output apart from its standard error, and a program that never reads its input is no error", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "measure-program-"));
+  context.after(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const fixture = {
+    bin: directory,
+    environment: process.env,
+    repository: directory,
+  };
+  const body = JSON.stringify({ plan: "x".repeat(6000) });
+  const printed = await runProgram(fixture, [
+    process.execPath,
+    "-e",
+    `process.stderr.write("a warning\\n"); process.stdout.write(${JSON.stringify(body)});`,
+  ]);
+  assert.equal(printed.code, 0);
+  assert.equal(printed.stdout, body);
+  assert.equal(printed.stderr, "a warning\n");
+  const closed = await runProgram(
+    fixture,
+    [process.execPath, "-e", "process.exit(3)"],
+    { input: "y".repeat(4 * 1024 * 1024) },
+  );
+  assert.equal(closed.code, 3);
+  assert.equal(closed.timedOut, false);
+});
+
+void test("runProgram stops a program still running at its deadline and says so", async () => {
+  const fixture = {
+    bin: tmpdir(),
+    environment: process.env,
+    repository: tmpdir(),
+  };
+  const stopped = await runProgram(
+    fixture,
+    [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+    { deadline: 200 },
+  );
+  assert.notEqual(stopped.code, 0);
+  assert.equal(stopped.timedOut, true);
+});
+
 void test("setUp registers the Project alone; raising the Session limit is its own step", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "measure-cli-"));
   context.after(() => {
@@ -561,4 +612,62 @@ void test("a fixture for published packages runs their programs, with every fold
     await tearDown(fixture);
   }
   assert.ok(!existsSync(fixture.root));
+});
+
+const storyKpi =
+  "export const kpi = { budgets: [], measure: () => Promise.resolve({}), runs: 2, warmup: 0 };\n";
+
+/**
+ * The KPIs discovered in a folder of story KPI modules, each entry a file
+ * name and its source; the folder goes once discovery ends.
+ * @param {ReadonlyArray<readonly [string, string]>} files
+ */
+const discovered = async (files) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-story-kpis-"));
+  try {
+    files.forEach(([name, source]) => {
+      writeFileSync(join(directory, name), source);
+    });
+    return await discoverKpis(directory);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+void test("a story's own KPI module joins by its file name, with any canary arguments, and its tests stay out", async () => {
+  const stories = await discovered([
+    ["demo.mjs", `${storyKpi}export const canary = ["--runs", "1"];\n`],
+    ["plain.mjs", storyKpi],
+    ["demo.test.mjs", "throw new Error('a test is no KPI');\n"],
+  ]);
+  assert.deepEqual(
+    stories.map(({ canary, id, kpi }) => [id, kpi.runs, canary]),
+    [
+      ["demo", 2, ["--runs", "1"]],
+      ["plain", 2, undefined],
+    ],
+  );
+});
+
+void test("a story KPI module without a whole KPI, or with canary arguments that are not strings, throws naming its file", async () => {
+  await assert.rejects(
+    discovered([["broken.mjs", "export const kpi = { runs: 1 };\n"]]),
+    /^Error: broken\.mjs: exports no kpi with budgets, measure, runs and warmup$/u,
+  );
+  await assert.rejects(
+    discovered([["odd.mjs", `${storyKpi}export const canary = [1];\n`]]),
+    /^Error: odd\.mjs: canary must list KPI arguments$/u,
+  );
+});
+
+void test("a story with an entry built in and one of its own throws, and the shipped KPIs take each story's module", () => {
+  assert.throws(
+    () => withStories({ steer: 1 }, [["steer", 2]]),
+    /^Error: story steer has two entries: one built in, one in stories\/kpis$/u,
+  );
+  assert.deepEqual(withStories({ steer: 1 }, [["demo", 2]]), {
+    demo: 2,
+    steer: 1,
+  });
+  assert.equal(KPIS["team-roles"]?.runs, 3);
 });

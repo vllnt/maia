@@ -155,7 +155,7 @@ type RouteInput = {
  */
 export class CodexSessionChannel {
   readonly #activity = new ConversationActivityTracker();
-  readonly #breach = Deferred.makeUnsafe<never, NodeRuntimeError>();
+  readonly #ended = Deferred.makeUnsafe<never, NodeRuntimeError>();
   #idle: CodexJsonRouteRegistration | undefined;
   #idleObserver: ((record: CodexRpcRecord) => void) | undefined;
   #nextId = 10;
@@ -174,8 +174,13 @@ export class CodexSessionChannel {
   failure(): Effect.Effect<never, NodeRuntimeError> {
     return Effect.raceFirst(
       mapFailure(this.transport.failure()),
-      Deferred.await(this.#breach),
+      Deferred.await(this.#ended),
     );
+  }
+
+  /** Ends the Session with `error`, and with it the worker's process. */
+  end(error: NodeRuntimeError): void {
+    Deferred.doneUnsafe(this.#ended, Effect.fail(error));
   }
 
   nextId(): number {
@@ -301,7 +306,7 @@ export class CodexSessionChannel {
       isCodexMcpStartup(record, this.admittedMcp)
     )
       Deferred.doneUnsafe(
-        this.#breach,
+        this.#ended,
         Effect.fail(
           makeNodeRuntimeError(
             "configuration_invalid",
