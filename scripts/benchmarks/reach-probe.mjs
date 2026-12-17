@@ -118,12 +118,15 @@ export const answerOf = (
     sent.end(body);
   });
 
-/** An operation request for `method` with no parameters. @param {string} method */
-export const operation = (method) =>
+/**
+ * An operation request for `method`, with no parameters unless
+ * `parameters` names them. @param {string} method @param {Readonly<Record<string, unknown>>} [parameters]
+ */
+export const operation = (method, parameters = {}) =>
   JSON.stringify({
     kind: "request",
     messageId: `node-reach-${method.replaceAll(".", "-")}`,
-    payload: { method, parameters: {} },
+    payload: { method, parameters },
     protocolVersion: PROTOCOL,
   });
 
