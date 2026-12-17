@@ -5,7 +5,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { runProcess } from "./child-process.js";
+import { literally, matchingProcesses, runProcess } from "./child-process.js";
 import { quoted, refuse } from "./layout.js";
 import { failedTo } from "./store.js";
 
@@ -18,9 +18,6 @@ const INSTALL_DEADLINE = "10 minutes";
 
 /** The settings of the staging project: npm's registry and no scripts, nothing the user chose. */
 const PROJECT_SETTINGS = `registry=${NPM_REGISTRY}\nignore-scripts=true\naudit=false\nfund=false\n`;
-
-const PGREP = "/usr/bin/pgrep";
-const PROBE_DEADLINE = "30 seconds";
 
 /**
  * The install names its directory in `--dir`, though it also runs there, so
@@ -94,46 +91,37 @@ const canonicalOf = (staging: string) =>
 
 /** An extended regular expression for the command line of a pnpm run on `staging`, and on no other directory. */
 const commandLineOf = (staging: string): string =>
-  `(^| )--dir ${staging.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`)}( |$)`;
+  `(^| )--dir ${literally(staging)}( |$)`;
 
 /**
  * Proves that no pnpm of an earlier install still runs in `staging`. A dead
  * installer does not stop its pnpm: the child can outlive it and keep writing
- * into the directory the next install removes. This command runs without a
- * Node, so the Node's process manager does not exist here; the process list is
- * the evidence. It covers the pnpm process and any shim that passes `--dir`
- * on. A process list the command cannot read proves nothing, so that refuses
- * too.
+ * into the directory the next install removes. It covers the pnpm process
+ * and any shim that passes `--dir` on. A process list the command cannot read
+ * proves nothing, so that refuses too.
  */
 export const requireNoLivePnpm = (staging: string) =>
   canonicalOf(staging).pipe(
     Effect.flatMap((directory) =>
-      runProcess(
-        "pgrep",
-        ChildProcess.make(PGREP, ["-f", "--", commandLineOf(directory)], {
-          env: {},
-          extendEnv: false,
-          stderr: "pipe",
-          stdin: "ignore",
-          stdout: "pipe",
-        }),
-        PROBE_DEADLINE,
+      matchingProcesses(commandLineOf(directory)).pipe(
+        Effect.mapError((error) =>
+          makeNodeRuntimeError(
+            "release_failed",
+            `Could not check whether an earlier install still runs in ${quoted(staging)}: ${error.message}. Nothing was changed.`,
+          ),
+        ),
       ),
     ),
-    Effect.flatMap(({ exitCode, stdout }) => {
-      if (exitCode === 1) return Effect.void;
-      return Effect.fail(
-        exitCode === 0
-          ? refuse(
-              `An earlier install is still running in ${quoted(staging)} (process ${stdout.trim().split("\n")[0] ?? ""}); wait for it to finish or stop it, then run this again. Nothing was changed.`,
+    Effect.flatMap(([first]) =>
+      first === undefined
+        ? Effect.void
+        : Effect.fail(
+            refuse(
+              `An earlier install is still running in ${quoted(staging)} (process ${first}); wait for it to finish or stop it, then run this again. Nothing was changed.`,
               true,
-            )
-          : makeNodeRuntimeError(
-              "release_failed",
-              `Could not check whether an earlier install still runs in ${quoted(staging)}: the process list is unavailable (pgrep exit ${String(exitCode)}). Nothing was changed.`,
             ),
-      );
-    }),
+          ),
+    ),
   );
 
 /**

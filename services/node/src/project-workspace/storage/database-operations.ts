@@ -23,17 +23,28 @@ import type {
   WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/protocol";
-import { Effect, type Semaphore } from "effect";
+import { Cause, Effect, Exit, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { wrapStoreRead, wrapStoreWrite } from "../../storage/journal/index.js";
+import {
+  appendDerivedEvent,
+  wrapStoreRead,
+  wrapStoreWrite,
+} from "../../storage/journal/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../../storage/transaction/index.js";
 import type {
   ContainerRequest,
   ContainerResult,
   ProjectMetadataRequest,
   ProjectMetadataResult,
 } from "../contract/index.js";
-import type { InspectedRepository } from "../repository/index.js";
+import {
+  type InspectedRepository,
+  RepositoryReadoption,
+} from "../repository/index.js";
 
 import { executeContainerStoreRequest } from "./container-store.js";
 import {
@@ -47,6 +58,10 @@ import {
   showProjectContext,
 } from "./project-context.js";
 import { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
+import {
+  listRecordedRepositories,
+  readoptRenumberedVolumes,
+} from "./readopt.js";
 import {
   attachWorkspaceRepository,
   listProjects,
@@ -92,6 +107,12 @@ export type ProjectWorkspaceDatabaseOperations = {
   readonly listWorkspaces: (
     input: WorkspaceListParameters,
   ) => Effect.Effect<WorkspaceListResult, NodeRuntimeError>;
+  /**
+   * At the Node's start, before it resumes a Session: records the new device
+   * of each repository, and the Session worktrees that moved with it, whose
+   * volume a reboot renumbered, and answers the count of rows it moved.
+   */
+  readonly readoptRenumberedVolumes: Effect.Effect<number>;
   readonly recordProjectContext: (input: {
     readonly actorId: string;
     readonly parameters: ProjectContextRecordParameters;
@@ -193,6 +214,87 @@ const makeProjectMutationDatabaseOperations = (
     ),
 });
 
+/** Logs each record that keeps its device although its volume renumbered, and why. */
+const logRefusals = (
+  refusals: readonly {
+    readonly reason: string;
+    readonly repositoryId?: string;
+    readonly subject?: string;
+    readonly subjectId?: string;
+  }[],
+) =>
+  Effect.forEach(refusals, (refusal) =>
+    Effect.logWarning("maia.node.repository_readopt_refused", refusal),
+  );
+
+/** The registered repositories whose volume a reboot renumbered, proven; it logs each one it refuses. */
+const provenReadoptions = Effect.fn("ProjectWorkspace.provenReadoptions")(
+  function* (store: StoreConnection) {
+    const { prove } = yield* RepositoryReadoption;
+    const listed = yield* wrapStoreRead(() => listRecordedRepositories(store));
+    yield* logRefusals(
+      listed.unreadable.map((repositoryId) => ({
+        reason: "record_unreadable",
+        repositoryId,
+      })),
+    );
+    const proofs = yield* prove(listed.recorded);
+    yield* logRefusals(proofs.filter((proof) => proof.kind === "refused"));
+    return proofs.flatMap((proof) =>
+      proof.kind === "readopt" ? [proof.readoption] : [],
+    );
+  },
+);
+
+/**
+ * Proves the registered repositories' renumbered volumes, then records the
+ * new devices under the store's lock. Answers the count of rows it moved.
+ */
+const readopt = Effect.fn("ProjectWorkspace.readopt")(function* (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) {
+  const store = storeConnection(database);
+  const readoptions = yield* provenReadoptions(store);
+  if (readoptions.length === 0) return 0;
+  const outcome = yield* wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+    readoptRenumberedVolumes({
+      append: (event) => {
+        appendDerivedEvent(database, event);
+      },
+      readoptions,
+      recordedAt,
+      store,
+    }),
+  );
+  yield* logRefusals(outcome.refused);
+  if (outcome.moved > 0)
+    yield* Effect.logInfo("maia.node.repositories_readopted", {
+      moved: outcome.moved,
+    });
+  return outcome.moved;
+});
+
+const makeReadoptDatabaseOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<ProjectWorkspaceDatabaseOperations, "readoptRenumberedVolumes"> => ({
+  // A failed re-adoption, or a defect in it, leaves every record unchanged
+  // and the Node starting: every check refuses as before.
+  readoptRenumberedVolumes: Effect.exit(readopt(database, semaphore)).pipe(
+    Effect.flatMap((exit) =>
+      Exit.isSuccess(exit)
+        ? Effect.succeed(exit.value)
+        : Effect.as(
+            Effect.logWarning("maia.node.repository_readopt_failed", {
+              cause: Cause.pretty(exit.cause),
+            }),
+            0,
+          ),
+    ),
+  ),
+});
+
 export const makeProjectWorkspaceDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -211,6 +313,7 @@ export const makeProjectWorkspaceDatabaseOperations = (
         request,
       ),
     ),
+  ...makeReadoptDatabaseOperation(database, semaphore),
   ...makeProjectContextDatabaseOperations(database, semaphore),
   ...makeProjectMutationDatabaseOperations(database, semaphore),
   ...makeProjectReadDatabaseOperations(database),

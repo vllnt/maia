@@ -380,3 +380,75 @@ describe("reset boundaries", () => {
     ).toEqual(["1", "2", "4", "5", "6"]);
   });
 });
+
+const TEARDOWN = "session.teardown.completed";
+const UNREGISTERED = "session.unregistered.kind";
+
+/** A row journaled outside `appendEvent`: an earlier Node's payload version, or a kind the registry does not know. */
+const insertRaw = (
+  database: DatabaseSync,
+  row: {
+    readonly id: string;
+    readonly kind: string;
+    readonly payload: unknown;
+    readonly subject: string;
+    readonly version: number;
+  },
+): void => {
+  database
+    .prepare(
+      `INSERT INTO domain_events(event_id, source, event_type, schema_version, ts_ms,
+        recorded_at, aggregate_type, aggregate_id, aggregate_sequence, command_id, payload_json)
+       VALUES (?, 'session', ?, ?, ?, ?, 'session-worktree-teardown', ?, 1, NULL, ?)`,
+    )
+    .run(
+      row.id,
+      row.kind,
+      row.version,
+      Date.parse(at),
+      at,
+      row.subject,
+      JSON.stringify(row.payload),
+    );
+};
+
+describe("payload versions", () => {
+  it("serves a kind at its registered version alone, and never a kind the registry does not know", () => {
+    const database = openJournal();
+    insertRaw(database, {
+      id: "event_00000000000000000000000001",
+      kind: TEARDOWN,
+      payload: {
+        reason: "exited with code 3",
+        sessionId: "session_1",
+        state: "failed",
+      },
+      subject: "session_1",
+      version: 1,
+    });
+    insertRaw(database, {
+      id: "event_00000000000000000000000002",
+      kind: TEARDOWN,
+      payload: {
+        reasonCode: "timed_out",
+        sessionId: "session_2",
+        state: "failed",
+      },
+      subject: "session_2",
+      version: 2,
+    });
+    insertRaw(database, {
+      id: "event_00000000000000000000000003",
+      kind: UNREGISTERED,
+      payload: {},
+      subject: "session_3",
+      version: 1,
+    });
+    const page = ok(
+      readEvents(database, context([TEARDOWN, UNREGISTERED]), {}),
+    );
+    expect(
+      page.events.map(({ kind, subject, v }) => [kind, subject.id, v]),
+    ).toEqual([[TEARDOWN, "session_2", 2]]);
+  });
+});

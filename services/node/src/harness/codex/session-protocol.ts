@@ -5,6 +5,7 @@ import {
   type AttachedFile,
   attachmentText,
 } from "../../attachment-text/index.js";
+import { compareVersions, isVersion } from "../../connection/version/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -84,38 +85,46 @@ const limitsSchema = Schema.Struct({
 const invalid = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("frame_invalid", message);
 
-const versionAtLeast = (version: string): boolean => {
-  const parts = version.split(".").map(Number);
-  const [major = 0, minor = 0, patch = 0] = parts;
-  const [minimumMajor, minimumMinor, minimumPatch] =
-    MINIMUM_CODEX_SESSION_VERSION;
-  if (major !== minimumMajor) return major > minimumMajor;
-  if (minor !== minimumMinor) return minor > minimumMinor;
-  return patch >= minimumPatch;
-};
+/**
+ * Whether a Codex version reaches the oldest app-server protocol Maia
+ * qualified, by SemVer 2.0.0 precedence: a prerelease of that version ranks
+ * below it, and a version that is not SemVer never reaches it.
+ */
+export const isSupportedCodexVersion = (version: string): boolean =>
+  (compareVersions(version, MINIMUM_CODEX_SESSION_VERSION.join(".")) ?? -1) >=
+  0;
+
+/** The refusal of a Codex older than the oldest qualified app-server protocol. */
+export const unsupportedCodexVersion = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    `Codex is older than ${MINIMUM_CODEX_SESSION_VERSION.join(".")}, the oldest app-server protocol Maia qualified.`,
+  );
 
 /**
- * Codex's version from its user agent, at most five digits a part: the
- * version reaches failures and stored runs, so it never carries a long run
- * of vendor digits.
+ * Codex's version from its user agent: the whole token after `maia_node/`,
+ * read as SemVer 2.0.0 with at most five digits a core part. The version
+ * reaches failures and stored runs, so it never carries a long run of vendor
+ * digits.
  */
-const VERSION = /^maia_node\/(\d{1,5}\.\d{1,5}\.\d{1,5})(?!\d)/u;
+const VERSION = /^maia_node\/([0-9A-Za-z.+-]{1,64})(?=\s|$)/u;
+const BOUNDED_CORE = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+]|$)/u;
+
+const readableVersion = (version: string | undefined) =>
+  version !== undefined && BOUNDED_CORE.test(version) && isVersion(version)
+    ? version
+    : undefined;
 
 export const requireSupportedCodexVersion = (
   result: unknown,
 ): Effect.Effect<string, NodeRuntimeError> => {
   const userAgent = decodeWith(initializeSchema)(result)?.userAgent;
-  const version = VERSION.exec(userAgent ?? "")?.[1];
+  const version = readableVersion(VERSION.exec(userAgent ?? "")?.[1]);
   if (version === undefined)
     return Effect.fail(invalid("Codex reported no version Maia can read."));
-  return versionAtLeast(version)
+  return isSupportedCodexVersion(version)
     ? Effect.succeed(version)
-    : Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          `Codex is older than ${MINIMUM_CODEX_SESSION_VERSION.join(".")}, the oldest app-server protocol Maia qualified.`,
-        ),
-      );
+    : Effect.fail(unsupportedCodexVersion());
 };
 
 export const requireCodexAccount = (

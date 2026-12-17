@@ -3,6 +3,7 @@ import { makeEffectRuntimeSchema } from "../../runtime-schema/effect-schema.js";
 import {
   admissionRefusedEffectSchema,
   nodeMemoryChangedEffectSchema,
+  nodeRepositoryReadoptedEffectSchema,
   nodeStartedEffectSchema,
   nodeStoppingEffectSchema,
 } from "./effect-schema.js";
@@ -18,4 +19,7 @@ export const admissionRefusedSchema = makeEffectRuntimeSchema(
 );
 export const nodeMemoryChangedSchema = makeEffectRuntimeSchema(
   nodeMemoryChangedEffectSchema,
+);
+export const nodeRepositoryReadoptedSchema = makeEffectRuntimeSchema(
+  nodeRepositoryReadoptedEffectSchema,
 );

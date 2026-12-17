@@ -4,8 +4,9 @@ import type { StreamRelay } from "../stream/index.js";
 
 /**
  * The public journal kinds of the fleet stream: Session status, turn state
- * (a Session's activity), inbox items (approvals and questions that wait for a
- * person), goal-drift states (D-353) and Node health.
+ * (a Session's activity), how a coding Session's worktree setup and teardown
+ * ended, inbox items (approvals and questions that wait for a person),
+ * goal-drift states (D-353) and Node health.
  */
 export const FLEET_EVENT_KINDS = [
   "approval.requested",
@@ -19,7 +20,9 @@ export const FLEET_EVENT_KINDS = [
   "node.started",
   "node.stopping",
   "session.activity.changed",
+  "session.setup.completed",
   "session.status.changed",
+  "session.teardown.completed",
 ] as const;
 
 /** A Node that sends no frame for this long shows `unknown` (the fleet ask deadline, D-141). */

@@ -484,6 +484,14 @@ describe("policy receipts", () => {
     expect(receipts("node.update.policy.set")).toHaveLength(2);
   });
 
+  it("marks a stale revision retryable, as the journal's own compare-and-set does", () => {
+    apply(contextAt(), change);
+    const stale = { ...change, commandId: "command_policy_2" };
+    expect(() => findPolicyReceipt(contextAt(), stale)).toThrow(
+      expect.objectContaining({ code: "storage_conflict", retryable: true }),
+    );
+  });
+
   it("refuses a revision that is not the current one, before anything is applied", () => {
     apply(contextAt(), change);
     const stale = { ...change, commandId: "command_policy_2" };

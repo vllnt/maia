@@ -705,6 +705,22 @@ export const executeRemoteNodeControlRequest = (
     context.invocationCredential,
   );
 
+/** Where planning snapshots `claude` and reads the installed Codex's version. */
+const executableSources = (
+  services: ControlServices,
+  pathValue: string,
+): Pick<
+  IntegrationAuthorizationApplication,
+  "claudeCode" | "codexVersion"
+> => ({
+  ...(services.stateDirectory === undefined
+    ? {}
+    : { claudeCode: { pathValue, stateDirectory: services.stateDirectory } }),
+  ...(services.vendorCli === undefined
+    ? {}
+    : { codexVersion: services.vendorCli.codexVersion }),
+});
+
 const integrationAuthorizationApplication = (
   services: ControlServices,
   pathValue: string = process.env.PATH ?? "",
@@ -714,14 +730,7 @@ const integrationAuthorizationApplication = (
         "Integration authorization is not source-enabled by this node.",
       )
     : Effect.succeed({
-        ...(services.stateDirectory === undefined
-          ? {}
-          : {
-              claudeCode: {
-                pathValue,
-                stateDirectory: services.stateDirectory,
-              },
-            }),
+        ...executableSources(services, pathValue),
         database: services.database,
         installedHarnesses: services.installedHarnesses,
         manager: services.manager,
