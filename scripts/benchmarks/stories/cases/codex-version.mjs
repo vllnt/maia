@@ -15,13 +15,16 @@ import { copied } from "../verifier-cases.mjs";
  * `before600` is the run through a Node from before #600, which planned
  * every Codex without reading its version; `before610` the run through a
  * Node with #600 and without #610, which read a version past the bound
- * (`isBoundedVersion`) as one from 0.153.0 up and planned it.
+ * (`isBoundedVersion`) as one from 0.153.0 up and planned it, and planned a
+ * Codex whose file changed while `--version` ran; `withoutRecheck` the run
+ * through a Node with the bound and without the recheck of the file.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").World} World
  * @typedef {Record<string, unknown>} Printed one command's `{ code, stderr, stdout }`, and the hung Codex's `elapsedMs` and `hung`
- * @typedef {{ bare: Printed; control: Printed; digits: Printed; core: Printed; long: Printed; old: Printed; planted: string; silent: Printed; unapproved: Printed }} Run
- * @typedef {"bare" | "control" | "digits" | "core" | "long" | "old" | "silent" | "unapproved"} Key
+ * @typedef {{ bare: Printed; control: Printed; core: Printed; digits: Printed; long: Printed; old: Printed; planted: string; silent: Printed; swapped: Printed; unapproved: Printed }} Run
+ * @typedef {"bare" | "control" | "core" | "digits" | "long" | "old" | "silent" | "swapped" | "unapproved"} Key
+ * @typedef {Readonly<{ code: string; echoed?: string; exit: number; key: Key; what: string; words: string }>} Refusal
  */
 
 const { record: healthy, world } =
@@ -93,8 +96,9 @@ const NO_VERSION = "Codex reported no version Maia can read";
 const PLANTED = healthy.planted;
 const ORIGINAL = "the original stand-in Codex";
 const SILENT = "a Codex whose --version never answers";
+const INVALID = { code: "configuration_invalid", exit: 70 };
 
-/** Each Codex past the bound: its run, how a failure names it and the part past the bound. @type {ReadonlyArray<readonly [Key, string, string]>} */
+/** Each Codex past the bound: its run, how a failure names it and the part past the bound. @type {ReadonlyArray<readonly ["core" | "digits" | "long", string, string]>} */
 const UNBOUNDED = [
   [
     "digits",
@@ -109,58 +113,74 @@ const UNBOUNDED = [
   ],
 ];
 
-/** Each refused Codex: its run, how a failure names it and the words its refusal holds. @type {ReadonlyArray<readonly [Key, string, string]>} */
+/** Each refused Codex: its run, how a failure names it, its code, exit and words, and what it printed as its version. @type {ReadonlyArray<Refusal>} */
 const REFUSED = [
-  ["old", "a Codex that reports codex-cli 0.0.1", "older than 0.153.0"],
-  ["silent", SILENT, NO_VERSION],
-  [
-    "bare",
-    "a Codex whose --version prints a bare 0.200.0 after an update notice",
-    NO_VERSION,
-  ],
-  ...UNBOUNDED.map(
-    ([key, what]) => /** @type {const} */ ([key, what, NO_VERSION]),
-  ),
+  {
+    ...INVALID,
+    echoed: "0.0.1",
+    key: "old",
+    what: "a Codex that reports codex-cli 0.0.1",
+    words: "older than 0.153.0",
+  },
+  { ...INVALID, key: "silent", what: SILENT, words: NO_VERSION },
+  {
+    ...INVALID,
+    echoed: "0.200.0",
+    key: "bare",
+    what: "a Codex whose --version prints a bare 0.200.0 after an update notice",
+    words: NO_VERSION,
+  },
+  ...UNBOUNDED.map(([key, what, part]) => ({
+    ...INVALID,
+    echoed: part,
+    key,
+    what,
+    words: NO_VERSION,
+  })),
+  {
+    code: "resource_not_found",
+    echoed: "0.170.0",
+    exit: 66,
+    key: "swapped",
+    what: "a Codex whose --version rewrites its own file",
+    words: "Codex integration target is unavailable",
+  },
 ];
 
 /** The run through a Node from before #600: each Codex planned, none refused, none run for its version. */
 const before600 = changed((run) => {
-  REFUSED.forEach(([key]) => {
+  REFUSED.forEach(({ key }) => {
     run[key] = { ...run[key], code: 0, stderr: "", stdout: PLANNED };
   });
   run.silent = { ...run.silent, elapsedMs: 900, hung: "never started" };
 });
 
-/** The run through a Node with #600 and without #610: each Codex past the bound planned. */
+/** The run through a Node with #600 and without #610: each Codex past the bound, and the one whose file changed, planned. */
 const before610 = changed((run) => {
-  UNBOUNDED.forEach(([key]) => {
+  /** @type {ReadonlyArray<Key>} */ ([
+    ...UNBOUNDED.map(([key]) => key),
+    "swapped",
+  ]).forEach((key) => {
     run[key] = { ...run[key], code: 0, stderr: "", stdout: PLANNED };
   });
 });
 
-/** What the failure of a refusal that prints the part of a version past the bound says. @param {readonly [Key, string, string]} unbounded @returns {Failure} */
-const echoFailure = ([key, what, part]) => [
-  literally(
-    `the plan of ${what} printed ${part}, the part of its version past the bound`,
-  ),
-  [],
-  withRun(key, {
-    stderr: refused(
-      "configuration_invalid",
-      `${NO_VERSION}. Check that 'codex --version' prints one (it printed ${part}), then plan again.`,
-    ),
-  }),
-];
+/** The run through a Node with the bound and without the recheck of the Codex file: the one whose file changed planned. */
+const withoutRecheck = withRun("swapped", {
+  code: 0,
+  stderr: "",
+  stdout: PLANNED,
+});
 
-/** What the failures of one refused Codex's exit and refusal say. @param {readonly [Key, string, string]} refusal @returns {ReadonlyArray<Failure>} */
-const refusalFailures = ([key, what, words]) => [
+/** What the failures of one refused Codex's exit and refusal say. @param {Refusal} refusal @returns {ReadonlyArray<Failure>} */
+const refusalFailures = ({ code, exit, key, what, words }) => [
   [
-    literally(`the plan approved ${what} (exit 0)`),
+    literally(`the plan approved ${what} (exit 0), not refused with ${code}`),
     [],
     withRun(key, { code: 0, stderr: "", stdout: PLANNED }),
   ],
   [
-    literally(`the plan of ${what} exited 1, not 70`),
+    literally(`the plan of ${what} exited 1, not ${String(exit)}`),
     [],
     withRun(key, { code: 1 }),
   ],
@@ -170,41 +190,83 @@ const refusalFailures = ([key, what, words]) => [
     withRun(key, { stderr: PLANNED }),
   ],
   [
-    literally(
-      `the plan of ${what} refused with internal_error, not configuration_invalid`,
-    ),
+    literally(`the plan of ${what} refused with internal_error, not ${code}`),
     [],
     withRun(key, { stderr: refused("internal_error", words) }),
   ],
 ];
 
-/** What the failures of one refused Codex's words, output and record say. @param {readonly [Key, string, string]} refusal @returns {ReadonlyArray<Failure>} */
-const wordsFailures = ([key, what, words]) => [
+/** What the failures of one refused Codex's standard output say: none recorded, or something printed there. @param {Refusal} refusal @returns {ReadonlyArray<Failure>} */
+const outputFailures = ({ echoed, key, what }) => [
   [
-    literally(
-      `the plan of ${what} refused with "Codex failed", which does not say "${words}"`,
-    ),
+    literally(`the record holds no standard output of the plan of ${what}`),
     [],
-    withRun(key, { stderr: refused("configuration_invalid", "Codex failed") }),
-  ],
-  [
-    literally(`the plan of ${what} printed the value the stand-in planted`),
-    [],
-    withRun(key, {
-      stderr: refused("configuration_invalid", `${words}: ${PLANTED}`),
+    changed((run) => {
+      Reflect.deleteProperty(run[key], "stdout");
     }),
   ],
   [
-    literally(`the plan of ${what} printed the value the stand-in planted`),
+    literally(
+      `the plan of ${what} printed "${PLANTED}\\n" on standard output, where a refusal prints nothing`,
+    ),
     [],
     withRun(key, { stdout: `${PLANTED}\n` }),
   ],
-  [
-    literally(`the record holds no run of the plan of ${what}`),
-    [],
-    without(key),
-  ],
+  ...(echoed === undefined
+    ? []
+    : [
+        /** @type {Failure} */ ([
+          literally(
+            `the plan of ${what} printed "codex-cli ${echoed}\\n" on standard output, where a refusal prints nothing`,
+          ),
+          [],
+          withRun(key, { stdout: `codex-cli ${echoed}\n` }),
+        ]),
+      ]),
 ];
+
+/** What the failure of a refusal that prints the stand-in's version says. @param {Refusal} refusal @returns {ReadonlyArray<Failure>} */
+const echoFailures = ({ code, echoed, key, what, words }) =>
+  echoed === undefined
+    ? []
+    : [
+        [
+          literally(
+            `the plan of ${what} printed ${echoed}, which the stand-in printed as its version`,
+          ),
+          [],
+          withRun(key, {
+            stderr: refused(code, `${words} (it printed ${echoed})`),
+          }),
+        ],
+      ];
+
+/** What the failures of one refused Codex's words, error output and record say. @param {Refusal} refusal @returns {ReadonlyArray<Failure>} */
+const wordsFailures = (refusal) => {
+  const { code, key, what, words } = refusal;
+  return [
+    [
+      literally(
+        `the plan of ${what} refused with "Codex failed", which does not say "${words}"`,
+      ),
+      [],
+      withRun(key, { stderr: refused(code, "Codex failed") }),
+    ],
+    [
+      literally(`the plan of ${what} printed the value the stand-in planted`),
+      [],
+      withRun(key, { stderr: refused(code, `${words}: ${PLANTED}`) }),
+    ],
+    ...echoFailures(refusal),
+    [
+      literally(`the record holds no run of the plan of ${what}`),
+      [],
+      without(key),
+    ],
+  ];
+};
+
+const NO_TIME = `the record holds no positive number of milliseconds for the plan of ${SILENT}`;
 
 /** The changes to the hung Codex's record: how long the plan took, and what became of it. @type {ReadonlyArray<Failure>} */
 const hungFailures = [
@@ -215,17 +277,11 @@ const hungFailures = [
     [],
     withRun("silent", { elapsedMs: 10_000 }),
   ],
+  [literally(NO_TIME), [], withRun("silent", { elapsedMs: "3500" })],
+  [literally(NO_TIME), [], withRun("silent", { elapsedMs: 0 })],
+  [literally(NO_TIME), [], withRun("silent", { elapsedMs: -1 })],
   [
-    literally(
-      `the record holds no number of milliseconds for the plan of ${SILENT}`,
-    ),
-    [],
-    withRun("silent", { elapsedMs: "3500" }),
-  ],
-  [
-    literally(
-      `the record holds no number of milliseconds for the plan of ${SILENT}`,
-    ),
+    literally(NO_TIME),
     [],
     changed((run) => {
       Reflect.deleteProperty(run.silent, "elapsedMs");
@@ -330,8 +386,15 @@ export const failures = [
     [],
     before610,
   ],
-  ...UNBOUNDED.map(echoFailure),
+  [
+    literally(
+      "the plan approved a Codex whose --version rewrites its own file (exit 0), not refused with resource_not_found",
+    ),
+    [],
+    withoutRecheck,
+  ],
   ...REFUSED.flatMap(refusalFailures),
+  ...REFUSED.flatMap(outputFailures),
   ...REFUSED.flatMap(wordsFailures),
   ...hungFailures,
   ...readFailures,

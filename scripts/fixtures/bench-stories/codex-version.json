@@ -38,6 +38,11 @@
       "elapsedMs": 3621,
       "hung": "ended"
     },
+    "swapped": {
+      "code": 66,
+      "stderr": "{\"error\":{\"code\":\"resource_not_found\",\"message\":\"The closed-catalog Codex integration target is unavailable.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
     "unapproved": {
       "code": 0,
       "stderr": "",

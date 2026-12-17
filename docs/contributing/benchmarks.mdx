@@ -1668,41 +1668,50 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   record the published 0.1.0-canary.431 gave and plant the same run
   through 0.1.0-canary.424, published before #596, which fails it. The clock (`sdk-decode`) runs from
   the SDK's load to the verifier's pass.
-- `codex-version` (no row; the proof of #600 and #610, BREAK repairs): a default
-  Node whose setup never ran, because setup approves Codex. The runner
-  (`codex-version.mjs`) puts a replacement stand-in Codex first on the
-  Node's PATH, one after the other, each answering `--version` alone
-  differently and every other call as the original stand-in does, and
-  runs `maia integration plan codex` against each: one reports
-  `codex-cli 0.0.1`, one never answers, one prints an update notice
-  and a bare `0.200.0`, a version on no line of Codex's own, and three
-  report a version past the bound every Codex version Maia stores or
-  shows keeps: `0.153.0+012345678901234567890123`, `100000.0.0` and
-  `0.153.1-abcdefghijklmnopq`. Each prints a plainly fake value of the
-  run's. The plan must refuse each with exit 70 and
-  `configuration_invalid` on standard error, the first as older than
-  0.153.0 and the others as a Codex that reported no version Maia can
-  read, and print neither the fake value, nor the part of a version past
-  the bound, nor anything else the stand-in printed. The Codex that
-  never answers must be refused within the reader's deadline, its hard
-  kill and a margin, under the plan's
-  own deadline, and its process must be gone, or the runner ends it by
-  its exact PID and the story fails. The runner then reads
+- `codex-version` (no row; a partial proof of #600 and #610, BREAK
+  repairs): the checks `maia integration plan codex` makes before a
+  person approves Codex. A default Node whose setup never ran, because
+  setup approves Codex. The runner (`codex-version.mjs`) puts a
+  replacement stand-in Codex first on the Node's PATH, one after the
+  other, each answering `--version` alone differently and every other
+  call as the original stand-in does, and plans each: one reports
+  `codex-cli 0.0.1`, one never answers, one prints an update notice and
+  a bare `0.200.0`, a version on no line of Codex's own, three report a
+  version past the bound every Codex version Maia stores or shows keeps
+  (`0.153.0+012345678901234567890123`, `100000.0.0` and
+  `0.153.1-abcdefghijklmnopq`), and one appends a line to its own file
+  while `--version` runs, then reports `0.170.0`. Each prints a plainly
+  fake value of the run's. The plan must refuse each on standard error
+  and print nothing on standard output: the first with exit 70,
+  `configuration_invalid` and "older than 0.153.0", the next five with
+  exit 70, `configuration_invalid` and "Codex reported no version Maia
+  can read", and the last with exit 66 and `resource_not_found`, as an
+  unavailable target, because the plan inspects the Codex file again
+  after `--version`. No refusal may print the fake value or the version
+  the stand-in reported. The Codex that never answers must be refused
+  within the reader's deadline, its hard kill and a margin, under the
+  plan's own deadline, and its process must be gone, or the runner ends
+  it by its exact PID and the story fails. The runner then reads
   `maia integration status codex`, which must show no approval, restores
-  the original stand-in and plans again, which must succeed, so a refusal
-  is the version's and not a broken fixture's. The runner records each
-  plan's exit code and streams, scrubbed of credential and proof keys,
-  the silent plan's time and what became of its process, and that status
-  (`MAIA_BENCH_EXPECTED`); the verifier
-  (`stories/verifiers/codex-version.mjs`) judges the record and reads the
-  status again at the end. Its cases (`stories/cases/codex-version.mjs`)
-  run on the record and replies a `canary-verify` run with `record` on
-  took from 0.1.0-canary.441, the first canary with #610, and plant the run
-  through a Node from before #600, which plans each Codex without
-  reading its version, and one through a Node with #600 and without #610,
-  which plans each version past the bound, so a failure on such a canary
-  names the Codex it approved. The clock (`codex-version`) runs from the
-  Node's start to the verifier's pass.
+  the original stand-in and plans again, which must succeed, so a
+  refusal is the version's and not a broken fixture's. The runner
+  records each plan's exit code and streams, scrubbed by the recorder's
+  redaction, the silent plan's time and what became of its process, and
+  that status (`MAIA_BENCH_EXPECTED`); the verifier
+  (`stories/verifiers/codex-version.mjs`) judges the record and reads
+  the status again at the end. Its cases
+  (`stories/cases/codex-version.mjs`) run on the record and replies a
+  `canary-verify` run with `record` on took from 0.1.0-canary.441, the
+  first canary with #610, and plant the run through a Node from before
+  #600, which plans each Codex without reading its version, one through
+  a Node with #600 and without #610, which plans each version past the
+  bound and the Codex whose file changed, and one through a Node
+  without the recheck of the file, so a failure on such a canary names
+  the Codex it approved. Not proven here: the checks a Session start
+  makes, `maia connection detect`, a prerelease of 0.153.0 such as
+  `0.153.0-alpha.1`, which sorts below 0.153.0, and a symlink swapped
+  in between the Node's resolution and the plan. The clock
+  (`codex-version`) runs from the Node's start to the verifier's pass.
 - `updater-state` (no row; the proof of #587, a BREAK repair): the
   runner (`updater-state.mjs`) starts a sandboxed Node of the build
   under test with `maia node start`. It writes the default profile's
@@ -1916,19 +1925,21 @@ publishes the next canary as soon as anything installs.
 the record and replies in `scripts/fixtures/bench-stories/codex-version.json`.
 The verifier passes on them and fails, for its own reason, on a plan
 that approved a Codex it must refuse, or exited with another code, printed
-no refusal, refused with another code or without its words, or printed the
-fake value the stand-in planted on standard output or standard error; a
-refusal that printed the part of a version past the bound; a
-run missing from the record; the silent Codex's plan taking as long as the
-bound, or a time that is no number; a silent Codex the plan never ran, one
+no refusal, refused with another code or without its words, recorded no
+standard output or printed anything there, or printed the fake value the
+stand-in planted or the version the stand-in reported; a run missing from
+the record; the silent Codex's plan taking as long as the bound, or a time
+that is no positive number; a silent Codex the plan never ran, one
 still running after the plan, or one with no recorded state; a control
 plan that was refused or named no plan; a status, read after the refusals
 or at the end of the run, that shows an approval or does not answer; and
 a record naming no fake value. `codex-version.test.mjs` runs each
 replacement stand-in on the host's Node, proving what each prints for
-`--version`, that each past the bound reports it on Codex's own line, that each answers `login status` as the original does, and
-that the silent one names its process, prints no version and ends on SIGTERM
-while it waits.
+`--version`, that each past the bound reports it on Codex's own line,
+that the swapped one appends its line to its own file, that each answers
+`login status` as the original does, and that the silent one names its
+process, prints no version and ends on SIGTERM while it waits; and that a
+recorded stream that is no JSON loses a bearer value and the home folder.
 `stories/setup-file.test.mjs` runs the setup-file verifier on the
 runner's record and the replies its Node gave, recorded in
 `scripts/fixtures/bench-stories/setup-file.json` by a `canary-verify`

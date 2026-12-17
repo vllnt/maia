@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -19,10 +19,12 @@ import {
   PLANTED,
   scrubbed,
   standIn,
+  SWAP_LINE,
+  SWAPPED_VERSION,
   UNBOUNDED,
 } from "./codex-version.mjs";
 
-/** @typedef {"bare" | "digits" | "core" | "long" | "old" | "silent"} Name */
+/** @typedef {"bare" | "core" | "digits" | "long" | "old" | "silent" | "swapped"} Name */
 
 /** A folder for a stand-in Codex, removed after the test. @param {(folder: string) => Promise<void> | void} body */
 const inFolder = async (body) => {
@@ -96,6 +98,21 @@ void test("each stand-in past the bound reports its version on Codex's own line 
   });
 });
 
+void test("the swapped stand-in appends a line to its own file during --version, then reports a supported version and plants its value", async () => {
+  await inFolder((folder) => {
+    const path = written(folder, "swapped");
+    const before = readFileSync(path, "utf8");
+    const { status, stderr, stdout } = spawnSync(path, ["--version"], {
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+    assert.equal(status, 0);
+    assert.equal(stdout, `codex-cli ${SWAPPED_VERSION}\n`);
+    assert.equal(stderr, `${PLANTED}\n`);
+    assert.equal(readFileSync(path, "utf8"), `${before}${SWAP_LINE}`);
+  });
+});
+
 void test("a replaced stand-in answers every other call as the original does", async () => {
   await inFolder((folder) => {
     /** @type {ReadonlyArray<Name>} */ ([
@@ -105,6 +122,7 @@ void test("a replaced stand-in answers every other call as the original does", a
       "long",
       "old",
       "silent",
+      "swapped",
     ]).forEach((name) => {
       const { status, stdout } = ran(folder, name, ["login", "status"]);
       assert.equal(status, 0, name);
@@ -153,4 +171,14 @@ void test("a recorded body loses what a credential or proof key holds and keeps 
   });
   assert.equal(scrubbed(""), "");
   assert.equal(scrubbed("plain words"), "plain words");
+});
+
+void test("a recorded stream that is no JSON loses a bearer value and the home folder", () => {
+  const bearer = ["fake", "bearer", "value"].join("-");
+  const text = scrubbed(
+    `maia: refused Bearer ${bearer} for ${homedir()}/codex\n`,
+  );
+  assert.ok(!text.includes(bearer), text);
+  assert.ok(!text.includes(homedir()), text);
+  assert.equal(text, "maia: refused Bearer <redacted> for $HOME/codex\n");
 });
