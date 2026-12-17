@@ -1,0 +1,13 @@
+id: updater-state
+title: Updater refuses a corrupt state file and retries a stale policy
+intent: When the updater's state file holds a time no date can hold, showing and checking updates refuse the file as invalid instead of failing with an unknown outcome, and setting the update policy at a revision another change has passed fails as a conflict a client may retry.
+setup:
+  - node: installed and started, with no updater run yet
+verifier: verifiers/updater-state.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+  commands: 7
+tags:
+  - updates
+  - reliability

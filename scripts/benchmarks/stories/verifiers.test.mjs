@@ -523,6 +523,8 @@ const treesOf = (name, disk = {}) => {
   };
 };
 
+/** The setup digest the person confirmed in a session-worktrees run. */
+const SETUP_CONFIRMED = "5e7a".repeat(16);
 /**
  * The record of a session-worktrees run on `trees`, with `patch` over the
  * healthy one: the Node refused the first create until a person confirmed
@@ -537,6 +539,7 @@ const treesRecord = (name, { checkout, home }, patch = {}) => {
       a: "sw_a",
       b: "sw_b",
       checkout,
+      confirmed: SETUP_CONFIRMED,
       home,
       pending: { marker: false, setup: "pending", worktree: true },
       refusal:
@@ -563,8 +566,27 @@ const launchedAt = (at) =>
   ok("session events list", {
     items: [{ eventType: "session.runtime.started", recordedAt: at }],
   });
+/** The `maia events read` call the verifier makes for the worktree outcomes. */
+const OUTCOMES_KEY =
+  "events read --kind session.setup.completed,session.teardown.completed --limit 100";
+/** One setup outcome as the public event read serves it. @param {string} id @param {object} [payload] @param {object} [subject] */
+const setupEvent = (id, payload = {}, subject = {}) => ({
+  kind: "session.setup.completed",
+  payload: {
+    sessionId: id,
+    setupDigest: SETUP_CONFIRMED,
+    state: "succeeded",
+    ...payload,
+  },
+  subject: { id, seq: "1", type: "session-worktree-setup", ...subject },
+  v: 1,
+});
+/** A page of the public event read. @param {ReadonlyArray<object>} events @param {string} [status] @returns {Reply} */
+const outcomes = (events, status = "ok") =>
+  ok("events.read", { events, method: "events.read", status });
 /** The replies of a Node where the session-worktrees story's outcome holds. @type {World} */
 const treesReplies = [
+  [OUTCOMES_KEY, outcomes([setupEvent("sw_a"), setupEvent("sw_b")])],
   [
     "session show sw_a",
     coder(
@@ -962,7 +984,9 @@ const settingsRefusal = (key, message) =>
  * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
  * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
  * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
- * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
+ * @typedef {{ code: unknown; stderr: string; stdout: string }} SettingsSaid
+ * @typedef {{ broken: { help: SettingsSaid; status: SettingsSaid }; groups: { release: SettingsSaid; state: SettingsSaid }; leading: SettingsSaid; trailing: SettingsSaid }} SettingsHelp
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; help: SettingsHelp; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
  */
 /** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
 const refusalOf = (key, value, message) => {
@@ -1058,11 +1082,64 @@ const MORE_REFUSALS = [
   ],
   ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
 ].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
+/** The release group's usage lines, as `maia-node` prints them. */
+const RELEASE_USAGE = [
+  "maia-node release status [--json]",
+  "maia-node release install <version|nightly|canary> [--json]",
+];
+/** The state group's usage line. */
+const STATE_USAGE = ["maia-node state check [--profile <name>] [--json]"];
+/**
+ * What `maia-node` prints for help with `usage` and `commands`.
+ * @param {ReadonlyArray<string>} usage @param {ReadonlyArray<string>} commands
+ */
+const nodeHelpText = (usage, commands) =>
+  [
+    "Maia Node 0.1.0-canary.438",
+    "",
+    "Usage:",
+    ...usage.map((line) => `  ${line}`),
+    "",
+    "Implemented commands:",
+    ...commands.map((name) => `  ${name.padEnd(9)}The ${name} commands.`),
+    "",
+    "Desktop-local lifecycle, readiness, status, and shutdown are implemented.",
+    "",
+  ].join("\n");
+/** `maia-node`'s help as JSON, with `usage`. @param {ReadonlyArray<string>} usage */
+const nodeHelpJson = (usage) =>
+  `${JSON.stringify({ ok: true, result: { command: "help", commands: [{ name: "release", summary: "The release commands." }], name: "maia-node", usage, version: "0.1.0-canary.438" } })}\n`;
+/** `release status` as JSON on a root with nothing installed. */
+const RELEASE_STATUS = `${JSON.stringify({ ok: true, result: { command: "release.status", incomplete: [], installed: [], schema: "maia.release/v1" } })}\n`;
+/** What `maia-node` said once `config.toml` held no TOML. */
+const CONFIG_BROKEN = `${JSON.stringify({ error: { code: "invalid_configuration", message: "config.toml is not valid TOML.", retryable: false }, ok: false })}\n`;
+/** `maia-node`'s answers to each group's help and a leading `--json` (#605). @type {SettingsHelp} */
+const SETTINGS_HELP = {
+  broken: {
+    help: { code: 0, stderr: "", stdout: nodeHelpJson(RELEASE_USAGE) },
+    status: { code: 70, stderr: CONFIG_BROKEN, stdout: "" },
+  },
+  groups: {
+    release: {
+      code: 0,
+      stderr: "",
+      stdout: nodeHelpText(RELEASE_USAGE, ["release"]),
+    },
+    state: {
+      code: 0,
+      stderr: "",
+      stdout: nodeHelpText(STATE_USAGE, ["state"]),
+    },
+  },
+  leading: { code: 0, stderr: "", stdout: RELEASE_STATUS },
+  trailing: { code: 0, stderr: "", stdout: RELEASE_STATUS },
+};
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
 const SETTINGS_RUN = {
   cap: 5,
   config: SETTINGS_CONFIG,
   defaultCap: 8,
+  help: SETTINGS_HELP,
   lastCap: 1,
   lastStart: {
     caFile: '"/fake-planted-value/ca.pem"',
@@ -2988,6 +3065,131 @@ const TREES_FAILURES = [
     /the first coding Session was not archived: worktree active/u,
     { replies: [["session show sw_a", coder("sw_a", { branch: "maia/a" })]] },
   ],
+  [
+    /the run recorded no confirmed setup digest: undefined/u,
+    { record: { confirmed: undefined } },
+  ],
+  [
+    /the run recorded no confirmed setup digest: 5e7a/u,
+    { record: { confirmed: "5e7a" } },
+  ],
+  [
+    /the event read answered cursor_reset_required, not a page of events/u,
+    { replies: [[OUTCOMES_KEY, outcomes([], "cursor_reset_required")]] },
+  ],
+  [
+    /the event read holds 0 setup outcomes of the second coding Session, not 1/u,
+    { replies: [[OUTCOMES_KEY, outcomes([setupEvent("sw_a")])]] },
+  ],
+  [
+    /the event read holds 2 setup outcomes of the first coding Session, not 1/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_a"),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the first coding Session's setup outcome is failed with digest 5e7a/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a", { state: "failed" }),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the second coding Session's setup outcome is succeeded with digest 0{64}, not succeeded with the confirmed 5e7a/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_b", { setupDigest: "0".repeat(64) }),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the first coding Session's setup outcome holds reason,sessionId,setupDigest,state, not only sessionId,setupDigest,state/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a", { reason: "fake-planted-value" }),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the second coding Session's setup outcome names the subject session:sw_b/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_b", {}, { type: "session" }),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the first coding Session's setup outcome names the subject session-worktree-setup:sw_b/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a", {}, { id: "sw_b" }),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the event read holds 1 teardown outcomes before any worktree was pruned/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_b"),
+            {
+              kind: "session.teardown.completed",
+              payload: { sessionId: "sw_a", state: "succeeded" },
+              subject: {
+                id: "sw_a",
+                seq: "1",
+                type: "session-worktree-teardown",
+              },
+              v: 2,
+            },
+          ]),
+        ],
+      ],
+    },
+  ],
 ];
 
 /** The session-worktrees failures the verifier misses: each a reason with what it said instead. */
@@ -3006,7 +3208,7 @@ const treesMissed = () =>
     },
   );
 
-void test("the session-worktrees story passes on two coding Sessions in their own set-up worktrees with the archived work on its own branch, and fails on a shared worktree, leaked work, a setup not run or run unconfirmed, or work not archived to its branch", () => {
+void test("the session-worktrees story passes on two coding Sessions in their own set-up worktrees with the archived work on its own branch and each setup's outcome in the public event read, and fails on a shared worktree, leaked work, a setup not run or run unconfirmed, work not archived to its branch, or an outcome missing, repeated, unconfirmed, wordy, misfiled or torn down early", () => {
   const { reason, status } = verify("session-worktrees");
   assert.equal(status, 0, reason);
   assert.deepEqual(treesMissed(), []);
@@ -4086,6 +4288,160 @@ const SETTINGS_FAILURES = [
     [],
     (run) => {
       refusalAt(run, 1).status.timedOut = true;
+    },
+  ],
+  [
+    /maia-node release --help exited 64, not 0/u,
+    [],
+    (run) => {
+      run.help.groups.release = { code: 64, stderr: CONFIG_BROKEN, stdout: "" };
+    },
+  ],
+  [
+    /maia-node state --help exited 64, not 0/u,
+    [],
+    (run) => {
+      run.help.groups.state.code = 64;
+    },
+  ],
+  [
+    /maia-node release --help printed usage lines that are not release's alone/u,
+    [],
+    (run) => {
+      run.help.groups.release.stdout = nodeHelpText(
+        ["maia-node [--json] --help", ...RELEASE_USAGE],
+        ["release"],
+      );
+    },
+  ],
+  [
+    /maia-node state --help printed usage lines that are not state's alone/u,
+    [],
+    (run) => {
+      run.help.groups.state.stdout = "Maia Node 0.1.0-canary.438\n";
+    },
+  ],
+  [
+    /maia-node release --help listed commands other than release/u,
+    [],
+    (run) => {
+      run.help.groups.release.stdout = nodeHelpText(RELEASE_USAGE, [
+        "release",
+        "state",
+      ]);
+    },
+  ],
+  [
+    /maia-node state --help listed commands other than state/u,
+    [],
+    (run) => {
+      run.help.groups.state.stdout = nodeHelpText(STATE_USAGE, ["release"]);
+    },
+  ],
+  [
+    /maia-node --json release status exited 64, not 0/u,
+    [],
+    (run) => {
+      run.help.leading = { code: 64, stderr: CONFIG_BROKEN, stdout: "" };
+    },
+  ],
+  [
+    /maia-node --json release status printed no release\.status answer/u,
+    [],
+    (run) => {
+      run.help.leading.stdout = nodeHelpJson(RELEASE_USAGE);
+    },
+  ],
+  [
+    /maia-node --json release status printed no release\.status answer/u,
+    [],
+    (run) => {
+      run.help.leading.stdout = RELEASE_STATUS.replace(
+        '"ok":true',
+        '"ok":false',
+      );
+    },
+  ],
+  [
+    /maia-node --json release status answered unlike maia-node release status --json/u,
+    [],
+    (run) => {
+      run.help.leading.stdout = RELEASE_STATUS.replace(
+        '"installed":[]',
+        '"installed":["0.1.0-canary.438"]',
+      );
+    },
+  ],
+  [
+    /maia-node --json release status answered unlike maia-node release status --json/u,
+    [],
+    (run) => {
+      run.help.trailing.code = 64;
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help exited 70, not 0/u,
+    [],
+    (run) => {
+      run.help.broken.help = { code: 70, stderr: CONFIG_BROKEN, stdout: "" };
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed on standard error/u,
+    [],
+    (run) => {
+      run.help.broken.help.stderr = CONFIG_BROKEN;
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson([
+        "maia-node [--json] --help",
+        ...RELEASE_USAGE,
+      ]);
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson([]);
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson(RELEASE_USAGE).replace(
+        '"ok":true',
+        '"ok":false',
+      );
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson(RELEASE_USAGE).replace(
+        '"command":"help"',
+        '"command":"version"',
+      );
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = `${JSON.stringify({ ok: true, result: { command: "help", usage: RELEASE_USAGE[0] } })}\n`;
+    },
+  ],
+  [
+    /no TOML, maia-node --json release status exited 0, not 70/u,
+    [],
+    (run) => {
+      run.help.broken.status = { code: 0, stderr: "", stdout: RELEASE_STATUS };
     },
   ],
 ];
