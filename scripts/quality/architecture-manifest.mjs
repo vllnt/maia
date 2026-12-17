@@ -111,6 +111,13 @@ export const checks = [
           "scripts/eslint/effect-boundaries/sqlite-import/sqlite-import.mjs",
       },
       {
+        id: "write-mask-ratchet",
+        owner: tooling,
+        removal: atZero,
+        rule: "in the Node, only ownershipProblem() decides who may write a path",
+        source: "scripts/eslint/effect-boundaries/write-mask/write-mask.mjs",
+      },
+      {
         id: "maia-source-baseline",
         owner: tooling,
         removal: atZero,
