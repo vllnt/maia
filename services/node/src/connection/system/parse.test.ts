@@ -52,12 +52,20 @@ describe("vendor status output", () => {
     ).toBe("0.100.0");
     expect(parseCodexVersion("0.160.0\n")).toBeUndefined();
     expect(parseCodexVersion("codex-cli 0.160.0 (beta)\n")).toBeUndefined();
-    expect(parseCodexVersion(`codex-cli 0.160.0+${"b".repeat(56)}`)).toBe(
-      `0.160.0+${"b".repeat(56)}`,
+    const build = [15, 15, 15, 8].map((size) => "b".repeat(size)).join(".");
+    expect(parseCodexVersion(`codex-cli 0.160.0+${build}`)).toBe(
+      `0.160.0+${build}`,
     );
-    expect(
-      parseCodexVersion(`codex-cli 0.160.0+${"b".repeat(57)}`),
-    ).toBeUndefined();
+    expect(parseCodexVersion(`codex-cli 0.160.0+${build}b`)).toBeUndefined();
+  });
+
+  it.each([
+    "codex-cli 0.160.0+834729105638472910563847",
+    "codex-cli 0.160.1-834729105638472910563847",
+    "codex-cli 100000.0.0",
+    `codex-cli 0.160.0-${"a".repeat(17)}`,
+  ])("repeats no long digit run or identifier of %j", (output) => {
+    expect(parseCodexVersion(output)).toBeUndefined();
   });
 
   it("keeps the Claude sign-in method and drops the account", () => {
