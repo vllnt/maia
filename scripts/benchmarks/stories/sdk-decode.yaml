@@ -1,0 +1,12 @@
+id: sdk-decode
+title: Client library reads each refusal and unreadable answer
+intent: A client library that cannot read the Node's answer to a request that changes nothing reports the answer as invalid rather than an unknown outcome, keeps the outcome unknown for a change, and keeps the Node's own reason when the Node refuses a request as too large or in another protocol version.
+setup:
+  - host: a loopback port for a stand-in Node that answers each request as the run plans
+verifier: verifiers/sdk-decode.mjs
+budgets:
+  wallSeconds: 30
+  interventions: 0
+tags:
+  - sdk
+  - reliability
