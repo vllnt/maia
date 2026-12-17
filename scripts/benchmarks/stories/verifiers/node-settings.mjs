@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   environment,
@@ -16,15 +17,18 @@ import {
  * planted, each bad setting with what `maia node start`, `maia status` and
  * `maia-node` did with it, the values the Node alone refuses, the second
  * profile's Node, the placement at the cap, and the setup it applied by
- * digest after a plan with a changed digest.
+ * digest after a plan with a changed digest, and what `maia-node` said to
+ * each command group's `--help` and a leading `--json`.
  * @typedef {Readonly<{ code: unknown; output: string; timedOut: unknown }>} Exit
  * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; ports: unknown; running: unknown; status: Exit; value: string }>} Refusal
  * @typedef {Readonly<{ afterTamper: Readonly<{ connections: unknown; projects: unknown }>; appliedDigest: unknown; digest: unknown; previewed: unknown; project: unknown; slots: unknown; tampered: Exit }>} Setup
  * @typedef {Readonly<{ caNotPem: Exit; caUnreadable: Exit; rootTooLong: Exit; running: unknown }>} NodeOnly
  * @typedef {Readonly<{ caFile?: unknown; extraCaCerts?: unknown }>} LastStart
+ * @typedef {Readonly<{ code: unknown; stderr: string; stdout: string }>} Said
+ * @typedef {Readonly<{ broken: Readonly<{ help: Said; status: Said }>; groups: Readonly<{ release: Said; state: Said }>; leading: Said; trailing: Said }>} Help
  * @typedef {Readonly<{ cap: unknown; databases: ReadonlyArray<string>; pid: unknown; ports: ReadonlyArray<string>; profilePid: unknown }>} Profiles
  * @typedef {Readonly<{ ready?: unknown; refusal?: Readonly<{ code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown }> }>} Placement
- * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; lastStart?: LastStart; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated?: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
+ * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; help: Help; lastCap: unknown; lastStart?: LastStart; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated?: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
  */
 
 /**
@@ -398,6 +402,117 @@ const appliedByDigest = (setup, defaultSlots) => {
   setupHeld({ defaultSlots, project, slots });
 };
 
+/**
+ * The lines under `heading` in a help text, up to the next blank line,
+ * without their indent; none when the text has no such heading.
+ * @param {string} text @param {string} heading
+ */
+const linesUnder = (text, heading) => {
+  const lines = text.split("\n");
+  const from = lines.indexOf(heading) + 1;
+  if (from === 0) return [];
+  const end = lines.indexOf("", from);
+  return lines
+    .slice(from, end === -1 ? undefined : end)
+    .map((line) => line.trim());
+};
+
+/** The JSON value `text` holds, if it holds one. @param {string} text @returns {unknown} */
+const jsonOf = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return;
+  }
+};
+
+/** Whether every line names `group`'s commands, and there is one. @param {ReadonlyArray<unknown>} usage @param {string} group */
+const usageOf = (usage, group) =>
+  usage.length > 0 &&
+  usage.every(
+    (line) =>
+      typeof line === "string" && line.startsWith(`maia-node ${group} `),
+  );
+
+/**
+ * `maia-node <group> --help`: it exits 0 and prints that group's usage
+ * lines and its command, no other group's.
+ * @param {Said} said @param {string} group
+ */
+const groupHelped = (said, group) => {
+  const asked = `maia-node ${group} --help`;
+  expect(said.code === 0, `${asked} exited ${String(said.code)}, not 0`);
+  expect(
+    usageOf(linesUnder(said.stdout, "Usage:"), group),
+    `${asked} printed usage lines that are not ${group}'s alone`,
+  );
+  const commands = linesUnder(said.stdout, "Implemented commands:");
+  expect(
+    commands.length === 1 && commands[0]?.startsWith(`${group} `) === true,
+    `${asked} listed commands other than ${group}`,
+  );
+};
+
+/**
+ * `maia-node --json release status` answers as `maia-node release status
+ * --json` does: exit 0 and the same `release.status` answer.
+ * @param {Help} help
+ */
+const leadingJson = ({ leading, trailing }) => {
+  const asked = "maia-node --json release status";
+  expect(leading.code === 0, `${asked} exited ${String(leading.code)}, not 0`);
+  /** @type {{ ok?: unknown; result?: { command?: unknown } } | undefined} */
+  const answer = as(jsonOf(leading.stdout));
+  expect(
+    answer?.ok === true && answer.result?.command === "release.status",
+    `${asked} printed no release.status answer`,
+  );
+  expect(
+    trailing.code === 0 && isDeepStrictEqual(answer, jsonOf(trailing.stdout)),
+    `${asked} answered unlike maia-node release status --json`,
+  );
+};
+
+/**
+ * Over a `config.toml` that is no TOML, `maia-node --json release --help`
+ * never reads the file: it exits 0 with the release group's help as JSON
+ * and nothing on standard error. `maia-node --json release status` reads
+ * it and refuses.
+ * @param {Help["broken"]} broken
+ */
+const brokenFileSkipped = ({ help, status }) => {
+  const asked = "over a config.toml that is no TOML, maia-node --json release";
+  expect(help.code === 0, `${asked} --help exited ${String(help.code)}, not 0`);
+  expect(help.stderr === "", `${asked} --help printed on standard error`);
+  /** @type {{ ok?: unknown; result?: { command?: unknown; usage?: unknown } } | undefined} */
+  const answer = as(jsonOf(help.stdout));
+  const usage = answer?.result?.usage;
+  expect(
+    answer?.ok === true &&
+      answer.result?.command === "help" &&
+      Array.isArray(usage) &&
+      usageOf(usage, "release"),
+    `${asked} --help printed no help of the release group as JSON`,
+  );
+  expect(
+    status.code === CONFIG_REFUSED,
+    `${asked} status exited ${String(status.code)}, not ${String(CONFIG_REFUSED)}`,
+  );
+};
+
+/**
+ * `maia-node` itself, after the bad settings: each group's help (#605),
+ * a leading `--json`, and a broken file that every command but help
+ * reads.
+ * @param {Run} run
+ */
+const answeredHelp = ({ help }) => {
+  groupHelped(help.groups.release, "release");
+  groupHelped(help.groups.state, "state");
+  leadingJson(help);
+  brokenFileSkipped(help.broken);
+};
+
 verify(import.meta.url, () => {
   const run = recorded();
   /** @type {{ admissionCaps?: { defaultAccountSessions?: unknown; maximumActiveSessions?: unknown } }} */
@@ -410,4 +525,5 @@ verify(import.meta.url, () => {
   ownProfile(run);
   heldCap(run);
   appliedByDigest(run.setup, caps.defaultAccountSessions);
+  answeredHelp(run);
 });

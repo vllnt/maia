@@ -1,6 +1,7 @@
 import {
   type BoardTask,
   type BoardTaskDelegatePreviewResult,
+  isControlCharacter,
   MAX_GOAL_DOD_LINES,
   MAX_GOAL_LINE_BYTES,
 } from "@maiaos/protocol";
@@ -10,21 +11,45 @@ export const DEFAULT_DELEGATE_DOD = "PR merged, or the result stated";
 
 const utf8 = new TextEncoder();
 
-/** An open checklist line: `- [ ] text` or `* [ ] text`. */
-const OPEN_ITEM = /^\s*[-*]\s+\[ \]\s+(\S.*)$/u;
+/** An open checklist line: `- [ ] text` or `* [ ] text`; its text may hold a carriage return or a line separator. */
+const OPEN_ITEM = /^\s*[-*]\s+\[ \]\s+(\S.*)$/su;
 
-/** Whole characters of `line`, with control characters dropped, within the goal line bound. */
+/** Whole characters taken while their UTF-8 bytes stay within the goal line bound. */
+type Cut = {
+  readonly bytes: number;
+  readonly full: boolean;
+  readonly text: string;
+};
+
+/**
+ * Whole characters of `line` up to the first that would pass the goal
+ * line bound, in one pass, then trimmed, with every character a goal line
+ * refuses dropped first: terminal controls, separators and invisible
+ * format characters such as a bidirectional override. A lone surrogate
+ * becomes U+FFFD first, so no two join into such a character.
+ */
 const goalLineOf = (line: string): string =>
   Array.from(
-    new Intl.Segmenter().segment(line.replaceAll(/\p{Cc}/gu, "").trim()),
+    new Intl.Segmenter().segment(
+      Array.from(line.toWellFormed(), (character) =>
+        isControlCharacter(character) ? "" : character,
+      )
+        .join("")
+        .trim(),
+    ),
     ({ segment }) => segment,
-  ).reduce(
-    (kept, character) =>
-      utf8.encode(kept + character).byteLength <= MAX_GOAL_LINE_BYTES
-        ? kept + character
-        : kept,
-    "",
-  );
+  )
+    .reduce<Cut>(
+      (cut, character) => {
+        if (cut.full) return cut;
+        const bytes = cut.bytes + utf8.encode(character).byteLength;
+        return bytes <= MAX_GOAL_LINE_BYTES
+          ? { bytes, full: false, text: cut.text + character }
+          : { ...cut, full: true };
+      },
+      { bytes: 0, full: false, text: "" },
+    )
+    .text.trim();
 
 /** The task's open `- [ ]` lines, first 32, or the default line when it has none. */
 const dodOf = (text: string): readonly { readonly text: string }[] => {
@@ -53,8 +78,9 @@ const escaped = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
- * The goal a delegated Session starts with. A person's task gives its text
- * and its open checklist lines as the definition of done. An untrusted
+ * The goal a delegated Session starts with. A person's task gives its text,
+ * or a line naming the task when its text holds nothing but whitespace, and its open
+ * checklist lines as the definition of done. An untrusted
  * task gives the Node's own instruction and default line, and its whole
  * text, title included, as escaped data inside a fence.
  */
@@ -71,4 +97,10 @@ export const goalDraftOf = (
           "</untrusted-task-text>",
         ].join("\n"),
       }
-    : { dod: dodOf(task.text), text: task.text };
+    : {
+        dod: dodOf(task.text),
+        text:
+          task.text.trim().length > 0
+            ? task.text
+            : `Work on board task ${task.id}.`,
+      };

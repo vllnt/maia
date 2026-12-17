@@ -1,0 +1,94 @@
+{
+  "record": {
+    "after": 0,
+    "before": 2,
+    "session": "session_126832a4a5e8426cbfaf68f09371fbaf",
+    "start": {
+      "code": 70,
+      "error": "browser_preview_failed"
+    },
+    "stop": {
+      "code": 0
+    },
+    "waiting": true
+  },
+  "world": [
+    [
+      "session show session_126832a4a5e8426cbfaf68f09371fbaf",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.show",
+            "result": {
+              "contextBreakdown": {
+                "basis": "reported",
+                "overestimated": true,
+                "segments": [
+                  {
+                    "basis": "estimated",
+                    "kind": "tools",
+                    "percent": 0.8,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "messages",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "tool_outputs",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  }
+                ],
+                "totalTokens": "<redacted>",
+                "windowTokens": "<redacted>"
+              },
+              "method": "session.show",
+              "session": {
+                "createdAt": "2026-12-17T19:22:41.149Z",
+                "id": "session_126832a4a5e8426cbfaf68f09371fbaf",
+                "projectId": "project_47e943add57d432ebe93d2c35f703aa8",
+                "revision": "10",
+                "state": "stopped",
+                "updatedAt": "2026-12-17T19:22:48.603Z",
+                "workspaceId": "workspace_d163cc92fa954fb6a24d0e892a9ce7ca",
+                "workspaceRevision": "3",
+                "activity": "stopped",
+                "executor": {
+                  "connectionId": "connection_79e603b5379e4a2db7cdf3bf4cbada43",
+                  "kind": "codex-cli"
+                },
+                "heldTaskCount": 0,
+                "heldTasks": [],
+                "latestTurnId": "turn_b368c805e38e4bb8951db4f793353c7a",
+                "latestTurnState": "completed",
+                "schemaVersion": 4,
+                "status": "ended",
+                "title": "Reply with the single word quince.",
+                "unread": true,
+                "wakeOnChildSettle": true,
+                "worktree": {
+                  "baseRef": "HEAD",
+                  "baseRevision": "3314504ed0237b3c9f313a5631ef16d8e9aec121",
+                  "branch": "maia/workspace_d163cc92fa954fb6a24d0e892a9ce7ca",
+                  "setup": "succeeded",
+                  "skills": [
+                    {
+                      "digest": "24471e20f3d68e2e65cb46662ea191eafb4fd2ccd08cda81fb585624c6e9325b",
+                      "name": "maia-worker"
+                    }
+                  ],
+                  "state": "active"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

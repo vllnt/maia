@@ -24,7 +24,8 @@ import { verifiedKpi } from "./verified-story.mjs";
  * starts without asking again. The stand-in writes no file, so the story
  * writes the first Session's work into its worktree on the host, then
  * archives that Session. The verifier checks each worktree, the setup, the
- * work and the archive on disk.
+ * work and the archive on disk, and reads each setup's outcome through the
+ * public event read.
  *
  * A default Node removes an archived worktree an hour after the archive,
  * longer than a canary job runs, so the story does not show the prune.
@@ -50,24 +51,27 @@ exit 0
 `;
 
 /**
- * Commits the setup script and the Project's `.maia/worktree.json` to the
- * checkout, so each new worktree holds both.
- * @param {string} checkout @param {string} home the Node's home folder
+ * Commits the Project's `.maia/worktree.json` and each script under
+ * `scripts/` to the checkout, so each new worktree holds them.
+ * @param {string} checkout @param {Readonly<{ scripts: Readonly<Record<string, string>>; worktree: unknown }>} project
  */
-const commitSetup = async (checkout, home) => {
-  await mkdir(join(checkout, ".maia"), { recursive: true });
+export const commitProject = async (checkout, { scripts, worktree }) => {
   await mkdir(join(checkout, "scripts"), { recursive: true });
-  await writeFile(
-    join(checkout, ".maia", "worktree.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      setup: ["/bin/sh", "scripts/setup.sh", checkout, home],
-    }),
+  await mkdir(join(checkout, ".maia"), { recursive: true });
+  const files = {
+    ...Object.fromEntries(
+      Object.entries(scripts).map(([name, text]) => [`scripts/${name}`, text]),
+    ),
+    [".maia/worktree.json"]: JSON.stringify(worktree),
+  };
+  await Promise.all(
+    Object.entries(files).map(([path, text]) =>
+      writeFile(join(checkout, path), text),
+    ),
   );
-  await writeFile(join(checkout, "scripts", "setup.sh"), SETUP_SCRIPT);
   const git = (/** @type {string[]} */ arguments_) =>
     runIsolatedGit({ arguments: arguments_, cwd: checkout });
-  git(["add", ".maia/worktree.json", "scripts/setup.sh"]);
+  git(["add", ...Object.keys(files)]);
   git([
     "-c",
     "user.email=fake-story@example.com",
@@ -79,6 +83,20 @@ const commitSetup = async (checkout, home) => {
     "Project setup",
   ]);
 };
+
+/**
+ * Commits the setup script and the Project's `.maia/worktree.json` to the
+ * checkout (`commitProject`).
+ * @param {string} checkout @param {string} home the Node's home folder
+ */
+const commitSetup = (checkout, home) =>
+  commitProject(checkout, {
+    scripts: { ["setup.sh"]: SETUP_SCRIPT },
+    worktree: {
+      schemaVersion: 1,
+      setup: ["/bin/sh", "scripts/setup.sh", checkout, home],
+    },
+  });
 
 /**
  * The folder of a branch's worktree, from the checkout's worktree list.
@@ -111,7 +129,7 @@ const sessionIds = async (fixture) =>
  * the script marked it).
  * @param {Ready} ready @param {string} text
  */
-const refusedFirst = async (ready, text) => {
+export const refusedFirst = async (ready, text) => {
   const { fixture } = ready;
   const known = new Set(await sessionIds(fixture));
   const refusal = await createSession(ready, text).then(
@@ -141,23 +159,23 @@ const refusedFirst = async (ready, text) => {
 };
 
 /**
- * The person's confirmation of the previewed script, the resume that runs
- * it, and the Session's answer to a new turn.
+ * The preview of the Session's setup, as `maia session setup apply
+ * --dry-run` prints it.
+ * @param {Guarded} fixture @param {string} session
+ */
+export const setupPreview = (fixture, session) =>
+  cli(fixture, ["session", "setup", "apply", session, "--dry-run"]);
+
+/**
+ * The resume that runs the confirmed script, and the Session's answer to a
+ * new turn.
  * @param {Guarded} fixture @param {Readonly<{ revision: string; session: string }>} first @param {string} text
  */
-const confirmedAndResumed = async (fixture, { revision, session }, text) => {
-  const preview = await cli(fixture, [
-    "session",
-    "setup",
-    "apply",
-    session,
-    "--dry-run",
-  ]);
-  await cli(
-    fixture,
-    ["session", "setup", "apply", "--confirm-stdin"],
-    JSON.stringify(preview),
-  );
+export const resumedAndAnswered = async (
+  fixture,
+  { revision, session },
+  text,
+) => {
   await cli(fixture, [
     "session",
     "resume",
@@ -170,6 +188,23 @@ const confirmedAndResumed = async (fixture, { revision, session }, text) => {
     "the first coding Session's answer",
     recordTime(fixture, session, answerOf(turn)),
   );
+};
+
+/**
+ * The person's confirmation of the previewed script through the CLI, then
+ * the resume and the answer (`resumedAndAnswered`); resolves with the
+ * digest the person confirmed.
+ * @param {Guarded} fixture @param {Readonly<{ revision: string; session: string }>} first @param {string} text
+ */
+const confirmedAndResumed = async (fixture, first, text) => {
+  const preview = await setupPreview(fixture, first.session);
+  await cli(
+    fixture,
+    ["session", "setup", "apply", "--confirm-stdin"],
+    JSON.stringify(preview),
+  );
+  await resumedAndAnswered(fixture, first, text);
+  return at(preview, ["setupDigest"]);
 };
 
 /**
@@ -211,7 +246,7 @@ export const sessionWorktrees = verifiedKpi({
     if (home === undefined) throw new Error("the Node runs with no HOME");
     await commitSetup(ready.fixture.repository, home);
     const first = await refusedFirst(ready, TEXT);
-    await confirmedAndResumed(ready.fixture, first, TEXT);
+    const confirmed = await confirmedAndResumed(ready.fixture, first, TEXT);
     const second = await answered(ready, ready.placement, "second coding");
     await archivedWithWork(ready.fixture, first.session);
     const path = join(ready.fixture.root, "session-worktrees-run.json");
@@ -221,6 +256,7 @@ export const sessionWorktrees = verifiedKpi({
         a: first.session,
         b: second,
         checkout: ready.fixture.repository,
+        confirmed,
         home,
         pending: first.pending,
         refusal: first.refusal,
@@ -229,7 +265,7 @@ export const sessionWorktrees = verifiedKpi({
     );
     return { ["MAIA_BENCH_EXPECTED"]: path };
   },
-  note: "the Project names a setup script; a first coding Session (--base) is refused until a person confirms it, then resumes; a second starts without a new confirmation. The story writes the first Session's work into its worktree on the host (the stand-in writes no file) and archives it. The verifier checks each Session has its own worktree and branch, the setup ran contained in each before its first launch, the work stays out of the other worktree and the checkout, and the archive committed it to the first Session's branch alone. The prune, an hour after the archive, is not shown here",
+  note: "the Project names a setup script; a first coding Session (--base) is refused until a person confirms it, then resumes; a second starts without a new confirmation. The story writes the first Session's work into its worktree on the host (the stand-in writes no file) and archives it. The verifier checks each Session has its own worktree and branch, the setup ran contained in each before its first launch, the work stays out of the other worktree and the checkout, and the archive committed it to the first Session's branch alone; the public event read serves each setup's outcome with the confirmed digest and no teardown outcome before the prune. The prune and its teardown, an hour after the archive, are not shown here",
   series: "session-worktrees",
   story: "session-worktrees",
 });

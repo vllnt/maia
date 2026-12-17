@@ -1,0 +1,78 @@
+{
+  "record": {
+    "bare": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "control": {
+      "code": 0,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.plan\",\"result\":{\"integration\":\"codex\",\"releaseQualified\":false,\"schemaVersion\":1,\"method\":\"integration.plan.codex\",\"plan\":{\"createdAt\":\"2026-12-17T19:10:03.449Z\",\"expiresAt\":\"2026-12-17T19:15:03.449Z\",\"integration\":\"codex\",\"planBytes\":474,\"planDigest\":\"1d47d11ba5db299e568b077e81c604d158d46ce8610221ea08d299964555a724\",\"planId\":\"plan_codex_2744d1494133121570dd71de350a87297bf118e6b2859167\",\"target\":{\"adapter\":\"codex\",\"adapterVersion\":\"codex-app-server-v1\",\"executableIdentity\":{\"device\":\"66305\",\"inode\":\"8804475\",\"sizeBytes\":\"18176\"},\"executablePath\":\"$HOME/work/_temp/maia-onboarding-ENk5iw/bin/codex\",\"executableSha256\":\"bc5427a97e8dea5568bc4b642f09f73c52523b3107aa8b1c532e3173700e4ffb\",\"ownerKinds\":[\"codex-probe\",\"codex-session\"],\"sandboxPolicyRevision\":\"adr-009-codex-sandbox-v1\",\"vouchPolicyRevision\":\"adr-009-codex-vouch-v1\"}}}}}"
+    },
+    "core": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "digits": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "long": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "swapped": {
+      "code": 66,
+      "stderr": "{\"error\":{\"code\":\"resource_not_found\",\"message\":\"The closed-catalog Codex integration target is unavailable.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "old": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex is older than 0.153.0, the oldest app-server protocol Maia qualified.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "planted": "fake-planted-value",
+    "silent": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": "",
+      "elapsedMs": 3451,
+      "hung": "ended"
+    },
+    "unapproved": {
+      "code": 0,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.status\",\"result\":{\"integration\":\"codex\",\"releaseQualified\":false,\"schemaVersion\":1,\"items\":[{\"authorizationAvailable\":\"<redacted>\",\"nextAction\":\"plan_and_apply\",\"reason\":\"no_authorization\"}],\"method\":\"integration.status.codex\"}}}"
+    }
+  },
+  "world": [
+    [
+      "integration status codex",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "integration.status",
+            "result": {
+              "integration": "codex",
+              "releaseQualified": false,
+              "schemaVersion": 1,
+              "items": [
+                {
+                  "authorizationAvailable": "<redacted>",
+                  "nextAction": "plan_and_apply",
+                  "reason": "no_authorization"
+                }
+              ],
+              "method": "integration.status.codex"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}
