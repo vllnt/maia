@@ -204,11 +204,14 @@ describe("updater overview", () => {
     "refuses %s no date can hold as an invalid state file",
     async (_name, state) => {
       await seed(state);
-      for (const read of [readOverview(files), readCheck(files, "default")]) {
-        const failure = await refusal(read);
-        expect(failure?.message).toContain("state file");
-        expect(failure?.message).toContain("is invalid");
-      }
+      const failures = [
+        await refusal(readOverview(files)),
+        await refusal(readCheck(files, "default")),
+      ];
+      expect(failures.map((failure) => failure?.message)).toEqual([
+        expect.stringMatching(/state file.*is invalid/u),
+        expect.stringMatching(/state file.*is invalid/u),
+      ]);
     },
   );
 
