@@ -1556,6 +1556,23 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   record the published 0.1.0-canary.431 gave and plant the same run
   through 0.1.0-canary.424, published before #596, which fails it. The clock (`sdk-decode`) runs from
   the SDK's load to the verifier's pass.
+- `updater-state` (no row; the proof of #587, a BREAK repair): the
+  runner (`updater-state.mjs`) starts a sandboxed Node of the build
+  under test with `maia node start` and runs `maia node update show` on
+  a valid state. It then writes the default profile's
+  `update-state.json` with a check time of `1e20`, past year 9999, and
+  runs `show` and `check`; then it sets the update policy at revision
+  `0` and again at that revision, now stale. It records each command's
+  exit code and error (`MAIA_BENCH_EXPECTED`). The verifier
+  (`stories/verifiers/updater-state.mjs`) checks that each planned step
+  ran once, that `show` and `check` refuse the file as an invalid
+  updater state file and never exit 76 with an unknown outcome, and
+  that the stale set fails with exit 75, a retryable
+  `storage_conflict`, not exit 70. Its cases
+  (`stories/cases/updater-state.mjs`) replay the record the first
+  published canary with #587 gave and plant the same run through
+  0.1.0-canary.433, published before #587, which fails it. The clock
+  (`updater-state`) runs from `maia node start` to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1789,7 +1806,7 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
-`team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer
+`team-roles`, `updater-state`, `resume-after-restart` and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
