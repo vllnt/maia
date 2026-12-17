@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 47 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 48 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1250,6 +1250,25 @@ canary` installed; that each switch applied and `release status`
   two and nothing else. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
+- `board-task-text`: on a default Node, a person creates, updates and
+  plans a board task with a text of whitespace alone (`maia board tasks
+create`, `update` and `plan`); each is refused as `invalid_argument`
+  with exit 64, before the CLI sends it. A post of spaces, turned into a
+  task (`maia board tasks create <thread-id>`), and a task whose
+  checklist holds a right-to-left override, a line of a zero-width space
+  alone, a line that ends in CRLF and a line of 1,200 bytes of two-byte
+  text each delegate in a dry run (`maia board tasks delegate
+--harness codex-cli --dry-run`), so no Session starts. The verifier
+  (`stories/verifiers/board-task-text.mjs`) reads the run's record and
+  the Workspace's tasks, as
+  [Delegate a task to a new Session](../getting-started/board.mdx#delegate-a-task-to-a-new-session)
+  promises: each blank text was refused; the blank task's goal reads
+  `Work on board task <id>.` with the default definition of done; the
+  checklist's definition of done holds three whole, clean lines, the
+  last cut to the 512 characters within 1,024 bytes, and no blank one;
+  and the Workspace holds the story's three tasks and no other. The
+  clock (`board-task-text`) runs from the Workspace's read to the
+  verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -2074,7 +2093,7 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
+By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
 `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
