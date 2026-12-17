@@ -435,3 +435,67 @@ describe("maia-node remote and bridge commands", () => {
     expect(remote?.summary).toContain("never restores the database");
   });
 });
+
+type HelpOutput = {
+  readonly result: {
+    readonly commands: readonly { readonly name: string }[];
+    readonly usage: readonly string[];
+  };
+};
+
+const topLevelUsage = (): readonly string[] => {
+  const harness = createHarness();
+  harness.execute(["--json", "--help"]);
+  return (JSON.parse(harness.stdout.join("")) as HelpOutput).result.usage;
+};
+
+describe("maia-node command group help and a leading --json", () => {
+  const groups = ["bridge", "release", "remote", "service", "state"] as const;
+
+  it.each(groups)(
+    "prints %s's own lines of the help with --help, in text and JSON, and starts nothing",
+    (group) => {
+      const lines = topLevelUsage().filter((line) =>
+        line.startsWith(`maia-node ${group} `),
+      );
+      const text = createHarness();
+      const json = createHarness();
+
+      expect(text.execute([group, "--help"])).toBe(0);
+      expect(json.execute(["--json", group, "--help"])).toBe(0);
+
+      expect(lines.length).toBeGreaterThan(0);
+      expect(
+        lines.filter((line) => !text.stdout.join("").includes(line)),
+      ).toEqual([]);
+      expect(text.stderr).toEqual([]);
+      const help = JSON.parse(json.stdout.join("")) as HelpOutput;
+      expect(help.result.usage).toEqual(lines);
+      expect(help.result.commands.map(({ name }) => name)).toEqual([group]);
+      expect([...text.starts, ...json.starts]).toEqual([]);
+    },
+  );
+
+  it.each([
+    [["release", "bogus"]],
+    [["service", "bogus"]],
+    [["remote", "probe"]],
+    [["bridge", "--profile", "../x"]],
+  ])(
+    "answers %j with a leading --json as with a trailing one",
+    (arguments_) => {
+      const leading = createHarness();
+      const trailing = createHarness();
+
+      const leadingExit = leading.execute(["--json", ...arguments_]);
+      const trailingExit = trailing.execute([...arguments_, "--json"]);
+
+      expect(leadingExit).toBe(trailingExit);
+      expect(leading.stdout).toEqual(trailing.stdout);
+      expect(leading.stderr).toEqual(trailing.stderr);
+      expect(leading.stderr.join("")).not.toContain(
+        "The start, help and version forms accept no additional arguments.",
+      );
+    },
+  );
+});

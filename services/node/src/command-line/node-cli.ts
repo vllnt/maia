@@ -207,6 +207,43 @@ const createHelpResult = (version: string): NodeHelpResult => ({
   version,
 });
 
+/** The words that take commands of their own: `maia-node <group> <command> ...`. */
+const COMMAND_GROUPS = new Set([
+  "bridge",
+  "release",
+  "remote",
+  "service",
+  "state",
+]);
+const HELP_FLAGS = new Set(["--help", "-h"]);
+
+/** The help of one command group: its own lines of the full help. */
+const createGroupHelpResult = (
+  version: string,
+  group: string,
+): NodeHelpResult => ({
+  ...createHelpResult(version),
+  commands: HELP_COMMANDS.filter(({ name }) => name === group),
+  usage: HELP_USAGE.filter((line) => line.startsWith(`maia-node ${group} `)),
+});
+
+/**
+ * The global `--json` before a command group belongs to the group's command:
+ * `maia-node --json release status` reads as `maia-node release status --json`.
+ */
+const jsonAfterGroup = (arguments_: readonly string[]): readonly string[] =>
+  arguments_[0] === "--json" && COMMAND_GROUPS.has(arguments_[1] ?? "")
+    ? [...arguments_.slice(1), "--json"]
+    : arguments_;
+
+/** The group `<group> --help` or `<group> <command> --help` asks about, if any. */
+const groupAskingHelp = (arguments_: readonly string[]): string | undefined => {
+  const [group, ...rest] = arguments_;
+  if (group === undefined || !COMMAND_GROUPS.has(group)) return undefined;
+  const words = rest.filter((word) => word !== "--json").slice(0, 2);
+  return words.some((word) => HELP_FLAGS.has(word)) ? group : undefined;
+};
+
 const createVersionResult = (
   version: string,
   commit: string | undefined,
@@ -717,10 +754,28 @@ const runService = (
     version: options.version,
   });
 
+const runGroupHelp = (
+  group: string,
+  json: boolean,
+  options: RunNodeCliOptions,
+): Effect.Effect<number> =>
+  Effect.sync(() => {
+    writeSuccess(
+      createGroupHelpResult(options.version, group),
+      json,
+      options.io,
+    );
+    return 0;
+  });
+
 export const runNodeCli = (
-  arguments_: readonly string[],
+  given: readonly string[],
   options: RunNodeCliOptions,
 ): Effect.Effect<number> => {
+  const arguments_ = jsonAfterGroup(given);
+  const helpGroup = groupAskingHelp(arguments_);
+  if (helpGroup !== undefined)
+    return runGroupHelp(helpGroup, arguments_.includes("--json"), options);
   if (arguments_[0] === "bridge" || arguments_[0] === "remote") {
     return runRemote(arguments_, options);
   }
