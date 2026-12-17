@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 41 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 43 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1556,6 +1556,36 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   record the published 0.1.0-canary.431 gave and plant the same run
   through 0.1.0-canary.424, published before #596, which fails it. The clock (`sdk-decode`) runs from
   the SDK's load to the verifier's pass.
+- `codex-version` (no row; the proof of #600, a BREAK repair): a default
+  Node whose setup never ran, because setup approves Codex. The runner
+  (`codex-version.mjs`) puts a replacement stand-in Codex first on the
+  Node's PATH, one after the other, each answering `--version` alone
+  differently and every other call as the original stand-in does, and
+  runs `maia integration plan codex` against each: one reports
+  `codex-cli 0.0.1`, one never answers, and one prints an update notice
+  and a bare `0.200.0`, a version on no line of Codex's own. Each prints
+  a plainly fake value of the run's. The plan must refuse each with exit
+  70 and `configuration_invalid` on standard error, the first as older
+  than 0.153.0 and the others as a Codex that reported no version Maia
+  can read, and print neither the fake value nor anything else the
+  stand-in printed. The Codex that never answers must be refused within
+  the reader's deadline, its hard kill and a margin, under the plan's
+  own deadline, and its process must be gone, or the runner ends it by
+  its exact PID and the story fails. The runner then reads
+  `maia integration status codex`, which must show no approval, restores
+  the original stand-in and plans again, which must succeed, so a refusal
+  is the version's and not a broken fixture's. The runner records each
+  plan's exit code and streams, scrubbed of credential and proof keys,
+  the silent plan's time and what became of its process, and that status
+  (`MAIA_BENCH_EXPECTED`); the verifier
+  (`stories/verifiers/codex-version.mjs`) judges the record and reads the
+  status again at the end. Its cases (`stories/cases/codex-version.mjs`)
+  run on a record and replies written from the source, which a
+  `canary-verify` run with `record` on replaces, and plant the run
+  through a Node from before #600, which plans each Codex without
+  reading its version, so a failure on such a canary names the Codex it
+  approved. The clock (`codex-version`) runs from the Node's start to the
+  verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1577,7 +1607,10 @@ host's name with `<host>`, the home folder with `$HOME` and a run's
 prints over 1 MiB, or would take the recording over 4 MiB, fails with
 exit 1 and a message, and nothing of it is recorded. A `canary-verify`
 dispatch with `record` sets the folder to `records` inside the uploaded
-artifact.
+artifact. A story no run has recorded yet keeps a record and replies
+written from its source, which its cases module says; that is the state of
+`codex-version` until a recorded run replaces
+`scripts/fixtures/bench-stories/codex-version.json`.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
@@ -1723,6 +1756,22 @@ any one check from the verifier fails a case. The story's own
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
+`cases/codex-version.mjs` holds the codex-version verifier's cases, on
+the record and replies in `scripts/fixtures/bench-stories/codex-version.json`.
+The verifier passes on them and fails, for its own reason, on a plan
+that approved a Codex it must refuse, or exited with another code, printed
+no refusal, refused with another code or without its words, or printed the
+fake value the stand-in planted on standard output or standard error; a
+run missing from the record; the silent Codex's plan taking as long as the
+bound, or a time that is no number; a silent Codex the plan never ran, one
+still running after the plan, or one with no recorded state; a control
+plan that was refused or named no plan; a status, read after the refusals
+or at the end of the run, that shows an approval or does not answer; and
+a record naming no fake value. `codex-version.test.mjs` runs each
+replacement stand-in on the host's Node, proving what each prints for
+`--version`, that each answers `login status` as the original does, and
+that the silent one names its process, prints no version and ends on SIGTERM
+while it waits.
 `measure-node.test.mjs` proves that `tearDown` stops each Node the
 fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
@@ -1784,8 +1833,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
-`confirm-before-change`, `first-run`, `fork`, `node-reach`,
-`node-settings`,
+`codex-version`, `confirm-before-change`, `first-run`, `fork`,
+`node-reach`, `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
