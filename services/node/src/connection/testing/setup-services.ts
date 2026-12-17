@@ -137,7 +137,7 @@ export const openSetup = (fakes: VendorFakes, options: SetupOptions = {}) =>
       database,
       integration: yield* integrationOver(fakes, database, {
         ...options,
-        codexVersion: vendorCli.version,
+        codexVersion: vendorCli.codexVersion,
       }),
       vendorCli,
     };

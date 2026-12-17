@@ -274,7 +274,7 @@ const requireSupportedCodex = Effect.fn(
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "configuration_invalid",
-        "Codex did not report its version in time. Check that 'codex --version' answers, then plan again.",
+        "Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.",
       ),
     );
   if (!isSupportedCodexVersion(version.value))

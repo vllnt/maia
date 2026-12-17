@@ -718,7 +718,7 @@ const executableSources = (
     : { claudeCode: { pathValue, stateDirectory: services.stateDirectory } }),
   ...(services.vendorCli === undefined
     ? {}
-    : { codexVersion: services.vendorCli.version }),
+    : { codexVersion: services.vendorCli.codexVersion }),
 });
 
 const integrationAuthorizationApplication = (

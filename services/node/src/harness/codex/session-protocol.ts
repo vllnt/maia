@@ -5,6 +5,7 @@ import {
   type AttachedFile,
   attachmentText,
 } from "../../attachment-text/index.js";
+import { compareVersions } from "../../connection/version/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -84,16 +85,14 @@ const limitsSchema = Schema.Struct({
 const invalid = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("frame_invalid", message);
 
-/** Whether a Codex version reaches the oldest app-server protocol Maia qualified. */
-export const isSupportedCodexVersion = (version: string): boolean => {
-  const parts = version.split(".").map(Number);
-  const [major = 0, minor = 0, patch = 0] = parts;
-  const [minimumMajor, minimumMinor, minimumPatch] =
-    MINIMUM_CODEX_SESSION_VERSION;
-  if (major !== minimumMajor) return major > minimumMajor;
-  if (minor !== minimumMinor) return minor > minimumMinor;
-  return patch >= minimumPatch;
-};
+/**
+ * Whether a Codex version reaches the oldest app-server protocol Maia
+ * qualified, by SemVer 2.0.0 precedence: a prerelease of that version ranks
+ * below it, and a version that is not SemVer never reaches it.
+ */
+export const isSupportedCodexVersion = (version: string): boolean =>
+  (compareVersions(version, MINIMUM_CODEX_SESSION_VERSION.join(".")) ?? -1) >=
+  0;
 
 /** The refusal of a Codex older than the oldest qualified app-server protocol. */
 export const unsupportedCodexVersion = (): NodeRuntimeError =>

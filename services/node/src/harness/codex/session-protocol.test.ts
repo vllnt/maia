@@ -7,6 +7,7 @@ import {
   codexFailureDetail,
   codexSignal,
   codexTurnInput,
+  isSupportedCodexVersion,
   requireSupportedCodexVersion,
 } from "./session-protocol.js";
 
@@ -231,4 +232,23 @@ describe("Codex turn input", () => {
       type: "text",
     });
   });
+});
+
+describe("the oldest Codex Maia supports", () => {
+  it.each([
+    ["0.153.0", true],
+    ["0.152.9", false],
+    ["0.153.0-alpha.1", false],
+    ["0.153.1-beta.1", true],
+    ["0.153.0+build.1", true],
+    ["0.154.0-alpha.1", true],
+    ["1.garbage", false],
+    ["0.154.garbage", false],
+    ["127.0.0.1", false],
+  ])(
+    "ranks %s by SemVer 2.0.0 precedence: supported %s",
+    (version, supported) => {
+      expect(isSupportedCodexVersion(version)).toBe(supported);
+    },
+  );
 });

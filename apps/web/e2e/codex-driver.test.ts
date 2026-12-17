@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { CODEX_DRIVER_MODELS, CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
+import {
+  CODEX_DRIVER_MODELS,
+  CODEX_DRIVER_SOURCE,
+  CODEX_DRIVER_VERSION,
+} from "./codex-driver.ts";
 
 /** The JSON lines the stand-in writes back to the given messages. */
 const exchange = (messages: readonly object[]): string[] => {
@@ -296,5 +300,24 @@ describe("the Codex stand-in", () => {
     ).toEqual([
       '{"error":{"code":-32600,"message":"No running turn to steer."},"id":6}',
     ]);
+  });
+});
+
+describe("the stand-in's version", () => {
+  it("prints its version for --version and exits, reading no input", () => {
+    const directory = mkdtempSync(join(tmpdir(), "codex-driver-"));
+    try {
+      const script = join(directory, "driver.cjs");
+      writeFileSync(script, CODEX_DRIVER_SOURCE);
+      const run = spawnSync(process.execPath, [script, "--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 10_000,
+      });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(`codex-cli ${CODEX_DRIVER_VERSION}\n`);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 });

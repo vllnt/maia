@@ -503,8 +503,8 @@ it.effect.each([
     version: Option.some("0.0.1"),
   },
   {
-    message: /did not report its version/u,
-    reports: "no version in time",
+    message: /reported no version Maia can read/u,
+    reports: "no version",
     version: Option.none<string>(),
   },
 ])("refuses to plan a Codex that reports $reports", ({ message, version }) =>
@@ -515,6 +515,19 @@ it.effect.each([
     );
     expect(refused.code).toBe("configuration_invalid");
     expect(refused.message).toMatch(message);
+  }),
+);
+
+it.effect("refuses to plan Codex on a Node that cannot read its version", () =>
+  Effect.gen(function* () {
+    const { application, root } = yield* openApplication;
+    const { codexVersion: _unread, ...withoutReader } = yield* withCodex(
+      application,
+      root,
+      Option.some("0.153.0"),
+    );
+    const refused = yield* Effect.flip(planCodex(withoutReader));
+    expect(refused.code).toBe("resource_not_found");
   }),
 );
 

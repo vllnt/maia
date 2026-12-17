@@ -33,6 +33,7 @@ import {
   type EndpointReading,
   parseClaudeStatus,
   parseCodexStatus,
+  parseCodexVersion,
   parseVersion,
   readClaudeEndpoint,
   readCodexEndpoint,
@@ -54,6 +55,12 @@ export type DetectOptions = {
 
 export type VendorCliService = {
   /**
+   * The version on the line `--version` of the Codex at `path` prints for
+   * itself, read as `detect` reads Codex's; none when it hangs past the
+   * deadline, fails or prints no such line.
+   */
+  readonly codexVersion: (path: string) => Effect.Effect<Option.Option<string>>;
+  /**
    * Never fails: a missing, hanging or unreadable CLI reads as missing or
    * unknown. The service reads at most two executors at once, across requests.
    */
@@ -69,11 +76,6 @@ export type VendorCliService = {
   /** The maia a Session runs; never fails, like `detect`. */
   readonly sessionCli: () => Effect.Effect<SessionCli>;
   readonly sha256: (path: string) => Effect.Effect<Option.Option<string>>;
-  /**
-   * What `--version` of the CLI at `path` prints, read as `detect` reads it;
-   * none when it hangs past the deadline, fails or prints no version.
-   */
-  readonly version: (path: string) => Effect.Effect<Option.Option<string>>;
 };
 
 export type SessionCli = NonNullable<ConnectionDetectResult["sessionCli"]>;
@@ -115,6 +117,8 @@ type Vendor = {
   readonly readEndpoint: (text: string) => EndpointReading;
   readonly status: readonly string[];
   readonly statusOf: (run: Run) => VendorAuth;
+  /** The version in what `--version` prints. */
+  readonly versionOf: (stdout: string) => string | undefined;
 };
 
 const CLAUDE: Vendor = {
@@ -123,6 +127,7 @@ const CLAUDE: Vendor = {
   readEndpoint: readClaudeEndpoint,
   status: ["auth", "status", "--json"],
   statusOf: (result) => parseClaudeStatus(result.exitCode, result.stdout),
+  versionOf: parseVersion,
 };
 const CODEX: Vendor = {
   command: "codex",
@@ -130,6 +135,7 @@ const CODEX: Vendor = {
   readEndpoint: readCodexEndpoint,
   status: ["login", "status"],
   statusOf: (result) => parseCodexStatus(result.exitCode, result.output),
+  versionOf: parseCodexVersion,
 };
 
 const SYSTEM_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
@@ -328,19 +334,21 @@ const signInWith = (
   return reading.kind === "unreadable" ? { auth: "unknown" } : signIn;
 };
 
-const parsedVersion = (version: Option.Option<Run>) =>
+const parsedVersion = (vendor: Vendor, version: Option.Option<Run>) =>
   Option.flatMap(version, (result) =>
     Option.fromNullishOr(
-      result.exitCode === 0 ? parseVersion(result.stdout) : undefined,
+      result.exitCode === 0 ? vendor.versionOf(result.stdout) : undefined,
     ),
   );
 
-/** The version `--version` of the CLI at `path` prints, within the deadline. */
-const versionAt = (context: Context, path: string) =>
-  Effect.map(run(context, path, ["--version"]), parsedVersion);
+/** The version `--version` of the Codex at `path` prints, within the deadline. */
+const codexVersionAt = (context: Context, path: string) =>
+  Effect.map(run(context, path, ["--version"]), (version) =>
+    parsedVersion(CODEX, version),
+  );
 
-const versionOf = (version: Option.Option<Run>) =>
-  Option.match(parsedVersion(version), {
+const versionOf = (vendor: Vendor, version: Option.Option<Run>) =>
+  Option.match(parsedVersion(vendor, version), {
     onNone: () => ({}),
     onSome: (value) => ({ version: value }),
   });
@@ -417,12 +425,13 @@ type ProbeTarget = {
 
 const versionOnly = Effect.fn("VendorCli.versionOnly")(function* (
   context: Context,
+  vendor: Vendor,
   found: ProbeTarget["found"],
 ) {
   const version = yield* run(context, found.path, ["--version"]);
   return {
     auth: "unknown",
-    binary: { found: true, ...found, ...versionOf(version) },
+    binary: { found: true, ...found, ...versionOf(vendor, version) },
   } satisfies VendorCliProbe;
 });
 
@@ -431,7 +440,6 @@ const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
   vendor: Vendor,
   { found, options }: ProbeTarget,
 ) {
-  if (options.versionOnly === true) return yield* versionOnly(context, found);
   const [version, status, endpoint, workerPrompt] = yield* Effect.all(
     [
       run(context, found.path, ["--version"]),
@@ -449,7 +457,7 @@ const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
   });
   return {
     ...signInWith(signIn, endpoint),
-    binary: { found: true, ...found, ...versionOf(version) },
+    binary: { found: true, ...found, ...versionOf(vendor, version) },
     ...Option.match(workerPrompt, {
       onNone: () => ({}),
       onSome: (value) => ({ workerPrompt: value }),
@@ -466,10 +474,9 @@ const detectWith = (context: Context) =>
     const found = yield* locate(context, vendor.command);
     if (Option.isNone(found))
       return { auth: "unknown", binary: { found: false } } as const;
-    return yield* probeBinary(context, vendor, {
-      found: found.value,
-      options,
-    });
+    return yield* options.versionOnly === true
+      ? versionOnly(context, vendor, found.value)
+      : probeBinary(context, vendor, { found: found.value, options });
   });
 
 /** What `maia --version` at `path` says against the Node's own version. */
@@ -577,9 +584,9 @@ export const makeVendorCliService = (
     const sessionCli = sessionCliWith(context, input.maiaVersion);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
+      codexVersion: (path) => read(codexVersionAt(context, path)),
       detect: (executor, options) => read(detect(executor, options)),
       sessionCli: () => read(sessionCli()),
       sha256: sha256With(context, cache),
-      version: (path) => read(versionAt(context, path)),
     };
   });
