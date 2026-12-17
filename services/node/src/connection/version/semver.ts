@@ -56,6 +56,27 @@ const comparePrerelease = (
 export const isVersion = (version: string): boolean =>
   parsed(version) !== undefined;
 
+const LONG_DIGIT_RUN = /\d{6}/u;
+const IDENTIFIER_SEPARATOR = /[.+-]/u;
+const MAX_IDENTIFIER_LENGTH = 16;
+
+/**
+ * Whether `version` is a whole SemVer 2.0.0 version that is safe to store and
+ * show: no run of more than five digits anywhere, and no part between dots,
+ * hyphens or the build sign longer than 16 characters. A vendor's version
+ * reaches failures, stored runs and events, so it never carries a long run of
+ * vendor digits or a token-shaped identifier.
+ *
+ * @example isBoundedVersion("0.153.1-beta.1") // true
+ * @example isBoundedVersion("0.153.0+834729105638") // false
+ */
+export const isBoundedVersion = (version: string): boolean =>
+  isVersion(version) &&
+  !LONG_DIGIT_RUN.test(version) &&
+  version
+    .split(IDENTIFIER_SEPARATOR)
+    .every((part) => part.length <= MAX_IDENTIFIER_LENGTH);
+
 /**
  * 1 when `left` outranks `right` by semantic version precedence, -1 when it
  * ranks lower, 0 when they rank equal (build metadata aside); undefined when

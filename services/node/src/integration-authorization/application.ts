@@ -262,7 +262,8 @@ const settlementRequestDigestFor = (
 /**
  * Refuses a Codex that is older than the oldest app-server protocol Maia
  * qualified, or that reports no version in time, before a person approves
- * a target every Session would refuse.
+ * a target every Session would refuse. The plan runs `codex --version` for
+ * that, so the caller checks the file again afterwards.
  */
 const requireSupportedCodex = Effect.fn(
   "IntegrationAuthorization.requireSupportedCodex",
@@ -280,6 +281,19 @@ const requireSupportedCodex = Effect.fn(
   if (!isSupportedCodexVersion(version.value))
     return yield* Effect.fail(unsupportedCodexVersion());
 });
+
+/**
+ * Whether two inspections saw the same file: the plan approves the bytes it
+ * hashed, so a file replaced while `--version` ran is not the one approved.
+ */
+const sameTarget = (
+  before: DarwinVouchedTargetIdentity,
+  after: DarwinVouchedTargetIdentity,
+): boolean =>
+  before.device === after.device &&
+  before.inode === after.inode &&
+  before.sizeBytes === after.sizeBytes &&
+  before.sha256 === after.sha256;
 
 const inspectResolvedCodex = Effect.fn(
   "IntegrationAuthorization.inspectResolvedCodex",
@@ -302,6 +316,12 @@ const inspectResolvedCodex = Effect.fn(
     return yield* Effect.fail(integrationUnavailable("Codex"));
   }
   yield* requireSupportedCodex(application, resolution.executable.path);
+  const after = yield* inspectDarwinVouchedTarget(
+    resolution.executable.path,
+    "codex",
+  );
+  if (!sameTarget(identity, after))
+    return yield* Effect.fail(integrationUnavailable("Codex"));
   return identity;
 });
 

@@ -46,18 +46,27 @@ describe("Codex's reported version", () => {
     ["1.garbage (test)", `failed: ${UNREADABLE}`],
     ["0.153.0garbage (test)", `failed: ${UNREADABLE}`],
     ["0.153.0.1 (test)", `failed: ${UNREADABLE}`],
+    [
+      `0.153.1-beta.${"a".repeat(16)} (test)`,
+      `version: 0.153.1-beta.${"a".repeat(16)}`,
+    ],
   ])("reads maia_node/%s by SemVer: %s", (agent, outcome) => {
     expect(versionOutcome(`maia_node/${agent}`)).toBe(outcome);
   });
 
-  it.each([`${DIGITS}.0.0`, `0.${DIGITS}.0`, `0.0.${DIGITS}`])(
-    "repeats no part of an overlong version, such as %s",
-    (version) => {
-      expect(versionOutcome(`maia_node/${version}`)).toBe(
-        "failed: Codex reported no version Maia can read.",
-      );
-    },
-  );
+  it.each([
+    `${DIGITS}.0.0`,
+    `0.${DIGITS}.0`,
+    `0.0.${DIGITS}`,
+    `0.153.0+${DIGITS}`,
+    `0.153.1-${DIGITS}`,
+    `0.153.1-rc.123456`,
+    `0.153.1-beta.${"a".repeat(17)}`,
+  ])("repeats no part of an overlong version, such as %s", (version) => {
+    expect(versionOutcome(`maia_node/${version}`)).toBe(
+      "failed: Codex reported no version Maia can read.",
+    );
+  });
 });
 
 const connectionFailure = (httpStatusCode: unknown) =>
