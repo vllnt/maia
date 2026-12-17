@@ -858,6 +858,17 @@ warm-up and refuse it. The file name holds the time to the millisecond, and
 the runner never replaces an existing result: a second write of the same
 name fails.
 
+A story owns its KPI in `scripts/benchmarks/stories/kpis/<id>.mjs`, named
+for the story, so adding one edits no shared file. The module exports
+`kpi` (`budgets`, `measure`, `runs` and `warmup`, with `p95Of` and `MS`
+from `kpi-result.mjs`) and, when canary verification proves the story by
+default, `canary`, its KPI arguments there. `measure.mjs` loads each
+module beside its built-in KPIs, and a story with both throws. `pnpm
+bench:lint` requires the story's YAML for each module, and refuses a
+module that imports `measure.mjs`, which loads it. `team-roles` is the
+first; the other stories keep their built-in entries until a change
+moves them.
+
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
 number: what is left is Maia's own time.
