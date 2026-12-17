@@ -719,6 +719,8 @@ const worldOf = (id) =>
     ["parallel-sessions", parallelTrail],
     ["release-channels", releaseChannels.world],
     ["restore-source-stopped", restoredWorld],
+    ["resume-after-kill", restartWorld],
+    ["resume-after-restart", restartWorld],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
@@ -826,12 +828,101 @@ const restoredWorld = patched(healthyWorld(2), [
   ],
 ]);
 
+/**
+ * A resume story's record and the Node after the stop: s1 stayed idle, s2
+ * answered once, then had its `Wait:` turn cut by the stop and a kumquat
+ * message queued behind it; the cut turn went on as itself with the
+ * resume note, then the queued message got its answer.
+ * @typedef {{ index?: number; role: string; text: string; turnId?: string }} Said
+ * @typedef {{ before: { histories: Record<string, Said[]>; projects: Array<{ id: unknown; name: unknown }>; sessions: unknown[] }; cut: unknown; queued: unknown; session: unknown; working: unknown }} RestartRun
+ */
+const CUT = "Wait: keep working, run 1.";
+const QUEUED = "Reply with the word kumquat, run 1.";
+const RESUME_NOTE =
+  "Maia Node restarted, turn resumed: automatic resume 1 of 3 allowed in the last hour.";
+/** @type {Said[]} */
+const IDLE_SAID = [
+  { role: "user", text: "Remember the codeword marigold" },
+  { role: "tool", text: "git status" },
+  { role: "assistant", text: "Noted" },
+];
+/** @type {Said[]} */
+const WORKING_SAID = [
+  { role: "user", text: "Reply with the word kumquat" },
+  { role: "tool", text: "git status" },
+  { role: "assistant", text: "Heard: Reply with the word kumquat" },
+  { role: "user", text: CUT },
+];
+/** @type {Said[]} */
+const RESUMED_SAID = [
+  ...WORKING_SAID.map((message, index) =>
+    index < 3 ? { ...message, turnId: "turn_1" } : message,
+  ),
+  { role: "user", text: RESUME_NOTE, turnId: "turn_cut" },
+  { role: "tool", text: "git status", turnId: "turn_cut" },
+  { role: "assistant", text: `Heard: ${RESUME_NOTE}`, turnId: "turn_cut" },
+  { role: "user", text: QUEUED, turnId: "turn_q" },
+  { role: "tool", text: "git status", turnId: "turn_q" },
+  { role: "assistant", text: `Heard: ${QUEUED}`, turnId: "turn_q" },
+];
+/** A transcript as `session history read` gives it. @param {ReadonlyArray<Said>} said @returns {Reply} */
+const spokenReply = (said) =>
+  ok("session history read", {
+    executor: "codex-cli",
+    messages: said.map((message, index) => ({
+      index,
+      truncated: false,
+      ...message,
+    })),
+  });
+const CUT_KEY = "session turn show turn_cut --include-content";
+/** The cut turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
+const cutTurn = (state, input = CUT) =>
+  ok("session turn show", {
+    turn: { id: "turn_cut", input: { text: input }, state },
+  });
+/** @type {RestartRun} */
+const RESTART_RUN = {
+  before: {
+    histories: { s1: IDLE_SAID, s2: WORKING_SAID },
+    projects: [{ id: "project_1", name: "repository" }],
+    sessions: ["s1", "s2"],
+  },
+  cut: CUT,
+  queued: QUEUED,
+  session: "s2",
+  working: "turn_cut",
+};
+/** A resume story's record file with `change`, if any, applied to a copy. @param {string} name @param {(run: RestartRun, record: { runs: RestartRun[] }) => void} [change] */
+const restartRecord = (name, change) => {
+  /** @type {{ runs: RestartRun[] }} */
+  const record = { runs: [JSON.parse(JSON.stringify(RESTART_RUN))] };
+  const [run] = record.runs;
+  if (run !== undefined) change?.(run, record);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(record));
+  return file;
+};
+const restartRun = restartRecord("restart-run");
+/** The Node after the stop, as the resume stories' record expects it. @type {World} */
+const restartWorld = patched(healthyWorld(2), [
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  [historyKey("s1"), spokenReply(IDLE_SAID)],
+  [historyKey("s2"), spokenReply(RESUMED_SAID)],
+  [CUT_KEY, cutTurn("completed")],
+]);
+
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
   fork: forkRun,
   ["release-channels"]: releaseRun,
   ["restore-source-stopped"]: recordedSource,
+  ["resume-after-kill"]: restartRun,
+  ["resume-after-restart"]: restartRun,
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
@@ -3013,4 +3104,317 @@ void test("the steer story fails on a message that only queued behind the runnin
     }),
   });
   assert.equal(other.status, 1, other.reason ?? "no reason");
+});
+
+/** s2's transcript after the stop with `change` applied to a copy. @param {(said: Said[]) => void} change @returns {World} */
+const resumedAs = (change) => {
+  /** @type {Said[]} */
+  const said = JSON.parse(JSON.stringify(RESUMED_SAID));
+  change(said);
+  return [[historyKey("s2"), spokenReply(said)]];
+};
+/** The index of s2's message with this text and turn. @param {Said[]} said @param {string} text @param {string} [turnId] */
+const indexOf = (said, text, turnId) =>
+  said.findIndex(
+    (message) => message.text === text && message.turnId === turnId,
+  );
+
+/** What a Node that breaks the restart promise looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [RegExp, World, ((run: RestartRun, record: { runs: RestartRun[] }) => void)?]>} */
+const RESTART_FAILURES = [
+  [
+    /the Project project_1 \(repository\) is gone or renamed/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    /the Project project_1 \(repository\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "other" }] }),
+      ],
+    ],
+  ],
+  [
+    /the Project project_1 \(repository\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", {
+          items: [{ id: "project_2", name: "repository" }],
+        }),
+      ],
+    ],
+  ],
+  [
+    /s1 lost or changed its message 0 after the restart/u,
+    [
+      [
+        historyKey("s1"),
+        spokenReply(
+          IDLE_SAID.map((message, index) =>
+            index === 0 ? { ...message, role: "assistant" } : message,
+          ),
+        ),
+      ],
+    ],
+  ],
+  [
+    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 1);
+      const answer = said[indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut")];
+      if (answer !== undefined) answer.text = RESUME_NOTE;
+    }),
+  ],
+  [
+    /the Session s9 is gone after the restart/u,
+    [],
+    (run) => {
+      run.before.sessions.push("s9");
+    },
+  ],
+  [
+    /s1 lost or changed its message 1 after the restart/u,
+    [
+      [
+        historyKey("s1"),
+        spokenReply(
+          [IDLE_SAID[0], IDLE_SAID[2]].flatMap((message) =>
+            message === undefined ? [] : [message],
+          ),
+        ),
+      ],
+    ],
+  ],
+  [
+    /s1 lost or changed its message 0 after the restart/u,
+    [[historyKey("s1"), spokenReply([...IDLE_SAID].reverse())]],
+  ],
+  [
+    /s2 lost or changed its message 3 after the restart/u,
+    resumedAs((said) => {
+      said.splice(3, 1);
+    }),
+  ],
+  [
+    /s2 lost or changed its message 0 after the restart/u,
+    resumedAs((said) => {
+      said[0] = { role: "user", text: "Reply with the word fig" };
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 1);
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    resumedAs((said) => {
+      const note = said[indexOf(said, RESUME_NOTE, "turn_cut")];
+      if (note !== undefined) note.turnId = "turn_new";
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    resumedAs((said) => {
+      const note = said[indexOf(said, RESUME_NOTE, "turn_cut")];
+      if (note !== undefined) note.text = "Continue.";
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    [],
+    (run) => {
+      run.before.histories.s2?.push(...RESUMED_SAID.slice(4, 6));
+    },
+  ],
+  [
+    /s2: the cut turn turn_cut did not complete as itself/u,
+    [[CUT_KEY, cutTurn("failed")]],
+  ],
+  [
+    /s2: the cut turn turn_cut did not complete as itself/u,
+    [[CUT_KEY, cutTurn("completed", "Continue.")]],
+  ],
+  [
+    /s2: the cut turn turn_cut answered 2 time\(s\), not once/u,
+    resumedAs((said) => {
+      said.splice(7, 0, {
+        role: "assistant",
+        text: "Done",
+        turnId: "turn_cut",
+      });
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"), 1);
+    }),
+  ],
+  [
+    /s2: the cut turn's input was sent again as a new turn/u,
+    resumedAs((said) => {
+      said.push(
+        { role: "user", text: CUT, turnId: "turn_redo" },
+        { role: "assistant", text: "Heard", turnId: "turn_redo" },
+      );
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, QUEUED, "turn_q"), 3);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.push(
+        { role: "user", text: QUEUED, turnId: "turn_q2" },
+        { role: "assistant", text: "Heard again", turnId: "turn_q2" },
+      );
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const queued = said.splice(indexOf(said, QUEUED, "turn_q"), 3);
+      said.splice(4, 0, ...queued);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, `Heard: ${QUEUED}`, "turn_q"), 1);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.splice(indexOf(said, `Heard: ${QUEUED}`, "turn_q"), 0, {
+        role: "assistant",
+        text: "Heard twice",
+        turnId: "turn_q",
+      });
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      said.forEach((message) => {
+        if (message.turnId === "turn_q") delete message.turnId;
+      });
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const queued = said[indexOf(said, QUEUED, "turn_q")];
+      if (queued !== undefined) queued.turnId = "turn_cut";
+    }),
+  ],
+  [
+    /the run recorded no stop/u,
+    [],
+    (_, record) => {
+      record.runs = [];
+    },
+  ],
+  [
+    /the run recorded no cut turn and queued message/u,
+    [],
+    (run) => {
+      run.working = "";
+    },
+  ],
+  [
+    /the run recorded no cut turn and queued message/u,
+    [],
+    (run) => {
+      delete run.queued;
+    },
+  ],
+  [
+    /the run recorded no Project or Session/u,
+    [],
+    (run) => {
+      run.before.projects = [];
+    },
+  ],
+  [
+    /the run recorded no Project or Session/u,
+    [],
+    (run) => {
+      run.before.sessions = [];
+    },
+  ],
+  [
+    /the run recorded no transcript of s1/u,
+    [],
+    (run) => {
+      run.before.histories.s1 = [];
+    },
+  ],
+  [
+    /the Project {2}\(repository\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "", name: "repository" }] }),
+      ],
+    ],
+    (run) => {
+      run.before.projects = [{ id: "", name: "repository" }];
+    },
+  ],
+  [
+    /the Session {2}is gone after the restart/u,
+    [],
+    (run) => {
+      run.before.sessions.push("");
+    },
+  ],
+];
+
+void test("resume-after-kill and resume-after-restart fail when the Node loses or changes what it held, or does not resume the cut turn as itself", () => {
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    RESTART_FAILURES.forEach(([reason, replies, change], index) => {
+      const failed = verify(id, {
+        expected: restartRecord(`${id}-${String(index)}`, change),
+        world: patched(restartWorld, replies),
+      });
+      assert.equal(
+        failed.status,
+        1,
+        `${id} ${String(index)}: ${failed.reason ?? "no reason"}`,
+      );
+      assert.match(failed.reason ?? "", reason, `${id} ${String(index)}`);
+    });
+  });
+});
+
+void test("resume-after-kill and resume-after-restart pass when the agent repeats a message word for word in its answer", () => {
+  const echoed = resumedAs((said) => {
+    said.forEach((message) => {
+      if (message.turnId === "turn_q" && message.role === "assistant")
+        message.text = QUEUED;
+      if (message.turnId === "turn_cut" && message.role === "assistant")
+        message.text = CUT;
+    });
+  });
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    const { reason, status } = verify(id, {
+      world: patched(restartWorld, echoed),
+    });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+void test("resume-after-kill and resume-after-restart without a record of the run are unsupported", () => {
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    const { reason, status } = verify(id, { expected: undefined });
+    assert.equal(status, 3, reason ?? "no reason");
+  });
 });
