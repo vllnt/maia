@@ -67,9 +67,9 @@ The browser admits exactly `http://127.0.0.1:<port>/` on the leased port, whatev
 
 The server belongs to the Session and never outlives it:
 
-- `browser_preview_stop` stops it and its whole process tree. Starting a preview again stops the earlier one first.
+- `browser_preview_stop` stops it and its whole process tree. Starting a preview again stops the earlier one first, or its start that has not listened yet.
 - When the Session stops, the Node stops its preview and records a `browser.preview.stopped` event with the reason `session_ended`.
-- A stop, or the Session's end, while the server has not listened yet stops the server at once, and the start fails with `browser_preview_failed`.
+- A stop, or the Session's end, at any step of a start before the server listens ends the start at once: the server stops, or never starts, and the start fails with `browser_preview_failed`.
 - When the server exits by itself, the Node stops admitting its URL and records a `browser.preview.exited` event with its exit code.
 - A preview runs at most 12 hours.
 
