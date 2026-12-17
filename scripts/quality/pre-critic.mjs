@@ -454,9 +454,14 @@ export const touchedStories = (ids, paths) => {
   return ids.filter((id) => named.has(id));
 };
 
-/** @param {string} id @param {string} source @param {string} tests */
-const plantedIn = (id, source, tests) => {
-  if (tests.includes(`verify("${id}"`)) return "its own planted-mistake test";
+/**
+ * Where a story's planted mistakes live: its own cases module, whose
+ * failures the verifier tests run each, or its own test there.
+ * @param {Readonly<{ cases?: boolean; id: string; source: string; tests: string }>} story
+ */
+const plantedIn = ({ cases = false, id, source, tests }) => {
+  if (cases || tests.includes(`verify("${id}"`))
+    return "its own planted-mistake test";
   return tests.includes(`"${id}"`) || source.includes("settledNode();")
     ? "the shared missing-outcome mutation alone"
     : "no planted-mistake test";
@@ -465,13 +470,15 @@ const plantedIn = (id, source, tests) => {
 /**
  * Whether canary verification runs a touched story's own verifier, and
  * whether the verifier tests plant a mistake it must catch: a test of its
- * own, or the shared missing-outcome mutation alone.
- * @param {Readonly<{ id: string; planned: boolean; runsVerifier: boolean; source: string; tests: string }>} story
+ * own or a cases module (`stories/cases/<id>.mjs`), or the shared
+ * missing-outcome mutation alone.
+ * @param {Readonly<{ cases?: boolean; id: string; planned: boolean; runsVerifier: boolean; source: string; tests: string }>} story
  */
-export const storyNote = ({ id, planned, runsVerifier, source, tests }) => {
+export const storyNote = (story) => {
+  const { id, planned, runsVerifier } = story;
   if (!planned)
     return `${id}: not in the canary plan; canary verification never runs it.`;
-  return `${id}: canary verification ${runsVerifier ? "runs" : "does not run"} its own verifier; verifier tests: ${plantedIn(id, source, tests)}.`;
+  return `${id}: canary verification ${runsVerifier ? "runs" : "does not run"} its own verifier; verifier tests: ${plantedIn(story)}.`;
 };
 
 /** Whether canary verification's KPI for a story runs its verifier. @param {string} id */
@@ -501,6 +508,7 @@ const storyNotes = (root, base) => {
   return touchedStories(ids, "error" in changed ? [] : changed.paths).map(
     (id) =>
       storyNote({
+        cases: existsSync(join(root, stories, "cases", `${id}.mjs`)),
         id,
         planned: id in CANARY_PLAN,
         runsVerifier: runsOwnVerifier(id),

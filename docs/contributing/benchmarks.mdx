@@ -869,6 +869,23 @@ module that imports `measure.mjs`, which loads it. `team-roles` is the
 first; the other stories keep their built-in entries until a change
 moves them.
 
+A story owns its verifier cases the same way, in
+`scripts/benchmarks/stories/cases/<id>.mjs`. The module exports `world`,
+the fake CLI's replies its verifier passes on; `failures`, each a
+pattern the verifier's reason must match and the replies that must fail
+it; and, when its verifier reads more, `environment({ cli })`, its
+variables. `verifiers.test.mjs` finds each module by name: every
+cross-story test runs on its world, its first failure counts as the
+story's missing outcome, and one test runs each failure and checks
+exit 1 and the reason. A module without a world or a failure throws,
+naming its file, and a story with a built-in `MUTATIONS` entry too
+fails. `pnpm bench:lint` requires the story's YAML and verifier for
+each module, and refuses one that imports `verifiers.test.mjs`. The
+helpers its replies share live in `stories/verifier-cases.mjs`.
+`measure.test.mjs` derives the KPIs that refuse `--warmup` from their
+`warmup`, and `canary-verify.test.mjs` checks each KPI module's
+`canary` story is in the default run, so a new story edits neither.
+
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
 number: what is left is Maia's own time.
@@ -1593,7 +1610,7 @@ another target, not applied, adding two receipts or one that failed; a
 retry delivered new, with another receipt or revision, or that moved the
 Project or added a receipt; and the command ID accepted for a restore or
 leaving a change behind.
-`verifiers.test.mjs` also runs the team-roles verifier against the
+`cases/team-roles.mjs` holds the team-roles verifier's cases: the
 replies the published canary 0.1.0-canary.399 gave it, the CLI's and
 `curl`'s, recorded call by call in
 `scripts/fixtures/bench-stories/team-roles.json`, with each bot's token
