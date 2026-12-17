@@ -345,6 +345,7 @@ export const runSessionFork = (
       Effect.flatMap(
         confirmParameters(sessionForkConfirmParametersSchema, preview, [
           "path",
+          "proposal",
         ]),
         (confirmation) => confirmFork(dependencies, confirmation),
       ),

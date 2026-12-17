@@ -124,11 +124,21 @@ const forkedOf = (parameters: unknown, delivery: "duplicate" | "new") => ({
   sourceSessionId: field(parameters, "sessionId"),
 });
 
+/** The inbox item a person confirms a bot's proposal from: shown by the preview, never taken by its confirmation. */
+const PROPOSAL = {
+  by: "person",
+  expiresAt: VALID_UNTIL,
+  itemId: "item_1",
+  requestDigest: DIGEST,
+} as const;
+
 type Script = {
   readonly coding?: boolean;
   readonly delivery?: "duplicate" | "new";
   readonly input?: string;
   readonly prompt?: string;
+  /** The preview is a bot's proposal. */
+  readonly proposal?: boolean;
   readonly receipt?: "none" | "sent" | "unavailable";
   readonly refuse?: "confirm" | "preview";
   readonly state?: "failed" | "running";
@@ -165,7 +175,10 @@ const run = async (argv: readonly string[], script: Script = {}) => {
       return {
         ok: true,
         result: method.endsWith("preview")
-          ? previewOf(parameters, script.coding === true)
+          ? {
+              ...previewOf(parameters, script.coding === true),
+              ...(script.proposal === true ? { proposal: PROPOSAL } : {}),
+            }
           : forkedOf(parameters, script.delivery ?? "new"),
       };
     }),
@@ -324,6 +337,32 @@ void test("a piped preview creates the new Session, starts it and sends the hand
       sourceSessionId: "session_src",
       turnId: turn.id,
     },
+  });
+});
+
+void test("a preview a bot proposed confirms only its binding fields, piped or with --yes", async () => {
+  const piped = await run(["--json", ...CONFIRM], {
+    input: await previewedFor({ proposal: true }),
+    proposal: true,
+  });
+  const yes = await run([...FORK, "--yes"], { proposal: true });
+  [piped, yes].forEach(({ code, log, stderr }) => {
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(
+      log.find(([step]) => step === "session.fork.confirm"),
+      [
+        "session.fork.confirm",
+        {
+          commandId: "fork_1",
+          expectedRevision: "4",
+          inputDigest: DIGEST,
+          proof: PROOF,
+          sessionId: "session_src",
+          turnId: "turn_newest",
+          validUntil: VALID_UNTIL,
+        },
+      ],
+    );
   });
 });
 

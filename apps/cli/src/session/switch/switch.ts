@@ -324,6 +324,7 @@ export const runSessionSwitch = (
         confirmParameters(sessionSwitchConfirmParametersSchema, preview, [
           "goalCarried",
           "path",
+          "proposal",
         ]),
         (confirmation) => confirmSwitch(dependencies, confirmation),
       ),

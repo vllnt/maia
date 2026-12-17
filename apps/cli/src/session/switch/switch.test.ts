@@ -131,11 +131,21 @@ const REFUSAL = {
   ok: false,
 } as const;
 
+/** The inbox item a person confirms a bot's proposal from: shown by the preview, never taken by its confirmation. */
+const PROPOSAL = {
+  by: "person",
+  expiresAt: VALID_UNTIL,
+  itemId: "item_1",
+  requestDigest: DIGEST,
+} as const;
+
 type Script = {
   readonly delivery?: "duplicate" | "new";
   readonly inPlaceState?: "failed" | "idle" | "starting";
   readonly input?: string;
   readonly prompt?: string;
+  /** The preview is a bot's proposal. */
+  readonly proposal?: boolean;
   readonly receipt?: "none" | "sent";
   readonly refuse?: "confirm" | "preview";
   readonly settingsUnsupported?: boolean;
@@ -207,7 +217,10 @@ const run = async (argv: readonly string[], script: Script = {}) => {
       return {
         ok: true,
         result: method.endsWith("preview")
-          ? previewOf(parameters)
+          ? {
+              ...previewOf(parameters),
+              ...(script.proposal === true ? { proposal: PROPOSAL } : {}),
+            }
           : switchedTo(
               parameters,
               script.delivery ?? "new",
@@ -379,6 +392,37 @@ void test("a piped in-place preview switches the same Session and prints carried
       },
     })),
   );
+});
+
+void test("a preview a bot proposed switches with only its binding fields, piped or with --yes", async () => {
+  const target = ["--connection", FIRST_ACCOUNT];
+  const { stdout } = await run(["--json", ...SWITCH, ...target, "--dry-run"], {
+    proposal: true,
+  });
+  const piped = await run(["--json", "session", "switch", "--confirm-stdin"], {
+    input: stdout,
+    proposal: true,
+  });
+  const yes = await run([...SWITCH, ...target, "--yes"], { proposal: true });
+  [piped, yes].forEach(({ code, log, stderr }) => {
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(
+      log.find(([step]) => step === "session.switch.confirm"),
+      [
+        "session.switch.confirm",
+        {
+          commandId: "switch_1",
+          expectedRevision: "4",
+          inputDigest: DIGEST,
+          mode: "in-place",
+          proof: PROOF,
+          sessionId: "session_src",
+          target: { connectionId: FIRST_ACCOUNT },
+          validUntil: VALID_UNTIL,
+        },
+      ],
+    );
+  });
 });
 
 void test("session switch still reads --executor as the deprecated spelling of --harness", async () => {
