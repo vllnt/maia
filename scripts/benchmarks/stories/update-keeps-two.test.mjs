@@ -19,7 +19,10 @@ import { runCommand } from "../../lib/process.mjs";
  * answered, recorded once: `after`, a canary with the clean-up of installed
  * versions, which must pass, and `before`, the canary before it, which must
  * fail. Each case changes one recorded value, or the home's `versions/`,
- * and must fail the verifier for its own reason.
+ * and must fail the verifier for its own reason: the update's clean-up,
+ * then each state that keeps the middle release (a runtime pinned in its
+ * tree, a running process, the restore point), the failed update, the
+ * linked restore point and the last clean-up.
  *
  * @typedef {Readonly<{ body: unknown; status?: number }>} Reply
  * @typedef {Array<[string, Reply]>} World
@@ -54,9 +57,47 @@ writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, {
 /** The step at `index` of the run, which a case changes in place. @param {Run} run @param {number} index */
 const stepOf = (run, index) => /** @type {Step} */ (run.steps[index]);
 
+/** The clean-up report of the step at `index`, which a case changes in place. @param {Run} run @param {number} index */
+const prunedAt = (run, index) =>
+  /** @type {Pruned} */ (stepOf(run, index).result.pruned);
+
 /** The update's clean-up report, which a case changes in place. @param {Run} run */
-const updatePruned = (run) =>
-  /** @type {Pruned} */ (stepOf(run, 3).result.pruned);
+const updatePruned = (run) => prunedAt(run, 3);
+
+/** The steps that pinned a runtime, ran a process, failed an update and moved the restore point. */
+const PINNED = 6;
+const SWITCHED_BACK = 7;
+const RUNNING = 9;
+const FAILED = 10;
+const NAMED = 13;
+const LINKED = 14;
+const SWEPT = 15;
+const LAST_STATUS = 16;
+
+/**
+ * A clean-up that removed the middle release where a rule keeps it, and
+ * lists it kept no more. @param {Run} run @param {number} index
+ */
+const removedMiddle = (run, index) => {
+  const pruned = prunedAt(run, index);
+  pruned.removed = [run.releases.middle];
+  pruned.kept = (pruned.kept ?? []).filter(
+    (each) =>
+      /** @type {{ version?: unknown }} */ (each).version !==
+      run.releases.middle,
+  );
+};
+
+/**
+ * A clean-up that kept the middle release for another reason.
+ * @param {Run} run @param {number} index
+ */
+const keptForAnotherReason = (run, index) => {
+  (prunedAt(run, index).kept ?? []).forEach((each) => {
+    const kept = /** @type {{ reason?: unknown; version?: unknown }} */ (each);
+    if (kept.version === run.releases.middle) kept.reason = "selected";
+  });
+};
 
 /** The selection `release status` read, which a case changes in place. @param {Run} run */
 const selectedOf = (run) =>
@@ -92,7 +133,7 @@ const verdict = ({ from = "after", held, record = true, run, world } = {}) => {
   world?.(recording.world);
   writeReplies(join(folder, "replies"), recording.world);
   const listed = /** @type {string[]} */ (
-    stepOf(recording.record, 4).result.installed
+    stepOf(recording.record, LAST_STATUS).result.installed
   );
   run?.(recording.record);
   const expected = join(folder, "run.json");
@@ -237,7 +278,7 @@ const MISTAKES = [
         stepOf(run, 4).result.installed = [oldest, middle, target];
       },
     },
-    /release status lists .* installed, not/u,
+    /release status after the update lists .* installed, not/u,
   ],
   [
     "a status selecting the oldest release",
@@ -246,7 +287,7 @@ const MISTAKES = [
         selectedOf(run).version = run.releases.oldest;
       },
     },
-    /release status selects/u,
+    /release status after the update selects/u,
   ],
   [
     "a status naming another previous release",
@@ -255,7 +296,7 @@ const MISTAKES = [
         selectedOf(run).previous = run.releases.middle;
       },
     },
-    /release status selects/u,
+    /release status after the update selects/u,
   ],
   [
     "a home still holding the middle release",
@@ -272,6 +313,136 @@ const MISTAKES = [
       ],
     },
     /versions\/ holds .*\.removing-/u,
+  ],
+  [
+    "a home that lost the previous release, the rollback target, while the clean-up removed the middle one alone",
+    { held: ({ target }) => [target] },
+    /versions\/ holds \["0\.1\.0-canary\.\d+"\], not/u,
+  ],
+  [
+    "a switch on the middle release's Node.js that removed it",
+    {
+      run: (run) => {
+        removedMiddle(run, PINNED);
+      },
+    },
+    /release use \S+ on \S+'s Node\.js removed \["0\.1\.0-canary\.\d+"\], not \[\]/u,
+  ],
+  [
+    "a switch on the middle release's Node.js that kept it for another reason",
+    {
+      run: (run) => {
+        keptForAnotherReason(run, PINNED);
+      },
+    },
+    /kept \S+ for "selected", not "the selected Node\.js runs from it"/u,
+  ],
+  [
+    "a switch back to the target that removed nothing",
+    {
+      held: ({ middle, oldest, target }) => [oldest, middle, target],
+      run: (run) => {
+        prunedAt(run, SWITCHED_BACK).removed = [];
+      },
+    },
+    /release use \S+ removed \[\], not \["0\.1\.0-canary\.\d+"\]/u,
+  ],
+  [
+    "an install that removed the release a running process used",
+    {
+      run: (run) => {
+        removedMiddle(run, RUNNING);
+      },
+    },
+    /while a process used \S+ removed \["0\.1\.0-canary\.\d+"\], not \[\]/u,
+  ],
+  [
+    "an install that kept the release a process used for another reason",
+    {
+      run: (run) => {
+        keptForAnotherReason(run, RUNNING);
+      },
+    },
+    /kept \S+ for "selected", not "a running process uses it"/u,
+  ],
+  [
+    "an update to an unpublished canary that succeeded",
+    {
+      run: (run) => {
+        Object.assign(stepOf(run, FAILED), { error: "", result: {} });
+      },
+    },
+    /release update \S+999999 .* did not fail/u,
+  ],
+  [
+    "a failed update whose clean-up kept the middle release",
+    {
+      run: (run) => {
+        const { middle, oldest, target } = run.releases;
+        stepOf(run, FAILED + 1).result.installed = [oldest, middle, target];
+      },
+    },
+    /release status after the failed update lists .* installed, not/u,
+  ],
+  [
+    "an install that removed the release the restore point named",
+    {
+      run: (run) => {
+        removedMiddle(run, NAMED);
+      },
+    },
+    /while the restore point named \S+ removed \["0\.1\.0-canary\.\d+"\], not \[\]/u,
+  ],
+  [
+    "an install that kept the release the restore point named for another reason",
+    {
+      run: (run) => {
+        keptForAnotherReason(run, NAMED);
+      },
+    },
+    /kept \S+ for "selected", not "the restore point names it"/u,
+  ],
+  [
+    "a clean-up that trusted a linked restore point",
+    {
+      run: (run) => {
+        const pruned = prunedAt(run, LINKED);
+        delete pruned.skipped;
+        pruned.removed = [run.releases.middle];
+      },
+    },
+    /with a linked restore point skipped nothing and removed \["0\.1\.0-canary\.\d+"\], not nothing/u,
+  ],
+  [
+    "a clean-up that skipped a linked restore point for another reason",
+    {
+      run: (run) => {
+        prunedAt(run, LINKED).skipped =
+          "No version is selected. Nothing was removed.";
+      },
+    },
+    /with a linked restore point skipped "No version is selected/u,
+  ],
+  [
+    "a last clean-up that removed nothing",
+    {
+      held: ({ middle, oldest, target }) => [oldest, middle, target],
+      run: (run) => {
+        prunedAt(run, SWEPT).removed = [];
+      },
+    },
+    /release install \S+ at the end removed \[\], not/u,
+  ],
+  [
+    "a last status selecting the oldest release",
+    {
+      run: (run) => {
+        /** @type {Record<string, unknown>} */ (
+          stepOf(run, LAST_STATUS).result.selected
+        ).version = run.releases.oldest;
+      },
+    },
+    /release status at the end selects/u,
   ],
   [
     "a home that lost the selected release",
