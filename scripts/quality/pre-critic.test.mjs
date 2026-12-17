@@ -136,6 +136,20 @@ void test("notes whether canary verification runs a story's own verifier and pla
   );
 });
 
+void test("counts a story's cases module as its own planted-mistake test", () => {
+  assert.equal(
+    storyNote({
+      cases: true,
+      id: "team-roles",
+      planned: true,
+      runsVerifier: true,
+      source: "",
+      tests: "",
+    }),
+    "team-roles: canary verification runs its own verifier; verifier tests: its own planted-mistake test.",
+  );
+});
+
 void test("the canary plan's verified KPIs name the story whose verifier they run", async () => {
   const { KPIS } = await import("../benchmarks/measure.mjs");
   const verifies = Object.keys(CANARY_PLAN).flatMap((id) => {
