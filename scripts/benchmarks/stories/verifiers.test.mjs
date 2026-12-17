@@ -65,6 +65,23 @@ test.after(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
 const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
+
+/**
+ * A cases module's runner record, written for the verifier to read: the
+ * story's own, or one a failure gives in its place.
+ * @param {string} id @param {unknown} record @param {string} name
+ */
+const caseRecord = (id, record, name) => {
+  const path = join(scratch, `${id}-${name}.json`);
+  writeFileSync(path, JSON.stringify(record));
+  return path;
+};
+
+/** The record a cases module gives its verifier, if any. @param {string} id */
+const casesExpected = (id) => {
+  const record = CASES.get(id)?.record;
+  return record === undefined ? undefined : caseRecord(id, record, "record");
+};
 /** What a published canary's CLI answered the audit-trail verifier, recorded after the story's changes. @type {World} */
 const auditTrail = /** @type {World} */ (
   JSON.parse(
@@ -1349,7 +1366,7 @@ const RECORDS = {
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
-    expected: RECORDS[id],
+    expected: RECORDS[id] ?? casesExpected(id),
     faults: FAULTS.join(","),
     fixture: passing,
     sandbox: SANDBOX_WORLD,
@@ -2093,12 +2110,20 @@ void test("without a CLI only the uninstall story passes", () => {
   });
 });
 
-/** The built-in mutations, then each cases module's first failure. @type {ReadonlyArray<readonly [string, World]>} */
+/**
+ * The verifier's record for a failure that gives one in place of the
+ * story's. @param {string} id @param {unknown} record
+ */
+const recordOf = (id, record) =>
+  record === undefined ? {} : { expected: caseRecord(id, record, "failure") };
+
+/** The built-in mutations, then each cases module's first failure, each with the record its verifier reads in place of the story's. @type {ReadonlyArray<readonly [string, World, Readonly<{ expected?: string }>]>} */
 const EVERY_MUTATION = [
-  ...MUTATIONS,
-  ...discovered.map(
-    ({ failures, id }) => /** @type {const} */ ([id, failures[0]?.[1] ?? []]),
-  ),
+  ...MUTATIONS.map(([id, replies]) => /** @type {const} */ ([id, replies, {}])),
+  ...discovered.map(({ failures, id }) => {
+    const [, replies = [], record] = failures[0] ?? [];
+    return /** @type {const} */ ([id, replies, recordOf(id, record)]);
+  }),
 ];
 
 void test("every story fails when its own outcome is missing", () => {
@@ -2111,9 +2136,9 @@ void test("every story fails when its own outcome is missing", () => {
     [],
     "a story needs an entry in MUTATIONS or a cases module with failures",
   );
-  EVERY_MUTATION.forEach(([id, replies]) => {
+  EVERY_MUTATION.forEach(([id, replies, record]) => {
     const world = patched(worldOf(id), replies);
-    const { reason, status } = verify(id, { world });
+    const { reason, status } = verify(id, { world, ...record });
     assert.equal(status, 1, `${id} still passes: ${reason ?? "no reason"}`);
   });
   settled.forEach((id) => {
@@ -2530,9 +2555,10 @@ void test("each story's own cases pass on their world and fail each planted chan
   CASES.forEach(({ failures, world }, id) => {
     const { reason, status } = verify(id, { world });
     assert.equal(status, 0, `${id}: ${reason ?? "no reason"}`);
-    const missed = failures.flatMap(([expected, replies]) => {
+    const missed = failures.flatMap(([expected, replies, record]) => {
       const { reason: said = "", status: code } = verify(id, {
         world: patched(world, replies),
+        ...recordOf(id, record),
       });
       return code === 1 && expected.test(said)
         ? []

@@ -872,9 +872,11 @@ moves them.
 A story owns its verifier cases the same way, in
 `scripts/benchmarks/stories/cases/<id>.mjs`. The module exports `world`,
 the fake CLI's replies its verifier passes on; `failures`, each a
-pattern the verifier's reason must match and the replies that must fail
-it; and, when its verifier reads more, `environment({ cli })`, its
-variables. `verifiers.test.mjs` finds each module by name: every
+pattern the verifier's reason must match, the replies that must fail it
+and, for a verifier that reads its runner's record, the record that
+must; when its verifier reads more, `environment({ cli })`, its
+variables; and, when it reads a runner's record (`MAIA_BENCH_EXPECTED`),
+`record`, the one it passes on. `verifiers.test.mjs` finds each module by name: every
 cross-story test runs on its world, its first failure counts as the
 story's missing outcome, and one test runs each failure and checks
 exit 1 and the reason. A module without a world or a failure throws,
@@ -1175,6 +1177,24 @@ canary` installed; that each switch applied and `release status`
   blocks the story: it installs published releases. The clock
   (`release-channels`) runs from the first Session's create to the
   verifier's verdict.
+- `update-keeps-two`: no Node starts. In a fresh Maia home, the
+  published `maia-node` under test installs the two canaries published
+  before its own version (`release install`), selects the oldest
+  (`release use`), installs the middle one, and updates the profile to
+  its own version (`release update`), as the macOS updater does. `pnpm`
+  is on the `PATH`. The verifier, given the run's record
+  (`MAIA_BENCH_EXPECTED`), checks that the three releases are distinct
+  canaries, oldest first, and the last is the version `maia version`
+  reports; that the commands ran in that order, once each; that each
+  install installed its release, the switch and the update applied, and
+  the install of the middle release removed nothing; that the update
+  removed the middle release alone, failed to remove nothing and skipped
+  no clean-up; that `release status` then lists exactly the oldest and
+  the target installed, with the target selected and the oldest before
+  it; and it reads the home's `versions/` itself, which must hold those
+  two and nothing else. A checkout's build blocks the story: it installs
+  published releases. The clock (`update-keeps-two`) runs from the
+  first command to the verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1533,6 +1553,27 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   two real machines and an HTTPS front stay unproven. The clock
   (`reach`) runs from the first `maia node start` to the verifier's
   pass.
+- `sdk-decode` (no row; the proof of #596, a BREAK repair): no Node
+  runs. The runner (`sdk-decode.mjs`) finds the CLI package a run
+  drives, through the program the installed `maia` launcher runs, or
+  this checkout's `apps/cli`, and loads the `@maiaos/sdk` it depends on,
+  the published one under `--from`. That SDK's Node API client then
+  calls a stand-in on a loopback port, `node.status` (a read) and
+  `node.shutdown` (a mutation) for each answer: an uncorrelated HTTP 413
+  `frame_too_large` and 426 `protocol_incompatible`, a plain-text 500,
+  malformed JSON and a result with a field the contract does not hold,
+  plus a correlated answer to the mutation, which must succeed, so the
+  stand-in's answers reach the SDK as a Node's would. The runner records
+  the SDK's version and each call's result or error code
+  (`MAIA_BENCH_EXPECTED`). The verifier (`stories/verifiers/sdk-decode.mjs`)
+  checks the SDK is the CLI's own, by `maia version`, that each planned
+  call ran once, that each unreadable answer fails a read as
+  `invalid_response` and leaves a mutation `outcome_unknown`, and that
+  the 413 and 426 refusals fail both calls as `remote_error` keeping
+  the Node's code. Its cases (`stories/cases/sdk-decode.mjs`) replay the
+  record the published 0.1.0-canary.431 gave and plant the same run
+  through 0.1.0-canary.424, published before #596, which fails it. The clock (`sdk-decode`) runs from
+  the SDK's load to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1700,6 +1741,23 @@ any one check from the verifier fails a case. The story's own
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
+`update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
+the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
+`scripts/fixtures/bench-stories/update-keeps-two.json` with each result
+kept to the fields the verifier reads, and a home whose `versions/`
+holds a folder for each release listed. It passes on 0.1.0-canary.436,
+the first with the clean-up, and fails on 0.1.0-canary.435, which
+reported no clean-up and kept all three releases. It also fails, for its own
+reason, on an update that removed nothing, the previous release or both
+older ones, failed a removal or skipped the clean-up; an install of the
+middle release that removed the selected one; a switch or an update that
+applied nothing, or an update to another release; an install of another
+release; a status that lists the middle release or selects another one;
+a home that still holds the middle release, a removal's leftover, lost
+the selected release or has no `versions/`; a target other than the
+CLI's version; releases out of order or not canaries; a run that skipped
+or repeated a command; and a command with no result. Removing any one
+check from the verifier fails a case.
 `measure-node.test.mjs` proves that `tearDown` stops each Node the
 fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
@@ -1764,9 +1822,10 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `confirm-before-change`, `first-run`, `fork`, `node-reach`,
 `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
-`remote-node`, `restore-source-stopped`, `sandbox`,
+`remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
-`team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer
+`team-roles`, `update-keeps-two`, `resume-after-restart` and
+`resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
