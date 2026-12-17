@@ -2,118 +2,304 @@
   "after": {
     "record": {
       "releases": {
-        "middle": "0.1.0-canary.435",
-        "oldest": "0.1.0-canary.434",
-        "target": "0.1.0-canary.436"
+        "middle": "0.1.0-canary.445",
+        "oldest": "0.1.0-canary.444",
+        "target": "0.1.0-canary.446"
       },
       "steps": [
         {
-          "arguments": ["release", "install", "0.1.0-canary.434"],
+          "arguments": ["release", "install", "0.1.0-canary.444"],
           "result": {
-            "alreadyInstalled": false,
-            "command": "release.install",
             "pruned": {
               "failed": [],
               "kept": [],
               "removed": [],
               "skipped": "No version is selected. Nothing was removed."
             },
-            "version": "0.1.0-canary.434"
+            "version": "0.1.0-canary.444",
+            "command": "release.install"
           }
         },
         {
           "arguments": [
             "release",
             "use",
-            "0.1.0-canary.434",
+            "0.1.0-canary.444",
             "--profile",
             "default",
             "--yes"
           ],
           "result": {
             "applied": true,
-            "command": "release.use",
-            "plan": {
-              "to": "0.1.0-canary.434"
-            },
+            "plan": { "to": "0.1.0-canary.444" },
             "pruned": {
               "failed": [],
-              "kept": [
-                {
-                  "reason": "selected",
-                  "version": "0.1.0-canary.434"
-                }
-              ],
+              "kept": [{ "reason": "selected", "version": "0.1.0-canary.444" }],
               "removed": []
-            }
+            },
+            "command": "release.use"
           }
         },
         {
-          "arguments": ["release", "install", "0.1.0-canary.435"],
+          "arguments": ["release", "install", "0.1.0-canary.445"],
           "result": {
-            "alreadyInstalled": false,
-            "command": "release.install",
             "pruned": {
               "failed": [],
               "kept": [
-                {
-                  "reason": "selected",
-                  "version": "0.1.0-canary.434"
-                },
+                { "reason": "selected", "version": "0.1.0-canary.444" },
                 {
                   "reason": "the newest installed build",
-                  "version": "0.1.0-canary.435"
+                  "version": "0.1.0-canary.445"
                 }
               ],
               "removed": []
             },
-            "version": "0.1.0-canary.435"
+            "version": "0.1.0-canary.445",
+            "command": "release.install"
           }
         },
         {
           "arguments": [
             "release",
             "update",
-            "0.1.0-canary.436",
+            "0.1.0-canary.446",
             "--profile",
             "default",
             "--yes"
           ],
           "result": {
             "applied": true,
-            "command": "release.update",
-            "plan": {
-              "from": "0.1.0-canary.434",
-              "to": "0.1.0-canary.436"
-            },
+            "plan": { "from": "0.1.0-canary.444", "to": "0.1.0-canary.446" },
+            "to": "0.1.0-canary.446",
             "pruned": {
               "failed": [],
               "kept": [
-                {
-                  "reason": "previous",
-                  "version": "0.1.0-canary.434"
-                },
-                {
-                  "reason": "selected",
-                  "version": "0.1.0-canary.436"
-                }
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
               ],
-              "removed": ["0.1.0-canary.435"]
+              "removed": ["0.1.0-canary.445"]
             },
-            "state": "selected_pending_restart",
-            "to": "0.1.0-canary.436"
+            "command": "release.update"
           }
         },
         {
           "arguments": ["release", "status"],
           "result": {
-            "command": "release.status",
-            "installed": ["0.1.0-canary.434", "0.1.0-canary.436"],
+            "installed": ["0.1.0-canary.444", "0.1.0-canary.446"],
             "selected": {
-              "previous": "0.1.0-canary.434",
+              "previous": "0.1.0-canary.444",
               "profile": "default",
-              "version": "0.1.0-canary.436"
-            }
+              "version": "0.1.0-canary.446"
+            },
+            "command": "release.status"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.445"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                {
+                  "reason": "this command installed it",
+                  "version": "0.1.0-canary.445"
+                },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.445",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "use",
+            "0.1.0-canary.444",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "plan": { "from": "0.1.0-canary.446", "to": "0.1.0-canary.444" },
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "selected", "version": "0.1.0-canary.444" },
+                {
+                  "reason": "the selected Node.js runs from it",
+                  "version": "0.1.0-canary.445"
+                },
+                { "reason": "previous", "version": "0.1.0-canary.446" }
+              ],
+              "removed": []
+            },
+            "command": "release.use"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "use",
+            "0.1.0-canary.446",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "plan": { "from": "0.1.0-canary.444", "to": "0.1.0-canary.446" },
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": ["0.1.0-canary.445"]
+            },
+            "command": "release.use"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.445"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                {
+                  "reason": "this command installed it",
+                  "version": "0.1.0-canary.445"
+                },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.445",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.446"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                {
+                  "reason": "a running process uses it",
+                  "version": "0.1.0-canary.445"
+                },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.446",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "update",
+            "0.1.0-canary.999999",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "error": "maia-node release update 0.1.0-canary.999999 --profile default --yes: maia-node exited 70: SHA256SUMS of v0.1.0-canary.999999 was not found: the release has no such file."
+        },
+        {
+          "arguments": ["release", "status"],
+          "result": {
+            "installed": ["0.1.0-canary.444", "0.1.0-canary.446"],
+            "selected": {
+              "previous": "0.1.0-canary.444",
+              "profile": "default",
+              "version": "0.1.0-canary.446"
+            },
+            "command": "release.status"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.445"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                {
+                  "reason": "this command installed it",
+                  "version": "0.1.0-canary.445"
+                },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.445",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.446"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                {
+                  "reason": "the restore point names it",
+                  "version": "0.1.0-canary.445"
+                },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.446",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.446"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point is a symbolic link. Nothing was removed."
+            },
+            "version": "0.1.0-canary.446",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.446"],
+          "result": {
+            "pruned": {
+              "failed": [],
+              "kept": [
+                { "reason": "previous", "version": "0.1.0-canary.444" },
+                { "reason": "selected", "version": "0.1.0-canary.446" }
+              ],
+              "removed": ["0.1.0-canary.445"]
+            },
+            "version": "0.1.0-canary.446",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "status"],
+          "result": {
+            "installed": ["0.1.0-canary.444", "0.1.0-canary.446"],
+            "selected": {
+              "previous": "0.1.0-canary.444",
+              "profile": "default",
+              "version": "0.1.0-canary.446"
+            },
+            "command": "release.status"
           }
         }
       ]
@@ -126,8 +312,8 @@
             "ok": true,
             "result": {
               "command": "version",
-              "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
-              "version": "0.1.0-canary.436"
+              "commit": "fcc4d531efac13c860ec29a4a8583998d114c983",
+              "version": "0.1.0-canary.446"
             }
           }
         }
@@ -145,9 +331,8 @@
         {
           "arguments": ["release", "install", "0.1.0-canary.433"],
           "result": {
-            "alreadyInstalled": false,
-            "command": "release.install",
-            "version": "0.1.0-canary.433"
+            "version": "0.1.0-canary.433",
+            "command": "release.install"
           }
         },
         {
@@ -161,18 +346,15 @@
           ],
           "result": {
             "applied": true,
-            "command": "release.use",
-            "plan": {
-              "to": "0.1.0-canary.433"
-            }
+            "plan": { "to": "0.1.0-canary.433" },
+            "command": "release.use"
           }
         },
         {
           "arguments": ["release", "install", "0.1.0-canary.434"],
           "result": {
-            "alreadyInstalled": false,
-            "command": "release.install",
-            "version": "0.1.0-canary.434"
+            "version": "0.1.0-canary.434",
+            "command": "release.install"
           }
         },
         {
@@ -186,19 +368,14 @@
           ],
           "result": {
             "applied": true,
-            "command": "release.update",
-            "plan": {
-              "from": "0.1.0-canary.433",
-              "to": "0.1.0-canary.435"
-            },
-            "state": "selected_pending_restart",
-            "to": "0.1.0-canary.435"
+            "plan": { "from": "0.1.0-canary.433", "to": "0.1.0-canary.435" },
+            "to": "0.1.0-canary.435",
+            "command": "release.update"
           }
         },
         {
           "arguments": ["release", "status"],
           "result": {
-            "command": "release.status",
             "installed": [
               "0.1.0-canary.433",
               "0.1.0-canary.434",
@@ -208,7 +385,130 @@
               "previous": "0.1.0-canary.433",
               "profile": "default",
               "version": "0.1.0-canary.435"
-            }
+            },
+            "command": "release.status"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.434"],
+          "result": {
+            "version": "0.1.0-canary.434",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "use",
+            "0.1.0-canary.433",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "plan": { "from": "0.1.0-canary.435", "to": "0.1.0-canary.433" },
+            "command": "release.use"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "use",
+            "0.1.0-canary.435",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "plan": { "from": "0.1.0-canary.433", "to": "0.1.0-canary.435" },
+            "command": "release.use"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.434"],
+          "result": {
+            "version": "0.1.0-canary.434",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.435"],
+          "result": {
+            "version": "0.1.0-canary.435",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "update",
+            "0.1.0-canary.999999",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "error": "maia-node release update 0.1.0-canary.999999 --profile default --yes: maia-node exited 70: SHA256SUMS of v0.1.0-canary.999999 was not found: the release has no such file."
+        },
+        {
+          "arguments": ["release", "status"],
+          "result": {
+            "installed": [
+              "0.1.0-canary.433",
+              "0.1.0-canary.434",
+              "0.1.0-canary.435"
+            ],
+            "selected": {
+              "previous": "0.1.0-canary.433",
+              "profile": "default",
+              "version": "0.1.0-canary.435"
+            },
+            "command": "release.status"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.434"],
+          "result": {
+            "version": "0.1.0-canary.434",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.435"],
+          "result": {
+            "version": "0.1.0-canary.435",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.435"],
+          "result": {
+            "version": "0.1.0-canary.435",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.435"],
+          "result": {
+            "version": "0.1.0-canary.435",
+            "command": "release.install"
+          }
+        },
+        {
+          "arguments": ["release", "status"],
+          "result": {
+            "installed": [
+              "0.1.0-canary.433",
+              "0.1.0-canary.434",
+              "0.1.0-canary.435"
+            ],
+            "selected": {
+              "previous": "0.1.0-canary.433",
+              "profile": "default",
+              "version": "0.1.0-canary.435"
+            },
+            "command": "release.status"
           }
         }
       ]

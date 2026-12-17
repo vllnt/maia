@@ -334,7 +334,8 @@ const gates = [
   "Typecheck and build",
   "Growth, secrets, file size and subject",
   "Secrets in the commits of the change",
-  "Package tests (tooling and packages)",
+  "Package tests (tooling)",
+  "Package tests (packages)",
   ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(
     (shard) => `Package tests (node ${shard}/9)`,
   ),
