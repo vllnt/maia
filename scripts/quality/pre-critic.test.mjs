@@ -200,6 +200,98 @@ void test("a dirty tree never passes the full gate, and each verdict names the c
   );
 });
 
+const ciHead = "3db5e42f4a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
+const ciScope = "affected packages @maiaos/node";
+const required = ["CI result", "Deployment-specific identifiers"];
+/** @param {import("./pre-critic.mjs").CheckRun} run */
+const checkRun = (run) => run;
+const resultGreen = checkRun({
+  conclusion: "success",
+  id: 1,
+  name: "CI result",
+  status: "completed",
+});
+const identifiersGreen = checkRun({
+  conclusion: "success",
+  id: 2,
+  name: "Deployment-specific identifiers",
+  status: "completed",
+});
+const greenRuns = [resultGreen, identifiersGreen];
+/** The gate verdict without a full gate stamp, with `ci` as GitHub reports it. @param {import("./pre-critic.mjs").CiState} ci */
+const withoutStamp = (ci) =>
+  gateVerdict({
+    ci: () => ci,
+    dirty: false,
+    head: ciHead,
+    scope: ciScope,
+    stamp: undefined,
+  });
+/** The finding the verdict gives when `ci` cannot stand in. @param {import("./pre-critic.mjs").CiState} ci */
+const unproven = (ci) => withoutStamp(ci).findings.join("");
+
+void test("every required check green on HEAD stands in for a missing full gate pass, and the verdict names CI", () => {
+  assert.deepEqual(withoutStamp({ required, runs: greenRuns }), {
+    findings: [],
+    passed: [
+      `CI passed every required check on 3db5e42f4, in place of a full gate pass on its tree: ${ciScope}.`,
+    ],
+  });
+  const olderFailure = { ...resultGreen, conclusion: "failure", id: 0 };
+  assert.equal(
+    withoutStamp({ required, runs: [...greenRuns, olderFailure] }).findings
+      .length,
+    0,
+    "the latest run counts",
+  );
+});
+
+void test("a pending or failed required check never stands in for the full gate", () => {
+  const pending = {
+    ...identifiersGreen,
+    conclusion: undefined,
+    status: "in_progress",
+  };
+  assert.match(
+    unproven({ required, runs: [resultGreen, pending] }),
+    /CI cannot stand in: "Deployment-specific identifiers" is in_progress\.$/u,
+  );
+  const failed = { ...resultGreen, conclusion: "failure", id: 3 };
+  assert.match(
+    unproven({ required, runs: [...greenRuns, failed] }),
+    /"CI result" is failure/u,
+  );
+});
+
+void test("a missing check, no required check or unread CI never stands in for the full gate", () => {
+  assert.match(
+    unproven({ required, runs: [resultGreen] }),
+    /"Deployment-specific identifiers" is missing/u,
+  );
+  assert.match(
+    unproven({ required: [], runs: greenRuns }),
+    /requires no check/u,
+  );
+  assert.match(
+    unproven({ error: "HTTP 401" }),
+    /CI could not be read \(HTTP 401\)/u,
+  );
+});
+
+void test("a full gate stamp or a dirty tree decides without reading CI", (context) => {
+  const ci = context.mock.fn(() => ({ required, runs: greenRuns }));
+  const stamp = { at: "2026-12-17T05:00:00.000Z", seconds: "300" };
+  gateVerdict({ ci, dirty: false, head: ciHead, scope: ciScope, stamp });
+  gateVerdict({
+    ci,
+    dirty: true,
+    head: ciHead,
+    scope: ciScope,
+    stamp: undefined,
+  });
+  assert.equal(ci.mock.callCount(), 0);
+});
+
 void test("a story YAML keeps its whole name, and a story with no verifier yet has no planted test", () => {
   assert.deepEqual(
     touchedStories(
