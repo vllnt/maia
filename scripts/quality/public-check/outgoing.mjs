@@ -160,7 +160,14 @@ if (isDirectRun(import.meta.url)) {
     notes.forEach((note) => {
       console.warn(`public:check-text: ${note}`);
     });
-    if (problems.length === 0) {
+    if (problems.length === 0 && notes.length > 0) {
+      // Without a term list no rule read the private terms: exit 2, as the
+      // genericity scan does, and never call the draft publishable.
+      console.error(
+        "public:check-text: unverified; name the term list in MAIA_GEN_DENYLIST_FILE and check again",
+      );
+      process.exitCode = 2;
+    } else if (problems.length === 0) {
       console.info("public:check-text: the draft may be published");
     } else {
       problems.forEach((problem) => {

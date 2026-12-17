@@ -110,7 +110,9 @@ const confirmSetup = (call: CliNodeCall, preview: object) =>
   Effect.flatMap(
     confirmParameters(sessionSetupConfirmParametersSchema, preview, [
       "approved",
+      "dev",
       "setup",
+      "teardown",
     ]),
     (confirmation) => call("session.setup.confirm", confirmation),
   );
