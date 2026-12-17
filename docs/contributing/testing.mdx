@@ -306,6 +306,29 @@ Node's connection file by the Node's own location rule
 (`packages/protocol/src/local-node/profile-location.ts`), so the same lookup
 holds on Linux and macOS.
 
+## Formal models
+
+A test checks the orders of events someone wrote down. Where races, retries
+or a lifecycle broke the same promise several times, a TLA+ model beside the
+owning code states that promise as an invariant, and TLC checks every order of
+events the model allows within its bound. `pnpm check:formal` runs every model
+listed in `scripts/quality/formal-models.mjs` with TLC 1.7.4, which it
+downloads once and checks against a pinned sha256. It needs Java 11 or later on
+`PATH`; CI's static job uses the runner image's Java.
+
+Each model also replays the past defects it guards: its `Bug` constant switches
+one step back to the code before a fix, and that replay must break the
+invariant that names the harm. A replay that holds means the model lost the
+property, so the check fails. A model's `README.md` says which code it covers,
+the commit it was last confirmed against, and how to read a failure.
+
+Models:
+
+- [`CodexTurn`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex/formal):
+  a Codex turn settles within its stop window, never fails while a request
+  waits on a person, and is definitely failed only after Codex ends it.
+  Replays 360622b5f, bea029ff8, 46191393e and e32baa7e8.
+
 ## Fixtures, snapshots and flakes
 
 Third-party fixtures are recorded from the real API, redacted, committed with

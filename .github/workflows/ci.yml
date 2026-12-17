@@ -191,6 +191,10 @@ jobs:
       # (docs/contributing/development.mdx#native-programs).
       - name: Check the native programs
         run: pnpm native:programs
+      # The runner image supplies the Java TLC needs
+      # (docs/contributing/testing.mdx#formal-models).
+      - name: Check the formal models
+        run: pnpm check:formal
 
   # The Node's lint is the longest single task (about 3 minutes on a hosted
   # runner after its build), so it has a job of its own, and every other
