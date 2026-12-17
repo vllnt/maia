@@ -16,7 +16,6 @@ import {
   CHECKSUMS_ASSET,
   HELPER_PREFIX,
   installableVersion,
-  layoutOf,
   PROJECT_ASSET,
   refuse,
   type ReleaseLayout,
@@ -40,7 +39,6 @@ import {
 } from "./records.js";
 import { ReleaseSource } from "./source.js";
 import {
-  ensureHome,
   failedTo,
   homeFacts,
   INSTALL_RECORD_FILE,
@@ -50,6 +48,7 @@ import {
   nonce,
   readInstalled,
   replaceAtomically,
+  resolveHome,
   STAGING_PREFIX,
   syncDirectory,
   syncTree,
@@ -453,20 +452,6 @@ export const requireSupportedPlatform = (platform: string) =>
           `Release install supports ${SUPPORTED_PLATFORMS.join(" and ")} only; this machine is ${platform}.`,
         ),
       );
-
-/**
- * Makes the home usable and names it by its real path, so the checks of
- * recovery and what it removes name the same directory.
- */
-export const resolveHome = (layout: ReleaseLayout) =>
-  ensureHome(layout).pipe(
-    Effect.andThen(
-      FileSystem.FileSystem.use((fileSystem) =>
-        fileSystem.realPath(layout.root),
-      ).pipe(Effect.mapError(failedTo("resolve the Maia home"))),
-    ),
-    Effect.map(layoutOf),
-  );
 
 /**
  * Installs one exact nightly or canary beside the others. A channel name

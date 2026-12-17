@@ -29,7 +29,7 @@ import {
   type Selection,
   versionDirectory,
 } from "./layout.js";
-import { type HomeFacts, REMOVING_PREFIX } from "./prune.js";
+import { type HomeFacts, identityOf, REMOVING_PREFIX } from "./prune.js";
 import { decodeInstallRecord, type InstallRecord } from "./records.js";
 
 export const STAGING_PREFIX = ".staging-";
@@ -223,6 +223,20 @@ export const ensureHome = (layout: ReleaseLayout) =>
       privateMode: true,
     });
   });
+
+/**
+ * Makes the home usable and names it by its real path, so the checks of
+ * recovery and what it removes name the same directory.
+ */
+export const resolveHome = (layout: ReleaseLayout) =>
+  ensureHome(layout).pipe(
+    Effect.andThen(
+      FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.realPath(layout.root),
+      ).pipe(Effect.mapError(failedTo("resolve the Maia home"))),
+    ),
+    Effect.map(layoutOf),
+  );
 
 /**
  * Runs `body` holding the home's install lock, which serializes installs,
@@ -691,6 +705,21 @@ const unfinishedIn = (layout: ReleaseLayout, list: UpdateLister) =>
     }).pipe(Effect.map((targets) => targets.flat()));
   });
 
+/** The device and inode of the home, `versions/` and each named entry in it, keyed by the path under the home. */
+const identitiesIn = (layout: ReleaseLayout, names: readonly string[]) =>
+  Effect.forEach(
+    ["", "versions", ...names.map((name) => join("versions", name))],
+    (key) =>
+      FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.lstat(join(layout.root, key)),
+      ).pipe(
+        Effect.mapError(
+          failedTo(`inspect ${key === "" ? "the Maia home" : key}`),
+        ),
+        Effect.map((info) => [key, identityOf(info)] as const),
+      ),
+  ).pipe(Effect.map((entries) => new Map(entries)));
+
 /**
  * What a clean-up of installed versions reads, under the install lock, once
  * the home and `versions/` prove real private directories: the selection,
@@ -710,9 +739,12 @@ export const homeFacts = (layout: ReleaseLayout, list: UpdateLister) =>
     });
     const selection = yield* readSelection(layout);
     const { installed } = yield* listInstalled(layout);
+    const versions = installed.map(({ version }) => version);
+    const leftovers = yield* leftoversIn(layout);
     return {
-      installed: installed.map(({ version }) => version),
-      leftovers: yield* leftoversIn(layout),
+      identities: yield* identitiesIn(layout, [...versions, ...leftovers]),
+      installed: versions,
+      leftovers,
       restorePoint: yield* restorePointIn(layout),
       ...(selection === undefined ? {} : { selection }),
       unfinished: yield* unfinishedIn(layout, list),

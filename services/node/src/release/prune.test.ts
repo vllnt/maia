@@ -24,6 +24,7 @@ import {
   PROFILE,
   type ReleaseWorld,
   seeded,
+  selectionOf,
   spawnerLayer,
   spawnerWithoutProcessList,
   stopProcess,
@@ -287,6 +288,80 @@ const repointedParent = (world: ReleaseWorld, entry: string) =>
     );
     return { files, layout: layoutOf(join(link, home)), outside, state };
   });
+
+type Call = {
+  readonly method: "readLink" | "realPath" | "remove" | "rename" | "renamed";
+  readonly path: string;
+  readonly to?: string;
+};
+
+/** The real file system, running `hook` with the real one before each read of a link or real path, removal and rename, and after each rename. */
+const fileHooks = (
+  hook: (
+    call: Call,
+    real: FileSystem.FileSystem,
+  ) => Effect.Effect<void, PlatformError.PlatformError>,
+) =>
+  Layer.mergeAll(
+    Layer.effect(
+      FileSystem.FileSystem,
+      FileSystem.FileSystem.use((real) =>
+        Effect.succeed<FileSystem.FileSystem>({
+          ...real,
+          readLink: (path) =>
+            hook({ method: "readLink", path }, real).pipe(
+              Effect.andThen(real.readLink(path)),
+            ),
+          realPath: (path) =>
+            hook({ method: "realPath", path }, real).pipe(
+              Effect.andThen(real.realPath(path)),
+            ),
+          remove: (path, options) =>
+            hook({ method: "remove", path }, real).pipe(
+              Effect.andThen(real.remove(path, options)),
+            ),
+          rename: (from, to) =>
+            hook({ method: "rename", path: from, to }, real).pipe(
+              Effect.andThen(real.rename(from, to)),
+              Effect.andThen(hook({ method: "renamed", path: from, to }, real)),
+            ),
+        }),
+      ),
+    ).pipe(Layer.provide(NodeFileSystem.layer)),
+    spawnerLayer,
+  );
+
+/**
+ * Two private homes holding the four versions: X selects NIGHTLY_1 and is
+ * named through `linked/home`, a link to its parent; Y selects NIGHTLY_4
+ * alone. `repoint` moves the link to the parent of either.
+ */
+const twoHomes = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const x = yield* seeded(FOUR);
+  const y = yield* seeded(FOUR);
+  yield* Effect.forEach(
+    [
+      [x, NIGHTLY_1],
+      [y, NIGHTLY_4],
+    ] as const,
+    ([world, current]) =>
+      fileSystem.writeFileString(
+        world.layout.pointer,
+        encodeSelection({
+          current,
+          interpreter: process.execPath,
+          profile: PROFILE,
+        }),
+      ),
+    { discard: true },
+  );
+  const link = join(x.ambientHome, "linked");
+  yield* fileSystem.symlink(x.ambientHome, link);
+  const repoint = (real: FileSystem.FileSystem, to: ReleaseWorld) =>
+    real.remove(link).pipe(Effect.andThen(real.symlink(to.ambientHome, link)));
+  return { named: layoutOf(join(link, "home")), repoint, x, y };
+});
 
 describe("the versions a home keeps", () => {
   plain("names each kept version once, by its strongest reason", () => {
@@ -739,7 +814,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         });
 
         expect(report.failed).toContainEqual({
-          error: expect.stringContaining("is no folder"),
+          error: expect.stringContaining("changed since its facts were read"),
           version: NIGHTLY_2,
         });
         expect(yield* fileSystem.readFileString(tree)).toBe("a file");
@@ -883,6 +958,265 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         expect(
           yield* fileSystem.exists(join(world.layout.versionsDirectory, entry)),
         ).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "a switch whose home link moves to another home after the commit removes nothing in either",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { named, repoint, x, y } = yield* twoHomes;
+        const state = { moved: false };
+        const files = fileHooks((call, real) => {
+          if (
+            state.moved ||
+            call.method !== "renamed" ||
+            !(call.to ?? "").endsWith(join("home", "current"))
+          ) {
+            return Effect.void;
+          }
+          state.moved = true;
+          return repoint(real, y);
+        });
+
+        const switched = yield* useAt(x, NIGHTLY_2, { files, layout: named });
+
+        expect(state.moved).toBe(true);
+        expect(switched.applied).toBe(true);
+        expect(switched.pruned?.removed).toEqual([]);
+        expect(yield* names(x.layout.versionsDirectory)).toEqual(FOUR);
+        expect(yield* names(y.layout.versionsDirectory)).toEqual(FOUR);
+        expect((yield* selectionOf(x))?.current).toBe(NIGHTLY_2);
+        expect((yield* selectionOf(y))?.current).toBe(NIGHTLY_4);
+        expect(yield* fileSystem.exists(y.layout.installLock)).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "a switch reads what it keeps from the home it locked, whatever its link names meanwhile",
+    () =>
+      Effect.gen(function* () {
+        const { named, repoint, x, y } = yield* twoHomes;
+        const state = { away: false, back: false, committed: false };
+        const files = fileHooks((call, real) => {
+          if (
+            call.method === "renamed" &&
+            (call.to ?? "").endsWith(join("home", "current"))
+          ) {
+            state.committed = true;
+          }
+          if (
+            state.committed &&
+            !state.away &&
+            call.method === "readLink" &&
+            call.path === named.root
+          ) {
+            state.away = true;
+            return repoint(real, y);
+          }
+          if (
+            state.away &&
+            !state.back &&
+            call.method === "realPath" &&
+            call.path === process.execPath
+          ) {
+            state.back = true;
+            return repoint(real, x);
+          }
+          return Effect.void;
+        });
+
+        const switched = yield* useAt(x, NIGHTLY_2, { files, layout: named });
+
+        expect(switched.pruned?.removed).toEqual([NIGHTLY_3]);
+        expect(yield* names(x.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
+          NIGHTLY_4,
+        ]);
+        expect(yield* names(y.layout.versionsDirectory)).toEqual(FOUR);
+      }),
+  );
+
+  it.effect(
+    "removes by the home's real path when its link moves right before the rename",
+    () =>
+      Effect.gen(function* () {
+        const { named, repoint, x, y } = yield* twoHomes;
+        const state = { moved: false };
+        const files = fileHooks((call, real) => {
+          if (
+            state.moved ||
+            call.method !== "rename" ||
+            !(call.to ?? "").includes(REMOVING_PREFIX)
+          ) {
+            return Effect.void;
+          }
+          state.moved = true;
+          return repoint(real, y);
+        });
+
+        const switched = yield* useAt(x, NIGHTLY_2, { files, layout: named });
+
+        expect(state.moved).toBe(true);
+        expect(switched.pruned?.removed).toEqual([NIGHTLY_3]);
+        expect(yield* names(x.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
+          NIGHTLY_4,
+        ]);
+        expect(yield* names(y.layout.versionsDirectory)).toEqual(FOUR);
+      }),
+  );
+
+  it.effect(
+    "sweeps a leftover by the home's real path when its link moves right before the removal",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { named, repoint, x, y } = yield* twoHomes;
+        const leftover = `${REMOVING_PREFIX}${NIGHTLY_3}-1b`;
+        yield* Effect.forEach(
+          [x, y],
+          (world) => {
+            const folder = join(world.layout.versionsDirectory, leftover);
+            return fileSystem
+              .makeDirectory(folder)
+              .pipe(
+                Effect.andThen(
+                  fileSystem.writeFileString(join(folder, "sentinel"), "kept"),
+                ),
+              );
+          },
+          { discard: true },
+        );
+        const state = { moved: false };
+        const files = fileHooks((call, real) => {
+          if (
+            state.moved ||
+            call.method !== "remove" ||
+            !call.path.endsWith(leftover)
+          ) {
+            return Effect.void;
+          }
+          state.moved = true;
+          return repoint(real, y);
+        });
+
+        yield* useAt(x, NIGHTLY_2, { files, layout: named });
+
+        expect(state.moved).toBe(true);
+        expect(
+          yield* fileSystem.exists(join(x.layout.versionsDirectory, leftover)),
+        ).toBe(false);
+        expect(
+          yield* fileSystem.readFileString(
+            join(y.layout.versionsDirectory, leftover, "sentinel"),
+          ),
+        ).toBe("kept");
+      }),
+  );
+
+  it.effect.each([
+    { answer: "resolves" as const },
+    { answer: "is denied" as const },
+    { answer: "is interrupted" as const },
+  ])(
+    "keeps the runtime of a selected Node.js named by an alias when its lookup $answer",
+    ({ answer }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded(FOUR);
+        const node = yield* runtimeIn(world, NIGHTLY_1);
+        const alias = join(world.ambientHome, "node-alias");
+        yield* fileSystem.symlink(node, alias);
+        yield* fileSystem.writeFileString(
+          world.layout.pointer,
+          encodeSelection({
+            current: NIGHTLY_3,
+            interpreter: alias,
+            previous: NIGHTLY_2,
+            profile: PROFILE,
+          }),
+        );
+        const files = fileHooks((call) => {
+          if (call.method !== "realPath" || call.path !== alias) {
+            return Effect.void;
+          }
+          if (answer === "is interrupted") return Effect.interrupt;
+          return answer === "is denied"
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  description: "Permission denied",
+                  method: "realPath",
+                  module: "FileSystem",
+                  pathOrDescriptor: alias,
+                }),
+              )
+            : Effect.void;
+        });
+
+        const exit = yield* Effect.exit(installAt(world, NIGHTLY_4, { files }));
+
+        expect(Exit.hasInterrupts(exit)).toBe(answer === "is interrupted");
+        if (answer === "is denied") {
+          expect(Exit.isSuccess(exit) && exit.value.pruned?.skipped).toContain(
+            "Could not resolve the selected Node.js",
+          );
+        }
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(
+          answer === "resolves"
+            ? [NIGHTLY_1, NIGHTLY_2, NIGHTLY_3, NIGHTLY_4]
+            : FOUR,
+        );
+        expect(yield* fileSystem.exists(node)).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "removes no folder put in a version's place after the facts are read",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded(FOUR);
+        yield* fileSystem.writeFileString(
+          world.layout.pointer,
+          encodeSelection({
+            current: NIGHTLY_3,
+            interpreter: process.execPath,
+            previous: NIGHTLY_2,
+            profile: PROFILE,
+          }),
+        );
+        const tree = join(world.layout.versionsDirectory, NIGHTLY_1);
+        const saved = join(world.ambientHome, "saved");
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: factsThen(
+            world,
+            fileSystem
+              .rename(tree, saved)
+              .pipe(
+                Effect.andThen(fileSystem.makeDirectory(tree)),
+                Effect.andThen(
+                  fileSystem.writeFileString(join(tree, "sentinel"), "new"),
+                ),
+              ),
+          ),
+        });
+
+        expect(report.removed).toEqual([]);
+        expect(report.failed).toContainEqual({
+          error: expect.stringContaining("changed since its facts were read"),
+          version: NIGHTLY_1,
+        });
+        expect(yield* fileSystem.readFileString(join(tree, "sentinel"))).toBe(
+          "new",
+        );
+        expect(yield* fileSystem.exists(saved)).toBe(true);
       }),
   );
 

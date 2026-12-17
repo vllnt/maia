@@ -38,12 +38,12 @@ import {
 } from "./restore/index.js";
 import {
   ensureDirectory,
-  ensureHome,
   homeFacts,
   nonce,
   readStatus,
   type ReleaseStatus,
   replaceAtomically,
+  resolveHome,
   sweepTemporaries,
   withInstallLock,
 } from "./store.js";
@@ -575,8 +575,12 @@ const confirmed = (confirmation: UseConfirmation, plan: UsePlan) =>
   confirmation.kind === "yes" ||
   (confirmation.kind === "digest" && confirmation.digest === plan.digest);
 
-/** Under both locks: the plan again, the confirmation check, then the commit. */
-const applyLocked = (input: UseInput) =>
+/**
+ * Under both locks, in the home's real path: the plan again, the
+ * confirmation check, the commit, then the clean-up, which also refuses
+ * each removal once the home as the command `named` it leads elsewhere.
+ */
+const applyLocked = (input: UseInput, named: ReleaseLayout) =>
   Effect.gen(function* () {
     const { plan, selection } = yield* planFor(input);
     if (!confirmed(input.confirmation, plan)) {
@@ -593,6 +597,7 @@ const applyLocked = (input: UseInput) =>
       : yield* pruneVersions(input.layout, {
           command: [],
           facts: homeFacts(input.layout, listUpdates),
+          named,
         });
     return {
       applied: !plan.unchanged,
@@ -624,9 +629,9 @@ export const useRelease = (input: UseInput) =>
     const status = yield* readStatus(input.layout);
     yield* requireBoundProfile(status.selection, input.profile);
     yield* resolveTarget(input.target, status);
-    yield* ensureHome(input.layout);
+    const located = { ...input, layout: yield* resolveHome(input.layout) };
     return yield* withInstallLock(
-      input.layout,
-      withProfileLock(input, applyLocked(input)),
+      located.layout,
+      withProfileLock(located, applyLocked(located, input.layout)),
     );
   });

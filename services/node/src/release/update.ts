@@ -10,7 +10,6 @@ import {
   installLocked,
   recoverStaging,
   requireSupportedPlatform,
-  resolveHome,
   resolveRequest,
 } from "./install.js";
 import {
@@ -26,6 +25,7 @@ import {
   homeFacts,
   readStatus,
   type ReleaseStatus,
+  resolveHome,
   withInstallLock,
 } from "./store.js";
 import {
