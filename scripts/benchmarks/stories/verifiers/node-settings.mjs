@@ -12,15 +12,19 @@ import {
 
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_EXPECTED`, a
- * JSON file): the cap it set and the one the Node read before, the count
- * of ports a running Node served on, the plainly fake value it planted, each
- * bad setting with what `maia node start`, `maia status` and `maia-node`
- * did with it, and the setup it applied by digest after a plan with a
- * changed digest.
+ * JSON file): the caps it set and the ones the Node read, the count of
+ * ports and processes a running Node had, the plainly fake value it
+ * planted, each bad setting with what `maia node start`, `maia status` and
+ * `maia-node` did with it, the values the Node alone refuses, the second
+ * profile's Node, the placement at the cap, and the setup it applied by
+ * digest after a plan with a changed digest.
  * @typedef {Readonly<{ code: unknown; output: string; timedOut: unknown }>} Exit
- * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; ports: unknown; status: Exit; value: string }>} Refusal
+ * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; ports: unknown; running: unknown; status: Exit; value: string }>} Refusal
  * @typedef {Readonly<{ afterTamper: Readonly<{ connections: unknown; projects: unknown }>; appliedDigest: unknown; digest: unknown; previewed: unknown; project: unknown; slots: unknown; tampered: Exit }>} Setup
- * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: ReadonlyArray<Refusal>; setup: Setup; started: unknown }>} Run
+ * @typedef {Readonly<{ caUnreadable: Exit; rootTooLong: Exit; running: unknown }>} NodeOnly
+ * @typedef {Readonly<{ cap: unknown; databases: ReadonlyArray<string>; pid: unknown; profilePid: unknown; sockets: ReadonlyArray<string> }>} Profiles
+ * @typedef {Readonly<{ ready?: unknown; refusal?: Readonly<{ code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown }> }>} Placement
+ * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
  */
 
 /**
@@ -39,6 +43,39 @@ const isText = (value) => typeof value === "string" && value !== "";
 const CONFIG_REFUSED = 70;
 /** The exit code of a piped plan that does not match its digest. */
 const PLAN_REFUSED = 64;
+/** The documented defaults of `max_active_sessions` and `default_account_sessions`. */
+const DEFAULT_CAP = 8;
+const DEFAULT_SLOTS = 2;
+
+/** Every key the two settings pages document, as `table.key`. */
+const DOCUMENTED = [
+  ...[
+    "auto_resume_limit",
+    "compile_cache",
+    "default_account_sessions",
+    "editor_arguments",
+    "editor_command",
+    "headless_approvals",
+    "headroom_enabled",
+    "host_authority",
+    "max_active_sessions",
+    "max_load_per_cpu",
+    "min_disk_free_gib",
+    "min_disk_free_percent",
+    "min_memory_available_percent",
+    "panel_origin",
+    "port_range",
+    "secret_store",
+    "turn_attachment_max_bytes",
+    "turn_attachment_types",
+    "warn_memory_available_percent",
+  ].map((key) => `node.${key}`),
+  "log.level",
+  "network.ca_file",
+  "network.https_proxy",
+  "runtime.root",
+  "telemetry.enabled",
+];
 
 /** @returns {Run} */
 const recorded = () => {
@@ -51,9 +88,17 @@ const recorded = () => {
 };
 
 /**
+ * Whether `output` names `key` on a line of the file, as
+ * `config.toml:<line>: <key>:`.
+ * @param {string} output @param {string} key
+ */
+const namesKeyAndLine = (output, key) =>
+  new RegExp(`:\\d+: ${key.replaceAll(".", "\\.")}:`, "u").test(output);
+
+/**
  * One program's refusal of a bad setting: it ended before its deadline,
- * exit 70, the key named and, the config file's path aside, neither the
- * value nor the planted text.
+ * exit 70, the key named with its line and, the config file's path aside,
+ * neither the value nor the planted text.
  * @param {Run} run @param {Refusal} refusal @param {"cli" | "node" | "status"} who
  */
 const refusedBy = ({ config, planted }, refusal, who) => {
@@ -73,8 +118,8 @@ const refusedBy = ({ config, planted }, refusal, who) => {
     `${name} with a bad ${key} exited ${String(code)}, not ${String(CONFIG_REFUSED)}`,
   );
   expect(
-    output.includes(`${key}:`),
-    `${name}'s refusal of a bad ${key} does not name the key`,
+    namesKeyAndLine(output, key),
+    `${name}'s refusal of a bad ${key} does not name the key and its line`,
   );
   const shown = output.replaceAll(config, "");
   expect(
@@ -84,40 +129,202 @@ const refusedBy = ({ config, planted }, refusal, who) => {
 };
 
 /**
- * Each of three or more distinct bad `[node]` settings stopped the CLI and
- * the Node itself (`refusedBy`), and after the CLI's start no Node port
- * the root names accepted a connection, where a running Node's did; a
- * root that names no port proves nothing.
- * @param {Run} run
+ * After a refusal, no Node port the root names accepted a connection,
+ * where a running Node's did, and no process of the root still ran, where
+ * a running Node's did; a root that names no port proves nothing.
+ * @param {Run} run @param {Refusal} refusal
  */
-const refusedBadSettings = (run) => {
-  const { listeningUp, refused } = run;
-  const pairs = new Set(refused.map(({ key, value }) => `${key}=${value}`));
-  expect(
-    refused.length >= 3 && pairs.size === refused.length,
-    "the run tried fewer than three distinct bad settings",
-  );
+const nothingLeft = ({ listeningUp, runningUp }, refusal) => {
   expect(
     isNumber(listeningUp) && listeningUp > 0,
     "the run saw no port of the running Node, so it cannot tell that none listens",
   );
+  expect(
+    isNumber(runningUp) && runningUp > 0,
+    "the run saw no process of the running Node, so it cannot tell that none runs",
+  );
+  expect(
+    isNumber(refusal.ports) && refusal.ports > 0,
+    `after a bad ${refusal.key}, the root names no Node port, so the run cannot tell that none listens`,
+  );
+  expect(
+    refusal.listening === 0,
+    `after a bad ${refusal.key}, ${String(refusal.listening)} Node port(s) under the root accept a connection`,
+  );
+  expect(
+    refusal.running === 0,
+    `after a bad ${refusal.key}, ${String(refusal.running)} process(es) of the root still run`,
+  );
+};
+
+/**
+ * A bad value of every documented key, and an unknown key,
+ * each tried once, stopped the CLI and the Node itself (`refusedBy`) and
+ * left nothing running (`nothingLeft`).
+ * @param {Run} run
+ */
+const refusedBadSettings = (run) => {
+  const { refused } = run;
+  const pairs = new Set(refused.map(({ key, value }) => `${key}=${value}`));
+  expect(pairs.size === refused.length, "the run tried a bad setting twice");
+  const keys = new Set(refused.map(({ key }) => key));
+  const untried = DOCUMENTED.filter((key) => !keys.has(key));
+  expect(untried.length === 0, `the run tried no bad ${untried.join(", ")}`);
+  expect(
+    [...keys].some((key) => !DOCUMENTED.includes(key)),
+    "the run tried no unknown key",
+  );
   refused.forEach((refusal) => {
-    expect(
-      refusal.key.startsWith("node."),
-      `${refusal.key} is no [node] setting`,
-    );
     refusedBy(run, refusal, "cli");
     refusedBy(run, refusal, "status");
     refusedBy(run, refusal, "node");
-    expect(
-      isNumber(refusal.ports) && refusal.ports > 0,
-      `after a bad ${refusal.key}, the root names no Node port, so the run cannot tell that none listens`,
-    );
-    expect(
-      refusal.listening === 0,
-      `after a bad ${refusal.key}, ${String(refusal.listening)} Node port(s) under the root accept a connection`,
-    );
+    nothingLeft(run, refusal);
   });
+};
+
+/**
+ * The Node's own refusal, at start, of a value the schema takes: exit 70
+ * before its deadline, the key named, the planted text never printed.
+ * @param {Run} run @param {Readonly<{ exit: Exit; key: string; what: string }>} refusal
+ */
+const refusedAtStart = ({ planted }, { exit, key, what }) => {
+  expect(
+    exit.timedOut === false,
+    `maia-node with ${what} still ran at its deadline`,
+  );
+  expect(
+    exit.code === CONFIG_REFUSED,
+    `maia-node with ${what} exited ${String(exit.code)}, not ${String(CONFIG_REFUSED)}`,
+  );
+  expect(
+    exit.output.includes(key),
+    `maia-node's refusal of ${what} does not name ${key}`,
+  );
+  expect(
+    !exit.output.includes(planted),
+    `maia-node's refusal of ${what} prints its value`,
+  );
+};
+
+/**
+ * A root too long for the socket and a certificate file the Node cannot
+ * read each stopped the Node at start (`refusedAtStart`), and neither left
+ * a process of the root running.
+ * @param {Run} run
+ */
+const refusedNodeOnly = (run) => {
+  const { caUnreadable, rootTooLong, running } = run.nodeOnly;
+  refusedAtStart(run, {
+    exit: rootTooLong,
+    key: "runtime.root",
+    what: "a root too long for its socket",
+  });
+  refusedAtStart(run, {
+    exit: caUnreadable,
+    key: "network.ca_file",
+    what: "a certificate file it cannot read",
+  });
+  expect(
+    running === 0,
+    `after the values the Node alone refuses, ${String(running)} process(es) of the root still run`,
+  );
+};
+
+/**
+ * The cap through three starts: a Node with no `[node]` key has the
+ * documented defaults; the cap the run set took effect at start; the one
+ * written while the Node ran did not; and the next start read the file
+ * again, over the old `MAIA_NODE_MAX_ACTIVE_SESSIONS`, and started despite
+ * a certificate file it cannot read, as its environment holds
+ * `NODE_EXTRA_CA_CERTS`.
+ * @param {Run} run @param {Readonly<{ defaultAccountSessions?: unknown; maximumActiveSessions?: unknown }>} caps
+ */
+const readAtStart = (run, caps) => {
+  const { cap, defaultCap, lastCap, legacyCap, started, whileRunning } = run;
+  expect(
+    defaultCap === DEFAULT_CAP && caps.defaultAccountSessions === DEFAULT_SLOTS,
+    `a Node with no such keys has a cap of ${String(defaultCap)} and ${String(caps.defaultAccountSessions)} account slots, not ${String(DEFAULT_CAP)} and ${String(DEFAULT_SLOTS)}`,
+  );
+  expect(
+    isNumber(cap) && cap !== DEFAULT_CAP,
+    "the run set the cap the Node already had, so it proves nothing",
+  );
+  expect(
+    started === cap,
+    `the Node read a cap of ${String(started)} at start, not the ${String(cap)} its config.toml set`,
+  );
+  expect(
+    whileRunning === cap,
+    `the running Node took the cap of ${String(whileRunning)} written after its start, not the ${String(cap)} it read at start`,
+  );
+  expect(
+    isNumber(lastCap) && ![cap, DEFAULT_CAP, legacyCap].includes(lastCap),
+    "the last start's cap is one the Node had or the variable asks for, so it proves nothing",
+  );
+  expect(
+    caps.maximumActiveSessions === lastCap,
+    `after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=${String(legacyCap)}, the Node's cap is ${String(caps.maximumActiveSessions)}, not the ${String(lastCap)} its config.toml set`,
+  );
+};
+
+/**
+ * Whether `paths` name one file in each of two folders right under the
+ * root, and which folders.
+ * @param {ReadonlyArray<string>} paths
+ */
+const twoFolders = (paths) => {
+  const folders = new Set(
+    paths
+      .map((path) => path.split("/"))
+      .filter((parts) => parts.length === 2)
+      .map(([folder]) => folder),
+  );
+  return { folders, held: paths.length === 2 && folders.size === 2 };
+};
+
+/**
+ * The second profile's Node ran beside the default one, read the same
+ * `config.toml`, and each profile kept its database and its socket in its
+ * own folder right under `runtime.root`.
+ * @param {Run} run
+ */
+const ownProfile = ({ lastCap, profile, profiles }) => {
+  const { cap, databases, pid, profilePid, sockets } = profiles;
+  expect(
+    isNumber(pid) && isNumber(profilePid) && pid !== profilePid,
+    `the ${profile} profile reached no Node of its own beside the default one`,
+  );
+  expect(
+    cap === lastCap,
+    `the ${profile} profile's Node has a cap of ${String(cap)}, not the ${String(lastCap)} the shared config.toml set`,
+  );
+  const kept = twoFolders(databases);
+  const served = twoFolders(sockets);
+  expect(
+    kept.held &&
+      served.held &&
+      [...kept.folders].every((folder) => served.folders.has(folder)),
+    "the two profiles keep no database and socket each in their own folder under runtime.root",
+  );
+};
+
+/**
+ * With one Session on a Node whose cap is one, placement refuses a second
+ * as the cap: `saturated` with no `saturation`, one active of one.
+ * @param {Run} run
+ */
+const heldCap = ({ lastCap, saturated }) => {
+  const { ready, refusal } = saturated;
+  expect(
+    ready === false &&
+      refusal?.code === "saturated" &&
+      refusal.saturation === undefined,
+    `with one Session on a Node whose cap is ${String(lastCap)}, placement answers ${JSON.stringify(saturated)}, not the cap's refusal`,
+  );
+  expect(
+    refusal.measured === 1 && refusal.required === lastCap,
+    `the cap's refusal counts ${String(refusal.measured)} active of ${String(refusal.required)}, not 1 of ${String(lastCap)}`,
+  );
 };
 
 /**
@@ -168,9 +375,10 @@ const granted = (connection, { id, name }) => {
 };
 
 /**
- * The setup file took effect by its digest alone (`refusedTamper`): the
- * Node holds one account of the agent with the file's Session slots, not
- * the default, the plan's Project, and the account's grant to it.
+ * The setup file took effect through the plan the run previewed, after
+ * the CLI refused it with a changed digest (`refusedTamper`): the Node
+ * holds one account of the agent with the file's Session slots, not the
+ * default, the plan's Project, and the account's grant to it.
  * @param {Setup} setup @param {unknown} defaultSlots
  */
 const appliedByDigest = (setup, defaultSlots) => {
@@ -193,7 +401,7 @@ const appliedByDigest = (setup, defaultSlots) => {
   const projects = as(read("project", "list").items);
   const registered = projects.find(({ name }) => name === project);
   expect(
-    typeof registered?.id === "string",
+    isText(registered?.id),
     `the plan's Project ${project} is not registered`,
   );
   granted(accounts[0]?.connectionId, { id: registered.id, name: project });
@@ -204,18 +412,10 @@ verify(import.meta.url, () => {
   /** @type {{ admissionCaps?: { defaultAccountSessions?: unknown; maximumActiveSessions?: unknown } }} */
   const status = as(read("node", "status"));
   const caps = status.admissionCaps ?? {};
-  expect(
-    isNumber(run.cap) && isNumber(run.defaultCap) && run.defaultCap !== run.cap,
-    "the run set the cap the Node already had, so it proves nothing",
-  );
-  expect(
-    run.started === run.cap,
-    `the Node read a cap of ${String(run.started)} at start, not the ${String(run.cap)} its config.toml set`,
-  );
-  expect(
-    caps.maximumActiveSessions === run.cap,
-    `after a restart the Node's cap is ${String(caps.maximumActiveSessions)}, not the ${String(run.cap)} its config.toml set`,
-  );
+  readAtStart(run, caps);
   refusedBadSettings(run);
+  refusedNodeOnly(run);
+  ownProfile(run);
+  heldCap(run);
   appliedByDigest(run.setup, caps.defaultAccountSessions);
 });

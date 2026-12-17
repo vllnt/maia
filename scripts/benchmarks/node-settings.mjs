@@ -13,24 +13,30 @@ import {
   sandboxFixture,
   signalNode,
   startDocumented,
+  strayProcesses,
   tearDown,
   TEST_MODE,
+  textAt,
 } from "./measure-node.mjs";
-import { at, StoryFailure } from "./onboarding-drive.mjs";
+import { at, sandboxRuns, StoryFailure } from "./onboarding-drive.mjs";
 import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 
 /**
  * The node-settings story, on a default Node whose setup never ran: `maia
  * setup --config` applies a file by the digest of its plan and refuses a
- * plan whose digest changed, each bad `[node]` setting stops the CLI and
- * the Node itself naming its key and never its value, and a valid one
- * takes effect at start and holds after a restart. The story's verifier
- * then reads the Node and the record of the run (`MAIA_BENCH_EXPECTED`).
+ * plan whose digest changed; a bad value of each documented key stops the
+ * CLI and the Node itself naming its key and never its value; a valid cap
+ * takes effect at start, not while the Node runs, and the next start reads
+ * the file again over an old variable; a second profile's Node reads the
+ * same file and keeps its own folder; and the Node holds its cap. The
+ * story's verifier then reads the Node and the record of the run
+ * (`MAIA_BENCH_EXPECTED`).
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
  * @typedef {Readonly<{ code: number | null; output: string; timedOut: boolean }>} Exit a command's exit code, everything it printed and whether it still ran at its deadline
- * @typedef {Readonly<{ cli: Exit; key: string; listening: number; node: Exit; ports: number; status: Exit; value: string }>} Refusal one bad setting: what `maia node start`, `maia status` and `maia-node` itself did with it, the count of Node ports the root names, and the count of those that still accepted a connection
+ * @typedef {Readonly<{ cli: Exit; key: string; listening: number; node: Exit; ports: number; running: number; status: Exit; value: string }>} Refusal one bad setting: what `maia node start`, `maia status` and `maia-node` itself did with it, then the count of Node ports the root names, of those that still accepted a connection, and of the root's processes still running
+ * @typedef {readonly [string, string, string]} Setting a table, a key and its value as written
  */
 
 const STORY = "node-settings";
@@ -38,26 +44,84 @@ const STORY = "node-settings";
 const PLANTED = ["fake", "planted", "value"].join("-");
 /** The `[node]` cap the story sets; a default Node allows 8. */
 const CAP = 5;
+/** The cap the file holds at the last start: one, so one Session fills it. */
+const LAST_CAP = 1;
+/** What the old `MAIA_NODE_MAX_ACTIVE_SESSIONS` asks for; no build reads it. */
+const LEGACY_CAP = 7;
 /** The Session slots the setup file asks for; an account gets 2 by default. */
 const SLOTS = 3;
-/** Each bad setting: the key the error must name, its value as written. */
-const BAD = /** @type {const} */ ([
-  ["max_active_sessions", JSON.stringify(PLANTED)],
-  ["max_active_sessions", "6400"],
-  ["fake_unknown_key", JSON.stringify(PLANTED)],
-]);
+/** A number out of range for every numeric key, and rare in any output. */
+const TOO_BIG = "98765";
+/** The second profile's name. */
+const PROFILE = "dev2";
+/** A certificate bundle for `NODE_EXTRA_CA_CERTS`; Node warns and goes on without a missing one. */
+const CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
+const quoted = JSON.stringify(PLANTED);
+/**
+ * One bad value of each key the settings pages document, as written; the
+ * error must name `table.key`. A bare word is no TOML value at all.
+ * @type {ReadonlyArray<Setting>}
+ */
+const BAD = [
+  ["node", "max_active_sessions", quoted],
+  ["node", "max_active_sessions", "6400"],
+  ["node", "max_active_sessions", PLANTED],
+  ["node", "fake_unknown_key", quoted],
+  ["node", "auto_resume_limit", TOO_BIG],
+  ["node", "default_account_sessions", TOO_BIG],
+  ["node", "headroom_enabled", quoted],
+  ["node", "max_load_per_cpu", TOO_BIG],
+  ["node", "min_disk_free_percent", TOO_BIG],
+  ["node", "min_disk_free_gib", TOO_BIG],
+  ["node", "min_memory_available_percent", TOO_BIG],
+  ["node", "warn_memory_available_percent", TOO_BIG],
+  ["node", "panel_origin", JSON.stringify(`http://${PLANTED}.example.com`)],
+  ["node", "port_range", quoted],
+  ["node", "headless_approvals", quoted],
+  ["node", "host_authority", quoted],
+  ["node", "secret_store", quoted],
+  ["node", "turn_attachment_max_bytes", `${TOO_BIG}0`],
+  ["node", "turn_attachment_types", quoted],
+  ["node", "compile_cache", quoted],
+  ["node", "editor_command", JSON.stringify(`${PLANTED} editor`)],
+  ["node", "editor_arguments", quoted],
+  ["network", "https_proxy", quoted],
+  ["network", "ca_file", JSON.stringify(PLANTED.repeat(250))],
+  ["log", "level", quoted],
+  ["telemetry", "enabled", quoted],
+  ["runtime", "root", quoted],
+];
+/**
+ * Values the schema takes and the Node itself refuses, at start: a root
+ * too long for its socket, and a certificate file it cannot read.
+ * @type {Readonly<Record<"caUnreadable" | "rootTooLong", Setting>>}
+ */
+const NODE_ONLY = {
+  caUnreadable: ["network", "ca_file", JSON.stringify(`/${PLANTED}/ca.pem`)],
+  rootTooLong: ["runtime", "root", JSON.stringify(`/${PLANTED}`.repeat(6))],
+};
 
 /**
- * Writes `config.toml` as `base` with `line` first in its `[node]` table.
- * @param {string} config @param {string} base @param {string} line
+ * `text` with `key = value` in place of the key's line, or first in its
+ * table, or in a new table before the rest.
+ * @param {string} text @param {Setting} setting
  */
-const withSetting = (config, base, line) =>
-  writeFile(
-    config,
-    base.includes("[node]\n")
-      ? base.replace("[node]\n", `[node]\n${line}\n`)
-      : `[node]\n${line}\n${base}`,
-  );
+const settingIn = (text, [table, key, value]) => {
+  const line = `${key} = ${value}`;
+  const existing = new RegExp(`^${key} = .*$`, "mu");
+  if (existing.test(text)) return text.replace(existing, () => line);
+  const header = `[${table}]\n`;
+  return text.includes(header)
+    ? text.replace(header, () => `${header}${line}\n`)
+    : `${header}${line}\n${text}`;
+};
+
+/**
+ * Writes `config.toml` as `base` with each setting (`settingIn`).
+ * @param {string} config @param {string} base @param {...Setting} settings
+ */
+const withSetting = (config, base, ...settings) =>
+  writeFile(config, settings.reduce(settingIn, base));
 
 /** A command's exit code, all it printed and whether it hit its deadline. @param {Readonly<{ code: number | null; stderr: string; stdout: string; timedOut: boolean }>} run @returns {Exit} */
 const exitOf = ({ code, stderr, stdout, timedOut }) => ({
@@ -215,86 +279,243 @@ const stopped = async (fixture, node) => {
 const NODE_DEADLINE = 20_000;
 
 /**
- * With each bad setting in turn, on a stopped Node: `maia node start` and
- * `maia status`, the Node ports under the root then (`listening`), and
- * the Node's own program as a start runs it, within `NODE_DEADLINE`.
+ * The processes still running whose command line or environment names the
+ * fixture's root: a Node a start left behind, whatever port it took and
+ * whether it serves yet. The root comes from a fresh temporary folder.
+ * @param {Guarded} fixture
+ */
+const rootProcesses = (fixture) =>
+  strayProcesses(fixture.root, "/proc", ["cmdline", "environ"]).length;
+
+/**
+ * The Node's own program as a start runs it, within `NODE_DEADLINE`.
+ * @param {Guarded} fixture
+ */
+const nodeItself = (fixture) => {
+  const [program = "", ...rest] = fixture.nodeCommand;
+  return runProgram(fixture, [program, ...rest, "--desktop"], {
+    deadline: NODE_DEADLINE,
+  });
+};
+
+/**
+ * With each bad setting in turn, on a stopped Node: `maia node start`,
+ * `maia status` and the Node's own program (`nodeItself`), then the Node
+ * ports under the root (`listening`) and the root's processes.
  * @param {Guarded} fixture @param {Readonly<{ base: string; config: string }>} file
  * @returns {Promise<Refusal[]>}
  */
-const refusals = (fixture, { base, config }) => {
-  const [program = "", ...rest] = fixture.nodeCommand;
-  return BAD.reduce(
-    async (/** @type {Promise<Refusal[]>} */ previous, [key, value]) => {
-      const done = await previous;
-      await withSetting(config, base, `${key} = ${value}`);
-      const start = await runProgram(fixture, ["maia", "node", "start"]);
-      const status = await runProgram(fixture, ["maia", "status"]);
-      const { known, open } = await listening(fixture);
-      const node = await runProgram(fixture, [program, ...rest, "--desktop"], {
-        deadline: NODE_DEADLINE,
-      });
-      const refusal = {
-        cli: exitOf(start),
-        key: `node.${key}`,
-        listening: open,
-        node: exitOf(node),
-        ports: known,
-        status: exitOf(status),
-        value,
-      };
-      return [...done, refusal];
-    },
-    Promise.resolve([]),
-  );
-};
-
-/** The Node's active-Session cap, from `maia node status`. @param {Guarded} fixture */
-const capOf = async (fixture) =>
-  at(await cli(fixture, ["node", "status"]), [
-    "admissionCaps",
-    "maximumActiveSessions",
-  ]);
+const refusals = (fixture, { base, config }) =>
+  BAD.reduce(async (/** @type {Promise<Refusal[]>} */ previous, setting) => {
+    const done = await previous;
+    await withSetting(config, base, setting);
+    const start = await runProgram(fixture, ["maia", "node", "start"]);
+    const status = await runProgram(fixture, ["maia", "status"]);
+    const node = await nodeItself(fixture);
+    const { known, open } = await listening(fixture);
+    const [table, key, value] = setting;
+    const refusal = {
+      cli: exitOf(start),
+      key: `${table}.${key}`,
+      listening: open,
+      node: exitOf(node),
+      ports: known,
+      running: rootProcesses(fixture),
+      status: exitOf(status),
+      value,
+    };
+    return [...done, refusal];
+  }, Promise.resolve([]));
 
 /**
- * Sets the valid cap, starts the Node and reads the cap it took, then
- * restarts it; resolves with the cap read before the restart, keeping the
- * running Node in `state` so a failure can stop it.
- * @param {Guarded} fixture @param {{ node?: RunningNode }} state
- * @param {Readonly<{ base: string; config: string }>} file
+ * What the Node's own program does with each `NODE_ONLY` value, and the
+ * root's processes still running after both.
+ * @param {Guarded} fixture @param {Readonly<{ base: string; config: string }>} file
  */
-const validSetting = async (fixture, state, { base, config }) => {
-  await withSetting(config, base, `max_active_sessions = ${String(CAP)}`);
+const nodeOnlyRefusals = async (fixture, { base, config }) => {
+  await withSetting(config, base, NODE_ONLY.rootTooLong);
+  const rootTooLong = exitOf(await nodeItself(fixture));
+  await withSetting(config, base, NODE_ONLY.caUnreadable);
+  const caUnreadable = exitOf(await nodeItself(fixture));
+  return { caUnreadable, rootTooLong, running: rootProcesses(fixture) };
+};
+
+/**
+ * The Node's active-Session cap, from `maia node status`.
+ * @param {Guarded} fixture @param {string} [profile]
+ */
+const capOf = async (fixture, profile) =>
+  at(
+    await cli(fixture, [
+      ...(profile === undefined ? [] : ["--profile", profile]),
+      "node",
+      "status",
+    ]),
+    ["admissionCaps", "maximumActiveSessions"],
+  );
+
+/**
+ * The paths under the root, relative to it, of every file named `name`.
+ * @param {Guarded} fixture @param {string} name
+ */
+const filesNamed = (fixture, name) =>
+  readdirSync(fixture.root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.name === name)
+    .map((entry) =>
+      join(entry.parentPath, entry.name).slice(fixture.root.length + 1),
+    );
+
+/**
+ * Starts the second profile's Node beside the running one, reads its PID
+ * and cap and where each profile keeps its database and socket, then
+ * stops it.
+ * @param {Guarded} fixture
+ */
+const otherProfile = async (fixture) => {
+  const other = await startDocumented(fixture, PROFILE);
+  const pid = at(await cli(fixture, ["status"]), ["pid"]);
+  const cap = await capOf(fixture, PROFILE);
+  const databases = filesNamed(fixture, "maia.sqlite");
+  const sockets = filesNamed(fixture, "control.sock");
+  await stopped(fixture, other);
+  return { cap, databases, pid, profilePid: other.pid, sockets };
+};
+
+/**
+ * One Session in the Node's first Project, idle after its first answer.
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} placement
+ */
+const idleSession = async (fixture, placement) => {
+  const projects = at(await cli(fixture, ["project", "list"]), ["items"]);
+  const project = textAt(projects, ["0", "id"]);
+  const created = await cli(fixture, [
+    "session",
+    "create",
+    "--project",
+    project,
+    ...placement,
+    "--harness",
+    "codex-cli",
+    "--text",
+    "Reply with one word.",
+  ]);
+  const session = textAt(created, ["items", "0", "sessionId"]);
+  await runProgram(fixture, [
+    "maia",
+    "--json",
+    "session",
+    "wait",
+    session,
+    "--activity",
+    "idle",
+    "--timeout",
+    "60s",
+  ]);
+};
+
+/**
+ * One Session on the Node whose cap is one (`idleSession`), then what
+ * `maia session placement show` says of a second.
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} placement
+ */
+const atCap = async (fixture, placement) => {
+  await idleSession(fixture, placement);
+  const shown = await cli(fixture, [
+    "session",
+    "placement",
+    "show",
+    "--harness",
+    "codex-cli",
+  ]);
+  return at(shown, ["items", "0"]);
+};
+
+/**
+ * The cap through three starts: set, then read at start; changed while
+ * the Node runs, then read again; then read at the next start, which runs
+ * with the old cap variable and `NODE_EXTRA_CA_CERTS` over a certificate
+ * file the Node cannot read. Host authority goes on where the sandbox
+ * cannot run, and the load limit off, so the cap alone refuses the
+ * Session `atCap` asks about. Keeps the running Node in `state`.
+ * @param {Guarded} fixture @param {{ node?: RunningNode }} state
+ * @param {Readonly<{ base: string; config: string; sandbox: boolean }>} file
+ */
+const capSteps = async (fixture, state, { base, config, sandbox }) => {
+  await withSetting(config, base, ["node", "max_active_sessions", String(CAP)]);
   const first = await startDocumented(fixture);
   state.node = first;
   const started = await capOf(fixture);
+  await withSetting(
+    config,
+    base,
+    ["node", "max_active_sessions", String(LAST_CAP)],
+    ["node", "max_load_per_cpu", "1000"],
+    ...(sandbox
+      ? []
+      : [/** @type {Setting} */ (["node", "host_authority", '"enabled"'])]),
+    NODE_ONLY.caUnreadable,
+  );
+  const whileRunning = await capOf(fixture);
   state.node = undefined;
   await stopped(fixture, first);
-  state.node = await startDocumented(fixture);
-  return started;
+  const environment = {
+    ...fixture.environment,
+    ["MAIA_NODE_MAX_ACTIVE_SESSIONS"]: String(LEGACY_CAP),
+    ["NODE_EXTRA_CA_CERTS"]: CA_BUNDLE,
+  };
+  const withVariables = { ...fixture, environment };
+  state.node = await startDocumented(withVariables);
+  const profiles = await otherProfile(withVariables);
+  const placement = sandbox ? ["--base", "HEAD"] : ["--host-authority"];
+  const saturated = await atCap(fixture, placement);
+  return { profiles, saturated, started, whileRunning };
 };
 
 /**
- * The steps of one run: the default cap and the ports a running Node
- * serves on, setup by digest, the bad settings, then the valid one
- * (`validSetting`). Resolves with the record the verifier reads, keeping
- * the running Node in `state` so a failure can stop it.
+ * The first start, on the default settings: the cap, the ports and
+ * processes of the running Node and whether its sandbox runs, then setup
+ * by digest; the Node stops after. Keeps it in `state` while it runs.
+ * @param {Guarded} fixture @param {{ node?: RunningNode }} state
+ */
+const firstStart = async (fixture, state) => {
+  const running = await startDocumented(fixture);
+  state.node = running;
+  const defaultCap = await capOf(fixture);
+  const { open: listeningUp } = await listening(fixture);
+  const runningUp = rootProcesses(fixture);
+  const sandbox = await sandboxRuns(fixture);
+  const setup = await setupByDigest(fixture);
+  state.node = undefined;
+  await stopped(fixture, running);
+  return { defaultCap, listeningUp, runningUp, sandbox, setup };
+};
+
+/** What the run sets, as the verifier reads it from the record. */
+const SET = {
+  cap: CAP,
+  lastCap: LAST_CAP,
+  legacyCap: LEGACY_CAP,
+  planted: PLANTED,
+  profile: PROFILE,
+};
+
+/**
+ * The steps of one run: the first start (`firstStart`), the bad settings,
+ * then the cap's starts (`capSteps`). Resolves with the record the
+ * verifier reads, keeping the running Node in `state` so a failure can
+ * stop it.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state
  */
 const settingsSteps = async (fixture, state) => {
   const config = join(fixture.root, "maia-home", "config.toml");
   const file = { base: await readFile(config, "utf8"), config };
-  const running = await startDocumented(fixture);
-  state.node = running;
-  const defaultCap = await capOf(fixture);
-  const { open: listeningUp } = await listening(fixture);
-  const setup = await setupByDigest(fixture);
-  state.node = undefined;
-  await stopped(fixture, running);
+  const { sandbox, ...first } = await firstStart(fixture, state);
   const refused = await refusals(fixture, file);
-  const started = await validSetting(fixture, state, file);
+  const nodeOnly = await nodeOnlyRefusals(fixture, file);
+  const caps = await capSteps(fixture, state, { ...file, sandbox });
   const record = join(fixture.root, "node-settings-run.json");
-  const run = { cap: CAP, config, defaultCap, listeningUp, planted: PLANTED };
-  await writeFile(record, JSON.stringify({ ...run, refused, setup, started }));
+  const run = { ...SET, ...first, ...caps, config, nodeOnly, refused };
+  await writeFile(record, JSON.stringify(run));
   return record;
 };
 
@@ -332,7 +553,7 @@ const settingsOnce = async (product) => {
 /** The node-settings KPI: `runs` runs, each on its own fresh root (`settingsOnce`). */
 export const nodeSettings = verifiedRuns(
   {
-    note: "each run is a fresh root whose Node was never set up; maia setup --config applies a file by its plan's digest after a changed digest is refused; three bad [node] settings each stop maia node start, maia status and maia-node itself; a valid cap holds through a start and a restart; the clock runs from the first maia node start to the verifier's pass",
+    note: "each run is a fresh root whose Node was never set up; maia setup --config applies a file by its plan's digest after a changed digest is refused; a bad value of each documented key stops maia node start, maia status and maia-node itself; a cap takes effect at start, not while the Node runs, and wins over the old variable at the next start; a second profile's Node reads the same file; one Session fills a cap of one; the clock runs from the first maia node start to the verifier's pass",
     series: "settings",
     story: STORY,
   },

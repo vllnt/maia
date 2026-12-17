@@ -1345,10 +1345,12 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   verifier's pass.
 - `node-settings` (row setup.config): each run is a fresh root whose
   Node starts on its default settings and was never set up. The runner
-  reads the Node's active-Session cap with `maia node status` and counts
+  reads the Node's active-Session cap with `maia node status`, counts
   the Node ports under the root that accept a connection (each
   `loopback-port` file names the port a Node of the root serves on, and
-  a restarted Node serves on it again). It writes a setup file that asks
+  a restarted Node serves on it again) and the processes whose command
+  line or environment names the root, and reads whether the agent
+  sandbox runs on the host. It writes a setup file that asks
   for 3 Session slots for the stand-in's `codex-cli` and previews it with
   `maia --json setup --config <file> --dry-run`. It pipes that plan back
   with `--confirm-stdin` twice: first with one digit of its digest
@@ -1358,20 +1360,45 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   the actor, the command, the requested cap and the CLIs the Node found;
   the plan's digest, executors, Project, steps and grants stay in the
   CLI, so the story does not prove a Node-side check of them. It stops
-  the Node and, for each of three bad `[node]` settings in turn (a text
-  value and an out-of-range value of `max_active_sessions` and an
-  unknown key, each holding a plainly fake value), runs `maia node start`
-  and `maia status`, counts the Node ports again, then runs the Node's
-  own program as a start runs it, which gets 20 seconds. Each must exit
-  70 before its deadline, naming the key and, the config file's path
-  aside, never the value; the root must still name a Node port, and none
-  may accept a connection. A bare connection cannot tell a Node from
-  another program that took its port, so such a program fails the run
-  rather than passing it. It then sets `max_active_sessions = 5`, starts
-  the Node, reads the cap and restarts it. The verifier
-  (`stories/verifiers/node-settings.mjs`) reads the runner's record and
-  the Node: the cap was 5 at start and still is after the restart, the
-  default it read first differs from 5, and the Node holds one
+  the Node and tries one bad value of each key that
+  [Node settings](../getting-started/node-settings.mdx) and
+  [the proxy and certificate settings](../getting-started/settings.mdx)
+  document, the 19 `[node]` keys, `network.https_proxy`,
+  `network.ca_file`, `log.level`, `telemetry.enabled` and
+  `runtime.root`, plus a bare word that is no TOML value and an unknown
+  key, each holding a plainly fake value or a number out of range. For
+  each in turn it runs `maia node start`, `maia status` and the Node's
+  own program as a start runs it, which gets 20 seconds, then counts the
+  Node ports and the root's processes again. Each program must exit 70
+  before its deadline, naming the key with its line as
+  `config.toml:<line>: <table.key>:` and, the config file's path aside,
+  never the value; the root must still name a Node port, none may accept
+  a connection, and no process of the root may run. A bare connection
+  cannot tell a Node from another program that took its port, so such a
+  program fails the run rather than passing it. The Node's own program
+  must also exit 70, naming the key and never the value, for two values
+  the schema takes: a `runtime.root` too long for its socket and a
+  `network.ca_file` it cannot read. The runner then sets
+  `max_active_sessions = 5`, starts the Node and reads the cap, writes
+  `max_active_sessions = 1` while the Node runs and reads it again, then
+  restarts the Node with the old `MAIA_NODE_MAX_ACTIVE_SESSIONS=7` and
+  `NODE_EXTRA_CA_CERTS` in its environment, the unreadable
+  `network.ca_file` in the file and the load limit off (host authority
+  on, too, where the sandbox does not run). It starts a second profile's
+  Node beside it with `maia --profile dev2 node start`, reads its PID and
+  cap and where each profile keeps `maia.sqlite` and `control.sock`
+  under `runtime.root`, and stops it. Last, it creates one Session, waits
+  for it to go idle, and reads `maia session placement show` for a
+  second. The verifier (`stories/verifiers/node-settings.mjs`) reads the
+  runner's record and the Node: the Node first had the documented
+  defaults, a cap of 8 and 2 account slots; the cap was 5 at start and
+  stayed 5 after the change while it ran; after the restart it is 1, not
+  the variable's 7, and the Node started despite the unreadable file, as
+  `NODE_EXTRA_CA_CERTS` wins; every documented key was tried; the second
+  profile reached its own Node, which read the same cap, and each
+  profile keeps its database and socket in its own folder right under
+  `runtime.root`; placement refuses the second Session as `saturated`
+  with no `saturation`, 1 active of 1; and the Node holds one
   `codex-cli` account with the file's 3 slots, not the default, the
   plan's Project, the account's active grant to it, and one receipt each
   for the account's and the Project's creation. The clock (`settings`)
