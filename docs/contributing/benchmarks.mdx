@@ -865,10 +865,9 @@ from `kpi-result.mjs`) and, when canary verification proves the story by
 default, `canary`, its KPI arguments there. `measure.mjs` loads each
 module beside its built-in KPIs, and a story with both throws. `pnpm
 bench:lint` requires the story's YAML for each module, and refuses a
-module that imports `measure.mjs`, which loads it; the steps more than
-one KPI takes live in `measure-steps.mjs` for that reason. `team-roles`
-and `client-gone` have their own modules; the other stories keep their
-built-in entries until a change moves them.
+module that imports `measure.mjs`, which loads it. `team-roles` is the
+first; the other stories keep their built-in entries until a change
+moves them.
 
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the

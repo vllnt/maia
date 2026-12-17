@@ -72,6 +72,7 @@ export const CANARY_PLAN = withStories(
   {
     ["audit-trail"]: ["--runs", "1"],
     ["backup-and-restore"]: ["--runs", "1"],
+    ["client-gone"]: ["--runs", "3"],
     ["confirm-before-change"]: ["--runs", "1"],
     ["first-run"]: ["--runs", "1"],
     fork: ["--runs", "1"],
