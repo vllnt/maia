@@ -1422,8 +1422,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `invalid_argument` and the page's words: a folder and a file over
   8192 bytes (`must name a file of at most 8192 bytes`), text that is not
   JSON, an unknown key (the message names the key), version 2, an
-  executor that is neither CLI and `maxSessions` 65 (`must hold {
-"version": 1`), and `--config` with `--max-sessions`. Each file holds
+  executor that is neither CLI and `maxSessions` 65 (each refused with
+  the format the page names), and `--config` with `--max-sessions`. Each file holds
   a plainly fake value that no output may print; where the fault is a
   number (version 2, `maxSessions` 65), the file writes that key twice,
   the fake value first, and JSON keeps the last. The
