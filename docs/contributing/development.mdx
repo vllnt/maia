@@ -372,6 +372,45 @@ Markdown table with the count of gaps and of candidates. The check reads what th
 the CLI's own tests prove that a leaf prints JSON under `--json` and never
 prompts.
 
+### Path references check
+
+Configuration names source paths as plain strings: CI path filters, turbo
+inputs, tsconfig excludes, package scripts, lint globs, baselines and shard
+weights. When a file moves, nothing fails; the filter or glob just stops
+matching. `pnpm check:static` (so CI too) and `pnpm check:changed` run
+`node scripts/quality/path-references.mjs`, which reads every such string in
+CI, JSON, YAML, `*.config.*` and `scripts/` files and fails when it matches
+no tracked file or folder. It reads repository paths
+(`services/node/src/x.ts`) and, inside a workspace, paths relative to it
+(`src/x.ts`). Product sources, tests, fixtures, documentation and comment
+lines are not read.
+
+### Moving source files
+
+`node scripts/dev/restructure/move.mjs <plan.json>` moves files and folders
+and rewrites everything that names them. The plan is
+`{ "moves": [{ "from": "<path>", "to": "<path>" }] }`. A folder entry moves
+every tracked file under it, and a file entry inside a moved folder renames
+that file. The command rewrites:
+
+- relative imports, re-exports, `require`, Vitest module mocks and
+  `new URL(..., import.meta.url)`, keeping each specifier's form;
+- repository paths in any text file, and workspace paths in that
+  workspace's configuration;
+- the compiled `dist/` and `.test-dist/` paths of export maps and scripts.
+
+It refuses a plan that names nothing, overwrites a file that stays or sends
+two files to one path, and an import it cannot resolve. It writes nothing
+without `--write`; then it stages every change, so Git records the moves as
+renames. `--map <file>` writes each moved file as `[from, to]`.
+
+A pure move keeps every published package's public surface:
+`node scripts/dev/restructure/public-surface.mjs --write <file>` before the
+move and `--compare <file>` after it list any export key or public name
+that changed, with types compared without module paths. Build the packages
+a published package depends on first. Run the path references check after
+the move.
+
 ### Native gate
 
 Status: **Source candidate**. scriptc compiles TypeScript to native
@@ -1550,6 +1589,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Catalog lock: a breaking operation contract change ([catalog lock](./testing.mdx#catalog-lock))                | -            | yes                   | static checks                                                                      |
 | CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
 | Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
+| Path references ([check](#path-references-check))                                                              | -            | yes                   | static checks                                                                      |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
 | Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
