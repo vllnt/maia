@@ -1123,6 +1123,26 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   sandbox blocks the story with the reason. The clock
   (`session-worktrees`) runs from the first Session's create to the
   verifier's verdict.
+- `preview-stop` (row sess.browser): on a default Node, the Project
+  commits a setup script and a dev command whose server never listens:
+  it starts a child and waits, and both carry a plainly fake marker in
+  their environment. A first coding Session (`--base`) is refused until
+  a person confirms the setup, then resumes. The story leases a port for
+  it (`maia port lease acquire --purpose dev-server --session`), starts
+  its preview (`maia session browser preview start --lease-id`) and,
+  once a process with the marker runs, stops the Session with
+  `maia session stop` while the start still waits for the server to
+  listen. It then counts the marked processes again, for up to 30
+  seconds, until none runs. The verifier
+  (`stories/verifiers/preview-stop.mjs`) reads the run's record and the
+  Node, as
+  [Preview the Project's dev server](../getting-started/session-browser.mdx#preview-the-projects-dev-server)
+  promises: a process of the server ran while the start waited, the
+  stop exited 0, the start failed with `browser_preview_failed`, no
+  process of the server still runs, and the Node holds the Session as
+  `stopped`. A host that cannot run the sandbox blocks the story with
+  the reason. The clock (`preview-stop`) runs from the first Session's
+  create to the verifier's verdict.
 - `fork`: on a default Node, a reading Session takes three turns. The
   story forks it after its second turn (`session fork --turn`) and asks
   the fork a question, then forks it again to rerun that turn with
@@ -1867,6 +1887,13 @@ finish; digests that ignore the command ID or are not `sha256:`; a
 Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
+`preview-stop.test.mjs` runs the preview-stop verifier on the record in
+`scripts/fixtures/bench-stories/preview-stop.json` and the Node's answer
+to `maia session show`, and fails it, for its own reason, on a dev
+server process left running, a start that answered as if the server
+listened, failed with another code or printed none, a failed stop, a
+Session the Node still runs, a run that recorded no Session, and a
+server that never ran.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -1947,7 +1974,7 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `confirm-before-change`, `first-run`, `fork`, `node-reach`,
 `node-settings`,
-`parallel-sessions`, `provider-connect`, `release-channels`,
+`parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `setup-file`,
 `start-and-send`, `steer`,

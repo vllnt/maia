@@ -1,0 +1,31 @@
+{
+  "record": {
+    "after": 0,
+    "before": 2,
+    "session": "session_fake_preview",
+    "start": {
+      "code": 1,
+      "error": "browser_preview_failed"
+    },
+    "stop": {
+      "code": 0
+    }
+  },
+  "world": [
+    [
+      "session show session_fake_preview",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "session": {
+              "id": "session_fake_preview",
+              "revision": "4",
+              "state": "stopped"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}
