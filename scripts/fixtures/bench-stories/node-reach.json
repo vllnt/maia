@@ -88,10 +88,12 @@
     },
     "probes": [
       {
+        "code": "authentication_failed",
         "status": 401,
         "what": "no bearer"
       },
       {
+        "code": "authentication_failed",
         "status": 401,
         "what": "a wrong bearer"
       },
@@ -100,24 +102,14 @@
         "what": "the operator's bearer"
       },
       {
+        "code": "authentication_failed",
         "status": 401,
         "what": "a browser Origin"
       },
       {
+        "code": "authentication_failed",
         "status": 401,
         "what": "another Host"
-      },
-      {
-        "status": 400,
-        "what": "the panel"
-      },
-      {
-        "status": 403,
-        "what": "a loopback-only read"
-      },
-      {
-        "status": 200,
-        "what": "a loopback-only read on loopback"
       },
       {
         "code": "authentication_failed",
@@ -129,6 +121,11 @@
         "what": "the coordinator mark on loopback"
       },
       {
+        "code": "frame_invalid",
+        "status": 400,
+        "what": "the panel"
+      },
+      {
         "code": "resource_not_found",
         "status": 404,
         "what": "/mcp"
@@ -137,6 +134,15 @@
         "code": "authentication_failed",
         "status": 401,
         "what": "/mcp on loopback"
+      },
+      {
+        "code": "role_denied",
+        "status": 403,
+        "what": "a loopback-only read"
+      },
+      {
+        "status": 200,
+        "what": "a loopback-only read on loopback"
       }
     ],
     "refused": [
@@ -272,7 +278,7 @@
     "piped": {
       "changed": {
         "argv": ["enable", "--confirm-stdin"],
-        "code": 75,
+        "code": 70,
         "error": "storage_conflict"
       },
       "otherLeaf": {
@@ -283,11 +289,11 @@
     },
     "bearer": {
       "after": {
-        "digest": "9c1e44a07b2d5f13",
+        "digest": "becd8ae440d06b55",
         "mode": 384
       },
       "before": {
-        "digest": "3fa8d2c60e91b475",
+        "digest": "49d2475939c255d6",
         "mode": 384
       },
       "current": {

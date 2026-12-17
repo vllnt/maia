@@ -1040,7 +1040,7 @@ const PIPED_MISTAKES = [
         pipedOf(run).changed.result = { applied: { state: "listening" } };
       },
     },
-    /a preview with its digest changed exited 75 with storage_conflict, not storage_conflict with nothing applied/u,
+    /a preview with its digest changed exited 70 with storage_conflict, not storage_conflict with nothing applied/u,
   ],
   [
     "a preview with its digest changed refused for another reason",
