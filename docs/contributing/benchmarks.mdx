@@ -2002,6 +2002,23 @@ finish; digests that ignore the command ID or are not `sha256:`; a
 Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
+`board-task-text.test.mjs` runs the board-task-text verifier on what
+the published 0.1.0-canary.444 and 0.1.0-canary.446 did (runs
+50162093348 and 50162098751), recorded in
+`scripts/fixtures/bench-stories/board-task-text.json` with each answer
+kept to the fields the verifier reads, and the Node's answer to the
+Workspace's task list. It passes on 0.1.0-canary.446 and fails on
+0.1.0-canary.444, the last before the fix, whose CLI took each blank
+text. It also fails, for its own reason, on a blank text the Node
+refused rather than the CLI, one that went through or was refused for
+another reason, a run that recorded no update or no Workspace; a dry
+run the Node refused; a blank task's goal of its own blank text, or
+naming another task, or with no definition of done; a preview of
+another task or on another harness; a checklist line that keeps the
+override or its carriage return, a blank line kept, a long line cut
+one character past or short of the bound or dropped; and a Workspace
+that kept a blank task or lost one of the story's. Removing any one
+check from the verifier fails a case.
 `preview-stop.test.mjs` runs the preview-stop verifier on what the
 published 0.1.0-canary.440 did (run 50137116339), recorded in
 `scripts/fixtures/bench-stories/preview-stop.json`: the run's record and

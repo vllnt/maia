@@ -1,0 +1,142 @@
+{
+  "after": {
+    "record": {
+      "blank": {
+        "preview": {
+          "code": 0,
+          "result": {
+            "executor": "codex-cli",
+            "expectedRevision": "1",
+            "goal": {
+              "dod": [{ "text": "PR merged, or the result stated" }],
+              "text": "Work on board task thread_00f3c559215726681025379f968b94ff."
+            },
+            "method": "board.task.delegate.preview",
+            "taskId": "thread_00f3c559215726681025379f968b94ff"
+          }
+        },
+        "task": "thread_00f3c559215726681025379f968b94ff"
+      },
+      "checklist": {
+        "preview": {
+          "code": 0,
+          "result": {
+            "executor": "codex-cli",
+            "expectedRevision": "1",
+            "goal": {
+              "dod": [
+                { "text": "Check the override line" },
+                { "text": "Close the CRLF line" },
+                {
+                  "text": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+                }
+              ],
+              "text": "Clean the checklist lines.\n- [ ] Check the ‮override line\n- [ ] ​\n- [ ] Close the CRLF line\r\n- [ ] éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+            },
+            "method": "board.task.delegate.preview",
+            "taskId": "task_46c7705d84151434dedc071658aed740"
+          }
+        },
+        "task": "task_46c7705d84151434dedc071658aed740"
+      },
+      "refused": {
+        "create": { "code": 64, "error": "invalid_argument" },
+        "plan": { "code": 64, "error": "invalid_argument" },
+        "update": { "code": 64, "error": "invalid_argument" },
+        "titled": "task_14d8b3b2164d3467b79a62e9e38a19c6"
+      },
+      "workspace": "workspace_bb82916b76544a2887b932e30e2e8faa"
+    },
+    "world": [
+      [
+        "board tasks list --workspace workspace_bb82916b76544a2887b932e30e2e8faa",
+        {
+          "body": {
+            "ok": true,
+            "result": {
+              "command": "board.task.list",
+              "result": {
+                "items": [
+                  {
+                    "author": { "id": "actor_local_user", "kind": "person" },
+                    "id": "task_14d8b3b2164d3467b79a62e9e38a19c6",
+                    "path": "proof/text",
+                    "state": "ready",
+                    "title": "Check the board task text."
+                  },
+                  {
+                    "author": { "id": "actor_local_user", "kind": "person" },
+                    "id": "thread_00f3c559215726681025379f968b94ff",
+                    "path": "proof/text",
+                    "state": "ready",
+                    "title": "untitled"
+                  },
+                  {
+                    "author": { "id": "actor_local_user", "kind": "person" },
+                    "id": "task_46c7705d84151434dedc071658aed740",
+                    "path": "proof/text",
+                    "state": "ready",
+                    "title": "Clean the checklist lines."
+                  }
+                ],
+                "method": "board.task.list"
+              }
+            }
+          }
+        }
+      ]
+    ]
+  },
+  "before": {
+    "record": {
+      "blank": {
+        "preview": { "code": 70, "error": "frame_invalid" },
+        "task": "thread_95149967f8bcd6ac43181398b20a59f5"
+      },
+      "checklist": {
+        "preview": { "code": 70, "error": "frame_invalid" },
+        "task": "task_da7fda2def99a332aeb61ac3aca3d8f2"
+      },
+      "refused": {
+        "create": {
+          "code": 0,
+          "result": {
+            "method": "board.task.create",
+            "task": {
+              "id": "task_75080c9f16a591998a919a2df9a7f6a0",
+              "revision": "1",
+              "state": "ready"
+            }
+          }
+        },
+        "plan": {
+          "code": 0,
+          "result": {
+            "method": "board.task.plan",
+            "tasks": [
+              {
+                "id": "task_b69de76a90d44c58e54ca794d20226cf",
+                "key": "blank",
+                "state": "ready"
+              }
+            ]
+          }
+        },
+        "update": {
+          "code": 0,
+          "result": {
+            "method": "board.task.update",
+            "task": {
+              "id": "task_310f056d9e9f47125a9539cba805afc4",
+              "revision": "2",
+              "state": "ready"
+            }
+          }
+        },
+        "titled": "task_310f056d9e9f47125a9539cba805afc4"
+      },
+      "workspace": "workspace_ea0116cce22c42d6a6fb280316539766"
+    },
+    "world": []
+  }
+}

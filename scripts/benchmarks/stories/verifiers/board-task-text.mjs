@@ -59,7 +59,7 @@ const checkRefused = (refused) => {
     const answer = refused?.[command];
     expect(
       answer?.code === USAGE_EXIT && answer.error === INVALID,
-      `board tasks ${command} with a text of whitespace alone exited ${shown(answer?.code)} with ${shown(answer?.error ?? answer?.result)}, not ${String(USAGE_EXIT)} with ${INVALID}`,
+      `board tasks ${command} with a text of whitespace alone exited ${shown(answer?.code)} with ${shown(answer?.error ?? "no error")}, not ${String(USAGE_EXIT)} with ${INVALID}`,
     );
   });
 };
