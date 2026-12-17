@@ -11,10 +11,13 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * refuses a Codex older than 0.153.0 and a Codex whose `--version` gives no
  * version Maia can read, each with `configuration_invalid` and its own
  * words, prints nothing a stand-in planted, ends a Codex that never
- * answers within the reader's deadline, still plans the original stand-in
+ * answers within the reader's deadline, refuses a version past the bound
+ * every Codex version Maia stores or shows keeps (#610) without printing its
+ * long part, still plans the original stand-in
  * and leaves the Codex integration unapproved, which it reads again.
  * @typedef {Readonly<{ code?: unknown; elapsedMs?: unknown; hung?: unknown; stderr?: unknown; stdout?: unknown }>} Printed
- * @typedef {Readonly<{ bare?: Printed; control?: Printed; old?: Printed; planted?: unknown; silent?: Printed; unapproved?: Printed }>} Run
+ * @typedef {Readonly<{ bare?: Printed; control?: Printed; digits?: Printed; core?: Printed; long?: Printed; old?: Printed; planted?: unknown; silent?: Printed; unapproved?: Printed }>} Run
+ * @typedef {"bare" | "digits" | "core" | "long" | "old" | "silent"} Key
  * @typedef {Readonly<{ error?: Readonly<{ code?: unknown; message?: unknown }>; ok?: unknown; result?: Readonly<{ result?: Reading } & Reading> }>} Body
  * @typedef {Readonly<{ items?: ReadonlyArray<Readonly<{ reason?: unknown }>>; plan?: Readonly<{ planId?: unknown }> }>} Reading
  */
@@ -38,7 +41,28 @@ const BOUND_MS = DEADLINE_MS + KILL_GRACE_MS + MARGIN_MS;
 const NO_VERSION = "Codex reported no version Maia can read";
 const SILENT = "a Codex whose --version never answers";
 
-/** Each Codex the plan must refuse: its run, how a failure names it, the words of its refusal. @type {ReadonlyArray<readonly ["bare" | "old" | "silent", string, string]>} */
+/**
+ * Each Codex whose version is past the bound of `isBoundedVersion` in the
+ * Node's `semver.ts` (#610): its run, how a failure names it, and the part
+ * past the bound, which the plan must never print. A Node without the bound
+ * reads each as a version from 0.153.0 up and plans it.
+ * @type {ReadonlyArray<readonly ["digits" | "core" | "long", string, string]>}
+ */
+const UNBOUNDED = [
+  [
+    "digits",
+    "a Codex that reports codex-cli 0.153.0+<24 digits>",
+    "012345678901234567890123",
+  ],
+  ["core", "a Codex that reports codex-cli 100000.0.0", "100000"],
+  [
+    "long",
+    "a Codex that reports codex-cli 0.153.1-<17 letters>",
+    "abcdefghijklmnopq",
+  ],
+];
+
+/** Each Codex the plan must refuse: its run, how a failure names it, the words of its refusal. @type {ReadonlyArray<readonly [Key, string, string]>} */
 const REFUSED = [
   ["old", "a Codex that reports codex-cli 0.0.1", "older than 0.153.0"],
   ["silent", SILENT, NO_VERSION],
@@ -47,6 +71,9 @@ const REFUSED = [
     "a Codex whose --version prints a bare 0.200.0 after an update notice",
     NO_VERSION,
   ],
+  ...UNBOUNDED.map(
+    ([key, what]) => /** @type {const} */ ([key, what, NO_VERSION]),
+  ),
 ];
 
 /** The runner's record. @returns {Run} */
@@ -97,7 +124,7 @@ const expectRefusal = (printed, what, words) => {
   );
 };
 
-/** The plan refused one Codex as the source says, and printed nothing the stand-in planted. @param {Run} run @param {readonly ["bare" | "old" | "silent", string, string]} refused */
+/** The plan refused one Codex as the source says, and printed nothing the stand-in planted. @param {Run} run @param {readonly [Key, string, string]} refused */
 const checkRefusal = (run, [key, what, words]) => {
   const printed = runOf(run[key], what);
   expect(
@@ -114,6 +141,15 @@ const checkRefusal = (run, [key, what, words]) => {
       String(run.planted),
     ),
     `the plan of ${what} printed the value the stand-in planted in its own output`,
+  );
+};
+
+/** The plan printed no part of a version past the bound. @param {Run} run @param {readonly ["digits" | "core" | "long", string, string]} unbounded */
+const checkUnprinted = (run, [key, what, part]) => {
+  const printed = runOf(run[key], what);
+  expect(
+    !`${String(printed.stdout)}${String(printed.stderr)}`.includes(part),
+    `the plan of ${what} printed ${part}, the part of its version past the bound`,
   );
 };
 
@@ -186,6 +222,9 @@ verify(import.meta.url, () => {
   );
   REFUSED.forEach((refused) => {
     checkRefusal(run, refused);
+  });
+  UNBOUNDED.forEach((unbounded) => {
+    checkUnprinted(run, unbounded);
   });
   checkHung(run);
   checkUnapproved(run);

@@ -14,9 +14,15 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { HANG_PID, PLANTED, scrubbed, standIn } from "./codex-version.mjs";
+import {
+  HANG_PID,
+  PLANTED,
+  scrubbed,
+  standIn,
+  UNBOUNDED,
+} from "./codex-version.mjs";
 
-/** @typedef {"bare" | "old" | "silent"} Name */
+/** @typedef {"bare" | "digits" | "core" | "long" | "old" | "silent"} Name */
 
 /** A folder for a stand-in Codex, removed after the test. @param {(folder: string) => Promise<void> | void} body */
 const inFolder = async (body) => {
@@ -74,15 +80,36 @@ void test("the bare stand-in prints an update notice holding the planted value, 
   });
 });
 
+void test("each stand-in past the bound reports its version on Codex's own line and plants its value on standard error", async () => {
+  await inFolder((folder) => {
+    /** @type {ReadonlyArray<readonly ["digits" | "core" | "long", string]>} */ ([
+      ["digits", "codex-cli 0.153.0+012345678901234567890123\n"],
+      ["core", "codex-cli 100000.0.0\n"],
+      ["long", "codex-cli 0.153.1-abcdefghijklmnopq\n"],
+    ]).forEach(([name, line]) => {
+      const { status, stderr, stdout } = ran(folder, name, ["--version"]);
+      assert.equal(status, 0, name);
+      assert.equal(stdout, line, name);
+      assert.equal(stdout, `codex-cli ${UNBOUNDED[name]}\n`, name);
+      assert.equal(stderr, `${PLANTED}\n`, name);
+    });
+  });
+});
+
 void test("a replaced stand-in answers every other call as the original does", async () => {
   await inFolder((folder) => {
-    /** @type {ReadonlyArray<Name>} */ (["bare", "old", "silent"]).forEach(
-      (name) => {
-        const { status, stdout } = ran(folder, name, ["login", "status"]);
-        assert.equal(status, 0, name);
-        assert.equal(stdout, "Logged in using ChatGPT\n", name);
-      },
-    );
+    /** @type {ReadonlyArray<Name>} */ ([
+      "bare",
+      "digits",
+      "core",
+      "long",
+      "old",
+      "silent",
+    ]).forEach((name) => {
+      const { status, stdout } = ran(folder, name, ["login", "status"]);
+      assert.equal(status, 0, name);
+      assert.equal(stdout, "Logged in using ChatGPT\n", name);
+    });
   });
 });
 

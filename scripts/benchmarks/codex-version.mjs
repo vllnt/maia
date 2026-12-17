@@ -20,15 +20,16 @@ import { redacted } from "./record-cli.mjs";
 import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 
 /**
- * The codex-version story's runner (the proof of #600): on a default Node
- * whose setup never ran, `maia integration plan codex` plans three
- * stand-in Codex binaries the runner puts first on the Node's PATH, one
- * after the other, then the original stand-in again. Each replacement
+ * The codex-version story's runner (the proof of #600 and #610): on a
+ * default Node whose setup never ran, `maia integration plan codex` plans
+ * six stand-in Codex binaries the runner puts first on the Node's PATH,
+ * one after the other, then the original stand-in again. Each replacement
  * answers `--version` alone differently and every other call as the
  * original does: a Codex that reports `codex-cli 0.0.1`, one whose
- * `--version` never answers, and one that prints an update notice and a
- * bare version on no line of Codex's own. Each prints a value the run
- * plants. The runner records what each plan printed, how long the silent
+ * `--version` never answers, one that prints an update notice and a bare
+ * version on no line of Codex's own, and three that report a version
+ * past #610's bound (`UNBOUNDED`). Each prints a value the run plants.
+ * The runner records what each plan printed, how long the silent
  * Codex's plan took and what became of its process, and the status of the
  * Codex integration after the refusals; the story's verifier then judges
  * that record (`MAIA_BENCH_EXPECTED`) and reads the status again. The
@@ -36,7 +37,7 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  * shows what the plans alone left.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
- * @typedef {"bare" | "old" | "silent"} Name
+ * @typedef {"bare" | "digits" | "core" | "long" | "old" | "silent"} Name
  * @typedef {Readonly<{ code: number | null; stderr: string; stdout: string }>} Printed what one command printed, each stream scrubbed (`scrubbed`)
  */
 
@@ -52,10 +53,31 @@ const ENDED_MS = 5000;
 /** The longest a command the runner starts may run before the runner ends it. */
 const COMMAND_MS = 60_000;
 
+/**
+ * The versions past #610's bound (`isBoundedVersion` of the Node's
+ * `semver.ts`) that each Codex reports, plainly fake: a build part of 24
+ * digits, a core part of six digits, and a prerelease part of 17 letters.
+ * Each is a whole SemVer 2.0.0 version from 0.153.0 up, so a Node without
+ * the bound plans it.
+ * @type {Readonly<Record<"digits" | "core" | "long", string>>}
+ */
+export const UNBOUNDED = {
+  core: "100000.0.0",
+  digits: "0.153.0+012345678901234567890123",
+  long: "0.153.1-abcdefghijklmnopq",
+};
+
+/** A `--version` that plants the value on standard error and reports `version` as Codex does. @param {string} version */
+const reports = (version) =>
+  `process.stderr.write(${JSON.stringify(`${PLANTED}\n`)});\nprocess.stdout.write(${JSON.stringify(`codex-cli ${version}\n`)});\nprocess.exit(0);`;
+
 /** What each replacement's `--version` does, as source, given the root it runs under. @type {Readonly<Record<Name, (root: string) => string>>} */
 const BRANCHES = {
   bare: () =>
     `process.stdout.write(${JSON.stringify(`A new Codex release is available: ${PLANTED}\n0.200.0\n`)});\nprocess.exit(0);`,
+  core: () => reports(UNBOUNDED.core),
+  digits: () => reports(UNBOUNDED.digits),
+  long: () => reports(UNBOUNDED.long),
   old: () =>
     `process.stderr.write(${JSON.stringify(`${PLANTED}\n`)});\nprocess.stdout.write("codex-cli 0.0.1\\n");\nprocess.exit(0);`,
   silent: (root) =>
@@ -151,6 +173,28 @@ const settled = async (root) => {
   return "left running";
 };
 
+/** What `maia integration status codex` printed. @param {Guarded} fixture */
+const codexStatus = async (fixture) =>
+  printedOf(
+    await runProgram(
+      fixture,
+      ["maia", "--json", "integration", "status", "codex"],
+      { deadline: COMMAND_MS },
+    ),
+  );
+
+/**
+ * The plan of each Codex past the bound, one after the other, as `replaced`
+ * writes it over the stand-in and plans it.
+ * @param {(name: Name) => Promise<{ printed: Printed }>} replaced
+ */
+const unboundedPlans = async (replaced) => {
+  const core = await replaced("core");
+  const digits = await replaced("digits");
+  const long = await replaced("long");
+  return { core: core.printed, digits: digits.printed, long: long.printed };
+};
+
 /**
  * The steps of one run on a Node never set up: each replacement planned in
  * turn, the status read, then the original stand-in planned again. The
@@ -171,18 +215,14 @@ const steps = async (fixture) => {
   const silent = await replaced("silent");
   const hung = await settled(fixture.root);
   const bare = await replaced("bare");
-  const unapproved = printedOf(
-    await runProgram(
-      fixture,
-      ["maia", "--json", "integration", "status", "codex"],
-      { deadline: COMMAND_MS },
-    ),
-  );
+  const unbounded = await unboundedPlans(replaced);
+  const unapproved = await codexStatus(fixture);
   await writeFile(codex, original, { mode: 0o700 });
   const control = await planCodex(fixture);
   return {
     bare: bare.printed,
     control: control.printed,
+    ...unbounded,
     old: old.printed,
     planted: PLANTED,
     silent: { ...silent.printed, elapsedMs: silent.elapsedMs, hung },
@@ -224,7 +264,7 @@ const once = async (product) => {
 /** The codex-version KPI: `runs` runs, each on its own fresh root (`once`). */
 export const codexVersion = verifiedRuns(
   {
-    note: "each run is a fresh root's default Node whose setup never ran; maia integration plan codex plans a stand-in Codex that reports codex-cli 0.0.1, one whose --version never answers and one that prints an update notice and a bare version, each replacing the stand-in first on the PATH, and the original stand-in after them; each of the three must be refused with configuration_invalid and its own words, in time, without printing what the stand-in printed, and leave the Codex integration unapproved; the clock runs from the Node's start to the verifier's pass",
+    note: "each run is a fresh root's default Node whose setup never ran; maia integration plan codex plans a stand-in Codex that reports codex-cli 0.0.1, one whose --version never answers, one that prints an update notice and a bare version, and three that report a version past the Node's bound (a 24-digit build part, a six-digit core part, a 17-letter prerelease part), each replacing the stand-in first on the PATH, and the original stand-in after them; each of the six must be refused with configuration_invalid and its own words, in time, without printing what the stand-in printed, and leave the Codex integration unapproved; the clock runs from the Node's start to the verifier's pass",
     series: STORY,
     story: STORY,
   },

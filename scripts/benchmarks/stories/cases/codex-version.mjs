@@ -16,13 +16,15 @@ import { copied } from "../verifier-cases.mjs";
  * on whatever it records.
  *
  * `before600` is the run through a Node from before #600, which planned
- * every Codex without reading its version.
+ * every Codex without reading its version; `before610` the run through a
+ * Node with #600 and without #610, which read a version past the bound
+ * (`isBoundedVersion`) as one from 0.153.0 up and planned it.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").World} World
  * @typedef {Record<string, unknown>} Printed one command's `{ code, stderr, stdout }`, and the hung Codex's `elapsedMs` and `hung`
- * @typedef {{ bare: Printed; control: Printed; old: Printed; planted: string; silent: Printed; unapproved: Printed }} Run
- * @typedef {"bare" | "control" | "old" | "silent" | "unapproved"} Key
+ * @typedef {{ bare: Printed; control: Printed; digits: Printed; core: Printed; long: Printed; old: Printed; planted: string; silent: Printed; unapproved: Printed }} Run
+ * @typedef {"bare" | "control" | "digits" | "core" | "long" | "old" | "silent" | "unapproved"} Key
  */
 
 const { record: healthy, world } =
@@ -95,6 +97,21 @@ const PLANTED = healthy.planted;
 const ORIGINAL = "the original stand-in Codex";
 const SILENT = "a Codex whose --version never answers";
 
+/** Each Codex past the bound: its run, how a failure names it and the part past the bound. @type {ReadonlyArray<readonly [Key, string, string]>} */
+const UNBOUNDED = [
+  [
+    "digits",
+    "a Codex that reports codex-cli 0.153.0+<24 digits>",
+    "012345678901234567890123",
+  ],
+  ["core", "a Codex that reports codex-cli 100000.0.0", "100000"],
+  [
+    "long",
+    "a Codex that reports codex-cli 0.153.1-<17 letters>",
+    "abcdefghijklmnopq",
+  ],
+];
+
 /** Each refused Codex: its run, how a failure names it and the words its refusal holds. @type {ReadonlyArray<readonly [Key, string, string]>} */
 const REFUSED = [
   ["old", "a Codex that reports codex-cli 0.0.1", "older than 0.153.0"],
@@ -104,6 +121,9 @@ const REFUSED = [
     "a Codex whose --version prints a bare 0.200.0 after an update notice",
     NO_VERSION,
   ],
+  ...UNBOUNDED.map(
+    ([key, what]) => /** @type {const} */ ([key, what, NO_VERSION]),
+  ),
 ];
 
 /** The run through a Node from before #600: each Codex planned, none refused, none run for its version. */
@@ -113,6 +133,27 @@ const before600 = changed((run) => {
   });
   run.silent = { ...run.silent, elapsedMs: 900, hung: "never started" };
 });
+
+/** The run through a Node with #600 and without #610: each Codex past the bound planned. */
+const before610 = changed((run) => {
+  UNBOUNDED.forEach(([key]) => {
+    run[key] = { ...run[key], code: 0, stderr: "", stdout: PLANNED };
+  });
+});
+
+/** What the failure of a refusal that prints the part of a version past the bound says. @param {readonly [Key, string, string]} unbounded @returns {Failure} */
+const echoFailure = ([key, what, part]) => [
+  literally(
+    `the plan of ${what} printed ${part}, the part of its version past the bound`,
+  ),
+  [],
+  withRun(key, {
+    stderr: refused(
+      "configuration_invalid",
+      `${NO_VERSION}. Check that 'codex --version' prints one (it printed ${part}), then plan again.`,
+    ),
+  }),
+];
 
 /** What the failures of one refused Codex's exit and refusal say. @param {readonly [Key, string, string]} refusal @returns {ReadonlyArray<Failure>} */
 const refusalFailures = ([key, what, words]) => [
@@ -285,6 +326,14 @@ export const failures = [
     [],
     before600,
   ],
+  [
+    literally(
+      "the plan approved a Codex that reports codex-cli 0.153.0+<24 digits> (exit 0)",
+    ),
+    [],
+    before610,
+  ],
+  ...UNBOUNDED.map(echoFailure),
   ...REFUSED.flatMap(refusalFailures),
   ...REFUSED.flatMap(wordsFailures),
   ...hungFailures,

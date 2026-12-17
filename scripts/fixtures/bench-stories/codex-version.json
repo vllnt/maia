@@ -10,6 +10,21 @@
       "stderr": "",
       "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.plan\",\"result\":{\"integration\":\"codex\",\"method\":\"integration.plan.codex\",\"plan\":{\"expiresAt\":\"2026-01-01T00:05:00.000Z\",\"planId\":\"plan_example0001\",\"target\":{\"adapter\":\"codex\",\"executablePath\":\"<root>/bin/codex\",\"executableSha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}}}}}"
     },
+    "core": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "digits": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
+    "long": {
+      "code": 70,
+      "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    },
     "old": {
       "code": 70,
       "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex is older than 0.153.0, the oldest app-server protocol Maia qualified.\",\"retryable\":false},\"ok\":false}",
