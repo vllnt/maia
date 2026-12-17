@@ -144,12 +144,17 @@ const MISTAKES = [
   [
     "a dev server that never ran",
     { run: (run) => (run.before = 0) },
-    /no process of the dev server ran while the start waited \(0\)/u,
+    /0 process\(es\) of the dev server ran while the start waited, not both/u,
+  ],
+  [
+    "a stop sent once one process of the server ran, not both",
+    { run: (run) => (run.before = 1) },
+    /1 process\(es\) of the dev server ran while the start waited, not both/u,
   ],
   [
     "a count of what ran that is no count",
     { run: (run) => (run.before = -1) },
-    /no process of the dev server ran while the start waited \(-1\)/u,
+    /-1 process\(es\) of the dev server ran while the start waited, not both/u,
   ],
 ];
 

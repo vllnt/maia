@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 
 import { cli, runProgram, strayProcesses, textAt } from "./measure-node.mjs";
 import { at } from "./onboarding-drive.mjs";
@@ -23,54 +24,85 @@ import { verifiedKpi } from "./verified-story.mjs";
  * setup, the story leases a port for the coding Session, starts its
  * preview, and stops the Session while the start waits for the server to
  * listen. The verifier reads what the start answered and whether a
- * process of the server still runs.
+ * process of the server still runs once the stop and the start answered.
  *
  * The confirmation goes through the CLI's own `@maiaos/sdk`, not `maia
- * session setup apply --confirm-stdin`: that command refuses a preview
- * whose Project names a dev command (RED-CLI-SETUP-CONFIRM-DEV), so this
- * story steps around it and proves the Node's preview stop alone, not the
- * CLI's confirm.
+ * session setup apply`: in each of its modes that command refuses a
+ * preview whose Project names a dev command, as it keeps the preview's
+ * `dev` and `teardown` fields in the confirmation it sends. So this story
+ * steps around it and proves the Node's preview stop alone, not the CLI's
+ * confirm.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {Readonly<{ code: number | null; error?: string }>} Exit a command's exit code and the error code it printed, if any
  */
 
-/** A plainly fake word the dev server's processes carry in their environment. */
-const MARKER = ["fake", "dev", "preview", "marker"].join("-");
+/**
+ * A plainly fake word the dev server's processes carry in their
+ * environment, new for each run, so no other run's process counts.
+ */
+const markerOf = () => ["fake", "dev", "preview", randomUUID()].join("-");
 
 /** The setup the Project names; the dev command needs one. */
 const SETUP_SCRIPT = "#!/bin/sh\nexit 0\n";
 
 /**
  * A dev server that never listens: it starts a child, then waits, and
- * both carry the marker.
+ * both carry `marker`.
+ * @param {string} marker
  */
-const DEV_SCRIPT = `#!/bin/sh
-export MAIA_STORY_MARKER=${MARKER}
+const developmentScript = (marker) => `#!/bin/sh
+export MAIA_STORY_MARKER=${marker}
 sleep 600 &
 exec sleep 601
 `;
 
-/** How long the story waits for the server to start, and for it to end. */
+/** The processes of the dev server once it runs: the child and the waiting shell. */
+const SERVER_PROCESSES = 2;
+
+/** How long the story waits for the server to start. */
 const WAIT_MS = 30_000;
 const POLL_MS = 200;
 
-/** The processes that carry the marker. */
-const serverProcesses = () =>
-  strayProcesses(MARKER, "/proc", ["cmdline", "environ"]).length;
+/** The processes that carry `marker`. @param {string} marker */
+export const serverProcesses = (marker) =>
+  strayProcesses(marker, "/proc", ["cmdline", "environ"]).length;
 
 /**
- * Polls `serverProcesses` until `done` holds or `deadline` passed, and
- * resolves with the last count.
- * @param {(count: number) => boolean} done @param {number} [deadline]
+ * Whether `pending` has settled, once the callbacks of what settled
+ * already ran.
+ * @param {Promise<unknown>} pending
+ */
+const settled = (pending) =>
+  Promise.race([
+    pending.then(
+      () => true,
+      () => true,
+    ),
+    setImmediate(false),
+  ]);
+
+/**
+ * Polls the processes that carry `marker` until both of the server's run,
+ * `starting` settles or the wait ends, and resolves with the last count.
+ * @param {string} marker @param {Promise<unknown>} starting @param {number} [deadline]
  * @returns {Promise<number>}
  */
-const countUntil = async (done, deadline = Date.now() + WAIT_MS) => {
-  const count = serverProcesses();
-  if (done(count) || Date.now() >= deadline) return count;
+const countWhileStarting = async (
+  marker,
+  starting,
+  deadline = Date.now() + WAIT_MS,
+) => {
+  const count = serverProcesses(marker);
+  if (
+    count >= SERVER_PROCESSES ||
+    Date.now() >= deadline ||
+    (await settled(starting))
+  )
+    return count;
   await sleep(POLL_MS);
-  return countUntil(done, deadline);
+  return countWhileStarting(marker, starting, deadline);
 };
 
 /**
@@ -108,10 +140,10 @@ const leaseFor = async (fixture, session) =>
   );
 
 /**
- * `maia --json session stop` of `session` at its current revision.
- * @param {Guarded} fixture @param {string} session
+ * `maia --json session stop` of `session` at `revision`.
+ * @param {Guarded} fixture @param {string} session @param {string} revision
  */
-const stopped = async (fixture, session) =>
+const stopped = (fixture, session, revision) =>
   runProgram(fixture, [
     "maia",
     "--json",
@@ -119,19 +151,20 @@ const stopped = async (fixture, session) =>
     "stop",
     session,
     "--expected-revision",
-    textAt(await cli(fixture, ["session", "show", session]), [
-      "session",
-      "revision",
-    ]),
+    revision,
   ]);
 
 /**
- * Starts the Session's preview and, while the start waits for the server
- * to listen, stops the Session; then counts the server's processes until
- * none runs. Resolves with what each step did, and the Session.
- * @param {Guarded} fixture @param {string} session
+ * Starts the Session's preview and, once both processes of the server run
+ * (`before`), stops the Session, noting whether the start still waited
+ * when the stop went out (`waiting`). Once the stop and the start answered,
+ * it counts the server's processes at once (`after`): the start fails
+ * "once the server stopped" (getting-started/session-browser.mdx), so no
+ * grace applies. Resolves
+ * with what each step did, and the Session.
+ * @param {Guarded} fixture @param {string} session @param {string} marker the word the server's processes carry
  */
-const stoppedWhileStarting = async (fixture, session) => {
+export const stoppedWhileStarting = async (fixture, session, marker) => {
   const starting = runProgram(fixture, [
     "maia",
     "--json",
@@ -143,11 +176,16 @@ const stoppedWhileStarting = async (fixture, session) => {
     "--lease-id",
     await leaseFor(fixture, session),
   ]);
-  const before = await countUntil((count) => count > 0);
-  const stop = exitOf(await stopped(fixture, session));
+  const before = await countWhileStarting(marker, starting);
+  const revision = textAt(await cli(fixture, ["session", "show", session]), [
+    "session",
+    "revision",
+  ]);
+  const waiting = !(await settled(starting));
+  const stop = exitOf(await stopped(fixture, session, revision));
   const start = exitOf(await starting);
-  const after = await countUntil((count) => count === 0);
-  return { after, before, session, start, stop };
+  const after = serverProcesses(marker);
+  return { after, before, session, start, stop, waiting };
 };
 
 /**
@@ -240,8 +278,12 @@ export const previewStop = verifiedKpi({
   act: async (/** @type {Ready} */ ready) => {
     if (ready.placement.includes("--host-authority"))
       throw await noSandbox(ready.fixture);
+    const marker = markerOf();
     await commitProject(ready.fixture.repository, {
-      scripts: { ["dev.sh"]: DEV_SCRIPT, ["setup.sh"]: SETUP_SCRIPT },
+      scripts: {
+        ["dev.sh"]: developmentScript(marker),
+        ["setup.sh"]: SETUP_SCRIPT,
+      },
       worktree: {
         dev: ["/bin/sh", "scripts/dev.sh"],
         schemaVersion: 1,
@@ -251,12 +293,16 @@ export const previewStop = verifiedKpi({
     const first = await refusedFirst(ready, TEXT);
     await confirmedThroughSdk(ready.fixture, first.session);
     await resumedAndAnswered(ready.fixture, first, TEXT);
-    const run = await stoppedWhileStarting(ready.fixture, first.session);
+    const run = await stoppedWhileStarting(
+      ready.fixture,
+      first.session,
+      marker,
+    );
     const path = join(ready.fixture.root, "preview-stop-run.json");
     await writeFile(path, JSON.stringify(run), { mode: 0o600 });
     return { ["MAIA_BENCH_EXPECTED"]: path };
   },
-  note: "the Project names a setup script and a dev command whose server never listens; after a person confirms the setup through the CLI's @maiaos/sdk (the CLI's own confirm refuses a dev command, RED-CLI-SETUP-CONFIRM-DEV), the story leases a port for the coding Session, starts its preview and stops the Session while the start waits. The verifier checks the server ran, the start failed with browser_preview_failed, the stop succeeded and no process of the server still runs",
+  note: "the Project names a setup script and a dev command whose server never listens; after a person confirms the setup through the CLI's @maiaos/sdk (the CLI's own confirm refuses a Project with a dev command), the story leases a port for the coding Session, starts its preview and, once both processes of the server run, stops the Session while the start waits. The verifier checks both processes ran, the start failed with browser_preview_failed, the stop succeeded and no process of the server runs once both answered. It proves one clause of sess.browser: the rest of the row stays unproven",
   series: "preview-stop",
   story: "preview-stop",
 });

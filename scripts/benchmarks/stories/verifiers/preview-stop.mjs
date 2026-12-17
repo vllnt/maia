@@ -15,6 +15,9 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 /** The code a preview start fails with once a stop ended it. */
 const STOPPED = "browser_preview_failed";
 
+/** The processes of the story's dev server once it runs: a child and the waiting shell. */
+const SERVER_PROCESSES = 2;
+
 /** The runner's record. @returns {Run} */
 const recorded = () => {
   const path = environment("MAIA_BENCH_EXPECTED");
@@ -47,8 +50,8 @@ verify(import.meta.url, () => {
   const { after, before, session, start, stop } = recorded();
   sessionStopped(session);
   expect(
-    isCount(before) && before > 0,
-    `no process of the dev server ran while the start waited (${shown(before)})`,
+    isCount(before) && before >= SERVER_PROCESSES,
+    `${shown(before)} process(es) of the dev server ran while the start waited, not both`,
   );
   expect(
     stop?.code === 0,
@@ -64,6 +67,6 @@ verify(import.meta.url, () => {
   );
   expect(
     isCount(after) && after === 0,
-    `${shown(after)} process(es) of the dev server still ran after the Session stopped`,
+    `${shown(after)} process(es) of the dev server still ran once the stop and the start answered`,
   );
 });

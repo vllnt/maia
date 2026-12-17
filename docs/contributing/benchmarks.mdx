@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 44 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 46 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1131,30 +1131,36 @@ session.setup.completed,session.teardown.completed`), each Session has
   sandbox blocks the story with the reason. The clock
   (`session-worktrees`) runs from the first Session's create to the
   verifier's verdict.
-- `preview-stop` (row sess.browser): on a default Node, the Project
-  commits a setup script and a dev command whose server never listens:
-  it starts a child and waits, and both carry a plainly fake marker in
-  their environment. A first coding Session (`--base`) is refused until
-  a person confirms the setup, then resumes. The confirmation goes
-  through the CLI's own `@maiaos/sdk` (`session.setup.confirm`), not
-  `maia session setup apply --confirm-stdin`, which refuses a preview
-  that names a dev command (RED-CLI-SETUP-CONFIRM-DEV): the story proves
-  the Node's preview stop, not the CLI's confirm. The story leases a
-  port for it (`maia port lease acquire --purpose dev-server --session`),
-  starts its preview (`maia session browser preview start --lease-id`) and,
-  once a process with the marker runs, stops the Session with
+- `preview-stop` (row sess.browser, in part): on a default Node, the
+  Project commits a setup script and a dev command whose server never
+  listens: it starts a child and waits, and both carry a plainly fake
+  word, new for each run, in their environment. A first coding Session
+  (`--base`) is refused until a person confirms the setup, then resumes.
+  The confirmation goes through the CLI's own `@maiaos/sdk`
+  (`session.setup.confirm`), not `maia session setup apply`, which in
+  each of its modes refuses a preview whose Project names a dev
+  command: the story proves the Node's preview stop, not the CLI's
+  confirm. The story leases a port for the Session
+  (`maia port lease acquire --purpose dev-server --session`), starts its
+  preview (`maia session browser preview start --lease-id`) and, once
+  both processes of the server run, stops the Session with
   `maia session stop` while the start still waits for the server to
-  listen. It then counts the marked processes again, for up to 30
-  seconds, until none runs. The verifier
-  (`stories/verifiers/preview-stop.mjs`) reads the run's record and the
-  Node, as
+  listen. Once the stop and the start answered, it counts the marked
+  processes at once, with no grace: the start fails once the server
+  stopped. The verifier (`stories/verifiers/preview-stop.mjs`) reads the
+  run's record and the Node, as
   [Preview the Project's dev server](../getting-started/session-browser.mdx#preview-the-projects-dev-server)
-  promises: a process of the server ran while the start waited, the
-  stop exited 0, the start failed with `browser_preview_failed`, no
-  process of the server still runs, and the Node holds the Session as
-  `stopped`. A host that cannot run the sandbox blocks the story with
-  the reason. The clock (`preview-stop`) runs from the first Session's
-  create to the verifier's verdict.
+  promises: both processes of the server ran while the start waited,
+  the stop exited 0, the start failed with `browser_preview_failed`, no
+  process of the server runs, and the Node holds the Session as
+  `stopped`. The story covers that one promise of the row. It leaves
+  unproven the CLI's setup confirm for a Project with a dev command, a
+  dev server that listens and the preview's address, `browser preview
+stop`, a start that replaces another, the Node's shutdown, the agent's
+  browser tools with their network gate and limits, and computer use. A
+  host that cannot run the sandbox blocks the story with the reason. The
+  clock (`preview-stop`) runs from the first Session's create to the
+  verifier's verdict.
 - `fork`: on a default Node, a reading Session takes three turns. The
   story forks it after its second turn (`session fork --turn`) and asks
   the fork a question, then forks it again to rerun that turn with
@@ -1917,11 +1923,15 @@ and a Node that does not hold the file's setup.
 published 0.1.0-canary.440 did, recorded in
 `scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
 the Node's answer to `maia session show`. It fails the verifier, for
-its own reason, on a dev
-server process left running, a start that answered as if the server
-listened, failed with another code or printed none, a failed stop, a
-Session the Node still runs, a run that recorded no Session, and a
-server that never ran.
+its own reason, on a dev server process left running, a start that
+answered as if the server listened, failed with another code or printed
+none, a failed stop, a Session the Node still runs, a run that recorded
+no Session, a server that never ran, and a stop sent once one process of
+the server ran, not both. The runner's own `preview-stop.test.mjs` runs
+it against a stand-in CLI
+(`scripts/fixtures/bench-stories/fake-preview-maia.sh`): a stop that
+ends the server before it answers passes the verifier, and one that
+answers first and ends the server 5 seconds later fails it.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
