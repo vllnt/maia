@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, readdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
@@ -13,6 +13,7 @@ import {
   CODEX_WORKER_PROMPT_ARGUMENTS,
   isSupportedCodexVersion,
 } from "../../harness/codex/index.js";
+import { installDetectFakes } from "../../testing/detect-fakes.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { passedVariables } from "../../testing/launcher-environment.js";
 import {
@@ -588,5 +589,22 @@ describe("the fake Codex the Node's tests plan", () => {
         expect(read).toEqual(Option.some(version));
         expect(Option.exists(read, isSupportedCodexVersion)).toBe(supported);
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("the harness fakes the built CLI's detect test puts on PATH", () => {
+  it.live("read as Codex 2.1.0, as a real Codex prints it", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      const { bin } = yield* Effect.promise(async () => {
+        const root = join(fakes.root, "detect");
+        await mkdir(root);
+        return installDetectFakes(root);
+      });
+      const cli = yield* detector(fakes);
+      expect(yield* cli.codexVersion(join(bin, "codex"))).toEqual(
+        Option.some("2.1.0"),
+      );
+    }).pipe(Effect.scoped),
   );
 });
