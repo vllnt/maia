@@ -341,10 +341,25 @@ const parsedVersion = (vendor: Vendor, version: Option.Option<Run>) =>
     ),
   );
 
-/** The version `--version` of the Codex at `path` prints, within the deadline. */
+/** Whether `path` itself is a regular file, never a symlink to one. */
+const isRegularFile = (context: Context, path: string) =>
+  context.fileSystem.lstat(path).pipe(
+    Effect.map((info) => info.type === "File"),
+    Effect.orElseSucceed(() => false),
+  );
+
+/**
+ * The version `--version` of the Codex at `path` prints, within the deadline.
+ * A symlink at `path` reads as none and never runs: the plan vouched for the
+ * file at `path`, not for what a link names.
+ */
 const codexVersionAt = (context: Context, path: string) =>
-  Effect.map(run(context, path, ["--version"]), (version) =>
-    parsedVersion(CODEX, version),
+  Effect.flatMap(isRegularFile(context, path), (regular) =>
+    regular
+      ? Effect.map(run(context, path, ["--version"]), (version) =>
+          parsedVersion(CODEX, version),
+        )
+      : Effect.succeed(Option.none<string>()),
   );
 
 const versionOf = (vendor: Vendor, version: Option.Option<Run>) =>
