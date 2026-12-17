@@ -231,16 +231,20 @@ const procFile = (proc, pid, file) => {
 };
 
 /**
- * The processes still running whose command line names the fixture's root:
- * a Session's worker can leave the Node's process group. The root comes from
- * a fresh temporary folder, so they belong to this run.
- * @param {string} root @param {string} [proc]
+ * The processes still running whose command line names the fixture's root,
+ * or whose environment does too when `files` lists `environ`: a Session's
+ * worker can leave the Node's process group, and a Node a start detached
+ * names the root in its environment alone. The root comes from a fresh
+ * temporary folder, so they belong to this run.
+ * @param {string} root @param {string} [proc] @param {ReadonlyArray<"cmdline" | "environ">} [files]
  * @returns {number[]}
  */
-export const strayProcesses = (root, proc = "/proc") =>
+export const strayProcesses = (root, proc = "/proc", files = ["cmdline"]) =>
   pidsOf(proc)
     .filter((pid) => Number(pid) !== process.pid)
-    .filter((pid) => procFile(proc, pid, "cmdline")?.includes(root) === true)
+    .filter((pid) =>
+      files.some((file) => procFile(proc, pid, file)?.includes(root) === true),
+    )
     .map(Number);
 
 /**
@@ -321,13 +325,15 @@ export const tearDown = async (fixture, node) => {
         // The Node has ended.
       }
     });
-    strayProcesses(fixture.root).forEach((pid) => {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // The process has ended.
-      }
-    });
+    strayProcesses(fixture.root, "/proc", ["cmdline", "environ"]).forEach(
+      (pid) => {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // The process has ended.
+        }
+      },
+    );
     await removeFolders(fixture.root, fixture.bin);
     fixture.release();
   }
@@ -606,14 +612,17 @@ export const runProgram = (
 
 /**
  * Starts the fixture's Node the documented way, `maia node start`, which
- * returns once the Node answers ready, and keeps the PID its status names.
+ * returns once the Node answers ready, and keeps the PID its status names;
+ * `profile` starts that profile's Node instead of the default one.
  * A non-zero exit fails the story with the command's own words.
- * @param {Guarded} fixture @returns {Promise<RunningNode>}
+ * @param {Guarded} fixture @param {string} [profile] @returns {Promise<RunningNode>}
  */
-export const startDocumented = async (fixture) => {
+export const startDocumented = async (fixture, profile) => {
   const spawnedAt = Date.now();
+  const chosen = profile === undefined ? [] : ["--profile", profile];
   const { code, stderr, stdout } = await runProgram(fixture, [
     "maia",
+    ...chosen,
     "node",
     "start",
   ]);
@@ -621,7 +630,7 @@ export const startDocumented = async (fixture) => {
     throw new StoryFailure(
       `maia node start exited ${String(code)}: ${`${stderr}${stdout}`.trim().slice(-400)}`,
     );
-  const pid = at(await cli(fixture, ["status"]), ["pid"]);
+  const pid = at(await cli(fixture, [...chosen, "status"]), ["pid"]);
   if (typeof pid !== "number")
     throw new StoryFailure("maia status named no PID after maia node start");
   fixture.nodes.push(pid);

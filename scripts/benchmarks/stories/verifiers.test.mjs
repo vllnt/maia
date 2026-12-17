@@ -929,8 +929,10 @@ const settingsRefusal = (key, message) =>
 /**
  * One run's record, as the node-settings runner writes it.
  * @typedef {{ code: unknown; output: string; timedOut: unknown }} SettingsExit
- * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; status: SettingsExit; value: string }} SettingsRefusal
- * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: SettingsRefusal[]; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown }} SettingsRun
+ * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
+ * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
+ * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
  */
 /** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
 const refusalOf = (key, value, message) => {
@@ -941,17 +943,112 @@ const refusalOf = (key, value, message) => {
     listening: 0,
     node: { code: 70, output, timedOut: false },
     ports: 1,
+    running: 0,
     status: { code: 70, output: `maia: ${output}`, timedOut: false },
     value,
   };
 };
+const FAKE_QUOTED = '"fake-planted-value"';
+/** The bad values after the first three, one of each other documented key, `telemetry.enabled` last. */
+const MORE_REFUSALS = [
+  [
+    "node.max_active_sessions",
+    "fake-planted-value",
+    "the value must be a number",
+  ],
+  ["node.auto_resume_limit", "98765", "Expected a value between 0 and 100"],
+  ["node.compile_cache", FAKE_QUOTED, "Expected boolean"],
+  [
+    "node.default_account_sessions",
+    "98765",
+    "Expected a value between 1 and 64",
+  ],
+  ["node.editor_arguments", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.editor_command",
+    '"fake-planted-value editor"',
+    "Expected a string matching",
+  ],
+  ["node.headless_approvals", FAKE_QUOTED, 'Expected "on" | "off"'],
+  ["node.headroom_enabled", FAKE_QUOTED, "Expected boolean"],
+  ["node.host_authority", FAKE_QUOTED, 'Expected "disabled" | "enabled"'],
+  ["node.max_load_per_cpu", "98765", "Expected a value between 0 and 1000"],
+  ["node.min_disk_free_gib", "98765", "Expected a value between 0 and 1024"],
+  ["node.min_disk_free_percent", "98765", "Expected a value between 0 and 100"],
+  [
+    "node.min_memory_available_percent",
+    "98765",
+    "Expected a value between 0 and 100",
+  ],
+  [
+    "node.panel_origin",
+    '"http://fake-planted-value.example.com"',
+    "Expected one https origin",
+  ],
+  ["node.port_range", FAKE_QUOTED, "Expected a string matching"],
+  ["node.secret_store", FAKE_QUOTED, 'Expected "local" | "managed"'],
+  [
+    "node.turn_attachment_max_bytes",
+    "987650",
+    "Expected a value between 1 and 524288",
+  ],
+  ["node.turn_attachment_types", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.warn_memory_available_percent",
+    "98765",
+    "Expected a value between 0 and 100",
+  ],
+  ["log.level", FAKE_QUOTED, 'Expected "error" | "warn" | "info" | "debug"'],
+  [
+    "network.ca_file",
+    `"${"fake-planted-value".repeat(250)}"`,
+    "Expected a value with a length between 1 and 4096",
+  ],
+  ["network.https_proxy", FAKE_QUOTED, "Expected a string matching"],
+  ["runtime.root", FAKE_QUOTED, "Expected a string matching"],
+  ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
+].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
 const SETTINGS_RUN = {
   cap: 5,
   config: SETTINGS_CONFIG,
   defaultCap: 8,
+  lastCap: 1,
+  lastStart: {
+    caFile: '"/fake-planted-value/ca.pem"',
+    extraCaCerts: "/etc/ssl/certs/ca-certificates.crt",
+  },
+  legacyCap: 7,
   listeningUp: 1,
+  nodeOnly: {
+    caNotPem: {
+      code: 70,
+      output:
+        "network.ca_file in config.toml holds no valid PEM certificate.\n",
+      timedOut: false,
+    },
+    caUnreadable: {
+      code: 70,
+      output: "network.ca_file in config.toml could not be read.\n",
+      timedOut: false,
+    },
+    rootTooLong: {
+      code: 70,
+      output:
+        "runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\n",
+      timedOut: false,
+    },
+    running: 0,
+  },
   planted: "fake-planted-value",
+  profile: "dev2",
+  profiles: {
+    cap: 1,
+    databases: ["a1b2/maia.sqlite", "c3d4/maia.sqlite"],
+    pid: 101,
+    ports: ["c3d4/loopback-port", "a1b2/loopback-port"],
+    profilePid: 202,
+  },
   refused: [
     refusalOf(
       "node.max_active_sessions",
@@ -968,7 +1065,13 @@ const SETTINGS_RUN = {
       '"fake-planted-value"',
       "unknown setting",
     ),
+    ...MORE_REFUSALS,
   ],
+  runningUp: 1,
+  saturated: {
+    ready: false,
+    refusal: { code: "saturated", measured: 1, required: 1 },
+  },
   setup: {
     afterTamper: { connections: 0, projects: 0 },
     appliedDigest: "sha256:51f0",
@@ -984,6 +1087,7 @@ const SETTINGS_RUN = {
     },
   },
   started: 5,
+  whileRunning: 5,
 };
 /** A node-settings record file with `change`, if any, applied to a copy. @param {string} name @param {(run: SettingsRun) => void} [change] */
 const settingsRecord = (name, change) => {
@@ -1022,7 +1126,7 @@ const ACTIVE_GRANT = {
 };
 /** A Node that holds the cap, the account, the Project and its grant the run set. @type {World} */
 const settingsWorld = [
-  ["node status", nodeStatus(5)],
+  ["node status", nodeStatus(1)],
   ["connection list", codexAccount(3)],
   [
     "project list",
@@ -3521,24 +3625,28 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /fewer than three distinct bad settings/u,
+    /the run tried no bad telemetry\.enabled/u,
     [],
     (run) => {
       run.refused.pop();
     },
   ],
   [
-    /fewer than three distinct bad settings/u,
+    /the run tried a bad setting twice/u,
     [],
     (run) => {
       run.refused[2] = refusalAt(run, 0);
     },
   ],
   [
-    /runtime\.root is no \[node\] setting/u,
+    /the run tried no unknown key/u,
     [],
     (run) => {
-      run.refused[2] = refusalOf("runtime.root", '"/fake"', "too long");
+      run.refused[2] = refusalOf(
+        "node.max_active_sessions",
+        '"other-fake-value"',
+        "Expected number",
+      );
     },
   ],
   [
@@ -3549,30 +3657,379 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /after a restart the Node's cap is 8, not the 5/u,
+    /after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=7, the Node's cap is 8, not the 1/u,
     [["node status", nodeStatus(8)]],
   ],
   [
-    /set the cap the Node already had/u,
+    /after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=7, the Node's cap is 7, not the 1/u,
+    [["node status", nodeStatus(7)]],
+  ],
+  [
+    /a Node with no such keys has a cap of 5 and 2 account slots, not 8 and 2/u,
     [],
     (run) => {
       run.defaultCap = 5;
     },
   ],
   [
-    /set the cap the Node already had/u,
+    /a Node with no such keys has a cap of 8 and 2 account slots, not 8 and 2/u,
     [],
     (run) => {
       run.defaultCap = "8";
     },
   ],
   [
-    /set the cap the Node already had/u,
+    /a Node with no such keys has a cap of 8 and 3 account slots, not 8 and 2/u,
+    [["node status", nodeStatus(1, 3)]],
+  ],
+  [
+    /a Node with no such keys has a cap of 8 and undefined account slots/u,
     [["node status", flat("node status", {})]],
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      run.cap = 8;
+      run.started = 8;
+      run.whileRunning = 8;
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
     (run) => {
       delete run.cap;
       delete run.started;
+      delete run.whileRunning;
     },
+  ],
+  [
+    /the running Node took the cap of 1 written after its start, not the 5 it read at start/u,
+    [],
+    (run) => {
+      run.whileRunning = 1;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(5)]],
+    (run) => {
+      run.lastCap = 5;
+      run.profiles.cap = 5;
+      run.saturated.refusal = { code: "saturated", measured: 1, required: 5 };
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(7)]],
+    (run) => {
+      run.lastCap = 7;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(8)]],
+    (run) => {
+      run.lastCap = 8;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.lastCap;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.legacyCap;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file undefined and NODE_EXTRA_CA_CERTS undefined/u,
+    [],
+    (run) => {
+      delete run.lastStart;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file "\/etc\/ssl\/ca\.pem"/u,
+    [],
+    (run) => {
+      run.lastStart = { ...run.lastStart, caFile: '"/etc/ssl/ca.pem"' };
+    },
+  ],
+  [
+    /and NODE_EXTRA_CA_CERTS undefined, not a file it cannot read/u,
+    [],
+    (run) => {
+      run.lastStart = { caFile: run.lastStart?.caFile };
+    },
+  ],
+  [
+    /the run tried no bare word that is no TOML value/u,
+    [],
+    (run) => {
+      run.refused.splice(3, 1);
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.auto_resume_limit does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(
+        ({ key }) => key === "node.auto_resume_limit",
+      );
+      assert.ok(refusal !== undefined);
+      refusal.status.output = "x:2: node.auto_resume_limit: bad\n";
+    },
+  ],
+  [
+    /maia-node with a certificate file that holds no certificate exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file that holds no certificate prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem.output =
+        "network.ca_file holds fake-planted-value, no certificate.\n";
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["/maia.sqlite", "c3d4/maia.sqlite"];
+      run.profiles.ports = ["c3d4/loopback-port", "/loopback-port"];
+    },
+  ],
+  [
+    /saw no process of the running Node/u,
+    [],
+    (run) => {
+      run.runningUp = 0;
+    },
+  ],
+  [
+    /saw no process of the running Node/u,
+    [],
+    (run) => {
+      run.runningUp = "1";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, 1 process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).running = 1;
+    },
+  ],
+  [
+    /after a bad telemetry\.enabled, undefined process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      delete refusalAt(run, run.refused.length - 1).running;
+    },
+  ],
+  [
+    /maia-node's refusal of a bad log\.level does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(({ key }) => key === "log.level");
+      assert.ok(refusal !== undefined);
+      refusal.node.output = 'log.level: Expected "error" | "warn"\n';
+    },
+  ],
+  [
+    /maia-node with a root too long for its socket exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.rootTooLong = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node with a certificate file it cannot read still ran at its deadline/u,
+    [],
+    (run) => {
+      run.nodeOnly.caUnreadable.timedOut = true;
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file it cannot read does not name network\.ca_file/u,
+    [],
+    (run) => {
+      run.nodeOnly.caUnreadable.output = "A file could not be read.\n";
+    },
+  ],
+  [
+    /maia-node's refusal of a root too long for its socket prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.rootTooLong.output =
+        "runtime.root /fake-planted-value is too long.\n";
+    },
+  ],
+  [
+    /after the values the Node alone refuses, 1 process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      run.nodeOnly.running = 1;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      run.profiles.profilePid = 101;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      delete run.profiles.profilePid;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      run.profiles.pid = "101";
+    },
+  ],
+  [
+    /the dev2 profile's Node has a cap of 8, not the 1 the shared config\.toml set/u,
+    [],
+    (run) => {
+      run.profiles.cap = 8;
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/maia.sqlite"];
+      run.profiles.ports = ["a1b2/loopback-port"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/state/maia.sqlite", "c3d4/maia.sqlite"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases.push("c3d4/maia.sqlite");
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports.push("c3d4/old/loopback-port");
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/maia.sqlite", "home/c3d4/maia.sqlite"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports = ["a1b2/loopback-port", "e5f6/loopback-port"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports = ["a1b2/loopback-port"];
+    },
+  ],
+  [
+    /placement answers undefined, not the cap's refusal/u,
+    [],
+    (run) => {
+      Reflect.deleteProperty(run, "saturated");
+    },
+  ],
+  [
+    /placement answers \{"ready":true\}, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated = { ready: true };
+    },
+  ],
+  [
+    /placement answers \{"ready":true,"refusal":.*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.ready = true;
+    },
+  ],
+  [
+    /placement answers .*not_installed.*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "not_installed" };
+    },
+  ],
+  [
+    /placement answers .*"saturation":"host".*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.refusal = {
+        code: "saturated",
+        measured: 1,
+        required: 1,
+        saturation: "host",
+      };
+    },
+  ],
+  [
+    /placement answers \{"ready":false\}, not the cap's refusal/u,
+    [],
+    (run) => {
+      delete run.saturated.refusal;
+    },
+  ],
+  [
+    /the cap's refusal counts 0 active of 1, not 1 of 1/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "saturated", measured: 0, required: 1 };
+    },
+  ],
+  [
+    /the cap's refusal counts 1 active of 5, not 1 of 1/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "saturated", measured: 1, required: 5 };
+    },
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "", name: "repository" }] }),
+      ],
+    ],
   ],
   [
     /a plan with a changed digest exited 0, not a digest refusal/u,
@@ -3655,8 +4112,8 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /the setup file asks for the default Session slots/u,
-    [["node status", nodeStatus(5, "2")]],
+    /a Node with no such keys has a cap of 8 and 2 account slots, not 8 and 2/u,
+    [["node status", nodeStatus(1, "2")]],
   ],
   [
     /the Node holds no single codex-cli account/u,
