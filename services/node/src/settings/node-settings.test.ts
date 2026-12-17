@@ -59,7 +59,7 @@ const start = async (config = "") => {
   const reported: string[] = [];
   const seen: NodeSettings[] = [];
   const code = await Effect.runPromise(
-    withProcessSettings(["serve"], (message) => {
+    withProcessSettings({ informational: false }, (message) => {
       reported.push(message);
     })(
       Effect.gen(function* () {

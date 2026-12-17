@@ -57,6 +57,7 @@ void test("a cases module without a world, a failure or an environment function 
     ["empty-failures.mjs"]: `${world}export const failures = [];\n`,
     ["no-failures.mjs"]: world,
     ["no-world.mjs"]: failures,
+    ["too-long-failure.mjs"]: `${world}export const failures = [[/gone/u, [], {}, "more"]];\n`,
     ["unmatched-failure.mjs"]: `${world}export const failures = [["gone", []]];\n`,
   };
   const messages = await Promise.all(
@@ -69,6 +70,7 @@ void test("a cases module without a world, a failure or an environment function 
     "Error: empty-failures.mjs: exports no failures: each a reason pattern and the replies that must fail the verifier",
     "Error: no-failures.mjs: exports no failures: each a reason pattern and the replies that must fail the verifier",
     "Error: no-world.mjs: exports no world of [arguments, reply] pairs",
+    "Error: too-long-failure.mjs: exports no failures: each a reason pattern and the replies that must fail the verifier",
     "Error: unmatched-failure.mjs: exports no failures: each a reason pattern and the replies that must fail the verifier",
   ]);
 });

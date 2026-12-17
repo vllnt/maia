@@ -15,16 +15,6 @@ import {
 /** `sysexits.h` EX_SOFTWARE, the code the Node CLI gives a failure that is not a usage error. */
 const EXIT_SOFTWARE = 70;
 
-/** Help and version print and leave, so a broken `config.toml` never blocks them. */
-const INFORMATIONAL = new Set([
-  "--help",
-  "--version",
-  "-h",
-  "-v",
-  "help",
-  "version",
-]);
-
 /** The one warning a deprecated `runtime.profile` gets; the schema keeps the key and the Node ignores it. */
 export const RUNTIME_PROFILE_WARNING =
   "config.toml: runtime.profile is deprecated and ignored; remove it. --profile (or MAIA_PROFILE) picks the profile.\n";
@@ -51,17 +41,19 @@ const applyProcessSettings = (report: (message: string) => void) =>
  * severe record any log writes, and the `[node]` and `[runtime]` tables. A
  * deprecated `runtime.profile` gets one warning through `report`. An invalid file or
  * setting fails at start, before the command runs: `report` gets the message
- * and the exit code is 70. Help and version never read the file.
+ * and the exit code is 70. A command that prints help or the version alone
+ * (`informational`, decided by the command line's own parser) never reads
+ * the file, so a broken `config.toml` never blocks it.
  */
 export const withProcessSettings =
   (
-    arguments_: readonly string[],
+    command_: { readonly informational: boolean },
     report: (message: string) => void,
   ): ((
     command: Effect.Effect<number>,
   ) => Effect.Effect<number, never, FileSystem.FileSystem>) =>
   (command) =>
-    INFORMATIONAL.has(arguments_[0] ?? "")
+    command_.informational
       ? command
       : Effect.scoped(
           Effect.flatMap(
