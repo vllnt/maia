@@ -16,6 +16,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import { acquireProcessOwnedLock } from "../runtime/index.js";
+import { readSoleRegularFile } from "../session/worktree/files/index.js";
 
 import {
   compareVersions,
@@ -29,7 +30,7 @@ import {
   type Selection,
   versionDirectory,
 } from "./layout.js";
-import { type HomeFacts, identityOf, REMOVING_PREFIX } from "./prune.js";
+import { type HomeFacts, REMOVING_PREFIX, verifiedEntry } from "./prune.js";
 import { decodeInstallRecord, type InstallRecord } from "./records.js";
 
 export const STAGING_PREFIX = ".staging-";
@@ -86,6 +87,29 @@ const readsAsLink = (path: string) =>
 export const isSymlink = (path: string) =>
   readsAsLink(path).pipe(
     Effect.mapError(failedTo(`tell whether ${path} is a link`)),
+  );
+
+/** The most a record Maia reads in its home holds. */
+const HOME_FILE_BYTES = 65_536;
+
+/**
+ * The text of a record in the Maia home, or nothing when none is there. It
+ * opens the file once, never through a link, judges the open file and reads
+ * from it alone: a link, anything but a regular file, a file another hard
+ * link names or one over 64 KiB fails, named by `label`.
+ */
+export const homeFileText = (path: string, label: string) =>
+  readSoleRegularFile(path, HOME_FILE_BYTES).pipe(
+    Effect.mapError((error) =>
+      refuse(
+        `${label} cannot be read safely: ${error.message} Maia reads only a regular file with one name and never follows a link in its home.`,
+      ),
+    ),
+    Effect.map((bytes) =>
+      Option.getOrUndefined(
+        Option.map(bytes, (read) => Buffer.from(read).toString("utf8")),
+      ),
+    ),
   );
 
 const resolved = (
@@ -623,28 +647,35 @@ const leftoversIn = (layout: ReleaseLayout) =>
 const unreadableRestorePoint = (why: string) =>
   Effect.fail(refuse(`The restore point ${LOCAL_RESTORE_POINT} ${why}.`));
 
-/** The text of `.restore-point`, or nothing before the first switch. A link (dangling or not) or anything but a regular file fails. */
+/** The text of `.restore-point`, or nothing before the first switch, read as `homeFileText` reads. */
 const restorePointText = (path: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const inspect = Effect.mapError(failedTo("inspect the restore point"));
-    if (yield* isSymlink(path)) {
-      return yield* unreadableRestorePoint("is a symbolic link");
-    }
-    if (!(yield* inspect(fileSystem.exists(path)))) return;
-    if ((yield* inspect(fileSystem.stat(path))).type !== "File") {
-      return yield* unreadableRestorePoint("is not a regular file");
-    }
-    return yield* fileSystem
-      .readFileString(path)
-      .pipe(Effect.mapError(failedTo("read the restore point")));
-  });
+  homeFileText(path, `The restore point ${LOCAL_RESTORE_POINT}`);
+
+/**
+ * Why the `release=` and `to=` lines of a restore point disagree with the
+ * restore script, which reads the first exact lowercase one of each: a key
+ * spelled another way, or one given twice. Nothing when they agree.
+ */
+const keyProblemIn = (lines: readonly string[]) => {
+  const keyed = lines.filter((line) =>
+    /^\s*(?:release|to)\s*=/iu.test(line.normalize("NFKC")),
+  );
+  if (keyed.some((line) => !/^(?:release|to)=/u.test(line))) {
+    return "spells release= or to= another way";
+  }
+  return ["release=", "to="].some(
+    (key) => keyed.filter((line) => line.startsWith(key)).length > 1,
+  )
+    ? "names a release twice"
+    : undefined;
+};
 
 /**
  * The versions `.restore-point` names: the one switched from (none before
  * the first switch), which a switch back restores to, and the one switched
  * to. A file without its `end` line, with a `release=` or `to=` line other
- * than once, or naming something that is not an installable version
+ * than once or spelled another way (another case, spaces or a lookalike
+ * letter), or naming something that is not an installable version
  * fails, as `restorePointText` does: the restore script reads the first
  * line of each, and this reader would read the last.
  */
@@ -660,13 +691,8 @@ const restorePointIn = (layout: ReleaseLayout) =>
     if (!lines.includes("end") || release === undefined) {
       return yield* unreadableRestorePoint("is incomplete");
     }
-    if (
-      ["release=", "to="].some(
-        (key) => lines.filter((line) => line.startsWith(key)).length > 1,
-      )
-    ) {
-      return yield* unreadableRestorePoint("names a release twice");
-    }
+    const problem = keyProblemIn(lines);
+    if (problem !== undefined) return yield* unreadableRestorePoint(problem);
     return yield* Effect.forEach(
       [...(release === "" ? [] : [release]), values.get("to") ?? ""],
       (version) =>
@@ -705,18 +731,17 @@ const unfinishedIn = (layout: ReleaseLayout, list: UpdateLister) =>
     }).pipe(Effect.map((targets) => targets.flat()));
   });
 
-/** The device and inode of the home, `versions/` and each named entry in it, keyed by the path under the home. */
+/**
+ * The device and inode of the home, `versions/` and each named entry in it,
+ * keyed by the path under the home; each must be a folder itself, not a
+ * link (`verifiedEntry`).
+ */
 const identitiesIn = (layout: ReleaseLayout, names: readonly string[]) =>
   Effect.forEach(
     ["", "versions", ...names.map((name) => join("versions", name))],
     (key) =>
-      FileSystem.FileSystem.use((fileSystem) =>
-        fileSystem.lstat(join(layout.root, key)),
-      ).pipe(
-        Effect.mapError(
-          failedTo(`inspect ${key === "" ? "the Maia home" : key}`),
-        ),
-        Effect.map((info) => [key, identityOf(info)] as const),
+      verifiedEntry(join(layout.root, key)).pipe(
+        Effect.map((identity) => [key, identity] as const),
       ),
   ).pipe(Effect.map((entries) => new Map(entries)));
 

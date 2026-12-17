@@ -66,8 +66,8 @@ const isSameFile = (metadata: BigIntStats, expected: FileIdentity): boolean =>
 /** An open file with the metadata its handle reports. */
 type Opened = { readonly handle: FileHandle; readonly metadata: BigIntStats };
 
-/** Whether an open file is the one its caller means to read. */
-type Accepts = (opened: Opened) => Effect.Effect<boolean>;
+/** Whether an open file is the one its caller means to read; it may fail with its own reason. */
+type Accepts = (opened: Opened) => Effect.Effect<boolean, NodeRuntimeError>;
 
 const anyRegularFile: Accepts = () => Effect.succeed(true);
 
@@ -142,6 +142,20 @@ export const readRegularFile = (
   maximumBytes: number,
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
   readOpened(path, maximumBytes, anyRegularFile);
+
+/**
+ * Reads, as `readRegularFile` does, a regular file that no other hard link
+ * names, so no name outside its folder can stand in for it.
+ */
+export const readSoleRegularFile = (
+  path: string,
+  maximumBytes: number,
+): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
+  readOpened(path, maximumBytes, ({ metadata }) =>
+    metadata.nlink === 1n
+      ? Effect.succeed(true)
+      : Effect.fail(pathInvalid("Another hard link names the file.")),
+  );
 
 /**
  * Creates a new file with `bytes`; fails when anything, a symlink included,

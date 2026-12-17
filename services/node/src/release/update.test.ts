@@ -151,6 +151,74 @@ const selectedAt = (installed: readonly string[]) =>
     return world;
   });
 
+/**
+ * A home whose update preview keeps NIGHTLY_2, and outside it a copy of
+ * the preview's record that names it abandoned, which keeps nothing.
+ */
+const abandonedOutside = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_4]);
+  yield* updateOn(world)(NIGHTLY_2, none);
+  const record = yield* soleRecord(world);
+  const file = join(world.layout.updatesDirectory, `${record.id}.json`);
+  const outside = join(world.ambientHome, `${record.id}.json`);
+  const text = yield* fileSystem.readFileString(file);
+  expect(text).toContain('"phase":"planned"');
+  yield* fileSystem.writeFileString(
+    outside,
+    text.replace('"phase":"planned"', '"phase":"abandoned"'),
+  );
+  return { file, outside, world };
+});
+
+/**
+ * The real file system, except that right after the first listing of the
+ * record's folder the record becomes a link to `outside`; a read of where
+ * the record leads still answers as before the swap, as a check made right
+ * before it would.
+ */
+const swappingAfterListing = (
+  file: string,
+  outside: string,
+  state: { swapped: boolean },
+) =>
+  Layer.mergeAll(
+    Layer.effect(
+      FileSystem.FileSystem,
+      FileSystem.FileSystem.use((real) =>
+        Effect.succeed<FileSystem.FileSystem>({
+          ...real,
+          readDirectory: (path, options) =>
+            real.readDirectory(path, options).pipe(
+              Effect.tap(() => {
+                if (state.swapped || path !== dirname(file)) return Effect.void;
+                state.swapped = true;
+                return real
+                  .symlink(outside, `${file}.swap`)
+                  .pipe(Effect.andThen(real.rename(`${file}.swap`, file)));
+              }),
+            ),
+          readLink: (path) =>
+            path === file && state.swapped
+              ? Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "InvalidData",
+                    cause: Object.assign(new Error("EINVAL"), {
+                      code: "EINVAL",
+                    }),
+                    description: "Not a link before the swap",
+                    method: "readLink",
+                    module: "FileSystem",
+                    pathOrDescriptor: path,
+                  }),
+                )
+              : real.readLink(path),
+        }),
+      ),
+    ).pipe(Layer.provide(NodeFileSystem.layer)),
+    spawnerLayer,
+  );
+
 const recordsOf = (world: ReleaseWorld) =>
   listUpdates(world.layout).pipe(Effect.provide(platformLayer));
 
@@ -329,7 +397,7 @@ layer(platformLayer)("maia-node release update", (it) => {
       }).pipe(Effect.provide(platformLayer));
 
       expect(report.skipped).toBe(
-        "An update record is a symbolic link; Maia does not follow links in its home. Nothing was removed.",
+        "An update record cannot be read safely: The file is a link or cannot be opened safely. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed.",
       );
       expect(report.removed).toEqual([]);
       expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
@@ -338,6 +406,49 @@ layer(platformLayer)("maia-node release update", (it) => {
         "kept",
       );
     }),
+  );
+
+  it.effect("an update record another hard link names keeps everything", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { file, outside, world } = yield* abandonedOutside;
+      yield* fileSystem.remove(file);
+      yield* fileSystem.link(outside, file);
+      const before = yield* names(world.layout.versionsDirectory);
+
+      const report = yield* pruneVersions(world.layout, {
+        command: [],
+        facts: homeFacts(world.layout, listUpdates),
+      }).pipe(Effect.provide(platformLayer));
+
+      expect(report.skipped).toContain("Another hard link names the file.");
+      expect(report.removed).toEqual([]);
+      expect(before).toContain(NIGHTLY_2);
+      expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+    }),
+  );
+
+  it.effect(
+    "an update record swapped for a link after its listing keeps everything",
+    () =>
+      Effect.gen(function* () {
+        const { file, outside, world } = yield* abandonedOutside;
+        const state = { swapped: false };
+        const before = yield* names(world.layout.versionsDirectory);
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: homeFacts(world.layout, listUpdates),
+        }).pipe(Effect.provide(swappingAfterListing(file, outside, state)));
+
+        expect(state.swapped).toBe(true);
+        expect(report.skipped).toContain(
+          "An update record cannot be read safely",
+        );
+        expect(report.removed).toEqual([]);
+        expect(before).toContain(NIGHTLY_2);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+      }),
   );
 
   it.effect(

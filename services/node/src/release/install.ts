@@ -73,10 +73,14 @@ export type InstallResult = {
  * Under the install lock, after an install whatever its outcome: the
  * clean-up, which keeps the version the command installed. It needs the
  * update records, which the caller lists (`list`); without them the install
- * removes nothing.
+ * removes nothing. `named` is the home as the command named it.
  */
 const thenPrune =
-  (layout: ReleaseLayout, list: undefined | UpdateLister) =>
+  (
+    layout: ReleaseLayout,
+    list: undefined | UpdateLister,
+    named: ReleaseLayout,
+  ) =>
   <TError, TServices>(
     install: Effect.Effect<InstallResult, TError, TServices>,
   ) =>
@@ -86,6 +90,7 @@ const thenPrune =
           prunedAfter(layout, {
             command: (result: InstallResult) => [result.record.version],
             facts: homeFacts(layout, list),
+            named,
           }),
         );
 
@@ -474,7 +479,7 @@ export const installRelease = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(installLocked(layout, version)),
-        thenPrune(layout, input.listUpdates),
+        thenPrune(layout, input.listUpdates, input.layout),
       ),
     );
   });
@@ -605,7 +610,7 @@ export const installReleaseFromArchive = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(unlessInstalled(layout, version, install)),
-        thenPrune(layout, input.listUpdates),
+        thenPrune(layout, input.listUpdates, input.layout),
       ),
     );
   });

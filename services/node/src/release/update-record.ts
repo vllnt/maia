@@ -9,7 +9,7 @@ import { decoder } from "./records.js";
 import {
   ensureDirectory,
   failedTo,
-  isSymlink,
+  homeFileText,
   replaceAtomically,
   sweepTemporaries,
 } from "./store.js";
@@ -73,20 +73,17 @@ const namesIn = (directory: string) =>
     Effect.mapError(failedTo("list update records")),
   );
 
-/** One record's text; a record that is a symbolic link fails, as every file Maia reads in its home does. */
+/** One record's text, read as `homeFileText` reads; a record gone since its listing fails too. */
 const recordText = (path: string) =>
-  Effect.gen(function* () {
-    if (yield* isSymlink(path)) {
-      return yield* Effect.fail(
-        refuse(
-          "An update record is a symbolic link; Maia does not follow links in its home.",
-        ),
-      );
-    }
-    return yield* FileSystem.FileSystem.use((fileSystem) =>
-      fileSystem.readFileString(path),
-    ).pipe(Effect.mapError(failedTo("read an update record")));
-  });
+  homeFileText(path, "An update record").pipe(
+    Effect.flatMap((text) =>
+      text === undefined
+        ? Effect.fail(
+            refuse("An update record went missing after its listing."),
+          )
+        : Effect.succeed(text),
+    ),
+  );
 
 /** Every update record, oldest expiry first. A missing folder holds none. */
 export const listUpdates = (layout: ReleaseLayout) =>

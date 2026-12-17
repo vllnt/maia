@@ -437,6 +437,7 @@ export const updateRelease = (input: UpdateInput) =>
         prunedAfter(layout, {
           command: (result: UpdateResult) => [result.to],
           facts: homeFacts(layout, listUpdates),
+          named: input.layout,
         }),
       ),
     );
