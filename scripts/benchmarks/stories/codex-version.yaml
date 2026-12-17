@@ -1,0 +1,13 @@
+id: codex-version
+title: Approval of a coding agent that is too old or silent
+intent: Plan the approval of a coding agent and be told at once, with the reason, when that agent is older than the Sessions the Node runs support, prints no version the Node can read, or never answers; a plan that refuses waits no longer than a short deadline, leaves nothing approved and prints nothing the agent printed, and the agent that works still plans.
+setup:
+  - host: a coding agent first on the PATH, whose answer to its version request each step of the run replaces
+  - node: installed, started on its default settings and never set up
+verifier: verifiers/codex-version.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+tags:
+  - agents
+  - reliability
