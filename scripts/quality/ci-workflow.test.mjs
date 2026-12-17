@@ -1761,12 +1761,16 @@ void test("test shards together run exactly the pnpm test gate", () => {
     rootManifest.scripts.test,
     "pnpm test:tooling && turbo run test",
   );
-  const packages = matrixEntries("test").map(({ command }) => String(command));
-  assert.deepEqual(packages.length, 1);
-  assert.deepEqual(packages[0]?.split(" && "), [
-    "pnpm test:tooling",
-    `${scopeScript} --exclude @maiaos/node --exclude @maiaos/web turbo run test`,
-  ]);
+  assert.deepEqual(
+    matrixEntries("test").map(({ command, shard }) => [shard, command]),
+    [
+      ["tooling", "pnpm test:tooling"],
+      [
+        "packages",
+        `${scopeScript} --exclude @maiaos/node --exclude @maiaos/web turbo run test`,
+      ],
+    ],
+  );
   const nodeShards = matrixEntries("test-node").map(({ command }) =>
     String(command),
   );

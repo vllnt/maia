@@ -503,6 +503,10 @@ jobs:
             --log-opts="$BASE_SHA..$HEAD_SHA" . || status=$?
           node scripts/hooks/secret-scan.mjs --report "$RUNNER_TEMP/secret-scan.json" --status "$status"
 
+  # The tooling tests and the other packages' tests run in two jobs. In one
+  # job a push to main, which tests every package after a tooling change,
+  # took 7 to 8 of its 10 minutes, and a runner 1.4 to 1.85 times slower
+  # timed it out (17 December 2026, run 50148246384).
   test:
     name: Package tests (${{ matrix.shard }})
     needs: scope
@@ -515,8 +519,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: tooling and packages
-            command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node --exclude @maiaos/web turbo run test
+          - shard: tooling
+            command: pnpm test:tooling
+          - shard: packages
+            command: node scripts/quality/change-scope.mjs --exclude @maiaos/node --exclude @maiaos/web turbo run test
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
