@@ -434,12 +434,32 @@ export const killGroup = (child, signal) => {
 };
 
 /**
+ * Keeps a terminal's output and answers `y` to each new question in it. A
+ * loaded host can read the last output after the terminal ended, when a
+ * write to its input fails with EPIPE; its exit code then decides.
+ * @param {ChildProcess & { stdin: import("node:stream").Writable; stdout: import("node:stream").Readable }} child
+ * @param {{ output: string; questions: number }} seen
+ * @param {(error: unknown) => void} reject
+ */
+const answerQuestions = (child, seen, reject) => {
+  child.stdin.on("error", (error) => {
+    if (at(error, ["code"]) !== "EPIPE") reject(error);
+  });
+  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
+    seen.output += chunk.toString("utf8");
+    const asked = plain(seen.output).split(QUESTION).length - 1;
+    child.stdin.write("y\n".repeat(Math.max(0, asked - seen.questions)));
+    seen.questions = Math.max(asked, seen.questions);
+  });
+};
+
+/**
  * Runs one line on a pseudo-terminal, answers `y` to each question it asks,
  * and gives its output, the questions and the commands the shell traced.
  * @param {string} line @param {Where} where
  * @returns {Promise<{ output: string; questions: number; ran: number }>}
  */
-const onTerminal = (line, { cwd, environment }) => {
+export const onTerminal = (line, { cwd, environment }) => {
   const child = spawn("script", ["-q", "-e", "-c", line, "/dev/null"], {
     cwd,
     detached: true,
@@ -447,14 +467,9 @@ const onTerminal = (line, { cwd, environment }) => {
     stdio: ["pipe", "pipe", "pipe"],
   });
   const seen = { output: "", questions: 0 };
-  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
-    seen.output += chunk.toString("utf8");
-    const asked = plain(seen.output).split(QUESTION).length - 1;
-    child.stdin.write("y\n".repeat(Math.max(0, asked - seen.questions)));
-    seen.questions = Math.max(asked, seen.questions);
-  });
   /** @type {Promise<{ output: string; questions: number; ran: number }>} */
   const exited = new Promise((resolve, reject) => {
+    answerQuestions(child, seen, reject);
     child.once("error", reject);
     child.once("close", (code) => {
       child.stdin.end();

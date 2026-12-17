@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -14,6 +20,7 @@ import {
   cannotDrive,
   driveFlow,
   onboardingCodex,
+  onTerminal,
   REPOSITORY_ROOT,
 } from "./onboarding-drive.mjs";
 import {
@@ -289,6 +296,39 @@ void test("the drive's stand-in opens a host-authority thread with the posture i
       },
     },
   );
+});
+
+/**
+ * Holds the event loop, as a loaded host does, until `marker` exists and
+ * half a second more, so a terminal's last output arrives after it ended.
+ */
+const holdUntil = (
+  /** @type {string} */ marker,
+  deadline = Date.now() + 10_000,
+) => {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  if (existsSync(marker) || Date.now() > deadline) {
+    Atomics.wait(pause, 0, 0, 500);
+    return;
+  }
+  Atomics.wait(pause, 0, 0, 10);
+  holdUntil(marker, deadline);
+};
+
+void test("the drive judges a terminal whose output it reads after the terminal ended by its exit code", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "onboarding-terminal-"));
+  try {
+    const marker = join(directory, "ended");
+    const pending = onTerminal(`printf 'done\\n'; : > '${marker}'`, {
+      cwd: directory,
+      environment: process.env,
+    });
+    holdUntil(marker);
+    const { output } = await pending;
+    assert.match(output, /done/u);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });
 
 void test("a live drive of the flow on the built Node runs the page's commands and asks its questions", async (context) => {
