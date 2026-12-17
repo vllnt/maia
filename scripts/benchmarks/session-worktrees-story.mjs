@@ -51,24 +51,27 @@ exit 0
 `;
 
 /**
- * Commits the setup script and the Project's `.maia/worktree.json` to the
- * checkout, so each new worktree holds both.
- * @param {string} checkout @param {string} home the Node's home folder
+ * Commits the Project's `.maia/worktree.json` and each script under
+ * `scripts/` to the checkout, so each new worktree holds them.
+ * @param {string} checkout @param {Readonly<{ scripts: Readonly<Record<string, string>>; worktree: unknown }>} project
  */
-const commitSetup = async (checkout, home) => {
-  await mkdir(join(checkout, ".maia"), { recursive: true });
+export const commitProject = async (checkout, { scripts, worktree }) => {
   await mkdir(join(checkout, "scripts"), { recursive: true });
-  await writeFile(
-    join(checkout, ".maia", "worktree.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      setup: ["/bin/sh", "scripts/setup.sh", checkout, home],
-    }),
+  await mkdir(join(checkout, ".maia"), { recursive: true });
+  const files = {
+    ...Object.fromEntries(
+      Object.entries(scripts).map(([name, text]) => [`scripts/${name}`, text]),
+    ),
+    [".maia/worktree.json"]: JSON.stringify(worktree),
+  };
+  await Promise.all(
+    Object.entries(files).map(([path, text]) =>
+      writeFile(join(checkout, path), text),
+    ),
   );
-  await writeFile(join(checkout, "scripts", "setup.sh"), SETUP_SCRIPT);
   const git = (/** @type {string[]} */ arguments_) =>
     runIsolatedGit({ arguments: arguments_, cwd: checkout });
-  git(["add", ".maia/worktree.json", "scripts/setup.sh"]);
+  git(["add", ...Object.keys(files)]);
   git([
     "-c",
     "user.email=fake-story@example.com",
@@ -80,6 +83,20 @@ const commitSetup = async (checkout, home) => {
     "Project setup",
   ]);
 };
+
+/**
+ * Commits the setup script and the Project's `.maia/worktree.json` to the
+ * checkout (`commitProject`).
+ * @param {string} checkout @param {string} home the Node's home folder
+ */
+const commitSetup = (checkout, home) =>
+  commitProject(checkout, {
+    scripts: { ["setup.sh"]: SETUP_SCRIPT },
+    worktree: {
+      schemaVersion: 1,
+      setup: ["/bin/sh", "scripts/setup.sh", checkout, home],
+    },
+  });
 
 /**
  * The folder of a branch's worktree, from the checkout's worktree list.
@@ -112,7 +129,7 @@ const sessionIds = async (fixture) =>
  * the script marked it).
  * @param {Ready} ready @param {string} text
  */
-const refusedFirst = async (ready, text) => {
+export const refusedFirst = async (ready, text) => {
   const { fixture } = ready;
   const known = new Set(await sessionIds(fixture));
   const refusal = await createSession(ready, text).then(
@@ -142,24 +159,23 @@ const refusedFirst = async (ready, text) => {
 };
 
 /**
- * The person's confirmation of the previewed script, the resume that runs
- * it, and the Session's answer to a new turn; resolves with the digest the
- * person confirmed.
+ * The preview of the Session's setup, as `maia session setup apply
+ * --dry-run` prints it.
+ * @param {Guarded} fixture @param {string} session
+ */
+export const setupPreview = (fixture, session) =>
+  cli(fixture, ["session", "setup", "apply", session, "--dry-run"]);
+
+/**
+ * The resume that runs the confirmed script, and the Session's answer to a
+ * new turn.
  * @param {Guarded} fixture @param {Readonly<{ revision: string; session: string }>} first @param {string} text
  */
-const confirmedAndResumed = async (fixture, { revision, session }, text) => {
-  const preview = await cli(fixture, [
-    "session",
-    "setup",
-    "apply",
-    session,
-    "--dry-run",
-  ]);
-  await cli(
-    fixture,
-    ["session", "setup", "apply", "--confirm-stdin"],
-    JSON.stringify(preview),
-  );
+export const resumedAndAnswered = async (
+  fixture,
+  { revision, session },
+  text,
+) => {
   await cli(fixture, [
     "session",
     "resume",
@@ -172,6 +188,22 @@ const confirmedAndResumed = async (fixture, { revision, session }, text) => {
     "the first coding Session's answer",
     recordTime(fixture, session, answerOf(turn)),
   );
+};
+
+/**
+ * The person's confirmation of the previewed script through the CLI, then
+ * the resume and the answer (`resumedAndAnswered`); resolves with the
+ * digest the person confirmed.
+ * @param {Guarded} fixture @param {Readonly<{ revision: string; session: string }>} first @param {string} text
+ */
+const confirmedAndResumed = async (fixture, first, text) => {
+  const preview = await setupPreview(fixture, first.session);
+  await cli(
+    fixture,
+    ["session", "setup", "apply", "--confirm-stdin"],
+    JSON.stringify(preview),
+  );
+  await resumedAndAnswered(fixture, first, text);
   return at(preview, ["setupDigest"]);
 };
 
