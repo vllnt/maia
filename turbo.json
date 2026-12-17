@@ -34,7 +34,6 @@
     "MAIA_CLI_BUNDLE_SHA256",
     "MAIA_NODE_BUNDLE_BYTES",
     "MAIA_NODE_BUNDLE_SHA256",
-    "MAIA_SENTINEL_PLANT",
     "MAIA_TEST_MODE",
     "MAIA_NODE_QUALIFY_CODEX",
     "MAIA_NODE_RUN_PORT_LEASE_BENCHMARK",
@@ -169,6 +168,7 @@
     },
     "test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
@@ -201,6 +201,7 @@
         "MAIA_NODE_TEST_*",
         "MAIA_OBSERVATION_BENCHMARK",
         "MAIA_REAL_PI_RPC_EVIDENCE",
+        "MAIA_SENTINEL_PLANT",
         "PATH"
       ],
       "inputs": [
