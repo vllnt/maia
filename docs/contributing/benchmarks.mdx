@@ -1742,12 +1742,12 @@ the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
-two published canaries did, recorded in
+the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
 kept to the fields the verifier reads, and a home whose `versions/`
-holds a folder for each release listed. It passes on the canary with
-the clean-up and fails on the canary before it, which reported no
-clean-up and kept all three releases. It also fails, for its own
+holds a folder for each release listed. It passes on 0.1.0-canary.436,
+the first with the clean-up, and fails on 0.1.0-canary.435, which
+reported no clean-up and kept all three releases. It also fails, for its own
 reason, on an update that removed nothing, the previous release or both
 older ones, failed a removal or skipped the clean-up; an install of the
 middle release that removed the selected one; a switch or an update that
