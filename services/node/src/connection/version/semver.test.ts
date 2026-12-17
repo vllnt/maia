@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isNewer } from "./semver.js";
+import { isBoundedVersion, isNewer } from "./semver.js";
 
 describe("semantic version precedence", () => {
   it("orders versions by their precedence, prereleases included", () => {
@@ -74,5 +74,22 @@ describe("semantic version precedence", () => {
     );
     expect(isNewer("1.0.0-02", "1.0.0-1")).toBe(false);
     expect(isNewer("1.0.0-2", "1.0.0-01")).toBe(false);
+  });
+});
+
+describe("a version safe to store and show", () => {
+  it.each([
+    ["99999.0.0", true],
+    ["0.153.1-beta.1", true],
+    [`0.153.1-${"a".repeat(16)}`, true],
+    ["0.153.0+build.1", true],
+    ["100000.0.0", false],
+    ["0.153.1-rc.123456", false],
+    ["0.153.0+834729105638", false],
+    [`0.153.1-${"a".repeat(17)}`, false],
+    [`0.153.0+b.${"c".repeat(17)}`, false],
+    ["0.153.00", false],
+  ])("reads %s as %s", (version, bounded) => {
+    expect(isBoundedVersion(version)).toBe(bounded);
   });
 });
