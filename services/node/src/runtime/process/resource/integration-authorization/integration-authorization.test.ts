@@ -183,49 +183,6 @@ afterEach(async () => {
   );
 });
 
-/** A permit issued, dispatched and started 21 minutes ahead of a clock that then steps back. */
-const startAheadOfClock = (database: DatabaseSync) => {
-  createPlan(database, {
-    commandId: "command_plan_clock_back",
-    planId: "plan_clock_back",
-    recordedAt: "2026-08-16T14:00:00.000Z",
-    requestDigest: "digest-plan-clock-back",
-  });
-  applyPlan(database, {
-    commandId: "command_apply_clock_back",
-    planId: "plan_clock_back",
-    recordedAt: "2026-08-16T14:00:01.000Z",
-    requestDigest: "digest-apply-clock-back",
-  });
-  const issued = issueCodexIntegrationPermit(database, {
-    commandId: "command_issue_clock_back",
-    fenceId: "fence_clock_back",
-    ownerKind: "codex-session",
-    policy: policyV1,
-    recordedAt: "2026-08-16T14:21:02.000Z",
-    requestDigest: "digest-issue-clock-back",
-    scopeCommandId: "scope_clock_back",
-  });
-  dispatchCodexIntegrationPermit(database, {
-    commandId: "command_dispatch_clock_back",
-    permitId: issued.permit.id,
-    policy: policyV1,
-    recordedAt: "2026-08-16T14:21:02.100Z",
-    requestDigest: "digest-dispatch-clock-back",
-    revision: "1",
-  });
-  startCodexIntegrationPermit(database, {
-    commandId: "command_start_clock_back",
-    permitId: issued.permit.id,
-    policy: policyV1,
-    processTreeId: "tree_clock_back",
-    recordedAt: "2026-08-16T14:21:02.200Z",
-    requestDigest: "digest-start-clock-back",
-    revision: "1",
-  });
-  return issued.permit.id;
-};
-
 describe("integration authorization storage", () => {
   it("stores a bounded five-minute Codex plan with stable command replay", () => {
     const database = createDatabase();
@@ -598,6 +555,15 @@ describe("integration authorization storage", () => {
       "saturated",
     );
 
+    const dispatching = dispatchCodexIntegrationPermit(database, {
+      commandId: "command_dispatch_for_expired_start",
+      permitId: permits[1]?.permit.id ?? "",
+      policy: policyV1,
+      recordedAt: "2026-08-16T12:10:02.500Z",
+      requestDigest: "digest-dispatch-for-expired-start",
+      revision: "2",
+    });
+    expect(dispatching.permit.state).toBe("dispatching");
     const boundaryExpired = dispatchCodexIntegrationPermit(database, {
       commandId: "command_dispatch_expired_boundary",
       permitId: permits[0]?.permit.id ?? "",
@@ -612,15 +578,6 @@ describe("integration authorization storage", () => {
       terminalReason: "expired",
     });
 
-    const dispatching = dispatchCodexIntegrationPermit(database, {
-      commandId: "command_dispatch_for_expired_start",
-      permitId: permits[1]?.permit.id ?? "",
-      policy: policyV1,
-      recordedAt: "2026-08-16T12:10:02.500Z",
-      requestDigest: "digest-dispatch-for-expired-start",
-      revision: "2",
-    });
-    expect(dispatching.permit.state).toBe("dispatching");
     const expiredAtStart = startCodexIntegrationPermit(database, {
       commandId: "command_start_expired_after_dispatch",
       permitId: permits[1]?.permit.id ?? "",
@@ -1069,7 +1026,7 @@ describe("integration authorization storage", () => {
     database.close();
   });
 
-  it("enforces monotonic timestamps for issue/dispatch/start/settle/revoke", () => {
+  it("refuses a backward issue, dispatch or start, and records a backward revocation at the latest time", () => {
     const database = createDatabase();
     createPlan(database, {
       commandId: "command_plan_time_01",
@@ -1153,30 +1110,13 @@ describe("integration authorization storage", () => {
       revision: "1",
     });
     expect(started.permit.state).toBe("started");
-    expectNodeRuntimeError(
-      () =>
-        beginCodexIntegrationRevocation(database, {
-          commandId: "command_revoke_before_latest_permit_lifecycle",
-          recordedAt: "2026-08-16T14:00:02.150Z",
-          requestDigest: "digest-revoke-before-latest-permit-lifecycle",
-        }),
-      "storage_conflict",
-    );
-
-    expectNodeRuntimeError(
-      () =>
-        beginCodexIntegrationRevocation(database, {
-          commandId: "command_revoke_backwards",
-          recordedAt: "2026-08-16T13:59:59.000Z",
-          requestDigest: "digest-revoke-backwards",
-        }),
-      "storage_conflict",
-    );
-    beginCodexIntegrationRevocation(database, {
-      commandId: "command_revoke_monotonic_01",
-      recordedAt: "2026-08-16T14:00:02.300Z",
-      requestDigest: "digest-revoke-monotonic-01",
-    });
+    expect(
+      beginCodexIntegrationRevocation(database, {
+        commandId: "command_revoke_before_latest_permit_lifecycle",
+        recordedAt: "2026-08-16T14:00:02.150Z",
+        requestDigest: "digest-revoke-before-latest-permit-lifecycle",
+      }).recordedAt,
+    ).toBe("2026-08-16T14:00:02.200Z");
     settleCodexIntegrationPermit(database, {
       commandId: "command_settle_monotonic_01",
       permitId: issued.permit.id,
@@ -1184,70 +1124,16 @@ describe("integration authorization storage", () => {
       recordedAt: "2026-08-16T14:00:02.500Z",
       requestDigest: "digest-settle-monotonic-01",
     });
-    expectNodeRuntimeError(
-      () =>
-        settleCodexIntegrationRevocation(database, {
-          commandId: "command_revoke_settle_backdated_lifecycle",
-          outcome: "revoked",
-          recordedAt: "2026-08-16T14:00:02.400Z",
-          requestDigest: "digest-revoke-settle-backdated-lifecycle",
-        }),
-      "storage_conflict",
-    );
     const settled = settleCodexIntegrationRevocation(database, {
-      commandId: "command_revoke_settle_monotonic_01",
+      commandId: "command_revoke_settle_backdated_lifecycle",
       outcome: "revoked",
-      recordedAt: "2026-08-16T14:00:02.600Z",
-      requestDigest: "digest-revoke-settle-monotonic-01",
+      recordedAt: "2026-08-16T14:00:02.400Z",
+      requestDigest: "digest-revoke-settle-backdated-lifecycle",
     });
-    expect(settled.authorization.state).toBe("revoked");
-    database.close();
-  });
-
-  it("settles a started permit after the wall clock steps back, at the latest time it recorded", () => {
-    const database = createDatabase();
-    const permitId = startAheadOfClock(database);
-    const settled = settleCodexIntegrationPermit(database, {
-      commandId: "command_settle_clock_back",
-      permitId,
-      reason: "completed",
-      recordedAt: "2026-08-16T14:00:05.000Z",
-      requestDigest: "digest-settle-clock-back",
+    expect(settled).toMatchObject({
+      authorization: { state: "revoked" },
+      recordedAt: "2026-08-16T14:00:02.500Z",
     });
-    expect(settled.permit).toMatchObject({
-      state: "terminal",
-      terminalAt: "2026-08-16T14:21:02.200Z",
-      terminalReason: "completed",
-    });
-    expect(
-      showCodexIntegrationAuthorization(database)?.activeUnsettledPermits,
-    ).toBe(0);
-    database.close();
-  });
-
-  it("fences cleanup_unknown after the wall clock steps back behind a revocation", () => {
-    const database = createDatabase();
-    const permitId = startAheadOfClock(database);
-    beginCodexIntegrationRevocation(database, {
-      commandId: "command_revoke_clock_back",
-      recordedAt: "2026-08-16T14:21:03.000Z",
-      requestDigest: "digest-revoke-clock-back",
-    });
-    const settled = settleCodexIntegrationPermit(database, {
-      commandId: "command_settle_unknown_clock_back",
-      permitId,
-      reason: "cleanup_unknown",
-      recordedAt: "2026-08-16T14:00:05.000Z",
-      requestDigest: "digest-settle-unknown-clock-back",
-    });
-    expect(settled.permit).toMatchObject({
-      state: "terminal",
-      terminalAt: "2026-08-16T14:21:03.000Z",
-      terminalReason: "cleanup_unknown",
-    });
-    expect(
-      showCodexIntegrationAuthorization(database)?.authorization.state,
-    ).toBe("cleanup_unknown");
     database.close();
   });
 

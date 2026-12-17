@@ -132,7 +132,11 @@ const probeLimitReached = (): NodeRuntimeError =>
     "The integration authorization's read probes are all in use.",
   );
 
-const nowIso = (): string => new Date().toISOString();
+/** The Node clock's time, as every record of this store carries it. */
+const clockIso: Effect.Effect<string> = Effect.map(
+  Clock.currentTimeMillis,
+  (millis) => new Date(millis).toISOString(),
+);
 
 const hashedSuffix = (value: string): string =>
   createHash("sha256").update(value).digest("hex").slice(0, 48);
@@ -167,20 +171,22 @@ const vendorOwner = (
 const openAuthorizationDatabase = (
   databasePath: string,
 ): Effect.Effect<DatabaseSync, NodeRuntimeError> =>
-  Effect.try({
-    catch: (error) =>
-      storageFailure(
-        error,
-        "Failed to open integration authorization storage.",
-      ),
-    try: () => {
-      const database = new DatabaseSync(databasePath);
-      configureDatabase(database);
-      database.exec("PRAGMA busy_timeout = 2000;");
-      applyMigrations(database, LATEST_SCHEMA_VERSION, nowIso());
-      return database;
-    },
-  });
+  Effect.flatMap(clockIso, (appliedAt) =>
+    Effect.try({
+      catch: (error) =>
+        storageFailure(
+          error,
+          "Failed to open integration authorization storage.",
+        ),
+      try: () => {
+        const database = new DatabaseSync(databasePath);
+        configureDatabase(database);
+        database.exec("PRAGMA busy_timeout = 2000;");
+        applyMigrations(database, LATEST_SCHEMA_VERSION, appliedAt);
+        return database;
+      },
+    }),
+  );
 
 const closeAuthorizationDatabase = (database: DatabaseSync) =>
   Effect.sync(() => {
@@ -274,13 +280,20 @@ const engageLocalFence = (
   runtime: AuthorizationManagerRuntime,
 ): Effect.Effect<void> => Ref.set(runtime.lifecycleFence, true);
 
+/**
+ * Runs one permit lifecycle step. A durable failure fences this manager: a
+ * settlement the store could not take leaves a tree it no longer accounts
+ * for. A start the store refused retryably (its clock is behind the latest
+ * time it recorded) started nothing; it refuses that launch alone.
+ */
 const runLifecycleOperation = <TValue>(
   runtime: AuthorizationManagerRuntime,
   use: (database: DatabaseSync) => Effect.Effect<TValue, NodeRuntimeError>,
+  step: "settle" | "start",
 ): Effect.Effect<TValue, NodeRuntimeError> =>
   withSerializedDatabase(runtime, use).pipe(
     Effect.catch((error) =>
-      isDurableLifecycleFailure(error)
+      isDurableLifecycleFailure(error) && !(step === "start" && error.retryable)
         ? engageLocalFence(runtime).pipe(Effect.andThen(Effect.fail(error)))
         : Effect.fail(error),
     ),
@@ -312,8 +325,23 @@ const resolveActiveAuthorization = Effect.fn(
   return shown.authorization;
 });
 
+const issueRequestDigest = (
+  input: LaunchRequestScope & { readonly policy: VendorPolicy },
+): string =>
+  requestDigestFor({
+    owner: input.owner,
+    phase: "issue",
+    policy: input.policy,
+    request: {
+      arguments_: input.request.arguments_,
+      executable: input.request.executable,
+      workingDirectory: input.request.workingDirectory,
+    },
+  });
+
 const issuePermitInput = (
   input: LaunchRequestScope & { readonly policy: VendorPolicy },
+  recordedAt: string,
 ) => {
   const fenceId = `fence_${randomUUID().replaceAll("-", "")}`;
   return {
@@ -325,17 +353,8 @@ const issuePermitInput = (
     integration: input.integration,
     ownerKind: input.owner.kind,
     policy: input.policy,
-    recordedAt: nowIso(),
-    requestDigest: requestDigestFor({
-      owner: input.owner,
-      phase: "issue",
-      policy: input.policy,
-      request: {
-        arguments_: input.request.arguments_,
-        executable: input.request.executable,
-        workingDirectory: input.request.workingDirectory,
-      },
-    }),
+    recordedAt,
+    requestDigest: issueRequestDigest(input),
     scopeCommandId: input.owner.commandId,
     scopeSessionId: commandScoped(input.owner.kind)
       ? undefined
@@ -347,7 +366,7 @@ const issuePermit = Effect.fn("VendorAuth.issuePermit")(function* (
   database: DatabaseSync,
   input: LaunchRequestScope & { readonly policy: VendorPolicy },
 ) {
-  const requestInput = issuePermitInput(input);
+  const requestInput = issuePermitInput(input, yield* clockIso);
   return yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to issue integration permit."),
@@ -362,12 +381,15 @@ type PermitTransitionInput = {
   readonly revision: string;
 };
 
-const dispatchPermitInput = (input: PermitTransitionInput) => ({
+const dispatchPermitInput = (
+  input: PermitTransitionInput,
+  recordedAt: string,
+) => ({
   commandId: commandIdFor("dispatch", input.permitId),
   integration: input.integration,
   permitId: input.permitId,
   policy: input.policy,
-  recordedAt: nowIso(),
+  recordedAt,
   requestDigest: requestDigestFor({
     permitId: input.permitId,
     phase: "dispatch",
@@ -381,7 +403,7 @@ const dispatchPermit = Effect.fn("VendorAuth.dispatchPermit")(function* (
   database: DatabaseSync,
   input: PermitTransitionInput,
 ) {
-  const requestInput = dispatchPermitInput(input);
+  const requestInput = dispatchPermitInput(input, yield* clockIso);
   return yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to dispatch integration permit."),
@@ -394,7 +416,7 @@ type PermitStartInput = PermitTransitionInput & {
   readonly processTreeId: string;
 };
 
-const startPermitInput = (input: PermitStartInput) => ({
+const startPermitInput = (input: PermitStartInput, recordedAt: string) => ({
   commandId: commandIdFor("start", `${input.permitId}:${input.processTreeId}`),
   ...(input.containment === undefined
     ? {}
@@ -403,7 +425,7 @@ const startPermitInput = (input: PermitStartInput) => ({
   permitId: input.permitId,
   policy: input.policy,
   processTreeId: input.processTreeId,
-  recordedAt: nowIso(),
+  recordedAt,
   requestDigest: requestDigestFor({
     ...(input.containment === undefined
       ? {}
@@ -421,7 +443,7 @@ const startPermit = Effect.fn("VendorAuth.startPermit")(function* (
   database: DatabaseSync,
   input: PermitStartInput,
 ) {
-  const requestInput = startPermitInput(input);
+  const requestInput = startPermitInput(input, yield* clockIso);
   const result = yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to start integration permit."),
@@ -447,7 +469,7 @@ const settlePermit = Effect.fn("VendorAuth.settlePermit")(function* (
     readonly reason: SettlementReason;
   },
 ) {
-  const recordedAt = nowIso();
+  const recordedAt = yield* clockIso;
   yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to settle integration permit."),
@@ -479,8 +501,11 @@ const listRecoveryPermits = (database: DatabaseSync, revision: string) =>
       ),
   });
 
-const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
-  Date.parse(nowIso()) >= Date.parse(expiresAt) ? "expired" : "failed";
+const issuedRecoveryReason = (
+  expiresAt: string,
+  nowMillis: number,
+): "expired" | "failed" =>
+  nowMillis >= Date.parse(expiresAt) ? "expired" : "failed";
 
 /**
  * The longest a previous host takes to end its tree once its Node died, by
@@ -500,38 +525,66 @@ const containmentGraceMillis = {
 
 const CONTAINMENT_POLL_MILLIS = 100;
 
+const NANOS_PER_MILLI = 1_000_000n;
+
+/** Milliseconds left until a deadline on the monotonic clock. */
+const millisUntil = (deadlineNanos: bigint): Effect.Effect<number> =>
+  Effect.map(Clock.monotonicTimeNanos, (now) =>
+    Number((deadlineNanos - now) / NANOS_PER_MILLI),
+  );
+
 type RecoveryScope = {
   readonly checkContainment: ProcessTreeContainmentChecker;
   readonly database: DatabaseSync;
   readonly integration: VendorIntegration;
   readonly revision: string;
-  readonly startedAtMillis: number;
+  /** This Node's start, on the monotonic clock: a wall clock step never moves a grace. */
+  readonly startedAtNanos: bigint;
 };
+
+/** Settles an issued permit a previous Node left: it never ran a process. */
+const settleIssuedInput = (
+  scope: RecoveryScope,
+  permitId: string,
+  input: { readonly reason: "expired" | "failed"; readonly recordedAt: string },
+) => ({
+  commandId: commandIdFor("recover-issued", `${permitId}:${input.reason}`),
+  integration: scope.integration,
+  permitId,
+  reason: input.reason,
+  recordedAt: input.recordedAt,
+  requestDigest: requestDigestFor({
+    permitId,
+    phase: "recover-issued",
+    reason: input.reason,
+    revision: scope.revision,
+  }),
+});
 
 const recoverIssuedPermit = (
   scope: RecoveryScope,
   permit: { readonly expiresAt: string; readonly id: string },
-) => {
-  const reason = issuedRecoveryReason(permit.expiresAt);
-  return Effect.try({
-    catch: (error) =>
-      storageFailure(error, "Failed to settle issued permit during recovery."),
-    try: () =>
-      settleIntegrationPermit(scope.database, {
-        commandId: commandIdFor("recover-issued", `${permit.id}:${reason}`),
-        integration: scope.integration,
-        permitId: permit.id,
-        reason,
-        recordedAt: nowIso(),
-        requestDigest: requestDigestFor({
-          permitId: permit.id,
-          phase: "recover-issued",
-          reason,
-          revision: scope.revision,
-        }),
-      }),
-  }).pipe(Effect.asVoid);
-};
+) =>
+  Effect.flatMap(clockIso, (recordedAt) =>
+    Effect.try({
+      catch: (error) =>
+        storageFailure(
+          error,
+          "Failed to settle issued permit during recovery.",
+        ),
+      try: () =>
+        settleIntegrationPermit(
+          scope.database,
+          settleIssuedInput(scope, permit.id, {
+            reason: issuedRecoveryReason(
+              permit.expiresAt,
+              Date.parse(recordedAt),
+            ),
+            recordedAt,
+          }),
+        ),
+    }),
+  ).pipe(Effect.asVoid);
 
 const ensureRecoverySetMatches = (
   permits: readonly unknown[],
@@ -552,18 +605,16 @@ const ensureRecoverySetMatches = (
  */
 const treeEndedWithinGrace = (
   check: Effect.Effect<"alive" | "ended" | "unknown">,
-  deadlineMillis: number,
+  deadlineNanos: bigint,
 ): Effect.Effect<boolean> =>
   Effect.flatMap(check, (result) =>
     result === "ended"
       ? Effect.succeed(true)
-      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          now >= deadlineMillis
+      : Effect.flatMap(millisUntil(deadlineNanos), (remaining) =>
+          remaining <= 0
             ? Effect.succeed(false)
-            : Effect.sleep(
-                Math.min(CONTAINMENT_POLL_MILLIS, deadlineMillis - now),
-              ).pipe(
-                Effect.andThen(treeEndedWithinGrace(check, deadlineMillis)),
+            : Effect.sleep(Math.min(CONTAINMENT_POLL_MILLIS, remaining)).pipe(
+                Effect.andThen(treeEndedWithinGrace(check, deadlineNanos)),
               ),
         ),
   );
@@ -577,15 +628,16 @@ const startedTreeEnded = (
   scope: RecoveryScope,
   containment: ProcessTreeContainment,
 ): Effect.Effect<boolean> => {
-  const deadlineMillis =
-    scope.startedAtMillis + containmentGraceMillis[containment.kind];
+  const deadlineNanos =
+    scope.startedAtNanos +
+    BigInt(containmentGraceMillis[containment.kind]) * NANOS_PER_MILLI;
   const ended = treeEndedWithinGrace(
     scope.checkContainment(containment),
-    deadlineMillis,
+    deadlineNanos,
   );
   return containment.kind === "windows_job"
-    ? Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Effect.sleep(Math.max(0, deadlineMillis - now)),
+    ? Effect.flatMap(millisUntil(deadlineNanos), (remaining) =>
+        Effect.sleep(Math.max(0, remaining)),
       ).pipe(Effect.andThen(ended))
     : ended;
 };
@@ -630,7 +682,7 @@ const recoverIntegrationPermits = Effect.fn(
 )(function* (
   database: DatabaseSync,
   integration: VendorIntegration,
-  recovery: Pick<RecoveryScope, "checkContainment" | "startedAtMillis">,
+  recovery: Pick<RecoveryScope, "checkContainment" | "startedAtNanos">,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const shown = yield* showAuthorization(database, integration);
   if (shown === undefined) return;
@@ -652,7 +704,7 @@ const recoverIntegrationPermits = Effect.fn(
 });
 
 const recoverUnsettledPermits =
-  (recovery: Pick<RecoveryScope, "checkContainment" | "startedAtMillis">) =>
+  (recovery: Pick<RecoveryScope, "checkContainment" | "startedAtNanos">) =>
   (database: DatabaseSync): Effect.Effect<void, NodeRuntimeError> =>
     Effect.forEach(
       vendorLaunchIntegrations,
@@ -693,12 +745,15 @@ const settleLaunchPermit = (
   input: LaunchPermitContext,
   reason: SettlementReason,
 ) =>
-  runLifecycleOperation(input.runtime, (database) =>
-    settlePermit(database, {
-      integration: input.integration,
-      permitId: input.permit.id,
-      reason,
-    }),
+  runLifecycleOperation(
+    input.runtime,
+    (database) =>
+      settlePermit(database, {
+        integration: input.integration,
+        permitId: input.permit.id,
+        reason,
+      }),
+    "settle",
   ).pipe(Effect.ensuring(input.settled));
 
 const startLaunchPermit = (
@@ -706,15 +761,18 @@ const startLaunchPermit = (
   processTreeId: string,
   containment?: ProcessTreeContainment,
 ) =>
-  runLifecycleOperation(input.runtime, (database) =>
-    startPermit(database, {
-      ...(containment === undefined ? {} : { containment }),
-      integration: input.integration,
-      permitId: input.permit.id,
-      policy: input.policy,
-      processTreeId,
-      revision: input.authorization.revision,
-    }),
+  runLifecycleOperation(
+    input.runtime,
+    (database) =>
+      startPermit(database, {
+        ...(containment === undefined ? {} : { containment }),
+        integration: input.integration,
+        permitId: input.permit.id,
+        policy: input.policy,
+        processTreeId,
+        revision: input.authorization.revision,
+      }),
+    "start",
   );
 
 const launchPermitCallbacks = (
@@ -771,7 +829,15 @@ const issueAndDispatchPermit = Effect.fn("VendorAuth.issueAndDispatchPermit")(
       permitId: permit.id,
       policy: input.policy,
       revision: input.authorization.revision,
-    });
+    }).pipe(
+      Effect.tapError(() =>
+        settlePermit(database, {
+          integration: input.integration,
+          permitId: permit.id,
+          reason: "failed",
+        }).pipe(Effect.ignore),
+      ),
+    );
     if (dispatch.state !== "dispatching") {
       return yield* Effect.fail(launchDenied());
     }
@@ -832,20 +898,24 @@ const authorizeVendorLaunch = Effect.fn("VendorAuth.authorizeLaunch")(
  * manager's.
  */
 const settleUnstartedPermit = (input: LaunchPermitContext) =>
-  runLifecycleOperation(input.runtime, (database) =>
-    listRecoveryPermits(database, input.authorization.revision).pipe(
-      Effect.flatMap((permits) =>
-        permits.some(
-          ({ id, state }) => id === input.permit.id && state === "dispatching",
-        )
-          ? settlePermit(database, {
-              integration: input.integration,
-              permitId: input.permit.id,
-              reason: "failed",
-            })
-          : Effect.void,
+  runLifecycleOperation(
+    input.runtime,
+    (database) =>
+      listRecoveryPermits(database, input.authorization.revision).pipe(
+        Effect.flatMap((permits) =>
+          permits.some(
+            ({ id, state }) =>
+              id === input.permit.id && state === "dispatching",
+          )
+            ? settlePermit(database, {
+                integration: input.integration,
+                permitId: input.permit.id,
+                reason: "failed",
+              })
+            : Effect.void,
+        ),
       ),
-    ),
+    "settle",
   ).pipe(Effect.ignore, Effect.ensuring(input.settled));
 
 const spawnWithVendorAuthorization = (
@@ -999,12 +1069,12 @@ const withVendorIntegrationDatabase = Effect.fn(
     probeTurns: makeTurnAdmission(PROBE_TURNS),
     semaphore,
   };
-  const startedAtMillis = yield* Clock.currentTimeMillis;
+  const startedAtNanos = yield* Clock.monotonicTimeNanos;
   yield* withSerializedDatabase(
     runtime,
     recoverUnsettledPermits({
       checkContainment: input.checkContainment,
-      startedAtMillis,
+      startedAtNanos,
     }),
   );
   return authorizationManagerService(input.manager, runtime);

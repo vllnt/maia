@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { Option, Schema } from "effect";
+
 import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import type {
@@ -9,6 +11,80 @@ import type {
   ReplayRow,
 } from "./contract.js";
 import { parseJson, requireCommandInput } from "./policy.js";
+
+/*
+ * One rule for a wall clock that steps back, for every command of this
+ * store:
+ *
+ * - The store keeps the latest clock time any command brought, the
+ *   high-water mark. A command raises it before its own transaction, so it
+ *   holds even when the store refuses that command.
+ * - What already happened, a permit or a revocation settling, records the
+ *   clock's time or the high-water mark, whichever is later, and the store
+ *   never refuses it: recorded times never move backward.
+ * - The store refuses new work, issuing, dispatching or starting a permit
+ *   and applying a plan, retryably while the clock is behind the high-water
+ *   mark. It then judges expiry at a time no earlier than any it saw, so an
+ *   expired plan or permit never becomes valid again.
+ */
+const RAISE_CLOCK_SQL = `INSERT INTO integration_authorization_clock (singleton, high_water_ms)
+ VALUES (1, ?)
+ ON CONFLICT (singleton) DO UPDATE
+ SET high_water_ms = max(high_water_ms, excluded.high_water_ms)`;
+
+const decodeHighWaterRow = Schema.decodeUnknownOption(
+  Schema.Struct({ highWaterMs: Schema.Number }),
+);
+
+/** Raises the high-water mark to `recordedAtMs`, outside any transaction. */
+const raiseStoreClock = (
+  database: DatabaseSync,
+  recordedAtMs: number,
+): void => {
+  database.prepare(RAISE_CLOCK_SQL).run(recordedAtMs);
+};
+
+/** The latest clock time a command of this store brought. */
+const storeHighWaterMs = (database: DatabaseSync): number => {
+  const row = decodeHighWaterRow(
+    database
+      .prepare(
+        "SELECT high_water_ms AS highWaterMs FROM integration_authorization_clock WHERE singleton = 1",
+      )
+      .get(),
+  );
+  if (Option.isSome(row)) return row.value.highWaterMs;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The integration authorization clock row is missing or malformed.",
+  );
+};
+
+/** The time a record of what already happened carries: never before `floorMs` or the high-water mark. */
+export const recordedTimeAfter = (
+  database: DatabaseSync,
+  clock: { readonly recordedAt: string; readonly recordedAtMs: number },
+  floorMs: number,
+): { readonly recordedAt: string; readonly recordedAtMs: number } => {
+  const latestMs = Math.max(storeHighWaterMs(database), floorMs);
+  return clock.recordedAtMs >= latestMs
+    ? clock
+    : { recordedAt: new Date(latestMs).toISOString(), recordedAtMs: latestMs };
+};
+
+/** Refuses new work, retryably, while the clock is behind the high-water mark. */
+export const requireClockCaughtUp = (
+  database: DatabaseSync,
+  recordedAtMs: number,
+): void => {
+  if (recordedAtMs < storeHighWaterMs(database)) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The Node's clock is behind the latest time the integration authorization store recorded; try again once the clock passes it.",
+      true,
+    );
+  }
+};
 
 const replayRow = (
   database: DatabaseSync,
@@ -95,8 +171,10 @@ export const withReplay = <TResult extends Record<string, unknown>>(
         readonly onNewResult: (result: TResult) => void;
         readonly run: () => TResult;
       },
-): ReplayResult<TResult> =>
-  runReplayTransaction(database, () => {
+): ReplayResult<TResult> => {
+  const recordedAtMs = Date.parse(input.recordedAt);
+  if (Number.isFinite(recordedAtMs)) raiseStoreClock(database, recordedAtMs);
+  return runReplayTransaction(database, () => {
     requireCommandInput(input);
     const existing = replayRow(database, input.commandId);
     if (existing !== undefined) {
@@ -109,3 +187,4 @@ export const withReplay = <TResult extends Record<string, unknown>>(
     persistReplay(database, input, result);
     return { ...result, delivery: "new" };
   });
+};

@@ -38,7 +38,11 @@ import {
   requireMonotonicTimestamp,
 } from "./policy.js";
 import { projectPermit } from "./projection.js";
-import { withReplay } from "./replay-store.js";
+import {
+  recordedTimeAfter,
+  requireClockCaughtUp,
+  withReplay,
+} from "./replay-store.js";
 
 const UPDATE_PERMIT_TERMINAL_SQL = `UPDATE integration_authorization_permits
   SET state = 'terminal',
@@ -487,6 +491,7 @@ const readIssuableAuthorization = (
 ): ActiveAuthorization => {
   const active = readActiveAuthorizationForIssue(database, input.integration);
   assertAuthorizationCreationPrecedesIssue(parsed.recordedAtMs, active);
+  requireClockCaughtUp(database, parsed.recordedAtMs);
   assertIssuePolicyMatchesAuthorization(parsed.policy, active);
   assertOwnerKindAllowlisted(input.ownerKind, {
     active,
@@ -668,6 +673,7 @@ const parseDispatchContext = (
     permit.issuedAtMs,
     "The permit dispatch timestamp",
   );
+  requireClockCaughtUp(database, parsed.recordedAtMs);
   return { parsed, permit };
 };
 
@@ -761,6 +767,7 @@ const parseStartContext = (
     requireDispatchingTimestamp(permit),
     "The permit start timestamp",
   );
+  requireClockCaughtUp(database, parsed.recordedAtMs);
   return { parsed, permit };
 };
 
@@ -848,13 +855,11 @@ export const startCodexIntegrationPermit = (
  */
 const settledReason = (
   reason: PermitTerminalReason,
-  context: { readonly permit: PermitRow; readonly recordedAtMs: number },
+  context: { readonly clockMs: number; readonly permit: PermitRow },
 ): PermitTerminalReason => {
   if (reason !== "cleanup_unknown" || context.permit.state !== "dispatching")
     return reason;
-  return context.recordedAtMs >= context.permit.expiresAtMs
-    ? "expired"
-    : "failed";
+  return context.clockMs >= context.permit.expiresAtMs ? "expired" : "failed";
 };
 
 const runSettleIntegrationPermit = (
@@ -903,36 +908,17 @@ const requireRevocationStartedAtMs = (
 };
 
 /**
- * The latest time a cleanup_unknown fence must follow beyond the permit's
- * own: the start of a revocation its authorization is in.
- */
-const revocationFloorMs = (
-  database: DatabaseSync,
-  input: PermitSettleInput,
-  permit: PermitRow,
-): number => {
-  if (input.reason !== "cleanup_unknown") return 0;
-  const authorization = readAuthorizationRevision(
-    database,
-    input.integration,
-    permit.authorizationRevision,
-  );
-  return authorization?.state === "revoking"
-    ? requireRevocationStartedAtMs(authorization.revocationStartedAt)
-    : 0;
-};
-
-/**
  * The time a settlement records. A permit settles because its process
- * ended, which no refusal can undo, so a wall clock that stepped back
- * since the permit's last record never refuses it: the settlement records
- * the latest time already recorded instead. Recorded times still never
- * move backward.
+ * ended, which no refusal can undo, so a wall clock that stepped back never
+ * refuses it: the settlement records the latest time the store or this
+ * permit already recorded instead (see `replay-store.ts`). The clock's own
+ * time decides whether a permit that never started had expired.
  */
 const readSettleContext = (
   database: DatabaseSync,
   input: PermitSettleInput,
 ): {
+  readonly clockMs: number;
   readonly permit: PermitRow;
   readonly recordedAt: string;
   readonly recordedAtMs: number;
@@ -942,17 +928,12 @@ const readSettleContext = (
     "The permit settlement timestamp",
   );
   const permit = readSettlePermit(database, input);
-  const floorMs = Math.max(
+  const recorded = recordedTimeAfter(
+    database,
+    { recordedAt: input.recordedAt, recordedAtMs: clockMs },
     latestPermitLifecycleTimestampMs(permit),
-    revocationFloorMs(database, input, permit),
   );
-  return clockMs >= floorMs
-    ? { permit, recordedAt: input.recordedAt, recordedAtMs: clockMs }
-    : {
-        permit,
-        recordedAt: new Date(floorMs).toISOString(),
-        recordedAtMs: floorMs,
-      };
+  return { clockMs, permit, ...recorded };
 };
 
 const readAuthorizationForCleanupUnknown = (

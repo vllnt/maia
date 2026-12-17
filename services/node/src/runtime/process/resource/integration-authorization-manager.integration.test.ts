@@ -186,11 +186,16 @@ const sessionRequest = (name: string): ProcessResourceLaunchRequest => ({
   },
 });
 
+/** The time the test clock starts at: after the seeded authorization, as the Node's clock is. */
+const SEEDED_CLOCK_MS = Date.parse("2024-08-16T10:00:03.000Z");
+
 const runProbeTurns = <TValue>(
   program: Effect.Effect<TValue, NodeRuntimeError, Scope.Scope>,
 ) =>
   Effect.runPromise(
-    Effect.scoped(program).pipe(Effect.provide(TestClock.layer())),
+    Effect.scoped(
+      TestClock.setTime(SEEDED_CLOCK_MS).pipe(Effect.andThen(program)),
+    ).pipe(Effect.provide(TestClock.layer())),
   );
 
 const launchProbes = (
@@ -734,6 +739,128 @@ const permitState = (databasePath: string, permitId: string): string => {
   database.close();
   return row?.state ?? "missing";
 };
+
+/** The Codex callbacks of the last launch the base manager received. */
+const codexLaunch = (calls: readonly AuthorizedCall[]) => {
+  const authorization = calls.at(-1)?.authorization?.codex;
+  if (authorization === undefined) {
+    throw new Error("expected codex authorization");
+  }
+  return authorization;
+};
+
+const linuxTree = {
+  kind: "linux_cgroup_parent",
+  path: "/user.slice/user-1000.slice/maia.service",
+} as const;
+
+/** Each Session permit's state and recorded times, in issue order. */
+const sessionPermitTimes = (databasePath: string) => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const rows = database
+    .prepare(
+      `SELECT state, issued_at AS issuedAt, terminal_at AS terminalAt
+       FROM integration_authorization_permits
+       WHERE owner_kind = 'codex-session' ORDER BY issued_at_ms`,
+    )
+    .all();
+  database.close();
+  return rows.map((row) => ({ ...row }));
+};
+
+const clockAt = (iso: string) => TestClock.setTime(Date.parse(iso));
+
+describe("a Session launch at the integration authorization manager", () => {
+  it("records where a started tree lives with its permit", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const permitId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          yield* wrapped.spawn(sessionRequest("recorded"));
+          const authorization = codexLaunch(yield* Ref.get(authorizedCalls));
+          yield* authorization.onPreparedToStart("process_recorded", linuxTree);
+          return authorization.permitId;
+        }),
+      ),
+    );
+    const database = new DatabaseSync(databasePath);
+    const row = database
+      .prepare(
+        "SELECT containment_json AS value FROM integration_authorization_permits WHERE permit_id = ?",
+      )
+      .get(permitId);
+    database.close();
+    expect(JSON.parse(String(row?.value))).toEqual(linuxTree);
+  });
+
+  it("records the Effect clock's time, and refuses a START behind it for that launch alone", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const observed = await runProbeTurns(
+      Effect.gen(function* () {
+        yield* clockAt("2026-08-16T14:21:20.000Z");
+        const { authorizedCalls, wrapped } =
+          yield* createWrappedManager(databasePath);
+        yield* wrapped.spawn(sessionRequest("ahead"));
+        const ahead = codexLaunch(yield* Ref.get(authorizedCalls));
+        yield* clockAt("2026-08-16T14:21:05.000Z");
+        const behind = yield* Effect.result(
+          ahead.onPreparedToStart("process_behind"),
+        );
+        yield* ahead.onLaunchFailed("failed");
+        yield* clockAt("2026-08-16T14:21:30.000Z");
+        const later = yield* Effect.result(
+          wrapped.spawn(sessionRequest("later")),
+        );
+        return { behind, later: later._tag };
+      }),
+    );
+    expect(observed).toMatchObject({
+      behind: {
+        _tag: "Failure",
+        failure: { code: "storage_conflict", retryable: true },
+      },
+      later: "Success",
+    });
+    expect(sessionPermitTimes(databasePath)).toEqual([
+      {
+        issuedAt: "2026-08-16T14:21:20.000Z",
+        state: "terminal",
+        terminalAt: "2026-08-16T14:21:20.000Z",
+      },
+      {
+        issuedAt: "2026-08-16T14:21:30.000Z",
+        state: "dispatching",
+        terminalAt: JSON.parse("null"),
+      },
+    ]);
+  });
+
+  it("settles the permit it issued when the dispatch that follows fails", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const database = new DatabaseSync(databasePath);
+    database.exec(`CREATE TRIGGER refuse_dispatch
+      BEFORE UPDATE OF state ON integration_authorization_permits
+      WHEN NEW.state = 'dispatching'
+      BEGIN SELECT RAISE(ABORT, 'dispatch refused'); END;`);
+    database.close();
+    const launched = await runProbeTurns(
+      Effect.gen(function* () {
+        const { wrapped } = yield* createWrappedManager(databasePath);
+        return yield* Effect.result(wrapped.spawn(sessionRequest("refused")));
+      }),
+    );
+    expect(launched._tag).toBe("Failure");
+    expect(sessionPermitStates(databasePath)).toEqual([
+      { count: 1, state: "terminal" },
+    ]);
+  });
+});
 
 describe("maia-agent integration authorization manager (D-447)", () => {
   it("launches a maia-agent Session under its own active authorization and permit", async () => {

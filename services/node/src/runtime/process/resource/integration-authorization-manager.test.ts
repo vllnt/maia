@@ -1210,35 +1210,6 @@ describe("codex integration authorization manager", () => {
     expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
-  it("records where a started tree lives with its permit", async () => {
-    const databasePath = await createDatabasePath();
-    seedAuthorization(databasePath);
-    const permitId = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { authorizedCalls, wrapped } =
-            yield* createWrappedManager(databasePath);
-          yield* wrapped.spawn(baseRequest());
-          const authorization = (yield* Ref.get(authorizedCalls))[0]
-            ?.authorization?.codex;
-          if (authorization === undefined) {
-            throw new Error("expected codex authorization");
-          }
-          yield* authorization.onPreparedToStart("process_recorded", linuxTree);
-          return authorization.permitId;
-        }),
-      ),
-    );
-    const database = new DatabaseSync(databasePath);
-    const row = database
-      .prepare(
-        "SELECT containment_json AS value FROM integration_authorization_permits WHERE permit_id = ?",
-      )
-      .get(permitId);
-    database.close();
-    expect(JSON.parse(String(row?.value))).toEqual(linuxTree);
-  });
-
   it.each(["2024", "2099"])(
     "settles a permit started in %s as failed once its tree has ended",
     async (year) => {
@@ -1261,6 +1232,15 @@ describe("codex integration authorization manager", () => {
         reason: "failed",
         state: "terminal",
       });
+      const database = new DatabaseSync(databasePath);
+      expect(
+        database
+          .prepare(
+            "SELECT terminal_at AS at FROM integration_authorization_permits",
+          )
+          .get(),
+      ).toEqual({ at: `${year}-08-16T10:00:03.200Z` });
+      database.close();
       expect(readAuthorizationState(databasePath)).toBe("active");
     },
   );

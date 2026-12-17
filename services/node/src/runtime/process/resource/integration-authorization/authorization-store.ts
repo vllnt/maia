@@ -31,7 +31,11 @@ import {
   requireVendorIntegration,
 } from "./policy.js";
 import { projectAuthorization } from "./projection.js";
-import { withReplay } from "./replay-store.js";
+import {
+  recordedTimeAfter,
+  requireClockCaughtUp,
+  withReplay,
+} from "./replay-store.js";
 import { carryUpdatePolicy } from "./update-policy.js";
 
 type IntegrationScope<TIntegration extends VendorIntegration> = {
@@ -112,6 +116,7 @@ type ApplyContext = {
 
 type BeginRevocationContext = {
   readonly active: AuthorizationRow;
+  readonly recordedAt: string;
   readonly recordedAtMs: number;
 };
 
@@ -180,7 +185,7 @@ const assertApplyPlanTiming = (recordedAtMs: number, plan: PlanRow): void => {
   throw makeNodeRuntimeError(
     "storage_conflict",
     "The integration plan expired before apply.",
-    true,
+    false,
   );
 };
 
@@ -331,6 +336,7 @@ const resolveApplyContext = (
     input.recordedAt,
     "The integration apply timestamp",
   );
+  requireClockCaughtUp(database, recordedAtMs);
   assertApplyPlanTiming(recordedAtMs, plan);
   requirePolicyMatch(policy, {
     adapterVersion: plan.adapterVersion,
@@ -379,29 +385,26 @@ const runApplyIntegrationAuthorization = <
 const parseBeginRevocationContext = (
   database: DatabaseSync,
   input: CommandInput & IntegrationScope<VendorIntegration>,
-): BeginRevocationContext => ({
-  active: readActiveAuthorizationForRevocation(database, input.integration),
-  recordedAtMs: parseNodeClockRecordedAtMs(
-    input.recordedAt,
-    "The integration remove timestamp",
-  ),
-});
-
-const assertBeginRevocationMonotonicity = (
-  database: DatabaseSync,
-  context: BeginRevocationContext,
-): void => {
-  requireMonotonicTimestamp(
-    context.recordedAtMs,
-    parseAuthorizationCreatedAtMs(context.active),
-    "The integration remove timestamp",
-  );
-  requireRevocationTimestampNotBeforePermitLifecycle({
-    authorizationRevision: context.active.authorizationRevision,
+): BeginRevocationContext => {
+  const active = readActiveAuthorizationForRevocation(
     database,
-    label: "The integration remove timestamp",
-    recordedAtMs: context.recordedAtMs,
-  });
+    input.integration,
+  );
+  const clock = {
+    recordedAt: input.recordedAt,
+    recordedAtMs: parseNodeClockRecordedAtMs(
+      input.recordedAt,
+      "The integration remove timestamp",
+    ),
+  };
+  return {
+    active,
+    ...recordedTimeAfter(
+      database,
+      clock,
+      latestRecordedMs(database, active, parseAuthorizationCreatedAtMs(active)),
+    ),
+  };
 };
 
 const prepareBeginRevocation = (
@@ -410,24 +413,28 @@ const prepareBeginRevocation = (
 ): {
   readonly active: AuthorizationRow;
   readonly invalidatedIssuedPermits: number;
+  readonly recordedAt: string;
 } => {
   const context = parseBeginRevocationContext(database, input);
-  assertBeginRevocationMonotonicity(database, context);
   markAuthorizationRevoking(
     database,
     context.active.authorizationRevision,
-    input.recordedAt,
+    context.recordedAt,
   );
   const invalidatedIssuedPermits = invalidateIssuedPermits(
     database,
     context.active.authorizationRevision,
-    { recordedAt: input.recordedAt, recordedAtMs: context.recordedAtMs },
+    context,
   );
   compactTerminalPermits(database, {
     integration: input.integration,
     recordedAtMs: context.recordedAtMs,
   });
-  return { active: context.active, invalidatedIssuedPermits };
+  return {
+    active: context.active,
+    invalidatedIssuedPermits,
+    recordedAt: context.recordedAt,
+  };
 };
 
 export const applyIntegrationAuthorization = <
@@ -506,25 +513,19 @@ const markAuthorizationRevoking = (
     .run(recordedAt, recordedAt, authorizationRevision);
 };
 
-const requireRevocationTimestampNotBeforePermitLifecycle = (input: {
-  readonly authorizationRevision: number;
-  readonly database: DatabaseSync;
-  readonly label: string;
-  readonly recordedAtMs: number;
-}): void => {
-  const latestPermitTimestampMs = maxPermitLifecycleTimestampMs(
-    input.database,
-    input.authorizationRevision,
+/** The latest time recorded for an authorization: `startMs`, or a later lifecycle time of one of its permits. */
+const latestRecordedMs = (
+  database: DatabaseSync,
+  authorization: AuthorizationRow,
+  startMs: number,
+): number =>
+  Math.max(
+    startMs,
+    maxPermitLifecycleTimestampMs(
+      database,
+      authorization.authorizationRevision,
+    ) ?? startMs,
   );
-  if (latestPermitTimestampMs === undefined) {
-    return;
-  }
-  requireMonotonicTimestamp(
-    input.recordedAtMs,
-    latestPermitTimestampMs,
-    input.label,
-  );
-};
 
 const invalidateIssuedPermits = (
   database: DatabaseSync,
@@ -576,7 +577,7 @@ const runBeginIntegrationRevocation = <TIntegration extends VendorIntegration>(
     authorization,
     invalidatedIssuedPermits: prepared.invalidatedIssuedPermits,
     method: `integration.remove.${input.integration}`,
-    recordedAt: input.recordedAt,
+    recordedAt: prepared.recordedAt,
   };
 };
 
@@ -703,10 +704,14 @@ const runSettleIntegrationRevocation = <TIntegration extends VendorIntegration>(
   input: SettleRevocationInput<TIntegration>,
 ): SettleRevocationResult<TIntegration> => {
   const latest = readLatestRevokingAuthorization(database, input.integration);
-  const remaining = settleRevocationTimeline(database, input, latest);
+  const { recordedAt, remaining } = settleRevocationTimeline(
+    database,
+    input,
+    latest,
+  );
   persistRevocationOutcome(database, latest.authorizationRevision, {
     outcome: input.outcome,
-    recordedAt: input.recordedAt,
+    recordedAt,
   });
   const authorization = projectAuthorization(
     readUpdatedAuthorizationOrCorrupt(database, input.integration),
@@ -714,7 +719,7 @@ const runSettleIntegrationRevocation = <TIntegration extends VendorIntegration>(
   return {
     authorization,
     method: `integration.remove.settle.${input.integration}`,
-    recordedAt: input.recordedAt,
+    recordedAt,
     remainingUnsettledPermits: remaining,
   };
 };
@@ -723,28 +728,24 @@ const settleRevocationTimeline = (
   database: DatabaseSync,
   input: SettleRevocationInput<VendorIntegration>,
   latest: AuthorizationRow,
-): number => {
-  const recordedAtMs = parseNodeClockRecordedAtMs(
-    input.recordedAt,
-    "The integration remove settlement timestamp",
-  );
-  requireMonotonicTimestamp(
-    recordedAtMs,
-    parseRevocationStartedAtMs(latest),
-    "The integration remove settlement timestamp",
-  );
-  requireRevocationTimestampNotBeforePermitLifecycle({
-    authorizationRevision: latest.authorizationRevision,
+): { readonly recordedAt: string; readonly remaining: number } => {
+  const { recordedAt } = recordedTimeAfter(
     database,
-    label: "The integration remove settlement timestamp",
-    recordedAtMs,
-  });
+    {
+      recordedAt: input.recordedAt,
+      recordedAtMs: parseNodeClockRecordedAtMs(
+        input.recordedAt,
+        "The integration remove settlement timestamp",
+      ),
+    },
+    latestRecordedMs(database, latest, parseRevocationStartedAtMs(latest)),
+  );
   const remaining = countUnsettledPermits(
     database,
     latest.authorizationRevision,
   );
   assertRevocationOutcomeAllowed(input.outcome, remaining);
-  return remaining;
+  return { recordedAt, remaining };
 };
 
 export const settleIntegrationRevocation = <
