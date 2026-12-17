@@ -1,0 +1,232 @@
+{
+  "after": {
+    "record": {
+      "releases": {
+        "middle": "0.1.0-canary.435",
+        "oldest": "0.1.0-canary.434",
+        "target": "0.1.0-canary.436"
+      },
+      "steps": [
+        {
+          "arguments": ["release", "install", "0.1.0-canary.434"],
+          "result": {
+            "alreadyInstalled": false,
+            "command": "release.install",
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "No version is selected. Nothing was removed."
+            },
+            "version": "0.1.0-canary.434"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "use",
+            "0.1.0-canary.434",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "command": "release.use",
+            "plan": {
+              "to": "0.1.0-canary.434"
+            },
+            "pruned": {
+              "failed": [],
+              "kept": [
+                {
+                  "reason": "selected",
+                  "version": "0.1.0-canary.434"
+                }
+              ],
+              "removed": []
+            }
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.435"],
+          "result": {
+            "alreadyInstalled": false,
+            "command": "release.install",
+            "pruned": {
+              "failed": [],
+              "kept": [
+                {
+                  "reason": "selected",
+                  "version": "0.1.0-canary.434"
+                },
+                {
+                  "reason": "the newest installed build",
+                  "version": "0.1.0-canary.435"
+                }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.435"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "update",
+            "0.1.0-canary.436",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "command": "release.update",
+            "plan": {
+              "from": "0.1.0-canary.434",
+              "to": "0.1.0-canary.436"
+            },
+            "pruned": {
+              "failed": [],
+              "kept": [
+                {
+                  "reason": "previous",
+                  "version": "0.1.0-canary.434"
+                },
+                {
+                  "reason": "selected",
+                  "version": "0.1.0-canary.436"
+                }
+              ],
+              "removed": ["0.1.0-canary.435"]
+            },
+            "state": "selected_pending_restart",
+            "to": "0.1.0-canary.436"
+          }
+        },
+        {
+          "arguments": ["release", "status"],
+          "result": {
+            "command": "release.status",
+            "installed": ["0.1.0-canary.434", "0.1.0-canary.436"],
+            "selected": {
+              "previous": "0.1.0-canary.434",
+              "profile": "default",
+              "version": "0.1.0-canary.436"
+            }
+          }
+        }
+      ]
+    },
+    "world": [
+      [
+        "version",
+        {
+          "body": {
+            "ok": true,
+            "result": {
+              "command": "version",
+              "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+              "version": "0.1.0-canary.436"
+            }
+          }
+        }
+      ]
+    ]
+  },
+  "before": {
+    "record": {
+      "releases": {
+        "middle": "0.1.0-canary.434",
+        "oldest": "0.1.0-canary.433",
+        "target": "0.1.0-canary.435"
+      },
+      "steps": [
+        {
+          "arguments": ["release", "install", "0.1.0-canary.433"],
+          "result": {
+            "alreadyInstalled": false,
+            "command": "release.install",
+            "version": "0.1.0-canary.433"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "use",
+            "0.1.0-canary.433",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "command": "release.use",
+            "plan": {
+              "to": "0.1.0-canary.433"
+            }
+          }
+        },
+        {
+          "arguments": ["release", "install", "0.1.0-canary.434"],
+          "result": {
+            "alreadyInstalled": false,
+            "command": "release.install",
+            "version": "0.1.0-canary.434"
+          }
+        },
+        {
+          "arguments": [
+            "release",
+            "update",
+            "0.1.0-canary.435",
+            "--profile",
+            "default",
+            "--yes"
+          ],
+          "result": {
+            "applied": true,
+            "command": "release.update",
+            "plan": {
+              "from": "0.1.0-canary.433",
+              "to": "0.1.0-canary.435"
+            },
+            "state": "selected_pending_restart",
+            "to": "0.1.0-canary.435"
+          }
+        },
+        {
+          "arguments": ["release", "status"],
+          "result": {
+            "command": "release.status",
+            "installed": [
+              "0.1.0-canary.433",
+              "0.1.0-canary.434",
+              "0.1.0-canary.435"
+            ],
+            "selected": {
+              "previous": "0.1.0-canary.433",
+              "profile": "default",
+              "version": "0.1.0-canary.435"
+            }
+          }
+        }
+      ]
+    },
+    "world": [
+      [
+        "version",
+        {
+          "body": {
+            "ok": true,
+            "result": {
+              "command": "version",
+              "commit": "6bb15e078e98c4da3168c74da6202692ef0ba8a3",
+              "version": "0.1.0-canary.435"
+            }
+          }
+        }
+      ]
+    ]
+  }
+}
