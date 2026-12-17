@@ -55,6 +55,7 @@ import {
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
+import { nodeSettings } from "./node-settings.mjs";
 import {
   at,
   cannotDrive,
@@ -1223,6 +1224,17 @@ export const KPIS = {
     ],
     measure: installAndFirstRun,
     runs: 1,
+    warmup: 0,
+  },
+  ["node-settings"]: {
+    budgets: [
+      p95Of("node-settings", "wallSeconds", {
+        series: "settings",
+        toUnit: MS,
+      }),
+    ],
+    measure: nodeSettings,
+    runs: 3,
     warmup: 0,
   },
   ["parallel-sessions"]: {

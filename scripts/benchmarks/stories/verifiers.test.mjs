@@ -716,6 +716,7 @@ const worldOf = (id) =>
     ["backup-and-restore", restoredWorld],
     ["confirm-before-change", confirmTrail],
     ["fork", forkWorld],
+    ["node-settings", settingsWorld],
     ["parallel-sessions", parallelTrail],
     ["release-channels", releaseChannels.world],
     ["restore-source-stopped", restoredWorld],
@@ -828,6 +829,118 @@ const restoredWorld = patched(healthyWorld(2), [
   ],
 ]);
 
+/** The config file the node-settings run edited, a fake path. */
+const SETTINGS_CONFIG = "/srv/fake-root/maia-home/config.toml";
+/** What the CLI and the Node printed for a bad setting, with that fake path. @param {string} key @param {string} message */
+const settingsRefusal = (key, message) =>
+  `${SETTINGS_CONFIG}:2: ${key}: ${message}\n`;
+/**
+ * One run's record, as the node-settings runner writes it.
+ * @typedef {{ code: unknown; output: string; timedOut: unknown }} SettingsExit
+ * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; status: SettingsExit; value: string }} SettingsRefusal
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: SettingsRefusal[]; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown }} SettingsRun
+ */
+/** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
+const refusalOf = (key, value, message) => {
+  const output = settingsRefusal(key, message);
+  return {
+    cli: { code: 70, output: `maia: ${output}`, timedOut: false },
+    key,
+    listening: 0,
+    node: { code: 70, output, timedOut: false },
+    ports: 1,
+    status: { code: 70, output: `maia: ${output}`, timedOut: false },
+    value,
+  };
+};
+/** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
+const SETTINGS_RUN = {
+  cap: 5,
+  config: SETTINGS_CONFIG,
+  defaultCap: 8,
+  listeningUp: 1,
+  planted: "fake-planted-value",
+  refused: [
+    refusalOf(
+      "node.max_active_sessions",
+      '"fake-planted-value"',
+      "Expected number",
+    ),
+    refusalOf(
+      "node.max_active_sessions",
+      "6400",
+      "Expected a value between 1 and 64",
+    ),
+    refusalOf(
+      "node.fake_unknown_key",
+      '"fake-planted-value"',
+      "unknown setting",
+    ),
+  ],
+  setup: {
+    afterTamper: { connections: 0, projects: 0 },
+    appliedDigest: "sha256:51f0",
+    digest: "sha256:9a2c",
+    previewed: "sha256:51f0",
+    project: "repository",
+    slots: 3,
+    tampered: {
+      code: 64,
+      output:
+        '{"error":{"code":"invalid_argument","message":"The piped plan does not match its digest or the file; preview again with \'--dry-run\'.","retryable":false},"ok":false}\n',
+      timedOut: false,
+    },
+  },
+  started: 5,
+};
+/** A node-settings record file with `change`, if any, applied to a copy. @param {string} name @param {(run: SettingsRun) => void} [change] */
+const settingsRecord = (name, change) => {
+  /** @type {SettingsRun} */
+  const run = JSON.parse(JSON.stringify(SETTINGS_RUN));
+  change?.(run);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(run));
+  return file;
+};
+const settingsRun = settingsRecord("node-settings-run");
+/** The Node's caps as `maia node status` prints them. @param {number} maximumActiveSessions @param {unknown} [defaultAccountSessions] */
+const nodeStatus = (maximumActiveSessions, defaultAccountSessions = 2) =>
+  flat("node status", {
+    admissionCaps: { defaultAccountSessions, maximumActiveSessions },
+  });
+/** One codex-cli account with these Session slots and this ID. @param {unknown} [maxConcurrentSessions] @param {unknown} [connectionId] */
+const codexAccount = (maxConcurrentSessions, connectionId = "conn_codex") =>
+  ok("connection list", {
+    items: [
+      {
+        connectionId,
+        executor: "codex-cli",
+        maxConcurrentSessions,
+        name: "codex",
+      },
+    ],
+  });
+/** The Project's grants. @param {ReadonlyArray<object>} items */
+const projectGrants = (items) => ok("connection grant list", { items });
+const SETTINGS_GRANTS = "connection grant list --project project_1";
+const ACTIVE_GRANT = {
+  connectionId: "conn_codex",
+  scope: { id: "project_1", kind: "project" },
+  state: "active",
+};
+/** A Node that holds the cap, the account, the Project and its grant the run set. @type {World} */
+const settingsWorld = [
+  ["node status", nodeStatus(5)],
+  ["connection list", codexAccount(3)],
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  [SETTINGS_GRANTS, projectGrants([ACTIVE_GRANT])],
+  [receiptsKey("connection.create"), someReceipts],
+  [receiptsKey("project.register"), someReceipts],
+];
+
 /**
  * A resume story's record and the Node after the stop: s1 stayed idle, s2
  * answered once, then had its `Wait:` turn cut by the stop and a kumquat
@@ -919,6 +1032,7 @@ const restartWorld = patched(healthyWorld(2), [
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
   fork: forkRun,
+  ["node-settings"]: settingsRun,
   ["release-channels"]: releaseRun,
   ["restore-source-stopped"]: recordedSource,
   ["resume-after-kill"]: restartRun,
@@ -1871,6 +1985,7 @@ const MUTATIONS = [
   ],
   ["json-scripting", [["receipt list", refusal(70)]]],
   ["login-reuse", [["connection list", ok("connection list", { items: [] })]]],
+  ["node-settings", [["node status", nodeStatus(8)]]],
   ["long-task", [[LIST, list(stuck)]]],
   ["multi-repository", [[LIST, list(stuck)]]],
   [
@@ -3104,6 +3219,449 @@ void test("the steer story fails on a message that only queued behind the runnin
     }),
   });
   assert.equal(other.status, 1, other.reason ?? "no reason");
+});
+
+/** The record's refusal at `index`, to change in place. @param {SettingsRun} run @param {number} index @returns {SettingsRefusal} */
+const refusalAt = (run, index) => {
+  const refusal = run.refused[index];
+  assert.ok(refusal !== undefined, String(index));
+  return refusal;
+};
+
+/** What a Node that breaks the node-settings promise looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [RegExp, World, ((run: SettingsRun) => void)?]>} */
+const SETTINGS_FAILURES = [
+  [
+    /maia node start with a bad node\.max_active_sessions exited 0, not 70/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).cli = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia status with a bad node\.fake_unknown_key exited 69, not 70/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).status.code = 69;
+    },
+  ],
+  [
+    /maia-node with a bad node\.max_active_sessions exited 0, not 70/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).node = {
+        code: 0,
+        output: "Maia Node ready",
+        timedOut: false,
+      };
+    },
+  ],
+  [
+    /maia node start's refusal of a bad node\.max_active_sessions prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).cli.output = settingsRefusal(
+        "node.max_active_sessions",
+        'Expected number, got "fake-planted-value"',
+      );
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.max_active_sessions prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).status.output = settingsRefusal(
+        "node.max_active_sessions",
+        "6400 is above 64",
+      );
+    },
+  ],
+  [
+    /maia-node's refusal of a bad node\.fake_unknown_key prints its value/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).node.output = settingsRefusal(
+        "node.fake_unknown_key",
+        "unknown setting, set to fake-planted-value",
+      );
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.fake_unknown_key does not name the key/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).status.output =
+        `maia: ${SETTINGS_CONFIG}: unknown setting\n`;
+    },
+  ],
+  [
+    /maia-node's refusal of a bad node\.max_active_sessions does not name the key/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).node.output = "Expected number\n";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, 1 Node port\(s\) under the root accept a connection/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).listening = 1;
+    },
+  ],
+  [
+    /saw no port of the running Node/u,
+    [],
+    (run) => {
+      run.listeningUp = 0;
+    },
+  ],
+  [
+    /fewer than three distinct bad settings/u,
+    [],
+    (run) => {
+      run.refused.pop();
+    },
+  ],
+  [
+    /fewer than three distinct bad settings/u,
+    [],
+    (run) => {
+      run.refused[2] = refusalAt(run, 0);
+    },
+  ],
+  [
+    /runtime\.root is no \[node\] setting/u,
+    [],
+    (run) => {
+      run.refused[2] = refusalOf("runtime.root", '"/fake"', "too long");
+    },
+  ],
+  [
+    /read a cap of 8 at start, not the 5/u,
+    [],
+    (run) => {
+      run.started = 8;
+    },
+  ],
+  [
+    /after a restart the Node's cap is 8, not the 5/u,
+    [["node status", nodeStatus(8)]],
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      run.defaultCap = 5;
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      run.defaultCap = "8";
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [["node status", flat("node status", {})]],
+    (run) => {
+      delete run.cap;
+      delete run.started;
+    },
+  ],
+  [
+    /a plan with a changed digest exited 0, not a digest refusal/u,
+    [],
+    (run) => {
+      run.setup.tampered = {
+        code: 0,
+        output:
+          '{"ok":true,"result":{"result":{"plan":{"digest":"sha256:0a2c"}}}}\n',
+        timedOut: false,
+      };
+    },
+  ],
+  [
+    /a plan with a changed digest exited 64, not a digest refusal/u,
+    [],
+    (run) => {
+      run.setup.tampered = {
+        code: 64,
+        output:
+          '{"error":{"code":"invalid_argument","message":"maxSessions is out of range."},"ok":false}\n',
+        timedOut: false,
+      };
+    },
+  ],
+  [
+    /a plan with a changed digest created an account or a Project/u,
+    [],
+    (run) => {
+      run.setup.afterTamper.connections = 1;
+    },
+  ],
+  [
+    /a plan with a changed digest created an account or a Project/u,
+    [],
+    (run) => {
+      run.setup.afterTamper.projects = 1;
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = "sha256:01f0";
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = undefined;
+      run.setup.previewed = undefined;
+    },
+  ],
+  [
+    /the Node holds no single account and Project creation/u,
+    [
+      [
+        receiptsKey("project.register"),
+        flat("receipt list", { items: [{}, {}] }),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has 2 Session slots, not the file's 3/u,
+    [["connection list", codexAccount(2)]],
+  ],
+  [
+    /the setup file asks for the default Session slots/u,
+    [["connection list", codexAccount(2)]],
+    (run) => {
+      run.setup.slots = 2;
+    },
+  ],
+  [
+    /the setup file asks for the default Session slots/u,
+    [["connection list", codexAccount()]],
+    (run) => {
+      delete run.setup.slots;
+    },
+  ],
+  [
+    /the setup file asks for the default Session slots/u,
+    [["node status", nodeStatus(5, "2")]],
+  ],
+  [
+    /the Node holds no single codex-cli account/u,
+    [["connection list", ok("connection list", { items: [] })]],
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [["project list", ok("project list", { items: [{ name: "other" }] })]],
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "other" }] }),
+      ],
+    ],
+  ],
+  [
+    /the Node holds no single codex-cli account/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [
+            {
+              connectionId: "conn_codex",
+              executor: "claude-code",
+              maxConcurrentSessions: 3,
+              name: "claude",
+            },
+          ],
+        }),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [[SETTINGS_GRANTS, projectGrants([])]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [[SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, state: "revoked" }])]],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([{ ...ACTIVE_GRANT, connectionId: "conn_other" }]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([
+          { ...ACTIVE_GRANT, scope: { id: "project_1", kind: "workspace" } },
+        ]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account holds no active grant to the Project repository/u,
+    [
+      [
+        SETTINGS_GRANTS,
+        projectGrants([
+          { ...ACTIVE_GRANT, scope: { id: "project_2", kind: "project" } },
+        ]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has no connection ID/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [{ executor: "codex-cli", maxConcurrentSessions: 3 }],
+        }),
+      ],
+      [
+        SETTINGS_GRANTS,
+        projectGrants([{ scope: ACTIVE_GRANT.scope, state: "active" }]),
+      ],
+    ],
+  ],
+  [
+    /the codex-cli account has no connection ID/u,
+    [
+      ["connection list", codexAccount(3, "")],
+      [SETTINGS_GRANTS, projectGrants([{ ...ACTIVE_GRANT, connectionId: "" }])],
+    ],
+  ],
+  [
+    /the run recorded no Project name of the plan/u,
+    [["project list", ok("project list", { items: [{ id: "project_1" }] })]],
+    (run) => {
+      delete run.setup.project;
+    },
+  ],
+  [
+    /the run recorded no Project name of the plan/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "" }] }),
+      ],
+    ],
+    (run) => {
+      run.setup.project = "";
+    },
+  ],
+  [
+    /the run recorded no digest of the plan it changed/u,
+    [],
+    (run) => {
+      delete run.setup.digest;
+    },
+  ],
+  [
+    /the run recorded no digest of the plan it changed/u,
+    [],
+    (run) => {
+      run.setup.digest = "";
+    },
+  ],
+  [
+    /the Node confirmed an input other than the one the run previewed/u,
+    [],
+    (run) => {
+      run.setup.appliedDigest = "";
+      run.setup.previewed = "";
+    },
+  ],
+  [
+    /the Node holds no single account and Project creation/u,
+    [
+      [
+        receiptsKey("connection.create"),
+        flat("receipt list", { items: [{}, {}] }),
+      ],
+    ],
+  ],
+  [
+    /saw no port of the running Node/u,
+    [],
+    (run) => {
+      run.listeningUp = "1";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, the root names no Node port/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).ports = 0;
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, the root names no Node port/u,
+    [],
+    (run) => {
+      refusalAt(run, 0).ports = "1";
+    },
+  ],
+  [
+    /maia-node with a bad node\.fake_unknown_key still ran at its deadline/u,
+    [],
+    (run) => {
+      refusalAt(run, 2).node.timedOut = true;
+    },
+  ],
+  [
+    /maia node start with a bad node\.max_active_sessions still ran at its deadline/u,
+    [],
+    (run) => {
+      delete refusalAt(run, 0).cli.timedOut;
+    },
+  ],
+  [
+    /maia status with a bad node\.max_active_sessions still ran at its deadline/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).status.timedOut = true;
+    },
+  ],
+];
+
+void test("node-settings fails when a bad setting is accepted or printed, when a setting does not take effect, and when a changed plan is applied", () => {
+  SETTINGS_FAILURES.forEach(([reason, replies, change], index) => {
+    const failed = verify("node-settings", {
+      expected: settingsRecord(`node-settings-${String(index)}`, change),
+      world: patched(settingsWorld, replies),
+    });
+    assert.equal(
+      failed.status,
+      1,
+      `${String(index)}: ${failed.reason ?? "no reason"}`,
+    );
+    assert.match(failed.reason ?? "", reason);
+  });
+});
+
+void test("node-settings without a record of the run is unsupported", () => {
+  const { reason, status } = verify("node-settings", {
+    expected: undefined,
+  });
+  assert.equal(status, 3, reason ?? "no reason");
 });
 
 /** s2's transcript after the stop with `change` applied to a copy. @param {(said: Said[]) => void} change @returns {World} */

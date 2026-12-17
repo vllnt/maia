@@ -38,6 +38,7 @@ import {
   raiseCapacity,
   resultOf,
   rssOf,
+  runProgram,
   sandboxFixture,
   setUp,
   strayProcesses,
@@ -208,6 +209,7 @@ void test("--warmup counts for a KPI that runs warm-up and fails for one that ru
     "first-run",
     "fork",
     "install",
+    "node-settings",
     "remote-node",
     "restore-source-stopped",
     "sandbox",
@@ -457,6 +459,49 @@ const fakeCli = (directory) => {
   const fixture = { bin: directory, environment, repository: directory };
   return { fixture: { ...fixture, root: directory }, log };
 };
+
+void test("runProgram keeps a program's whole standard output apart from its standard error, and a program that never reads its input is no error", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "measure-program-"));
+  context.after(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const fixture = {
+    bin: directory,
+    environment: process.env,
+    repository: directory,
+  };
+  const body = JSON.stringify({ plan: "x".repeat(6000) });
+  const printed = await runProgram(fixture, [
+    process.execPath,
+    "-e",
+    `process.stderr.write("a warning\\n"); process.stdout.write(${JSON.stringify(body)});`,
+  ]);
+  assert.equal(printed.code, 0);
+  assert.equal(printed.stdout, body);
+  assert.equal(printed.stderr, "a warning\n");
+  const closed = await runProgram(
+    fixture,
+    [process.execPath, "-e", "process.exit(3)"],
+    { input: "y".repeat(4 * 1024 * 1024) },
+  );
+  assert.equal(closed.code, 3);
+  assert.equal(closed.timedOut, false);
+});
+
+void test("runProgram stops a program still running at its deadline and says so", async () => {
+  const fixture = {
+    bin: tmpdir(),
+    environment: process.env,
+    repository: tmpdir(),
+  };
+  const stopped = await runProgram(
+    fixture,
+    [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+    { deadline: 200 },
+  );
+  assert.notEqual(stopped.code, 0);
+  assert.equal(stopped.timedOut, true);
+});
 
 void test("setUp registers the Project alone; raising the Session limit is its own step", async (context) => {
   const directory = mkdtempSync(join(tmpdir(), "measure-cli-"));
