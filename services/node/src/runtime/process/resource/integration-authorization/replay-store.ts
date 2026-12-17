@@ -17,8 +17,9 @@ import { parseJson, requireCommandInput } from "./policy.js";
  * store:
  *
  * - The store keeps the latest clock time any command brought, the
- *   high-water mark. A command raises it before its own transaction, so it
- *   holds even when the store refuses that command.
+ *   high-water mark. A command whose input the store accepted raises it
+ *   before its own transaction, so it holds even when the store then
+ *   refuses that command.
  * - What already happened, a permit or a revocation settling, records the
  *   clock's time or the high-water mark, whichever is later, and the store
  *   never refuses it: recorded times never move backward.
@@ -27,22 +28,13 @@ import { parseJson, requireCommandInput } from "./policy.js";
  *   mark. It then judges expiry at a time no earlier than any it saw, so an
  *   expired plan or permit never becomes valid again.
  */
-const RAISE_CLOCK_SQL = `INSERT INTO integration_authorization_clock (singleton, high_water_ms)
- VALUES (1, ?)
- ON CONFLICT (singleton) DO UPDATE
- SET high_water_ms = max(high_water_ms, excluded.high_water_ms)`;
+const RAISE_CLOCK_SQL = `UPDATE integration_authorization_clock
+ SET high_water_ms = ?
+ WHERE singleton = 1 AND high_water_ms < ?`;
 
 const decodeHighWaterRow = Schema.decodeUnknownOption(
   Schema.Struct({ highWaterMs: Schema.Number }),
 );
-
-/** Raises the high-water mark to `recordedAtMs`, outside any transaction. */
-const raiseStoreClock = (
-  database: DatabaseSync,
-  recordedAtMs: number,
-): void => {
-  database.prepare(RAISE_CLOCK_SQL).run(recordedAtMs);
-};
 
 /** The latest clock time a command of this store brought. */
 const storeHighWaterMs = (database: DatabaseSync): number => {
@@ -58,6 +50,27 @@ const storeHighWaterMs = (database: DatabaseSync): number => {
     "storage_corrupt",
     "The integration authorization clock row is missing or malformed.",
   );
+};
+
+/**
+ * Raises the high-water mark to `recordedAtMs`, outside any transaction, for
+ * a command whose input the store accepted. A time at or behind the mark,
+ * including one before 1970, writes nothing.
+ */
+const raiseStoreClock = (
+  database: DatabaseSync,
+  recordedAtMs: number,
+): void => {
+  if (recordedAtMs <= storeHighWaterMs(database)) return;
+  try {
+    database.prepare(RAISE_CLOCK_SQL).run(recordedAtMs, recordedAtMs);
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_failed",
+      "The integration authorization store could not record the latest clock time.",
+      true,
+    );
+  }
 };
 
 /** The time a record of what already happened carries: never before `floorMs` or the high-water mark. */
@@ -172,10 +185,9 @@ export const withReplay = <TResult extends Record<string, unknown>>(
         readonly run: () => TResult;
       },
 ): ReplayResult<TResult> => {
-  const recordedAtMs = Date.parse(input.recordedAt);
-  if (Number.isFinite(recordedAtMs)) raiseStoreClock(database, recordedAtMs);
+  requireCommandInput(input);
+  raiseStoreClock(database, Date.parse(input.recordedAt));
   return runReplayTransaction(database, () => {
-    requireCommandInput(input);
     const existing = replayRow(database, input.commandId);
     if (existing !== undefined) {
       assertReplayMatchesInput(existing, input);

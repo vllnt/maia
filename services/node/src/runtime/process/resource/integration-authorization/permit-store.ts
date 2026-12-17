@@ -908,6 +908,33 @@ const requireRevocationStartedAtMs = (
 };
 
 /**
+ * A `cleanup_unknown` that fences its authorization never records before the
+ * authorization's creation, or its revocation's start while it revokes. A
+ * dispatching permit never fences, so it has no such floor.
+ */
+const cleanupUnknownFloorMs = (
+  database: DatabaseSync,
+  input: PermitSettleInput,
+  permit: PermitRow,
+): number => {
+  if (input.reason !== "cleanup_unknown" || permit.state === "dispatching")
+    return 0;
+  const authorization = readAuthorizationRevision(
+    database,
+    input.integration,
+    permit.authorizationRevision,
+  );
+  if (authorization?.state === "revoking")
+    return requireRevocationStartedAtMs(authorization.revocationStartedAt);
+  return authorization?.state === "active"
+    ? parseNodeClockRecordedAtMs(
+        authorization.createdAt,
+        "The authorization creation timestamp",
+      )
+    : 0;
+};
+
+/**
  * The time a settlement records. A permit settles because its process
  * ended, which no refusal can undo, so a wall clock that stepped back never
  * refuses it: the settlement records the latest time the store or this
@@ -931,7 +958,10 @@ const readSettleContext = (
   const recorded = recordedTimeAfter(
     database,
     { recordedAt: input.recordedAt, recordedAtMs: clockMs },
-    latestPermitLifecycleTimestampMs(permit),
+    Math.max(
+      latestPermitLifecycleTimestampMs(permit),
+      cleanupUnknownFloorMs(database, input, permit),
+    ),
   );
   return { clockMs, permit, ...recorded };
 };

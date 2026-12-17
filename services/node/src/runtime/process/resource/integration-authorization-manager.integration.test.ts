@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Effect, Fiber, Ref, Scope, Stream } from "effect";
+import { Clock, Effect, Exit, Fiber, Ref, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -32,6 +32,7 @@ import {
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
 import { makeTestProcessResourceManager } from "./testing.js";
+import type { ProcessTreeContainmentChecker } from "./tree/index.js";
 
 // A read's probe at the authorization manager, over a real database file: its
 // turn, its wait, and what settles its permit.
@@ -107,6 +108,7 @@ const createWrappedManager = Effect.fn("ProbeTurnsTest.wrap")(function* (
     authorization?: ProcessLaunchAuthorization,
   ) => ReturnType<ProcessResourceManagerService["spawn"]> = () =>
     Effect.succeed(fakeManaged()),
+  checkContainment?: ProcessTreeContainmentChecker,
 ) {
   const authorizedCalls = yield* Ref.make<readonly AuthorizedCall[]>([]);
   const manager = {
@@ -126,6 +128,7 @@ const createWrappedManager = Effect.fn("ProbeTurnsTest.wrap")(function* (
     readonly [processResourceManagerAuthorizedSpawn]: unknown;
   };
   const wrapped = yield* withCodexIntegrationAuthorization({
+    ...(checkContainment === undefined ? {} : { checkContainment }),
     databasePath,
     enabled: true,
     manager,
@@ -770,6 +773,84 @@ const sessionPermitTimes = (databasePath: string) => {
 };
 
 const clockAt = (iso: string) => TestClock.setTime(Date.parse(iso));
+
+/**
+ * The test clock with its wall-clock reads moved by `offset`, which the
+ * test sets later; its monotonic clock and its sleeps stay the test clock's.
+ */
+const steppedWallClock = (offset: { millis: number }) =>
+  TestClock.testClockWith((testClock) =>
+    Effect.succeed({
+      ...testClock,
+      currentTimeMillis: Effect.sync(
+        () => testClock.currentTimeMillisUnsafe() + offset.millis,
+      ),
+      currentTimeMillisUnsafe: () =>
+        testClock.currentTimeMillisUnsafe() + offset.millis,
+      currentTimeNanos: Effect.sync(
+        () =>
+          testClock.currentTimeNanosUnsafe() +
+          BigInt(offset.millis) * 1_000_000n,
+      ),
+      currentTimeNanosUnsafe: () =>
+        testClock.currentTimeNanosUnsafe() + BigInt(offset.millis) * 1_000_000n,
+    }),
+  );
+
+describe("recovery of a started permit after a crash at the integration authorization manager", () => {
+  it("counts the previous host's grace on the monotonic clock while the wall clock steps back", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const offset = { millis: 0 };
+    const stepBackOnFirstCheck: ProcessTreeContainmentChecker = () =>
+      Effect.sync(() => {
+        offset.millis = -21 * 60_000;
+        return "alive" as const;
+      });
+    const recovered = await runProbeTurns(
+      Effect.gen(function* () {
+        const crashed = yield* Scope.make();
+        const before = yield* createWrappedManager(databasePath).pipe(
+          Scope.provide(crashed),
+        );
+        yield* before.wrapped
+          .spawn(sessionRequest("before-crash"))
+          .pipe(Scope.provide(crashed));
+        const launch = codexLaunch(yield* Ref.get(before.authorizedCalls));
+        yield* launch.onPreparedToStart("process_before_crash", linuxTree);
+        const clock = yield* steppedWallClock(offset);
+        const restarted = yield* Scope.make();
+        const restart = yield* createWrappedManager(
+          databasePath,
+          undefined,
+          stepBackOnFirstCheck,
+        ).pipe(
+          Scope.provide(restarted),
+          Effect.provideService(Clock.Clock, clock),
+          Effect.forkDetach,
+        );
+        yield* Effect.forEach(
+          Array.from({ length: 90 }),
+          () => TestClock.adjust("100 millis"),
+          { discard: true },
+        );
+        const permits = readCrashPermits(databasePath).permits;
+        if (restart.pollUnsafe() === undefined) return permits;
+        yield* Fiber.join(restart);
+        yield* Scope.close(restarted, Exit.void);
+        return permits;
+      }),
+    );
+    expect(offset.millis).toBe(-21 * 60_000);
+    expect(recovered).toEqual([
+      {
+        containment: "linux_cgroup_parent",
+        reason: "cleanup_unknown",
+        state: "terminal",
+      },
+    ]);
+  });
+});
 
 describe("a Session launch at the integration authorization manager", () => {
   it("records where a started tree lives with its permit", async () => {

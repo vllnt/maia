@@ -30,7 +30,7 @@ import {
   requireHexDigest,
 } from "./policy.js";
 import { projectPlan } from "./projection.js";
-import { withReplay } from "./replay-store.js";
+import { requireClockCaughtUp, withReplay } from "./replay-store.js";
 
 type ValidatedPlanTarget<TIntegration extends VendorIntegration> = {
   readonly adapterVersion: string;
@@ -278,6 +278,7 @@ const runCreateIntegrationPlan = <TIntegration extends VendorIntegration>(
     assertExistingPlanCompatible(existing, candidate);
     return { method, plan: projectPlan(existing, input.integration) };
   }
+  requireClockCaughtUp(database, candidate.createdAtMs);
   insertPlan(database, input.recordedAt, candidate);
   const inserted = loadPlanOrCorrupt(database, candidate.planId);
   return { method, plan: projectPlan(inserted, input.integration) };

@@ -263,4 +263,101 @@ describe("integration authorization storage under a wall clock that steps back",
     });
     database.close();
   });
+
+  it("clamps a settlement from before 1970 to the latest time it recorded", () => {
+    const database = createDatabase();
+    const permitId = startAheadOfClock(database);
+    const settled = settleCodexIntegrationPermit(database, {
+      commandId: "command_settle_before_epoch",
+      permitId,
+      reason: "completed",
+      recordedAt: "1969-12-31T23:59:59.000Z",
+      requestDigest: "digest-settle-before-epoch",
+    });
+    expect(settled.permit.terminalAt).toBe("2026-08-16T14:21:02.200Z");
+    database.close();
+  });
+
+  it("does not raise the high-water mark for a command the store refuses as malformed", () => {
+    const database = createDatabase();
+    expect(
+      refusal(() =>
+        createPlan(database, {
+          commandId: "",
+          planId: "plan_malformed_ahead",
+          recordedAt: "2099-01-01T00:00:00.000Z",
+          requestDigest: "digest-plan-malformed-ahead",
+        }),
+      ),
+    ).toMatchObject({
+      code: "storage_failed",
+      message: expect.stringMatching(/command identifier/u),
+    });
+    expect(() => dispatchAheadOfClock(database)).not.toThrow();
+    database.close();
+  });
+
+  it("refuses to create a plan while the clock is behind the high-water mark", () => {
+    const database = createDatabase();
+    createPlan(database, {
+      commandId: "command_plan_ahead",
+      planId: "plan_ahead",
+      recordedAt: "2026-08-16T14:21:00.000Z",
+      requestDigest: "digest-plan-ahead",
+    });
+    expect(
+      refusal(() =>
+        createPlan(database, {
+          commandId: "command_plan_behind",
+          planId: "plan_behind",
+          recordedAt: "2026-08-16T14:00:00.000Z",
+          requestDigest: "digest-plan-behind",
+        }),
+      ),
+    ).toMatchObject(clockBehind);
+    database.close();
+  });
+
+  it("settles a removal cleanup_unknown from behind, at the revocation's start", () => {
+    const database = createDatabase();
+    startAheadOfClock(database);
+    beginCodexIntegrationRevocation(database, {
+      commandId: "command_remove_unknown_clock_back",
+      recordedAt: "2026-08-16T14:21:03.000Z",
+      requestDigest: "digest-remove-unknown-clock-back",
+    });
+    const settled = settleCodexIntegrationRevocation(database, {
+      commandId: "command_remove_settle_unknown_clock_back",
+      outcome: "cleanup_unknown",
+      recordedAt: "2026-08-16T14:00:06.000Z",
+      requestDigest: "digest-remove-settle-unknown-clock-back",
+    });
+    expect(settled).toMatchObject({
+      authorization: { state: "cleanup_unknown" },
+      recordedAt: "2026-08-16T14:21:03.000Z",
+    });
+    database.close();
+  });
+
+  it("fences cleanup_unknown at the revocation's start even when the high-water mark lags it", () => {
+    const database = createDatabase();
+    const permitId = startAheadOfClock(database);
+    beginCodexIntegrationRevocation(database, {
+      commandId: "command_revoke_lagging_mark",
+      recordedAt: "2026-08-16T14:21:03.000Z",
+      requestDigest: "digest-revoke-lagging-mark",
+    });
+    database
+      .prepare("UPDATE integration_authorization_clock SET high_water_ms = ?")
+      .run(Date.parse("2026-08-16T14:21:02.200Z"));
+    const settled = settleCodexIntegrationPermit(database, {
+      commandId: "command_settle_lagging_mark",
+      permitId,
+      reason: "cleanup_unknown",
+      recordedAt: "2026-08-16T14:00:05.000Z",
+      requestDigest: "digest-settle-lagging-mark",
+    });
+    expect(settled.permit.terminalAt).toBe("2026-08-16T14:21:03.000Z");
+    database.close();
+  });
 });
