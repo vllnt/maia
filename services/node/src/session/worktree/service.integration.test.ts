@@ -390,6 +390,11 @@ it.live.skipIf(!installed)(
       expect(refused.code).toBe("browser_preview_failed");
       expect(running(marker)).toBe(false);
       expect(yield* listening(preview.port)).toBe(false);
+      expect(
+        browserEvents(preview).filter(
+          ({ kind }) => kind === "browser.preview.stopped",
+        ),
+      ).toEqual([]);
     }).pipe(Effect.scoped),
 );
 

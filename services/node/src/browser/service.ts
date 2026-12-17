@@ -17,7 +17,14 @@ import {
   type LocalNodeSuccessResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
-import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
+import {
+  Deferred,
+  Effect,
+  Option,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
 import { constVoid } from "effect/Function";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
@@ -681,6 +688,7 @@ const makePreviews = (
   Effect.gen(function* () {
     const previews: Previews = {
       ...(previewServers === undefined ? {} : { previewServers }),
+      closed: yield* Deferred.make<true>(),
       host,
       onEnded: recordPreviewEnding({ database, semaphore }),
       ports: new Map(),
