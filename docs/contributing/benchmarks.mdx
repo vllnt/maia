@@ -1494,7 +1494,12 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   cap and where each profile keeps `maia.sqlite` and `loopback-port`
   under `runtime.root`, and stops it. Last, it creates one Session, waits
   for it to go idle, and reads `maia session placement show` for a
-  second. The verifier (`stories/verifiers/node-settings.mjs`) reads the
+  second. Between the bad values and the cap, with the Node stopped, it
+  runs `maia-node` itself: `release --help` and `state --help`,
+  `--json release status` and `release status --json`, then, over a
+  `config.toml` that is no TOML, `--json release --help` and
+  `--json release status`. The verifier
+  (`stories/verifiers/node-settings.mjs`) reads the
   runner's record and the Node: the Node first had the documented
   defaults, a cap of 8 and 2 account slots; the cap was 5 at start and
   stayed 5 after the change while it ran; after the restart it is 1, not
@@ -1507,8 +1512,17 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   with no `saturation`, 1 active of 1; and the Node holds one
   `codex-cli` account with the file's 3 slots, not the default, the
   plan's Project, the account's active grant to it, and one receipt each
-  for the account's and the Project's creation. The clock (`settings`)
-  runs from the first `maia node start` to the verifier's pass.
+  for the account's and the Project's creation. Each group's `--help`
+  must exit 0 and print that group's usage lines and its one command
+  alone; a leading `--json` must exit 0 with the same `release.status`
+  answer as the trailing one; and over the broken file
+  `--json release --help` must exit 0 with the release group's help as
+  JSON and nothing on standard error, while `--json release status`
+  exits 70, as
+  [the settings page](../getting-started/settings.mdx) promises that a
+  command group's `--help` never reads the file, wherever `--json`
+  stands. The clock (`settings`) runs from the first `maia node start`
+  to the verifier's pass.
 - `setup-file` (row setup.config): each run is a fresh root whose Node
   was never set up, and drives what
   [Set a host up from a file](../getting-started/setup-from-a-file.mdx)
