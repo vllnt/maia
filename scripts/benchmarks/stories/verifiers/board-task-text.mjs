@@ -1,41 +1,68 @@
 import { readFileSync } from "node:fs";
 
-import { environment, expect, read, unsupported, verify } from "../verify.mjs";
+import {
+  environment,
+  expect,
+  read,
+  sessions,
+  unsupported,
+  verify,
+} from "../verify.mjs";
 
 /**
  * What the runner recorded (`MAIA_BENCH_EXPECTED`, a JSON file): the
- * Workspace; the exit code and error code of a create, an update and a plan
- * of a task whose text holds whitespace alone, and the task the update
- * named; and, for a post of spaces turned into a task and for a person's
- * task with a checklist, the task and the dry run of its delegation. The
- * verifier checks the CLI refused each blank text before it reached the Node,
- * the blank task's goal names it, the checklist's definition of done holds
- * whole, clean lines, and the Workspace holds the story's three tasks and
- * no other.
- * @typedef {Readonly<{ code?: unknown; error?: unknown; result?: unknown }>} Answer
+ * Workspace; how the CLI answered a create, an update and a plan of a task
+ * whose text holds whitespace alone, and how the Node answered a create
+ * sent past the CLI; the task the update named; and the task a post of
+ * spaces became and a person's task with a checklist. The verifier asks
+ * the Node for the rest: each task's delegation preview, the titled
+ * task, the Workspace's tasks and the Sessions.
+ * @typedef {Readonly<{ code?: unknown; error?: unknown }>} Answer
+ * @typedef {Readonly<{ code?: unknown; status?: unknown }>} Posted
  * @typedef {Readonly<{ dod?: ReadonlyArray<Readonly<{ text?: unknown }>>; text?: unknown }>} Goal
  * @typedef {Readonly<{ executor?: unknown; goal?: Goal; taskId?: unknown }>} Preview
- * @typedef {Readonly<{ preview?: Answer; task?: unknown }>} Delegation
- * @typedef {Readonly<{ create?: Answer; plan?: Answer; titled?: unknown; update?: Answer }>} Refused
+ * @typedef {Readonly<{ revision?: unknown; state?: unknown; text?: unknown; title?: unknown }>} Task
+ * @typedef {Readonly<{ task?: unknown }>} Delegation
+ * @typedef {Readonly<{ create?: Answer; node?: Posted; plan?: Answer; titled?: unknown; update?: Answer }>} Refused
  * @typedef {Readonly<{ blank?: Delegation; checklist?: Delegation; refused?: Refused; workspace?: unknown }>} Run
+ * @typedef {Readonly<{ blank: string; checklist: string; titled: string }>} Ids
  */
 
-/** The code and exit of a command whose input the CLI refuses before it sends it. */
-const INVALID = "invalid_argument";
-const USAGE_EXIT = 64;
+/**
+ * The refusals board.mdx documents for a text of whitespace alone: the
+ * CLI's, before it sends the text, and the Node's.
+ */
+const REFUSALS = [
+  { code: 64, error: "invalid_argument" },
+  { code: 70, error: "frame_invalid" },
+];
+
+/** The HTTP status of the Node's `frame_invalid`. */
+const BAD_REQUEST = 400;
+
+/** The title of the task whose text the story tried to blank. */
+const TITLE = "Check the board task text.";
 
 /** The definition of done of a task whose text holds no open checklist line. */
 const DEFAULT_DONE = "PR merged, or the result stated";
 
+/** The person and laptop emoji, joined, and a non-joiner (U+200C). */
+const CODER = `${String.fromCodePoint(128_105)}${String.fromCodePoint(8205)}${String.fromCodePoint(128_187)}`;
+const NON_JOINER = String.fromCodePoint(8204);
+
 /**
- * The definition of done the checklist task drafts: the override and the
- * carriage return dropped, the zero-width space line skipped, and the long
- * line cut to the whole characters within 1,024 bytes.
+ * The definition of done the checklist task drafts: the override, the
+ * carriage return and the separators dropped, the joiners kept, the
+ * zero-width space line skipped, and each long line cut to the whole
+ * characters within 1,024 bytes.
  */
 const CHECKLIST_DONE = [
   "Check the override line",
   "Close the CRLF line",
+  `Keep the ${CODER} and a${NON_JOINER}b joiners`,
+  "Drop theline and theparagraph separators",
   "é".repeat(512),
+  "a".repeat(1022),
 ];
 
 /** The runner's record. @returns {Run} */
@@ -49,38 +76,78 @@ const recorded = () => {
 /** A value as JSON text, for a reason. @param {unknown} value */
 const shown = (value) => JSON.stringify(value) ?? "nothing";
 
+/** The story's three tasks, distinct. @param {Run} run @returns {Ids} */
+const idsOf = ({ blank, checklist, refused }) => {
+  const ids = {
+    blank: blank?.task,
+    checklist: checklist?.task,
+    titled: refused?.titled,
+  };
+  const all = Object.values(ids);
+  expect(
+    all.every((id) => typeof id === "string" && id !== "") &&
+      new Set(all).size === 3,
+    `the run names no three tasks: ${shown(ids)}`,
+  );
+  return /** @type {Ids} */ (ids);
+};
+
 /**
- * The CLI refused each blank text as an invalid argument, before it sent
- * it. @param {Refused | undefined} refused
+ * The CLI refused each blank text as board.mdx documents, and the Node
+ * refused the create sent past the CLI as `frame_invalid`.
+ * @param {Refused | undefined} refused
  */
 const checkRefused = (refused) => {
   const commands = /** @type {const} */ (["create", "update", "plan"]);
   commands.forEach((command) => {
     const answer = refused?.[command];
     expect(
-      answer?.code === USAGE_EXIT && answer.error === INVALID,
-      `board tasks ${command} with a text of whitespace alone exited ${shown(answer?.code)} with ${shown(answer?.error ?? "no error")}, not ${String(USAGE_EXIT)} with ${INVALID}`,
+      REFUSALS.some(
+        ({ code, error }) => answer?.code === code && answer.error === error,
+      ),
+      `board tasks ${command} with a text of whitespace alone exited ${shown(answer?.code)} with ${shown(answer?.error ?? "no error")}, not 64 with invalid_argument or 70 with frame_invalid`,
     );
   });
+  const node = refused?.node;
+  expect(
+    node?.status === BAD_REQUEST && node.code === "frame_invalid",
+    `the Node answered a create of whitespace alone sent past the CLI with ${shown(node?.status)} and ${shown(node?.code ?? "no error")}, not ${String(BAD_REQUEST)} with frame_invalid`,
+  );
+};
+
+/** `board tasks show` of `task`, from the Node. @param {string} task @returns {Task} */
+const shownTask = (task) =>
+  /** @type {{ task?: Task }} */ (read("board", "tasks", "show", task)).task ??
+  {};
+
+/** The titled task kept its text and its first revision. @param {Ids} ids */
+const checkTitled = ({ titled }) => {
+  const task = shownTask(titled);
+  expect(
+    task.title === TITLE && task.revision === "1" && task.state === "ready",
+    `the titled task reads ${shown(task.title)}, ${shown(task.state)} at revision ${shown(task.revision)}, not ${shown(TITLE)}, ready at 1`,
+  );
 };
 
 /**
- * The dry run of a delegation answered a preview of `task` for the
- * stand-in's harness. @param {Delegation | undefined} delegation @param {string} name
- * @returns {Goal}
+ * The Node's preview of a delegation of `task` to the stand-in's harness,
+ * asked again. @param {string} task @param {string} name @returns {Goal}
  */
-const previewOf = (delegation, name) => {
-  const answer = delegation?.preview;
-  expect(
-    answer?.code === 0,
-    `the dry run of the ${name} task's delegation exited ${shown(answer?.code)} with ${shown(answer?.error)}`,
+const previewOf = (task, name) => {
+  const preview = /** @type {Preview} */ (
+    read(
+      "board",
+      "tasks",
+      "delegate",
+      task,
+      "--harness",
+      "codex-cli",
+      "--dry-run",
+    )
   );
-  const preview = /** @type {Preview | undefined} */ (answer.result);
   expect(
-    typeof delegation?.task === "string" &&
-      preview?.taskId === delegation?.task &&
-      preview.executor === "codex-cli",
-    `the dry run of the ${name} task previewed ${shown(preview?.taskId)} on ${shown(preview?.executor)}, not ${shown(delegation?.task)} on codex-cli`,
+    preview.taskId === task && preview.executor === "codex-cli",
+    `the dry run of the ${name} task previewed ${shown(preview.taskId)} on ${shown(preview.executor)}, not ${task} on codex-cli`,
   );
   return preview.goal ?? {};
 };
@@ -90,11 +157,11 @@ const doneOf = (goal) => (goal.dod ?? []).map(({ text }) => text);
 
 /**
  * The blank task's goal names it and keeps the default definition of
- * done. @param {Delegation | undefined} delegation
+ * done. @param {Ids} ids
  */
-const checkBlank = (delegation) => {
-  const goal = previewOf(delegation, "blank");
-  const named = `Work on board task ${String(delegation?.task)}.`;
+const checkBlank = ({ blank }) => {
+  const goal = previewOf(blank, "blank");
+  const named = `Work on board task ${blank}.`;
   expect(
     goal.text === named,
     `the blank task's goal reads ${shown(goal.text)}, not ${shown(named)}`,
@@ -106,11 +173,17 @@ const checkBlank = (delegation) => {
 };
 
 /**
- * The checklist task's definition of done holds its open lines, whole and
- * clean. @param {Delegation | undefined} delegation
+ * The checklist task's goal is its text, and its definition of done
+ * holds its open lines, whole and clean. @param {Ids} ids
  */
-const checkChecklist = (delegation) => {
-  const done = doneOf(previewOf(delegation, "checklist"));
+const checkChecklist = ({ checklist }) => {
+  const goal = previewOf(checklist, "checklist");
+  const { text } = shownTask(checklist);
+  expect(
+    typeof text === "string" && goal.text === text,
+    `the checklist task's goal reads ${shown(goal.text)}, not its text ${shown(text)}`,
+  );
+  const done = doneOf(goal);
   expect(
     shown(done) === shown(CHECKLIST_DONE),
     `the checklist task's definition of done is ${shown(done)}, not ${shown(CHECKLIST_DONE)}`,
@@ -118,27 +191,42 @@ const checkChecklist = (delegation) => {
 };
 
 /**
- * The Workspace holds the three tasks the story made, and none of the
- * refused ones. @param {Run} run
+ * The Workspace holds the three tasks the story made, each ready, and none
+ * of the refused ones, on one page. @param {unknown} workspace @param {Ids} ids
  */
-const checkWorkspace = ({ blank, checklist, refused, workspace }) => {
+const checkWorkspace = (workspace, { blank, checklist, titled }) => {
   expect(typeof workspace === "string", "the runner recorded no Workspace");
-  /** @type {{ items?: ReadonlyArray<{ id?: unknown }> }} */
+  /** @type {{ items?: ReadonlyArray<{ id?: unknown; state?: unknown }>; nextCursor?: unknown }} */
   const listed = /** @type {never} */ (
     read("board", "tasks", "list", "--workspace", workspace)
   );
-  const held = (listed.items ?? []).map(({ id }) => id).toSorted();
-  const made = [refused?.titled, blank?.task, checklist?.task].toSorted();
+  expect(
+    listed.nextCursor === undefined,
+    `the Workspace's tasks run past one page, to ${shown(listed.nextCursor)}`,
+  );
+  const held = (listed.items ?? [])
+    .map(({ id, state }) => `${String(id)} ${String(state)}`)
+    .toSorted();
+  const made = [titled, blank, checklist].map((id) => `${id} ready`).toSorted();
   expect(
     shown(held) === shown(made),
     `the Workspace holds the tasks ${shown(held)}, not the story's ${shown(made)}`,
   );
 };
 
+/** The dry runs started no Session. */
+const checkNoSession = () => {
+  const started = sessions().length;
+  expect(started === 0, `the Node holds ${String(started)} Sessions, not 0`);
+};
+
 verify(import.meta.url, () => {
   const run = recorded();
+  const ids = idsOf(run);
   checkRefused(run.refused);
-  checkBlank(run.blank);
-  checkChecklist(run.checklist);
-  checkWorkspace(run);
+  checkTitled(ids);
+  checkBlank(ids);
+  checkChecklist(ids);
+  checkWorkspace(run.workspace, ids);
+  checkNoSession();
 });

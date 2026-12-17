@@ -3,17 +3,20 @@ import { join } from "node:path";
 
 import { cli, runProgram, textAt } from "./measure-node.mjs";
 import { at } from "./onboarding-drive.mjs";
+import { answerOf, fileUnder, loopbackApi, operation } from "./reach-probe.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
  * The board-task-text story, on a default Node: the CLI refuses a task
- * text of whitespace alone when a person creates, updates or plans a task, and a
- * delegation drafts a goal from any task. A post of spaces, turned into a
- * task, drafts `Work on board task <id>.`; a task whose checklist holds a
- * right-to-left override, a line of a zero-width space alone, a CRLF line
- * and a line past the goal's line bound in multi-byte text drafts a
- * definition of done of whole, clean lines. Each delegation is a dry run,
- * so no Session starts.
+ * text of whitespace alone when a person creates, updates or plans a task,
+ * and so does the Node when a create reaches its operations API past the
+ * CLI. A delegation drafts a goal from any task. A post of spaces, turned
+ * into a task, drafts `Work on board task <id>.`; a task whose checklist
+ * holds a right-to-left override, a line of a zero-width space alone, a
+ * CRLF line, joiners, line and paragraph separators, and lines past the
+ * goal's line bound in multi-byte text drafts a definition of done of
+ * whole, clean lines. Each delegation is a dry run, so no Session starts;
+ * the verifier asks the Node for each preview again.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
@@ -36,17 +39,39 @@ const TITLE = "Check the board task text.";
 export const LONG_LINE = "é".repeat(600);
 
 /**
+ * A text whose 4-byte character straddles the bound: 1,022 one-byte
+ * characters, the emoji at bytes 1,023 to 1,026, then one more.
+ */
+export const STRADDLING_LINE = `${"a".repeat(1022)}${String.fromCodePoint(128_512)}b`;
+
+/** Characters a checklist line holds, by code point. */
+const OVERRIDE = String.fromCodePoint(8238);
+const ZERO_WIDTH_SPACE = String.fromCodePoint(8203);
+const JOINER = String.fromCodePoint(8205);
+const NON_JOINER = String.fromCodePoint(8204);
+const LINE_SEPARATOR = String.fromCodePoint(8232);
+const PARAGRAPH_SEPARATOR = String.fromCodePoint(8233);
+const CODER = `${String.fromCodePoint(128_105)}${JOINER}${String.fromCodePoint(128_187)}`;
+
+/**
  * A person's task with a checklist: a line with a right-to-left override,
- * a line of a zero-width space alone, a line that ends in CRLF and a line
- * past the bound.
+ * a line of a zero-width space alone, a line that ends in CRLF, a line
+ * with a joiner and a non-joiner, a line with a line and a paragraph
+ * separator, and two lines past the bound.
  */
 export const CHECKLIST = [
   "Clean the checklist lines.",
-  "- [ ] Check the \u202Eoverride line",
-  "- [ ] \u200B",
+  `- [ ] Check the ${OVERRIDE}override line`,
+  `- [ ] ${ZERO_WIDTH_SPACE}`,
   "- [ ] Close the CRLF line\r",
+  `- [ ] Keep the ${CODER} and a${NON_JOINER}b joiners`,
+  `- [ ] Drop the${LINE_SEPARATOR}line and the${PARAGRAPH_SEPARATOR}paragraph separators`,
   `- [ ] ${LONG_LINE}`,
+  `- [ ] ${STRADDLING_LINE}`,
 ].join("\n");
+
+/** The command ID of the create the story sends past the CLI. */
+const RAW_COMMAND = "board-task-text-past-the-cli";
 
 /**
  * The exit code of `maia --json <arguments>`, and the error code it printed
@@ -108,8 +133,27 @@ const blankPlan = async (fixture) => {
 };
 
 /**
- * The three refusals: a create, an update of a task the story made and a
- * plan, each with the blank text.
+ * What the Node answered a create of a task with the blank text, sent to
+ * its operations API with the operator's bearer, as the SDK's HTTP
+ * transport sends it: past the CLI's own check. The token never leaves
+ * the run. @param {Guarded} fixture @param {string} workspace
+ */
+const pastTheCli = async (fixture, workspace) =>
+  answerOf(await loopbackApi(fixture), {
+    body: operation("board.task.create", {
+      commandId: RAW_COMMAND,
+      path: PATH,
+      text: BLANK,
+      workspaceId: workspace,
+    }),
+    headers: {
+      authorization: `Bearer ${await fileUnder(fixture, "auth.token")}`,
+    },
+  });
+
+/**
+ * The four refusals: a create, an update of a task the story made and a
+ * plan through the CLI, each with the blank text, and a create past it.
  * @param {Guarded} fixture @param {string} workspace
  */
 const refusals = async (fixture, workspace) => {
@@ -136,7 +180,8 @@ const refusals = async (fixture, workspace) => {
     "--workspace",
     workspace,
   ]);
-  return { create, plan, titled, update };
+  const node = await pastTheCli(fixture, workspace);
+  return { create, node, plan, titled, update };
 };
 
 /**
@@ -200,7 +245,7 @@ export const boardTaskText = verifiedKpi({
     await writeFile(path, JSON.stringify(run), { mode: 0o600 });
     return { ["MAIA_BENCH_EXPECTED"]: path };
   },
-  note: "a person's board task create, update and plan with a text of whitespace alone are each refused; a post of spaces turned into a task, and a task whose checklist holds a right-to-left override, a zero-width space line, a CRLF line and a line past 1,024 bytes, each delegate in a dry run to codex-cli: the verifier checks the goal names the task and the definition of done holds whole, clean lines, and that the Workspace holds only the tasks the story made",
+  note: "a person's board task create, update and plan with a text of whitespace alone are each refused by the CLI, and a create sent past it by the Node; a post of spaces turned into a task, and a task whose checklist holds a right-to-left override, a zero-width space line, a CRLF line, joiners, line and paragraph separators and two lines past 1,024 bytes, each delegate in a dry run to codex-cli: the verifier asks the Node for each preview again and checks the goal names the task and the definition of done holds whole, clean lines, that the titled task kept its text, that the Workspace holds only the tasks the story made and that no Session started",
   series: "board-task-text",
   story: "board-task-text",
 });
