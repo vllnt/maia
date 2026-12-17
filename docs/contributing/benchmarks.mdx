@@ -1151,7 +1151,7 @@ session.setup.completed,session.teardown.completed`), each Session has
   run's record and the Node, as
   [Preview the Project's dev server](../getting-started/session-browser.mdx#preview-the-projects-dev-server)
   promises: both processes of the server ran while the start waited,
-  the stop exited 0, the start failed with `browser_preview_failed`, no
+  the start still waited when the stop went out, the stop exited 0, the start failed with `browser_preview_failed`, no
   process of the server runs, and the Node holds the Session as
   `stopped`. The story covers that one promise of the row. It leaves
   unproven the CLI's setup confirm for a Project with a dev command, a
@@ -1920,18 +1920,19 @@ Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
 `preview-stop.test.mjs` runs the preview-stop verifier on what the
-published 0.1.0-canary.440 did, recorded in
+published 0.1.0-canary.440 did (run 50137116339), recorded in
 `scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
 the Node's answer to `maia session show`. It fails the verifier, for
 its own reason, on a dev server process left running, a start that
 answered as if the server listened, failed with another code or printed
 none, a failed stop, a Session the Node still runs, a run that recorded
-no Session, a server that never ran, and a stop sent once one process of
-the server ran, not both. The runner's own `preview-stop.test.mjs` runs
+no Session, a server that never ran, a stop sent once one process of
+the server ran, not both, and a stop sent once the start had answered. The runner's own `preview-stop.test.mjs` runs
 it against a stand-in CLI
 (`scripts/fixtures/bench-stories/fake-preview-maia.sh`): a stop that
 ends the server before it answers passes the verifier, and one that
-answers first and ends the server 5 seconds later fails it.
+answers first and ends the server 5 seconds later fails it, and so
+does a stop that goes out once the start failed on its own.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result

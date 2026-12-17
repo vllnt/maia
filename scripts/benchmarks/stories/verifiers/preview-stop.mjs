@@ -5,11 +5,12 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 /**
  * What the runner recorded (`MAIA_BENCH_EXPECTED`, a JSON file): the count
  * of the dev server's processes while the preview's start waited for it to
- * listen (`before`) and once the start answered (`after`), and the exit
- * code and error code of the start and of the Session's stop, and the
- * Session, which the verifier reads from the Node.
+ * listen (`before`) and once the stop and the start answered (`after`),
+ * the exit code and error code of the start and of the Session's stop,
+ * whether the start still waited when the stop went out (`waiting`), and
+ * the Session, which the verifier reads from the Node.
  * @typedef {Readonly<{ code?: unknown; error?: unknown }>} Exit
- * @typedef {Readonly<{ after?: unknown; before?: unknown; session?: unknown; start?: Exit; stop?: Exit }>} Run
+ * @typedef {Readonly<{ after?: unknown; before?: unknown; session?: unknown; start?: Exit; stop?: Exit; waiting?: unknown }>} Run
  */
 
 /** The code a preview start fails with once a stop ended it. */
@@ -47,11 +48,15 @@ const sessionStopped = (session) => {
 };
 
 verify(import.meta.url, () => {
-  const { after, before, session, start, stop } = recorded();
+  const { after, before, session, start, stop, waiting } = recorded();
   sessionStopped(session);
   expect(
     isCount(before) && before >= SERVER_PROCESSES,
     `${shown(before)} process(es) of the dev server ran while the start waited, not both`,
+  );
+  expect(
+    waiting === true,
+    `the preview start had answered before maia session stop went out (waiting: ${shown(waiting)})`,
   );
   expect(
     stop?.code === 0,

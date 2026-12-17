@@ -20,7 +20,7 @@ import { runCommand } from "../../lib/process.mjs";
  * its own reason.
  *
  * @typedef {{ code?: unknown; error?: unknown }} Exit
- * @typedef {{ after?: unknown; before?: unknown; session?: unknown; start: Exit; stop: Exit }} Run
+ * @typedef {{ after?: unknown; before?: unknown; session?: unknown; start: Exit; stop: Exit; waiting?: unknown }} Run
  * @typedef {{ body: { ok: boolean; result: { result: { session: Record<string, unknown> } } }; status?: number }} Reply
  * @typedef {Array<[string, Reply]>} World
  * @typedef {Readonly<{ record?: boolean; run?: (run: Run) => void; world?: (world: World) => void }>} Change one case's change
@@ -150,6 +150,11 @@ const MISTAKES = [
     "a stop sent once one process of the server ran, not both",
     { run: (run) => (run.before = 1) },
     /1 process\(es\) of the dev server ran while the start waited, not both/u,
+  ],
+  [
+    "a stop sent once the start had answered",
+    { run: (run) => (run.waiting = false) },
+    /the preview start had answered before maia session stop went out \(waiting: false\)/u,
   ],
   [
     "a count of what ran that is no count",

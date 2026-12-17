@@ -17,7 +17,8 @@ import { serverProcesses, stoppedWhileStarting } from "./preview-stop.mjs";
  * (`fake-preview-maia.sh`) whose preview start runs a dev server of two
  * processes, and the story's verifier on what the runner recorded. A stop
  * that ends the server before it answers passes; one that answers first
- * and ends the server later fails.
+ * and ends the server later fails, and so does a stop that goes out once
+ * the start failed on its own.
  *
  * @typedef {"at-once" | "late" | "on-its-own"} Stop how the stand-in's stop ends the server
  */
@@ -127,5 +128,15 @@ void test("a stop that answers first and ends the dev server 5 seconds later fai
   assert.match(
     verdict.reason,
     /2 process\(es\) of the dev server still ran once the stop and the start answered/u,
+  );
+});
+
+void test("a stop that goes out once the start failed on its own fails: the runner records that the start no longer waited", async () => {
+  const { run, verdict } = await ranWith("on-its-own");
+  assert.equal(run.waiting, false);
+  assert.equal(verdict.status, 1);
+  assert.match(
+    verdict.reason,
+    /the preview start had answered before maia session stop went out/u,
   );
 });
