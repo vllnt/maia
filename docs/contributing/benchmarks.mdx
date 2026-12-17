@@ -1414,6 +1414,50 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   plan's Project, the account's active grant to it, and one receipt each
   for the account's and the Project's creation. The clock (`settings`)
   runs from the first `maia node start` to the verifier's pass.
+- `setup-file` (row setup.config): each run is a fresh root whose Node
+  was never set up, and drives what
+  [Set a host up from a file](../getting-started/setup-from-a-file.mdx)
+  promises through `maia --json setup --config <file>`. Before the Node
+  first starts, eight bad files must each exit 64 with
+  `invalid_argument` and the page's words: a folder and a file over
+  8192 bytes (`must name a file of at most 8192 bytes`), text that is not
+  JSON, an unknown key (the message names the key), version 2, an
+  executor that is neither CLI and `maxSessions` 65 (`must hold {
+"version": 1`), and `--config` with `--max-sessions`. Each file holds
+  a plainly fake value that no output may print; where the fault is a
+  number (version 2, `maxSessions` 65), the file writes that key twice,
+  the fake value first, and JSON keeps the last. The
+  good file then exits 69 with `node_unavailable`, so the refusals came
+  before any Node answered. On the started Node, `--non-interactive`
+  without `--dry-run`, `--confirm-stdin` or `--yes` exits 64 naming the
+  three. Two previews with one `--command-id` give one digest and a third
+  with another gives another; a preview from a folder outside any Git
+  repository and one under `--no-project` have no Project or grant step
+  and say why in `noProject`. The first preview, piped to
+  `--confirm-stdin --no-project`, and the same preview confirmed with
+  `--config` naming a file of other choices, each exit 64 with the
+  stale-plan message, and the Node holds no account and no Project after
+  each refusal. A preview under `--no-project`, then `--non-interactive
+--yes`, which sets up the account and the Project, then that preview
+  piped back exits 70, `storage_conflict` and `changed since the
+  preview`, creating nothing. A preview with a Project step cannot show
+  this: the CLI refuses it with exit 64 once the Project exists, before
+  the Node checks the machine. The same `--yes` run again prints
+  `Already set up.`, exits 0 and leaves `maia receipt list` as it was. A
+  file listing only `claude-code`, missing or signed out in the fixture,
+  exits 66 with `resource_not_found` naming it. A reader pairing of the
+  same Node over loopback (`maia node pair --role reader`, then `maia
+node pair redeem`) reads `maia node status`, but its setup exits 77,
+  `role_denied`, at the preview; the confirmation step's refusal cannot
+  be reached for a reader, so the story does not claim it. After SIGTERM
+  the setup exits 69, and the Node starts again for the verifier
+  (`stories/verifiers/setup-file.mjs`), which checks each refusal's exit
+  code, `ok: false`, error code and words and the absent fake value, and
+  reads the Node: one enabled `codex-cli` account with the file's 3
+  Session slots, not the default, no `claude-code` account, the plan's
+  Project with the account's active grant, and one receipt each for the
+  account's and the Project's creation. The clock (`file`) runs from the
+  first setup command to the verifier's pass.
 - `node-reach` (row plat.selfhost): each run is a fresh root whose Node
   starts on its default settings. At each stage the runner reads where
   the Node's process tree listens from the kernel's socket table

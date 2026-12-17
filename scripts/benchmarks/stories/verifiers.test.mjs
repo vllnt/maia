@@ -687,6 +687,18 @@ const reachProc = writeProc(
   nodeReach.proc.foreign,
 );
 
+/** What the setup-file runner recorded and the replies its Node gave the verifier, from a run of this checkout's build (`setup-file.test.mjs` plants its mistakes). */
+const setupFile = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/setup-file.json"),
+      "utf8",
+    ),
+  )
+);
+const setupFileRun = join(scratch, "setup-file-run.json");
+writeFileSync(setupFileRun, JSON.stringify(setupFile.record));
+
 /** What a published canary did and answered in the provider-connect story: the run's record and the control Node's replies to the verifier's reads. */
 const providerConnect = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
@@ -758,6 +770,7 @@ const worldOf = (id) =>
     ["restore-source-stopped", restoredWorld],
     ["resume-after-kill", restartWorld],
     ["resume-after-restart", restartWorld],
+    ["setup-file", setupFile.world],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
     ["team-roles", teamTrail],
   ]).get(id) ?? healthyWorld(worldSize(id));
@@ -1234,6 +1247,7 @@ const RECORDS = {
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
+  ["setup-file"]: setupFileRun,
 };
 
 /**
@@ -2192,6 +2206,7 @@ const MUTATIONS = [
     ],
   ],
   ["node-settings", [["node status", nodeStatus(8)]]],
+  ["setup-file", [["connection list", ok("connection.list", { items: [] })]]],
   ["long-task", [[LIST, list(stuck)]]],
   ["multi-repository", [[LIST, list(stuck)]]],
   [
