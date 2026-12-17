@@ -92,14 +92,29 @@ const BAD = [
   ["runtime", "root", quoted],
 ];
 /**
- * Values the schema takes and the Node itself refuses, at start: a root
- * too long for its socket, and a certificate file it cannot read.
- * @type {Readonly<Record<"caUnreadable" | "rootTooLong", Setting>>}
+ * A value the schema takes and the Node itself refuses, at start: a
+ * certificate file it cannot read.
+ * @type {Setting}
  */
-const NODE_ONLY = {
-  caUnreadable: ["network", "ca_file", JSON.stringify(`/${PLANTED}/ca.pem`)],
-  rootTooLong: ["runtime", "root", JSON.stringify(`/${PLANTED}`.repeat(6))],
-};
+const CA_UNREADABLE = [
+  "network",
+  "ca_file",
+  JSON.stringify(`/${PLANTED}/ca.pem`),
+];
+
+/**
+ * Another such value: a root too long for the Node's socket, inside the
+ * fixture's root, where the launcher can make its compile cache, as it
+ * can in a root a person picks.
+ * @param {Guarded} fixture @returns {Setting}
+ */
+const rootTooLong = (fixture) => [
+  "runtime",
+  "root",
+  JSON.stringify(
+    join(fixture.root, ...Array.from({ length: 6 }, () => PLANTED)),
+  ),
+];
 
 /**
  * `text` with `key = value` in place of the key's line, or first in its
@@ -328,16 +343,21 @@ const refusals = (fixture, { base, config }) =>
   }, Promise.resolve([]));
 
 /**
- * What the Node's own program does with each `NODE_ONLY` value, and the
- * root's processes still running after both.
+ * What the Node's own program does with each value it alone refuses
+ * (`rootTooLong`, `CA_UNREADABLE`), and the root's processes still
+ * running after both.
  * @param {Guarded} fixture @param {Readonly<{ base: string; config: string }>} file
  */
 const nodeOnlyRefusals = async (fixture, { base, config }) => {
-  await withSetting(config, base, NODE_ONLY.rootTooLong);
-  const rootTooLong = exitOf(await nodeItself(fixture));
-  await withSetting(config, base, NODE_ONLY.caUnreadable);
+  await withSetting(config, base, rootTooLong(fixture));
+  const tooLong = exitOf(await nodeItself(fixture));
+  await withSetting(config, base, CA_UNREADABLE);
   const caUnreadable = exitOf(await nodeItself(fixture));
-  return { caUnreadable, rootTooLong, running: rootProcesses(fixture) };
+  return {
+    caUnreadable,
+    rootTooLong: tooLong,
+    running: rootProcesses(fixture),
+  };
 };
 
 /**
@@ -453,7 +473,7 @@ const capSteps = async (fixture, state, { base, config, sandbox }) => {
     ...(sandbox
       ? []
       : [/** @type {Setting} */ (["node", "host_authority", '"enabled"'])]),
-    NODE_ONLY.caUnreadable,
+    CA_UNREADABLE,
   );
   const whileRunning = await capOf(fixture);
   state.node = undefined;
