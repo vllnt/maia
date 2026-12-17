@@ -647,17 +647,18 @@ export const restarted = () => {
 /**
  * One run of a client that left in the middle of its turn, as the runner
  * recorded it: what the Node held before the send, the turn and its input,
- * how the client ended and the turn's state right after, the Node's PID,
- * and what a later client read once the turn ended.
+ * how the client ended and the turn's state right after, the state a
+ * read saw once the turn ended with no client attached, the Node's PID,
+ * and what a later client read then.
  * @typedef {Readonly<{ code: unknown; signal: unknown; state: unknown }>} Gone how the client ended, and its turn's state right after
  * @typedef {Readonly<{ answer: unknown; state: unknown }>} Later what `session turn wait` and `session turn show` told a later client
- * @typedef {Readonly<{ before: Held; client: Gone; input: unknown; later: Later; nodePid: unknown; session: unknown; turn: unknown }>} ClientRun
+ * @typedef {Readonly<{ alone: unknown; before: Held; client: Gone; input: unknown; later: Later; nodePid: unknown; session: unknown; turn: unknown }>} ClientRun
  */
 
 /**
  * A run's part of a Session's transcript: the messages after the
- * `recorded` ones, up to the first of a later run's turn; without a
- * recorded transcript, nothing.
+ * `recorded` ones, up to the first of a later run's turn in that Session;
+ * without a recorded transcript, nothing.
  * @param {string} id @param {number | undefined} recorded @param {ReadonlyArray<unknown>} laterTurns
  */
 const runTurn = (id, recorded, laterTurns) => {
@@ -667,16 +668,39 @@ const runTurn = (id, recorded, laterTurns) => {
 };
 
 /**
+ * A run's part of the transcript holds its turn alone: its input first,
+ * no other message from the person, and one message from the agent,
+ * last, with text. Resolves with that answer.
+ * @param {string} id @param {ReadonlyArray<Spoken>} tail @param {Readonly<{ input: unknown; working: string }>} turn
+ */
+const heldAlone = (id, tail, { input, working }) => {
+  const [asked] = tail;
+  const [answered] = answersOf(tail, working);
+  const by = (/** @type {string} */ role) =>
+    tail.filter((message) => message.role === role).length;
+  expect(
+    asked?.role === "user" &&
+      asked.text === input &&
+      tail.every(({ turnId }) => turnId === working) &&
+      by("user") === 1 &&
+      by("assistant") === 1 &&
+      answered === tail.length - 1,
+    `${id}: after the recorded transcript the history holds ${String(tail.length)} message(s), not the turn ${working} alone, from its input to one answer`,
+  );
+  return tail.at(-1);
+};
+
+/**
  * The turn finished with no client attached, as itself: the Node that
- * ran it still runs; the turn completed with its own input
- * (`completedAsItself`); after the recorded transcript, up to the first
- * message of a later run's turn, the history holds that turn alone: its
- * input first, no other message from the person, and one answer with
- * text, last; and the later client read it completed, with that answer.
- * @param {ClientRun} run @param {ReadonlyArray<unknown>} laterTurns the turns of the runs after it
+ * ran it still runs; a read with no client attached saw the turn
+ * completed; the turn completed with its own input (`completedAsItself`);
+ * after the recorded transcript, up to the first message of a later run's
+ * turn, the history holds that turn alone (`heldAlone`); and the later
+ * client read it completed, with that answer.
+ * @param {ClientRun} run @param {ReadonlyArray<unknown>} laterTurns the turns of the later runs in its Session
  */
 const finishedAlone = (
-  { before, input, later, nodePid, session, turn },
+  { alone, before, input, later, nodePid, session, turn },
   laterTurns,
 ) => {
   const id = /** @type {string} */ (session);
@@ -686,19 +710,13 @@ const finishedAlone = (
     typeof nodePid === "number" && pid === nodePid,
     `${id}: the Node runs as ${String(pid)}, not ${String(nodePid)}, which ran the turn`,
   );
+  expect(
+    alone === "completed",
+    `${id}: with no client attached the turn ${working} ended ${String(alone)}, not completed`,
+  );
   completedAsItself(id, { cut: input, what: "the turn", working });
   const tail = runTurn(id, before.histories[id]?.length, laterTurns);
-  const [asked] = tail;
-  const answer = tail.at(-1);
-  expect(
-    asked?.role === "user" &&
-      asked.text === input &&
-      tail.every(({ turnId }) => turnId === working) &&
-      tail.filter(({ role }) => role === "user").length === 1 &&
-      answersOf(tail, working).length === 1 &&
-      answer?.role === "assistant",
-    `${id}: after the recorded transcript the history holds ${String(tail.length)} message(s), not the turn ${working} alone, from its input to one answer`,
-  );
+  const answer = heldAlone(id, tail, { input, working });
   expect(
     later.state === "completed" && later.answer === answer?.text,
     `${id}: a later client read the turn ${String(later.state)}, not completed with its answer`,
@@ -727,7 +745,10 @@ export const clientLeft = () => {
     keptWhatItHeld(run.before, "after the client left");
     finishedAlone(
       run,
-      runs.slice(index + 1).map(({ turn }) => turn),
+      runs
+        .slice(index + 1)
+        .filter((later) => later.session === run.session)
+        .map(({ turn }) => turn),
     );
   });
 };

@@ -526,6 +526,27 @@ const leftClient = async (fixture, session, input) => {
   };
 };
 
+/** The most reads, a second apart, that wait for a left turn to end: the stand-in's 20-second turn and a margin. */
+const ALONE_READS = 60;
+
+/**
+ * Waits for the Node to end a turn its client left, with no client
+ * attached: a second's pause, then one `session turn show`, until the
+ * turn no longer runs or `reads` run out. Resolves with the state the
+ * last read saw.
+ * @param {Guarded} fixture @param {string} turn @param {number} [reads] @returns {Promise<unknown>}
+ */
+const endedAlone = async (fixture, turn, reads = ALONE_READS) => {
+  await sleep(1000);
+  const state = at(await cli(fixture, ["session", "turn", "show", turn]), [
+    "turn",
+    "state",
+  ]);
+  return state === "running" && reads > 1
+    ? endedAlone(fixture, turn, reads - 1)
+    : state;
+};
+
 /**
  * What a later client reads of a turn its first client left: `session turn
  * wait` until the turn ends, then the turn's answer.
@@ -549,7 +570,8 @@ const laterClient = async (fixture, turn) => {
 /**
  * One run of `client-gone`: in one of two answered Sessions, what the Node
  * holds (`heldBefore`) and its PID, then a client that leaves its turn
- * (`leftClient`) and a later client's read (`laterClient`). Resolves with
+ * (`leftClient`), the wait with no client attached (`endedAlone`) and a
+ * later client's read (`laterClient`). Resolves with
  * the run's record and its time, from the read before the send to the
  * later client's answer.
  * @param {Guarded} fixture @param {readonly [string, string]} pair @param {number} index
@@ -561,18 +583,19 @@ const clientGoneOnce = async (fixture, pair, index) => {
   const before = await heldBefore(fixture);
   const nodePid = at(await cli(fixture, ["status"]), ["pid"]);
   const { client, turn } = await leftClient(fixture, session, input);
+  const alone = await endedAlone(fixture, turn);
   const later = await storyStep(
     "a later client reading the turn",
     laterClient(fixture, turn),
   );
   return {
-    record: { before, client, input, later, nodePid, session, turn },
+    record: { alone, before, client, input, later, nodePid, session, turn },
     wall: Date.now() - started,
   };
 };
 
 const CLIENT_GONE_NOTE =
-  "a client sends a 20-second turn with --wait and gets SIGINT once the turn starts; the Node finishes the turn with no client attached, and a later client waits for it and reads its answer; two Sessions take turns";
+  "a client sends a 20-second turn with --wait and gets SIGINT once the turn starts; with no client attached, a read each second waits until the Node ends the turn; then a later client waits for it and reads its answer; two Sessions take turns";
 
 /**
  * KPI: a turn finishes on the Node after its client left (`clientGoneOnce`),

@@ -1136,7 +1136,7 @@ const restartWorld = patched(healthyWorld(2), [
  * the turn ran; the Node, still the same process, finished the turn, and
  * a later client read it completed with its answer.
  * @typedef {{ code?: unknown; signal?: unknown; state: unknown }} Gone
- * @typedef {{ before: RestartRun["before"]; client: Gone; input: unknown; later: { answer: unknown; state: unknown }; nodePid: unknown; session: unknown; turn: unknown }} GoneRun
+ * @typedef {{ alone: unknown; before: RestartRun["before"]; client: Gone; input: unknown; later: { answer: unknown; state: unknown }; nodePid: unknown; session: unknown; turn: unknown }} GoneRun
  */
 const GONE_INPUT = "Wait: keep working with no client, run 1.";
 const GONE_ANSWER = `Heard: ${GONE_INPUT}`;
@@ -1162,6 +1162,7 @@ const GONE_SAID = [
 ];
 /** @type {GoneRun} */
 const GONE_RUN = {
+  alone: "completed",
   before: {
     histories: { s1: IDLE_SAID, s2: GONE_BEFORE },
     projects: [{ id: "project_1", name: "repository" }],
@@ -4392,6 +4393,22 @@ const GONE_FAILURES = [
     [[GONE_KEY, goneTurn("completed", "Wait: something else.")]],
   ],
   [
+    "a later client attached before the turn ended",
+    /s2: with no client attached the turn turn_gone ended running, not completed/u,
+    [],
+    (run) => {
+      run.alone = "running";
+    },
+  ],
+  [
+    "a run on a Session the record holds no transcript of",
+    /s3: after the recorded transcript the history holds 0 message\(s\)/u,
+    historyReplies("s3", GONE_SAID.slice(GONE_BEFORE.length)),
+    (run) => {
+      run.session = "s3";
+    },
+  ],
+  [
     "the Project gone",
     /the Project project_1 \(repository\) is gone or renamed after the client left/u,
     [["project list", ok("project list", { items: [] })]],
@@ -4424,6 +4441,23 @@ const GONE_FAILURES = [
     goneTail(3),
     goneAs((said) => {
       said.splice(-1, 1, { ...GONE_ANSWERED, text: " \n" });
+    }),
+  ],
+  [
+    "a blank message from the agent after the answer, read as the answer",
+    goneTail(4),
+    goneAs((said) => {
+      said.push({ ...GONE_ANSWERED, text: "   " });
+    }),
+    (run) => {
+      run.later.answer = "   ";
+    },
+  ],
+  [
+    "a blank message from the agent before the answer",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(-1, 0, { ...GONE_ANSWERED, text: "   " });
     }),
   ],
   [
@@ -4614,6 +4648,64 @@ void test("client-gone reads each run's turn up to the next run's, when the same
   });
   assert.equal(redone.status, 1, redone.reason ?? "no reason");
   assert.match(redone.reason ?? "", goneTail(5));
+});
+
+/** The input of a run on s1, after s2's run. */
+const OTHER_INPUT = "Wait: keep working with no client, run 2.";
+/** s1's run's turn as the transcript holds it. @type {Said[]} */
+const OTHER_SAID = [
+  { role: "user", text: OTHER_INPUT, turnId: "turn_other" },
+  { role: "tool", text: "git status", turnId: "turn_other" },
+  { role: "assistant", text: `Heard: ${OTHER_INPUT}`, turnId: "turn_other" },
+];
+/** A record of a run on s2, then one on s1, as the runner takes turns between two Sessions. @param {string} name */
+const otherRuns = (name) =>
+  goneRecord(name, (run, record) => {
+    record.runs.push({
+      ...run,
+      before: {
+        ...run.before,
+        histories: { s1: IDLE_SAID, s2: GONE_SAID },
+      },
+      input: OTHER_INPUT,
+      later: { answer: `Heard: ${OTHER_INPUT}`, state: "completed" },
+      session: "s1",
+      turn: "turn_other",
+    });
+  });
+/** The Node after a run on s2 and one on s1, with `leaked` said in s2 after its turn. @param {Said[]} [leaked] @returns {World} */
+const otherRunsWorld = (leaked = []) =>
+  patched(goneWorld, [
+    ...historyReplies("s1", [...IDLE_SAID, ...OTHER_SAID]),
+    ...historyReplies("s2", [...GONE_SAID, ...leaked]),
+    [
+      "session turn show turn_other --include-content",
+      ok("session turn show", {
+        turn: {
+          id: "turn_other",
+          input: { text: OTHER_INPUT },
+          state: "completed",
+        },
+      }),
+    ],
+  ]);
+
+void test("client-gone ends a run's turn only at a later run's turn in the same Session", () => {
+  const passed = verify("client-gone", {
+    expected: otherRuns("gone-other"),
+    world: otherRunsWorld(),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const leaked = verify("client-gone", {
+    expected: otherRuns("gone-other-leaked"),
+    world: otherRunsWorld([
+      { role: "assistant", text: "leaked from s1", turnId: "turn_other" },
+      { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+      { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+    ]),
+  });
+  assert.equal(leaked.status, 1, leaked.reason ?? "no reason");
+  assert.match(leaked.reason ?? "", goneTail(6));
 });
 
 void test("client-gone without a record of the run is unsupported", () => {
