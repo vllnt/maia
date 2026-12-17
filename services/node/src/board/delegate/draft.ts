@@ -11,36 +11,45 @@ export const DEFAULT_DELEGATE_DOD = "PR merged, or the result stated";
 
 const utf8 = new TextEncoder();
 
-/** An open checklist line: `- [ ] text` or `* [ ] text`. */
-const OPEN_ITEM = /^\s*[-*]\s+\[ \]\s+(\S.*)$/u;
+/** An open checklist line: `- [ ] text` or `* [ ] text`; its text may hold a carriage return or a line separator. */
+const OPEN_ITEM = /^\s*[-*]\s+\[ \]\s+(\S.*)$/su;
+
+/** Whole characters taken while their UTF-8 bytes stay within the goal line bound. */
+type Cut = {
+  readonly bytes: number;
+  readonly full: boolean;
+  readonly text: string;
+};
 
 /**
  * Whole characters of `line` up to the first that would pass the goal
- * line bound, then trimmed, with every character a goal line refuses
- * dropped first: terminal controls, separators and invisible format
- * characters such as a bidirectional override.
+ * line bound, in one pass, then trimmed, with every character a goal line
+ * refuses dropped first: terminal controls, separators and invisible
+ * format characters such as a bidirectional override. A lone surrogate
+ * becomes U+FFFD first, so no two join into such a character.
  */
-const goalLineOf = (line: string): string => {
-  const characters = Array.from(
+const goalLineOf = (line: string): string =>
+  Array.from(
     new Intl.Segmenter().segment(
-      Array.from(line, (character) =>
+      Array.from(line.toWellFormed(), (character) =>
         isControlCharacter(character) ? "" : character,
-      ).join(""),
+      )
+        .join("")
+        .trim(),
     ),
     ({ segment }) => segment,
-  );
-  const ends = characters.reduce<readonly number[]>(
-    (kept, character) => [
-      ...kept,
-      (kept.at(-1) ?? 0) + utf8.encode(character).byteLength,
-    ],
-    [],
-  );
-  return characters
-    .slice(0, ends.filter((end) => end <= MAX_GOAL_LINE_BYTES).length)
-    .join("")
-    .trim();
-};
+  )
+    .reduce<Cut>(
+      (cut, character) => {
+        if (cut.full) return cut;
+        const bytes = cut.bytes + utf8.encode(character).byteLength;
+        return bytes <= MAX_GOAL_LINE_BYTES
+          ? { bytes, full: false, text: cut.text + character }
+          : { ...cut, full: true };
+      },
+      { bytes: 0, full: false, text: "" },
+    )
+    .text.trim();
 
 /** The task's open `- [ ]` lines, first 32, or the default line when it has none. */
 const dodOf = (text: string): readonly { readonly text: string }[] => {

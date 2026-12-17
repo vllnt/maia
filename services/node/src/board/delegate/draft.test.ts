@@ -1,5 +1,6 @@
 import {
   hasControlCharacter,
+  MAX_BOARD_MESSAGE_BYTES,
   MAX_GOAL_DOD_LINES,
   MAX_GOAL_LINE_BYTES,
 } from "@maiaos/protocol";
@@ -107,6 +108,36 @@ describe("a delegation's goal draft", () => {
     it("skips a line of spaces around an invisible character", () => {
       expect(dodFor(" \u200B  ")).toEqual([{ text: DEFAULT_DELEGATE_DOD }]);
     });
+
+    it("drops spaces before the cut and after it, so they spend none of the bound", () => {
+      expect(dodFor(`\u200B${" ".repeat(MAX_GOAL_LINE_BYTES)}hello`)).toEqual([
+        { text: "hello" },
+      ]);
+      const kept = "a".repeat(MAX_GOAL_LINE_BYTES - 1);
+      expect(dodFor(`${kept}   b`)).toEqual([{ text: kept }]);
+    });
+
+    it("drafts a line as long as a board message within a budget a pass over it keeps", () => {
+      const started = performance.now();
+      const dod = dodFor("a".repeat(MAX_BOARD_MESSAGE_BYTES - 16));
+      const elapsed = performance.now() - started;
+      expect(dod).toEqual([{ text: "a".repeat(MAX_GOAL_LINE_BYTES) }]);
+      expect(elapsed).toBeLessThan(1000);
+    });
+  });
+
+  it("takes a checklist line that ends a Windows line or holds a line separator", () => {
+    expect(
+      goalDraftOf({ ...task, text: "Clean\r\n- [ ] Check the item\r\n" }).dod,
+    ).toEqual([{ text: "Check the item" }]);
+    expect(dodFor("a\u2028b")).toEqual([{ text: "ab" }]);
+    expect(dodFor("a\u2029b")).toEqual([{ text: "ab" }]);
+  });
+
+  it("never joins two lone surrogates around a dropped character into a format character", () => {
+    const dod = dodFor("\uDB40\u200B\uDC01");
+    expect(dod).toEqual([{ text: "\uFFFD\uFFFD" }]);
+    expect(dod?.some(({ text }) => hasControlCharacter(text))).toBe(false);
   });
 
   it("renders untrusted text, title and checklist inside one escaped fence with the Node's own line", () => {
