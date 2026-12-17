@@ -18,18 +18,21 @@ import { runCommand } from "../../lib/process.mjs";
  * The board-task-text verifier on what published canaries did and
  * answered, recorded once: `after`, a canary with the fix, which must
  * pass, and `before`, the canary before it, which must fail. Each case
- * changes one recorded value, or the Workspace's task list, and must fail
+ * changes one recorded value or one of the Node's answers, and must fail
  * the verifier for its own reason.
  *
+ * @typedef {{ code?: unknown; error?: unknown; status?: unknown }} Answer
+ * @typedef {{ create?: Answer; node: Answer; plan: Answer; titled?: unknown; update?: Answer }} Refused
+ * @typedef {{ blank: { task?: unknown }; checklist: { task?: unknown }; refused: Refused; workspace?: unknown }} Run
  * @typedef {{ text?: unknown }} Line
  * @typedef {{ dod?: Line[]; text?: unknown }} Goal
- * @typedef {{ code?: unknown; error?: unknown; result?: Record<string, unknown> & { executor?: unknown; goal?: Goal; taskId?: unknown } }} Answer
- * @typedef {{ preview: Answer; task?: unknown }} Delegation
- * @typedef {{ blank: Delegation; checklist: Delegation; refused: { create: Answer; plan: Answer; titled?: unknown; update: Answer }; workspace?: unknown }} Run
- * @typedef {{ items: Array<{ id?: unknown }> }} Listed
- * @typedef {Array<[string, { body: { result: { result: Listed } }; status?: number }]>} World
+ * @typedef {{ executor?: unknown; goal: Goal; taskId?: unknown }} Preview
+ * @typedef {{ revision?: unknown; state?: unknown; text?: unknown; title?: unknown }} Task
+ * @typedef {{ items: Array<{ id?: unknown; state?: unknown }>; nextCursor?: unknown }} Listed
+ * @typedef {{ body: { ok?: boolean; result: { result: unknown } }; status?: number }} Reply
+ * @typedef {Array<[string, Reply]>} World
  * @typedef {{ record: Run; world: World }} Recording
- * @typedef {Readonly<{ from?: "after" | "before"; record?: boolean; run?: (run: Run) => void; world?: (world: World) => void }>} Change one case's change to the recording
+ * @typedef {Readonly<{ change?: (recording: Recording) => void; from?: "after" | "before"; record?: boolean }>} Change one case's change to the recording
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,8 +54,10 @@ writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, {
   mode: 0o755,
 });
 
-/** The right-to-left override (U+202E) a cleaned line must not hold. */
+/** Characters a cleaned line must drop, or keep, by code point. */
 const OVERRIDE = String.fromCodePoint(8238);
+const JOINER = String.fromCodePoint(8205);
+const LINE_SEPARATOR = String.fromCodePoint(8232);
 
 /** The replies folder the fake CLI reads. @param {string} folder @param {World} world */
 const repliesIn = (folder, world) => {
@@ -71,12 +76,11 @@ const repliesIn = (folder, world) => {
  * `change`; without `record` the run has no record.
  * @param {Change} [change]
  */
-const verdict = ({ from = "after", record = true, run, world } = {}) => {
+const verdict = ({ change, from = "after", record = true } = {}) => {
   const folder = mkdtempSync(join(scratch, "run-"));
   /** @type {Recording} */
   const recording = JSON.parse(JSON.stringify(recorded[from]));
-  world?.(recording.world);
-  run?.(recording.record);
+  change?.(recording);
   const expected = join(folder, "run.json");
   writeFileSync(expected, JSON.stringify(recording.record));
   const { status, stdout } = runCommand({
@@ -95,75 +99,194 @@ const verdict = ({ from = "after", record = true, run, world } = {}) => {
   return { reason: line.reason ?? "", status };
 };
 
-/** The goal a delegation's dry run previewed, which a case changes in place. @param {Delegation} delegation @returns {Goal} */
-const goalOf = (delegation) =>
-  /** @type {Goal} */ (delegation.preview.result?.goal);
-
-/** The checklist's definition of done, which a case changes in place. @param {Run} run @returns {Line[]} */
-const checklistDone = (run) => goalOf(run.checklist).dod ?? [];
-
-/** The Workspace's task list, which a case changes in place. @param {World} world @returns {Listed} */
-const listedIn = (world) => {
-  const [, reply] = /** @type {World[number]} */ (world[0]);
-  return reply.body.result.result;
+/** The reply to the call whose arguments start with `prefix`. @param {World} world @param {string} prefix @returns {Reply} */
+const replyTo = (world, prefix) => {
+  const found = world.find(([key]) => key.startsWith(prefix));
+  assert.ok(found, `the recording holds no reply to ${prefix}`);
+  return found[1];
 };
 
-/** A refusal the Node made, after the CLI sent the blank text. */
-const NODE_REFUSAL = { code: 70, error: "frame_invalid" };
+/** The Node's answer to `board tasks show` of the `which` task. @param {Recording} recording @param {"checklist" | "titled"} which @returns {Task} */
+const shownTask = ({ record, world }, which) => {
+  const id = which === "titled" ? record.refused.titled : record.checklist.task;
+  const reply = replyTo(world, `board tasks show ${String(id)}`);
+  return /** @type {{ task: Task }} */ (reply.body.result.result).task;
+};
+
+/** The Node's preview of the `which` task's delegation. @param {Recording} recording @param {"blank" | "checklist"} which @returns {Preview} */
+const previewOf = ({ record, world }, which) =>
+  /** @type {Preview} */ (
+    replyTo(world, `board tasks delegate ${String(record[which].task)}`).body
+      .result.result
+  );
+
+/** The checklist's definition of done. @param {Recording} recording @returns {Line[]} */
+const checklistDone = (recording) =>
+  previewOf(recording, "checklist").goal.dod ?? [];
+
+/** The Workspace's task list. @param {Recording} recording @returns {Listed} */
+const listedIn = ({ world }) =>
+  /** @type {Listed} */ (replyTo(world, "board tasks list").body.result.result);
+
+/** Sets the checklist's `index`th line to `text`. @param {number} index @param {string} text */
+const doneLine = (index, text) => (/** @type {Recording} */ recording) => {
+  const line = checklistDone(recording)[index];
+  if (line !== undefined) line.text = text;
+};
+
+/** Sets a CLI refusal of `command`. @param {"create" | "plan" | "update"} command @param {Answer} answer */
+const refusedAs =
+  (command, answer) =>
+  (/** @type {Recording} */ { record }) => {
+    record.refused[command] = answer;
+  };
+
+/** Sets what the Node answered the create past the CLI. @param {Answer} answer */
+const nodeAnswered =
+  (answer) =>
+  (/** @type {Recording} */ { record }) => {
+    record.refused.node = answer;
+  };
 
 /** @type {ReadonlyArray<Readonly<[string, Change, RegExp]>>} */
-const MISTAKES = [
+const REFUSAL_MISTAKES = [
   [
     "the canary before the fix",
     { from: "before" },
-    /board tasks create with a text of whitespace alone exited 0 with "no error", not 64 with invalid_argument/u,
+    /board tasks create with a text of whitespace alone exited 0 with "no error", not 64 with invalid_argument or 70 with frame_invalid/u,
   ],
   [
-    "a create of a blank task that the Node refused, not the CLI",
-    { run: (run) => Object.assign(run.refused.create, NODE_REFUSAL) },
-    /board tasks create .* exited 70 with "frame_invalid"/u,
+    "a CLI refusal with another exit code",
+    { change: refusedAs("create", { code: 1, error: "invalid_argument" }) },
+    /board tasks create .* exited 1 with "invalid_argument"/u,
   ],
   [
-    "an update to a blank text that went through",
-    {
-      run: (run) => {
-        run.refused.update = { code: 0, result: {} };
-      },
-    },
-    /board tasks update .* exited 0 with "no error"/u,
+    "a CLI refusal with the Node's exit code and the CLI's error",
+    { change: refusedAs("update", { code: 70, error: "invalid_argument" }) },
+    /board tasks update .* exited 70 with "invalid_argument"/u,
   ],
   [
-    "a plan of a blank task refused for another reason",
-    {
-      run: (run) => {
-        run.refused.plan.error = "board_plan_invalid";
-      },
-    },
+    "a plan refused for another reason",
+    { change: refusedAs("plan", { code: 64, error: "board_plan_invalid" }) },
     /board tasks plan .* exited 64 with "board_plan_invalid"/u,
   ],
   [
     "a run that recorded no update",
     {
-      run: (run) => {
-        Reflect.deleteProperty(run.refused, "update");
+      change: ({ record }) => {
+        Reflect.deleteProperty(record.refused, "update");
       },
     },
     /board tasks update .* exited nothing with "no error"/u,
   ],
   [
-    "a dry run of the blank task the Node refused",
+    "a create past the CLI that the Node took",
+    { change: nodeAnswered({ status: 200 }) },
+    /the Node answered a create .* past the CLI with 200 and "no error", not 400 with frame_invalid/u,
+  ],
+  [
+    "a create past the CLI refused for another reason",
+    { change: nodeAnswered({ code: "board_state_conflict", status: 400 }) },
+    /past the CLI with 400 and "board_state_conflict"/u,
+  ],
+  [
+    "a create past the CLI refused with another status",
+    { change: nodeAnswered({ code: "frame_invalid", status: 422 }) },
+    /past the CLI with 422 and "frame_invalid"/u,
+  ],
+  [
+    "a run that recorded no checklist task",
     {
-      run: (run) => {
-        run.blank.preview = { ...NODE_REFUSAL };
+      change: ({ record }) => {
+        Reflect.deleteProperty(record.checklist, "task");
       },
     },
-    /the dry run of the blank task's delegation exited 70 with "frame_invalid"/u,
+    /the run names no three tasks/u,
+  ],
+  [
+    "a run that recorded an empty task ID",
+    {
+      change: ({ record }) => {
+        record.blank.task = "";
+      },
+    },
+    /the run names no three tasks/u,
+  ],
+  [
+    "a run that names one task twice",
+    {
+      change: ({ record }) => {
+        record.blank.task = record.checklist.task;
+      },
+    },
+    /the run names no three tasks/u,
+  ],
+];
+
+/** @type {ReadonlyArray<Readonly<[string, Change, RegExp]>>} */
+const TASK_MISTAKES = [
+  [
+    "a titled task that took the blank text",
+    {
+      change: (recording) => {
+        shownTask(recording, "titled").title = "untitled";
+      },
+    },
+    /the titled task reads "untitled", "ready" at revision "1"/u,
+  ],
+  [
+    "a titled task at a later revision",
+    {
+      change: (recording) => {
+        shownTask(recording, "titled").revision = "2";
+      },
+    },
+    /the titled task reads .*, "ready" at revision "2"/u,
+  ],
+  [
+    "a titled task no longer ready",
+    {
+      change: (recording) => {
+        shownTask(recording, "titled").state = "claimed";
+      },
+    },
+    /the titled task reads .*, "claimed" at revision "1"/u,
+  ],
+  [
+    "a dry run of the blank task the Node refused",
+    {
+      change: ({ record, world }) => {
+        replyTo(
+          world,
+          `board tasks delegate ${String(record.blank.task)}`,
+        ).status = 70;
+      },
+    },
+    /maia board tasks delegate thread_\w+ .* did not answer/u,
+  ],
+  [
+    "a preview of another task",
+    {
+      change: (recording) => {
+        previewOf(recording, "blank").taskId = recording.record.checklist.task;
+      },
+    },
+    /the dry run of the blank task previewed "task_\w+" on "codex-cli", not thread_\w+/u,
+  ],
+  [
+    "a preview on another harness",
+    {
+      change: (recording) => {
+        previewOf(recording, "checklist").executor = "claude-code";
+      },
+    },
+    /the dry run of the checklist task previewed .* on "claude-code"/u,
   ],
   [
     "a blank task's goal of its own blank text",
     {
-      run: (run) => {
-        goalOf(run.blank).text = "   ";
+      change: (recording) => {
+        previewOf(recording, "blank").goal.text = "   ";
       },
     },
     /the blank task's goal reads " {3}", not "Work on board task thread_\w+\."/u,
@@ -171,9 +294,9 @@ const MISTAKES = [
   [
     "a blank task's goal that names another task",
     {
-      run: (run) => {
-        goalOf(run.blank).text =
-          `Work on board task ${String(run.checklist.task)}.`;
+      change: (recording) => {
+        previewOf(recording, "blank").goal.text =
+          `Work on board task ${String(recording.record.checklist.task)}.`;
       },
     },
     /the blank task's goal reads "Work on board task task_\w+\.", not/u,
@@ -181,122 +304,174 @@ const MISTAKES = [
   [
     "a blank task with no definition of done",
     {
-      run: (run) => {
-        goalOf(run.blank).dod = [];
+      change: (recording) => {
+        previewOf(recording, "blank").goal.dod = [];
       },
     },
     /the blank task's definition of done is \[\], not/u,
   ],
   [
-    "a preview of another task",
+    "a checklist task's goal that is not its text",
     {
-      run: (run) => {
-        Object.assign(run.blank.preview.result ?? {}, {
-          taskId: run.checklist.task,
-        });
+      change: (recording) => {
+        previewOf(recording, "checklist").goal.text =
+          "Clean the checklist lines.";
       },
     },
-    /the dry run of the blank task previewed "task_\w+" on "codex-cli", not "thread_\w+"/u,
+    /the checklist task's goal reads "Clean the checklist lines\.", not its text/u,
   ],
   [
-    "a preview on another harness",
+    "a checklist task whose text and goal text the Node left out",
     {
-      run: (run) => {
-        Object.assign(run.checklist.preview.result ?? {}, {
-          executor: "claude-code",
-        });
+      change: (recording) => {
+        Reflect.deleteProperty(shownTask(recording, "checklist"), "text");
+        Reflect.deleteProperty(previewOf(recording, "checklist").goal, "text");
       },
     },
-    /the dry run of the checklist task previewed .* on "claude-code", not/u,
+    /the checklist task's goal reads nothing, not its text nothing/u,
   ],
+];
+
+/** @type {ReadonlyArray<Readonly<[string, Change, RegExp]>>} */
+const CHECKLIST_MISTAKES = [
   [
     "a checklist line that keeps the override",
-    {
-      run: (run) => {
-        const [first] = checklistDone(run);
-        if (first !== undefined)
-          first.text = `Check the ${OVERRIDE}override line`;
-      },
-    },
+    { change: doneLine(0, `Check the ${OVERRIDE}override line`) },
     /the checklist task's definition of done is .*, not/u,
   ],
   [
     "a checklist that keeps the zero-width space line as a blank one",
     {
-      run: (run) => {
-        checklistDone(run).splice(1, 0, { text: "" });
+      change: (recording) => {
+        checklistDone(recording).splice(1, 0, { text: "" });
       },
     },
     /the checklist task's definition of done is \["Check the override line","","Close the CRLF line"/u,
   ],
   [
     "a checklist line that keeps its carriage return",
-    {
-      run: (run) => {
-        const [, second] = checklistDone(run);
-        if (second !== undefined) second.text = "Close the CRLF line\r";
-      },
-    },
+    { change: doneLine(1, "Close the CRLF line\r") },
     /the checklist task's definition of done is \["Check the override line","Close the CRLF line\\r"/u,
   ],
   [
-    "a long line cut one character past the bound",
+    "a checklist line that dropped its joiner",
     {
-      run: (run) => {
-        const last = checklistDone(run)[2];
-        if (last !== undefined) last.text = "é".repeat(513);
+      change: (recording) => {
+        const line = checklistDone(recording)[2];
+        if (line !== undefined)
+          line.text = String(line.text).replace(JOINER, "");
       },
     },
+    /the checklist task's definition of done is .*, not/u,
+  ],
+  [
+    "a checklist line that keeps a line separator",
+    {
+      change: doneLine(
+        3,
+        `Drop the${LINE_SEPARATOR}line and theparagraph separators`,
+      ),
+    },
+    /the checklist task's definition of done is .*, not/su,
+  ],
+  [
+    "a long line cut one character past the bound",
+    { change: doneLine(4, "é".repeat(513)) },
     /the checklist task's definition of done is .*, not/u,
   ],
   [
     "a long line cut short of the bound",
+    { change: doneLine(4, "é".repeat(511)) },
+    /the checklist task's definition of done is .*, not/u,
+  ],
+  [
+    "a line that kept the character across the bound",
     {
-      run: (run) => {
-        const last = checklistDone(run)[2];
-        if (last !== undefined) last.text = "é".repeat(511);
-      },
+      change: doneLine(
+        5,
+        `${"a".repeat(1022)}${String.fromCodePoint(128_512)}`,
+      ),
     },
     /the checklist task's definition of done is .*, not/u,
   ],
   [
-    "a checklist that dropped its long line",
+    "a line cut a character before the one across the bound",
+    { change: doneLine(5, "a".repeat(1021)) },
+    /the checklist task's definition of done is .*, not/u,
+  ],
+  [
+    "a checklist that dropped its last line",
     {
-      run: (run) => {
-        checklistDone(run).pop();
+      change: (recording) => {
+        checklistDone(recording).pop();
       },
     },
-    /the checklist task's definition of done is \["Check the override line","Close the CRLF line"\], not/u,
+    /the checklist task's definition of done is \["Check the override line",.*"é+"\], not/u,
+  ],
+];
+
+/** @type {ReadonlyArray<Readonly<[string, Change, RegExp]>>} */
+const WORKSPACE_MISTAKES = [
+  [
+    "a Workspace whose tasks run past one page",
+    {
+      change: (recording) => {
+        listedIn(recording).nextCursor = "cursor_next";
+      },
+    },
+    /the Workspace's tasks run past one page, to "cursor_next"/u,
   ],
   [
     "a Workspace that kept a blank task",
     {
-      world: (world) => {
-        listedIn(world).items.push({ id: "task_blank" });
+      change: (recording) => {
+        listedIn(recording).items.push({ id: "task_blank", state: "ready" });
       },
     },
-    /the Workspace holds the tasks .*"task_blank".*, not the story's/u,
+    /the Workspace holds the tasks .*"task_blank ready".*, not the story's/u,
   ],
   [
     "a Workspace that lost the checklist task",
     {
-      run: (run) => {
-        run.checklist.task = "task_elsewhere";
-        Object.assign(run.checklist.preview.result ?? {}, {
-          taskId: "task_elsewhere",
-        });
+      change: (recording) => {
+        const listed = listedIn(recording);
+        listed.items = listed.items.filter(
+          ({ id }) => id !== recording.record.checklist.task,
+        );
       },
     },
-    /the Workspace holds the tasks .*, not the story's .*"task_elsewhere"/u,
+    /the Workspace holds the tasks .*, not the story's .*"task_\w+ ready"/u,
+  ],
+  [
+    "a Workspace task no longer ready",
+    {
+      change: (recording) => {
+        const [first] = listedIn(recording).items;
+        if (first !== undefined) first.state = "claimed";
+      },
+    },
+    /the Workspace holds the tasks .* claimed.*, not the story's/u,
   ],
   [
     "a run that recorded no Workspace",
     {
-      run: (run) => {
-        Reflect.deleteProperty(run, "workspace");
+      change: ({ record }) => {
+        Reflect.deleteProperty(record, "workspace");
       },
     },
     /the runner recorded no Workspace/u,
+  ],
+  [
+    "a dry run that started a Session",
+    {
+      change: ({ world }) => {
+        const listed = /** @type {Listed} */ (
+          replyTo(world, "session list").body.result.result
+        );
+        listed.items.push({ id: "session_started" });
+      },
+    },
+    /the Node holds 1 Sessions, not 0/u,
   ],
 ];
 
@@ -304,7 +479,21 @@ void test("passes on what the canary with the fix did", () => {
   assert.deepEqual(verdict(), { reason: "", status: 0 });
 });
 
-MISTAKES.forEach(([name, change, reason]) => {
+void test("passes when the Node, not the CLI, refused a blank text", () => {
+  assert.deepEqual(
+    verdict({
+      change: refusedAs("create", { code: 70, error: "frame_invalid" }),
+    }),
+    { reason: "", status: 0 },
+  );
+});
+
+[
+  ...REFUSAL_MISTAKES,
+  ...TASK_MISTAKES,
+  ...CHECKLIST_MISTAKES,
+  ...WORKSPACE_MISTAKES,
+].forEach(([name, change, reason]) => {
   void test(`fails on ${name}`, () => {
     const { reason: said, status } = verdict(change);
     assert.equal(status, 1, said);
