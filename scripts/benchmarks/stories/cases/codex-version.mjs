@@ -5,15 +5,12 @@ import { fileURLToPath } from "node:url";
 import { copied } from "../verifier-cases.mjs";
 
 /**
- * The codex-version verifier's cases. Its record and world come from
- * the source until a canary run records them: the refusals are the CLI's
- * error body holding the Node's own words (`application.ts`,
- * `session-protocol.ts`), the plan and the status are the shapes the CLI
- * prints, and the hung plan's `elapsedMs` is the reader's deadline plus
- * its kill grace, not a measurement. A `canary:verify` run of
- * `codex-version` with recording on replaces
- * `scripts/fixtures/bench-stories/codex-version.json`; the failures hold
- * on whatever it records.
+ * The codex-version verifier's cases. Its record and world
+ * (`scripts/fixtures/bench-stories/codex-version.json`) are what a
+ * `canary-verify` run of `codex-version` with recording on took from
+ * 0.1.0-canary.441, the first canary with #610, redacted as the recorder
+ * redacts. The failures change the fields the verifier reads and no other,
+ * so they hold on whatever a later run records.
  *
  * `before600` is the run through a Node from before #600, which planned
  * every Codex without reading its version; `before610` the run through a

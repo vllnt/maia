@@ -8,7 +8,7 @@
     "control": {
       "code": 0,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.plan\",\"result\":{\"integration\":\"codex\",\"method\":\"integration.plan.codex\",\"plan\":{\"expiresAt\":\"2026-01-01T00:05:00.000Z\",\"planId\":\"plan_example0001\",\"target\":{\"adapter\":\"codex\",\"executablePath\":\"<root>/bin/codex\",\"executableSha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}}}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.plan\",\"result\":{\"integration\":\"codex\",\"releaseQualified\":false,\"schemaVersion\":1,\"method\":\"integration.plan.codex\",\"plan\":{\"createdAt\":\"2026-12-17T17:59:51.629Z\",\"expiresAt\":\"2026-12-17T18:04:51.629Z\",\"integration\":\"codex\",\"planBytes\":473,\"planDigest\":\"bbceadfa22acb7a637891286eee2ca52d428fa017352ab76476e4576738beb9f\",\"planId\":\"plan_codex_5e7feb7eb62fee98917afbbbf53890751819a32fd108c4ee\",\"target\":{\"adapter\":\"codex\",\"adapterVersion\":\"codex-app-server-v1\",\"executableIdentity\":{\"device\":\"2049\",\"inode\":\"8821801\",\"sizeBytes\":\"18176\"},\"executablePath\":\"$HOME/work/_temp/maia-onboarding-Ub9zOL/bin/codex\",\"executableSha256\":\"bc5427a97e8dea5568bc4b642f09f73c52523b3107aa8b1c532e3173700e4ffb\",\"ownerKinds\":[\"codex-probe\",\"codex-session\"],\"sandboxPolicyRevision\":\"adr-009-codex-sandbox-v1\",\"vouchPolicyRevision\":\"adr-009-codex-vouch-v1\"}}}}}"
     },
     "core": {
       "code": 70,
@@ -33,15 +33,15 @@
     "planted": "fake-planted-value",
     "silent": {
       "code": 70,
-      "elapsedMs": 3500,
-      "hung": "ended",
       "stderr": "{\"error\":{\"code\":\"configuration_invalid\",\"message\":\"Codex reported no version Maia can read. Check that 'codex --version' prints one, then plan again.\",\"retryable\":false},\"ok\":false}",
-      "stdout": ""
+      "stdout": "",
+      "elapsedMs": 3621,
+      "hung": "ended"
     },
     "unapproved": {
       "code": 0,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.status\",\"result\":{\"integration\":\"codex\",\"items\":[{\"authorizationAvailable\":\"<redacted>\",\"nextAction\":\"plan_and_apply\",\"reason\":\"no_authorization\"}],\"method\":\"integration.status.codex\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"integration.status\",\"result\":{\"integration\":\"codex\",\"releaseQualified\":false,\"schemaVersion\":1,\"items\":[{\"authorizationAvailable\":\"<redacted>\",\"nextAction\":\"plan_and_apply\",\"reason\":\"no_authorization\"}],\"method\":\"integration.status.codex\"}}}"
     }
   },
   "world": [
@@ -54,6 +54,8 @@
             "command": "integration.status",
             "result": {
               "integration": "codex",
+              "releaseQualified": false,
+              "schemaVersion": 1,
               "items": [
                 {
                   "authorizationAvailable": "<redacted>",

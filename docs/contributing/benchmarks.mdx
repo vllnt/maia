@@ -1673,13 +1673,13 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   (`MAIA_BENCH_EXPECTED`); the verifier
   (`stories/verifiers/codex-version.mjs`) judges the record and reads the
   status again at the end. Its cases (`stories/cases/codex-version.mjs`)
-  run on a record and replies written from the source, which a
-  `canary-verify` run with `record` on replaces, and plant the run
+  run on the record and replies a `canary-verify` run with `record` on
+  took from 0.1.0-canary.441, the first canary with #610, and plant the run
   through a Node from before #600, which plans each Codex without
   reading its version, and one through a Node with #600 and without #610,
   which plans each version past the bound, so a failure on such a canary
-  names the Codex it approved. The clock (`codex-version`) runs from the Node's start to the
-  verifier's pass.
+  names the Codex it approved. The clock (`codex-version`) runs from the
+  Node's start to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1702,9 +1702,7 @@ prints over 1 MiB, or would take the recording over 4 MiB, fails with
 exit 1 and a message, and nothing of it is recorded. A `canary-verify`
 dispatch with `record` sets the folder to `records` inside the uploaded
 artifact. A story no run has recorded yet keeps a record and replies
-written from its source, which its cases module says; that is the state of
-`codex-version` until a recorded run replaces
-`scripts/fixtures/bench-stories/codex-version.json`.
+written from its source, which its cases module says.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
