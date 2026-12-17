@@ -120,7 +120,7 @@
       "services/node/src/runtime/node-api/request/executor.ts": 1,
       "services/node/src/runtime/node-api/server.ts": 1,
       "services/node/src/runtime/observability.ts": 2,
-      "services/node/src/runtime/process/resource/integration-authorization-manager.ts": 2,
+      "services/node/src/runtime/process/resource/integration-authorization-manager.ts": 1,
       "services/node/src/runtime/process/resource/integration-authorization/permit-store.ts": 2,
       "services/node/src/runtime/process/resource/integration-authorization/policy.ts": 1,
       "services/node/src/runtime/process/resource/launch/invocation-attachment.ts": 1,
