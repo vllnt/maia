@@ -866,14 +866,14 @@ const runSettleIntegrationPermit = (
   const updated = terminalizePermit(database, {
     permit: context.permit,
     reason,
-    recordedAt: input.recordedAt,
+    recordedAt: context.recordedAt,
     recordedAtMs: context.recordedAtMs,
   });
   if (reason === "cleanup_unknown") {
     fenceAuthorizationCleanupUnknown(database, {
       authorizationRevision: context.permit.authorizationRevision,
       integration: input.integration,
-      recordedAt: input.recordedAt,
+      recordedAt: context.recordedAt,
       recordedAtMs: context.recordedAtMs,
     });
   }
@@ -885,26 +885,6 @@ const runSettleIntegrationPermit = (
     method: "integration.permit.settle",
     permit: projectPermit(updated),
   };
-};
-
-const readSettleContext = (
-  database: DatabaseSync,
-  input: PermitSettleInput,
-): {
-  readonly permit: PermitRow;
-  readonly recordedAtMs: number;
-} => {
-  const recordedAtMs = parseNodeClockRecordedAtMs(
-    input.recordedAt,
-    "The permit settlement timestamp",
-  );
-  const permit = readSettlePermit(database, input);
-  requireMonotonicTimestamp(
-    recordedAtMs,
-    latestPermitLifecycleTimestampMs(permit),
-    "The permit settlement timestamp",
-  );
-  return { permit, recordedAtMs };
 };
 
 const requireRevocationStartedAtMs = (
@@ -920,6 +900,59 @@ const requireRevocationStartedAtMs = (
     "storage_corrupt",
     "The revoking authorization is missing revocation_started_at.",
   );
+};
+
+/**
+ * The latest time a cleanup_unknown fence must follow beyond the permit's
+ * own: the start of a revocation its authorization is in.
+ */
+const revocationFloorMs = (
+  database: DatabaseSync,
+  input: PermitSettleInput,
+  permit: PermitRow,
+): number => {
+  if (input.reason !== "cleanup_unknown") return 0;
+  const authorization = readAuthorizationRevision(
+    database,
+    input.integration,
+    permit.authorizationRevision,
+  );
+  return authorization?.state === "revoking"
+    ? requireRevocationStartedAtMs(authorization.revocationStartedAt)
+    : 0;
+};
+
+/**
+ * The time a settlement records. A permit settles because its process
+ * ended, which no refusal can undo, so a wall clock that stepped back
+ * since the permit's last record never refuses it: the settlement records
+ * the latest time already recorded instead. Recorded times still never
+ * move backward.
+ */
+const readSettleContext = (
+  database: DatabaseSync,
+  input: PermitSettleInput,
+): {
+  readonly permit: PermitRow;
+  readonly recordedAt: string;
+  readonly recordedAtMs: number;
+} => {
+  const clockMs = parseNodeClockRecordedAtMs(
+    input.recordedAt,
+    "The permit settlement timestamp",
+  );
+  const permit = readSettlePermit(database, input);
+  const floorMs = Math.max(
+    latestPermitLifecycleTimestampMs(permit),
+    revocationFloorMs(database, input, permit),
+  );
+  return clockMs >= floorMs
+    ? { permit, recordedAt: input.recordedAt, recordedAtMs: clockMs }
+    : {
+        permit,
+        recordedAt: new Date(floorMs).toISOString(),
+        recordedAtMs: floorMs,
+      };
 };
 
 const readAuthorizationForCleanupUnknown = (

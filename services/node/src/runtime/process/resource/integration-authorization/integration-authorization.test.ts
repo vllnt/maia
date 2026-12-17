@@ -183,6 +183,49 @@ afterEach(async () => {
   );
 });
 
+/** A permit issued, dispatched and started 21 minutes ahead of a clock that then steps back. */
+const startAheadOfClock = (database: DatabaseSync) => {
+  createPlan(database, {
+    commandId: "command_plan_clock_back",
+    planId: "plan_clock_back",
+    recordedAt: "2026-08-16T14:00:00.000Z",
+    requestDigest: "digest-plan-clock-back",
+  });
+  applyPlan(database, {
+    commandId: "command_apply_clock_back",
+    planId: "plan_clock_back",
+    recordedAt: "2026-08-16T14:00:01.000Z",
+    requestDigest: "digest-apply-clock-back",
+  });
+  const issued = issueCodexIntegrationPermit(database, {
+    commandId: "command_issue_clock_back",
+    fenceId: "fence_clock_back",
+    ownerKind: "codex-session",
+    policy: policyV1,
+    recordedAt: "2026-08-16T14:21:02.000Z",
+    requestDigest: "digest-issue-clock-back",
+    scopeCommandId: "scope_clock_back",
+  });
+  dispatchCodexIntegrationPermit(database, {
+    commandId: "command_dispatch_clock_back",
+    permitId: issued.permit.id,
+    policy: policyV1,
+    recordedAt: "2026-08-16T14:21:02.100Z",
+    requestDigest: "digest-dispatch-clock-back",
+    revision: "1",
+  });
+  startCodexIntegrationPermit(database, {
+    commandId: "command_start_clock_back",
+    permitId: issued.permit.id,
+    policy: policyV1,
+    processTreeId: "tree_clock_back",
+    recordedAt: "2026-08-16T14:21:02.200Z",
+    requestDigest: "digest-start-clock-back",
+    revision: "1",
+  });
+  return issued.permit.id;
+};
+
 describe("integration authorization storage", () => {
   it("stores a bounded five-minute Codex plan with stable command replay", () => {
     const database = createDatabase();
@@ -1112,17 +1155,6 @@ describe("integration authorization storage", () => {
     expect(started.permit.state).toBe("started");
     expectNodeRuntimeError(
       () =>
-        settleCodexIntegrationPermit(database, {
-          commandId: "command_settle_backwards",
-          permitId: issued.permit.id,
-          reason: "completed",
-          recordedAt: "2026-08-16T14:00:02.150Z",
-          requestDigest: "digest-settle-backwards",
-        }),
-      "storage_conflict",
-    );
-    expectNodeRuntimeError(
-      () =>
         beginCodexIntegrationRevocation(database, {
           commandId: "command_revoke_before_latest_permit_lifecycle",
           recordedAt: "2026-08-16T14:00:02.150Z",
@@ -1169,6 +1201,53 @@ describe("integration authorization storage", () => {
       requestDigest: "digest-revoke-settle-monotonic-01",
     });
     expect(settled.authorization.state).toBe("revoked");
+    database.close();
+  });
+
+  it("settles a started permit after the wall clock steps back, at the latest time it recorded", () => {
+    const database = createDatabase();
+    const permitId = startAheadOfClock(database);
+    const settled = settleCodexIntegrationPermit(database, {
+      commandId: "command_settle_clock_back",
+      permitId,
+      reason: "completed",
+      recordedAt: "2026-08-16T14:00:05.000Z",
+      requestDigest: "digest-settle-clock-back",
+    });
+    expect(settled.permit).toMatchObject({
+      state: "terminal",
+      terminalAt: "2026-08-16T14:21:02.200Z",
+      terminalReason: "completed",
+    });
+    expect(
+      showCodexIntegrationAuthorization(database)?.activeUnsettledPermits,
+    ).toBe(0);
+    database.close();
+  });
+
+  it("fences cleanup_unknown after the wall clock steps back behind a revocation", () => {
+    const database = createDatabase();
+    const permitId = startAheadOfClock(database);
+    beginCodexIntegrationRevocation(database, {
+      commandId: "command_revoke_clock_back",
+      recordedAt: "2026-08-16T14:21:03.000Z",
+      requestDigest: "digest-revoke-clock-back",
+    });
+    const settled = settleCodexIntegrationPermit(database, {
+      commandId: "command_settle_unknown_clock_back",
+      permitId,
+      reason: "cleanup_unknown",
+      recordedAt: "2026-08-16T14:00:05.000Z",
+      requestDigest: "digest-settle-unknown-clock-back",
+    });
+    expect(settled.permit).toMatchObject({
+      state: "terminal",
+      terminalAt: "2026-08-16T14:21:03.000Z",
+      terminalReason: "cleanup_unknown",
+    });
+    expect(
+      showCodexIntegrationAuthorization(database)?.authorization.state,
+    ).toBe("cleanup_unknown");
     database.close();
   });
 
