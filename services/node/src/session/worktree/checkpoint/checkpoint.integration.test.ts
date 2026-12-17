@@ -897,3 +897,32 @@ it("commits a stopping Session's files only once a rewind or a checkpoint holdin
 
   expect(Option.isNone(early)).toBe(true);
 });
+
+it("rewinds a checkpoint of a thousand files, whose object list passes Git's output cap", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await mkdir(join(root, "many"));
+  await Promise.all(
+    Array.from({ length: 1000 }, (_, index) =>
+      writeFile(
+        join(
+          root,
+          "many",
+          `file-${String(index).padStart(4, "0")}-of-a-large-tree.txt`,
+        ),
+        `${String(index)}\n`,
+        "utf8",
+      ),
+    ),
+  );
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+
+  const rewound = await confirmed(
+    fixture,
+    await preview(fixture, session.id, "1"),
+  );
+
+  expect(rewound.kept).toBe("2");
+  expect(await text(root, "README.md")).toBe("fixture\n");
+});

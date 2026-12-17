@@ -383,23 +383,23 @@ const overwritten = (worktree: CheckpointWorktree, added: readonly string[]) =>
 /**
  * Refuses a checkpoint whose files are not all still there: its store borrows
  * the Project's objects, and Git in the Project (`git gc` after a history
- * rewrite) can remove one it shares. It runs before any write.
+ * rewrite) can remove one it shares. Git walks every tree and blob of the
+ * checkpoint and fails on a missing one; it prints their count alone, so a
+ * large tree stays within the output cap. It runs before any write.
  */
 const requireWhole = Effect.fn("SessionCheckpoint.requireWhole")(function* (
   worktree: CheckpointWorktree,
   checkpoint: Pick<Stored, "id" | "revision">,
 ) {
-  const objects = yield* required(worktree, {
-    gitArguments: [
-      "rev-list",
-      "--objects",
-      "--no-walk",
-      "--missing=print",
-      checkpoint.revision,
-    ],
-    message: "Git could not read the checkpoint.",
-  });
-  if (objects.split("\n").some((line) => line.startsWith("?")))
+  const walked = yield* worktree.git([
+    "rev-list",
+    "--objects",
+    "--no-walk",
+    "--missing=error",
+    "--count",
+    checkpoint.revision,
+  ]);
+  if (walked.exitCode !== 0)
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "repository_invalid",
