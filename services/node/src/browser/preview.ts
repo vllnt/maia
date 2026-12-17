@@ -1,12 +1,16 @@
 import type { PortLease } from "@maiaos/protocol";
 import {
+  Cause,
+  type Context,
   Deferred,
   Duration,
   Effect,
   Exit,
   Fiber,
+  FiberMap,
+  Option,
   Schedule,
-  Scope,
+  type Scope,
 } from "effect";
 
 import type { PortProbe } from "../port-lease/index.js";
@@ -71,50 +75,53 @@ export type PreviewView = {
   readonly url: string;
 };
 
-/**
- * One dev server of a Session, from its start until it stopped. `cancelled`
- * asks a start to end; whoever completes `closing` closes the scope, a child
- * of the browser service's, and `ended` holds once the server stopped and
- * its entries left `previews`.
- */
-type Lifetime = {
-  readonly cancelled: Deferred.Deferred<true>;
-  readonly closing: Deferred.Deferred<true>;
-  readonly ended: Deferred.Deferred<true>;
-  readonly scope: Scope.Closeable;
-};
+/** Where a preview stands: a start, a running preview, one a stop ended, or one whose server exited by itself. */
+type PreviewState = "exited" | "running" | "starting" | "stopped";
 
-/** A Session's preview: a start whose server has not listened yet, or a running server and the fiber that watches it exit. */
-type Slot =
-  | (Lifetime & {
-      readonly kind: "running";
-      readonly watcher: Fiber.Fiber<void>;
-    })
-  | (Lifetime & { readonly kind: "starting" });
+/** One preview fiber's state; each change is one step, so one caller wins each move out of `running`. */
+type PreviewRun = { state: PreviewState };
 
 /** What a preview reads of a Session's port lease. */
 type LeasedPorts = { readonly lease: Pick<PortLease, "leaseId" | "ports"> };
 
-/** The previews of one browser service, one per Session at most. */
-export type Previews = {
-  /** Holds once the browser service stops every preview: no start takes a slot after it. */
-  readonly closed: Deferred.Deferred<true>;
+/** What the browser service gives its previews. */
+export type PreviewsInput = {
   readonly host: Pick<BrowserHostService, "allowPreview">;
   /** Records how a preview's server ended by itself, or why the Node stopped it. */
   readonly onEnded: (
     sessionId: string,
     ended: PreviewEnding,
   ) => Effect.Effect<void>;
-  /** Each port a start holds, across Sessions, with that start's `ended`; it leaves once the start's server stopped. */
-  readonly ports: Map<number, Deferred.Deferred<true>>;
   readonly previewServers?: PreviewServers;
   readonly probe: PortProbe;
   readonly readLeases: (sessionId: string) => readonly LeasedPorts[];
-  /** The browser service's own scope, which outlives each request. */
-  readonly scope: Scope.Scope;
-  /** Each Session's preview, which leaves once its server stopped. */
-  readonly slots: Map<string, Slot>;
 };
+
+/** The previews of one browser service, one per Session at most. */
+export type Previews = PreviewsInput & {
+  /** Each Session's preview fiber, from its start until its server stopped; the map closes as the browser service's scope ends. */
+  readonly fibers: FiberMap.FiberMap<string>;
+  /** Each port a preview holds, across Sessions, with its Session; it leaves once that server stopped. */
+  readonly ports: Map<number, string>;
+  /** Where each preview fiber stands. */
+  readonly runs: WeakMap<Fiber.Fiber<unknown, unknown>, PreviewRun>;
+  /** Holds once the browser service's scope stopped every preview. */
+  readonly stopped: Deferred.Deferred<true>;
+};
+
+/**
+ * The browser service's previews: its scope ends every preview fiber and
+ * waits until each server stopped, then completes `stopped`.
+ */
+export const makePreviews = (
+  input: PreviewsInput,
+): Effect.Effect<Previews, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const stopped = yield* Deferred.make<true>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(stopped, true));
+    const fibers = yield* FiberMap.make<string>();
+    return { ...input, fibers, ports: new Map(), runs: new WeakMap(), stopped };
+  });
 
 /** How long a dev server has to listen on its port. */
 const READY_WITHIN = Duration.seconds(60);
@@ -203,212 +210,32 @@ const requireFreePort = (
   );
 
 /**
- * Holds `port` for this start, in one step, until its server stopped, so no
- * other Session's start launches on it or admits its server.
+ * Holds `port` for this preview, across Sessions, until its scope closed
+ * and so its server stopped; a start of another Session on that port fails.
  */
-const claimPort = (
+const holdPort = (
   previews: Previews,
+  sessionId: string,
   port: number,
-  lifetime: Lifetime,
-): Effect.Effect<void, NodeRuntimeError> =>
-  Effect.suspend(() => {
-    const owner = previews.ports.get(port);
-    if (owner !== undefined && owner !== lifetime.ended)
-      return Effect.fail(
-        previewFailed(
-          `Another Session's preview holds port ${String(port)}: stop it, or lease another port.`,
-        ),
-      );
-    previews.ports.set(port, lifetime.ended);
-    return Effect.void;
-  });
+): Effect.Effect<void, NodeRuntimeError, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.suspend(() => {
+      if (previews.ports.has(port))
+        return Effect.fail(
+          previewFailed(
+            `Another Session's preview holds port ${String(port)}: stop it, or lease another port.`,
+          ),
+        );
+      previews.ports.set(port, sessionId);
+      return Effect.void;
+    }),
+    () => Effect.sync(() => previews.ports.delete(port)),
+  );
 
-const stoppedBeforeListening = () =>
+const stoppedBeforeStart = () =>
   previewFailed(
-    "The preview stopped before its dev server listened, and the Node stopped the server.",
+    "The preview stopped before it started, and the Node stopped its dev server.",
   );
-
-/** Frees the slot's port and its entry, then marks it ended. */
-const releaseSlot = (
-  previews: Previews,
-  sessionId: string,
-  lifetime: Lifetime,
-): Effect.Effect<void> =>
-  Effect.sync(() => {
-    const held = [...previews.ports].find(
-      ([, owner]) => owner === lifetime.ended,
-    );
-    if (held !== undefined) previews.ports.delete(held[0]);
-    if (previews.slots.get(sessionId)?.ended === lifetime.ended)
-      previews.slots.delete(sessionId);
-    Deferred.doneUnsafe(lifetime.ended, Effect.succeed(true));
-  });
-
-/**
- * Stops the slot's server once, whoever asks first: it stops admitting the
- * port and closes the scope, and even when either breaks it frees the port
- * and the slot and marks it ended. Answers whether this call stopped it;
- * any other call waits, interruptibly, until it ended.
- */
-const closeSlot = (
-  previews: Previews,
-  sessionId: string,
-  lifetime: Lifetime,
-): Effect.Effect<boolean> =>
-  Effect.uninterruptibleMask((restore) =>
-    Effect.suspend(() =>
-      Deferred.doneUnsafe(lifetime.closing, Effect.succeed(true))
-        ? previews.host
-            .allowPreview(sessionId)
-            .pipe(
-              Effect.ensuring(Scope.close(lifetime.scope, Exit.void)),
-              Effect.ensuring(releaseSlot(previews, sessionId, lifetime)),
-              Effect.as(true),
-            )
-        : restore(Deferred.await(lifetime.ended)).pipe(Effect.as(false)),
-    ),
-  );
-
-/** Once the preview runs, when its server ends by itself, the Node closes the preview and records how it ended. */
-const watchExit = (
-  previews: Previews,
-  sessionId: string,
-  input: {
-    readonly lifetime: Lifetime;
-    readonly server: PreviewServer;
-    readonly started: Deferred.Deferred<true>;
-  },
-) =>
-  Deferred.await(input.started).pipe(
-    Effect.andThen(input.server.exit),
-    Effect.exit,
-    Effect.flatMap((ended) =>
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          if (!(yield* closeSlot(previews, sessionId, input.lifetime))) return;
-          const exit = Exit.isSuccess(ended) ? ended.value : undefined;
-          yield* previews.onEnded(sessionId, {
-            kind: "browser.preview.exited",
-            ...(exit?.state === "exited"
-              ? { code: exit.code, signal: exit.signal }
-              : {}),
-            state: exit?.state ?? "unknown",
-          });
-        }),
-      ),
-    ),
-  );
-
-/** Takes the Session's slot and, in the same step, asks a start to end, so no start becomes a running preview after this read. */
-const takeSlot = (previews: Previews, sessionId: string): Slot | undefined => {
-  const slot = previews.slots.get(sessionId);
-  if (slot?.kind === "starting")
-    Deferred.doneUnsafe(slot.cancelled, Effect.succeed(true));
-  return slot;
-};
-
-/**
- * In one step, refuses a start once the previews closed; otherwise takes
- * the Session's slot and puts a new starting slot, whose scope the browser
- * service's scope owns, in its place.
- */
-const replaceSlot = (
-  previews: Previews,
-  sessionId: string,
-): Effect.Effect<
-  {
-    readonly previous?: Slot;
-    readonly slot: Lifetime & { readonly kind: "starting" };
-  },
-  NodeRuntimeError
-> =>
-  Effect.suspend(() => {
-    if (Deferred.isDoneUnsafe(previews.closed))
-      return Effect.fail(
-        previewFailed("The Node is stopping its previews and starts no other."),
-      );
-    const slot = {
-      cancelled: Deferred.makeUnsafe<true>(),
-      closing: Deferred.makeUnsafe<true>(),
-      ended: Deferred.makeUnsafe<true>(),
-      kind: "starting",
-      scope: Scope.forkUnsafe(previews.scope),
-    } as const;
-    const previous = takeSlot(previews, sessionId);
-    previews.slots.set(sessionId, slot);
-    return Effect.succeed({
-      ...(previous === undefined ? {} : { previous }),
-      slot,
-    });
-  });
-
-/**
- * Ends a slot and returns once its server stopped: a start ends by itself
- * once asked, and a running server stops here. Answers whether this call
- * stopped a running preview.
- */
-const endSlot = (
-  previews: Previews,
-  sessionId: string,
-  slot: Slot,
-): Effect.Effect<boolean> =>
-  slot.kind === "starting"
-    ? Deferred.await(slot.ended).pipe(Effect.as(false))
-    : closeSlot(previews, sessionId, slot).pipe(
-        Effect.ensuring(Fiber.interrupt(slot.watcher)),
-      );
-
-/**
- * Holds the port, checks that nothing listens on it and, unless a stop came first,
- * starts the server in the slot's scope and waits until it listens.
- */
-const listen = (
-  previews: Previews,
-  servers: PreviewServers,
-  target: {
-    readonly port: number;
-    readonly sessionId: string;
-    readonly slot: Lifetime;
-  },
-) =>
-  Effect.gen(function* () {
-    const { port, sessionId, slot } = target;
-    yield* claimPort(previews, port, slot);
-    yield* requireFreePort(previews, port);
-    if (Deferred.isDoneUnsafe(slot.cancelled))
-      return yield* Effect.fail(stoppedBeforeListening());
-    const server = yield* servers
-      .start(sessionId, port)
-      .pipe(Scope.provide(slot.scope));
-    yield* awaitReady(previews, server, port);
-    return server;
-  });
-
-/**
- * In one step, records the start's slot as running and lets its watcher
- * on, unless a stop came, a close began or another start took its place.
- */
-const claimRunning = (
-  previews: Previews,
-  sessionId: string,
-  running: {
-    readonly slot: Lifetime & { readonly kind: "starting" };
-    readonly started: Deferred.Deferred<true>;
-    readonly watcher: Fiber.Fiber<void>;
-  },
-): Effect.Effect<boolean> =>
-  Effect.sync(() => {
-    const { slot, started, watcher } = running;
-    if (
-      previews.slots.get(sessionId) !== slot ||
-      Deferred.isDoneUnsafe(slot.cancelled) ||
-      Deferred.isDoneUnsafe(slot.closing)
-    )
-      return false;
-    previews.slots.set(sessionId, { ...slot, kind: "running", watcher });
-    Deferred.doneUnsafe(started, Effect.succeed(true));
-    return true;
-  });
 
 const logReady = (sessionId: string, port: number) =>
   Effect.logInfo(
@@ -419,105 +246,180 @@ const logReady = (sessionId: string, port: number) =>
     ]),
   );
 
-/**
- * Makes the listening server the Session's running preview: its port is
- * admitted first, then one step checks that no stop came and records it.
- * Its watcher waits for that step, so an exit never closes a start. The
- * start runs it where no interrupt lands, so a claimed slot stays running.
- */
-const admitRunning = (
-  previews: Previews,
-  sessionId: string,
-  started: {
-    readonly port: number;
-    readonly server: PreviewServer;
-    readonly slot: Lifetime & { readonly kind: "starting" };
-  },
-) =>
-  Effect.gen(function* () {
-    const { port, server, slot } = started;
-    const watch = {
-      lifetime: slot,
-      server,
-      started: yield* Deferred.make<true>(),
-    };
-    const watcher = yield* Effect.forkIn(
-      watchExit(previews, sessionId, watch),
-      previews.scope,
-    );
-    yield* previews.host.allowPreview(sessionId, port);
-    const claim = { slot, started: watch.started, watcher };
-    if (!(yield* claimRunning(previews, sessionId, claim))) {
-      yield* Fiber.interrupt(watcher);
-      return yield* Effect.fail(stoppedBeforeListening());
-    }
-    yield* logReady(sessionId, port);
-  });
-
-/** What a start runs in its slot: the leased port, the dev servers and the Session. */
-type StartTarget = {
+/** What one preview fiber runs: the leased port, the dev servers, the Session, its state and the start's answer. */
+type PreviewTarget = {
   readonly port: number;
+  readonly ready: Deferred.Deferred<true, NodeRuntimeError>;
+  readonly run: PreviewRun;
   readonly servers: PreviewServers;
   readonly sessionId: string;
 };
 
-/** Waits until the earlier slot ended, then races the steps up to a listening server against a stop. */
-const untilListening = (
+/**
+ * In one scope: holds the port, checks that nothing listens on it, starts
+ * the server, waits until it listens and admits its URL, then answers the
+ * start and waits for the server's exit. Closing the scope revokes the
+ * URL, stops the server and frees the port, in that order.
+ */
+const runPreview = (
   previews: Previews,
-  target: StartTarget,
-  slots: { readonly previous?: Slot; readonly slot: Lifetime },
-) =>
-  Effect.gen(function* () {
-    const { port, servers, sessionId } = target;
-    const { previous, slot } = slots;
-    if (previous !== undefined) yield* endSlot(previews, sessionId, previous);
-    return yield* Effect.raceFirst(
-      listen(previews, servers, { port, sessionId, slot }),
-      Deferred.await(slot.cancelled).pipe(
-        Effect.andThen(Effect.fail(stoppedBeforeListening())),
-      ),
+  target: PreviewTarget,
+): Effect.Effect<
+  Exit.Exit<ManagedProcessExit, NodeRuntimeError>,
+  NodeRuntimeError
+> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { port, ready, servers, sessionId } = target;
+      yield* holdPort(previews, sessionId, port);
+      yield* requireFreePort(previews, port);
+      const server = yield* servers.start(sessionId, port);
+      yield* awaitReady(previews, server, port);
+      yield* Effect.acquireRelease(
+        previews.host.allowPreview(sessionId, port),
+        () => previews.host.allowPreview(sessionId),
+      );
+      Deferred.doneUnsafe(ready, Effect.succeed(true));
+      yield* logReady(sessionId, port);
+      return yield* Effect.exit(server.exit);
+    }),
+  );
+
+/** The server exited by itself: a running preview records how, and a start records nothing. */
+const recordExit = (
+  previews: Previews,
+  target: PreviewTarget,
+  ended: Exit.Exit<ManagedProcessExit, NodeRuntimeError>,
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const { run, sessionId } = target;
+    const was = run.state;
+    if (was === "running" || was === "starting") run.state = "exited";
+    if (was !== "running") return Effect.void;
+    const exit = Exit.isSuccess(ended) ? ended.value : undefined;
+    return previews.onEnded(sessionId, {
+      kind: "browser.preview.exited",
+      ...(exit?.state === "exited"
+        ? { code: exit.code, signal: exit.signal }
+        : {}),
+      state: exit?.state ?? "unknown",
+    });
+  });
+
+/** A preview ended before its server's exit: the start learns why, and a defect reaches the log. */
+const answerEnd = (
+  target: PreviewTarget,
+  cause: Cause.Cause<NodeRuntimeError>,
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    Deferred.doneUnsafe(
+      target.ready,
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.fail(stoppedBeforeStart())
+        : Effect.failCause(cause),
     );
+    return Cause.hasDies(cause)
+      ? Effect.logError("maia.node.browser.preview_broke", cause)
+      : Effect.void;
   });
 
 /**
- * Takes the Session's slot and runs the start in it. Up to a listening
- * server, a stop or an interrupt ends it; the admission then runs where no
- * interrupt lands. Every failure closes the slot.
+ * One preview's fiber, forked uninterruptible: it waits until the
+ * Session's previous preview ended, then runs interruptibly until its
+ * server exits. No failure leaves it, so none fails the map.
  */
-const runInSlot = (
+const previewFiber = (
   previews: Previews,
-  target: StartTarget,
+  target: PreviewTarget,
+  previous: Fiber.Fiber<unknown, unknown> | undefined,
+): Effect.Effect<void> =>
+  Effect.yieldNow.pipe(
+    Effect.andThen(
+      previous === undefined ? Effect.void : Fiber.await(previous),
+    ),
+    Effect.andThen(Effect.interruptible(runPreview(previews, target))),
+    Effect.flatMap((ended) => recordExit(previews, target, ended)),
+    Effect.catchCause((cause) => answerEnd(target, cause)),
+  );
+
+/**
+ * Forks the Session's new preview fiber, not yet interruptible, and
+ * installs it in place of the previous one, which the map interrupts and
+ * the new fiber waits for. An observer answers a start whose fiber ended
+ * before it did.
+ */
+const forkPreview = (
+  previews: Previews,
+  target: Omit<PreviewTarget, "ready" | "run">,
+  context: Context.Context<never>,
+) => {
+  const previous = Option.getOrUndefined(
+    FiberMap.getUnsafe(previews.fibers, target.sessionId),
+  );
+  const run: PreviewRun = { state: "starting" };
+  const ready = Deferred.makeUnsafe<true, NodeRuntimeError>();
+  const fiber = Effect.runForkWith(context)(
+    previewFiber(previews, { ...target, ready, run }, previous),
+    { uninterruptible: true },
+  );
+  previews.runs.set(fiber, run);
+  fiber.addObserver(() =>
+    Deferred.doneUnsafe(ready, Effect.fail(stoppedBeforeStart())),
+  );
+  FiberMap.setUnsafe(previews.fibers, target.sessionId, fiber);
+  return { fiber, ready, run };
+};
+
+/** In one step: refuses once the previews closed, or forks the Session's new preview fiber. */
+const launch = (
+  previews: Previews,
+  target: Omit<PreviewTarget, "ready" | "run">,
+) =>
+  Effect.flatMap(Effect.context(), (context) =>
+    Effect.suspend(() =>
+      previews.fibers.state._tag === "Closed"
+        ? Effect.fail(
+            previewFailed(
+              "The Node is stopping its previews and starts no other.",
+            ),
+          )
+        : Effect.succeed(forkPreview(previews, target, context)),
+    ),
+  );
+
+/**
+ * Launches the preview and waits, interruptibly, for its answer. A start
+ * whose preview listened and was not stopped makes it the running
+ * preview; any other end, an interrupt included, ends the preview and
+ * returns once its server stopped.
+ */
+const runStart = (
+  previews: Previews,
+  target: Omit<PreviewTarget, "ready" | "run">,
 ): Effect.Effect<void, NodeRuntimeError> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { port, sessionId } = target;
-      const slots = yield* replaceSlot(previews, sessionId);
-      const { slot } = slots;
-      const listened = yield* Effect.exit(
-        restore(untilListening(previews, target, slots)),
-      );
-      const admitted = Exit.isSuccess(listened)
-        ? yield* Effect.exit(
-            admitRunning(previews, sessionId, {
-              port,
-              server: listened.value,
-              slot,
-            }),
-          )
-        : Exit.asVoid(listened);
-      if (Exit.isFailure(admitted)) yield* closeSlot(previews, sessionId, slot);
-      return yield* admitted;
+      const { fiber, ready, run } = yield* launch(previews, target);
+      const answer = yield* Effect.exit(restore(Deferred.await(ready)));
+      if (Exit.isSuccess(answer) && run.state === "starting") {
+        run.state = "running";
+        return;
+      }
+      yield* Fiber.interrupt(fiber);
+      return yield* Exit.isFailure(answer)
+        ? answer
+        : Effect.fail(stoppedBeforeStart());
     }),
   );
 
 /**
  * Starts the Session's dev server on its leased port and admits that one
- * loopback URL in its browser. It checks the lease first, then takes the
- * Session's slot, and its earlier preview or start stops; the port must be
- * free and no other Session's start may hold it, so the page the browser
- * opens is this server's. A stop at any step before the server listens
- * ends the start, and every such end stops its server, an interrupt
- * included; once the server listens, the admission runs to its end.
+ * loopback URL in its browser. It checks the lease first, then replaces
+ * the Session's preview and waits until the earlier one stopped; the port
+ * must be free and no other Session's preview may hold it, so the page
+ * the browser opens is this server's. A stop or an interrupt before the
+ * start answers ends the preview, and the start returns once its server
+ * stopped.
  */
 export const startPreview = (
   previews: Previews,
@@ -527,53 +429,63 @@ export const startPreview = (
   Effect.gen(function* () {
     const servers = yield* serversOf(previews);
     const port = yield* leasedPort(previews, sessionId, leaseId);
-    yield* runInSlot(previews, { port, servers, sessionId });
+    yield* runStart(previews, { port, servers, sessionId });
     return { leaseId, port, url: `http://${PREVIEW_HOST}:${String(port)}/` };
   });
 
-/** Stops the Session's preview, or its start in progress, and returns once its server stopped; answers whether either ran. */
+/**
+ * In one step, marks the Session's preview stopped and asks its fiber to
+ * end; answers the fiber and where it stood, or nothing when none runs.
+ */
+const takePreview = (previews: Previews, sessionId: string) => {
+  const fiber = Option.getOrUndefined(
+    FiberMap.getUnsafe(previews.fibers, sessionId),
+  );
+  const run = fiber === undefined ? undefined : previews.runs.get(fiber);
+  if (fiber === undefined || run === undefined) return;
+  const was = run.state;
+  if (was === "running" || was === "starting") run.state = "stopped";
+  fiber.interruptUnsafe();
+  return { fiber, was };
+};
+
+/** With no preview to stop, waits until a shutdown under way stopped every preview. */
+const untilShutDown = (previews: Previews): Effect.Effect<void> =>
+  previews.fibers.state._tag === "Closed"
+    ? Deferred.await(previews.stopped)
+    : Effect.void;
+
+/** Stops the Session's preview, or its start, and returns once its server stopped; answers whether either ran. */
 export const stopPreview = (
   previews: Previews,
   sessionId: string,
 ): Effect.Effect<boolean> =>
   Effect.suspend(() => {
-    const slot = takeSlot(previews, sessionId);
-    return slot === undefined
-      ? Effect.succeed(false)
-      : endSlot(previews, sessionId, slot).pipe(Effect.as(true));
+    const taken = takePreview(previews, sessionId);
+    return taken === undefined
+      ? untilShutDown(previews).pipe(Effect.as(false))
+      : Fiber.await(taken.fiber).pipe(Effect.as(taken.was !== "exited"));
   });
 
-/** The Session ended: its preview stops, any start in progress with it, and the journal records a running preview it stopped. */
+/** The Session ended: its preview stops, any start with it, and the journal records a running preview it stopped. */
 export const stopEndedPreview = (
   previews: Previews,
   sessionId: string,
 ): Effect.Effect<void> =>
-  Effect.suspend(() => {
-    const slot = takeSlot(previews, sessionId);
-    return slot === undefined
-      ? Effect.void
-      : endSlot(previews, sessionId, slot).pipe(
-          Effect.flatMap((stopped) =>
-            stopped
-              ? previews.onEnded(sessionId, {
-                  kind: "browser.preview.stopped",
-                  reason: "session_ended",
-                } as const)
-              : Effect.void,
-          ),
-        );
-  });
-
-/**
- * Stops every preview as the browser service's scope ends: one step closes
- * the previews to new starts and reads every slot, so none comes after it.
- */
-export const stopAllPreviews = (previews: Previews): Effect.Effect<void> =>
-  Effect.suspend(() => {
-    Deferred.doneUnsafe(previews.closed, Effect.succeed(true));
-    return Effect.forEach(
-      [...previews.slots.keys()],
-      (sessionId) => stopPreview(previews, sessionId),
-      { concurrency: "unbounded", discard: true },
-    );
-  });
+  Effect.uninterruptibleMask((restore) =>
+    Effect.suspend(() => {
+      const taken = takePreview(previews, sessionId);
+      if (taken === undefined) return restore(untilShutDown(previews));
+      const stopping = restore(Effect.asVoid(Fiber.await(taken.fiber)));
+      return taken.was === "running"
+        ? stopping.pipe(
+            Effect.ensuring(
+              previews.onEnded(sessionId, {
+                kind: "browser.preview.stopped",
+                reason: "session_ended",
+              }),
+            ),
+          )
+        : stopping;
+    }),
+  );
