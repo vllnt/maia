@@ -2,50 +2,54 @@
   "record": {
     "installs": [
       {
-        "asked": "0.1.0-canary.407",
-        "version": "0.1.0-canary.407"
+        "asked": "0.1.0-canary.436",
+        "version": "0.1.0-canary.436"
       },
       {
         "asked": "canary",
-        "version": "0.1.0-canary.408"
+        "version": "0.1.0-canary.437"
       }
     ],
-    "older": "0.1.0-canary.407",
+    "older": "0.1.0-canary.436",
     "tags": {
       "@maiaos/protocol": {
-        "canary": "0.1.0-canary.408",
-        "latest": "0.1.0-canary.408"
+        "canary": "0.1.0-canary.437",
+        "latest": "0.1.0-canary.437"
       },
       "@maiaos/sdk": {
-        "canary": "0.1.0-canary.408",
-        "latest": "0.1.0-canary.408"
+        "canary": "0.1.0-canary.437",
+        "latest": "0.1.0-canary.437"
       },
       "@maiaos/agent": {
-        "canary": "0.1.0-canary.408",
-        "latest": "0.1.0-canary.408"
+        "canary": "0.1.0-canary.437",
+        "latest": "0.1.0-canary.437"
       },
       "@maiaos/client-core": {
-        "canary": "0.1.0-canary.408",
-        "latest": "0.1.0-canary.408"
+        "canary": "0.1.0-canary.437",
+        "latest": "0.1.0-canary.437"
       },
       "@maiaos/cli": {
-        "canary": "0.1.0-canary.408",
-        "latest": "0.1.0-canary.408"
+        "canary": "0.1.0-canary.437",
+        "latest": "0.1.0-canary.437"
       },
       "@maiaos/node": {
-        "canary": "0.1.0-canary.408",
-        "latest": "0.1.0-canary.408"
+        "canary": "0.1.0-canary.437",
+        "latest": "0.1.0-canary.437"
       }
     },
     "stages": [
       {
         "after": {
-          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
-          "pid": 3096149
+          "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+          "pid": 3093
+        },
+        "check": {
+          "available": null,
+          "current": "0.1.0-canary.436"
         },
         "cli": {
-          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
-          "version": "0.1.0-canary.407"
+          "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+          "version": "0.1.0-canary.436"
         },
         "history": [
           {
@@ -62,56 +66,56 @@
           }
         ],
         "node": {
-          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
-          "pid": 3096149
+          "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+          "pid": 3093
         },
-        "session": "session_8f044376253e49e2b8ca2f4afbe679d2",
-        "turn": "turn_5b1c91b546354bb2bb95e9726c5189c9",
+        "session": "session_b77950ace467463484b26a648fc1283c",
+        "turn": "turn_0bd223ddfe914c79a440f2a16f989f6f",
         "use": {
           "applied": true,
-          "asked": "0.1.0-canary.407",
-          "selected": {
-            "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
-            "profile": "default",
-            "version": "0.1.0-canary.407"
-          },
+          "asked": "0.1.0-canary.436",
           "mark": {
             "backups": [],
             "ended": true,
             "release": "",
-            "state": "5d41c3a0b7e2f918",
-            "to": "0.1.0-canary.407"
+            "state": "ba52f1b8358d84a6",
+            "to": "0.1.0-canary.436"
           },
           "pruned": {
             "kept": [
               {
                 "reason": "selected",
-                "version": "0.1.0-canary.407"
+                "version": "0.1.0-canary.436"
               },
               {
                 "reason": "the newest installed build",
-                "version": "0.1.0-canary.408"
+                "version": "0.1.0-canary.437"
               }
             ],
             "removed": []
           },
           "restore": false,
           "restored": false,
+          "selected": {
+            "interpreter": "/opt/hostedtoolcache/node/24.22.1/x64/bin/node",
+            "profile": "default",
+            "version": "0.1.0-canary.436"
+          },
           "verdict": "absent"
-        },
-        "check": {
-          "available": null,
-          "current": "0.1.0-canary.407"
         }
       },
       {
         "after": {
-          "commit": "9989c773fd1170ec92f2ed7d6ee86cdfa49dcb65",
-          "pid": 3107294
+          "commit": "bb1c94dad12bdc921850feb6b705753ddd4d2f72",
+          "pid": 3402
+        },
+        "check": {
+          "available": null,
+          "current": "0.1.0-canary.437"
         },
         "cli": {
-          "commit": "9989c773fd1170ec92f2ed7d6ee86cdfa49dcb65",
-          "version": "0.1.0-canary.408"
+          "commit": "bb1c94dad12bdc921850feb6b705753ddd4d2f72",
+          "version": "0.1.0-canary.437"
         },
         "history": [
           {
@@ -140,65 +144,65 @@
           }
         ],
         "node": {
-          "commit": "9989c773fd1170ec92f2ed7d6ee86cdfa49dcb65",
-          "pid": 3107294
+          "commit": "bb1c94dad12bdc921850feb6b705753ddd4d2f72",
+          "pid": 3402
         },
-        "session": "session_8f044376253e49e2b8ca2f4afbe679d2",
-        "turn": "turn_10cbcb2f074a41a19fc653f89fa890ca",
+        "session": "session_b77950ace467463484b26a648fc1283c",
+        "turn": "turn_30e0dffb066a436eacc6559f16c79f07",
         "use": {
           "applied": true,
           "asked": "canary",
-          "selected": {
-            "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
-            "previous": "0.1.0-canary.407",
-            "profile": "default",
-            "version": "0.1.0-canary.408"
-          },
           "mark": {
             "backups": [],
             "ended": true,
-            "release": "0.1.0-canary.407",
-            "state": "5d41c3a0b7e2f918",
-            "to": "0.1.0-canary.408",
+            "release": "0.1.0-canary.436",
+            "state": "ba52f1b8358d84a6",
+            "to": "0.1.0-canary.437",
             "version": "157"
-          },
-          "preview": {
-            "applied": false,
-            "confirmation": true,
-            "selected": "0.1.0-canary.407",
-            "state": "planned"
           },
           "pruned": {
             "kept": [
               {
-                "reason": "selected",
-                "version": "0.1.0-canary.408"
+                "reason": "previous",
+                "version": "0.1.0-canary.436"
               },
               {
-                "reason": "previous",
-                "version": "0.1.0-canary.407"
+                "reason": "selected",
+                "version": "0.1.0-canary.437"
               }
             ],
             "removed": []
           },
           "restore": false,
           "restored": false,
-          "state": "selected_pending_restart",
-          "verdict": "readable"
-        },
-        "check": {
-          "available": null,
-          "current": "0.1.0-canary.408"
+          "selected": {
+            "interpreter": "/opt/hostedtoolcache/node/24.22.1/x64/bin/node",
+            "previous": "0.1.0-canary.436",
+            "profile": "default",
+            "version": "0.1.0-canary.437"
+          },
+          "verdict": "readable",
+          "preview": {
+            "applied": false,
+            "confirmation": true,
+            "selected": "0.1.0-canary.436",
+            "state": "planned"
+          },
+          "state": "selected_pending_restart"
         }
       },
       {
         "after": {
-          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
-          "pid": 3112924
+          "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+          "pid": 3611
+        },
+        "check": {
+          "available": null,
+          "current": "0.1.0-canary.436"
         },
         "cli": {
-          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
-          "version": "0.1.0-canary.407"
+          "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+          "version": "0.1.0-canary.436"
         },
         "history": [
           {
@@ -239,48 +243,44 @@
           }
         ],
         "node": {
-          "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
-          "pid": 3112924
+          "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+          "pid": 3611
         },
-        "session": "session_8f044376253e49e2b8ca2f4afbe679d2",
-        "turn": "turn_44fad79a1d894bb1850453fd0228b5d0",
+        "session": "session_b77950ace467463484b26a648fc1283c",
+        "turn": "turn_a780e8a971cf41bba680943c9c9bd6e2",
         "use": {
           "applied": true,
           "asked": "previous",
-          "selected": {
-            "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
-            "previous": "0.1.0-canary.408",
-            "profile": "default",
-            "version": "0.1.0-canary.407"
-          },
           "mark": {
             "backups": [],
             "ended": true,
-            "release": "0.1.0-canary.408",
-            "state": "5d41c3a0b7e2f918",
-            "to": "0.1.0-canary.407",
+            "release": "0.1.0-canary.437",
+            "state": "ba52f1b8358d84a6",
+            "to": "0.1.0-canary.436",
             "version": "157"
           },
           "pruned": {
             "kept": [
               {
                 "reason": "selected",
-                "version": "0.1.0-canary.407"
+                "version": "0.1.0-canary.436"
               },
               {
                 "reason": "previous",
-                "version": "0.1.0-canary.408"
+                "version": "0.1.0-canary.437"
               }
             ],
             "removed": []
           },
           "restore": false,
           "restored": false,
+          "selected": {
+            "interpreter": "/opt/hostedtoolcache/node/24.22.1/x64/bin/node",
+            "previous": "0.1.0-canary.437",
+            "profile": "default",
+            "version": "0.1.0-canary.436"
+          },
           "verdict": "readable"
-        },
-        "check": {
-          "available": null,
-          "current": "0.1.0-canary.407"
         }
       }
     ]
@@ -293,10 +293,10 @@
           "ok": true,
           "result": {
             "command": "version",
-            "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+            "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
             "name": "maia",
             "protocol": "maia.protocol/v1alpha1",
-            "version": "0.1.0-canary.407"
+            "version": "0.1.0-canary.436"
           }
         }
       }
@@ -308,16 +308,74 @@
           "ok": true,
           "result": {
             "command": "status",
-            "commit": "c50f1a63ff09f8104eff71c4a3dc0b74ee25ce97",
+            "commit": "144bd2301356055dc6ea148cc4ebfa10bd9aa33d",
+            "admissionCaps": {
+              "defaultAccountSessions": 2,
+              "maximumActiveSessions": 8
+            },
+            "executorHost": {
+              "bubblewrap": "found",
+              "procEnvironMitigation": {
+                "state": "gateway_only"
+              },
+              "readDenials": "outside_tmp",
+              "socat": "missing",
+              "userNamespaces": "no_nesting"
+            },
+            "hostAuthority": "disabled",
+            "hostHealth": {
+              "cpuCores": 4,
+              "cpuUsedPercent": 39.43217665615142,
+              "diskFreeGib": 80.92604064941406,
+              "diskFreePercent": 56.06272389517913,
+              "diskPressure": "ok",
+              "diskTotalGib": 144.34910583496094,
+              "loadPerCpu": 0.735,
+              "memoryAvailableGib": 13.539566040039062,
+              "memoryAvailablePercent": 86.74534723155695,
+              "memoryTotalGib": 15.608406066894531,
+              "observedAt": "2026-12-17T15:22:14.095Z",
+              "pressure": {
+                "level": "ok",
+                "resources": []
+              }
+            },
+            "hostName": "<host>",
+            "instanceId": "instance_615eb570182945d098327c465b9ada7e",
             "lifecycle": "ready",
-            "pid": 3112924,
-            "profile": "default"
+            "pid": 3611,
+            "processResources": {
+              "admission": {
+                "capacity": 128,
+                "state": "available",
+                "usedTrees": 1
+              },
+              "capability": {
+                "hardLimitEnforcement": "enforced",
+                "mode": "hard_containment",
+                "releaseQualified": false
+              },
+              "nextStep": "inspect_observed_pressure",
+              "pressure": "observed_pressure",
+              "warningTrees": 0
+            },
+            "profile": "default",
+            "storage": {
+              "events": {
+                "excessBytes": 0,
+                "oldestAgeMs": 27792
+              },
+              "integrity": "ok",
+              "journalMode": "wal",
+              "schemaVersion": 157
+            },
+            "version": "0.1.0-canary.436"
           }
         }
       }
     ],
     [
-      "session history read session_8f044376253e49e2b8ca2f4afbe679d2",
+      "session history read session_b77950ace467463484b26a648fc1283c",
       {
         "body": {
           "ok": true,
@@ -331,7 +389,7 @@
                   "role": "user",
                   "text": "Reply with apricot.",
                   "truncated": false,
-                  "turnId": "turn_5b1c91b546354bb2bb95e9726c5189c9"
+                  "turnId": "turn_0bd223ddfe914c79a440f2a16f989f6f"
                 },
                 {
                   "index": 1,
@@ -340,21 +398,21 @@
                   "toolName": "command",
                   "toolOutcome": "succeeded",
                   "truncated": false,
-                  "turnId": "turn_5b1c91b546354bb2bb95e9726c5189c9"
+                  "turnId": "turn_0bd223ddfe914c79a440f2a16f989f6f"
                 },
                 {
                   "index": 2,
                   "role": "assistant",
                   "text": "Heard: Reply with apricot.",
                   "truncated": false,
-                  "turnId": "turn_5b1c91b546354bb2bb95e9726c5189c9"
+                  "turnId": "turn_0bd223ddfe914c79a440f2a16f989f6f"
                 },
                 {
                   "index": 3,
                   "role": "user",
                   "text": "Reply with basil.",
                   "truncated": false,
-                  "turnId": "turn_10cbcb2f074a41a19fc653f89fa890ca"
+                  "turnId": "turn_30e0dffb066a436eacc6559f16c79f07"
                 },
                 {
                   "index": 4,
@@ -363,21 +421,21 @@
                   "toolName": "command",
                   "toolOutcome": "succeeded",
                   "truncated": false,
-                  "turnId": "turn_10cbcb2f074a41a19fc653f89fa890ca"
+                  "turnId": "turn_30e0dffb066a436eacc6559f16c79f07"
                 },
                 {
                   "index": 5,
                   "role": "assistant",
                   "text": "Heard: Reply with basil.",
                   "truncated": false,
-                  "turnId": "turn_10cbcb2f074a41a19fc653f89fa890ca"
+                  "turnId": "turn_30e0dffb066a436eacc6559f16c79f07"
                 },
                 {
                   "index": 6,
                   "role": "user",
                   "text": "Reply with cedar.",
                   "truncated": false,
-                  "turnId": "turn_44fad79a1d894bb1850453fd0228b5d0"
+                  "turnId": "turn_a780e8a971cf41bba680943c9c9bd6e2"
                 },
                 {
                   "index": 7,
@@ -386,14 +444,14 @@
                   "toolName": "command",
                   "toolOutcome": "succeeded",
                   "truncated": false,
-                  "turnId": "turn_44fad79a1d894bb1850453fd0228b5d0"
+                  "turnId": "turn_a780e8a971cf41bba680943c9c9bd6e2"
                 },
                 {
                   "index": 8,
                   "role": "assistant",
                   "text": "Heard: Reply with cedar.",
                   "truncated": false,
-                  "turnId": "turn_44fad79a1d894bb1850453fd0228b5d0"
+                  "turnId": "turn_a780e8a971cf41bba680943c9c9bd6e2"
                 }
               ],
               "method": "session.history.read",

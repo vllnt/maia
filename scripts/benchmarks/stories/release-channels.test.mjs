@@ -571,7 +571,7 @@ const SWITCH_MISTAKES = [
         });
       },
     },
-    /the restore point after release canary names 0\.1\.0-canary\.408 to 0\.1\.0-canary\.407/u,
+    /the restore point after release canary names 0\.1\.0-canary\.437 to 0\.1\.0-canary\.436/u,
   ],
   [
     "the restore point of the earlier switch left after the switch back",
@@ -580,7 +580,7 @@ const SWITCH_MISTAKES = [
         Object.assign(markOf(run, 2), { release: run.older, to: newerOf(run) });
       },
     },
-    /the restore point after release previous names 0\.1\.0-canary\.407 to 0\.1\.0-canary\.408/u,
+    /the restore point after release previous names 0\.1\.0-canary\.436 to 0\.1\.0-canary\.437/u,
   ],
   [
     "a first selection whose restore point names a release it left",
@@ -589,7 +589,7 @@ const SWITCH_MISTAKES = [
         markOf(run, 0).release = newerOf(run);
       },
     },
-    /names 0\.1\.0-canary\.408 to 0\.1\.0-canary\.407, not {2}to/u,
+    /names 0\.1\.0-canary\.437 to 0\.1\.0-canary\.436, not {2}to/u,
   ],
   [
     "no restore point recorded after the update",
@@ -654,7 +654,7 @@ const SWITCH_MISTAKES = [
         useOf(run, 0).restore = true;
       },
     },
-    /release 0\.1\.0-canary\.407 planned a restore or restored data/u,
+    /release 0\.1\.0-canary\.436 planned a restore or restored data/u,
   ],
   [
     "the update to the canary restored data",
@@ -729,7 +729,7 @@ const SWITCH_MISTAKES = [
         useOf(run, 1).pruned.removed = [run.older];
       },
     },
-    /release canary removed \["0\.1\.0-canary\.407"\]/u,
+    /release canary removed \["0\.1\.0-canary\.436"\]/u,
   ],
   [
     "a clean-up that reported nothing",
@@ -750,7 +750,7 @@ const SWITCH_MISTAKES = [
         ];
       },
     },
-    /release previous kept .*, not 0\.1\.0-canary\.407 as selected and 0\.1\.0-canary\.408 as previous/u,
+    /release previous kept .*, not 0\.1\.0-canary\.436 as selected and 0\.1\.0-canary\.437 as previous/u,
   ],
   [
     "the first selection not kept as selected",
@@ -761,7 +761,7 @@ const SWITCH_MISTAKES = [
         ];
       },
     },
-    /release 0\.1\.0-canary\.407 kept .*, not 0\.1\.0-canary\.407 as selected/u,
+    /release 0\.1\.0-canary\.436 kept .*, not 0\.1\.0-canary\.436 as selected/u,
   ],
   [
     "the canary not kept after the first selection",
@@ -772,7 +772,7 @@ const SWITCH_MISTAKES = [
         ];
       },
     },
-    /release 0\.1\.0-canary\.407 kept .*, not 0\.1\.0-canary\.407 as selected and 0\.1\.0-canary\.408 as previous/u,
+    /release 0\.1\.0-canary\.436 kept .*, not 0\.1\.0-canary\.436 as selected and 0\.1\.0-canary\.437 as previous/u,
   ],
   [
     "an update preview that already switched",
@@ -811,7 +811,7 @@ const SWITCH_MISTAKES = [
         previewOf(run).selected = newerOf(run);
       },
     },
-    /and left 0\.1\.0-canary\.408 selected/u,
+    /and left 0\.1\.0-canary\.437 selected/u,
   ],
   [
     "no update preview recorded",
@@ -838,7 +838,7 @@ const SWITCH_MISTAKES = [
         checkOf(run, 1).current = run.older;
       },
     },
-    /after release use canary maia node update check reports 0\.1\.0-canary\.407 running/u,
+    /after release use canary maia node update check reports 0\.1\.0-canary\.436 running/u,
   ],
   [
     "an update check that invents an available release",
@@ -847,7 +847,7 @@ const SWITCH_MISTAKES = [
         checkOf(run, 0).available = "0.1.0-canary.999";
       },
     },
-    /and 0\.1\.0-canary\.999 available, not 0\.1\.0-canary\.407 and none/u,
+    /and 0\.1\.0-canary\.999 available, not 0\.1\.0-canary\.436 and none/u,
   ],
   [
     "no update check recorded",
@@ -865,7 +865,7 @@ const SWITCH_MISTAKES = [
         markOf(run, 2).to = newerOf(run);
       },
     },
-    /after release previous names 0\.1\.0-canary\.408 to 0\.1\.0-canary\.408, not 0\.1\.0-canary\.408 to 0\.1\.0-canary\.407/u,
+    /after release previous names 0\.1\.0-canary\.437 to 0\.1\.0-canary\.437, not 0\.1\.0-canary\.437 to 0\.1\.0-canary\.436/u,
   ],
   [
     "a restore point whose schema version is not a number",

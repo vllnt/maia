@@ -1691,7 +1691,8 @@ one cancelled, or was not satisfied; a queued turn read back still
 queued; an archived Session that took a message; one that came back
 running; and one that did not resume.
 `release-channels.test.mjs` runs the release-channels verifier on what
-the published canary 0.1.0-canary.408 did and answered, recorded in
+the published canary 0.1.0-canary.437 and the release before it did
+and answered (canary-verify run 50086918461), recorded in
 `scripts/fixtures/bench-stories/release-channels.json` with the Node's
 status kept to the fields the verifier reads. It passes on them and
 fails, for its own reason, on a switch that lost the Session or its
@@ -1711,8 +1712,26 @@ after two releases; an answer holding another turn's word; a record
 with a build or PID missing or only spaces, empty tags, no older
 release or an empty Session; and, read at the end, a Node on another
 release or build than the CLI, the CLI and the Node on a third build,
-another Node than the last one, or a Session missing a turn. Removing
-any one check from the verifier fails a case. The story's own
+another Node than the last one, or a Session missing a turn. It also
+fails on a first selection that asked for the canary; a restore point
+that names a switch backwards, is left from an earlier switch, names a
+release before the first selection, is missing, has no `end` line,
+lists the database as a backup, has no schema version or one that is
+not a number, names another state directory or records it as a path;
+a first selection or update that planned a restore or restored data;
+an update that read the data as `newer`; a switch back after a
+migration that restored nothing, planned no restore or read the data
+as `readable`; a switch back that restored, planned a restore of or
+read as `newer` data the canary read unchanged; data left at the
+canary's schema; a clean-up that removed the release left, reported
+nothing or reported its removals as text, or kept the selected or
+previous release for another reason or not at all; an update preview
+that applied, reported another state, printed no confirmation or left
+the canary selected, or none recorded; an update the confirmation did
+not apply; and an update check that reports the release before the
+switch, invents an available release or is missing. A switch back that
+restored the backup after a migration passes. Removing any one check
+from the verifier fails a case. The story's own
 `scripts/benchmarks/release-channels.test.mjs` proves that it installs
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
