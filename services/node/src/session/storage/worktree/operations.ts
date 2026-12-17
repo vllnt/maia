@@ -86,7 +86,7 @@ export type SessionWorktreeStore = {
   readonly recordRemoved: (
     input: SessionWorktreeRemoval,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  /** Records a rewind under its receipt, refused once the Session has a turn waiting or running. */
+  /** Records a rewind under its receipt, refused once the Session has a turn waiting or running or has moved. */
   readonly recordRewind: (
     input: RewindInput,
   ) => Effect.Effect<SessionCheckpointRewindConfirmResult, NodeRuntimeError>;

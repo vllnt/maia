@@ -1,6 +1,10 @@
 import { it } from "@effect/vitest";
+import { type Session, sessionSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
+
+import { makePreviewProofs } from "../../preview-proof/index.js";
 
 import {
   type CheckpointServices,
@@ -97,6 +101,183 @@ describe("a coding Session's checkpoint request", () => {
           parameters: confirmation,
         });
         expect(result).toEqual(replayed);
+      }),
+  );
+});
+
+const sessionAt = (revision: string): Session =>
+  sessionSchema.parse({
+    createdAt: at,
+    id: "session_01",
+    projectId: "project_01",
+    revision,
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: at,
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  });
+
+/** A Node whose preview mints real proofs, over a worktree the test moves. */
+const minting = () => {
+  const state = {
+    actorId: "actor_local_user",
+    records: 0,
+    replaced: [] as readonly string[],
+    revision: "4",
+    rewinds: 0,
+  };
+  const services = (): CheckpointServices => ({
+    actorId: state.actorId,
+    checkpoints: {
+      exclusive: (_sessionId, effect) => effect,
+      list: untouched,
+      review: () =>
+        Effect.succeed({
+          changes: [],
+          checkpointRevision: confirmation.checkpointRevision,
+          replaced: state.replaced,
+          totalChanges: 0,
+          unsaved: [...state.replaced],
+          worktreeTree: confirmation.worktreeTree,
+        }),
+      rewind: () =>
+        Effect.sync(() => {
+          state.rewinds += 1;
+          return "2";
+        }),
+      undo: untouched,
+    },
+    database: {
+      previewProofs: makePreviewProofs(new Uint8Array(32).fill(3)),
+      sessionWorktrees: {
+        recordRewind: () =>
+          Effect.sync(() => {
+            state.records += 1;
+            return { ...replayed, delivery: "new" as const };
+          }),
+        replayRewind: () => Effect.undefined,
+        turnActive: () => Effect.succeed(false),
+      },
+      showSession: () => Effect.succeed({ session: sessionAt(state.revision) }),
+    },
+  });
+  const preview = executeCheckpointRequest(services(), {
+    method: "session.checkpoint.rewind.preview",
+    parameters: {
+      checkpointId: "1",
+      commandId: "command_rewind",
+      sessionId: "session_01",
+    },
+  }).pipe(
+    Effect.map((previewed) => {
+      if (previewed.method !== "session.checkpoint.rewind.preview")
+        throw new Error("Not a preview.");
+      const {
+        changes: _c,
+        method: _m,
+        totalChanges: _t,
+        unsaved: _u,
+        ...kept
+      } = previewed;
+      return kept;
+    }),
+  );
+  const confirm = (parameters: typeof confirmation) =>
+    executeCheckpointRequest(services(), {
+      method: "session.checkpoint.rewind.confirm",
+      parameters,
+    });
+  return { confirm, preview, state };
+};
+
+const tampered = (value: string) =>
+  `${value.slice(0, -1)}${value.endsWith("0") ? "1" : "0"}`;
+
+describe("a rewind confirmation against its preview", () => {
+  it.effect("rewinds and records a fresh preview's confirmation", () =>
+    Effect.gen(function* () {
+      const node = minting();
+      const result = yield* node.confirm(yield* node.preview);
+      expect(result).toMatchObject({ delivery: "new" });
+      expect([node.state.rewinds, node.state.records]).toEqual([1, 1]);
+    }),
+  );
+
+  it.effect("refuses a confirmation after its preview expired", () =>
+    Effect.gen(function* () {
+      const node = minting();
+      const minted = yield* node.preview;
+      yield* TestClock.adjust("30 seconds");
+      const refused = yield* Effect.flip(node.confirm(minted));
+      expect(refused).toMatchObject({
+        code: "storage_conflict",
+        message: expect.stringContaining("has expired") as unknown,
+      });
+      expect(node.state.rewinds).toBe(0);
+    }),
+  );
+
+  it.effect.each([
+    "proof",
+    "inputDigest",
+    "checkpointRevision",
+    "worktreeTree",
+    "validUntil",
+  ] as const)(
+    "refuses a confirmation whose %s differs from the preview's",
+    (field) =>
+      Effect.gen(function* () {
+        const node = minting();
+        const minted = yield* node.preview;
+        const refused = yield* Effect.flip(
+          node.confirm({ ...minted, [field]: tampered(minted[field]) }),
+        );
+        expect(refused).toMatchObject({ code: "storage_conflict" });
+        expect(node.state.rewinds).toBe(0);
+      }),
+  );
+
+  it.effect("refuses a confirmation by another actor than the preview's", () =>
+    Effect.gen(function* () {
+      const node = minting();
+      const minted = yield* node.preview;
+      node.state.actorId = "actor_other";
+      const refused = yield* Effect.flip(node.confirm(minted));
+      expect(refused).toMatchObject({ code: "storage_conflict" });
+      expect(node.state.rewinds).toBe(0);
+    }),
+  );
+
+  it.effect(
+    "refuses a confirmation once the Session moved past the preview's revision",
+    () =>
+      Effect.gen(function* () {
+        const node = minting();
+        const minted = yield* node.preview;
+        node.state.revision = "5";
+        const refused = yield* Effect.flip(node.confirm(minted));
+        expect(refused).toMatchObject({
+          code: "storage_conflict",
+          message: expect.stringContaining(
+            "changed since the rewind preview",
+          ) as unknown,
+          retryable: true,
+        });
+        expect(node.state.rewinds).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "refuses a confirmation once a file outside any checkpoint appeared where the rewind writes",
+    () =>
+      Effect.gen(function* () {
+        const node = minting();
+        const minted = yield* node.preview;
+        node.state.replaced = ["cache.txt"];
+        const refused = yield* Effect.flip(node.confirm(minted));
+        expect(refused).toMatchObject({ code: "storage_conflict" });
+        expect(node.state.rewinds).toBe(0);
       }),
   );
 });

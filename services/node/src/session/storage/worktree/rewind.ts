@@ -29,6 +29,8 @@ export type RewindInput = {
   readonly actorId: string;
   readonly checkpointId: string;
   readonly commandId: string;
+  /** The Session's revision the confirmation saw; any other refuses the receipt. */
+  readonly expectedSessionRevision: string;
   readonly kept: string;
   readonly requestDigest: string;
   readonly sessionId: string;
@@ -90,6 +92,25 @@ export const turnStarted = () =>
     true,
   );
 
+/** The Session changed, or its worktree left `active`, during the rewind: the caller puts the files back. */
+export const sessionMoved = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The Session changed during the rewind; the Node put its files back.",
+    true,
+  );
+
+/** Whether the Session is still at the revision the confirmation saw, with its worktree active. */
+const sessionUnmoved = (database: Database, input: RewindInput): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS unmoved FROM sessions
+        JOIN session_worktrees USING (session_id)
+        WHERE session_id = ? AND CAST(sessions.revision AS TEXT) = ?
+          AND session_worktrees.state = 'active'`,
+    )
+    .get(input.sessionId, input.expectedSessionRevision) !== undefined;
+
 const rewindCommand = (
   input: RewindInput,
   expectedRevision: bigint,
@@ -117,7 +138,8 @@ const rewindCommand = (
 
 /**
  * Records a rewind with its receipt and event in one transaction, unless the
- * Session has a turn waiting or running by then.
+ * Session has a turn waiting or running by then, moved past the revision the
+ * confirmation saw, or no longer has an active worktree.
  */
 export const recordRewind = (
   database: Database,
@@ -136,6 +158,7 @@ export const recordRewind = (
       input: rewindCommand(input, BigInt(revision)),
       mutate: () => {
         if (hasActiveTurn(database, input.sessionId)) throw turnStarted();
+        if (!sessionUnmoved(database, input)) throw sessionMoved();
       },
       recordedAt,
     }),

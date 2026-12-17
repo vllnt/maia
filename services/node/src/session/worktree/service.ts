@@ -21,7 +21,8 @@ import type {
 } from "../storage/index.js";
 
 import {
-  dropCheckpoints,
+  checkpointStorePath,
+  dropCheckpointStore,
   makeSessionCheckpoints,
   type SessionCheckpoints,
 } from "./checkpoint/index.js";
@@ -35,7 +36,6 @@ import {
   sessionCheckpoint,
 } from "./create.js";
 import {
-  archivedCheckpointWorktree,
   checkpointAccess,
   diffSessionWorktree,
   listWorkspaceBranches,
@@ -136,10 +136,11 @@ export type SessionWorktreeService = {
   readonly runPruning: Effect.Effect<never>;
   /**
    * Publishing a Session's work: read what a ship would send, commit the
-   * previewed snapshot, push the branch to its code host.
+   * previewed snapshot under the Session's permit, push the branch to its
+   * code host.
    */
   readonly ship: SessionShipGit;
-  /** Commits a stopped coding Session's uncommitted work to its branch. */
+  /** Commits a stopped coding Session's uncommitted work to its branch, under its permit. */
   readonly snapshot: (
     record: SessionWorktreeRecord,
   ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
@@ -158,8 +159,10 @@ const dropLogged = (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
 ): Effect.Effect<void> =>
-  archivedCheckpointWorktree(input, record).pipe(
-    Effect.flatMap((worktree) => dropCheckpoints(worktree, record.sessionId)),
+  dropCheckpointStore(
+    input.fileSystem,
+    checkpointStorePath(input.nodePrivateRoot, record.sessionId),
+  ).pipe(
     Effect.catch((error) =>
       Effect.logWarning(
         "maia.node.session_checkpoint_drop_failed",
@@ -226,6 +229,26 @@ const livePath = (input: SessionWorktreeServiceInput, workspaceId: string) =>
     ),
   );
 
+/** Ship and archive commits under the Session's permit, so none lands during a checkpoint or a rewind. */
+const underPermit = (
+  input: SessionWorktreeServiceInput,
+  checkpoints: SessionCheckpoints,
+): Pick<SessionWorktreeService, "ship" | "snapshot"> => {
+  const ship = makeSessionShipGit(shipWorktreeAccess(input));
+  return {
+    ship: {
+      ...ship,
+      commit: (commit) =>
+        checkpoints.exclusive(commit.sessionId, ship.commit(commit)),
+    },
+    snapshot: (record) =>
+      checkpoints.exclusive(
+        record.sessionId,
+        snapshotSessionWorktree(input, record),
+      ),
+  };
+};
+
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => {
@@ -248,9 +271,8 @@ export const makeSessionWorktreeService = (
     pruneDue: pruneDueWithTeardown(input, checkpoints),
     reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
     runPruning: runPruning(input, checkpoints),
-    ship: makeSessionShipGit(shipWorktreeAccess(input)),
-    snapshot: (record) => snapshotSessionWorktree(input, record),
     startPreviewServer: (sessionId, port) =>
       startSessionPreviewServer(input, sessionId, port),
+    ...underPermit(input, checkpoints),
   };
 };

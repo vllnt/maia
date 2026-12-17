@@ -6,6 +6,8 @@ export const sessionWorktreePolicy = {
   devWallTimeMilliseconds: 12 * 60 * 60 * 1000,
   /** The largest ref listing a branch read takes from Git at once. */
   maximumBranchListBytes: 1024 * 1024,
+  /** A turn whose changed and untracked files hold more gets no checkpoint. */
+  maximumCheckpointBytes: 64 * 1024 * 1024,
   maximumConfigBytes: 16 * 1024,
   maximumCopies: 32,
   maximumCopyBytes: 1024 * 1024,

@@ -38,11 +38,14 @@ type Result<TValue> = Effect.Effect<TValue, NodeRuntimeError>;
 
 type Checkpoint = SessionCheckpointListResult["checkpoints"][number];
 
-/** What rewinding to a checkpoint would change, read without writing. */
+/**
+ * What rewinding to a checkpoint would change, read without writing, and the
+ * files outside any checkpoint it would replace.
+ */
 type RewindReview = Pick<
   SessionCheckpointRewindPreviewResult,
   "changes" | "checkpointRevision" | "totalChanges" | "unsaved" | "worktreeTree"
->;
+> & { readonly replaced: readonly string[] };
 
 /**
  * The checkpoints of a coding Session's worktree, as the worktree service
@@ -79,6 +82,7 @@ type RewindStore = {
     readonly actorId: string;
     readonly checkpointId: string;
     readonly commandId: string;
+    readonly expectedSessionRevision: string;
     readonly kept: string;
     readonly requestDigest: string;
     readonly sessionId: string;
@@ -140,17 +144,25 @@ const rewindDigest = (
     }),
   );
 
+/**
+ * The files outside any checkpoint the rewind would replace, as the proof
+ * binds them: one created or removed since the preview voids it.
+ */
+const replacedBound = (review: Pick<RewindReview, "replaced">): string =>
+  hash(canonicalJson(review.replaced.toSorted()));
+
 /** The digest of what a preview binds, and the proof that lets its confirmation through until it expires. */
 const sealRewind = (
   services: CheckpointServices,
   bound: Parameters<typeof rewindDigest>[1],
+  replaced: string,
 ) => {
   const inputDigest = rewindDigest(services.actorId, bound);
   return previewDeadline.pipe(
     Effect.map((validUntil) => ({
       inputDigest,
       proof: services.database.previewProofs.seal(
-        previewProofBinding(inputDigest, validUntil),
+        previewProofBinding(inputDigest, validUntil, replaced),
       ),
       validUntil,
     })),
@@ -179,7 +191,7 @@ const previewRewind = Effect.fn("Session.rewindPreview")(function* (
   };
   return {
     ...bound,
-    ...(yield* sealRewind(services, bound)),
+    ...(yield* sealRewind(services, bound, replacedBound(review))),
     changes: review.changes,
     method: "session.checkpoint.rewind.preview" as const,
     totalChanges: review.totalChanges,
@@ -218,9 +230,63 @@ const undoUnrecorded = <TValue>(
   );
 
 /**
- * The rewind and its receipt under the Session's permit: no turn queued or
- * running, then the files, then the receipt, which puts the files back when
- * it fails. No turn claim runs until the rewind lets the permit go.
+ * The files, then the receipt, which puts the files back when it fails. It
+ * runs to its end once it starts: an interruption between the files and the
+ * receipt would leave them rewound with no receipt.
+ */
+const rewindRecorded = (
+  services: CheckpointServices,
+  checkpoints: SessionCheckpointPort,
+  {
+    digest,
+    parameters,
+  }: { readonly digest: string; readonly parameters: Confirmation },
+): Result<SessionCheckpointRewindConfirmResult> =>
+  checkpoints.rewind(parameters).pipe(
+    Effect.flatMap((kept) =>
+      undoUnrecorded(
+        checkpoints,
+        { kept, sessionId: parameters.sessionId },
+        services.database.sessionWorktrees.recordRewind({
+          actorId: services.actorId,
+          checkpointId: parameters.checkpointId,
+          commandId: parameters.commandId,
+          expectedSessionRevision: parameters.expectedRevision,
+          kept,
+          requestDigest: digest,
+          sessionId: parameters.sessionId,
+        }),
+      ),
+    ),
+    Effect.uninterruptible,
+  );
+
+/** The preview's proof, with the files outside any checkpoint it would replace unchanged, and the Session at its revision. */
+const requirePreviewed = Effect.fn("Session.rewindPreviewed")(function* (
+  services: CheckpointServices,
+  checkpoints: SessionCheckpointPort,
+  input: { readonly digest: string; readonly parameters: Confirmation },
+) {
+  const { session } = yield* services.database.showSession(
+    input.parameters.sessionId,
+  );
+  const review = yield* checkpoints.review(
+    input.parameters.sessionId,
+    input.parameters.checkpointId,
+  );
+  yield* requireConfirmation(services, session, {
+    bound: replacedBound(review),
+    digest: input.digest,
+    operation: "rewind",
+    parameters: input.parameters,
+  });
+});
+
+/**
+ * A rewind under the Session's permit, which every write to its files takes:
+ * a retry replays its receipt; otherwise the preview's proof, with the files
+ * outside any checkpoint it would replace unchanged, and the Session at its
+ * revision, then no turn queued or running, then the files and the receipt.
  */
 const rewindHeld = Effect.fn("Session.rewindHeld")(function* (
   services: CheckpointServices,
@@ -230,44 +296,18 @@ const rewindHeld = Effect.fn("Session.rewindHeld")(function* (
     parameters,
   }: { readonly digest: string; readonly parameters: Confirmation },
 ) {
+  const prior = yield* services.database.sessionWorktrees.replayRewind({
+    actorId: services.actorId,
+    commandId: parameters.commandId,
+    requestDigest: digest,
+  });
+  if (prior !== undefined) return prior;
+  yield* requirePreviewed(services, checkpoints, { digest, parameters });
   if (
     yield* services.database.sessionWorktrees.turnActive(parameters.sessionId)
   )
     return yield* Effect.fail(turnRuns());
-  const kept = yield* checkpoints.rewind(parameters);
-  return yield* undoUnrecorded(
-    checkpoints,
-    { kept, sessionId: parameters.sessionId },
-    services.database.sessionWorktrees.recordRewind({
-      actorId: services.actorId,
-      checkpointId: parameters.checkpointId,
-      commandId: parameters.commandId,
-      kept,
-      requestDigest: digest,
-      sessionId: parameters.sessionId,
-    }),
-  );
-});
-
-/** A new confirmation: the preview's proof and the Session at its revision, then the rewind under the Session's permit. */
-const confirmNew = Effect.fn("Session.rewindConfirmNew")(function* (
-  services: CheckpointServices,
-  parameters: Confirmation,
-  digest: string,
-) {
-  const checkpoints = yield* requireCheckpoints(services);
-  const { session } = yield* services.database.showSession(
-    parameters.sessionId,
-  );
-  yield* requireConfirmation(services, session, {
-    digest,
-    operation: "rewind",
-    parameters,
-  });
-  return yield* checkpoints.exclusive(
-    session.id,
-    rewindHeld(services, checkpoints, { digest, parameters }),
-  );
+  return yield* rewindRecorded(services, checkpoints, { digest, parameters });
 });
 
 /** Rewinds under its own receipt, so a retry replays it even after the preview expired. */
@@ -281,7 +321,12 @@ const confirmRewind = Effect.fn("Session.rewindConfirm")(function* (
     commandId: parameters.commandId,
     requestDigest: digest,
   });
-  return prior ?? (yield* confirmNew(services, parameters, digest));
+  if (prior !== undefined) return prior;
+  const checkpoints = yield* requireCheckpoints(services);
+  return yield* checkpoints.exclusive(
+    parameters.sessionId,
+    rewindHeld(services, checkpoints, { digest, parameters }),
+  );
 });
 
 const listSessionCheckpoints = (

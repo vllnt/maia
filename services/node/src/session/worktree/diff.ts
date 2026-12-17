@@ -26,9 +26,12 @@ import {
   parseBranchReferences,
   parseRemoteUrls,
 } from "./checkout/index.js";
-import type {
-  CheckpointAccess,
-  CheckpointWorktree,
+import {
+  type CheckpointAccess,
+  checkpointStorePath,
+  checkpointStoreReady,
+  type CheckpointWorktree,
+  prepareCheckpointStore,
 } from "./checkpoint/index.js";
 import {
   checkoutOf,
@@ -47,6 +50,7 @@ import {
   exitCode,
   listBranchReferences,
   remoteUrls,
+  requireGit,
   requireSessionBranch,
   runGit,
   statusSnapshot,
@@ -342,26 +346,99 @@ export const shipWorktreeAccess = (
   live: (sessionId) => liveShipWorktree(input, sessionId),
 });
 
-/** Checkpoints' view of a Session worktree: Git there, a private index and the tree a commit would hold. */
+/** Git's answer as checkpoints read it: its exit code and what it printed. */
+const answered = (result: Effect.Success<ReturnType<typeof runGit>>) => ({
+  exitCode: exitCode(result),
+  stdout: result.stdout,
+});
+
+/** The bytes of the files a checkpoint would write: changed and untracked, ignored ones aside. */
+const pendingBytes = (input: SessionWorktreeServiceInput, live: ShipWorktree) =>
+  runGit(live.git, {
+    args: ["ls-files", "-z", "--modified", "--others", "--exclude-standard"],
+    maximumOutputBytes: sessionWorktreePolicy.maximumPatchReadBytes,
+    rootPath: live.rootPath,
+  }).pipe(
+    Effect.flatMap((result) =>
+      Effect.forEach(
+        [...new Set(result.stdout.split("\0").filter((path) => path !== ""))],
+        (path) =>
+          input.fileSystem.stat(join(live.rootPath, path)).pipe(
+            Effect.map(({ size }) => Number(size)),
+            Effect.orElseSucceed(() => 0),
+          ),
+        { concurrency: 8 },
+      ),
+    ),
+    Effect.map((sizes) => sizes.reduce((total, size) => total + size, 0)),
+  );
+
+/** The folder of the Project's own objects, which a checkpoint store borrows. */
+const projectObjectsOf = (live: ShipWorktree) =>
+  requireGit(
+    live.git,
+    {
+      args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      rootPath: live.rootPath,
+    },
+    "Git could not find the Project's repository.",
+  ).pipe(Effect.map((common) => join(common.trim(), "objects")));
+
+/** The Session's checkpoint store: made once, borrowing the Project's objects, then Git in it, where the refs live. */
+const checkpointStore = (
+  input: SessionWorktreeServiceInput,
+  live: ShipWorktree,
+  sessionId: string,
+) => {
+  const store = checkpointStorePath(input.nodePrivateRoot, sessionId);
+  const plain = gitFor(input, { workspaceId: live.workspaceId });
+  return {
+    objects: join(store, "objects"),
+    prepare: prepareCheckpointStore(
+      input.fileSystem,
+      {
+        init: requireGit(
+          plain,
+          { args: ["init", "--bare", "--quiet", store], rootPath: store },
+          "Git could not make the Session's checkpoint store.",
+        ),
+        projectObjects: projectObjectsOf(live),
+      },
+      store,
+    ),
+    refs: (arguments_: readonly string[]) =>
+      runGit(
+        { ...plain, gitDirectory: store },
+        { args: arguments_, rootPath: store },
+      ).pipe(Effect.map(answered)),
+    stored: checkpointStoreReady(input.fileSystem, store),
+  };
+};
+
+/**
+ * Checkpoints' view of a Session worktree: Git there, whose new objects go to
+ * the Session's private store, the store itself, a private index and the tree
+ * a commit would hold.
+ */
 const checkpointWorktree = (
   input: SessionWorktreeServiceInput,
   live: ShipWorktree,
+  sessionId: string,
 ): CheckpointWorktree => {
   const access = shipWorktreeAccess(input);
+  const { objects, ...store } = checkpointStore(input, live, sessionId);
+  const stored = { ...live, git: { ...live.git, objectDirectory: objects } };
   return {
+    ...store,
     git: (arguments_, indexFile) =>
-      runGit(live.git, {
+      runGit(stored.git, {
         args: arguments_,
         ...(indexFile === undefined ? {} : { indexFile }),
         rootPath: live.rootPath,
-      }).pipe(
-        Effect.map((result) => ({
-          exitCode: exitCode(result),
-          stdout: result.stdout,
-        })),
-      ),
+      }).pipe(Effect.map(answered)),
     index: access.index(),
-    snapshot: readWorktreeTree(access, live),
+    pendingBytes: pendingBytes(input, live),
+    snapshot: readWorktreeTree(access, stored),
   };
 };
 
@@ -371,29 +448,7 @@ export const checkpointAccess = (
 ): CheckpointAccess => ({
   live: (sessionId) =>
     liveShipWorktree(input, sessionId, archived("using its checkpoints")).pipe(
-      Effect.map((live) => checkpointWorktree(input, live)),
+      Effect.map((live) => checkpointWorktree(input, live, sessionId)),
     ),
-});
-
-/** An archived Session's worktree, still on disk right before its removal. */
-export const archivedCheckpointWorktree = Effect.fn(
-  "SessionWorktree.archivedCheckpoints",
-)(function* (
-  input: SessionWorktreeServiceInput,
-  record: SessionWorktreeRecord,
-) {
-  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
-  const git = gitFor(
-    input,
-    { workspaceId: record.workspaceId },
-    worktree.gitDirectory,
-  );
-  return checkpointWorktree(input, {
-    branch: record.branch,
-    excluded: excludedFromGit(git, worktree.rootPath, record),
-    git,
-    gitDirectory: worktree.gitDirectory,
-    rootPath: worktree.rootPath,
-    workspaceId: record.workspaceId,
-  });
+  maximumBytes: sessionWorktreePolicy.maximumCheckpointBytes,
 });

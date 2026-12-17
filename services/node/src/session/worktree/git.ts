@@ -18,6 +18,8 @@ export type SessionGit = {
   /** Pins a worktree's Git directory; Git then never reads its `.git` file. */
   readonly gitDirectory?: string;
   readonly manager: ProcessResourceManagerService;
+  /** Where new objects go instead of the repository: a Node-private store that borrows its objects. */
+  readonly objectDirectory?: string;
   readonly owner: ProcessResourceOwner & { readonly kind: "git-inspection" };
 };
 
@@ -38,6 +40,9 @@ export const runGit = (context: SessionGit, input: GitInput) =>
     ...(context.gitDirectory === undefined
       ? {}
       : { gitDirectory: context.gitDirectory }),
+    ...(context.objectDirectory === undefined
+      ? {}
+      : { objectDirectory: context.objectDirectory }),
     owner: context.owner,
     ...repositoryInspectorInternals.managedGitTarget(),
   });

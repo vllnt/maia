@@ -287,6 +287,8 @@ type ManagedGitCommand = {
   readonly maximumOutputBytes?: number;
   /** A push: HTTPS to one code host through its credential helper, within its own deadline. */
   readonly network?: GitNetworkAccess;
+  /** A Node-private object store new objects go to; it borrows the repository's own. */
+  readonly objectDirectory?: string;
   readonly owner: RepositoryInspectionOwner;
   readonly prefixArguments: readonly string[];
   readonly rootPath: string;
@@ -443,6 +445,8 @@ const commandEnvironment = (command: ManagedGitCommand): NodeJS.ProcessEnv => {
   };
   if (command.indexFile !== undefined)
     environment.GIT_INDEX_FILE = command.indexFile;
+  if (command.objectDirectory !== undefined)
+    environment.GIT_OBJECT_DIRECTORY = command.objectDirectory;
   if (command.gitDirectory !== undefined) {
     environment.GIT_DIR = command.gitDirectory;
     environment.GIT_WORK_TREE = command.rootPath;

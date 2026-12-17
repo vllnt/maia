@@ -317,8 +317,9 @@ const turnSettingsOf = ({
 
 /**
  * A coding Session's turns under its checkpoints: each turn claim holds the
- * Session's permit, so none starts during a rewind, and
- * each settled turn checkpoints the files. A checkpoint never fails the turn.
+ * Session's permit, so none starts during a rewind, and each ending turn
+ * checkpoints the files before it settles, so a rewind waits for the
+ * checkpoint and a settled turn has one. A checkpoint never fails the turn.
  */
 const checkpointingTurns = (
   services: SessionActivationServices,
@@ -337,11 +338,17 @@ const checkpointingTurns = (
         turns.claimNext(refuseWhen, adoptedTurnId),
       ),
     onCompleted: (input) =>
-      turns.onCompleted(input).pipe(Effect.andThen(checkpoint(input.turnId))),
+      checkpoint(input.turnId).pipe(
+        Effect.andThen(() => turns.onCompleted(input)),
+      ),
     onFailed: (input) =>
-      turns.onFailed(input).pipe(Effect.andThen(checkpoint(input.turnId))),
+      checkpoint(input.turnId).pipe(
+        Effect.andThen(() => turns.onFailed(input)),
+      ),
     onInterrupted: (turnId) =>
-      turns.onInterrupted(turnId).pipe(Effect.andThen(checkpoint(turnId))),
+      checkpoint(turnId).pipe(
+        Effect.andThen(() => turns.onInterrupted(turnId)),
+      ),
   };
 };
 
