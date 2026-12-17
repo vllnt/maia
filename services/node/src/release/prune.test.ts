@@ -30,7 +30,12 @@ import {
 } from "../testing/release-fixture.js";
 
 import { installRelease } from "./install.js";
-import { layoutOf, programPath, type ReleaseLayout } from "./layout.js";
+import {
+  encodeSelection,
+  layoutOf,
+  programPath,
+  type ReleaseLayout,
+} from "./layout.js";
 import { keepersOf, pruneVersions, REMOVING_PREFIX } from "./prune.js";
 import { homeFacts } from "./store.js";
 import { listUpdates } from "./update-record.js";
@@ -225,6 +230,64 @@ const versionsAnswering = (
   };
 };
 
+/**
+ * The home named through a linked parent, as in `linked/<home>`, and a file
+ * system that repoints that parent once, at the first lookup of the selected
+ * Node.js, which the clean-up makes after reading the facts: to a second
+ * parent whose home's `versions/` is a link to `outside`, which holds a link
+ * named `entry` back to the original `versions/<entry>`. It logs each rename
+ * and removal after the repoint.
+ */
+const repointedParent = (world: ReleaseWorld, entry: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = basename(world.layout.root);
+    const link = join(world.ambientHome, "linked");
+    const second = join(world.ambientHome, "second");
+    const outside = join(world.ambientHome, "outside");
+    yield* fileSystem.symlink(dirname(world.layout.root), link);
+    yield* fileSystem.makeDirectory(join(second, home), { recursive: true });
+    yield* fileSystem.makeDirectory(outside);
+    yield* fileSystem.symlink(outside, join(second, home, "versions"));
+    yield* fileSystem.symlink(
+      join(world.layout.versionsDirectory, entry),
+      join(outside, entry),
+    );
+    const state = { changes: [] as string[], repointed: false };
+    const logged = (path: string) =>
+      Effect.sync(() => {
+        if (state.repointed) state.changes.push(path);
+      });
+    const files = Layer.mergeAll(
+      Layer.effect(
+        FileSystem.FileSystem,
+        FileSystem.FileSystem.use((real) =>
+          Effect.succeed<FileSystem.FileSystem>({
+            ...real,
+            realPath: (path) =>
+              path === process.execPath && !state.repointed
+                ? real.remove(link).pipe(
+                    Effect.andThen(real.symlink(second, link)),
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        state.repointed = true;
+                      }),
+                    ),
+                    Effect.andThen(real.realPath(path)),
+                  )
+                : real.realPath(path),
+            remove: (path, options) =>
+              logged(path).pipe(Effect.andThen(real.remove(path, options))),
+            rename: (from, to) =>
+              logged(from).pipe(Effect.andThen(real.rename(from, to))),
+          }),
+        ),
+      ).pipe(Layer.provide(NodeFileSystem.layer)),
+      spawnerLayer,
+    );
+    return { files, layout: layoutOf(join(link, home)), outside, state };
+  });
+
 describe("the versions a home keeps", () => {
   plain("names each kept version once, by its strongest reason", () => {
     const keepers = keepersOf({
@@ -368,6 +431,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
             `release=${NIGHTLY_2}\nrelease=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`,
           ),
         ),
+      reason: "twice",
     },
     {
       name: "a file cut short",
@@ -385,6 +449,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
             `release=${NIGHTLY_2}\nto=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`,
           ),
         ),
+      reason: "twice",
     },
     {
       name: "a file without its target",
@@ -392,6 +457,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         FileSystem.FileSystem.use((fileSystem) =>
           fileSystem.writeFileString(path, `release=${NIGHTLY_2}\nend\n`),
         ),
+      reason: "not a version",
     },
     {
       name: "a file naming something that is not a version",
@@ -403,7 +469,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
           ),
         ),
     },
-  ])("removes nothing when the restore point is $name", ({ plant }) =>
+  ])("removes nothing when the restore point is $name", ({ plant, reason }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const world = yield* seeded([NIGHTLY_1, NIGHTLY_2]);
@@ -415,6 +481,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
       const installed = yield* installAt(world, NIGHTLY_3);
 
       expect(installed.pruned?.skipped).toContain("restore point");
+      expect(installed.pruned?.skipped).toContain(reason ?? "");
       expect(installed.pruned?.removed).toEqual([]);
       expect(yield* names(world.layout.versionsDirectory)).toEqual([
         NIGHTLY_1,
@@ -500,6 +567,11 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
           reason: "a running process uses it",
           version: NIGHTLY_1,
         });
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_3,
+          NIGHTLY_4,
+        ]);
       }).pipe(Effect.scoped),
   );
 
@@ -699,7 +771,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
 
         expect(report.removed).toEqual([]);
         expect(report.failed).toContainEqual({
-          error: expect.stringContaining(`Could not resolve ${NIGHTLY_2}`),
+          error: expect.stringContaining("Could not resolve versions"),
           version: NIGHTLY_2,
         });
         expect(yield* names(world.layout.versionsDirectory)).toEqual(FOUR);
@@ -766,6 +838,52 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
           NIGHTLY_4,
         ]);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { leftover: false, name: "a version" },
+    { leftover: true, name: "a leftover" },
+  ])(
+    "removes nothing through a parent link repointed after the facts are read, with $name linked",
+    ({ leftover }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_2, NIGHTLY_3, NIGHTLY_4]);
+        yield* fileSystem.writeFileString(
+          world.layout.pointer,
+          encodeSelection({
+            current: NIGHTLY_3,
+            interpreter: process.execPath,
+            profile: PROFILE,
+          }),
+        );
+        const entry = leftover
+          ? `${REMOVING_PREFIX}${NIGHTLY_2}-1a`
+          : NIGHTLY_2;
+        if (leftover) {
+          yield* fileSystem.makeDirectory(
+            join(world.layout.versionsDirectory, entry),
+          );
+        }
+        const { files, layout, outside, state } = yield* repointedParent(
+          world,
+          entry,
+        );
+
+        const switched = yield* useAt(world, NIGHTLY_4, { files, layout });
+
+        expect(switched.applied).toBe(true);
+        expect(switched.pruned?.removed).toEqual([]);
+        expect(switched.pruned?.failed.map(({ version }) => version)).toContain(
+          entry,
+        );
+        expect(state.repointed).toBe(true);
+        expect(state.changes).toEqual([]);
+        expect(yield* names(outside)).toEqual([entry]);
+        expect(
+          yield* fileSystem.exists(join(world.layout.versionsDirectory, entry)),
+        ).toBe(true);
+      }),
   );
 
   it.effect("touches nothing through a linked versions folder", () =>

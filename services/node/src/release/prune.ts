@@ -200,46 +200,61 @@ const runningFrom = (home: string, version: string) =>
     Effect.map((found) => found.includes(true)),
   );
 
-/**
- * Fails unless `target` still resolves to the same entry under the home's
- * real path read before its facts, and is a folder: right before a rename
- * or removal, so a swap of the home, of `versions/` or of the target into a
- * link during the process checks moves nothing outside the home. An entry it
- * cannot resolve fails too, and an interruption stops the clean-up.
- */
-const requireInHome = (home: string, target: string) =>
+/** Fails unless `path` is a folder itself, not a link, whose real path is `expected`. */
+const requireEntry = (path: string, expected: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const name = basename(target);
     const unreadable = (error: PlatformError.PlatformError) =>
       makeNodeRuntimeError(
         "release_failed",
-        `Could not resolve ${name}: ${error.message}`,
+        `Could not resolve ${basename(path)}: ${error.message}`,
       );
-    const real = yield* fileSystem
-      .realPath(target)
+    const info = yield* fileSystem
+      .lstat(path)
       .pipe(Effect.mapError(unreadable));
-    if (real !== join(home, "versions", name)) {
+    const real = yield* fileSystem
+      .realPath(path)
+      .pipe(Effect.mapError(unreadable));
+    if (info.type === "SymbolicLink" || real !== expected) {
       return yield* Effect.fail(
         refuse(
           "The Maia home, its versions/ or a version in it changed since its facts were read; Maia does not follow links in its home.",
         ),
       );
     }
-    const info = yield* fileSystem
-      .stat(target)
-      .pipe(Effect.mapError(unreadable));
     if (info.type !== "Directory") {
-      return yield* Effect.fail(refuse(`${name} in versions/ is no folder.`));
+      return yield* Effect.fail(
+        refuse(`${basename(path)} in the Maia home is no folder.`),
+      );
     }
   });
+
+/**
+ * Fails unless the home, `versions/` and `target` are each still a folder
+ * itself, not a link, and each resolves to its path under the home's real
+ * path read before its facts: right before a rename or removal, so a home,
+ * `versions/` or target swapped for a link or another folder during the
+ * process checks moves nothing outside the home. A link above the home
+ * stays allowed while it leads to the same home. An entry it cannot read
+ * fails too, and an interruption stops the clean-up.
+ */
+const requireInHome = (layout: ReleaseLayout, home: string, target: string) =>
+  Effect.forEach(
+    [
+      [layout.root, home],
+      [layout.versionsDirectory, join(home, "versions")],
+      [target, join(home, "versions", basename(target))],
+    ] as const,
+    ([path, expected]) => requireEntry(path, expected),
+    { discard: true },
+  );
 
 /** Moves the version out of the listing in one rename, then removes its files. */
 const removeVersion = (layout: ReleaseLayout, home: string, version: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const tree = versionDirectory(layout, version);
-    yield* requireInHome(home, tree);
+    yield* requireInHome(layout, home, tree);
     const suffix = (yield* Random.nextIntBetween(0, NONCE_LIMIT)).toString(16);
     const aside = join(
       layout.versionsDirectory,
@@ -276,7 +291,7 @@ const settleIn =
 
 /** Removes what an earlier clean-up moved aside and could not finish; the report names a failure, and the next clean-up tries again. */
 const sweepLeftover = (layout: ReleaseLayout, home: string) => (name: string) =>
-  requireInHome(home, join(layout.versionsDirectory, name)).pipe(
+  requireInHome(layout, home, join(layout.versionsDirectory, name)).pipe(
     Effect.andThen(
       FileSystem.FileSystem.use((fileSystem) =>
         fileSystem.remove(join(layout.versionsDirectory, name), {

@@ -315,6 +315,12 @@ layer(platformLayer)("maia-node release update", (it) => {
       const outside = join(world.ambientHome, `${record.id}.json`);
       yield* fileSystem.rename(file, outside);
       yield* fileSystem.symlink(outside, file);
+      const leftover = join(
+        world.layout.versionsDirectory,
+        `${REMOVING_PREFIX}${NIGHTLY_1}-1a`,
+      );
+      yield* fileSystem.makeDirectory(leftover);
+      yield* fileSystem.writeFileString(join(leftover, "sentinel"), "kept");
       const before = yield* names(world.layout.versionsDirectory);
 
       const report = yield* pruneVersions(world.layout, {
@@ -328,6 +334,9 @@ layer(platformLayer)("maia-node release update", (it) => {
       expect(report.removed).toEqual([]);
       expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
       expect(yield* fileSystem.exists(outside)).toBe(true);
+      expect(yield* fileSystem.readFileString(join(leftover, "sentinel"))).toBe(
+        "kept",
+      );
     }),
   );
 
