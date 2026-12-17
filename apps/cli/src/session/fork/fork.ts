@@ -323,6 +323,50 @@ const confirmed: NodeResultPresenter<
   toText: ({ result }) => fields(Object.entries(result)),
 };
 
+/** A Node's inbox item ID: of a piped proposal, a refusal repeats this alone. */
+const INBOX_ITEM_ID = /^inbox_[a-f0-9]{32}$/u;
+
+/**
+ * Refuses a preview a bot proposed: its person approves it from the inbox,
+ * where the Node confirms it under the command ID it stored. The CLI never
+ * confirms one, so a proposal's preview changes nothing here.
+ */
+export const refuseProposal = (
+  preview: object,
+): Effect.Effect<object, CliArgumentError> => {
+  const proposal: unknown = Reflect.get(preview, "proposal");
+  if (proposal === undefined) return Effect.succeed(preview);
+  const itemId: unknown = Reflect.get(new Object(proposal), "itemId");
+  const approve =
+    typeof itemId === "string" && INBOX_ITEM_ID.test(itemId)
+      ? `maia inbox approve ${itemId}`
+      : "maia inbox approve <inbox-id>";
+  return Effect.fail(
+    new CliArgumentError(
+      `This preview is a bot's proposal, which its person approves from the inbox: run '${approve}'. Nothing changed.`,
+    ),
+  );
+};
+
+/** Confirms a preview this run made, or one piped back, unless a bot proposed it. */
+const confirmPreview = (
+  dependencies: Wired,
+  preview: object,
+): Effect.Effect<
+  CliNodeResult<Forked>,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+> =>
+  refuseProposal(preview).pipe(
+    Effect.flatMap((unproposed) =>
+      confirmParameters(sessionForkConfirmParametersSchema, unproposed, [
+        "path",
+        "proposal",
+      ]),
+    ),
+    Effect.flatMap((confirmation) => confirmFork(dependencies, confirmation)),
+  );
+
 /**
  * `maia session fork <session-id> [--turn <turn-id> [--rerun [--text <text>]]]
  * [--command-id <id>]`: a preview, then a confirmation that creates a new
@@ -341,14 +385,7 @@ export const runSessionFork = (
     requirePipedAlone(parsed, "Session, turn and command ID");
   const dependencies = wireFork(context.dependencies);
   return runTwoPhase({
-    confirm: (preview) =>
-      Effect.flatMap(
-        confirmParameters(sessionForkConfirmParametersSchema, preview, [
-          "path",
-          "proposal",
-        ]),
-        (confirmation) => confirmFork(dependencies, confirmation),
-      ),
+    confirm: (preview) => confirmPreview(dependencies, preview),
     context,
     mode,
     preview: () => previewFork(dependencies, parsed),

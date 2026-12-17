@@ -1203,7 +1203,13 @@ void test("connection update confirms the exact preview as an update, with --yes
     await yes.run([...update, "--command-id", "command_update", "--yes"]),
     0,
   );
-  assert.deepEqual(yes.requests.at(-1), confirm);
+  assert.deepEqual(yes.requests, [
+    {
+      method: "harness.update.preview",
+      parameters: { commandId: "command_update", executor: "codex-cli" },
+    },
+    confirm,
+  ]);
   const dry = fixture(answers);
   assert.equal(
     await dry.run([

@@ -295,13 +295,24 @@ const filesUnder = (directory: string): readonly string[] =>
 const camel = (id: string): string =>
   id.replaceAll(/[.\-_]([a-z])/gu, (_, letter: string) => letter.toUpperCase());
 
-const sourceOf = (path: string): ts.SourceFile =>
-  ts.createSourceFile(
-    path,
-    readFileSync(path, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
+/** A file's syntax tree; a file that does not parse fails the test, so no site hides in a broken tree. */
+const sourceOf = (path: string): ts.SourceFile => {
+  const text = readFileSync(path, "utf8");
+  const diagnostics = ts
+    .createProgram({
+      options: { noLib: true, noResolve: true, types: [] },
+      rootNames: [path],
+    })
+    .getSyntacticDiagnostics();
+  assert.deepEqual(
+    diagnostics.map((diagnostic) =>
+      ts.flattenDiagnosticMessageText(diagnostic.messageText, " "),
+    ),
+    [],
+    `${path} does not parse`,
   );
+  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+};
 
 /**
  * Each preview whose `.confirm` the catalog holds, by its confirmation's
@@ -562,6 +573,53 @@ const cliSites = (
         ? resolved(constants.get(bare.text) ?? bare)
         : bare;
     };
+    /** Where each name the file binds comes from: a parameter, or the property it destructures. */
+    const origins = new Map<string, ReadonlySet<string>>();
+    const bind = (name: string, origin: string): void => {
+      origins.set(name, new Set([...(origins.get(name) ?? []), origin]));
+    };
+    const collectOrigins = (node: ts.Node): void => {
+      if (ts.isParameter(node) && ts.isIdentifier(node.name))
+        bind(node.name.text, node.name.text);
+      const pattern = node.parent;
+      if (
+        ts.isBindingElement(node) &&
+        ts.isIdentifier(node.name) &&
+        ts.isObjectBindingPattern(pattern) &&
+        ts.isVariableDeclaration(pattern.parent) &&
+        pattern.parent.initializer !== undefined
+      )
+        bind(
+          node.name.text,
+          `${unwrap(pattern.parent.initializer).getText()}.${(node.propertyName ?? node.name).getText()}`,
+        );
+      ts.forEachChild(node, collectOrigins);
+    };
+    collectOrigins(source);
+    /** The path an expression reads: a destructured name reads as its object's property; a name bound twice matches nothing. */
+    const pathOf = (node: ts.Expression): string => {
+      const bare = resolved(node);
+      const from = ts.isIdentifier(bare) ? origins.get(bare.text) : undefined;
+      if (from === undefined) return bare.getText();
+      return from.size === 1
+        ? [...from].join("")
+        : `${bare.getText()} (bound ${String(from.size)} ways)`;
+    };
+    /**
+     * The list a runner must drop: its spec's `previewOnly` next to the
+     * spec's schema, or the `previewOnly` parameter next to a schema
+     * parameter. Absent when the schema is neither.
+     */
+    const siblingList = (schema: ts.Expression): string | undefined => {
+      const path = pathOf(schema);
+      const spec = /^(?<owner>.+)\.(?:confirmSchema|schema)$/u.exec(path)
+        ?.groups?.owner;
+      if (spec !== undefined) return `${spec}.previewOnly`;
+      return origins.get(path)?.has(path) === true &&
+        origins.get(path)?.size === 1
+        ? "previewOnly"
+        : undefined;
+    };
     /** A literal list's keys; absent for a list that is no literal. */
     const listOf = (node: ts.Expression | undefined) => {
       if (node === undefined) return [];
@@ -593,8 +651,8 @@ const cliSites = (
       `${file}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)}`;
     /**
      * A strip call: its schema, the preview, then the list it drops. A
-     * runner, whose schema is no confirmation's, drops its spec's list:
-     * a list of its own would apply to every spec it runs.
+     * runner, whose schema is no confirmation's, drops its spec's
+     * `previewOnly` and no other list: one would apply to every spec it runs.
      */
     const stripSite = (call: ts.CallExpression, helper: string): Site => {
       const [first, second, third] = call.arguments;
@@ -607,17 +665,16 @@ const cliSites = (
         return { at: at(call), schema: `${file} ${named}` };
       const dropped = listOf(list);
       const runner = !confirmations.has(named.split(".").at(-1) ?? named);
+      const expected = schema === undefined ? undefined : siblingList(schema);
+      const actual = list === undefined ? "no list" : pathOf(list);
+      const problem =
+        expected === undefined
+          ? `"${named}" is no confirmation schema the protocol names, nor a runner's spec schema`
+          : `a runner drops ${actual}, not ${expected}`;
       return {
         at: at(call),
         ...(dropped === undefined ? {} : { dropped }),
-        ...(runner && (list === undefined || dropped !== undefined)
-          ? {
-              problem:
-                schema !== undefined && ts.isIdentifier(schema)
-                  ? `"${named}" is no confirmation schema the protocol names`
-                  : "a runner drops a list of its own, not its spec's",
-            }
-          : {}),
+        ...(runner && actual !== expected ? { problem } : {}),
         schema: `${file} ${named}`,
       };
     };

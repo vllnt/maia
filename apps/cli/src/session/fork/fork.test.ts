@@ -124,13 +124,15 @@ const forkedOf = (parameters: unknown, delivery: "duplicate" | "new") => ({
   sourceSessionId: field(parameters, "sessionId"),
 });
 
-/** The inbox item a person confirms a bot's proposal from: shown by the preview, never taken by its confirmation. */
+/** The inbox item a person approves a bot's proposal from, as a Node names it. */
 const PROPOSAL = {
   by: "person",
   expiresAt: VALID_UNTIL,
-  itemId: "item_1",
+  itemId: `inbox_${"a".repeat(32)}`,
   requestDigest: DIGEST,
 } as const;
+/** The command ID a Node stores with a proposal, derived from its inbox item: never the caller's. */
+const PROPOSED_COMMAND = `command_${"a".repeat(32)}`;
 
 type Script = {
   readonly coding?: boolean;
@@ -177,7 +179,9 @@ const run = async (argv: readonly string[], script: Script = {}) => {
         result: method.endsWith("preview")
           ? {
               ...previewOf(parameters, script.coding === true),
-              ...(script.proposal === true ? { proposal: PROPOSAL } : {}),
+              ...(script.proposal === true
+                ? { commandId: PROPOSED_COMMAND, proposal: PROPOSAL }
+                : {}),
             }
           : forkedOf(parameters, script.delivery ?? "new"),
       };
@@ -340,30 +344,25 @@ void test("a piped preview creates the new Session, starts it and sends the hand
   });
 });
 
-void test("a preview a bot proposed confirms only its binding fields, piped or with --yes", async () => {
+void test("a bot's proposal is a person's to approve in the inbox: piped or with --yes, the CLI confirms nothing", async () => {
   const piped = await run(["--json", ...CONFIRM], {
-    input: await previewedFor({ proposal: true }),
-    proposal: true,
+    input: JSON.stringify({
+      ...previewOf(
+        { commandId: PROPOSED_COMMAND, sessionId: "session_src" },
+        false,
+      ),
+      proposal: PROPOSAL,
+    }),
   });
+  assert.equal(piped.code, 64);
+  assert.match(
+    piped.stdout + piped.stderr,
+    new RegExp(`maia inbox approve ${PROPOSAL.itemId}`, "u"),
+  );
+  assert.deepEqual(piped.log, []);
   const yes = await run([...FORK, "--yes"], { proposal: true });
-  [piped, yes].forEach(({ code, log, stderr }) => {
-    assert.equal(code, 0, stderr);
-    assert.deepEqual(
-      log.find(([step]) => step === "session.fork.confirm"),
-      [
-        "session.fork.confirm",
-        {
-          commandId: "fork_1",
-          expectedRevision: "4",
-          inputDigest: DIGEST,
-          proof: PROOF,
-          sessionId: "session_src",
-          turnId: "turn_newest",
-          validUntil: VALID_UNTIL,
-        },
-      ],
-    );
-  });
+  assert.equal(yes.code, 70);
+  assert.deepEqual(methods(yes.log), ["session.fork.preview"]);
 });
 
 void test("a coding Session's confirmation carries its checkpoint and reports the new branch", async () => {
