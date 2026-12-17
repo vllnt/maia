@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -26,14 +27,20 @@ import { verifiedKpi } from "./verified-story.mjs";
  * selects the older one (`release use`); `maia` and `maia-node` then run
  * the Maia home's launchers, as on a person's PATH. The runner sets the
  * Node up on the older release and a Session answers. The story then stops the Node,
- * selects `canary`, starts it, and the same Session answers a new turn;
- * then again with `previous`. It records what the CLI answered at each step
- * for the verifier.
+ * updates to `canary` (`release update`, previewed, then confirmed with the
+ * confirmation the preview printed), starts it, and the same Session
+ * answers a new turn; then again with `release use previous`. After
+ * each switch it reads the restore point the switch left, and at each
+ * stage what `maia node update check` reports. It records what the CLI
+ * answered at each step for the verifier.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
- * @typedef {Readonly<{ applied: unknown; asked: string; selected: unknown }>} Use one `release use` and the selection `release status` then reads
+ * @typedef {Readonly<{ backups: ReadonlyArray<string>; ended: boolean; release?: string; state?: string; to?: string; version?: string }>} Mark the restore point a switch left (`.restore-point`): the release it left, its target, the schema version of the data, the first 16 hex digits of the SHA-256 of the state directory it names, the migration backups it lists, and whether it ends with `end`
+ * @typedef {Readonly<{ kept: unknown; removed: unknown }>} Pruned what a switch's clean-up removed and why each other install stays
+ * @typedef {Readonly<{ applied: unknown; confirmation: boolean; selected: unknown; state: unknown }>} Preview a `release update` preview: whether it applied, whether it printed an `<id>:<digest>` confirmation, its state, and the version `release status` then selects
+ * @typedef {Readonly<{ applied: unknown; asked: string; mark: Mark; preview?: Preview; pruned: Pruned; restore: boolean; restored: boolean; selected: unknown; state?: unknown; verdict: unknown }>} Use one switch (`release use`, or `release update` with its preview), what its plan read of the data, whether it planned and ran a restore, its clean-up, the restore point it left and the selection `release status` then reads
  * @typedef {Readonly<{ canary?: string; latest?: string }>} Tags
  * @typedef {Readonly<{ asked: string; version: unknown }>} Install
  * @typedef {Readonly<{ installs: ReadonlyArray<Install>; older: string; tags: Readonly<Record<string, Tags>>; uses: ReadonlyArray<Use> }>} Prepared what `prepare` did before the Node first started
@@ -146,24 +153,107 @@ const releaseBefore = async (fixture, version) => {
   return older;
 };
 
+/** An `<id>:<digest>` confirmation, as a `release update` preview prints one. */
+const CONFIRMATION = /^[\da-f]{32}:[\da-f]{64}$/u;
+
+/** The first 16 hex digits of a text's SHA-256. @param {string} text */
+const digestOf = (text) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 16);
+
 /**
- * `release use <target>` on the stopped profile, and the selection that
- * `release status` reads after it. @param {Guarded} fixture @param {string} target @returns {Promise<Use>}
+ * The restore point the last switch left in the Maia home. The record
+ * keeps the state directory it names as a digest, so it holds no path.
+ * @param {Guarded} fixture @returns {Promise<Mark>}
  */
-const switched = async (fixture, target) => {
-  const use = await maiaNode(fixture, [
+const markOf = async (fixture) => {
+  const home = String(fixture.environment.MAIA_HOME);
+  const text = await readFile(join(home, ".restore-point"), "utf8");
+  const lines = text.split("\n").filter((line) => line !== "");
+  /** @param {string} key */
+  const value = (key) =>
+    lines.find((line) => line.startsWith(`${key}=`))?.slice(key.length + 1);
+  const [release, schema, state, to] = [
     "release",
-    "use",
-    target,
-    "--profile",
-    PROFILE,
-    "--yes",
-  ]);
+    "version",
+    "state",
+    "to",
+  ].map(value);
+  return {
+    backups: lines.filter((line) => !line.includes("=") && line !== "end"),
+    ended: lines.at(-1) === "end",
+    ...(release === undefined ? {} : { release }),
+    ...(state === undefined ? {} : { state: digestOf(state) }),
+    ...(to === undefined ? {} : { to }),
+    ...(schema === undefined ? {} : { version: schema }),
+  };
+};
+
+/**
+ * What a switch answered and left: its plan's read of the data, its
+ * restore, its clean-up, the restore point and the selection that
+ * `release status` reads after it.
+ * @param {Guarded} fixture @param {unknown} reply @param {string} asked @returns {Promise<Use>}
+ */
+const afterSwitch = async (fixture, reply, asked) => {
   const status = await maiaNode(fixture, ["release", "status"]);
   return {
-    applied: at(use, ["applied"]),
-    asked: target,
+    applied: at(reply, ["applied"]),
+    asked,
+    mark: await markOf(fixture),
+    pruned: {
+      kept: at(reply, ["pruned", "kept"]),
+      removed: at(reply, ["pruned", "removed"]),
+    },
+    restore: at(reply, ["plan", "restore"]) !== undefined,
+    restored: at(reply, ["restored"]) !== undefined,
     selected: at(status, ["selected"]),
+    verdict: at(reply, ["plan", "state", "verdict"]),
+  };
+};
+
+/**
+ * `release use <target>` on the stopped profile, and what it left.
+ * @param {Guarded} fixture @param {string} target @returns {Promise<Use>}
+ */
+const switched = async (fixture, target) =>
+  afterSwitch(
+    fixture,
+    await maiaNode(fixture, [
+      "release",
+      "use",
+      target,
+      "--profile",
+      PROFILE,
+      "--yes",
+    ]),
+    target,
+  );
+
+/**
+ * `release update canary` on the stopped profile: its preview, the
+ * selection then, and the update confirmed with the confirmation the
+ * preview printed, with what it left. @param {Guarded} fixture @returns {Promise<Use>}
+ */
+const updated = async (fixture) => {
+  const update = ["release", "update", "canary", "--profile", PROFILE];
+  const preview = await maiaNode(fixture, update);
+  const then = await maiaNode(fixture, ["release", "status"]);
+  const confirmation = at(preview, ["confirmation"]);
+  const reply = await maiaNode(fixture, [
+    ...update,
+    "--confirm-digest",
+    String(confirmation),
+  ]);
+  return {
+    ...(await afterSwitch(fixture, reply, "canary")),
+    preview: {
+      applied: at(preview, ["applied"]),
+      confirmation:
+        typeof confirmation === "string" && CONFIRMATION.test(confirmation),
+      selected: at(then, ["selected", "version"]),
+      state: at(preview, ["state"]),
+    },
+    state: at(reply, ["state"]),
   };
 };
 
@@ -244,6 +334,7 @@ const stage = async (fixture, use, send) => {
     recordTime(fixture, session, answerOf(turn)),
   );
   const after = await nodeOf(fixture);
+  const check = await cli(fixture, ["node", "update", "check"]);
   const history = await cli(fixture, ["session", "history", "read", session]);
   const messages =
     /** @type {ReadonlyArray<{ role: string; text: string }>} */ (
@@ -251,6 +342,10 @@ const stage = async (fixture, use, send) => {
     ).map(({ role, text }) => ({ role, text }));
   return {
     after,
+    check: {
+      available: at(check, ["available"]),
+      current: at(check, ["current"]),
+    },
     cli: { commit: at(version, ["commit"]), version: at(version, ["version"]) },
     history: messages,
     node,
@@ -261,13 +356,17 @@ const stage = async (fixture, use, send) => {
 };
 
 /**
- * Stops `node` by its PID, selects `target` and starts the Node again.
+ * Stops `node` by its PID, selects `target` (`canary` through `release
+ * update`, `previous` through `release use`) and starts the Node again.
  * @param {Guarded} fixture @param {RunningNode} node @param {string} target
  */
 const restartedOn = async (fixture, node, target) => {
   await stopNode(node.pid);
   forget(fixture, node.pid);
-  const use = await switched(fixture, target);
+  const use =
+    target === "canary"
+      ? await updated(fixture)
+      : await switched(fixture, target);
   return { next: await startDocumented(fixture), use };
 };
 
@@ -303,7 +402,7 @@ export const releaseChannels = verifiedKpi({
     await writeFile(path, JSON.stringify({ ...run, stages }), { mode: 0o600 });
     return { ["MAIA_BENCH_EXPECTED"]: path };
   },
-  note: "the published maia-node installs the canary and the release before it and selects the older one before the Node is set up; a Session answers, then the story stops the Node, selects canary, starts it and the same Session answers again, then the same with previous. The verifier checks each switch selected the release asked for, the CLI and the Node that answered run that release, the Session kept its history, every public package's canary and latest dist-tags name the canary, and the Node runs the older release at the end",
+  note: "the published maia-node installs the canary and the release before it and selects the older one before the Node is set up; a Session answers, then the story stops the Node, previews release update canary and confirms it with the printed confirmation, starts it and the same Session answers again, then the same with release use previous. The verifier checks each switch selected the release asked for and left a restore point naming the release it left and its target, the data verdict and restore of each switch hold together, the clean-up removed nothing and kept the selected and previous releases, maia node update check reports the running release and no available one, the CLI and the Node that answered run that release, the Session kept its history, every public package's canary and latest dist-tags name the canary, and the Node runs the older release at the end",
   prepare,
   series: "release-channels",
   story: "release-channels",

@@ -24,8 +24,11 @@ import { runCommand } from "../../lib/process.mjs";
  * @typedef {Array<[string, Reply]>} World
  * @typedef {{ commit: string; pid: number }} Node
  * @typedef {{ role: string; text: string }} Message
- * @typedef {{ applied: boolean; asked: string; selected: { previous?: string; version: string } }} Use
- * @typedef {{ after: Node; cli: { commit: string; version: string }; history: Message[]; node: Node; session: string; turn: string; use: Use }} Stage
+ * @typedef {{ backups: string[]; ended: boolean; release?: string; state?: string; to?: string; version?: string }} Mark
+ * @typedef {{ applied: boolean; confirmation: boolean; selected: string; state: string }} Preview
+ * @typedef {{ kept?: Array<{ reason: string; version: string }>; removed?: string[] }} Pruned
+ * @typedef {{ applied: boolean; asked: string; mark?: Mark; preview?: Preview; pruned: Pruned; restore: boolean; restored: boolean; selected: { previous?: string; version: string }; state?: string; verdict: string }} Use
+ * @typedef {{ after: Node; check?: { available: string | null; current: string }; cli: { commit: string; version: string }; history: Message[]; node: Node; session: string; turn: string; use: Use }} Stage
  * @typedef {{ installs: Array<{ asked: string; version: string }>; older: string; stages: Stage[]; tags: Record<string, { canary: string; latest: string }> }} Run
  * @typedef {Readonly<{ record?: boolean; run?: (run: Run) => void; world?: (world: World) => void }>} Change one case's change to the recording
  */
@@ -53,6 +56,31 @@ writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, {
 const newerOf = (run) => String(run.installs[1]?.version);
 /** A stage of the run, which the cases change in place. @param {Run} run @param {number} index */
 const stageOf = (run, index) => /** @type {Stage} */ (run.stages[index]);
+
+/** A stage's switch, which the cases change in place. @param {Run} run @param {number} index */
+const useOf = (run, index) => stageOf(run, index).use;
+/** A switch's restore point. @param {Run} run @param {number} index */
+const markOf = (run, index) => /** @type {Mark} */ (useOf(run, index).mark);
+/** A stage's update check. @param {Run} run @param {number} index */
+const checkOf = (run, index) =>
+  /** @type {{ available: string | null; current: string }} */ (
+    stageOf(run, index).check
+  );
+/** The canary update's preview. @param {Run} run */
+const previewOf = (run) => /** @type {Preview} */ (useOf(run, 1).preview);
+
+/**
+ * The update to the canary migrated the data, and the switch back
+ * restored its backup. @param {Run} run
+ */
+const migratedBack = (run) => {
+  useOf(run, 1).verdict = "migrates";
+  Object.assign(useOf(run, 2), {
+    restore: true,
+    restored: true,
+    verdict: "newer",
+  });
+};
 
 /**
  * The verifier's exit status and reason on the recorded run and replies,
@@ -522,13 +550,383 @@ const MISTAKES = [
   ],
 ];
 
+/** Mistakes in what each switch left: its restore point, its data, its clean-up, the update's preview and the update check. @type {ReadonlyArray<Readonly<[string, Change, RegExp]>>} */
+const SWITCH_MISTAKES = [
+  [
+    "a first selection that asked for the canary",
+    {
+      run: (run) => {
+        useOf(run, 0).asked = "canary";
+      },
+    },
+    /release use canary selected/u,
+  ],
+  [
+    "a restore point that names the switch to the canary backwards",
+    {
+      run: (run) => {
+        Object.assign(markOf(run, 1), {
+          release: newerOf(run),
+          to: run.older,
+        });
+      },
+    },
+    /the restore point after release canary names 0\.1\.0-canary\.408 to 0\.1\.0-canary\.407/u,
+  ],
+  [
+    "the restore point of the earlier switch left after the switch back",
+    {
+      run: (run) => {
+        Object.assign(markOf(run, 2), { release: run.older, to: newerOf(run) });
+      },
+    },
+    /the restore point after release previous names 0\.1\.0-canary\.407 to 0\.1\.0-canary\.408/u,
+  ],
+  [
+    "a first selection whose restore point names a release it left",
+    {
+      run: (run) => {
+        markOf(run, 0).release = newerOf(run);
+      },
+    },
+    /names 0\.1\.0-canary\.408 to 0\.1\.0-canary\.407, not {2}to/u,
+  ],
+  [
+    "no restore point recorded after the update",
+    {
+      run: (run) => {
+        Reflect.deleteProperty(useOf(run, 1), "mark");
+      },
+    },
+    /the restore point after release canary names undefined to undefined/u,
+  ],
+  [
+    "a restore point with no end line",
+    {
+      run: (run) => {
+        markOf(run, 2).ended = false;
+      },
+    },
+    /after release previous lists \[\] and ends false/u,
+  ],
+  [
+    "a restore point that lists the database as a backup",
+    {
+      run: (run) => {
+        markOf(run, 1).backups = ["maia.sqlite"];
+      },
+    },
+    /lists \["maia\.sqlite"\] and ends true/u,
+  ],
+  [
+    "a restore point with no schema version once there is data",
+    {
+      run: (run) => {
+        Reflect.deleteProperty(markOf(run, 1), "version");
+      },
+    },
+    /after release canary names schema version undefined/u,
+  ],
+  [
+    "a restore point that names another state directory",
+    {
+      run: (run) => {
+        markOf(run, 2).state = "0123456789abcdef";
+      },
+    },
+    /name 2 state directories/u,
+  ],
+  [
+    "a restore point that records its state directory as a path",
+    {
+      run: (run) => {
+        [0, 1, 2].forEach((index) => {
+          markOf(run, index).state = "/state/maia";
+        });
+      },
+    },
+    /name 1 state directories, not the profile's one/u,
+  ],
+  [
+    "the first selection planned a restore",
+    {
+      run: (run) => {
+        useOf(run, 0).restore = true;
+      },
+    },
+    /release 0\.1\.0-canary\.407 planned a restore or restored data/u,
+  ],
+  [
+    "the update to the canary restored data",
+    {
+      run: (run) => {
+        useOf(run, 1).restored = true;
+      },
+    },
+    /release canary planned a restore or restored data/u,
+  ],
+  [
+    "the canary read the data as newer and was still selected",
+    {
+      run: (run) => {
+        useOf(run, 1).verdict = "newer";
+      },
+    },
+    /read the data as newer, not migrates or readable/u,
+  ],
+  [
+    "a switch back after a migration that restored nothing",
+    {
+      run: (run) => {
+        migratedBack(run);
+        useOf(run, 2).restored = false;
+      },
+    },
+    /as migrates, release use previous read it as newer, planned true and restored false/u,
+  ],
+  [
+    "a switch back after a migration that planned no restore",
+    {
+      run: (run) => {
+        migratedBack(run);
+        useOf(run, 2).restore = false;
+      },
+    },
+    /planned false and restored true/u,
+  ],
+  [
+    "a switch back that restored data the canary read unchanged",
+    {
+      run: (run) => {
+        useOf(run, 2).restored = true;
+      },
+    },
+    /as readable, release use previous read it as readable, planned false and restored true/u,
+  ],
+  [
+    "a switch back that reads the data as newer though nothing migrated",
+    {
+      run: (run) => {
+        useOf(run, 2).verdict = "newer";
+      },
+    },
+    /as readable, release use previous read it as newer/u,
+  ],
+  [
+    "a switch back that left the data at the canary's schema",
+    {
+      run: (run) => {
+        migratedBack(run);
+        markOf(run, 2).version = "158";
+      },
+    },
+    /left the data at schema 158, not 157/u,
+  ],
+  [
+    "a clean-up that removed the release left",
+    {
+      run: (run) => {
+        useOf(run, 1).pruned.removed = [run.older];
+      },
+    },
+    /release canary removed \["0\.1\.0-canary\.407"\]/u,
+  ],
+  [
+    "a clean-up that reported nothing",
+    {
+      run: (run) => {
+        useOf(run, 2).pruned = {};
+      },
+    },
+    /release previous removed undefined/u,
+  ],
+  [
+    "the canary kept after the switch back for another reason than previous",
+    {
+      run: (run) => {
+        useOf(run, 2).pruned.kept = [
+          { reason: "selected", version: run.older },
+          { reason: "the newest installed build", version: newerOf(run) },
+        ];
+      },
+    },
+    /release previous kept .*, not 0\.1\.0-canary\.407 as selected and 0\.1\.0-canary\.408 as previous/u,
+  ],
+  [
+    "the first selection not kept as selected",
+    {
+      run: (run) => {
+        useOf(run, 0).pruned.kept = [
+          { reason: "the newest installed build", version: newerOf(run) },
+        ];
+      },
+    },
+    /release 0\.1\.0-canary\.407 kept .*, not 0\.1\.0-canary\.407 as selected/u,
+  ],
+  [
+    "the canary not kept after the first selection",
+    {
+      run: (run) => {
+        useOf(run, 0).pruned.kept = [
+          { reason: "selected", version: run.older },
+        ];
+      },
+    },
+    /release 0\.1\.0-canary\.407 kept .*, not 0\.1\.0-canary\.407 as selected and 0\.1\.0-canary\.408 as previous/u,
+  ],
+  [
+    "an update preview that already switched",
+    {
+      run: (run) => {
+        Object.assign(previewOf(run), {
+          applied: true,
+          selected: newerOf(run),
+        });
+      },
+    },
+    /the release update canary preview applied true/u,
+  ],
+  [
+    "an update preview that reports another state",
+    {
+      run: (run) => {
+        previewOf(run).state = "selected_pending_restart";
+      },
+    },
+    /preview applied false as selected_pending_restart/u,
+  ],
+  [
+    "an update preview that printed no confirmation",
+    {
+      run: (run) => {
+        previewOf(run).confirmation = false;
+      },
+    },
+    /printed a confirmation false/u,
+  ],
+  [
+    "an update preview that left the canary selected",
+    {
+      run: (run) => {
+        previewOf(run).selected = newerOf(run);
+      },
+    },
+    /and left 0\.1\.0-canary\.408 selected/u,
+  ],
+  [
+    "no update preview recorded",
+    {
+      run: (run) => {
+        Reflect.deleteProperty(useOf(run, 1), "preview");
+      },
+    },
+    /preview applied undefined as undefined/u,
+  ],
+  [
+    "an update the confirmation did not apply",
+    {
+      run: (run) => {
+        useOf(run, 1).state = "planned";
+      },
+    },
+    /the confirmed release update canary is planned, not selected_pending_restart/u,
+  ],
+  [
+    "an update check that reports the release before the switch",
+    {
+      run: (run) => {
+        checkOf(run, 1).current = run.older;
+      },
+    },
+    /after release use canary maia node update check reports 0\.1\.0-canary\.407 running/u,
+  ],
+  [
+    "an update check that invents an available release",
+    {
+      run: (run) => {
+        checkOf(run, 0).available = "0.1.0-canary.999";
+      },
+    },
+    /and 0\.1\.0-canary\.999 available, not 0\.1\.0-canary\.407 and none/u,
+  ],
+  [
+    "no update check recorded",
+    {
+      run: (run) => {
+        Reflect.deleteProperty(stageOf(run, 2), "check");
+      },
+    },
+    /maia node update check reports undefined running/u,
+  ],
+  [
+    "a restore point after the switch back that names the canary as its target",
+    {
+      run: (run) => {
+        markOf(run, 2).to = newerOf(run);
+      },
+    },
+    /after release previous names 0\.1\.0-canary\.408 to 0\.1\.0-canary\.408, not 0\.1\.0-canary\.408 to 0\.1\.0-canary\.407/u,
+  ],
+  [
+    "a restore point whose schema version is not a number",
+    {
+      run: (run) => {
+        markOf(run, 1).version = "unknown";
+      },
+    },
+    /after release canary names schema version unknown/u,
+  ],
+  [
+    "a switch back after a migration that read the data as readable",
+    {
+      run: (run) => {
+        migratedBack(run);
+        useOf(run, 2).verdict = "readable";
+      },
+    },
+    /as migrates, release use previous read it as readable, planned true and restored true/u,
+  ],
+  [
+    "a switch back that planned a restore of data the canary read unchanged",
+    {
+      run: (run) => {
+        useOf(run, 2).restore = true;
+      },
+    },
+    /as readable, release use previous read it as readable, planned true and restored false/u,
+  ],
+  [
+    "a clean-up that reports its removals as text",
+    {
+      run: (run) => {
+        Object.assign(useOf(run, 1).pruned, { removed: "" });
+      },
+    },
+    /release canary removed ""/u,
+  ],
+  [
+    "an update preview that applied the update",
+    {
+      run: (run) => {
+        previewOf(run).applied = true;
+      },
+    },
+    /preview applied true as planned/u,
+  ],
+];
+
 void test("the release-channels run recorded from a canary passes, and fails on a lost Session or turn, an answer on another release, a rollback to the wrong release, tags that do not move together, or a missing stage", () => {
   const green = verdict();
   assert.equal(green.status, 0, green.reason);
-  MISTAKES.forEach(([what, change, reason]) => {
+  [...MISTAKES, ...SWITCH_MISTAKES].forEach(([what, change, reason]) => {
     const { reason: said, status } = verdict(change);
     assert.equal(status, 1, `${what} still passes`);
     assert.match(said, reason, what);
   });
   assert.equal(verdict({ record: false }).status, 3);
+});
+
+void test("a switch back that restored the backup after the canary migrated the data passes", () => {
+  const migrated = verdict({ run: migratedBack });
+  assert.equal(migrated.status, 0, migrated.reason);
 });

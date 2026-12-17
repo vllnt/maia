@@ -1152,14 +1152,31 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   `PATH`, as the [install page](../getting-started/install.mdx) asks.
   `maia` and `maia-node` then run the Maia home's launchers. The
   runner sets the Node up on the older release and a Session answers.
-  It then stops the Node, runs `release use canary`, starts it, and the
-  same Session answers a new turn; then the same with `release use
-previous`. Each Session message asks for its own word. The verifier,
+  It then stops the Node, previews `release update canary`, confirms
+  that update with the `<id>:<digest>` the preview printed, starts the
+  Node, and the same Session answers a new turn; then the same with
+  `release use previous`. Each Session message asks for its own word.
+  After each switch the runner reads the restore point the switch left
+  (`.restore-point`, its state directory kept as the first 16 hex
+  digits of its SHA-256, so the record holds no path), and at each
+  stage `maia node update check`. The verifier,
   given the run's record (`MAIA_BENCH_EXPECTED`), checks that every
   package's `canary` and `latest` name the canary `release install
 canary` installed; that each switch applied and `release status`
   selects the release asked for, with `previous` naming the release
-  each switch left; that the CLI runs that release and the Node that
+  each switch left; that each switch left a restore point naming the
+  release it left (none before the first selection) and its target,
+  one state directory, the data's schema version once there is data,
+  backups named as migration backups and an `end` line; that no switch
+  but the one back restores anything, and that after the update reads
+  the data as `migrates` the switch back restores the backup, after
+  `readable` it restores nothing, and either way it leaves the data at
+  its schema before the update; that each switch's clean-up removed
+  nothing and kept the selected release and the previous one; that the
+  update's preview changed nothing, printed a confirmation and was
+  `planned`, and its confirmation left it `selected_pending_restart`;
+  that `maia node update check` reports the running release and none
+  available; that the CLI runs that release and the Node that
   answered runs the CLI's build, the same Node before and after the
   turn, a new one after each switch, and the first stage's build again
   after `previous`; that every build, release and Session it compares

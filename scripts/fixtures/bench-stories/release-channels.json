@@ -74,7 +74,34 @@
             "interpreter": "/opt/node-v24.22.1-linux-x64/bin/node",
             "profile": "default",
             "version": "0.1.0-canary.407"
-          }
+          },
+          "mark": {
+            "backups": [],
+            "ended": true,
+            "release": "",
+            "state": "5d41c3a0b7e2f918",
+            "to": "0.1.0-canary.407"
+          },
+          "pruned": {
+            "kept": [
+              {
+                "reason": "selected",
+                "version": "0.1.0-canary.407"
+              },
+              {
+                "reason": "the newest installed build",
+                "version": "0.1.0-canary.408"
+              }
+            ],
+            "removed": []
+          },
+          "restore": false,
+          "restored": false,
+          "verdict": "absent"
+        },
+        "check": {
+          "available": null,
+          "current": "0.1.0-canary.407"
         }
       },
       {
@@ -126,7 +153,42 @@
             "previous": "0.1.0-canary.407",
             "profile": "default",
             "version": "0.1.0-canary.408"
-          }
+          },
+          "mark": {
+            "backups": [],
+            "ended": true,
+            "release": "0.1.0-canary.407",
+            "state": "5d41c3a0b7e2f918",
+            "to": "0.1.0-canary.408",
+            "version": "157"
+          },
+          "preview": {
+            "applied": false,
+            "confirmation": true,
+            "selected": "0.1.0-canary.407",
+            "state": "planned"
+          },
+          "pruned": {
+            "kept": [
+              {
+                "reason": "selected",
+                "version": "0.1.0-canary.408"
+              },
+              {
+                "reason": "previous",
+                "version": "0.1.0-canary.407"
+              }
+            ],
+            "removed": []
+          },
+          "restore": false,
+          "restored": false,
+          "state": "selected_pending_restart",
+          "verdict": "readable"
+        },
+        "check": {
+          "available": null,
+          "current": "0.1.0-canary.408"
         }
       },
       {
@@ -190,7 +252,35 @@
             "previous": "0.1.0-canary.408",
             "profile": "default",
             "version": "0.1.0-canary.407"
-          }
+          },
+          "mark": {
+            "backups": [],
+            "ended": true,
+            "release": "0.1.0-canary.408",
+            "state": "5d41c3a0b7e2f918",
+            "to": "0.1.0-canary.407",
+            "version": "157"
+          },
+          "pruned": {
+            "kept": [
+              {
+                "reason": "selected",
+                "version": "0.1.0-canary.407"
+              },
+              {
+                "reason": "previous",
+                "version": "0.1.0-canary.408"
+              }
+            ],
+            "removed": []
+          },
+          "restore": false,
+          "restored": false,
+          "verdict": "readable"
+        },
+        "check": {
+          "available": null,
+          "current": "0.1.0-canary.407"
         }
       }
     ]
