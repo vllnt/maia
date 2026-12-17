@@ -1,4 +1,9 @@
-import { MAX_GOAL_DOD_LINES } from "@maiaos/protocol";
+import {
+  hasControlCharacter,
+  MAX_BOARD_MESSAGE_BYTES,
+  MAX_GOAL_DOD_LINES,
+  MAX_GOAL_LINE_BYTES,
+} from "@maiaos/protocol";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -39,6 +44,10 @@ const renderedOf = (draft: ReturnType<typeof goalDraftOf>): string =>
     sessionId: "session_01",
   })?.block ?? "";
 
+/** The definition of done drafted from a person's task with one open checklist line. */
+const dodFor = (line: string) =>
+  goalDraftOf({ ...task, text: `Clean\n- [ ] ${line}` }).dod;
+
 describe("a delegation's goal draft", () => {
   it("keeps a person's ready task as the objective with the default line", () => {
     expect(goalDraftOf(task)).toEqual({
@@ -65,6 +74,70 @@ describe("a delegation's goal draft", () => {
       { text: "Tests pass" },
       { text: "Step 0" },
     ]);
+  });
+
+  it("drafts a goal with text from a task that is only whitespace, and checklist lines without invisible characters", () => {
+    expect(goalDraftOf({ ...task, text: "   " })).toEqual({
+      dod: [{ text: DEFAULT_DELEGATE_DOD }],
+      text: "Work on board task task_01.",
+    });
+    expect(goalDraftOf({ ...task, text: "\n\n" }).text).toBe(
+      "Work on board task task_01.",
+    );
+    const { dod } = goalDraftOf({
+      ...task,
+      text: "Clean title\n- [ ] check \u202Eitem\n- [ ] \u200B\n- [ ] emoji \u200D ok",
+    });
+    expect(dod).toEqual([{ text: "check item" }, { text: "emoji \u200D ok" }]);
+    expect(dod?.some(({ text }) => hasControlCharacter(text))).toBe(false);
+  });
+
+  describe("a checklist line at the byte bound", () => {
+    it("skips a line whose first character passes the bound, with no blank line left", () => {
+      const big = `a${"\u0301".repeat(600)}`;
+      expect(dodFor(`${big}   ${big}`)).toEqual([
+        { text: DEFAULT_DELEGATE_DOD },
+      ]);
+    });
+
+    it("cuts before the first character that passes the bound, never later text", () => {
+      const near = "x".repeat(MAX_GOAL_LINE_BYTES - 2);
+      expect(dodFor(`${near}\u{1F600}y`)).toEqual([{ text: near }]);
+    });
+
+    it("skips a line of spaces around an invisible character", () => {
+      expect(dodFor(" \u200B  ")).toEqual([{ text: DEFAULT_DELEGATE_DOD }]);
+    });
+
+    it("drops spaces before the cut and after it, so they spend none of the bound", () => {
+      expect(dodFor(`\u200B${" ".repeat(MAX_GOAL_LINE_BYTES)}hello`)).toEqual([
+        { text: "hello" },
+      ]);
+      const kept = "a".repeat(MAX_GOAL_LINE_BYTES - 1);
+      expect(dodFor(`${kept}   b`)).toEqual([{ text: kept }]);
+    });
+
+    it("drafts a line as long as a board message within a budget a pass over it keeps", () => {
+      const started = performance.now();
+      const dod = dodFor("a".repeat(MAX_BOARD_MESSAGE_BYTES - 16));
+      const elapsed = performance.now() - started;
+      expect(dod).toEqual([{ text: "a".repeat(MAX_GOAL_LINE_BYTES) }]);
+      expect(elapsed).toBeLessThan(1000);
+    });
+  });
+
+  it("takes a checklist line that ends a Windows line or holds a line separator", () => {
+    expect(
+      goalDraftOf({ ...task, text: "Clean\r\n- [ ] Check the item\r\n" }).dod,
+    ).toEqual([{ text: "Check the item" }]);
+    expect(dodFor("a\u2028b")).toEqual([{ text: "ab" }]);
+    expect(dodFor("a\u2029b")).toEqual([{ text: "ab" }]);
+  });
+
+  it("never joins two lone surrogates around a dropped character into a format character", () => {
+    const dod = dodFor("\uDB40\u200B\uDC01");
+    expect(dod).toEqual([{ text: "\uFFFD\uFFFD" }]);
+    expect(dod?.some(({ text }) => hasControlCharacter(text))).toBe(false);
   });
 
   it("renders untrusted text, title and checklist inside one escaped fence with the Node's own line", () => {
