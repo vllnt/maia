@@ -48,7 +48,7 @@ const RECORD = "release-channels-run.json";
 const prompt = (word) => `Reply with ${word}.`;
 
 /** The host's `pnpm`, which a person who installed Maia with pnpm has. */
-const hostPnpm = () =>
+export const hostPnpm = () =>
   execFileSync("sh", ["-c", "command -v pnpm"], { encoding: "utf8" }).trim();
 
 /**
@@ -76,7 +76,7 @@ const called = (fixture, program, arguments_) =>
   });
 
 /** `maia-node <arguments> --json`, as the fixture's PATH finds it. @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_ */
-const maiaNode = async (fixture, arguments_) => {
+export const maiaNode = async (fixture, arguments_) => {
   const { code, stderr, stdout } = await called(
     fixture,
     join(fixture.bin, "maia-node"),
@@ -129,7 +129,7 @@ export const canaryBefore = (listed, version) => {
  * The canary published before `version` on the registry.
  * @param {Guarded} fixture @param {string} version
  */
-const releaseBefore = async (fixture, version) => {
+export const releaseBefore = async (fixture, version) => {
   const { code, stdout } = await called(fixture, join(fixture.bin, "pnpm"), [
     "view",
     "@maiaos/node",
