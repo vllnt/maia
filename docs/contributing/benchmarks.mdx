@@ -872,9 +872,11 @@ moves them.
 A story owns its verifier cases the same way, in
 `scripts/benchmarks/stories/cases/<id>.mjs`. The module exports `world`,
 the fake CLI's replies its verifier passes on; `failures`, each a
-pattern the verifier's reason must match and the replies that must fail
-it; and, when its verifier reads more, `environment({ cli })`, its
-variables. `verifiers.test.mjs` finds each module by name: every
+pattern the verifier's reason must match, the replies that must fail it
+and, for a verifier that reads its runner's record, the record that
+must; when its verifier reads more, `environment({ cli })`, its
+variables; and, when it reads a runner's record (`MAIA_BENCH_EXPECTED`),
+`record`, the one it passes on. `verifiers.test.mjs` finds each module by name: every
 cross-story test runs on its world, its first failure counts as the
 story's missing outcome, and one test runs each failure and checks
 exit 1 and the reason. A module without a world or a failure throws,
@@ -1533,6 +1535,27 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   two real machines and an HTTPS front stay unproven. The clock
   (`reach`) runs from the first `maia node start` to the verifier's
   pass.
+- `sdk-decode` (no row; the proof of #596, a BREAK repair): no Node
+  runs. The runner (`sdk-decode.mjs`) finds the CLI package a run
+  drives, through the program the installed `maia` launcher runs, or
+  this checkout's `apps/cli`, and loads the `@maiaos/sdk` it depends on,
+  the published one under `--from`. That SDK's Node API client then
+  calls a stand-in on a loopback port, `node.status` (a read) and
+  `node.shutdown` (a mutation) for each answer: an uncorrelated HTTP 413
+  `frame_too_large` and 426 `protocol_incompatible`, a plain-text 500,
+  malformed JSON and a result with a field the contract does not hold,
+  plus a correlated answer to the mutation, which must succeed, so the
+  stand-in's answers reach the SDK as a Node's would. The runner records
+  the SDK's version and each call's result or error code
+  (`MAIA_BENCH_EXPECTED`). The verifier (`stories/verifiers/sdk-decode.mjs`)
+  checks the SDK is the CLI's own, by `maia version`, that each planned
+  call ran once, that each unreadable answer fails a read as
+  `invalid_response` and leaves a mutation `outcome_unknown`, and that
+  the 413 and 426 refusals fail both calls as `remote_error` keeping
+  the Node's code. Its cases (`stories/cases/sdk-decode.mjs`) replay the
+  record the published 0.1.0-canary.431 gave and plant the same run
+  through 0.1.0-canary.424, published before #596, which fails it. The clock (`sdk-decode`) runs from
+  the SDK's load to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1764,7 +1787,7 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `confirm-before-change`, `first-run`, `fork`, `node-reach`,
 `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
-`remote-node`, `restore-source-stopped`, `sandbox`,
+`remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
 `team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
