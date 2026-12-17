@@ -54,6 +54,18 @@ import { percentile } from "./onboarding-drive.mjs";
 
 export const KPI_SCHEMA = /** @type {const} */ ("maia.bench.kpi/v1");
 
+/** Milliseconds in a second, a budget's `toUnit` for a series in ms. */
+export const MS = 1000;
+
+/** A p95 rule. @param {string} story @param {string} budget @param {Readonly<{ series: string; toUnit: number }>} target @returns {BudgetRule} */
+export const p95Of = (story, budget, { series, toUnit }) => ({
+  budget,
+  series,
+  statistic: "p95",
+  story,
+  toUnit,
+});
+
 /** A load average above this marks the result `busyHost`. */
 export const BUSY_LOAD = 10;
 

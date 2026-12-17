@@ -1,7 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   writeFile,
@@ -10,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parse } from "yaml";
 
@@ -31,6 +33,8 @@ import {
   judge,
   KPI_SCHEMA,
   load1,
+  MS,
+  p95Of,
   seriesOf,
   writeKpiResult,
 } from "./kpi-result.mjs";
@@ -61,6 +65,7 @@ import { nodeSettings } from "./node-settings.mjs";
 import {
   at,
   cannotDrive,
+  cliCommand,
   driveFlow,
   NO_LOAD_LIMIT,
   removeFolders,
@@ -81,7 +86,6 @@ import {
   restoreSourceStopped,
 } from "./self-host.mjs";
 import { sessionWorktrees } from "./session-worktrees-story.mjs";
-import { teamRoles } from "./team-roles.mjs";
 import { runVerifier, verifying } from "./verified-story.mjs";
 
 /**
@@ -107,6 +111,7 @@ import { runVerifier, verifying } from "./verified-story.mjs";
  * @typedef {import("./kpi-result.mjs").Harness} Harness
  * @typedef {{ blocked?: string; executor: string; failed?: string; harnesses?: Harness[]; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
+ * @typedef {Readonly<{ canary?: ReadonlyArray<string>; id: string; kpi: Kpi }>} StoryKpi a story's own KPI module: its ID, its KPI and any default canary arguments
  * @typedef {Readonly<{ id: string; kpi: Kpi; options: Options; out: string | undefined }>} Parsed a command line's KPI and options
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
@@ -466,6 +471,169 @@ const resumeAfter =
       await tearDown(ready.fixture, state.node);
     }
   };
+
+/**
+ * `maia session turn send --wait` with `input`, as a person's client runs
+ * it: it sends the turn and waits for it.
+ * @param {Guarded} fixture @param {string} session @param {string} input
+ */
+const waitingClient = (fixture, session, input) => {
+  const client = spawn(
+    ...cliCommand(fixture, [
+      "session",
+      "turn",
+      "send",
+      "--session",
+      session,
+      "--prompt-stdin",
+      "--wait",
+    ]),
+    { cwd: fixture.repository, env: fixture.environment, stdio: "pipe" },
+  );
+  client.stdin.end(input);
+  return client;
+};
+
+/**
+ * A client a person closes in the middle of its turn: `maia session turn
+ * send --wait` sends the stand-in's 20-second `Wait:` turn and waits for
+ * it. Once the Session's stream shows a record of a turn its transcript
+ * did not hold, the client gets SIGINT, as Ctrl-C sends it. Resolves with
+ * that turn's ID, how the client ended and the turn's state right after.
+ * @param {Guarded} fixture @param {string} session @param {string} input
+ */
+const leftClient = async (fixture, session, input) => {
+  const said =
+    await /** @type {Promise<ReadonlyArray<Record<string, unknown>>>} */ (
+      wholeHistory(session, (arguments_) => cli(fixture, [...arguments_]))
+    );
+  const known = new Set(said.map(({ turnId }) => turnId));
+  const client = waitingClient(fixture, session, input);
+  const ended = once(client, "close");
+  /** @type {{ turn?: unknown }} */
+  const seen = {};
+  await storyStep(
+    "the client's turn starting",
+    recordTime(fixture, session, (record) => {
+      seen.turn = at(record, ["turnId"]);
+      return typeof seen.turn === "string" && !known.has(seen.turn);
+    }),
+  );
+  client.kill("SIGINT");
+  const [code, signal] = await ended;
+  const turn = String(seen.turn);
+  const shown = await cli(fixture, ["session", "turn", "show", turn]);
+  return {
+    client: { code, signal, state: at(shown, ["turn", "state"]) },
+    turn,
+  };
+};
+
+/** The most reads, a second apart, that wait for a left turn to end: the stand-in's 20-second turn and a margin. */
+const ALONE_READS = 60;
+
+/**
+ * Waits for the Node to end a turn its client left, with no client
+ * attached: a second's pause, then one `session turn show`, until the
+ * turn no longer runs or `reads` run out. Resolves with the state the
+ * last read saw.
+ * @param {Guarded} fixture @param {string} turn @param {number} [reads] @returns {Promise<unknown>}
+ */
+const endedAlone = async (fixture, turn, reads = ALONE_READS) => {
+  await sleep(1000);
+  const state = at(await cli(fixture, ["session", "turn", "show", turn]), [
+    "turn",
+    "state",
+  ]);
+  return state === "running" && reads > 1
+    ? endedAlone(fixture, turn, reads - 1)
+    : state;
+};
+
+/**
+ * What a later client reads of a turn its first client left: `session turn
+ * wait` until the turn ends, then the turn's answer.
+ * @param {Guarded} fixture @param {string} turn
+ */
+const laterClient = async (fixture, turn) => {
+  const waited = await cli(fixture, ["session", "turn", "wait", turn]);
+  const shown = await cli(fixture, [
+    "session",
+    "turn",
+    "show",
+    turn,
+    "--include-content",
+  ]);
+  return {
+    answer: at(shown, ["turn", "responseText"]),
+    state: at(waited, ["turns", "0", "state"]),
+  };
+};
+
+/**
+ * One run of `client-gone`: in one of two answered Sessions, what the Node
+ * holds (`heldBefore`) and its PID, then a client that leaves its turn
+ * (`leftClient`), the wait with no client attached (`endedAlone`) and a
+ * later client's read (`laterClient`). Resolves with
+ * the run's record and its time, from the read before the send to the
+ * later client's answer.
+ * @param {Guarded} fixture @param {readonly [string, string]} pair @param {number} index
+ */
+const clientGoneOnce = async (fixture, pair, index) => {
+  const session = index % 2 === 0 ? pair[0] : pair[1];
+  const input = `Wait: keep working with no client, run ${String(index + 1)}.`;
+  const started = Date.now();
+  const before = await heldBefore(fixture);
+  const nodePid = at(await cli(fixture, ["status"]), ["pid"]);
+  const { client, turn } = await leftClient(fixture, session, input);
+  const alone = await endedAlone(fixture, turn);
+  const later = await storyStep(
+    "a later client reading the turn",
+    laterClient(fixture, turn),
+  );
+  return {
+    record: { alone, before, client, input, later, nodePid, session, turn },
+    wall: Date.now() - started,
+  };
+};
+
+const CLIENT_GONE_NOTE =
+  "a client sends a 20-second turn with --wait and gets SIGINT once the turn starts; with no client attached, a read each second waits until the Node ends the turn; then a later client waits for it and reads its answer; two Sessions take turns";
+
+/**
+ * KPI: a turn finishes on the Node after its client left (`clientGoneOnce`),
+ * then the story's verifier reads the runs' records. The clock runs from
+ * the read before the send to the later client's answer.
+ * @param {Options} options @returns {Promise<Measured>}
+ */
+const clientGone = async ({ product, runs }) => {
+  const ready = await readyNode({ ...productOf(product), warm: true });
+  const loads = /** @type {number[]} */ ([]);
+  try {
+    const pair = /** @type {const} */ ([
+      await answeredSession(ready),
+      await answeredSession(ready),
+    ]);
+    const samples = await repeat(runs, (index) => {
+      loads.push(load1());
+      return clientGoneOnce(ready.fixture, pair, index);
+    });
+    const record = join(ready.fixture.root, "client-gone-run.json");
+    await writeFile(record, JSON.stringify({ runs: pick(samples, "record") }));
+    await runVerifier(ready.fixture, "client-gone", {
+      ["MAIA_BENCH_EXPECTED"]: record,
+    });
+    return {
+      executor: STAND_IN,
+      loads,
+      notes: [...ready.notes, CLIENT_GONE_NOTE],
+      series: [seriesOf("client-gone", "ms", pick(samples, "wall"))],
+      settings: ready.settings,
+    };
+  } finally {
+    await tearDown(ready.fixture, ready.node);
+  }
+};
 
 /**
  * One idle-footprint run: `count` answered Sessions, `idleSeconds` of quiet,
@@ -1160,19 +1328,8 @@ export const firstRunFromPack = async ({ from, runs }, drive = driveFlow) => {
   }
 };
 
-/** A p95 rule. @param {string} story @param {string} budget @param {Readonly<{ series: string; toUnit: number }>} target @returns {BudgetRule} */
-const p95Of = (story, budget, { series, toUnit }) => ({
-  budget,
-  series,
-  statistic: "p95",
-  story,
-  toUnit,
-});
-
-const MS = 1000;
-
-/** The KPIs, by ID, with the story budgets that judge each. @type {Readonly<Record<string, Kpi>>} */
-export const KPIS = {
+/** The KPIs this file holds, by ID. @type {Readonly<Record<string, Kpi>>} */
+const BUILT_IN_KPIS = {
   ["audit-trail"]: {
     budgets: [
       p95Of("audit-trail", "wallSeconds", { series: "audit", toUnit: MS }),
@@ -1190,6 +1347,17 @@ export const KPIS = {
     ],
     measure: verifying("backup-and-restore", backupAndRestore),
     runs: 1,
+    warmup: 0,
+  },
+  ["client-gone"]: {
+    budgets: [
+      p95Of("client-gone", "wallSeconds", {
+        series: "client-gone",
+        toUnit: MS,
+      }),
+    ],
+    measure: verifying("client-gone", clientGone),
+    runs: 3,
     warmup: 0,
   },
   ["confirm-before-change"]: {
@@ -1387,18 +1555,83 @@ export const KPIS = {
     runs: 20,
     warmup: 3,
   },
-  ["team-roles"]: {
-    budgets: [
-      p95Of("team-roles", "wallSeconds", {
-        series: "team",
-        toUnit: MS,
-      }),
-    ],
-    measure: teamRoles,
-    runs: 3,
-    warmup: 0,
-  },
 };
+
+/**
+ * Whether a value has a KPI's shape. @param {unknown} value
+ * @returns {value is Kpi}
+ */
+const isKpi = (value) => {
+  const kpi = /** @type {Partial<Record<keyof Kpi, unknown>>} */ (value ?? {});
+  return (
+    Array.isArray(kpi.budgets) &&
+    typeof kpi.measure === "function" &&
+    Number.isInteger(kpi.runs) &&
+    Number.isInteger(kpi.warmup)
+  );
+};
+
+/**
+ * The KPIs that stories own, one module per story in `directory`: the
+ * module's file name is the story ID, and it exports `kpi` and, when a
+ * canary run proves the story by default, `canary` (its KPI arguments).
+ * A module that exports no KPI throws, naming its file.
+ * @param {string} directory
+ * @returns {Promise<ReadonlyArray<StoryKpi>>}
+ */
+export const discoverKpis = async (directory) => {
+  const names = await readdir(directory);
+  const files = names
+    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
+    .toSorted();
+  return Promise.all(
+    files.map(async (file) => {
+      const module = /** @type {Record<string, unknown>} */ (
+        await import(pathToFileURL(join(directory, file)).href)
+      );
+      const { canary, kpi } = module;
+      if (!isKpi(kpi))
+        throw new Error(
+          `${file}: exports no kpi with budgets, measure, runs and warmup`,
+        );
+      const id = file.slice(0, -".mjs".length);
+      if (canary === undefined) return { id, kpi };
+      if (
+        !Array.isArray(canary) ||
+        !canary.every((value) => typeof value === "string")
+      )
+        throw new Error(`${file}: canary must list KPI arguments`);
+      return { canary: /** @type {ReadonlyArray<string>} */ (canary), id, kpi };
+    }),
+  );
+};
+
+/**
+ * `registry` with each story's entry added; a story ID it already holds
+ * throws, so no story's entry replaces another.
+ * @template T
+ * @param {Readonly<Record<string, T>>} registry @param {ReadonlyArray<readonly [string, T]>} entries
+ * @returns {Readonly<Record<string, T>>}
+ */
+export const withStories = (registry, entries) => {
+  const taken = entries.find(([id]) => Object.hasOwn(registry, id));
+  if (taken !== undefined)
+    throw new Error(
+      `story ${taken[0]} has two entries: one built in, one in stories/kpis`,
+    );
+  return { ...registry, ...Object.fromEntries(entries) };
+};
+
+/** The KPIs the stories own, from `stories/kpis/<id>.mjs`. */
+export const STORY_KPIS = await discoverKpis(
+  join(dirname(fileURLToPath(import.meta.url)), "stories", "kpis"),
+);
+
+/** The KPIs, by ID, with the story budgets that judge each. */
+export const KPIS = withStories(
+  BUILT_IN_KPIS,
+  STORY_KPIS.map(({ id, kpi }) => /** @type {const} */ ([id, kpi])),
+);
 
 /**
  * The command line without `--out` and its folder: a result names no path.

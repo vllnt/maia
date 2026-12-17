@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 40 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 41 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -830,6 +830,7 @@ pnpm bench:measure first-run [--runs 5]
 pnpm bench:measure start-and-send [--runs 20] [--warmup 3]
 pnpm bench:measure resume-after-restart [--runs 5]
 pnpm bench:measure resume-after-kill [--runs 5]
+pnpm bench:measure client-gone [--runs 3]
 pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seconds 60]
 pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
@@ -856,6 +857,17 @@ pnpm bench:measure <kpi> --from <dist-tag or version>    # the published package
 warm-up and refuse it. The file name holds the time to the millisecond, and
 the runner never replaces an existing result: a second write of the same
 name fails.
+
+A story owns its KPI in `scripts/benchmarks/stories/kpis/<id>.mjs`, named
+for the story, so adding one edits no shared file. The module exports
+`kpi` (`budgets`, `measure`, `runs` and `warmup`, with `p95Of` and `MS`
+from `kpi-result.mjs`) and, when canary verification proves the story by
+default, `canary`, its KPI arguments there. `measure.mjs` loads each
+module beside its built-in KPIs, and a story with both throws. `pnpm
+bench:lint` requires the story's YAML for each module, and refuses a
+module that imports `measure.mjs`, which loads it. `team-roles` is the
+first; the other stories keep their built-in entries until a change
+moves them.
 
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
@@ -944,6 +956,28 @@ record does not count. An answer is a completed assistant message
   where the agent's approval is fenced instead. The clock starts as
   `maia node start` runs and stops at that answer (`back-to-work`);
   `node-ready` runs until `maia node start` returns.
+- `client-gone`: two Sessions answer once and take turns. Each run, the
+  runner records what the Node holds, as the resume stories do, and the
+  Node's PID; a client then sends the stand-in's 20-second `Wait:` turn
+  with `maia session turn send --wait` and, once the Session's stream
+  shows that turn, gets SIGINT, as Ctrl-C sends it. The runner reads the
+  turn's state right after, then, with no client attached, pauses a
+  second before each `maia session turn show` until the turn no longer
+  runs; only then does a later client run `maia session turn wait` on it
+  and read its answer. The verifier checks, for every run, that the
+  client ended by SIGINT while its turn ran; that each recorded Project,
+  Session and transcript is still there, unchanged and in order; that
+  the Node is the process that ran the turn; that the turn completed
+  while no client was attached, with its own input; that after the
+  recorded transcript, up to a later run's turn in the same Session, the
+  history holds that turn alone, its input first, no other message from
+  the person and one message from the agent, last, with text, so the
+  turn was neither cut, resumed nor redone; and that the later client
+  read it completed, with that answer. It does not prove a
+  client whose connection drops without ending its process, a Desktop or
+  mobile client, or output streamed to the client before it left (the
+  stand-in streams none). The clock (`client-gone`) runs from the record
+  before the send to the later client's answer.
 - `self-setup`: each run is a fresh root whose Node was never configured.
   `maia node start`, `maia setup --yes`, `maia doctor` and
   `maia project list` run with standard input closed and no terminal, and
@@ -1349,10 +1383,12 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   verifier's pass.
 - `node-settings` (row setup.config): each run is a fresh root whose
   Node starts on its default settings and was never set up. The runner
-  reads the Node's active-Session cap with `maia node status` and counts
+  reads the Node's active-Session cap with `maia node status`, counts
   the Node ports under the root that accept a connection (each
   `loopback-port` file names the port a Node of the root serves on, and
-  a restarted Node serves on it again). It writes a setup file that asks
+  a restarted Node serves on it again) and the processes whose command
+  line or environment names the root, and reads whether the agent
+  sandbox runs on the host. It writes a setup file that asks
   for 3 Session slots for the stand-in's `codex-cli` and previews it with
   `maia --json setup --config <file> --dry-run`. It pipes that plan back
   with `--confirm-stdin` twice: first with one digit of its digest
@@ -1362,20 +1398,51 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   the actor, the command, the requested cap and the CLIs the Node found;
   the plan's digest, executors, Project, steps and grants stay in the
   CLI, so the story does not prove a Node-side check of them. It stops
-  the Node and, for each of three bad `[node]` settings in turn (a text
-  value and an out-of-range value of `max_active_sessions` and an
-  unknown key, each holding a plainly fake value), runs `maia node start`
-  and `maia status`, counts the Node ports again, then runs the Node's
-  own program as a start runs it, which gets 20 seconds. Each must exit
-  70 before its deadline, naming the key and, the config file's path
-  aside, never the value; the root must still name a Node port, and none
-  may accept a connection. A bare connection cannot tell a Node from
-  another program that took its port, so such a program fails the run
-  rather than passing it. It then sets `max_active_sessions = 5`, starts
-  the Node, reads the cap and restarts it. The verifier
-  (`stories/verifiers/node-settings.mjs`) reads the runner's record and
-  the Node: the cap was 5 at start and still is after the restart, the
-  default it read first differs from 5, and the Node holds one
+  the Node and tries one bad value of each key that
+  [Node settings](../getting-started/node-settings.mdx) and
+  [the proxy and certificate settings](../getting-started/settings.mdx)
+  document, the 19 `[node]` keys, `network.https_proxy`,
+  `network.ca_file`, `log.level`, `telemetry.enabled` and
+  `runtime.root`, plus a bare word that is no TOML value and an unknown
+  key, each holding a plainly fake value or a number out of range. For
+  each in turn it runs `maia node start`, `maia status` and the Node's
+  own program as a start runs it, which gets 20 seconds, then counts the
+  Node ports and the root's processes again. Each program must exit 70
+  before its deadline, naming the key with its line as
+  `config.toml:<line>: <table.key>:` and, the config file's path aside,
+  never the value; the root must still name a Node port, none may accept
+  a connection, and no process of the root may run. A bare connection
+  cannot tell a Node from another program that took its port, so such a
+  program fails the run rather than passing it. The Node's own program
+  must also exit 70, naming the key and never the value, for three values
+  the schema takes: a `runtime.root` inside the run's root but too long
+  for its socket, where the launcher can still make its compile cache, a
+  `network.ca_file` it cannot read, and one it reads that holds the
+  planted text and no certificate. The runner then sets
+  `max_active_sessions = 5`, starts the Node and reads the cap, writes
+  `max_active_sessions = 1` while the Node runs and reads it again, then
+  restarts the Node with the old `MAIA_NODE_MAX_ACTIVE_SESSIONS=7` and
+  `NODE_EXTRA_CA_CERTS` in its environment, the unreadable
+  `network.ca_file` in the file, and records both. Where the host is
+  crowded the load limit goes off, and where the sandbox does not run
+  host authority goes on; the run then names each as a setting beyond a
+  user's default, so it counts as passed with settings, not proven on a
+  default Node. It starts a second profile's
+  Node beside it with `maia --profile dev2 node start`, reads its PID and
+  cap and where each profile keeps `maia.sqlite` and `loopback-port`
+  under `runtime.root`, and stops it. Last, it creates one Session, waits
+  for it to go idle, and reads `maia session placement show` for a
+  second. The verifier (`stories/verifiers/node-settings.mjs`) reads the
+  runner's record and the Node: the Node first had the documented
+  defaults, a cap of 8 and 2 account slots; the cap was 5 at start and
+  stayed 5 after the change while it ran; after the restart it is 1, not
+  the variable's 7, and the Node started with the unreadable file named
+  in `config.toml` and `NODE_EXTRA_CA_CERTS` in its environment, as the
+  variable wins; every documented key was tried; the second
+  profile reached its own Node, which read the same cap, and each
+  profile keeps its database and port file in its own folder right under
+  `runtime.root`; placement refuses the second Session as `saturated`
+  with no `saturation`, 1 active of 1; and the Node holds one
   `codex-cli` account with the file's 3 slots, not the default, the
   plan's Project, the account's active grant to it, and one receipt each
   for the account's and the Project's creation. The clock (`settings`)
@@ -1649,7 +1716,7 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`,
+By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `confirm-before-change`, `first-run`, `fork`, `node-reach`,
 `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,

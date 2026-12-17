@@ -746,6 +746,7 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 const worldOf = (id) =>
   new Map([
     ["backup-and-restore", restoredWorld],
+    ["client-gone", goneWorld],
     ["confirm-before-change", confirmTrail],
     ["first-run", firstRunWorld],
     ["fork", forkWorld],
@@ -928,8 +929,10 @@ const settingsRefusal = (key, message) =>
 /**
  * One run's record, as the node-settings runner writes it.
  * @typedef {{ code: unknown; output: string; timedOut: unknown }} SettingsExit
- * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; status: SettingsExit; value: string }} SettingsRefusal
- * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; listeningUp: unknown; planted: string; refused: SettingsRefusal[]; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown }} SettingsRun
+ * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
+ * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
+ * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
  */
 /** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
 const refusalOf = (key, value, message) => {
@@ -940,17 +943,112 @@ const refusalOf = (key, value, message) => {
     listening: 0,
     node: { code: 70, output, timedOut: false },
     ports: 1,
+    running: 0,
     status: { code: 70, output: `maia: ${output}`, timedOut: false },
     value,
   };
 };
+const FAKE_QUOTED = '"fake-planted-value"';
+/** The bad values after the first three, one of each other documented key, `telemetry.enabled` last. */
+const MORE_REFUSALS = [
+  [
+    "node.max_active_sessions",
+    "fake-planted-value",
+    "the value must be a number",
+  ],
+  ["node.auto_resume_limit", "98765", "Expected a value between 0 and 100"],
+  ["node.compile_cache", FAKE_QUOTED, "Expected boolean"],
+  [
+    "node.default_account_sessions",
+    "98765",
+    "Expected a value between 1 and 64",
+  ],
+  ["node.editor_arguments", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.editor_command",
+    '"fake-planted-value editor"',
+    "Expected a string matching",
+  ],
+  ["node.headless_approvals", FAKE_QUOTED, 'Expected "on" | "off"'],
+  ["node.headroom_enabled", FAKE_QUOTED, "Expected boolean"],
+  ["node.host_authority", FAKE_QUOTED, 'Expected "disabled" | "enabled"'],
+  ["node.max_load_per_cpu", "98765", "Expected a value between 0 and 1000"],
+  ["node.min_disk_free_gib", "98765", "Expected a value between 0 and 1024"],
+  ["node.min_disk_free_percent", "98765", "Expected a value between 0 and 100"],
+  [
+    "node.min_memory_available_percent",
+    "98765",
+    "Expected a value between 0 and 100",
+  ],
+  [
+    "node.panel_origin",
+    '"http://fake-planted-value.example.com"',
+    "Expected one https origin",
+  ],
+  ["node.port_range", FAKE_QUOTED, "Expected a string matching"],
+  ["node.secret_store", FAKE_QUOTED, 'Expected "local" | "managed"'],
+  [
+    "node.turn_attachment_max_bytes",
+    "987650",
+    "Expected a value between 1 and 524288",
+  ],
+  ["node.turn_attachment_types", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.warn_memory_available_percent",
+    "98765",
+    "Expected a value between 0 and 100",
+  ],
+  ["log.level", FAKE_QUOTED, 'Expected "error" | "warn" | "info" | "debug"'],
+  [
+    "network.ca_file",
+    `"${"fake-planted-value".repeat(250)}"`,
+    "Expected a value with a length between 1 and 4096",
+  ],
+  ["network.https_proxy", FAKE_QUOTED, "Expected a string matching"],
+  ["runtime.root", FAKE_QUOTED, "Expected a string matching"],
+  ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
+].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
 const SETTINGS_RUN = {
   cap: 5,
   config: SETTINGS_CONFIG,
   defaultCap: 8,
+  lastCap: 1,
+  lastStart: {
+    caFile: '"/fake-planted-value/ca.pem"',
+    extraCaCerts: "/etc/ssl/certs/ca-certificates.crt",
+  },
+  legacyCap: 7,
   listeningUp: 1,
+  nodeOnly: {
+    caNotPem: {
+      code: 70,
+      output:
+        "network.ca_file in config.toml holds no valid PEM certificate.\n",
+      timedOut: false,
+    },
+    caUnreadable: {
+      code: 70,
+      output: "network.ca_file in config.toml could not be read.\n",
+      timedOut: false,
+    },
+    rootTooLong: {
+      code: 70,
+      output:
+        "runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\n",
+      timedOut: false,
+    },
+    running: 0,
+  },
   planted: "fake-planted-value",
+  profile: "dev2",
+  profiles: {
+    cap: 1,
+    databases: ["a1b2/maia.sqlite", "c3d4/maia.sqlite"],
+    pid: 101,
+    ports: ["c3d4/loopback-port", "a1b2/loopback-port"],
+    profilePid: 202,
+  },
   refused: [
     refusalOf(
       "node.max_active_sessions",
@@ -967,7 +1065,13 @@ const SETTINGS_RUN = {
       '"fake-planted-value"',
       "unknown setting",
     ),
+    ...MORE_REFUSALS,
   ],
+  runningUp: 1,
+  saturated: {
+    ready: false,
+    refusal: { code: "saturated", measured: 1, required: 1 },
+  },
   setup: {
     afterTamper: { connections: 0, projects: 0 },
     appliedDigest: "sha256:51f0",
@@ -983,6 +1087,7 @@ const SETTINGS_RUN = {
     },
   },
   started: 5,
+  whileRunning: 5,
 };
 /** A node-settings record file with `change`, if any, applied to a copy. @param {string} name @param {(run: SettingsRun) => void} [change] */
 const settingsRecord = (name, change) => {
@@ -1021,7 +1126,7 @@ const ACTIVE_GRANT = {
 };
 /** A Node that holds the cap, the account, the Project and its grant the run set. @type {World} */
 const settingsWorld = [
-  ["node status", nodeStatus(5)],
+  ["node status", nodeStatus(1)],
   ["connection list", codexAccount(3)],
   [
     "project list",
@@ -1144,9 +1249,84 @@ const restartWorld = patched(healthyWorld(2), [
   [CUT_KEY, cutTurn("completed")],
 ]);
 
+/**
+ * The client-gone record and the Node after it: s1 stayed idle; s2
+ * answered once, then a client sent its `Wait:` turn and got SIGINT while
+ * the turn ran; the Node, still the same process, finished the turn, and
+ * a later client read it completed with its answer.
+ * @typedef {{ code?: unknown; signal?: unknown; state: unknown }} Gone
+ * @typedef {{ alone: unknown; before: RestartRun["before"]; client: Gone; input: unknown; later: { answer: unknown; state: unknown }; nodePid: unknown; session: unknown; turn: unknown }} GoneRun
+ */
+const GONE_INPUT = "Wait: keep working with no client, run 1.";
+const GONE_ANSWER = `Heard: ${GONE_INPUT}`;
+/** @type {Said[]} */
+const GONE_BEFORE = WORKING_SAID.slice(0, 3).map((message) => ({
+  ...message,
+  turnId: "turn_1",
+}));
+/** The turn's input and answer as the transcript holds them. @type {Said} */
+const GONE_ASKED = { role: "user", text: GONE_INPUT, turnId: "turn_gone" };
+/** @type {Said} */
+const GONE_ANSWERED = {
+  role: "assistant",
+  text: GONE_ANSWER,
+  turnId: "turn_gone",
+};
+/** @type {Said[]} */
+const GONE_SAID = [
+  ...GONE_BEFORE,
+  GONE_ASKED,
+  { role: "tool", text: "git status", turnId: "turn_gone" },
+  GONE_ANSWERED,
+];
+/** @type {GoneRun} */
+const GONE_RUN = {
+  alone: "completed",
+  before: {
+    histories: { s1: IDLE_SAID, s2: GONE_BEFORE },
+    projects: [{ id: "project_1", name: "repository" }],
+    sessions: ["s1", "s2"],
+  },
+  client: { signal: "SIGINT", state: "running" },
+  input: GONE_INPUT,
+  later: { answer: GONE_ANSWER, state: "completed" },
+  nodePid: 4242,
+  session: "s2",
+  turn: "turn_gone",
+};
+/** The client-gone record file with `change`, if any, applied to a copy. @param {string} name @param {(run: GoneRun, record: { runs: GoneRun[] }) => void} [change] */
+const goneRecord = (name, change) => {
+  /** @type {{ runs: GoneRun[] }} */
+  const record = { runs: [JSON.parse(JSON.stringify(GONE_RUN))] };
+  const [run] = record.runs;
+  if (run !== undefined) change?.(run, record);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(record));
+  return file;
+};
+const goneRun = goneRecord("gone-run");
+const GONE_KEY = "session turn show turn_gone --include-content";
+/** The left turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
+const goneTurn = (state, input = GONE_INPUT) =>
+  ok("session turn show", {
+    turn: { id: "turn_gone", input: { text: input }, state },
+  });
+/** The Node after the client left, as the client-gone record expects it. @type {World} */
+const goneWorld = patched(healthyWorld(2), [
+  ["status", flat("status", { lifecycle: "ready", pid: 4242 })],
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  ...historyReplies("s1", IDLE_SAID),
+  ...historyReplies("s2", GONE_SAID),
+  [GONE_KEY, goneTurn("completed")],
+]);
+
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
+  ["client-gone"]: goneRun,
   fork: forkRun,
   ["node-reach"]: reachRun,
   ["node-settings"]: settingsRun,
@@ -3445,24 +3625,28 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /fewer than three distinct bad settings/u,
+    /the run tried no bad telemetry\.enabled/u,
     [],
     (run) => {
       run.refused.pop();
     },
   ],
   [
-    /fewer than three distinct bad settings/u,
+    /the run tried a bad setting twice/u,
     [],
     (run) => {
       run.refused[2] = refusalAt(run, 0);
     },
   ],
   [
-    /runtime\.root is no \[node\] setting/u,
+    /the run tried no unknown key/u,
     [],
     (run) => {
-      run.refused[2] = refusalOf("runtime.root", '"/fake"', "too long");
+      run.refused[2] = refusalOf(
+        "node.max_active_sessions",
+        '"other-fake-value"',
+        "Expected number",
+      );
     },
   ],
   [
@@ -3473,30 +3657,379 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /after a restart the Node's cap is 8, not the 5/u,
+    /after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=7, the Node's cap is 8, not the 1/u,
     [["node status", nodeStatus(8)]],
   ],
   [
-    /set the cap the Node already had/u,
+    /after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=7, the Node's cap is 7, not the 1/u,
+    [["node status", nodeStatus(7)]],
+  ],
+  [
+    /a Node with no such keys has a cap of 5 and 2 account slots, not 8 and 2/u,
     [],
     (run) => {
       run.defaultCap = 5;
     },
   ],
   [
-    /set the cap the Node already had/u,
+    /a Node with no such keys has a cap of 8 and 2 account slots, not 8 and 2/u,
     [],
     (run) => {
       run.defaultCap = "8";
     },
   ],
   [
-    /set the cap the Node already had/u,
+    /a Node with no such keys has a cap of 8 and 3 account slots, not 8 and 2/u,
+    [["node status", nodeStatus(1, 3)]],
+  ],
+  [
+    /a Node with no such keys has a cap of 8 and undefined account slots/u,
     [["node status", flat("node status", {})]],
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
+    (run) => {
+      run.cap = 8;
+      run.started = 8;
+      run.whileRunning = 8;
+    },
+  ],
+  [
+    /set the cap the Node already had/u,
+    [],
     (run) => {
       delete run.cap;
       delete run.started;
+      delete run.whileRunning;
     },
+  ],
+  [
+    /the running Node took the cap of 1 written after its start, not the 5 it read at start/u,
+    [],
+    (run) => {
+      run.whileRunning = 1;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(5)]],
+    (run) => {
+      run.lastCap = 5;
+      run.profiles.cap = 5;
+      run.saturated.refusal = { code: "saturated", measured: 1, required: 5 };
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(7)]],
+    (run) => {
+      run.lastCap = 7;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [["node status", nodeStatus(8)]],
+    (run) => {
+      run.lastCap = 8;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.lastCap;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.legacyCap;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file undefined and NODE_EXTRA_CA_CERTS undefined/u,
+    [],
+    (run) => {
+      delete run.lastStart;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file "\/etc\/ssl\/ca\.pem"/u,
+    [],
+    (run) => {
+      run.lastStart = { ...run.lastStart, caFile: '"/etc/ssl/ca.pem"' };
+    },
+  ],
+  [
+    /and NODE_EXTRA_CA_CERTS undefined, not a file it cannot read/u,
+    [],
+    (run) => {
+      run.lastStart = { caFile: run.lastStart?.caFile };
+    },
+  ],
+  [
+    /the run tried no bare word that is no TOML value/u,
+    [],
+    (run) => {
+      run.refused.splice(3, 1);
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.auto_resume_limit does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(
+        ({ key }) => key === "node.auto_resume_limit",
+      );
+      assert.ok(refusal !== undefined);
+      refusal.status.output = "x:2: node.auto_resume_limit: bad\n";
+    },
+  ],
+  [
+    /maia-node with a certificate file that holds no certificate exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file that holds no certificate prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem.output =
+        "network.ca_file holds fake-planted-value, no certificate.\n";
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["/maia.sqlite", "c3d4/maia.sqlite"];
+      run.profiles.ports = ["c3d4/loopback-port", "/loopback-port"];
+    },
+  ],
+  [
+    /saw no process of the running Node/u,
+    [],
+    (run) => {
+      run.runningUp = 0;
+    },
+  ],
+  [
+    /saw no process of the running Node/u,
+    [],
+    (run) => {
+      run.runningUp = "1";
+    },
+  ],
+  [
+    /after a bad node\.max_active_sessions, 1 process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      refusalAt(run, 1).running = 1;
+    },
+  ],
+  [
+    /after a bad telemetry\.enabled, undefined process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      delete refusalAt(run, run.refused.length - 1).running;
+    },
+  ],
+  [
+    /maia-node's refusal of a bad log\.level does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(({ key }) => key === "log.level");
+      assert.ok(refusal !== undefined);
+      refusal.node.output = 'log.level: Expected "error" | "warn"\n';
+    },
+  ],
+  [
+    /maia-node with a root too long for its socket exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.rootTooLong = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node with a certificate file it cannot read still ran at its deadline/u,
+    [],
+    (run) => {
+      run.nodeOnly.caUnreadable.timedOut = true;
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file it cannot read does not name network\.ca_file/u,
+    [],
+    (run) => {
+      run.nodeOnly.caUnreadable.output = "A file could not be read.\n";
+    },
+  ],
+  [
+    /maia-node's refusal of a root too long for its socket prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.rootTooLong.output =
+        "runtime.root /fake-planted-value is too long.\n";
+    },
+  ],
+  [
+    /after the values the Node alone refuses, 1 process\(es\) of the root still run/u,
+    [],
+    (run) => {
+      run.nodeOnly.running = 1;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      run.profiles.profilePid = 101;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      delete run.profiles.profilePid;
+    },
+  ],
+  [
+    /the dev2 profile reached no Node of its own beside the default one/u,
+    [],
+    (run) => {
+      run.profiles.pid = "101";
+    },
+  ],
+  [
+    /the dev2 profile's Node has a cap of 8, not the 1 the shared config\.toml set/u,
+    [],
+    (run) => {
+      run.profiles.cap = 8;
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/maia.sqlite"];
+      run.profiles.ports = ["a1b2/loopback-port"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/state/maia.sqlite", "c3d4/maia.sqlite"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases.push("c3d4/maia.sqlite");
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports.push("c3d4/old/loopback-port");
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["a1b2/maia.sqlite", "home/c3d4/maia.sqlite"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports = ["a1b2/loopback-port", "e5f6/loopback-port"];
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.ports = ["a1b2/loopback-port"];
+    },
+  ],
+  [
+    /placement answers undefined, not the cap's refusal/u,
+    [],
+    (run) => {
+      Reflect.deleteProperty(run, "saturated");
+    },
+  ],
+  [
+    /placement answers \{"ready":true\}, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated = { ready: true };
+    },
+  ],
+  [
+    /placement answers \{"ready":true,"refusal":.*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.ready = true;
+    },
+  ],
+  [
+    /placement answers .*not_installed.*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "not_installed" };
+    },
+  ],
+  [
+    /placement answers .*"saturation":"host".*, not the cap's refusal/u,
+    [],
+    (run) => {
+      run.saturated.refusal = {
+        code: "saturated",
+        measured: 1,
+        required: 1,
+        saturation: "host",
+      };
+    },
+  ],
+  [
+    /placement answers \{"ready":false\}, not the cap's refusal/u,
+    [],
+    (run) => {
+      delete run.saturated.refusal;
+    },
+  ],
+  [
+    /the cap's refusal counts 0 active of 1, not 1 of 1/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "saturated", measured: 0, required: 1 };
+    },
+  ],
+  [
+    /the cap's refusal counts 1 active of 5, not 1 of 1/u,
+    [],
+    (run) => {
+      run.saturated.refusal = { code: "saturated", measured: 1, required: 5 };
+    },
+  ],
+  [
+    /the plan's Project repository is not registered/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "", name: "repository" }] }),
+      ],
+    ],
   ],
   [
     /a plan with a changed digest exited 0, not a digest refusal/u,
@@ -3579,8 +4112,8 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /the setup file asks for the default Session slots/u,
-    [["node status", nodeStatus(5, "2")]],
+    /a Node with no such keys has a cap of 8 and 2 account slots, not 8 and 2/u,
+    [["node status", nodeStatus(1, "2")]],
   ],
   [
     /the Node holds no single codex-cli account/u,
@@ -4226,6 +4759,430 @@ void test("resume-after-kill and resume-after-restart without a record of the ru
     const { reason, status } = verify(id, { expected: undefined });
     assert.equal(status, 3, reason ?? "no reason");
   });
+});
+
+/** s2's transcript after the client left, with `change` applied to a copy. @param {(said: Said[]) => void} change @returns {World} */
+const goneAs = (change) => {
+  /** @type {Said[]} */
+  const said = JSON.parse(JSON.stringify(GONE_SAID));
+  change(said);
+  return historyReplies("s2", said);
+};
+/** The tail's failure for `count` messages after the recorded transcript. @param {number} count */
+const goneTail = (count) =>
+  new RegExp(
+    `s2: after the recorded transcript the history holds ${String(count)} message\\(s\\), not the turn turn_gone alone`,
+    "u",
+  );
+
+/** What a Node that drops or redoes a turn its client left looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [string, RegExp, World, ((run: GoneRun, record: { runs: GoneRun[] }) => void)?]>} */
+const GONE_FAILURES = [
+  [
+    "the client waited for the end instead of leaving",
+    /s2: the client ended by 0 with its turn completed, not by SIGINT/u,
+    [],
+    (run) => {
+      run.client = { code: 0, state: "completed" };
+    },
+  ],
+  [
+    "the client left after its turn had ended",
+    /s2: the client ended by SIGINT with its turn completed, not by SIGINT while it ran/u,
+    [],
+    (run) => {
+      run.client.state = "completed";
+    },
+  ],
+  [
+    "the client ended another way",
+    /s2: the client ended by SIGKILL with its turn running/u,
+    [],
+    (run) => {
+      run.client.signal = "SIGKILL";
+    },
+  ],
+  [
+    "no turn recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.turn = "";
+    },
+  ],
+  [
+    "no input recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.input = "";
+    },
+  ],
+  [
+    "no Session recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.session = "";
+    },
+  ],
+  [
+    "no run recorded",
+    /the run recorded no client that left/u,
+    [],
+    (_, record) => {
+      record.runs = [];
+    },
+  ],
+  [
+    "the Node restarted while the turn ran",
+    /s2: the Node runs as 4343, not 4242, which ran the turn/u,
+    [["status", flat("status", { lifecycle: "ready", pid: 4343 })]],
+  ],
+  [
+    "a record whose Node PID is text",
+    /s2: the Node runs as 4242, not 4242, which ran the turn/u,
+    [],
+    (run) => {
+      run.nodePid = "4242";
+    },
+  ],
+  [
+    "neither the record nor the Node names a PID",
+    /s2: the Node runs as undefined, not undefined, which ran the turn/u,
+    [["status", flat("status", { lifecycle: "ready" })]],
+    (run) => {
+      run.nodePid = undefined;
+    },
+  ],
+  [
+    "the turn stopped when the client left",
+    /s2: the turn turn_gone did not complete as itself/u,
+    [[GONE_KEY, goneTurn("interrupted")]],
+  ],
+  [
+    "the turn completed with another input",
+    /s2: the turn turn_gone did not complete as itself/u,
+    [[GONE_KEY, goneTurn("completed", "Wait: something else.")]],
+  ],
+  [
+    "a later client attached before the turn ended",
+    /s2: with no client attached the turn turn_gone ended running, not completed/u,
+    [],
+    (run) => {
+      run.alone = "running";
+    },
+  ],
+  [
+    "a run on a Session the record holds no transcript of",
+    /s3: after the recorded transcript the history holds 0 message\(s\)/u,
+    historyReplies("s3", GONE_SAID.slice(GONE_BEFORE.length)),
+    (run) => {
+      run.session = "s3";
+    },
+  ],
+  [
+    "the Project gone",
+    /the Project project_1 \(repository\) is gone or renamed after the client left/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    "the idle Session gone",
+    /the Session s9 is gone after the client left/u,
+    [],
+    (run) => {
+      run.before.sessions.push("s9");
+      run.before.histories.s9 = IDLE_SAID;
+    },
+  ],
+  [
+    "an earlier message lost",
+    /s2 lost or changed its message 1 after the client left/u,
+    goneAs((said) => {
+      said.splice(1, 1);
+    }),
+  ],
+  [
+    "the answer missing",
+    goneTail(2),
+    goneAs((said) => {
+      said.pop();
+    }),
+  ],
+  [
+    "the answer blank",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(-1, 1, { ...GONE_ANSWERED, text: " \n" });
+    }),
+  ],
+  [
+    "a blank message from the agent after the answer, read as the answer",
+    goneTail(4),
+    goneAs((said) => {
+      said.push({ ...GONE_ANSWERED, text: "   " });
+    }),
+    (run) => {
+      run.later.answer = "   ";
+    },
+  ],
+  [
+    "a blank message from the agent before the answer",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(-1, 0, { ...GONE_ANSWERED, text: "   " });
+    }),
+  ],
+  [
+    "the input missing",
+    goneTail(2),
+    goneAs((said) => {
+      said.splice(3, 1);
+    }),
+  ],
+  [
+    "the turn redone as a new turn",
+    goneTail(6),
+    goneAs((said) => {
+      said.push(
+        { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+        { role: "tool", text: "git status", turnId: "turn_again" },
+        { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+      );
+    }),
+  ],
+  [
+    "the turn redone within itself",
+    goneTail(5),
+    goneAs((said) => {
+      said.push(
+        { role: "user", text: GONE_INPUT, turnId: "turn_gone" },
+        { role: "assistant", text: GONE_ANSWER, turnId: "turn_gone" },
+      );
+    }),
+  ],
+  [
+    "the turn resumed as if the Node had stopped",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(4, 0, {
+        role: "user",
+        text: RESUME_NOTE,
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the turn answered twice",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(4, 0, {
+        role: "assistant",
+        text: "Halfway",
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the answer not last",
+    goneTail(4),
+    goneAs((said) => {
+      said.push({ role: "tool", text: "git status", turnId: "turn_gone" });
+    }),
+  ],
+  [
+    "the input first shown as a tool message",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(3, 0, {
+        role: "tool",
+        text: GONE_INPUT,
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the transcript holding another input than the turn's",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(3, 1, { ...GONE_ASKED, text: "Wait: something else." });
+    }),
+  ],
+  [
+    "the input under another turn",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(3, 1, { ...GONE_ASKED, turnId: "turn_other" });
+    }),
+  ],
+  [
+    "the later client read the turn interrupted",
+    /s2: a later client read the turn interrupted, not completed with its answer/u,
+    [],
+    (run) => {
+      run.later.state = "interrupted";
+    },
+  ],
+  [
+    "the later client read another answer",
+    /s2: a later client read the turn completed, not completed with its answer/u,
+    [],
+    (run) => {
+      run.later.answer = "Halfway";
+    },
+  ],
+];
+
+void test("client-gone fails when the client did not leave mid-turn, or the Node stopped, cut, lost or redid the turn", () => {
+  GONE_FAILURES.forEach(([what, reason, replies, change], index) => {
+    const failed = verify("client-gone", {
+      expected: goneRecord(`gone-${String(index)}`, change),
+      world: patched(goneWorld, replies),
+    });
+    assert.equal(failed.status, 1, `${what}: ${failed.reason ?? "no reason"}`);
+    assert.match(failed.reason ?? "", reason, what);
+  });
+});
+
+void test("client-gone passes when the agent repeats the input word for word, and reads every page of a long transcript", () => {
+  const echoed = goneAs((said) => {
+    said.splice(-1, 1, { ...GONE_ANSWERED, text: GONE_INPUT });
+  });
+  const long = historyReplies("s2", [...EARLIER_SAID, ...GONE_SAID]);
+  /** @type {ReadonlyArray<readonly [string, World]>} */ ([
+    [
+      goneRecord("gone-echo", (run) => {
+        run.later.answer = GONE_INPUT;
+      }),
+      patched(goneWorld, echoed),
+    ],
+    [
+      goneRecord("gone-long", (run) => {
+        run.before.histories.s2 = [...EARLIER_SAID, ...GONE_BEFORE];
+      }),
+      patched(goneWorld, long),
+    ],
+  ]).forEach(([expected, world]) => {
+    const { reason, status } = verify("client-gone", { expected, world });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+/** The input of a second run on s2, after the first one's turn. */
+const NEXT_INPUT = "Wait: keep working with no client, run 3.";
+/** s2's second run's turn as the transcript holds it. @type {Said[]} */
+const NEXT_SAID = [
+  { role: "user", text: NEXT_INPUT, turnId: "turn_next" },
+  { role: "tool", text: "git status", turnId: "turn_next" },
+  { role: "assistant", text: `Heard: ${NEXT_INPUT}`, turnId: "turn_next" },
+];
+/** A record of two runs on s2, the second after the first's turn, as the runner takes turns between two Sessions. @param {string} name */
+const twoRuns = (name) =>
+  goneRecord(name, (run, record) => {
+    record.runs.push({
+      ...run,
+      before: {
+        ...run.before,
+        histories: { ...run.before.histories, s2: GONE_SAID },
+      },
+      input: NEXT_INPUT,
+      later: { answer: `Heard: ${NEXT_INPUT}`, state: "completed" },
+      turn: "turn_next",
+    });
+  });
+/** The Node after both runs on s2, with `between` said between the two turns. @param {Said[]} [between] @returns {World} */
+const twoRunsWorld = (between = []) =>
+  patched(goneWorld, [
+    ...historyReplies("s2", [...GONE_SAID, ...between, ...NEXT_SAID]),
+    [
+      "session turn show turn_next --include-content",
+      ok("session turn show", {
+        turn: {
+          id: "turn_next",
+          input: { text: NEXT_INPUT },
+          state: "completed",
+        },
+      }),
+    ],
+  ]);
+
+void test("client-gone reads each run's turn up to the next run's, when the same Session ran both", () => {
+  const passed = verify("client-gone", {
+    expected: twoRuns("gone-two"),
+    world: twoRunsWorld(),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const redone = verify("client-gone", {
+    expected: twoRuns("gone-two-redone"),
+    world: twoRunsWorld([
+      { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+      { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+    ]),
+  });
+  assert.equal(redone.status, 1, redone.reason ?? "no reason");
+  assert.match(redone.reason ?? "", goneTail(5));
+});
+
+/** The input of a run on s1, after s2's run. */
+const OTHER_INPUT = "Wait: keep working with no client, run 2.";
+/** s1's run's turn as the transcript holds it. @type {Said[]} */
+const OTHER_SAID = [
+  { role: "user", text: OTHER_INPUT, turnId: "turn_other" },
+  { role: "tool", text: "git status", turnId: "turn_other" },
+  { role: "assistant", text: `Heard: ${OTHER_INPUT}`, turnId: "turn_other" },
+];
+/** A record of a run on s2, then one on s1, as the runner takes turns between two Sessions. @param {string} name */
+const otherRuns = (name) =>
+  goneRecord(name, (run, record) => {
+    record.runs.push({
+      ...run,
+      before: {
+        ...run.before,
+        histories: { s1: IDLE_SAID, s2: GONE_SAID },
+      },
+      input: OTHER_INPUT,
+      later: { answer: `Heard: ${OTHER_INPUT}`, state: "completed" },
+      session: "s1",
+      turn: "turn_other",
+    });
+  });
+/** The Node after a run on s2 and one on s1, with `leaked` said in s2 after its turn. @param {Said[]} [leaked] @returns {World} */
+const otherRunsWorld = (leaked = []) =>
+  patched(goneWorld, [
+    ...historyReplies("s1", [...IDLE_SAID, ...OTHER_SAID]),
+    ...historyReplies("s2", [...GONE_SAID, ...leaked]),
+    [
+      "session turn show turn_other --include-content",
+      ok("session turn show", {
+        turn: {
+          id: "turn_other",
+          input: { text: OTHER_INPUT },
+          state: "completed",
+        },
+      }),
+    ],
+  ]);
+
+void test("client-gone ends a run's turn only at a later run's turn in the same Session", () => {
+  const passed = verify("client-gone", {
+    expected: otherRuns("gone-other"),
+    world: otherRunsWorld(),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const leaked = verify("client-gone", {
+    expected: otherRuns("gone-other-leaked"),
+    world: otherRunsWorld([
+      { role: "assistant", text: "leaked from s1", turnId: "turn_other" },
+      { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+      { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+    ]),
+  });
+  assert.equal(leaked.status, 1, leaked.reason ?? "no reason");
+  assert.match(leaked.reason ?? "", goneTail(6));
+});
+
+void test("client-gone without a record of the run is unsupported", () => {
+  const { reason, status } = verify("client-gone", { expected: undefined });
+  assert.equal(status, 3, reason ?? "no reason");
 });
 
 /** What a first run that setup or the first Session broke looks like: the reason and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
