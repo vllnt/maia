@@ -55,6 +55,7 @@ import {
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
+import { nodeReach } from "./node-reach.mjs";
 import { nodeSettings } from "./node-settings.mjs";
 import {
   at,
@@ -1154,6 +1155,17 @@ export const KPIS = {
     ],
     measure: installAndFirstRun,
     runs: 1,
+    warmup: 0,
+  },
+  ["node-reach"]: {
+    budgets: [
+      p95Of("node-reach", "wallSeconds", {
+        series: "reach",
+        toUnit: MS,
+      }),
+    ],
+    measure: nodeReach,
+    runs: 3,
     warmup: 0,
   },
   ["node-settings"]: {

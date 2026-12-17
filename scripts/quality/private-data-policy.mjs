@@ -300,6 +300,9 @@ export const reviewedLocationPaths = new Map([
   ["apps/web/src/preview-shell/onboarding/projects.tsx", "user-home path"],
   // The range table of the private-network listener check.
   ["packages/protocol/src/reach/address.ts", "private address"],
+  // The node-reach story asks the Node to listen on a link-local
+  // address, which the reach policy must refuse.
+  ["scripts/benchmarks/node-reach.mjs", "private address"],
 ]);
 
 /**

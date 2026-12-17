@@ -1,0 +1,278 @@
+{
+  "proc": {
+    "foreign": ["0.0.0.0:8080", "[::]:9000"],
+    "processes": [
+      {
+        "parent": 1,
+        "pid": 4300,
+        "sockets": ["127.0.0.1:40200"]
+      },
+      {
+        "parent": 4300,
+        "pid": 4301,
+        "sockets": []
+      }
+    ]
+  },
+  "record": {
+    "bind": "127.0.0.2:41000",
+    "busy": {
+      "confirmed": {
+        "code": 0,
+        "result": {
+          "applied": {
+            "code": "bind_failed",
+            "state": "failed"
+          }
+        }
+      },
+      "loopback": 0
+    },
+    "confirmed": {
+      "code": 0,
+      "result": {
+        "applied": {
+          "state": "listening"
+        }
+      }
+    },
+    "disabled": {
+      "code": 0,
+      "result": {
+        "applied": {
+          "state": "off"
+        }
+      }
+    },
+    "previewed": {
+      "code": 0,
+      "result": {
+        "transport": "cleartext-http"
+      }
+    },
+    "probes": [
+      {
+        "status": 401,
+        "what": "no bearer"
+      },
+      {
+        "status": 401,
+        "what": "a wrong bearer"
+      },
+      {
+        "status": 200,
+        "what": "the operator's bearer"
+      },
+      {
+        "status": 401,
+        "what": "a browser Origin"
+      },
+      {
+        "status": 401,
+        "what": "another Host"
+      },
+      {
+        "status": 400,
+        "what": "the panel"
+      },
+      {
+        "status": 403,
+        "what": "a loopback-only read"
+      },
+      {
+        "status": 200,
+        "what": "a loopback-only read on loopback"
+      }
+    ],
+    "refused": [
+      {
+        "bind": "0.0.0.0:41000",
+        "code": 70,
+        "error": "configuration_invalid"
+      },
+      {
+        "bind": "203.0.113.10:41000",
+        "code": 70,
+        "error": "configuration_invalid"
+      },
+      {
+        "bind": "169.254.1.1:41000",
+        "code": 70,
+        "error": "configuration_invalid"
+      },
+      {
+        "bind": "localhost:41000",
+        "code": 64,
+        "error": "invalid_argument"
+      },
+      {
+        "bind": "[::1]:41000",
+        "code": 64,
+        "error": "invalid_argument"
+      },
+      {
+        "bind": "127.0.0.2:80",
+        "code": 64,
+        "error": "invalid_argument"
+      }
+    ],
+    "stages": [
+      {
+        "api": "127.0.0.1:40100",
+        "name": "default",
+        "pid": 4242,
+        "reach": {
+          "state": "off"
+        },
+        "sockets": ["127.0.0.1:40100"]
+      },
+      {
+        "api": "127.0.0.1:40100",
+        "name": "refused",
+        "pid": 4242,
+        "reach": {
+          "state": "off"
+        },
+        "sockets": ["127.0.0.1:40100"]
+      },
+      {
+        "api": "127.0.0.1:40100",
+        "name": "previewed",
+        "pid": 4242,
+        "reach": {
+          "state": "off"
+        },
+        "sockets": ["127.0.0.1:40100"]
+      },
+      {
+        "api": "127.0.0.1:40100",
+        "name": "listening",
+        "pid": 4242,
+        "reach": {
+          "bind": {
+            "address": "127.0.0.2",
+            "port": 41000
+          },
+          "state": "listening"
+        },
+        "sockets": ["127.0.0.1:40100", "127.0.0.2:41000"]
+      },
+      {
+        "api": "127.0.0.1:40200",
+        "name": "restarted",
+        "pid": 4300,
+        "reach": {
+          "bind": {
+            "address": "127.0.0.2",
+            "port": 41000
+          },
+          "state": "listening"
+        },
+        "sockets": ["127.0.0.1:40200", "127.0.0.2:41000"]
+      },
+      {
+        "api": "127.0.0.1:40200",
+        "name": "busy",
+        "pid": 4300,
+        "reach": {
+          "bind": {
+            "address": "127.0.0.2",
+            "port": 41100
+          },
+          "code": "bind_failed",
+          "state": "failed"
+        },
+        "sockets": ["127.0.0.1:40200"]
+      },
+      {
+        "api": "127.0.0.1:40200",
+        "name": "disabled",
+        "pid": 4300,
+        "reach": {
+          "state": "off"
+        },
+        "sockets": ["127.0.0.1:40200"]
+      }
+    ]
+  },
+  "world": [
+    [
+      "status",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "status",
+            "lifecycle": "ready",
+            "pid": 4300
+          }
+        }
+      }
+    ],
+    [
+      "node reach show",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node reach show",
+            "result": {
+              "state": "off"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "receipt list --limit 32",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "receipt list",
+            "result": {
+              "items": [
+                {
+                  "method": "node.reach.confirm",
+                  "receiptId": "receipt_1",
+                  "state": "succeeded",
+                  "target": {
+                    "id": "node",
+                    "type": "node.reach"
+                  }
+                },
+                {
+                  "method": "node.reach.confirm",
+                  "receiptId": "receipt_2",
+                  "state": "succeeded",
+                  "target": {
+                    "id": "node",
+                    "type": "node.reach"
+                  }
+                },
+                {
+                  "method": "node.reach.confirm",
+                  "receiptId": "receipt_3",
+                  "state": "succeeded",
+                  "target": {
+                    "id": "node",
+                    "type": "node.reach"
+                  }
+                },
+                {
+                  "method": "node.setup.apply",
+                  "receiptId": "receipt_4",
+                  "state": "succeeded",
+                  "target": {
+                    "id": "node",
+                    "type": "node.reach"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

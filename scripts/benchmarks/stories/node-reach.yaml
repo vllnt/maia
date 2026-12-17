@@ -1,0 +1,14 @@
+id: node-reach
+title: The Node listens on loopback until a person opens one private address
+intent: A Node listens on loopback alone until a person previews and confirms one private address and port; it refuses a wildcard, public, link-local, named, IPv6 or privileged bind, the opened listener refuses a request without the operator's bearer, from a browser or for another host, the panel and the loopback-only operations, it re-opens after a restart, a bind that cannot open leaves the Node on loopback, and closing it leaves loopback alone.
+setup:
+  - host: Linux, no terminal attached and standard input closed
+  - node: installed, started on its default settings and never set up
+verifier: verifiers/node-reach.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+  commands: 24
+tags:
+  - security
+  - networking

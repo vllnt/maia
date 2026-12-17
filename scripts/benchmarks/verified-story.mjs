@@ -6,6 +6,7 @@ import process from "node:process";
 import { load1, seriesOf } from "./kpi-result.mjs";
 import { cli, readyNode, tearDown, textAt } from "./measure-node.mjs";
 import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
+import { recorded } from "./record-cli.mjs";
 
 /**
  * A KPI whose story its own verifier judges: each run is a fresh, set-up
@@ -110,15 +111,21 @@ export const verifyingStory = (measure) =>
 /**
  * Runs a story's verifier against the fixture's Node, with the fixture's
  * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own. A
- * failure fails the story; a verifier that cannot judge blocks it.
+ * failure fails the story; a verifier that cannot judge blocks it. When
+ * `MAIA_BENCH_RECORDS` names a folder, the run's record and what the
+ * verifier read land there (`recorded`).
  * @param {Pick<Guarded, "environment" | "repository">} fixture @param {string} story
  * @param {Readonly<Record<string, string>>} [own] @returns {Promise<void>}
  */
 export const runVerifier = (fixture, story, own = {}) => {
   recordVerifierRun(story);
+  const recording = recorded({
+    environment: { ...fixture.environment, ...own },
+    story,
+  });
   const child = spawn(process.execPath, [verifierOf(story)], {
     cwd: fixture.repository,
-    env: { ...fixture.environment, ...own },
+    env: recording.environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
@@ -127,6 +134,7 @@ export const runVerifier = (fixture, story, own = {}) => {
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
+          recording.save?.();
           verdictOf(story, {
             code,
             stderr: Buffer.concat(error).toString("utf8"),
