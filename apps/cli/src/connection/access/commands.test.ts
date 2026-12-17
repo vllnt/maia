@@ -414,6 +414,89 @@ void test("pool set confirms a piped preview and pool list prints one row per po
   ]);
 });
 
+/** A Node that previews `previewed` and confirms with `confirmed`, recording each request. */
+const sequenced = (previewed: object, confirmed: object, input?: unknown) =>
+  fixture(
+    (requests) =>
+      scriptedTransport(
+        (payload) => ({
+          ok: true,
+          result: String(Reflect.get(new Object(payload), "method")).endsWith(
+            ".preview",
+          )
+            ? previewed
+            : confirmed,
+        }),
+        requests,
+      ),
+    input,
+  );
+
+void test("grant and pool set confirm a preview of a current grant or pool without it, piped or with --yes", async () => {
+  const cases = [
+    {
+      argv: [
+        "connection",
+        "grant",
+        "set",
+        "connection_01",
+        "--project",
+        "project_01",
+        "--command-id",
+        "command_grant",
+      ],
+      change: grantChange,
+      confirmation: grantConfirmation,
+      confirmed: grantConfirmed,
+      noun: "grant",
+      previewed: { ...grantPreviewed, current: grant },
+    },
+    {
+      argv: [
+        "connection",
+        "pool",
+        "set",
+        "--container",
+        "container_01",
+        "--mode",
+        "rotate",
+        "--command-id",
+        "command_pool",
+        "connection_01",
+        "connection_02",
+      ],
+      change: poolChange,
+      confirmation: poolConfirmation,
+      confirmed: poolConfirmed,
+      noun: "pool",
+      previewed: { ...poolPreviewed, current: pool },
+    },
+  ];
+  await Promise.all(
+    cases.map(
+      async ({ argv, change, confirmation, confirmed, noun, previewed }) => {
+        const confirm = {
+          method: `connection.${noun}.set.confirm`,
+          parameters: confirmation,
+        };
+        const piped = sequenced(previewed, confirmed, previewed);
+        assert.equal(
+          await piped.run(["connection", noun, "set", "--confirm-stdin"]),
+          0,
+          piped.stderr.join(""),
+        );
+        assert.deepEqual(piped.requests, [confirm]);
+        const yes = sequenced(previewed, confirmed);
+        assert.equal(await yes.run([...argv, "--yes"]), 0, yes.stderr.join(""));
+        assert.deepEqual(yes.requests, [
+          { method: `connection.${noun}.set.preview`, parameters: change },
+          confirm,
+        ]);
+      },
+    ),
+  );
+});
+
 void test("bad scopes, modes and confirmations are refused before the Node", async () => {
   const output = answering({ ok: true, result: grantPreviewed });
   const codes = await Promise.all(

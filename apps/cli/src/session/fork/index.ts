@@ -3,6 +3,7 @@ export {
   type ForkContext,
   type ForkDependencies,
   type Forked,
+  refuseProposal,
   requirePipedAlone,
   runSessionFork,
   startAndHandOff,
