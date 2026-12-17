@@ -1519,7 +1519,11 @@ It lists every finding at once: a missing row or proof, an acceptance
 trailer outside the trailer-only last paragraph, each acceptance the
 squash still needs (commit trailers, growth, failing metrics), a stale
 generated file, and no full `pnpm check:changed` pass on HEAD, with the
-packages that gate would test. For each canary story the change touches,
+packages that gate would test. Without that pass, every check `main`
+requires green in CI on HEAD's exact commit, from the app its rule names,
+stands in for it. pre-critic reads every page with `gh api --paginate`; a
+pending, failed or missing check, fewer runs read than GitHub counts, or
+CI it cannot read does not, and the output names the proof it used. For each canary story the change touches,
 it notes whether canary verification runs the story's own verifier and
 whether the verifier tests plant a mistake it must catch.
 
