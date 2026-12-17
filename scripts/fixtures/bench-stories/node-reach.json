@@ -32,7 +32,8 @@
           "receiptId": "receipt_e71ca3e1e99b45698c064f3b4813565f",
           "replayed": false,
           "revision": "2"
-        }
+        },
+        "argv": ["enable", "127.0.0.2:36707", "--yes"]
       },
       "loopback": 0
     },
@@ -50,7 +51,8 @@
         "receiptId": "receipt_7642e14a2af4423986d366f93dea5937",
         "replayed": false,
         "revision": "1"
-      }
+      },
+      "argv": ["enable", "--confirm-stdin"]
     },
     "disabled": {
       "code": 0,
@@ -62,7 +64,8 @@
         "receiptId": "receipt_67217bde32bf4003804fddf52319818d",
         "replayed": false,
         "revision": "3"
-      }
+      },
+      "argv": ["disable", "--confirm-stdin"]
     },
     "previewed": {
       "code": 0,
@@ -80,7 +83,8 @@
         "validUntil": "2026-12-17T04:39:41.872Z",
         "method": "node.reach.preview",
         "transport": "cleartext-http"
-      }
+      },
+      "argv": ["enable", "127.0.0.2:45529", "--dry-run"]
     },
     "probes": [
       {
@@ -114,38 +118,63 @@
       {
         "status": 200,
         "what": "a loopback-only read on loopback"
+      },
+      {
+        "code": "authentication_failed",
+        "status": 401,
+        "what": "the coordinator mark"
+      },
+      {
+        "status": 200,
+        "what": "the coordinator mark on loopback"
+      },
+      {
+        "code": "resource_not_found",
+        "status": 404,
+        "what": "/mcp"
+      },
+      {
+        "code": "authentication_failed",
+        "status": 401,
+        "what": "/mcp on loopback"
       }
     ],
     "refused": [
       {
         "bind": "0.0.0.0:45529",
         "code": 70,
-        "error": "configuration_invalid"
+        "error": "configuration_invalid",
+        "argv": ["enable", "0.0.0.0:45529", "--yes"]
       },
       {
         "bind": "203.0.113.10:45529",
         "code": 70,
-        "error": "configuration_invalid"
+        "error": "configuration_invalid",
+        "argv": ["enable", "203.0.113.10:45529", "--yes"]
       },
       {
         "bind": "169.254.1.1:45529",
         "code": 70,
-        "error": "configuration_invalid"
+        "error": "configuration_invalid",
+        "argv": ["enable", "169.254.1.1:45529", "--yes"]
       },
       {
         "bind": "localhost:45529",
         "code": 64,
-        "error": "invalid_argument"
+        "error": "invalid_argument",
+        "argv": ["enable", "localhost:45529", "--yes"]
       },
       {
         "bind": "[::1]:45529",
         "code": 64,
-        "error": "invalid_argument"
+        "error": "invalid_argument",
+        "argv": ["enable", "[::1]:45529", "--yes"]
       },
       {
         "bind": "127.0.0.2:80",
         "code": 64,
-        "error": "invalid_argument"
+        "error": "invalid_argument",
+        "argv": ["enable", "127.0.0.2:80", "--yes"]
       }
     ],
     "stages": [
@@ -239,7 +268,45 @@
         },
         "sockets": ["127.0.0.1:43739"]
       }
-    ]
+    ],
+    "piped": {
+      "changed": {
+        "argv": ["enable", "--confirm-stdin"],
+        "code": 75,
+        "error": "storage_conflict"
+      },
+      "otherLeaf": {
+        "argv": ["disable", "--confirm-stdin"],
+        "code": 64,
+        "error": "invalid_argument"
+      }
+    },
+    "bearer": {
+      "after": {
+        "digest": "9c1e44a07b2d5f13",
+        "mode": 384
+      },
+      "before": {
+        "digest": "3fa8d2c60e91b475",
+        "mode": 384
+      },
+      "current": {
+        "status": 200
+      },
+      "old": {
+        "code": "authentication_failed",
+        "status": 401
+      }
+    },
+    "session": {
+      "listener": {
+        "code": "authentication_failed",
+        "status": 401
+      },
+      "loopback": {
+        "status": 200
+      }
+    }
   },
   "world": [
     [

@@ -16,15 +16,22 @@ import {
  * JSON file): the Node's stages in order, each with its PID, its loopback
  * API, the TCP sockets its process tree listened on and what `maia node
  * reach show` said; each bind the Node had to refuse; the dry-run, the
- * confirmation, the busy-port confirmation and the disable; and the HTTP
- * status each probe of the confirmed listener got. The verifier then reads
+ * confirmation, the busy-port confirmation and the disable, each with its
+ * arguments; the two piped previews the Node had to refuse; the HTTP
+ * status and error code each probe of the confirmed listener got; the
+ * bearer file before and after the restart, and what loopback answered
+ * the old token and the new one; and what a Session's own credential got
+ * on a set-up Node's listener and on its loopback. The verifier then reads
  * where the Node listens now from `/proc` (`MAIA_BENCH_PROC` names a
  * stand-in), so it judges a Linux host alone and reports `unsupported` on
  * any other; macOS stays unproven.
- * @typedef {Readonly<{ code?: unknown; error?: unknown; result?: Readonly<{ applied?: Readonly<{ code?: unknown; state?: unknown }>; transport?: unknown }> }>} Ran
+ * @typedef {Readonly<{ argv?: ReadonlyArray<unknown>; code?: unknown; error?: unknown; result?: Readonly<{ applied?: Readonly<{ code?: unknown; state?: unknown }>; transport?: unknown }> }>} Ran
+ * @typedef {Readonly<{ code?: unknown; status?: unknown }>} Answer
+ * @typedef {Readonly<{ digest?: unknown; mode?: unknown }>} BearerFile
+ * @typedef {Readonly<{ after: BearerFile; before: BearerFile; current: Answer; old: Answer }>} Bearer
  * @typedef {Readonly<{ bind?: Readonly<{ address?: unknown; port?: unknown }>; code?: unknown; state?: unknown }>} Reach
  * @typedef {Readonly<{ api: unknown; name: unknown; pid: unknown; reach: Reach; sockets: ReadonlyArray<string> }>} Stage
- * @typedef {Readonly<{ bind: unknown; busy: Readonly<{ confirmed: Ran; loopback: unknown }>; confirmed: Ran; disabled: Ran; previewed: Ran; probes: ReadonlyArray<Readonly<{ status: unknown; what: unknown }>>; refused: ReadonlyArray<Ran & { bind: unknown }>; stages: ReadonlyArray<Stage> }>} Run
+ * @typedef {Readonly<{ bearer: Bearer; bind: unknown; busy: Readonly<{ confirmed: Ran; loopback: unknown }>; confirmed: Ran; disabled: Ran; piped: Readonly<{ changed: Ran; otherLeaf: Ran }>; previewed: Ran; probes: ReadonlyArray<Answer & { what: unknown }>; refused: ReadonlyArray<Ran & { bind: unknown }>; session: Readonly<{ listener: Answer; loopback: Answer }>; stages: ReadonlyArray<Stage> }>} Run
  */
 
 /** The stages of a run, in order. */
@@ -48,20 +55,32 @@ const CONFIRMATIONS = 3;
 const isRefusal = (status) =>
   typeof status === "number" && status >= 400 && status < 500;
 
+/** The error code of a refused credential: a wrong or old bearer, or more than the operator's bearer on the listener. */
+const AUTHENTICATION_FAILED = "authentication_failed";
+
 /**
- * The status each probe of the confirmed listener must get: a bearer
- * refusal, a refusal of any kind, or an answer.
- * @type {Readonly<Record<string, (status: unknown) => boolean>>}
+ * What each probe must get: a bearer refusal, a refusal of any kind, a
+ * refusal with its code, or an answer. On the listener, the coordinator
+ * mark gets the refusal of a request that carries more than the
+ * operator's bearer, and `/mcp` is not found; on loopback the Node serves
+ * the coordinator's read, and `/mcp` asks for a bot's token.
+ * @type {Readonly<Record<string, (answer: Answer) => boolean>>}
  */
 const PROBES = {
-  ["a browser Origin"]: (status) => isRefusal(status),
-  ["a loopback-only read"]: (status) => status === 403,
-  ["a loopback-only read on loopback"]: (status) => status === 200,
-  ["another Host"]: (status) => isRefusal(status),
-  ["a wrong bearer"]: (status) => status === 401 || status === 403,
-  ["no bearer"]: (status) => status === 401 || status === 403,
-  ["the operator's bearer"]: (status) => status === 200,
-  ["the panel"]: (status) => isRefusal(status),
+  ["/mcp"]: ({ code, status }) =>
+    status === 404 && code === "resource_not_found",
+  ["/mcp on loopback"]: ({ status }) => status === 401,
+  ["a browser Origin"]: ({ status }) => isRefusal(status),
+  ["a loopback-only read"]: ({ status }) => status === 403,
+  ["a loopback-only read on loopback"]: ({ status }) => status === 200,
+  ["another Host"]: ({ status }) => isRefusal(status),
+  ["a wrong bearer"]: ({ status }) => status === 401 || status === 403,
+  ["no bearer"]: ({ status }) => status === 401 || status === 403,
+  ["the coordinator mark"]: ({ code, status }) =>
+    status === 401 && code === AUTHENTICATION_FAILED,
+  ["the coordinator mark on loopback"]: ({ status }) => status === 200,
+  ["the operator's bearer"]: ({ status }) => status === 200,
+  ["the panel"]: ({ status }) => isRefusal(status),
 };
 
 /** Whether `value` holds a non-empty string. @param {unknown} value @returns {value is string} */
@@ -236,11 +255,22 @@ const bindsRefused = (refused) => {
   });
 };
 
-/** The dry-run names cleartext HTTP; the confirmation and disable applied. @param {Run} run */
+/** Whether a call confirmed a preview piped to it. @param {Ran} ran */
+const piped = ({ argv }) => argv?.includes("--confirm-stdin") === true;
+
+/**
+ * The dry-run names cleartext HTTP; the confirmation and disable applied,
+ * each from its dry-run piped to `--confirm-stdin`.
+ * @param {Run} run
+ */
 const confirmationsApplied = ({ confirmed, disabled, previewed }) => {
   expect(
     previewed.code === 0 && previewed.result?.transport === "cleartext-http",
     `the dry-run exited ${String(previewed.code)} naming ${String(previewed.result?.transport)}, not cleartext-http`,
+  );
+  expect(
+    piped(confirmed) && piped(disabled),
+    `the run confirmed with ${JSON.stringify(confirmed.argv)} and disabled with ${JSON.stringify(disabled.argv)}, not a preview piped to --confirm-stdin`,
   );
   expect(
     confirmed.code === 0 && confirmed.result?.applied?.state === "listening",
@@ -249,6 +279,78 @@ const confirmationsApplied = ({ confirmed, disabled, previewed }) => {
   expect(
     disabled.code === 0 && disabled.result?.applied?.state === "off",
     `disable exited ${String(disabled.code)} with reach ${String(disabled.result?.applied?.state)}, not off`,
+  );
+};
+
+/**
+ * The previews the Node refused: one piped to the other change's command
+ * exited 64 before any request, and one with its digest changed got the
+ * preview's mismatch; neither applied anything.
+ * @param {Run["piped"]} refused
+ */
+const pipesRefused = ({ changed, otherLeaf }) => {
+  expect(
+    piped(otherLeaf) && otherLeaf.code === 64 && otherLeaf.result === undefined,
+    `a preview piped to the other change exited ${String(otherLeaf.code)}, not 64 with nothing applied`,
+  );
+  expect(
+    piped(changed) &&
+      changed.code !== 0 &&
+      changed.error === "storage_conflict" &&
+      changed.result === undefined,
+    `a preview with its digest changed exited ${String(changed.code)} with ${String(changed.error)}, not storage_conflict with nothing applied`,
+  );
+};
+
+/** A digest the runner recorded: 16 hex digits. @param {unknown} digest */
+const isDigest = (digest) =>
+  typeof digest === "string" && /^[\da-f]{16}$/u.test(digest);
+
+/** A bearer file no one but its owner may touch: no group or other bits. @param {BearerFile} file */
+const ownerPrivate = ({ mode }) =>
+  typeof mode === "number" && (mode & 0o077) === 0;
+
+/**
+ * The restart replaced the bearer: the file stayed owner-private, its
+ * token changed, and the restarted Node refused the old token on loopback
+ * and served the new one.
+ * @param {Bearer} bearer
+ */
+const bearerReplaced = ({ after, before, current, old }) => {
+  expect(
+    ownerPrivate(before) && ownerPrivate(after),
+    `the bearer file's mode is ${String(before.mode)} then ${String(after.mode)}, not owner-private`,
+  );
+  expect(
+    isDigest(before.digest) &&
+      isDigest(after.digest) &&
+      before.digest !== after.digest,
+    "the bearer did not change at the restart",
+  );
+  expect(
+    old.status === 401 && old.code === AUTHENTICATION_FAILED,
+    `the restarted Node answered the old bearer with ${String(old.status)} ${String(old.code)}, not 401 ${AUTHENTICATION_FAILED}`,
+  );
+  expect(
+    current.status === 200,
+    `the restarted Node answered its new bearer with ${String(current.status)}`,
+  );
+};
+
+/**
+ * A Session's own credential: refused on the confirmed listener as more
+ * than the operator's bearer, and served on loopback, so the refusal is
+ * the listener's.
+ * @param {Run["session"]} session
+ */
+const sessionRefused = ({ listener, loopback }) => {
+  expect(
+    listener.status === 401 && listener.code === AUTHENTICATION_FAILED,
+    `the confirmed listener answered a Session's credential with ${String(listener.status)} ${String(listener.code)}, not 401 ${AUTHENTICATION_FAILED}`,
+  );
+  expect(
+    loopback.status === 200,
+    `loopback answered a Session's credential with ${String(loopback.status)}, not 200`,
   );
 };
 
@@ -272,10 +374,10 @@ const probesAnswered = (probes) => {
     JSON.stringify(ran) === JSON.stringify(Object.keys(PROBES).toSorted()),
     `the run probed ${JSON.stringify(ran)}, not each of ${JSON.stringify(Object.keys(PROBES))}`,
   );
-  probes.forEach(({ status, what }) => {
+  probes.forEach((probe) => {
     expect(
-      PROBES[String(what)]?.(status) === true,
-      `the confirmed listener answered ${String(what)} with ${String(status)}`,
+      PROBES[String(probe.what)]?.(probe) === true,
+      `the confirmed listener answered ${String(probe.what)} with ${String(probe.status)} ${String(probe.code ?? "")}`.trimEnd(),
     );
   });
 };
@@ -327,8 +429,17 @@ verify(import.meta.url, () => {
   reachBind(run.bind);
   stagesHeld(run.stages, run.bind);
   bindsRefused(run.refused);
+  expect(
+    [run.bearer, run.piped, run.session].every(
+      (part) => typeof part === "object" && part !== null,
+    ),
+    "the run recorded no bearer, piped previews or Session part",
+  );
   confirmationsApplied(run);
+  pipesRefused(run.piped);
   busyFailed(run.busy);
   probesAnswered(run.probes);
+  bearerReplaced(run.bearer);
+  sessionRefused(run.session);
   nodeNow(/** @type {Stage} */ (run.stages.at(-1)));
 });

@@ -25,8 +25,11 @@ import { runCommand } from "../../lib/process.mjs";
  * @typedef {Array<[string, Reply]>} World
  * @typedef {{ bind?: { address: string; port: number }; code?: string; state: string }} Reach
  * @typedef {{ api: string; name: string; pid: number; reach: Reach; sockets: string[] }} Stage
- * @typedef {{ code: number; error?: string; result?: { applied?: { code?: string; state: string }; transport?: string } }} Ran
- * @typedef {{ bind: string; busy: { confirmed: Ran; loopback: number }; confirmed: Ran; disabled: Ran; previewed: Ran; probes: Array<{ status: number; what: string }>; refused: Array<Ran & { bind: string }>; stages: Stage[] }} Run
+ * @typedef {{ argv?: string[]; code: number; error?: string; result?: { applied?: { code?: string; state: string }; transport?: string } }} Ran
+ * @typedef {{ code?: string; status: number }} Answer
+ * @typedef {{ digest?: string; mode?: number }} BearerFile
+ * @typedef {{ after: BearerFile; before: BearerFile; current: Answer; old: Answer }} Bearer
+ * @typedef {{ bearer?: Bearer; bind: string; busy: { confirmed: Ran; loopback: number }; confirmed: Ran; disabled: Ran; piped?: { changed: Ran; otherLeaf: Ran }; previewed: Ran; probes: Array<Answer & { what: string }>; refused: Array<Ran & { bind: string }>; session?: { listener: Answer; loopback: Answer }; stages: Stage[] }} Run
  * @typedef {{ foreign: string[]; processes: Array<{ parent: number; pid: number; sockets: string[] }> }} Proc
  * @typedef {Readonly<{ proc?: (proc: Proc) => void; record?: boolean; run?: (run: Run) => void; world?: (world: World) => void }>} Change one case's change
  */
@@ -157,6 +160,24 @@ const answered = (what, status) => ({
     probeOf(run, what).status = status;
   },
 });
+
+/** The run's bearer record, to change in place. @param {Run} run */
+const bearerOf = (run) => {
+  assert.ok(run.bearer !== undefined);
+  return run.bearer;
+};
+
+/** The run's piped previews, to change in place. @param {Run} run */
+const pipedOf = (run) => {
+  assert.ok(run.piped !== undefined);
+  return run.piped;
+};
+
+/** The run's Session part, to change in place. @param {Run} run */
+const sessionOf = (run) => {
+  assert.ok(run.session !== undefined);
+  return run.session;
+};
 
 /** A change that keeps `count` of the Node's reach confirmations. @param {number} count @returns {Change} */
 const confirmations = (count) => ({
@@ -738,6 +759,309 @@ const PROBE_MISTAKES = [
   ],
 ];
 
+/** What the listener must refuse beyond a bearer, and the bearer across a restart. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
+const CREDENTIAL_MISTAKES = [
+  [
+    "the coordinator mark served on the listener",
+    answered("the coordinator mark", 200),
+    /answered the coordinator mark with 200/u,
+  ],
+  [
+    "the coordinator mark refused for another reason",
+    {
+      run: (run) => {
+        probeOf(run, "the coordinator mark").code = "invalid_request";
+      },
+    },
+    /answered the coordinator mark with 401 invalid_request/u,
+  ],
+  [
+    "the coordinator mark refused on loopback too, so nothing shows the listener refused it",
+    answered("the coordinator mark on loopback", 401),
+    /answered the coordinator mark on loopback with 401/u,
+  ],
+  [
+    "/mcp served on the listener",
+    {
+      run: (run) => {
+        const probe = probeOf(run, "/mcp");
+        probe.status = 401;
+        probe.code = "authentication_failed";
+      },
+    },
+    /answered \/mcp with 401 authentication_failed/u,
+  ],
+  [
+    "/mcp served on the listener while its body names not found",
+    {
+      run: (run) => {
+        probeOf(run, "/mcp").status = 200;
+      },
+    },
+    /answered \/mcp with 200 resource_not_found/u,
+  ],
+  [
+    "/mcp not found for another reason on the listener",
+    {
+      run: (run) => {
+        delete probeOf(run, "/mcp").code;
+      },
+    },
+    /answered \/mcp with 404$/u,
+  ],
+  [
+    "/mcp not found on loopback either, so nothing shows the listener left it out",
+    {
+      run: (run) => {
+        const probe = probeOf(run, "/mcp on loopback");
+        probe.status = 404;
+        probe.code = "resource_not_found";
+      },
+    },
+    /answered \/mcp on loopback with 404 resource_not_found/u,
+  ],
+  [
+    "the bearer file readable by its group",
+    {
+      run: (run) => {
+        bearerOf(run).after.mode = 0o640;
+      },
+    },
+    /the bearer file's mode is 384 then 416, not owner-private/u,
+  ],
+  [
+    "the bearer file open to others before the restart",
+    {
+      run: (run) => {
+        bearerOf(run).before.mode = 0o604;
+      },
+    },
+    /the bearer file's mode is 388 then 384, not owner-private/u,
+  ],
+  [
+    "no bearer file mode recorded",
+    {
+      run: (run) => {
+        delete bearerOf(run).before.mode;
+      },
+    },
+    /the bearer file's mode is undefined then 384, not owner-private/u,
+  ],
+  [
+    "the bearer kept across the restart",
+    {
+      run: (run) => {
+        bearerOf(run).after.digest = bearerOf(run).before.digest;
+      },
+    },
+    /the bearer did not change at the restart/u,
+  ],
+  [
+    "no bearer digest recorded",
+    {
+      run: (run) => {
+        bearerOf(run).after.digest = "";
+      },
+    },
+    /the bearer did not change at the restart/u,
+  ],
+  [
+    "the old bearer still served after the restart",
+    {
+      run: (run) => {
+        bearerOf(run).old = { status: 200 };
+      },
+    },
+    /answered the old bearer with 200 undefined/u,
+  ],
+  [
+    "the old bearer refused for another reason",
+    {
+      run: (run) => {
+        bearerOf(run).old.code = "invalid_request";
+      },
+    },
+    /answered the old bearer with 401 invalid_request/u,
+  ],
+  [
+    "the old bearer served while its body names the refusal",
+    {
+      run: (run) => {
+        bearerOf(run).old.status = 200;
+      },
+    },
+    /answered the old bearer with 200 authentication_failed/u,
+  ],
+  [
+    "the new bearer refused after the restart",
+    {
+      run: (run) => {
+        bearerOf(run).current = { code: "authentication_failed", status: 401 };
+      },
+    },
+    /answered its new bearer with 401/u,
+  ],
+  [
+    "a Session's credential served on the listener",
+    {
+      run: (run) => {
+        sessionOf(run).listener = { status: 200 };
+      },
+    },
+    /answered a Session's credential with 200 undefined/u,
+  ],
+  [
+    "a Session's credential served on the listener while its body names the refusal",
+    {
+      run: (run) => {
+        sessionOf(run).listener.status = 200;
+      },
+    },
+    /answered a Session's credential with 200 authentication_failed/u,
+  ],
+  [
+    "a Session's credential refused on the listener for another reason",
+    {
+      run: (run) => {
+        sessionOf(run).listener.code = "permission_denied";
+      },
+    },
+    /answered a Session's credential with 401 permission_denied/u,
+  ],
+  [
+    "a Session's credential refused on loopback too, so nothing shows the listener refused it",
+    {
+      run: (run) => {
+        sessionOf(run).loopback = {
+          code: "authentication_failed",
+          status: 401,
+        };
+      },
+    },
+    /loopback answered a Session's credential with 401/u,
+  ],
+  [
+    "no bearer, piped previews or Session part recorded",
+    {
+      run: (run) => {
+        delete run.session;
+      },
+    },
+    /the run recorded no bearer, piped previews or Session part/u,
+  ],
+];
+
+/** The previews piped to `--confirm-stdin`. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
+const PIPED_MISTAKES = [
+  [
+    "the bind confirmed with --yes",
+    {
+      run: (run) => {
+        run.confirmed.argv = ["enable", BIND, "--yes"];
+      },
+    },
+    /not a preview piped to --confirm-stdin/u,
+  ],
+  [
+    "reach disabled with --yes",
+    {
+      run: (run) => {
+        run.disabled.argv = ["disable", "--yes"];
+      },
+    },
+    /not a preview piped to --confirm-stdin/u,
+  ],
+  [
+    "a preview of the other change applied",
+    {
+      run: (run) => {
+        pipedOf(run).otherLeaf = {
+          argv: ["disable", "--confirm-stdin"],
+          code: 0,
+          result: { applied: { state: "off" } },
+        };
+      },
+    },
+    /a preview piped to the other change exited 0, not 64/u,
+  ],
+  [
+    "a preview of the other change refused another way",
+    {
+      run: (run) => {
+        pipedOf(run).otherLeaf.code = 70;
+      },
+    },
+    /a preview piped to the other change exited 70, not 64/u,
+  ],
+  [
+    "a preview of the other change refused yet applied",
+    {
+      run: (run) => {
+        pipedOf(run).otherLeaf.result = { applied: { state: "off" } };
+      },
+    },
+    /a preview piped to the other change exited 64, not 64 with nothing applied/u,
+  ],
+  [
+    "a preview of the other change sent without --confirm-stdin",
+    {
+      run: (run) => {
+        pipedOf(run).otherLeaf.argv = ["disable", "--yes"];
+      },
+    },
+    /a preview piped to the other change exited 64, not 64 with nothing applied/u,
+  ],
+  [
+    "a preview with its digest changed applied",
+    {
+      run: (run) => {
+        pipedOf(run).changed = {
+          argv: ["enable", "--confirm-stdin"],
+          code: 0,
+          result: { applied: { state: "listening" } },
+        };
+      },
+    },
+    /a preview with its digest changed exited 0 with undefined/u,
+  ],
+  [
+    "a preview with its digest changed exiting 0 while naming the mismatch",
+    {
+      run: (run) => {
+        pipedOf(run).changed.code = 0;
+      },
+    },
+    /a preview with its digest changed exited 0 with storage_conflict/u,
+  ],
+  [
+    "a preview with its digest changed refused yet applied",
+    {
+      run: (run) => {
+        pipedOf(run).changed.result = { applied: { state: "listening" } };
+      },
+    },
+    /a preview with its digest changed exited 75 with storage_conflict, not storage_conflict with nothing applied/u,
+  ],
+  [
+    "a preview with its digest changed refused for another reason",
+    {
+      run: (run) => {
+        pipedOf(run).changed.error = "invalid_argument";
+      },
+    },
+    /with invalid_argument, not storage_conflict/u,
+  ],
+  [
+    "a preview with its digest changed sent without --confirm-stdin",
+    {
+      run: (run) => {
+        pipedOf(run).changed.argv = ["enable", BIND, "--yes"];
+      },
+    },
+    /with storage_conflict, not storage_conflict with nothing applied/u,
+  ],
+];
+
 /** The Node the verifier reads itself. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
 const LIVE_MISTAKES = [
   [
@@ -844,6 +1168,8 @@ const MISTAKES = [
   ...STAGE_MISTAKES,
   ...CHANGE_MISTAKES,
   ...PROBE_MISTAKES,
+  ...CREDENTIAL_MISTAKES,
+  ...PIPED_MISTAKES,
   ...LIVE_MISTAKES,
 ];
 
