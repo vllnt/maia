@@ -1,6 +1,6 @@
-import type { BigIntStats } from "node:fs";
-import { lstat, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { type BigIntStats, constants } from "node:fs";
+import { lstat, open, realpath, writeFile } from "node:fs/promises";
+import { isAbsolute, join, normalize, sep } from "node:path";
 
 import { Context, Effect, Layer, Option, Ref, Semaphore, Stream } from "effect";
 
@@ -90,6 +90,67 @@ const validateDirectory = (
   ownedByCurrentUser(metadata)
     ? Effect.void
     : Effect.fail(makeNodeRuntimeError("repository_invalid", message));
+
+const NOT_ITS_OWN = "The path does not name its own directory.";
+const NO_FOLLOW_DIRECTORY =
+  constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+
+const notItsOwn = () => makeNodeRuntimeError("repository_invalid", NOT_ITS_OWN);
+
+const lstatOwn = (path: string) =>
+  Effect.tryPromise({
+    catch: notItsOwn,
+    try: () => lstat(path, { bigint: true }),
+  });
+
+/** Every folder above an absolute path, the nearest last. */
+const ancestorsOf = (path: string): readonly string[] =>
+  path
+    .split(sep)
+    .slice(1, -1)
+    .map((_, index, names) => sep + names.slice(0, index + 1).join(sep));
+
+/**
+ * The folder the descriptor holds when the path names it alone: an owned
+ * directory, no folder above it a link, and the path's entry that same
+ * folder, so the path reaches no other folder through a linked parent.
+ */
+const heldDirectory = Effect.fn("RepositoryInspector.heldDirectory")(function* (
+  held: Awaited<ReturnType<typeof open>>,
+  path: string,
+) {
+  const opened = yield* Effect.tryPromise({
+    catch: notItsOwn,
+    try: () => held.stat({ bigint: true }),
+  });
+  yield* validateDirectory(opened, NOT_ITS_OWN);
+  const above = yield* Effect.forEach(ancestorsOf(path), lstatOwn);
+  const named = yield* lstatOwn(path);
+  if (
+    above.some((folder) => folder.isSymbolicLink()) ||
+    named.dev !== opened.dev ||
+    named.ino !== opened.ino
+  )
+    return yield* Effect.fail(notItsOwn());
+  return opened;
+});
+
+/**
+ * An owned directory by an absolute path that names it alone, opened without
+ * following a final link and read from its descriptor, so every check
+ * describes one folder. None for anything else.
+ */
+export const openOwnedDirectory = (path: string) =>
+  isAbsolute(path) && normalize(path) === path
+    ? Effect.acquireUseRelease(
+        Effect.tryPromise({
+          catch: notItsOwn,
+          try: () => open(path, NO_FOLLOW_DIRECTORY),
+        }),
+        (held) => heldDirectory(held, path),
+        (held) => Effect.ignore(Effect.tryPromise(() => held.close())),
+      ).pipe(Effect.option)
+    : Effect.succeed(Option.none<BigIntStats>());
 
 const isMissing = (error: unknown): boolean =>
   typeof error === "object" &&
