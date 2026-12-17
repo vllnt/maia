@@ -41,6 +41,7 @@ import {
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { excludedFromGit } from "./copies.js";
+import { entrySize, pathKind, sameEntry } from "./files/index.js";
 import {
   countAgainstBase,
   type DiffFile,
@@ -352,26 +353,66 @@ const answered = (result: Effect.Success<ReturnType<typeof runGit>>) => ({
   stdout: result.stdout,
 });
 
-/** The bytes of the files a checkpoint would write: changed and untracked, ignored ones aside. */
-const pendingBytes = (input: SessionWorktreeServiceInput, live: ShipWorktree) =>
-  runGit(live.git, {
-    args: ["ls-files", "-z", "--modified", "--others", "--exclude-standard"],
-    maximumOutputBytes: sessionWorktreePolicy.maximumPatchReadBytes,
-    rootPath: live.rootPath,
-  }).pipe(
-    Effect.flatMap((result) =>
-      Effect.forEach(
-        [...new Set(result.stdout.split("\0").filter((path) => path !== ""))],
-        (path) =>
-          input.fileSystem.stat(join(live.rootPath, path)).pipe(
-            Effect.map(({ size }) => Number(size)),
-            Effect.orElseSucceed(() => 0),
-          ),
-        { concurrency: 8 },
-      ),
-    ),
-    Effect.map((sizes) => sizes.reduce((total, size) => total + size, 0)),
+/** Each path that differs from HEAD, staged or not, with no diff driver, text conversion or rename pairing. */
+const CHANGED_SINCE_HEAD = [
+  "diff",
+  "--name-only",
+  "-z",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-renames",
+  "HEAD",
+];
+
+/** Paths Git lists, NUL-separated; a non-zero exit fails. */
+const listedPaths = (
+  live: ShipWorktree,
+  arguments_: readonly string[],
+  message: string,
+) =>
+  requireGit(
+    live.git,
+    {
+      args: arguments_,
+      maximumOutputBytes: sessionWorktreePolicy.maximumPatchReadBytes,
+      rootPath: live.rootPath,
+    },
+    message,
+  ).pipe(
+    Effect.map((output) => output.split("\0").filter((path) => path !== "")),
   );
+
+/**
+ * The bytes of the files a checkpoint would write, counted up to past
+ * the ceiling: each path that differs from HEAD, staged or not, and each
+ * untracked file Git does not ignore, which lists each file inside a
+ * folder that replaced a committed file. Any Git or read failure fails.
+ */
+const pendingBytes = Effect.fn("SessionCheckpoint.pendingBytes")(function* (
+  live: ShipWorktree,
+) {
+  const ceiling = sessionWorktreePolicy.maximumCheckpointBytes;
+  const changed = yield* listedPaths(
+    live,
+    CHANGED_SINCE_HEAD,
+    "Git could not list the worktree's changed files.",
+  );
+  const untracked = yield* listedPaths(
+    live,
+    ["ls-files", "-z", "--others", "--exclude-standard"],
+    "Git could not list the worktree's untracked files.",
+  );
+  return yield* Effect.reduce(
+    new Set([...changed, ...untracked]),
+    () => 0,
+    (total, path) =>
+      total > ceiling
+        ? Effect.succeed(total)
+        : entrySize(join(live.rootPath, path)).pipe(
+            Effect.map((size) => total + size),
+          ),
+  );
+});
 
 /** The folder of the Project's own objects, which a checkpoint store borrows. */
 const projectObjectsOf = (live: ShipWorktree) =>
@@ -437,7 +478,10 @@ const checkpointWorktree = (
         rootPath: live.rootPath,
       }).pipe(Effect.map(answered)),
     index: access.index(),
-    pendingBytes: pendingBytes(input, live),
+    pathKind: (path) => pathKind(join(live.rootPath, path)),
+    pendingBytes: pendingBytes(live),
+    sameEntry: (left, right) =>
+      sameEntry(join(live.rootPath, left), join(live.rootPath, right)),
     snapshot: readWorktreeTree(access, stored),
   };
 };

@@ -1,10 +1,12 @@
 import { writeFileSync } from "node:fs";
 import {
   chmod,
+  link,
   mkdir,
   readFile,
   rm,
   stat,
+  symlink,
   truncate,
   writeFile,
 } from "node:fs/promises";
@@ -12,7 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { SESSION_CHECKPOINTS_KEPT } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Option } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { hash } from "../../../canonical-json/index.js";
@@ -132,6 +134,17 @@ const previewAs = async (
     throw new Error("Not a preview.");
   return previewed;
 };
+
+/** A preview's request, for one the Node refuses. */
+const previewRequest = (
+  fixture: Fixture,
+  sessionId: string,
+  checkpointId: string,
+) =>
+  executeCheckpointRequest(checkpointServices(fixture), {
+    method: "session.checkpoint.rewind.preview",
+    parameters: { checkpointId, commandId: "command_again", sessionId },
+  });
 
 const preview = (fixture: Fixture, sessionId: string, checkpointId: string) =>
   previewAs(fixture, { checkpointId, commandId: "command_rewind", sessionId });
@@ -391,7 +404,7 @@ it("lets one of two rewinds of a Session apply and refuses the other, never mixi
   });
 });
 
-it("names in the preview an ignored file the rewind overwrites, since no checkpoint keeps it", async () => {
+it("refuses to preview a rewind that would overwrite an ignored file no checkpoint keeps, naming it", async () => {
   const fixture = await open();
   const { root, session } = await codingSession(fixture);
   await writeFile(join(root, "cache.txt"), "checkpointed\n", "utf8");
@@ -399,12 +412,13 @@ it("names in the preview an ignored file the rewind overwrites, since no checkpo
   await writeFile(join(root, ".gitignore"), "cache.txt\n", "utf8");
   await writeFile(join(root, "cache.txt"), "ignored work\n", "utf8");
 
-  const minted = await preview(fixture, session.id, "1");
-
-  expect(minted.changes).toEqual(
-    expect.arrayContaining([{ change: "added", path: "cache.txt" }]),
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("cache.txt") as unknown,
+    },
   );
-  expect(minted.unsaved).toContain("cache.txt");
+  expect(await text(root, "cache.txt")).toBe("ignored work\n");
 });
 
 it("rewinds a confirmed checkpoint's files, keeps the files it replaced and writes one receipt", async () => {
@@ -581,7 +595,7 @@ it("lists only the newest kept checkpoints when the store holds more, as a crash
   ]);
 });
 
-it("names in the preview an ignored folder where the rewind writes a file, and an ignored file where it writes a folder", async () => {
+it("refuses to preview a rewind onto an ignored folder where it writes a file, or an ignored file where it writes a folder", async () => {
   const fixture = await open();
   const { root, session } = await codingSession(fixture);
   await writeFile(join(root, "sub"), "file\n", "utf8");
@@ -595,10 +609,130 @@ it("names in the preview an ignored folder where the rewind writes a file, and a
   await writeFile(join(root, "sub", "x.txt"), "ignored work\n", "utf8");
   await writeFile(join(root, "dir"), "ignored work\n", "utf8");
 
-  const minted = await preview(fixture, session.id, "1");
-
-  expect(minted.unsaved).toEqual(expect.arrayContaining(["dir/f.txt", "sub"]));
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("writes: dir and 1 more") as unknown,
+    },
+  );
+  expect(await text(root, "dir")).toBe("ignored work\n");
 });
+
+it("refuses to preview a rewind that writes through an ignored link standing where the checkpoint holds a folder", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await mkdir(join(root, "dir"));
+  await writeFile(join(root, "dir", "f.txt"), "in a folder\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "dir"), { recursive: true });
+  const outside = `${root}-outside`;
+  await mkdir(outside);
+  await writeFile(join(root, ".gitignore"), "dir\n", "utf8");
+  await symlink(outside, join(root, "dir"));
+
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("writes: dir;") as unknown,
+    },
+  );
+  await expect(stat(join(outside, "f.txt"))).rejects.toThrow();
+});
+
+it("rewinds where the worktree replaced the checkpoint's file with a folder the rewind deletes", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "sub"), "a file\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "sub"));
+  await mkdir(join(root, "sub"));
+  await writeFile(join(root, "sub", "index.ts"), "in a folder\n", "utf8");
+
+  await run(confirm(fixture, await preview(fixture, session.id, "1")));
+
+  expect(await text(root, "sub")).toBe("a file\n");
+});
+
+it("refuses a rewind onto a folder that holds an ignored file where the checkpoint holds a file, and keeps that file", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "sub"), "a file\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "sub"));
+  await mkdir(join(root, "sub"));
+  await writeFile(join(root, "sub", "index.ts"), "in a folder\n", "utf8");
+  await writeFile(join(root, ".gitignore"), "*.log\n", "utf8");
+  await writeFile(join(root, "sub", "cache.log"), "ignored work\n", "utf8");
+
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("writes: sub/cache.log;") as unknown,
+    },
+  );
+  expect(await text(root, "sub/cache.log")).toBe("ignored work\n");
+});
+
+it("rewinds where the worktree replaced the checkpoint's folder with a file the rewind deletes", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await mkdir(join(root, "sub"));
+  await writeFile(join(root, "sub", "index.ts"), "in a folder\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "sub"), { recursive: true });
+  await writeFile(join(root, "sub"), "a file\n", "utf8");
+
+  await run(confirm(fixture, await preview(fixture, session.id, "1")));
+
+  expect(await text(root, "sub/index.ts")).toBe("in a folder\n");
+});
+
+const caseInsensitive = async (root: string) =>
+  stat(join(root, "FOO.ts")).then(
+    () => true,
+    () => false,
+  );
+
+it("rewinds a case-only rename, where the disk answers for the checkpoint's name with the file the rewind deletes", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "Foo.ts"), "first\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "Foo.ts"));
+  await writeFile(join(root, "foo.ts"), "renamed\n", "utf8");
+  // A case-insensitive disk answers for Foo.ts with foo.ts; elsewhere an
+  // ignored second name for the same file stands in for it.
+  if (!(await caseInsensitive(root))) {
+    await writeFile(join(root, ".gitignore"), "/Foo.ts\n", "utf8");
+    await link(join(root, "foo.ts"), join(root, "Foo.ts"));
+  }
+
+  await run(confirm(fixture, await preview(fixture, session.id, "1")));
+
+  expect(await text(root, "Foo.ts")).toBe("first\n");
+});
+
+it.skipIf(process.platform === "darwin" || process.platform === "win32")(
+  "refuses a rewind onto an ignored file whose name differs only in case from a file it deletes",
+  async () => {
+    const fixture = await open();
+    const { root, session } = await codingSession(fixture);
+    await writeFile(join(root, "Foo.ts"), "first\n", "utf8");
+    await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+    await rm(join(root, "Foo.ts"));
+    await writeFile(join(root, "foo.ts"), "renamed\n", "utf8");
+    await writeFile(join(root, ".gitignore"), "/Foo.ts\n", "utf8");
+    await writeFile(join(root, "Foo.ts"), "ignored work\n", "utf8");
+
+    expect(
+      await refusal(previewRequest(fixture, session.id, "1")),
+    ).toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringContaining("writes: Foo.ts;") as unknown,
+    });
+    expect(await text(root, "Foo.ts")).toBe("ignored work\n");
+  },
+);
 
 it("refuses a confirmation once an ignored file appeared where the rewind writes, and keeps that file", async () => {
   const fixture = await open();
@@ -862,42 +996,6 @@ it("refuses checkpoints of an archived Session and of a Session with no worktree
   ]);
 });
 
-it("commits a stopping Session's files only once a rewind or a checkpoint holding its permit is done", async () => {
-  const fixture = await open();
-  const { root, session } = await codingSession(fixture);
-  await writeFile(join(root, "README.md"), "unsaved\n", "utf8");
-  const record = await run(fixture.database.sessionWorktrees.read(session.id));
-  if (record === undefined) throw new Error("No worktree.");
-
-  const early = await run(
-    Effect.gen(function* () {
-      const held = yield* Deferred.make<true>();
-      const gate = yield* Deferred.make<true>();
-      const holding = yield* Effect.forkChild(
-        fixture.service.checkpoints.exclusive(
-          session.id,
-          Deferred.succeed(held, true).pipe(
-            Effect.andThen(Deferred.await(gate)),
-          ),
-        ),
-      );
-      yield* Deferred.await(held);
-      const snapshotting = yield* Effect.forkChild(
-        fixture.service.snapshot(record),
-      );
-      const before = yield* Fiber.join(snapshotting).pipe(
-        Effect.timeoutOption("1 second"),
-      );
-      yield* Deferred.succeed(gate, true);
-      yield* Fiber.join(holding);
-      yield* Fiber.join(snapshotting);
-      return before;
-    }),
-  );
-
-  expect(Option.isNone(early)).toBe(true);
-});
-
 it("rewinds a checkpoint of a thousand files, whose object list passes Git's output cap", async () => {
   const fixture = await open();
   const { root, session } = await codingSession(fixture);
@@ -925,4 +1023,154 @@ it("rewinds a checkpoint of a thousand files, whose object list passes Git's out
 
   expect(rewound.kept).toBe("2");
   expect(await text(root, "README.md")).toBe("fixture\n");
+});
+
+it("refuses a rewind once an ignored folder stands where it writes a committed file, and keeps the folder", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "notes.txt"));
+  await writeFile(join(root, ".gitignore"), "notes.txt\n", "utf8");
+  const minted = await preview(fixture, session.id, "1");
+  await mkdir(join(root, "notes.txt"));
+  await writeFile(join(root, "notes.txt", "secret.txt"), "secret\n", "utf8");
+
+  expect(await refusal(confirm(fixture, minted))).toMatchObject({
+    code: "storage_conflict",
+    message: expect.stringContaining("notes.txt") as unknown,
+  });
+  expect(await text(root, "notes.txt/secret.txt")).toBe("secret\n");
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+    },
+  );
+});
+
+it("refuses a rewind once an ignored file appears where it writes inside a new folder, and keeps that file", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await mkdir(join(root, "sub"));
+  await writeFile(join(root, "sub", "a.txt"), "a-v1\n", "utf8");
+  await writeFile(join(root, "sub", "b.txt"), "b\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, ".gitignore"), "sub/a.txt\n", "utf8");
+  await rm(join(root, "sub", "a.txt"));
+  const minted = await preview(fixture, session.id, "1");
+  expect(minted.unsaved).not.toContain("sub/a.txt");
+  await writeFile(join(root, "sub", "a.txt"), "ignored work\n", "utf8");
+
+  expect(await refusal(confirm(fixture, minted))).toMatchObject({
+    code: "storage_conflict",
+    message: expect.stringContaining("sub/a.txt") as unknown,
+  });
+  expect(await text(root, "sub/a.txt")).toBe("ignored work\n");
+});
+
+it("skips the checkpoint of a turn whose staged files pass the ceiling", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "large.bin"), "", "utf8");
+  await truncate(join(root, "large.bin"), CHECKPOINT_CEILING_BYTES + 1);
+  await runGit(root, ["add", "large.bin"]);
+
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+
+  expect(await list(fixture, session.id)).toEqual([]);
+});
+
+it("skips the checkpoint of a turn that replaced a committed file with a folder past the ceiling", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await rm(join(root, "notes.txt"));
+  await mkdir(join(root, "notes.txt"));
+  await writeFile(join(root, "notes.txt", "large.bin"), "", "utf8");
+  await truncate(
+    join(root, "notes.txt", "large.bin"),
+    CHECKPOINT_CEILING_BYTES + 1,
+  );
+
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+
+  expect(await list(fixture, session.id)).toEqual([]);
+});
+
+it("refuses to preview a rewind while the worktree's changed files pass the checkpoint ceiling", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "large.bin"), "", "utf8");
+  await truncate(join(root, "large.bin"), CHECKPOINT_CEILING_BYTES + 1);
+
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("ceiling") as unknown,
+    },
+  );
+});
+
+it("lets a rewind wait for an archive that holds the Session's lock, then refuses it and leaves the worktree to prune", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+  const minted = await preview(fixture, session.id, "1");
+  const { session: current } = await run(
+    fixture.database.showSession(session.id),
+  );
+  const stores = fixture.database.sessionWorktrees;
+
+  const refused = await run(
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<true>();
+      const gate = yield* Deferred.make<true>();
+      const archiving = {
+        ...services(fixture),
+        database: {
+          ...fixture.database,
+          sessionWorktrees: {
+            ...stores,
+            archive: (input: Parameters<typeof stores.archive>[0]) =>
+              Deferred.succeed(entered, true).pipe(
+                Effect.andThen(Deferred.await(gate)),
+                Effect.andThen(stores.archive(input)),
+              ),
+          },
+        },
+      };
+      const archived = yield* Effect.forkChild(
+        executeSessionRequest(archiving, {
+          method: "session.archive",
+          parameters: {
+            commandId: "command_archive",
+            expectedRevision: current.revision,
+            sessionId: session.id,
+          },
+        }),
+      );
+      yield* Deferred.await(entered);
+      const rewinding = yield* Effect.forkChild(
+        Effect.flip(confirm(fixture, minted)).pipe(Effect.orDie),
+      );
+      // Give the rewind the chance to run while the archive waits.
+      yield* Effect.sleep("200 millis");
+      yield* Deferred.succeed(gate, true);
+      // An archive that took the Session's lock twice would never end.
+      yield* Fiber.join(archived).pipe(
+        Effect.timeout("20 seconds"),
+        Effect.orDie,
+      );
+      return yield* Fiber.join(rewinding);
+    }),
+  );
+
+  expect(refused).toMatchObject({
+    code: "storage_conflict",
+    message: expect.stringContaining(
+      "changed since the rewind preview",
+    ) as unknown,
+  });
+  expect(await text(root, "README.md")).toBe("later\n");
+  expect(await run(fixture.service.pruneDue)).toBe(1);
 });

@@ -37,7 +37,11 @@ export type CheckpointWorktree = {
   ) => Failing<CheckpointGitAnswer>;
   /** A private index file, removed when the caller's scope closes. */
   readonly index: Effect.Effect<string, NodeRuntimeError, Scope.Scope>;
-  /** The bytes of the changed and untracked files a checkpoint would write. */
+  /** What a worktree path names on disk, without following a link. */
+  readonly pathKind: (
+    path: string,
+  ) => Effect.Effect<"directory" | "file" | "missing" | "other" | "symlink">;
+  /** The bytes of the files a checkpoint would write, counted up to past the ceiling. */
   readonly pendingBytes: Failing<number>;
   /** Makes the store, once, before the Session's first checkpoint. */
   readonly prepare: Failing<void>;
@@ -45,6 +49,8 @@ export type CheckpointWorktree = {
   readonly refs: (
     arguments_: readonly string[],
   ) => Failing<CheckpointGitAnswer>;
+  /** Whether two worktree paths name one entry on disk; any error answers no. */
+  readonly sameEntry: (left: string, right: string) => Effect.Effect<boolean>;
   /** HEAD, the tree a commit of the worktree would hold, and the paths that differ from HEAD. */
   readonly snapshot: Failing<{
     readonly head: string;
@@ -338,47 +344,149 @@ const changesBetween = (
     message: "Git could not compare the worktree with the checkpoint.",
   }).pipe(Effect.map(parseChanges));
 
-/**
- * Whether a file or folder on disk, outside any checkpoint, is in the way of
- * a path the rewind adds: the same path, a folder holding it, or a folder
- * standing where the rewind writes a file and the other way around.
- */
-const collides = (entry: string, path: string): boolean => {
-  const bare = entry.endsWith("/") ? entry.slice(0, -1) : entry;
-  return (
-    bare === path || path.startsWith(`${bare}/`) || bare.startsWith(`${path}/`)
+/** Each folder above a path, outermost first. */
+const foldersAbove = (path: string): readonly string[] =>
+  path
+    .split("/")
+    .slice(0, -1)
+    .map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
+/** The paths the rewind deletes, by their lower-case spelling. */
+type Deleted = ReadonlyMap<string, readonly string[]>;
+
+const deletedPaths = (changes: readonly Change[]): Deleted =>
+  Map.groupBy(
+    changes.flatMap(({ change, path }) => (change === "deleted" ? [path] : [])),
+    (path) => path.toLowerCase(),
   );
-};
 
 /**
- * The files the rewind adds that the worktree holds already, outside any
- * checkpoint: ignored or copied in. The rewind overwrites them and keeps no
- * copy, so the preview names them.
+ * Whether the entry at `path` is one the rewind deletes, which the tree it
+ * first keeps holds. A case-insensitive disk answers for another spelling
+ * with that entry, so another spelling counts when both name one entry on
+ * disk.
  */
-const overwritten = (worktree: CheckpointWorktree, added: readonly string[]) =>
-  added.length === 0
-    ? Effect.succeed([])
-    : required(worktree, {
-        gitArguments: [
-          "ls-files",
-          "-z",
-          "--others",
-          "--directory",
-          "--no-empty-directory",
-        ],
-        message: "Git could not list the worktree's untracked files.",
-      }).pipe(
-        Effect.map((output) => {
-          const present = output.split("\0").filter((entry) => entry !== "");
-          return [
-            ...new Set(
-              added.filter((path) =>
-                present.some((entry) => collides(entry, path)),
-              ),
-            ),
-          ];
-        }),
-      );
+const deletedHere = (
+  worktree: CheckpointWorktree,
+  deleted: Deleted,
+  path: string,
+) =>
+  Effect.forEach(deleted.get(path.toLowerCase()) ?? [], (other) =>
+    other === path ? Effect.succeed(true) : worktree.sameEntry(other, path),
+  ).pipe(Effect.map((answers) => answers.includes(true)));
+
+/**
+ * What stands where the rewind adds `path`: nothing, a folder to look
+ * inside, or an entry no checkpoint keeps. A folder above the path is never
+ * in the way, and neither is an entry the rewind deletes.
+ */
+const standing = Effect.fn("SessionCheckpoint.standing")(function* (
+  worktree: CheckpointWorktree,
+  deleted: Deleted,
+  path: string,
+) {
+  const entries = [...foldersAbove(path), path];
+  const kinds = yield* Effect.forEach(entries, (entry) =>
+    worktree.pathKind(entry),
+  );
+  const at = kinds.findIndex((kind) => kind !== "directory");
+  if (at === -1) return { folder: path };
+  const entry = entries[at] ?? path;
+  if (kinds[at] === "missing") return {};
+  return (yield* deletedHere(worktree, deleted, entry))
+    ? {}
+    : { blocks: entry };
+});
+
+/** Lists each file under the pathspecs that the index lacks, ignored ones too. */
+const OTHERS_UNDER = [
+  "--literal-pathspecs",
+  "ls-files",
+  "-z",
+  "--others",
+  "--",
+];
+
+/**
+ * The entries inside these folders that the worktree's tree lacks, such as
+ * ignored or copied files: the rewind would replace each folder with a file.
+ */
+const unkeptUnder = Effect.fn("SessionCheckpoint.unkeptUnder")(function* (
+  worktree: CheckpointWorktree,
+  tree: string,
+  folders: readonly string[],
+) {
+  if (folders.length === 0) return [];
+  const index = yield* worktree.index;
+  const message = "Git could not list the files where the rewind writes.";
+  yield* required(worktree, {
+    gitArguments: ["read-tree", tree],
+    indexFile: index,
+    message,
+  });
+  const listed = yield* required(worktree, {
+    gitArguments: [...OTHERS_UNDER, ...folders],
+    indexFile: index,
+    message,
+  });
+  return listed.split("\0").filter((path) => path !== "");
+}, Effect.scoped);
+
+const inTheWay = (first: string, count: number) =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    `Something no checkpoint keeps stands where the rewind writes: ${first}${count > 1 ? ` and ${String(count - 1)} more` : ""}; move it away, then preview again.`,
+  );
+
+/**
+ * The changes from the worktree's tree to the checkpoint's. It refuses a
+ * rewind that would write where an entry stands that no checkpoint keeps:
+ * one outside the worktree's tree, which the rewind neither deletes nor
+ * keeps first. It names the first and counts the rest.
+ */
+const vacantChanges = Effect.fn("SessionCheckpoint.vacantChanges")(function* (
+  worktree: CheckpointWorktree,
+  tree: string,
+  revision: string,
+) {
+  const changes = yield* changesBetween(worktree, tree, revision);
+  const deleted = deletedPaths(changes);
+  const found = yield* Effect.forEach(
+    changes.filter(({ change }) => change === "added"),
+    ({ path }) => standing(worktree, deleted, path),
+    { concurrency: 8 },
+  );
+  const blocking = [
+    ...found.flatMap((entry) =>
+      entry.blocks === undefined ? [] : [entry.blocks],
+    ),
+    ...(yield* unkeptUnder(
+      worktree,
+      tree,
+      found.flatMap((entry) =>
+        entry.folder === undefined ? [] : [entry.folder],
+      ),
+    )),
+  ];
+  const [first] = blocking;
+  if (first !== undefined)
+    return yield* Effect.fail(inTheWay(first, blocking.length));
+  return changes;
+});
+
+/** Refuses a rewind while the worktree's changed files pass the ceiling: the rewind would keep them in a checkpoint first. */
+const requireWithinCeiling = Effect.fn(
+  "SessionCheckpoint.requireWithinCeiling",
+)(function* (access: CheckpointAccess, worktree: CheckpointWorktree) {
+  const bytes = yield* worktree.pendingBytes;
+  if (bytes > access.maximumBytes)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_conflict",
+        `The worktree's changed files hold more than the ${String(access.maximumBytes)} bytes a checkpoint keeps, past its ceiling; commit or remove some, then preview again.`,
+      ),
+    );
+});
 
 /**
  * Refuses a checkpoint whose files are not all still there: its store borrows
@@ -408,7 +516,11 @@ const requireWhole = Effect.fn("SessionCheckpoint.requireWhole")(function* (
     );
 });
 
-/** What rewinding to the checkpoint would change; it writes nothing, and refuses a checkpoint that is not whole. */
+/**
+ * What rewinding to the checkpoint would change; it writes nothing. It refuses
+ * a checkpoint that is not whole, changed files past the ceiling, and a path
+ * the rewind adds where something no checkpoint keeps already stands.
+ */
 export const reviewRewind = Effect.fn("SessionCheckpoint.review")(function* (
   access: CheckpointAccess,
   sessionId: string,
@@ -417,24 +529,17 @@ export const reviewRewind = Effect.fn("SessionCheckpoint.review")(function* (
   const worktree = yield* access.live(sessionId);
   const checkpoint = yield* findCheckpoint(worktree, sessionId, checkpointId);
   yield* requireWhole(worktree, checkpoint);
+  yield* requireWithinCeiling(access, worktree);
   const { tree, uncommitted } = yield* worktree.snapshot;
-  const changes = yield* changesBetween(worktree, tree, checkpoint.revision);
+  const changes = yield* vacantChanges(worktree, tree, checkpoint.revision);
   const changed = new Set(changes.map(({ path }) => path));
-  const replaced = yield* overwritten(
-    worktree,
-    changes.flatMap(({ change, path }) => (change === "added" ? [path] : [])),
-  );
   return {
     changes: changes.slice(0, MAX_REWIND_PREVIEW_FILES),
     checkpointRevision: checkpoint.revision,
-    replaced,
     totalChanges: changes.length,
-    unsaved: [
-      ...new Set([
-        ...uncommitted.filter((path) => changed.has(path)),
-        ...replaced,
-      ]),
-    ].slice(0, MAX_REWIND_PREVIEW_FILES),
+    unsaved: uncommitted
+      .filter((path) => changed.has(path))
+      .slice(0, MAX_REWIND_PREVIEW_FILES),
     worktreeTree: tree,
   };
 });
@@ -497,7 +602,8 @@ const rollBack = (
 
 /**
  * Rewinds the worktree to the checkpoint the preview saw, if its files are
- * still the tree the preview saw and the checkpoint is whole. It first keeps
+ * still the tree the preview saw, the checkpoint is whole, the changed files
+ * are within the ceiling and nothing stands where it writes. It first keeps
  * those files in a `rewind` checkpoint, which it answers. When the rewrite
  * fails part way, it puts those files back and names that checkpoint.
  */
@@ -512,10 +618,12 @@ export const rewindTo = Effect.fn("SessionCheckpoint.rewind")(function* (
     return yield* Effect.fail(noCheckpoint(input.checkpointId));
   if (target.revision !== input.checkpointRevision)
     return yield* Effect.fail(changedSincePreview());
+  yield* requireWhole(worktree, target);
+  yield* requireWithinCeiling(access, worktree);
   const { head, tree } = yield* worktree.snapshot;
   if (tree !== input.worktreeTree)
     return yield* Effect.fail(changedSincePreview());
-  yield* requireWhole(worktree, target);
+  yield* vacantChanges(worktree, tree, target.revision);
   const kept = yield* record(worktree, input.sessionId, {
     head,
     label: { commandId: input.commandId, kind: "rewind" },

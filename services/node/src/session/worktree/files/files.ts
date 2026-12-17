@@ -39,6 +39,44 @@ export const pathKind = (path: string): Effect.Effect<PathKind> =>
     ),
   );
 
+const unreadable = (code: string | undefined) =>
+  pathInvalid(
+    `A worktree path cannot be read (${code ?? "unknown error"}), so its size is unknown.`,
+  );
+
+/**
+ * A path's own bytes, never following a link: a file's or a link's size. A
+ * folder counts none, because Git lists each file in it apart. A missing
+ * path holds none, and any other error fails.
+ */
+export const entrySize = (
+  path: string,
+): Effect.Effect<number, NodeRuntimeError> =>
+  Effect.tryPromise({ catch: errorCode, try: () => lstat(path) }).pipe(
+    Effect.matchEffect({
+      onFailure: (code) =>
+        code === "ENOENT" ? Effect.succeed(0) : Effect.fail(unreadable(code)),
+      onSuccess: (metadata) =>
+        Effect.succeed(metadata.isDirectory() ? 0 : metadata.size),
+    }),
+  );
+
+const lstatOf = (path: string) =>
+  Effect.tryPromise({ catch: errorCode, try: () => lstat(path) });
+
+/**
+ * Whether two paths name one entry on disk, as two spellings do on a
+ * case-insensitive disk. Links are never followed; any error answers no.
+ */
+export const sameEntry = (
+  left: string,
+  right: string,
+): Effect.Effect<boolean> =>
+  Effect.all([lstatOf(left), lstatOf(right)]).pipe(
+    Effect.map(([one, two]) => one.dev === two.dev && one.ino === two.ino),
+    Effect.orElseSucceed(() => false),
+  );
+
 const withHandle = <TValue>(
   acquire: () => Promise<FileHandle>,
   failure: (code: string | undefined) => NodeRuntimeError,

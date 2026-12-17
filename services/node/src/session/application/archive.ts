@@ -126,6 +126,34 @@ const runtimeStillStopping = () =>
     true,
   );
 
+/** The worktree part of an archive: its snapshot commit and when it prunes. */
+type SessionArchiveWorktree = NonNullable<
+  Parameters<
+    SessionArchiveServices["database"]["sessionWorktrees"]["archive"]
+  >[0]["worktree"]
+>;
+
+/**
+ * One hold of the Session's permit from the snapshot to the archived row, so
+ * no checkpoint or rewind writes the files between them.
+ */
+const archiveHeld = <TValue>(
+  worktrees: SessionWorktreeService,
+  record: SessionWorktreeRecord,
+  archive: (
+    worktree: SessionArchiveWorktree,
+  ) => Effect.Effect<TValue, NodeRuntimeError>,
+) =>
+  worktrees.checkpoints.exclusive(
+    record.sessionId,
+    Effect.gen(function* () {
+      return yield* archive({
+        pruneAfter: yield* worktrees.pruneAfter,
+        snapshot: yield* worktrees.snapshot(record),
+      });
+    }),
+  );
+
 const commitArchive = Effect.fn("Session.commitArchive")(function* (
   services: SessionArchiveServices,
   parameters: SessionArchiveParameters,
@@ -140,20 +168,17 @@ const commitArchive = Effect.fn("Session.commitArchive")(function* (
   const { database, worktrees } = services;
   if (record !== undefined && worktrees === undefined)
     return yield* Effect.fail(codingSessionsUnavailable());
-  const worktree =
-    record === undefined || worktrees === undefined
-      ? undefined
-      : {
-          pruneAfter: yield* worktrees.pruneAfter,
-          snapshot: yield* worktrees.snapshot(record),
-        };
-  return yield* database.sessionWorktrees.archive({
-    actorId: LOCAL_USER_ACTOR_ID,
-    currentRevision,
-    parameters,
-    requestDigest,
-    ...(worktree === undefined ? {} : { worktree }),
-  });
+  const archive = (worktree?: SessionArchiveWorktree) =>
+    database.sessionWorktrees.archive({
+      actorId: LOCAL_USER_ACTOR_ID,
+      currentRevision,
+      parameters,
+      requestDigest,
+      ...(worktree === undefined ? {} : { worktree }),
+    });
+  return record === undefined || worktrees === undefined
+    ? yield* archive()
+    : yield* archiveHeld(worktrees, record, archive);
 });
 
 const replayedArchive = (

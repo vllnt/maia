@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
 
 import {
@@ -122,8 +123,9 @@ const sessionAt = (revision: string): Session =>
 const minting = () => {
   const state = {
     actorId: "actor_local_user",
+    /** A receipt and an undo that fail, as when the Session moved and its worktree left. */
+    recordFails: false,
     records: 0,
-    replaced: [] as readonly string[],
     revision: "4",
     rewinds: 0,
   };
@@ -136,9 +138,8 @@ const minting = () => {
         Effect.succeed({
           changes: [],
           checkpointRevision: confirmation.checkpointRevision,
-          replaced: state.replaced,
           totalChanges: 0,
-          unsaved: [...state.replaced],
+          unsaved: [],
           worktreeTree: confirmation.worktreeTree,
         }),
       rewind: () =>
@@ -146,16 +147,29 @@ const minting = () => {
           state.rewinds += 1;
           return "2";
         }),
-      undo: untouched,
+      undo: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "configuration_invalid",
+            "The worktree is archived.",
+          ),
+        ),
     },
     database: {
       previewProofs: makePreviewProofs(new Uint8Array(32).fill(3)),
       sessionWorktrees: {
         recordRewind: () =>
-          Effect.sync(() => {
-            state.records += 1;
-            return { ...replayed, delivery: "new" as const };
-          }),
+          state.recordFails
+            ? Effect.fail(
+                makeNodeRuntimeError(
+                  "storage_conflict",
+                  "The Session changed during the rewind; the Node put its files back.",
+                ),
+              )
+            : Effect.sync(() => {
+                state.records += 1;
+                return { ...replayed, delivery: "new" as const };
+              }),
         replayRewind: () => Effect.undefined,
         turnActive: () => Effect.succeed(false),
       },
@@ -269,15 +283,20 @@ describe("a rewind confirmation against its preview", () => {
   );
 
   it.effect(
-    "refuses a confirmation once a file outside any checkpoint appeared where the rewind writes",
+    "names the checkpoint that keeps the files when the receipt and the undo both fail",
     () =>
       Effect.gen(function* () {
         const node = minting();
         const minted = yield* node.preview;
-        node.state.replaced = ["cache.txt"];
+        node.state.recordFails = true;
         const refused = yield* Effect.flip(node.confirm(minted));
-        expect(refused).toMatchObject({ code: "storage_conflict" });
-        expect(node.state.rewinds).toBe(0);
+        expect(refused).toMatchObject({
+          code: "repository_invalid",
+          message: expect.stringContaining(
+            "checkpoint 2 keeps them",
+          ) as unknown,
+        });
+        expect(refused.message).not.toContain("put its files back");
       }),
   );
 });

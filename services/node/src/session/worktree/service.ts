@@ -140,7 +140,10 @@ export type SessionWorktreeService = {
    * code host.
    */
   readonly ship: SessionShipGit;
-  /** Commits a stopped coding Session's uncommitted work to its branch, under its permit. */
+  /**
+   * Commits a stopped coding Session's uncommitted work to its branch. It
+   * takes no permit: the archive holds the Session's permit around it.
+   */
   readonly snapshot: (
     record: SessionWorktreeRecord,
   ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
@@ -229,23 +232,16 @@ const livePath = (input: SessionWorktreeServiceInput, workspaceId: string) =>
     ),
   );
 
-/** Ship and archive commits under the Session's permit, so none lands during a checkpoint or a rewind. */
-const underPermit = (
+/** A ship's commit under the Session's permit, so none lands during a checkpoint or a rewind. */
+const shipUnderPermit = (
   input: SessionWorktreeServiceInput,
   checkpoints: SessionCheckpoints,
-): Pick<SessionWorktreeService, "ship" | "snapshot"> => {
+): SessionShipGit => {
   const ship = makeSessionShipGit(shipWorktreeAccess(input));
   return {
-    ship: {
-      ...ship,
-      commit: (commit) =>
-        checkpoints.exclusive(commit.sessionId, ship.commit(commit)),
-    },
-    snapshot: (record) =>
-      checkpoints.exclusive(
-        record.sessionId,
-        snapshotSessionWorktree(input, record),
-      ),
+    ...ship,
+    commit: (commit) =>
+      checkpoints.exclusive(commit.sessionId, ship.commit(commit)),
   };
 };
 
@@ -271,8 +267,9 @@ export const makeSessionWorktreeService = (
     pruneDue: pruneDueWithTeardown(input, checkpoints),
     reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
     runPruning: runPruning(input, checkpoints),
+    ship: shipUnderPermit(input, checkpoints),
+    snapshot: (record) => snapshotSessionWorktree(input, record),
     startPreviewServer: (sessionId, port) =>
       startSessionPreviewServer(input, sessionId, port),
-    ...underPermit(input, checkpoints),
   };
 };
