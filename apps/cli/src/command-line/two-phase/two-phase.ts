@@ -161,6 +161,14 @@ export const confirmParameters = <TParameters>(
     : Effect.fail(invalidPreview());
 };
 
+/** The fields `confirmationOf` drops from every preview. */
+export const ALWAYS_DROPPED: readonly string[] = [
+  "actorId",
+  "expiresAt",
+  "issuedAt",
+  "method",
+];
+
 /** A preview's fields without its preview-side ones: what its confirm takes. */
 export const confirmationOf = (
   preview: object,
@@ -168,14 +176,7 @@ export const confirmationOf = (
 ): Record<string, unknown> =>
   Object.fromEntries(
     Object.entries(preview).filter(
-      ([key]) =>
-        ![
-          "actorId",
-          "expiresAt",
-          "issuedAt",
-          "method",
-          ...previewOnly,
-        ].includes(key),
+      ([key]) => ![...ALWAYS_DROPPED, ...previewOnly].includes(key),
     ),
   );
 
