@@ -1,6 +1,6 @@
 id: release-channels
 title: Release channels
-intent: Install the canary and the release before it side by side, run on the older one, switch to the canary, then switch back to the previous release. Each switch keeps the session and its history, the session answers again on the release selected, and every public package's canary and latest tags name the same release.
+intent: Install the canary and the release before it side by side, run on the older one, update to the canary after previewing the update, then switch back to the previous release. Each switch keeps the session and its history, leaves a restore point for the switch back, restores the data only when the update migrated it, keeps the selected and previous releases, and the session answers again on the release selected; the update check reports the release running, and every public package's canary and latest tags name the same release.
 setup:
   - login: an existing sign-in to a supported coding agent on the host
   - node: installed from npm with pnpm on the PATH, not yet started
@@ -8,7 +8,7 @@ verifier: verifiers/release-channels.mjs
 budgets:
   wallSeconds: 600
   interventions: 0
-  commands: 16
+  commands: 24
 tags:
   - updates
   - resilience
