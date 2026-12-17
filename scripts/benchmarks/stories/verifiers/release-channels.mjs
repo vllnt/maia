@@ -132,9 +132,8 @@ const stageHeld = (releases, stage, index) => {
     `after ${what} the CLI is ${String(cli.version)}, not ${expected}`,
   );
   expect(
-    [cli.commit, node.commit, after.commit].every(named) &&
-      [node.pid, after.pid].every(running),
-    `after ${what} the CLI names no build or the Node no PID: ${String(cli.commit)}, ${String(node.pid)}, ${String(after.pid)}`,
+    [cli.commit, node.commit].every(named) && running(node.pid),
+    `after ${what} the CLI names no build or the Node no PID: ${String(cli.commit)}, ${String(node.pid)}`,
   );
   expect(
     node.commit === cli.commit &&

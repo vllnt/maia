@@ -12,8 +12,20 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it as effectIt } from "@effect/vitest";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, FileSystem, Layer, Logger, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -48,24 +60,28 @@ import {
 } from "../../runtime/process/resource/native-host/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
+import {
+  FAKE_CODEX_APP_SERVER_SOURCE,
+  FAKE_CODEX_HANG_MARKER,
+} from "../../testing/fake-codex-app-server.js";
 import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import type {
-  ConversationPromptRun,
-  ExecutorSessionActivationInput,
-} from "../conversation/index.js";
+import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { forbiddenGatewayProxy } from "../testing/gateway-proxy.js";
 import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
   openCodexConversation,
+  STOP_TEARDOWN_MS,
+  STOP_WINDOW_MS,
 } from "./session.js";
 import { codexHostLaunch } from "./session-launch.js";
 import {
   activation,
+  failureOf,
   setup,
+  untilReceived,
   useSessionFixture,
 } from "./testing/session-fixture.js";
 import { acquireCodexSessionProcess } from "./transport/index.js";
@@ -892,13 +908,83 @@ describe("host-authority Codex launch", () => {
 
 useSessionFixture();
 
-/** The failure a turn ends with; a turn that settles fails the test. */
-const failureOf = (run: ConversationPromptRun) =>
-  Effect.flip(
-    run.settled.pipe(
-      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
+/** Whether a process with `pid` still exists. */
+const running = (pid: number) =>
+  Effect.exit(
+    Effect.try(() => {
+      process.kill(pid, 0);
+    }),
+  ).pipe(Effect.map(Exit.isSuccess));
+
+/** The process id of the newest stand-in Codex the log records. */
+const newestWorker = (log: string) =>
+  Effect.promise(() => readFile(`${log}.launches`, "utf8")).pipe(
+    Effect.map((text) =>
+      Number(/"pid":(\d+)\}\s*$/u.exec(text)?.[1] ?? Number.NaN),
     ),
   );
+
+describe("a person's interrupt Codex ignores", () => {
+  effectIt.effect(
+    "stops the worker by force when Codex ignores a person's interrupt for the stop window, and settles the turn only once the worker is gone",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("deaf-interrupt"),
+        );
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+        });
+        const run = yield* conversation.prompt({
+          message: FAKE_CODEX_HANG_MARKER,
+          requestId: "codex.turn.deaf-interrupt",
+          turnId: "turn_01",
+        });
+        const worker = yield* newestWorker(harness.log);
+        expect(yield* running(worker)).toBe(true);
+        const settled = yield* Effect.forkChild(failureOf(run));
+        const runtime = yield* Effect.forkChild(
+          Effect.flip(conversation.failure),
+        );
+        yield* run.interrupt ?? Effect.void;
+        yield* untilReceived(harness.log, "turn/interrupt");
+        yield* TestClock.adjust(Duration.millis(STOP_WINDOW_MS));
+
+        const forced = yield* Fiber.join(settled);
+        expect(yield* running(worker)).toBe(false);
+        expect(forced.code).toBe("deadline_exceeded");
+        expect((yield* Fiber.join(runtime)).code).toBe("deadline_exceeded");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+});
+
+/** The SDK's client deadline for `turn.interrupt`, as its source states it. */
+const sdkInterruptDeadline = async () => {
+  const source = await readFile(
+    fileURLToPath(
+      new URL(
+        "../../../../../packages/sdk/src/node/deadlines.ts",
+        import.meta.url,
+      ),
+    ),
+    "utf8",
+  );
+  return Number(
+    /TURN_INTERRUPT_DEADLINE_MS = ([\d_]+);/u
+      .exec(source)?.[1]
+      ?.replaceAll("_", "") ?? Number.NaN,
+  );
+};
+
+describe("the stop window of a person's interrupt", () => {
+  it("leaves the stop, the teardown and 5 s for a slow host inside the SDK's deadline, so the Node answers first", async () => {
+    expect(STOP_WINDOW_MS + STOP_TEARDOWN_MS + 5000).toBeLessThanOrEqual(
+      await sdkInterruptDeadline(),
+    );
+  });
+});
 
 describe("a Codex Session that names its model", () => {
   it("names the model when Codex finds no provider for it", async () => {

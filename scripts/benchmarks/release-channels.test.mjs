@@ -6,7 +6,7 @@ import process from "node:process";
 import test from "node:test";
 
 import { sandboxFixture, tearDown } from "./measure-node.mjs";
-import { prepare } from "./release-channels.mjs";
+import { canaryBefore, prepare } from "./release-channels.mjs";
 
 /**
  * The release-channels story's `prepare` against a registry that publishes
@@ -87,4 +87,18 @@ void test("prepare installs the canary right after reading the dist-tags, then t
     process.env.PATH = path;
     await tearDown(fixture);
   }
+});
+
+void test("the canary before another skips nightlies, reads a package's one version as a list of one, and names none before the first", () => {
+  const listed = [
+    "0.1.0-canary.1",
+    "0.1.0-nightly.20261216.1",
+    "0.1.0-canary.2",
+    "0.1.0-canary.2-rc",
+  ];
+  assert.equal(canaryBefore(listed, "0.1.0-canary.2"), "0.1.0-canary.1");
+  assert.equal(canaryBefore(listed, "0.1.0-canary.1"), undefined);
+  assert.equal(canaryBefore(listed, "0.1.0-canary.9"), undefined);
+  assert.equal(canaryBefore("0.1.0-canary.1", "0.1.0-canary.1"), undefined);
+  assert.equal(canaryBefore(undefined, "0.1.0-canary.1"), undefined);
 });
