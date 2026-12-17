@@ -1,4 +1,4 @@
-import { Deferred, Effect, FiberSet, type Semaphore, Stream } from "effect";
+import { Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -54,6 +54,8 @@ type NativeProcessHostConnectionInput = {
 };
 
 type NativeProcessHostConnectionResources = {
+  /** One write's frames go out together, before another write's. */
+  readonly inputOrder: Semaphore.Semaphore;
   readonly state: NativeProcessHostState;
   readonly terminalFence: Deferred.Deferred<NodeRuntimeError>;
   readonly terminalFenceSettled: Deferred.Deferred<true>;
@@ -86,6 +88,18 @@ const copyInputChunk = (
   chunk.byteLength === 0 || chunk.byteLength > maximumBytes
     ? Effect.fail(protocolError())
     : Effect.succeed(Buffer.from(chunk));
+
+const inputFrames = (
+  bytes: Uint8Array,
+  maximumBytes: number,
+): readonly Buffer[] =>
+  Array.from(
+    { length: Math.ceil(bytes.byteLength / maximumBytes) },
+    (_, index) =>
+      Buffer.from(
+        bytes.subarray(index * maximumBytes, (index + 1) * maximumBytes),
+      ),
+  );
 
 const terminalOutcomeUnknown = (): NodeRuntimeError =>
   makeNodeRuntimeError(
@@ -126,6 +140,7 @@ const cleanupMatches = (
 
 export class NativeProcessHostConnection {
   readonly #inputAdmission: Semaphore.Semaphore;
+  readonly #inputOrder: Semaphore.Semaphore;
   readonly #fibers: FiberSet.FiberSet;
   readonly #nonce: Uint8Array;
   readonly #parser: ProcessHostFrameParser;
@@ -155,6 +170,7 @@ export class NativeProcessHostConnection {
     resources: NativeProcessHostConnectionResources,
   ) {
     this.#inputAdmission = input.inputAdmission;
+    this.#inputOrder = resources.inputOrder;
     this.#fibers = input.fibers;
     this.#lease = input.sequence === undefined ? "none" : "granted";
     this.#nonce = Buffer.from(input.nonce);
@@ -177,6 +193,7 @@ export class NativeProcessHostConnection {
 
   static readonly make = (input: NativeProcessHostConnectionInput) =>
     Effect.all({
+      inputOrder: Semaphore.make(1),
       state: NativeProcessHostState.make(input.output, input.releaseAdmission),
       terminalFence: Deferred.make<NodeRuntimeError>(),
       terminalFenceSettled: Deferred.make<true>(),
@@ -387,30 +404,17 @@ export class NativeProcessHostConnection {
   readonly writeInput = Effect.fn("NativeProcessHostConnection.writeInput")(
     function* (
       this: NativeProcessHostConnection,
-      chunk: Uint8Array,
+      bytes: Uint8Array,
     ): Effect.fn.Return<void, NodeRuntimeError> {
-      const copied = yield* copyInputChunk(
-        chunk,
+      if (bytes.byteLength === 0) return yield* Effect.fail(protocolError());
+      const frames = inputFrames(
+        bytes,
         this.#request.streamLimits.maximumDataChunkBytes,
       );
-      const admitted = yield* this.#inputAdmission.takeIfAvailable(
-        copied.byteLength,
-      );
-      if (!admitted) {
-        return yield* Effect.fail(
-          makeNodeRuntimeError(
-            "saturated",
-            "The Maia native process-host input buffer is saturated.",
-          ),
-        );
-      }
-      yield* this.#send({
-        body: copied,
-        type: processHostMessageType.stdinData,
-      }).pipe(
-        Effect.ensuring(
-          this.#inputAdmission.release(copied.byteLength).pipe(Effect.asVoid),
-        ),
+      yield* this.#inputOrder.withPermit(
+        Effect.forEach(frames, (frame) => this.#writeInputFrame(frame), {
+          discard: true,
+        }),
       );
     },
   );
@@ -802,6 +806,30 @@ export class NativeProcessHostConnection {
         }
       }),
     );
+  }
+
+  #writeInputFrame(frame: Buffer): Effect.Effect<void, NodeRuntimeError> {
+    return Effect.gen({ self: this }, function* () {
+      const admitted = yield* this.#inputAdmission.takeIfAvailable(
+        frame.byteLength,
+      );
+      if (!admitted) {
+        return yield* Effect.fail(
+          makeNodeRuntimeError(
+            "saturated",
+            "The Maia native process-host input buffer is saturated.",
+          ),
+        );
+      }
+      yield* this.#send({
+        body: frame,
+        type: processHostMessageType.stdinData,
+      }).pipe(
+        Effect.ensuring(
+          this.#inputAdmission.release(frame.byteLength).pipe(Effect.asVoid),
+        ),
+      );
+    });
   }
 
   #send(message: ProcessHostMessage): Effect.Effect<void, NodeRuntimeError> {
