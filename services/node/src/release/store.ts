@@ -648,7 +648,7 @@ const restorePointIn = (layout: ReleaseLayout) =>
     }
     if (
       ["release=", "to="].some(
-        (key) => lines.filter((line) => line.startsWith(key)).length !== 1,
+        (key) => lines.filter((line) => line.startsWith(key)).length > 1,
       )
     ) {
       return yield* unreadableRestorePoint("names a release twice");

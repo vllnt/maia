@@ -1,8 +1,18 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { Effect, Exit, FileSystem, Option, Random } from "effect";
+import {
+  Effect,
+  Exit,
+  FileSystem,
+  Option,
+  type PlatformError,
+  Random,
+} from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 import {
   commandLineOf,
@@ -191,36 +201,51 @@ const runningFrom = (home: string, version: string) =>
   );
 
 /**
- * Fails when `versions/` became a symbolic link since the home's facts were
- * read, right before a rename or removal in it, so a swap during the
- * process checks moves nothing outside the home.
+ * Fails unless `target` still resolves to the same entry under the home's
+ * real path read before its facts, and is a folder: right before a rename
+ * or removal, so a swap of the home, of `versions/` or of the target into a
+ * link during the process checks moves nothing outside the home. An entry it
+ * cannot resolve fails too, and an interruption stops the clean-up.
  */
-const requireRealVersions = (layout: ReleaseLayout) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    Effect.exit(fileSystem.readLink(layout.versionsDirectory)),
-  ).pipe(
-    Effect.flatMap((read) =>
-      Exit.isSuccess(read)
-        ? Effect.fail(
-            refuse(
-              "versions/ became a symbolic link; Maia does not follow links in its home.",
-            ),
-          )
-        : Effect.void,
-    ),
-  );
-
-/** Moves the version out of the listing in one rename, then removes its files. */
-const removeVersion = (layout: ReleaseLayout, version: string) =>
+const requireInHome = (home: string, target: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    yield* requireRealVersions(layout);
+    const name = basename(target);
+    const unreadable = (error: PlatformError.PlatformError) =>
+      makeNodeRuntimeError(
+        "release_failed",
+        `Could not resolve ${name}: ${error.message}`,
+      );
+    const real = yield* fileSystem
+      .realPath(target)
+      .pipe(Effect.mapError(unreadable));
+    if (real !== join(home, "versions", name)) {
+      return yield* Effect.fail(
+        refuse(
+          "The Maia home, its versions/ or a version in it changed since its facts were read; Maia does not follow links in its home.",
+        ),
+      );
+    }
+    const info = yield* fileSystem
+      .stat(target)
+      .pipe(Effect.mapError(unreadable));
+    if (info.type !== "Directory") {
+      return yield* Effect.fail(refuse(`${name} in versions/ is no folder.`));
+    }
+  });
+
+/** Moves the version out of the listing in one rename, then removes its files. */
+const removeVersion = (layout: ReleaseLayout, home: string, version: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const tree = versionDirectory(layout, version);
+    yield* requireInHome(home, tree);
     const suffix = (yield* Random.nextIntBetween(0, NONCE_LIMIT)).toString(16);
     const aside = join(
       layout.versionsDirectory,
       `${REMOVING_PREFIX}${version}-${suffix}`,
     );
-    yield* fileSystem.rename(versionDirectory(layout, version), aside);
+    yield* fileSystem.rename(tree, aside);
     yield* fileSystem.remove(aside, { recursive: true });
   });
 
@@ -241,7 +266,7 @@ const settleIn =
       if (running.success) {
         return { reason: "a running process uses it", version };
       }
-      return yield* removeVersion(layout, version).pipe(
+      return yield* removeVersion(layout, home, version).pipe(
         Effect.as<Settled>(version),
         Effect.catch((error) =>
           Effect.succeed({ error: error.message, version }),
@@ -250,8 +275,8 @@ const settleIn =
     });
 
 /** Removes what an earlier clean-up moved aside and could not finish; the report names a failure, and the next clean-up tries again. */
-const sweepLeftover = (layout: ReleaseLayout) => (name: string) =>
-  requireRealVersions(layout).pipe(
+const sweepLeftover = (layout: ReleaseLayout, home: string) => (name: string) =>
+  requireInHome(home, join(layout.versionsDirectory, name)).pipe(
     Effect.andThen(
       FileSystem.FileSystem.use((fileSystem) =>
         fileSystem.remove(join(layout.versionsDirectory, name), {
@@ -336,10 +361,10 @@ export type PruneInput = {
 export const pruneVersions = (layout: ReleaseLayout, input: PruneInput) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.realPath(layout.root);
     const facts = yield* input.facts;
     const { installed, leftovers, selection } = facts;
     if (selection === undefined) return skipped("No version is selected.");
-    const home = yield* fileSystem.realPath(layout.root);
     const keepers = yield* keepersIn({
       ...facts,
       command: input.command,
@@ -351,7 +376,7 @@ export const pruneVersions = (layout: ReleaseLayout, input: PruneInput) =>
       ...(yield* Effect.forEach(installed, (version) =>
         settle(version, keepers.get(version)),
       )),
-      ...(yield* Effect.forEach(leftovers, sweepLeftover(layout))),
+      ...(yield* Effect.forEach(leftovers, sweepLeftover(layout, home))),
     ];
     return reportOf(installed, settled);
   }).pipe(Effect.catch((error) => Effect.succeed(skipped(error.message))));

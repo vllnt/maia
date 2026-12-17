@@ -315,6 +315,7 @@ layer(platformLayer)("maia-node release update", (it) => {
       const outside = join(world.ambientHome, `${record.id}.json`);
       yield* fileSystem.rename(file, outside);
       yield* fileSystem.symlink(outside, file);
+      const before = yield* names(world.layout.versionsDirectory);
 
       const report = yield* pruneVersions(world.layout, {
         command: [],
@@ -324,6 +325,9 @@ layer(platformLayer)("maia-node release update", (it) => {
       expect(report.skipped).toBe(
         "An update record is a symbolic link; Maia does not follow links in its home. Nothing was removed.",
       );
+      expect(report.removed).toEqual([]);
+      expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+      expect(yield* fileSystem.exists(outside)).toBe(true);
     }),
   );
 

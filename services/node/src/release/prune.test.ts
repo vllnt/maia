@@ -2,7 +2,7 @@ import { basename, dirname, join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, PlatformError } from "effect";
+import { Effect, Exit, FileSystem, Layer, PlatformError } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import {
   ChildProcessSpawner,
@@ -164,6 +164,67 @@ const removalFails = Layer.mergeAll(
   spawnerLayer,
 );
 
+/** The home's facts, then `change` on disk, as a swap during the process checks would make. */
+const factsThen = (
+  world: ReleaseWorld,
+  change: Effect.Effect<
+    void,
+    PlatformError.PlatformError,
+    FileSystem.FileSystem
+  >,
+) =>
+  homeFacts(world.layout, listUpdates).pipe(
+    Effect.tap(() => Effect.orDie(change)),
+  );
+
+/** Moves `path` to `moved` and leaves a link to `target` in its place. */
+const swapped = (path: string, moved: string, target: string) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem
+      .rename(path, moved)
+      .pipe(Effect.andThen(fileSystem.symlink(target, path))),
+  );
+
+/**
+ * The real file system, except that once `facts` has read the home's facts
+ * every read of where `versions/` or an entry in it leads answers `answer`.
+ */
+const versionsAnswering = (
+  world: ReleaseWorld,
+  answer: (path: string) => Effect.Effect<never, PlatformError.PlatformError>,
+) => {
+  const read = { done: false };
+  const versions = world.layout.versionsDirectory;
+  return {
+    facts: homeFacts(world.layout, listUpdates).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          read.done = true;
+        }),
+      ),
+    ),
+    layer: Layer.mergeAll(
+      Layer.effect(
+        FileSystem.FileSystem,
+        FileSystem.FileSystem.use((real) =>
+          Effect.succeed<FileSystem.FileSystem>({
+            ...real,
+            readLink: (path) =>
+              read.done && path.startsWith(versions)
+                ? answer(path)
+                : real.readLink(path),
+            realPath: (path) =>
+              read.done && path.startsWith(versions)
+                ? answer(path)
+                : real.realPath(path),
+          }),
+        ),
+      ).pipe(Layer.provide(NodeFileSystem.layer)),
+      spawnerLayer,
+    ),
+  };
+};
+
 describe("the versions a home keeps", () => {
   plain("names each kept version once, by its strongest reason", () => {
     const keepers = keepersOf({
@@ -316,6 +377,23 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         ),
     },
     {
+      name: "a file naming its target twice",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nto=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+    },
+    {
+      name: "a file without its target",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(path, `release=${NIGHTLY_2}\nend\n`),
+        ),
+    },
+    {
       name: "a file naming something that is not a version",
       plant: (_world: ReleaseWorld, path: string) =>
         FileSystem.FileSystem.use((fileSystem) =>
@@ -399,6 +477,11 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
       form: (tree: string) => `PATH="${tree}":/usr/bin`,
       name: "a quoted PATH entry of the tree itself",
     },
+    {
+      form: (tree: string) => `PATH=${tree}:/usr/bin`,
+      name: "a PATH entry of the tree itself",
+    },
+    { form: (tree: string) => `'${tree}'`, name: "the tree in single quotes" },
   ])(
     "keeps a version a process names by $name beside another home's path",
     ({ form }) =>
@@ -508,43 +591,139 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
     "removes nothing when versions/ becomes a link after the facts are read",
     () =>
       Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
         const world = yield* seeded([NIGHTLY_1]);
         yield* updateThroughFour(world, { files: removalFails });
-        const swapped = { after: false };
-        const linkedLater = Layer.mergeAll(
-          Layer.effect(
-            FileSystem.FileSystem,
-            FileSystem.FileSystem.use((real) =>
-              Effect.succeed<FileSystem.FileSystem>({
-                ...real,
-                readLink: (path) =>
-                  swapped.after && path === world.layout.versionsDirectory
-                    ? Effect.succeed(join(world.ambientHome, "outside"))
-                    : real.readLink(path),
-                realPath: (path) =>
-                  real.realPath(path).pipe(
-                    Effect.tap(() =>
-                      Effect.sync(() => {
-                        swapped.after ||= path === world.layout.root;
-                      }),
-                    ),
-                  ),
-              }),
-            ),
-          ).pipe(Layer.provide(NodeFileSystem.layer)),
-          spawnerLayer,
+        const leftover = `${REMOVING_PREFIX}${NIGHTLY_1}-1a`;
+        const versions = world.layout.versionsDirectory;
+        yield* fileSystem.makeDirectory(join(versions, leftover));
+        const moved = join(world.ambientHome, "moved-versions");
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: factsThen(world, swapped(versions, moved, moved)),
+        });
+
+        expect(report.removed).toEqual([]);
+        expect(report.failed.map(({ version }) => version)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
+          leftover,
+        ]);
+        expect(
+          report.failed.map(({ error }) =>
+            error.includes("changed since its facts were read"),
+          ),
+        ).toEqual([true, true, true]);
+        expect(yield* names(moved)).toEqual([leftover, ...FOUR]);
+      }),
+  );
+
+  it.effect(
+    "removes nothing outside the home when the home becomes a link after the facts are read",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* updateThroughFour(world, { files: removalFails });
+        const elsewhere = join(world.ambientHome, "elsewhere");
+        const precious = join(elsewhere, "versions", NIGHTLY_2, "precious");
+        yield* fileSystem.makeDirectory(dirname(precious), { recursive: true });
+        yield* fileSystem.writeFileString(precious, "kept");
+        const moved = join(world.ambientHome, "moved-home");
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: factsThen(world, swapped(world.layout.root, moved, elsewhere)),
+        });
+
+        expect(report.removed).toEqual([]);
+        expect(report.failed).toContainEqual({
+          error: expect.stringContaining("changed since its facts were read"),
+          version: NIGHTLY_2,
+        });
+        expect(yield* fileSystem.readFileString(precious)).toBe("kept");
+        expect(yield* names(join(moved, "versions"))).toEqual(FOUR);
+      }),
+  );
+
+  it.effect(
+    "removes no version that became a file after the facts are read",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* updateThroughFour(world, { files: removalFails });
+        const tree = join(world.layout.versionsDirectory, NIGHTLY_2);
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: factsThen(
+            world,
+            fileSystem
+              .remove(tree, { recursive: true })
+              .pipe(Effect.andThen(fileSystem.writeFileString(tree, "a file"))),
+          ),
+        });
+
+        expect(report.failed).toContainEqual({
+          error: expect.stringContaining("is no folder"),
+          version: NIGHTLY_2,
+        });
+        expect(yield* fileSystem.readFileString(tree)).toBe("a file");
+      }),
+  );
+
+  it.effect(
+    "removes nothing when it cannot read where versions/ leads after the facts are read",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* updateThroughFour(world, { files: removalFails });
+        const { facts, layer: denied } = versionsAnswering(world, (path) =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              description: "Permission denied",
+              method: "realPath",
+              module: "FileSystem",
+              pathOrDescriptor: path,
+            }),
+          ),
         );
 
         const report = yield* pruneVersions(world.layout, {
           command: [],
-          facts: homeFacts(world.layout, listUpdates),
-        }).pipe(Effect.provide(linkedLater));
+          facts,
+        }).pipe(Effect.provide(denied));
 
         expect(report.removed).toEqual([]);
         expect(report.failed).toContainEqual({
-          error: expect.stringContaining("versions/ became a symbolic link"),
+          error: expect.stringContaining(`Could not resolve ${NIGHTLY_2}`),
           version: NIGHTLY_2,
         });
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(FOUR);
+      }),
+  );
+
+  it.effect(
+    "stops and removes nothing when interrupted while it checks versions/",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* updateThroughFour(world, { files: removalFails });
+        const { facts, layer: interrupted } = versionsAnswering(
+          world,
+          () => Effect.interrupt,
+        );
+
+        const exit = yield* Effect.exit(
+          pruneVersions(world.layout, { command: [], facts }).pipe(
+            Effect.provide(interrupted),
+          ),
+        );
+
+        expect(Exit.hasInterrupts(exit)).toBe(true);
         expect(yield* names(world.layout.versionsDirectory)).toEqual(FOUR);
       }),
   );
