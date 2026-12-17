@@ -107,6 +107,18 @@ const runningNodeOf = (layout: ReleaseLayout, version: string) =>
     ),
   );
 
+/** A process whose command line names this home's tree of `version` with a quoted or `NAME=` path, beside a plain path into another home. */
+const runningBeside = (command: string) =>
+  ChildProcessSpawner.use((spawner) =>
+    spawner.spawn(
+      ChildProcess.make("sh", ["-c", `sleep 60; : ${command}`], {
+        stderr: "ignore",
+        stdin: "ignore",
+        stdout: "ignore",
+      }),
+    ),
+  );
+
 /** A Node.js inside the tree of `version`, as the Desktop app pins its bundled runtime: a script that runs this test's Node.js. */
 const runtimeIn = (world: ReleaseWorld, version: string) =>
   Effect.gen(function* () {
@@ -236,6 +248,94 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
       }),
   );
 
+  it.effect(
+    "an install keeps the older version it installed beside a newer one",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([NIGHTLY_1]);
+        yield* useAt(world, NIGHTLY_1);
+        yield* installAt(world, NIGHTLY_4);
+
+        const older = yield* installAt(world, NIGHTLY_2);
+
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
+          NIGHTLY_4,
+        ]);
+        expect(older.pruned?.kept).toContainEqual({
+          reason: "this command installed it",
+          version: NIGHTLY_2,
+        });
+      }),
+  );
+
+  it.effect.each([
+    {
+      name: "a dangling link",
+      plant: (world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.symlink(join(world.ambientHome, "missing"), path),
+        ),
+    },
+    {
+      name: "a link to a readable restore point",
+      plant: (world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) => {
+          const outside = join(world.ambientHome, "restore-point");
+          return fileSystem
+            .writeFileString(
+              outside,
+              `release=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`,
+            )
+            .pipe(Effect.andThen(fileSystem.symlink(outside, path)));
+        }),
+    },
+    {
+      name: "a folder",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.makeDirectory(path),
+        ),
+    },
+    {
+      name: "a file cut short",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(path, "databases=1\n"),
+        ),
+    },
+    {
+      name: "a file naming something that is not a version",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=../${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+    },
+  ])("removes nothing when the restore point is $name", ({ plant }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const world = yield* seeded([NIGHTLY_1, NIGHTLY_2]);
+      yield* useAt(world, NIGHTLY_1);
+      const path = join(world.layout.root, ".restore-point");
+      yield* fileSystem.remove(path, { force: true });
+      yield* plant(world, path);
+
+      const installed = yield* installAt(world, NIGHTLY_3);
+
+      expect(installed.pruned?.skipped).toContain("restore point");
+      expect(installed.pruned?.removed).toEqual([]);
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([
+        NIGHTLY_1,
+        NIGHTLY_2,
+        NIGHTLY_3,
+      ]);
+    }),
+  );
+
   it.effect("keeps a version the restore point names", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -277,6 +377,33 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
       const again = yield* useAt(world, NIGHTLY_3);
       expect(again.pruned?.removed).toEqual([NIGHTLY_1]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { form: (tree: string) => `'${tree}/a'`, name: "a quoted path" },
+    {
+      form: (tree: string) => `PATH=${tree}/bin:/usr/bin`,
+      name: "a NAME= path",
+    },
+  ])(
+    "keeps a version a process names by $name beside another home's path",
+    ({ form }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1]);
+        const other = join(world.ambientHome, "other");
+        yield* fileSystem.makeDirectory(other);
+        yield* runningBeside(
+          `${form(join(world.layout.versionsDirectory, NIGHTLY_1))} ${join(other, "versions", NIGHTLY_1, "b")}`,
+        );
+
+        const last = yield* updateThroughFour(world);
+
+        expect(last.pruned?.kept).toContainEqual({
+          reason: "a running process uses it",
+          version: NIGHTLY_1,
+        });
+      }).pipe(Effect.scoped),
   );
 
   it.effect("keeps everything when the process list is unavailable", () =>
@@ -332,6 +459,34 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
       expect(report.removed).toEqual([]);
       expect(report.skipped).toContain("Nothing was removed");
       expect(yield* names(world.layout.versionsDirectory)).toEqual(FOUR);
+    }),
+  );
+
+  it.effect("keeps everything when updates/ is a link", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const world = yield* seeded(FOUR);
+      yield* useAt(world, NIGHTLY_1);
+      const outside = join(world.ambientHome, "updates");
+      yield* fileSystem.makeDirectory(outside);
+      yield* fileSystem.remove(world.layout.updatesDirectory, {
+        force: true,
+        recursive: true,
+      });
+      yield* fileSystem.symlink(outside, world.layout.updatesDirectory);
+
+      const report = yield* pruneVersions(world.layout, {
+        command: [],
+        facts: homeFacts(world.layout, listUpdates),
+      });
+
+      expect(report.skipped).toBe(
+        "updates/ is a symbolic link; Maia does not follow links in its home. Nothing was removed.",
+      );
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([
+        NIGHTLY_1,
+        NIGHTLY_4,
+      ]);
     }),
   );
 

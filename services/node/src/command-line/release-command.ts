@@ -612,12 +612,18 @@ const prunedLine = (pruned: PruneReport | undefined): string =>
         pruned.skipped === undefined ? "" : `${pruned.skipped}\n`,
       ].join("");
 
+/** The end of a line that says the command changed nothing, unless the clean-up removed versions, which the next line lists. */
+const unchangedEnd = (pruned: PruneReport | undefined): string =>
+  pruned === undefined || pruned.removed.length === 0
+    ? "; nothing was changed."
+    : ".";
+
 const formatUse = (
   result: Extract<NodeReleaseResult, { command: "release.use" }>,
 ): string => {
-  const { applied, plan, restored } = result;
+  const { applied, plan, pruned, restored } = result;
   if (plan.unchanged) {
-    return `${plan.to} is already selected for profile ${plan.profile}; nothing was changed.\n`;
+    return `${plan.to} is already selected for profile ${plan.profile}${unchangedEnd(pruned)}\n`;
   }
   if (applied) {
     return `${restored === undefined ? "" : `${restored}\n`}Selected ${plan.to} for profile ${plan.profile} (was ${plan.from ?? "none"}). Start the Node again through the launcher in bin/.\n`;
@@ -660,13 +666,13 @@ Apply it with '--yes', pipe this preview (with '--json') to '--confirm-stdin', o
 `;
 
 const formatUpdate = (result: UpdateOutcome): string => {
-  const { applied, profile, resumed, state, to } = result;
+  const { applied, profile, pruned, resumed, state, to } = result;
   if (state === "unchanged") {
-    return `${to} is already selected for profile ${profile}; nothing was changed.\n`;
+    return `${to} is already selected for profile ${profile}${unchangedEnd(pruned)}\n`;
   }
   if (state === "planned") return formatPreview(result);
   if (state === "superseded") {
-    return `The update to ${to} for profile ${profile} finished earlier, and the selection has changed since; nothing was changed. See 'maia-node release status'.\n`;
+    return `The update to ${to} for profile ${profile} finished earlier, and the selection has changed since${unchangedEnd(pruned)} See 'maia-node release status'.\n`;
   }
   const done = applied
     ? `Selected ${to} for profile ${profile}${resumed ? " (finished an earlier update)" : ""}.`
@@ -679,7 +685,7 @@ const formatOutcome = (result: NodeReleaseResult): string => {
   if (result.command === "release.use") return formatUse(result);
   if (result.command === "release.update") return formatUpdate(result);
   return result.alreadyInstalled
-    ? `${result.version} is already installed; nothing was changed.\n`
+    ? `${result.version} is already installed${unchangedEnd(result.pruned)}\n`
     : `Installed ${result.version}. Select it with 'maia-node release use ${result.version} --profile <name>'.\n`;
 };
 

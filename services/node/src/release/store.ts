@@ -10,6 +10,7 @@ import {
   Random,
 } from "effect";
 
+import { keyValues, LOCAL_RESTORE_POINT } from "../remote/host/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -604,11 +605,88 @@ const leftoversIn = (layout: ReleaseLayout) =>
     );
   });
 
+/** A restore point the clean-up cannot trust: it removes nothing. */
+const unreadableRestorePoint = (why: string) =>
+  Effect.fail(refuse(`The restore point ${LOCAL_RESTORE_POINT} ${why}.`));
+
+/** The text of `.restore-point`, or nothing before the first switch. A link (dangling or not) or anything but a regular file fails. */
+const restorePointText = (path: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const inspect = Effect.mapError(failedTo("inspect the restore point"));
+    if (yield* isSymlink(path)) {
+      return yield* unreadableRestorePoint("is a symbolic link");
+    }
+    if (!(yield* inspect(fileSystem.exists(path)))) return;
+    if ((yield* inspect(fileSystem.stat(path))).type !== "File") {
+      return yield* unreadableRestorePoint("is not a regular file");
+    }
+    return yield* fileSystem
+      .readFileString(path)
+      .pipe(Effect.mapError(failedTo("read the restore point")));
+  });
+
+/**
+ * The versions `.restore-point` names: the one switched from (none before
+ * the first switch), which a switch back restores to, and the one switched
+ * to. A file without its `end` line or a name that is not an installable
+ * version fails, as `restorePointText` does.
+ */
+const restorePointIn = (layout: ReleaseLayout) =>
+  Effect.gen(function* () {
+    const text = yield* restorePointText(
+      join(layout.root, LOCAL_RESTORE_POINT),
+    );
+    if (text === undefined) return [];
+    const values = keyValues(text);
+    const release = values.get("release");
+    if (!text.split("\n").includes("end") || release === undefined) {
+      return yield* unreadableRestorePoint("is incomplete");
+    }
+    return yield* Effect.forEach(
+      [...(release === "" ? [] : [release]), values.get("to") ?? ""],
+      (version) =>
+        installableVersion(version).pipe(
+          Effect.catch(() =>
+            unreadableRestorePoint("names something that is not a version"),
+          ),
+        ),
+    );
+  });
+
+/**
+ * The targets of updates still running or awaiting a confirmation that has
+ * not expired. A link for `updates/` or an expiry it cannot read fails.
+ */
+const unfinishedIn = (layout: ReleaseLayout, list: UpdateLister) =>
+  Effect.gen(function* () {
+    if (yield* isSymlink(layout.updatesDirectory)) {
+      return yield* Effect.fail(
+        refuse(
+          "updates/ is a symbolic link; Maia does not follow links in its home.",
+        ),
+      );
+    }
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const records = yield* list(layout);
+    return yield* Effect.forEach(records, ({ expiresAt, phase, to }) => {
+      if (phase === "applying") return Effect.succeed([to]);
+      if (phase !== "planned") return Effect.succeed([]);
+      return Option.match(DateTime.make(expiresAt), {
+        onNone: () =>
+          Effect.fail(refuse("An update record has an unreadable expiry.")),
+        onSome: (at) =>
+          Effect.succeed(DateTime.toEpochMillis(at) > now ? [to] : []),
+      });
+    }).pipe(Effect.map((targets) => targets.flat()));
+  });
+
 /**
  * What a clean-up of installed versions reads, under the install lock, once
  * the home and `versions/` prove real private directories: the selection,
- * the completed installs, the leftovers of earlier removals and the updates
- * still running or awaiting a confirmation that has not expired.
+ * the completed installs, the leftovers of earlier removals, the versions
+ * the restore point names and the updates still running or awaiting a
+ * confirmation that has not expired.
  */
 export const homeFacts = (layout: ReleaseLayout, list: UpdateLister) =>
   Effect.gen(function* () {
@@ -622,19 +700,11 @@ export const homeFacts = (layout: ReleaseLayout, list: UpdateLister) =>
     });
     const selection = yield* readSelection(layout);
     const { installed } = yield* listInstalled(layout);
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const unfinished = (yield* list(layout))
-      .filter(
-        ({ expiresAt, phase }) =>
-          phase === "applying" ||
-          (phase === "planned" &&
-            DateTime.toEpochMillis(DateTime.makeUnsafe(expiresAt)) > now),
-      )
-      .map(({ to }) => to);
     return {
       installed: installed.map(({ version }) => version),
       leftovers: yield* leftoversIn(layout),
+      restorePoint: yield* restorePointIn(layout),
       ...(selection === undefined ? {} : { selection }),
-      unfinished,
+      unfinished: yield* unfinishedIn(layout, list),
     } satisfies HomeFacts;
   });

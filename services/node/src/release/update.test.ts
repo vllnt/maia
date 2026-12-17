@@ -33,9 +33,9 @@ import {
 
 import { FreeSpace } from "./disk/index.js";
 import { encodeSelection } from "./layout.js";
-import { REMOVING_PREFIX } from "./prune.js";
+import { pruneVersions, REMOVING_PREFIX } from "./prune.js";
 import type { ReleaseSource } from "./source.js";
-import { STAGING_PREFIX, withInstallLock } from "./store.js";
+import { homeFacts, STAGING_PREFIX, withInstallLock } from "./store.js";
 import {
   COMMIT_BYTES,
   INSTALL_PEAK_BYTES,
@@ -300,6 +300,48 @@ layer(platformLayer)("maia-node release update", (it) => {
 
         expect(yield* names(world.layout.versionsDirectory)).toEqual([
           NIGHTLY_1,
+          NIGHTLY_4,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a preview and an unfinished apply keep a target that is not the newest; an unreadable expiry keeps everything",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_4]);
+        yield* updateOn(world)(NIGHTLY_2, none);
+        const record = yield* soleRecord(world);
+        const pruneWith = (changes: Partial<typeof record>) =>
+          writeUpdate(world.layout, { ...record, ...changes }).pipe(
+            Effect.andThen(
+              pruneVersions(world.layout, {
+                command: [],
+                facts: homeFacts(world.layout, listUpdates),
+              }),
+            ),
+            Effect.provide(platformLayer),
+          );
+        const kept = {
+          reason: "an unfinished update targets it",
+          version: NIGHTLY_2,
+        };
+
+        expect((yield* pruneWith({})).kept).toContainEqual(kept);
+        expect(
+          (yield* pruneWith({
+            expiresAt: "1969-12-31T00:00:00.000Z",
+            phase: "applying",
+          })).kept,
+        ).toContainEqual(kept);
+        const unreadable = yield* pruneWith({ expiresAt: "not a time" });
+
+        expect(unreadable.skipped).toBe(
+          "An update record has an unreadable expiry. Nothing was removed.",
+        );
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
           NIGHTLY_4,
         ]);
       }),

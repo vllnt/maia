@@ -2,7 +2,6 @@ import { join } from "node:path";
 
 import { Effect, Exit, FileSystem, Option, Random } from "effect";
 
-import { keyValues, LOCAL_RESTORE_POINT } from "../remote/host/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
@@ -47,13 +46,15 @@ export type PruneReport = {
  * What the caller reads from the home under the install lock, after it
  * checks that the home and `versions/` are real directories: the selection
  * (none before the first switch), the completed installs, the names of the
- * folders earlier removals left (`.removing-<version>-<nonce>`, no link) and
- * the targets of updates still running or awaiting confirmation. The caller
- * reads them, so this module stays out of the store's import cycle.
+ * folders earlier removals left (`.removing-<version>-<nonce>`, no link),
+ * the versions the restore point of the last switch names and the targets of
+ * updates still running or awaiting confirmation. The caller reads them, so
+ * this module stays out of the store's import cycle.
  */
 export type HomeFacts = {
   readonly installed: readonly string[];
   readonly leftovers: readonly string[];
+  readonly restorePoint: readonly string[];
   readonly selection?: Selection;
   readonly unfinished: readonly string[];
 };
@@ -106,57 +107,49 @@ export const keepersOf = (input: KeeperInput): ReadonlyMap<string, string> => {
   );
 };
 
-/** The two versions `.restore-point` names: the one switched from, which a switch back restores to, and the one switched to. */
-const restorePointVersions = (layout: ReleaseLayout) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = join(layout.root, LOCAL_RESTORE_POINT);
-    if (!(yield* fileSystem.exists(path))) return [];
-    const values = keyValues(yield* fileSystem.readFileString(path));
-    return [values.get("release"), values.get("to")].flatMap(
-      (version) => version ?? [],
-    );
-  });
-
 /**
- * Each path before a mention of `marker` (followed by `/`, a space or the
- * end) that could start a path: from the start of `text` or after a space,
- * so a home whose path holds spaces still counts.
+ * For each mention of `marker` (followed by `/`, a space or the end), the
+ * paths before it that could start a path: from the start of `text` or after
+ * a space, a quote, `=` or `:`. So a home whose path holds spaces counts,
+ * and so does one in a quoted argument, a `NAME=<path>` or a `PATH` list.
  */
 const pathsBefore = (text: string, marker: string) => {
-  const mentions = Array.from(
-    text.matchAll(new RegExp(`${literally(marker)}(?=/| |$)`, "gu")),
-    ({ index }) => index,
-  );
   const starts = [
     0,
-    ...Array.from(text.matchAll(/ /gu), ({ index }) => index + 1),
+    ...Array.from(text.matchAll(/[\s"':=]/gu), ({ index }) => index + 1),
   ];
-  return mentions.flatMap((end) =>
-    starts
-      .filter((start) => start < end && text[start] === "/")
-      .map((start) => text.slice(start, end)),
+  return Array.from(
+    text.matchAll(new RegExp(`${literally(marker)}(?=/| |$)`, "gu")),
+    ({ index: end }) =>
+      starts
+        .filter((start) => start < end && text[start] === "/")
+        .map((start) => text.slice(start, end)),
   );
 };
 
 /**
  * True when `text` (a path or a command line) names the tree of `version`
- * in the home whose real path is `home`. Each place before
- * `/versions/<version>` resolves to its real path first, so a home named
- * through a link counts. When none resolves, nothing proves the tree belongs
- * to another home, so it counts.
+ * in the home whose real path is `home`. Each mention counts on its own:
+ * the places before it resolve to their real paths, so a home named through
+ * a link counts. A mention none of whose places resolves counts too, since
+ * nothing proves its tree belongs to another home.
  */
 const namesTreeOf = (home: string, version: string) => (text: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const marker = `/versions/${version}`;
-    if (!new RegExp(`${literally(marker)}(/| |$)`, "u").test(text))
-      return false;
-    const real = yield* Effect.forEach(pathsBefore(text, marker), (path) =>
-      Effect.option(fileSystem.realPath(path)),
+    const mentions = pathsBefore(text, `/versions/${version}`);
+    const found = yield* Effect.forEach(mentions, (paths) =>
+      Effect.map(
+        Effect.forEach(paths, (path) =>
+          Effect.option(fileSystem.realPath(path)),
+        ),
+        (real) => {
+          const resolved = real.flatMap(Option.toArray);
+          return resolved.length === 0 || resolved.includes(home);
+        },
+      ),
     );
-    const resolved = real.flatMap(Option.toArray);
-    return resolved.length === 0 || resolved.includes(home);
+    return found.includes(true);
   });
 
 /** The installed versions whose tree holds the selected Node.js, as written or through its links. */
@@ -264,9 +257,8 @@ const skipped = (reason: string): PruneReport => ({
   skipped: `${reason} Nothing was removed.`,
 });
 
-/** The keep rules applied to what the home holds now, its restore point and the tree of the selected Node.js. */
+/** The keep rules applied to what the home holds now and the tree of the selected Node.js. */
 const keepersIn = (
-  layout: ReleaseLayout,
   input: Omit<HomeFacts, "selection"> & {
     readonly command: readonly string[];
     readonly home: string;
@@ -285,7 +277,7 @@ const keepersIn = (
         interpreter,
       ),
       ...(previous === undefined ? {} : { previous }),
-      restorePoint: yield* restorePointVersions(layout),
+      restorePoint: input.restorePoint,
       unfinished: input.unfinished,
     });
   });
@@ -303,8 +295,9 @@ export type PruneInput = {
 /**
  * Removes every completed install the home does not keep (`keepersOf`) and
  * no running process uses, then the leftovers of earlier removals. It reads
- * everything first: when it cannot read the facts, the restore point or the
- * real path of the home, or the home selects no version, it removes nothing,
+ * everything first: when it cannot read the facts (the restore point among
+ * them) or the real path of the home, or the home selects no version, it
+ * removes nothing,
  * and a version whose process check fails stays. The caller holds the
  * install lock. It never fails; it reports what it removed, what it failed
  * to remove and why each other version stays.
@@ -316,7 +309,7 @@ export const pruneVersions = (layout: ReleaseLayout, input: PruneInput) =>
     const { installed, leftovers, selection } = facts;
     if (selection === undefined) return skipped("No version is selected.");
     const home = yield* fileSystem.realPath(layout.root);
-    const keepers = yield* keepersIn(layout, {
+    const keepers = yield* keepersIn({
       ...facts,
       command: input.command,
       home,
