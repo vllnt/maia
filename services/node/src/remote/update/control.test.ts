@@ -95,6 +95,12 @@ const refusal = async <TValue>(
     : { code: error.error.code, message: error.error.message };
 };
 
+/** A state file whose last run found a release at `time`. */
+const checkedAt = (time: number) => ({
+  available: { ...AVAILABLE, checkedAt: time },
+  nodes: {},
+});
+
 describe("updater overview", () => {
   it("is empty and running before the updater has recorded anything", async () => {
     expect(await run(readOverview(files))).toEqual({
@@ -192,28 +198,32 @@ describe("updater overview", () => {
   });
 
   it.each([
-    [
-      "a check time",
-      { available: { ...AVAILABLE, checkedAt: 1e20 }, nodes: {} },
-    ],
+    ["a check time", checkedAt(1e20)],
+    ["the largest time a date holds", checkedAt(8.64e15)],
+    ["the first time past year 9999", checkedAt(253_402_300_800_000)],
+    ["a time before 1970", checkedAt(-1)],
     [
       "a reached time",
       { nodes: { [KEY_A]: { reachedAt: 1e20, version: VERSION } } },
     ],
-  ])(
-    "refuses %s no date can hold as an invalid state file",
-    async (_name, state) => {
-      await seed(state);
-      const failures = [
-        await refusal(readOverview(files)),
-        await refusal(readCheck(files, "default")),
-      ];
-      expect(failures.map((failure) => failure?.message)).toEqual([
-        expect.stringMatching(/state file.*is invalid/u),
-        expect.stringMatching(/state file.*is invalid/u),
-      ]);
-    },
-  );
+  ])("refuses %s as an invalid state file", async (_name, state) => {
+    await seed(state);
+    const failures = [
+      await refusal(readOverview(files)),
+      await refusal(readCheck(files, "default")),
+    ];
+    expect(failures.map((failure) => failure?.message)).toEqual([
+      expect.stringMatching(/state file.*is invalid/u),
+      expect.stringMatching(/state file.*is invalid/u),
+    ]);
+  });
+
+  it("reads the last millisecond of year 9999 as ISO text", async () => {
+    await seed(checkedAt(253_402_300_799_999));
+    expect(await run(readCheck(files, "default"))).toMatchObject({
+      available: { checkedAt: "9999-12-31T23:59:59.999Z" },
+    });
+  });
 
   it("refuses a state file it cannot read, without naming its path", async () => {
     await seed("not the state shape");

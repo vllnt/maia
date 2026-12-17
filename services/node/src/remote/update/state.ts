@@ -15,9 +15,17 @@ import { requireTrustedPath } from "./lock.js";
 const MAX_STATE_BYTES = 64 * 1024;
 const STATE_MODE = 0o600;
 
-/** Epoch milliseconds a date can hold (±8.64e15), so a time read back never fails to convert. */
+/**
+ * Epoch milliseconds from 1970 to the end of year 9999. The updater writes
+ * clock times, so an earlier one is corruption; a later one has no
+ * 4-digit-year ISO form, which every time a client reads must have (the
+ * protocol's recorded-at schema).
+ */
 const epochMillisSchema = Schema.Number.check(
-  Schema.isBetween({ maximum: 8.64e15, minimum: -8.64e15 }),
+  Schema.isBetween({
+    maximum: Date.UTC(9999, 11, 31, 23, 59, 59, 999),
+    minimum: 0,
+  }),
 );
 
 /**
