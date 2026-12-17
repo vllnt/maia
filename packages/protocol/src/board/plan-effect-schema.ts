@@ -7,12 +7,10 @@ import { MAX_NODE_API_BODY_BYTES } from "../local-node/node-api/index.js";
 import { validateTaskDependencyGraph } from "../orchestration/effect-schema.js";
 import { MAX_ORCHESTRATION_TASKS_PER_RUN } from "../orchestration/index.js";
 
-import {
-  boardPathEffectSchema,
-  boardTextEffectSchema,
-} from "./model-effect-schema.js";
+import { boardPathEffectSchema } from "./model-effect-schema.js";
 import {
   asField,
+  boardTaskTextEffectSchema,
   labelsEffectSchema,
   needsEffectSchema,
   request,
@@ -62,7 +60,7 @@ export const boardPlanTaskEffectSchema = Schema.Struct({
   labels: Schema.optional(labelsEffectSchema),
   needs: Schema.optional(needsEffectSchema),
   path: boardPathEffectSchema,
-  text: boardTextEffectSchema,
+  text: boardTaskTextEffectSchema,
 });
 type PlanTask = typeof boardPlanTaskEffectSchema.Type;
 

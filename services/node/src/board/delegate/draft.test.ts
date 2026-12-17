@@ -1,4 +1,4 @@
-import { MAX_GOAL_DOD_LINES } from "@maiaos/protocol";
+import { hasControlCharacter, MAX_GOAL_DOD_LINES } from "@maiaos/protocol";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -65,6 +65,22 @@ describe("a delegation's goal draft", () => {
       { text: "Tests pass" },
       { text: "Step 0" },
     ]);
+  });
+
+  it("drafts a goal with text from a task that is only whitespace, and checklist lines without invisible characters", () => {
+    expect(goalDraftOf({ ...task, text: "   " })).toEqual({
+      dod: [{ text: DEFAULT_DELEGATE_DOD }],
+      text: "Work on board task task_01.",
+    });
+    expect(goalDraftOf({ ...task, text: "\n\n" }).text).toBe(
+      "Work on board task task_01.",
+    );
+    const { dod } = goalDraftOf({
+      ...task,
+      text: "Clean title\n- [ ] check \u202Eitem\n- [ ] \u200B\n- [ ] emoji \u200D ok",
+    });
+    expect(dod).toEqual([{ text: "check item" }, { text: "emoji \u200D ok" }]);
+    expect(dod?.some(({ text }) => hasControlCharacter(text))).toBe(false);
   });
 
   it("renders untrusted text, title and checklist inside one escaped fence with the Node's own line", () => {

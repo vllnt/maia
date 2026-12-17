@@ -1,6 +1,7 @@
 import {
   type BoardTask,
   type BoardTaskDelegatePreviewResult,
+  isControlCharacter,
   MAX_GOAL_DOD_LINES,
   MAX_GOAL_LINE_BYTES,
 } from "@maiaos/protocol";
@@ -13,10 +14,20 @@ const utf8 = new TextEncoder();
 /** An open checklist line: `- [ ] text` or `* [ ] text`. */
 const OPEN_ITEM = /^\s*[-*]\s+\[ \]\s+(\S.*)$/u;
 
-/** Whole characters of `line`, with control characters dropped, within the goal line bound. */
+/**
+ * Whole characters of `line` within the goal line bound, with every
+ * character a goal line refuses dropped: terminal controls, separators
+ * and invisible format characters such as a bidirectional override.
+ */
 const goalLineOf = (line: string): string =>
   Array.from(
-    new Intl.Segmenter().segment(line.replaceAll(/\p{Cc}/gu, "").trim()),
+    new Intl.Segmenter().segment(
+      Array.from(line, (character) =>
+        isControlCharacter(character) ? "" : character,
+      )
+        .join("")
+        .trim(),
+    ),
     ({ segment }) => segment,
   ).reduce(
     (kept, character) =>
@@ -53,8 +64,9 @@ const escaped = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
- * The goal a delegated Session starts with. A person's task gives its text
- * and its open checklist lines as the definition of done. An untrusted
+ * The goal a delegated Session starts with. A person's task gives its text,
+ * or a line naming the task when its text holds nothing but whitespace, and its open
+ * checklist lines as the definition of done. An untrusted
  * task gives the Node's own instruction and default line, and its whole
  * text, title included, as escaped data inside a fence.
  */
@@ -71,4 +83,10 @@ export const goalDraftOf = (
           "</untrusted-task-text>",
         ].join("\n"),
       }
-    : { dod: dodOf(task.text), text: task.text };
+    : {
+        dod: dodOf(task.text),
+        text:
+          task.text.trim().length > 0
+            ? task.text
+            : `Work on board task ${task.id}.`,
+      };
