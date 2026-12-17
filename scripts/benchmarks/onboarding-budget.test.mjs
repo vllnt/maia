@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { PassThrough } from "node:stream";
 import test from "node:test";
 
 import { CODEX_DRIVER_MODELS } from "../../apps/web/e2e/codex-driver.ts";
@@ -17,6 +18,8 @@ import { runRepositoryGit } from "../lib/process.mjs";
 import { baseVariable } from "../quality/change-scope.mjs";
 
 import {
+  answerQuestions,
+  at,
   cannotDrive,
   driveFlow,
   onboardingCodex,
@@ -299,36 +302,99 @@ void test("the drive's stand-in opens a host-authority thread with the posture i
 });
 
 /**
- * Holds the event loop, as a loaded host does, until `marker` exists and
- * half a second more, so a terminal's last output arrives after it ended.
+ * Whether the process whose PID `marker` holds has ended: gone, or a zombie
+ * the held event loop has not reaped yet.
+ * @param {string} marker
  */
-const holdUntil = (
-  /** @type {string} */ marker,
-  deadline = Date.now() + 10_000,
-) => {
-  const pause = new Int32Array(new SharedArrayBuffer(4));
-  if (existsSync(marker) || Date.now() > deadline) {
-    Atomics.wait(pause, 0, 0, 500);
-    return;
-  }
-  Atomics.wait(pause, 0, 0, 10);
-  holdUntil(marker, deadline);
+const processEnded = (marker) => {
+  if (!existsSync(marker)) return false;
+  const stat = `/proc/${readFileSync(marker, "utf8")}/stat`;
+  if (!existsSync(stat)) return true;
+  const state = readFileSync(stat, "utf8").split(") ").at(1) ?? "";
+  return state.startsWith("Z");
 };
 
-void test("the drive judges a terminal whose output it reads after the terminal ended by its exit code", async () => {
+/**
+ * Holds the event loop, as a loaded host does, until the process `marker`
+ * names has ended, and fails past `deadline`.
+ * @param {string} marker @param {number} deadline
+ */
+const holdUntilEnded = (marker, deadline) => {
+  if (processEnded(marker)) return;
+  assert.ok(Date.now() < deadline, "script(1) did not end within 10 s");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  holdUntilEnded(marker, deadline);
+};
+
+/**
+ * Runs `line` through `onTerminal` and holds the event loop until
+ * `script(1)` ended, so the drive reads all the line's output after the
+ * terminal closed its input. The line first writes its parent's PID,
+ * `script`'s, to a file.
+ * @param {string} line
+ */
+const afterTerminalEnded = (line) => {
   const directory = mkdtempSync(join(tmpdir(), "onboarding-terminal-"));
-  try {
-    const marker = join(directory, "ended");
-    const pending = onTerminal(`printf 'done\\n'; : > '${marker}'`, {
-      cwd: directory,
-      environment: process.env,
-    });
-    holdUntil(marker);
-    const { output } = await pending;
-    assert.match(output, /done/u);
-  } finally {
+  const marker = join(directory, "script-pid");
+  const pending = onTerminal(
+    `printf '%s' "$PPID" > '${marker}.next'; mv '${marker}.next' '${marker}'; ${line}`,
+    { cwd: directory, environment: process.env },
+  );
+  holdUntilEnded(marker, Date.now() + 10_000);
+  return pending.finally(() => {
     rmSync(directory, { force: true, recursive: true });
-  }
+  });
+};
+
+/** Skips a test where no util-linux script(1) runs lines on a terminal. @param {import("node:test").TestContext} context */
+const needsTerminal = (context) => {
+  const reason = cannotDrive(false);
+  if (reason !== undefined) context.skip(reason);
+  return reason === undefined;
+};
+
+void test("the drive judges a line whose output it reads after the terminal ended by its exit code", async (context) => {
+  if (!needsTerminal(context)) return;
+  const { output, questions } = await afterTerminalEnded("printf 'done\\n'");
+  assert.match(output, /done/u);
+  assert.equal(questions, 0);
+  await assert.rejects(
+    afterTerminalEnded("printf 'boom\\n'; exit 7"),
+    /exited with 7/u,
+  );
+});
+
+void test("the drive fails a line that ended before it read the answer to its question", async (context) => {
+  if (!needsTerminal(context)) return;
+  await assert.rejects(
+    afterTerminalEnded("printf 'Use them? [y/N] \\n'"),
+    /ended before it read the answer/u,
+  );
+});
+
+void test("the drive stops a terminal whose input fails other than by EPIPE", () => {
+  const child = {
+    pid: undefined,
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+  };
+  const seen = { output: "", questions: 0, undelivered: false };
+  const failures = /** @type {unknown[]} */ ([]);
+  answerQuestions(child, seen, (error) => failures.push(error));
+  child.stdin.emit(
+    "error",
+    Object.assign(new Error("gone"), { code: "EPIPE" }),
+  );
+  child.stdin.emit("error", Object.assign(new Error("bad"), { code: "EBADF" }));
+  assert.equal(
+    seen.undelivered,
+    true,
+    "an EPIPE leaves the answer undelivered",
+  );
+  assert.deepEqual(
+    failures.map((error) => at(error, ["code"])),
+    ["EBADF"],
+  );
 });
 
 void test("a live drive of the flow on the built Node runs the page's commands and asks its questions", async (context) => {
