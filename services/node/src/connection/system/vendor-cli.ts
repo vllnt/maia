@@ -69,6 +69,11 @@ export type VendorCliService = {
   /** The maia a Session runs; never fails, like `detect`. */
   readonly sessionCli: () => Effect.Effect<SessionCli>;
   readonly sha256: (path: string) => Effect.Effect<Option.Option<string>>;
+  /**
+   * What `--version` of the CLI at `path` prints, read as `detect` reads it;
+   * none when it hangs past the deadline, fails or prints no version.
+   */
+  readonly version: (path: string) => Effect.Effect<Option.Option<string>>;
 };
 
 export type SessionCli = NonNullable<ConnectionDetectResult["sessionCli"]>;
@@ -323,15 +328,22 @@ const signInWith = (
   return reading.kind === "unreadable" ? { auth: "unknown" } : signIn;
 };
 
-const versionOf = (version: Option.Option<Run>) =>
-  Option.match(
-    Option.flatMap(version, (result) =>
-      Option.fromNullishOr(
-        result.exitCode === 0 ? parseVersion(result.stdout) : undefined,
-      ),
+const parsedVersion = (version: Option.Option<Run>) =>
+  Option.flatMap(version, (result) =>
+    Option.fromNullishOr(
+      result.exitCode === 0 ? parseVersion(result.stdout) : undefined,
     ),
-    { onNone: () => ({}), onSome: (value) => ({ version: value }) },
   );
+
+/** The version `--version` of the CLI at `path` prints, within the deadline. */
+const versionAt = (context: Context, path: string) =>
+  Effect.map(run(context, path, ["--version"]), parsedVersion);
+
+const versionOf = (version: Option.Option<Run>) =>
+  Option.match(parsedVersion(version), {
+    onNone: () => ({}),
+    onSome: (value) => ({ version: value }),
+  });
 
 /**
  * One render in its own temporary home holding the sentinel Skill and nothing
@@ -560,14 +572,14 @@ export const makeVendorCliService = (
       systemDirectories: input.systemDirectories ?? SYSTEM_DIRECTORIES,
       timeout: input.timeout ?? DEFAULT_TIMEOUT,
     };
-    const readers = yield* Semaphore.make(2);
+    const read = (yield* Semaphore.make(2)).withPermits(1);
     const detect = detectWith(context);
     const sessionCli = sessionCliWith(context, input.maiaVersion);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
-      detect: (executor, options) =>
-        readers.withPermits(1)(detect(executor, options)),
-      sessionCli: () => readers.withPermits(1)(sessionCli()),
+      detect: (executor, options) => read(detect(executor, options)),
+      sessionCli: () => read(sessionCli()),
       sha256: sha256With(context, cache),
+      version: (path) => read(versionAt(context, path)),
     };
   });

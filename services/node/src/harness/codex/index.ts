@@ -31,6 +31,10 @@ export {
   codexHostApprovalPolicy,
   codexSessionEnvironment,
 } from "./session-launch.js";
-export { requireSupportedCodexVersion } from "./session-protocol.js";
+export {
+  isSupportedCodexVersion,
+  requireSupportedCodexVersion,
+  unsupportedCodexVersion,
+} from "./session-protocol.js";
 export { runCodexHandshake } from "./transport/index.js";
 export { codexUsageFromResponses } from "./usage/index.js";

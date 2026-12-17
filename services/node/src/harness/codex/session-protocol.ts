@@ -84,7 +84,8 @@ const limitsSchema = Schema.Struct({
 const invalid = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("frame_invalid", message);
 
-const versionAtLeast = (version: string): boolean => {
+/** Whether a Codex version reaches the oldest app-server protocol Maia qualified. */
+export const isSupportedCodexVersion = (version: string): boolean => {
   const parts = version.split(".").map(Number);
   const [major = 0, minor = 0, patch = 0] = parts;
   const [minimumMajor, minimumMinor, minimumPatch] =
@@ -93,6 +94,13 @@ const versionAtLeast = (version: string): boolean => {
   if (minor !== minimumMinor) return minor > minimumMinor;
   return patch >= minimumPatch;
 };
+
+/** The refusal of a Codex older than the oldest qualified app-server protocol. */
+export const unsupportedCodexVersion = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    `Codex is older than ${MINIMUM_CODEX_SESSION_VERSION.join(".")}, the oldest app-server protocol Maia qualified.`,
+  );
 
 /**
  * Codex's version from its user agent, at most five digits a part: the
@@ -108,14 +116,9 @@ export const requireSupportedCodexVersion = (
   const version = VERSION.exec(userAgent ?? "")?.[1];
   if (version === undefined)
     return Effect.fail(invalid("Codex reported no version Maia can read."));
-  return versionAtLeast(version)
+  return isSupportedCodexVersion(version)
     ? Effect.succeed(version)
-    : Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          `Codex is older than ${MINIMUM_CODEX_SESSION_VERSION.join(".")}, the oldest app-server protocol Maia qualified.`,
-        ),
-      );
+    : Effect.fail(unsupportedCodexVersion());
 };
 
 export const requireCodexAccount = (

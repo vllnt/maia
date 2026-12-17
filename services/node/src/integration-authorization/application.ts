@@ -2,8 +2,12 @@ import { createHash } from "node:crypto";
 
 import type { CommandReceipt } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Effect, Semaphore } from "effect";
+import { Effect, Option, Semaphore } from "effect";
 
+import {
+  isSupportedCodexVersion,
+  unsupportedCodexVersion,
+} from "../harness/codex/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
 import type { AcpEntry } from "../harness/registry/index.js";
 import {
@@ -96,6 +100,13 @@ export type IntegrationAuthorizationApplication = {
   readonly acpProvenance?: AcpExecutableProvenanceOptions;
   /** Where Claude Code planning finds and snapshots `claude`; absent disables it. */
   readonly claudeCode?: ClaudeCodeExecutableSource;
+  /**
+   * What `--version` of the Codex at a path prints within its deadline; none
+   * when it hangs, fails or prints no version. Absent refuses Codex plans.
+   */
+  readonly codexVersion?: (
+    path: string,
+  ) => Effect.Effect<Option.Option<string>>;
   readonly database: NodeDatabaseResource;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly manager: ProcessResourceManagerService;
@@ -248,6 +259,28 @@ const settlementRequestDigestFor = (
   outcome: "cleanup_unknown" | "revoked",
 ): string => sha256(JSON.stringify({ commandId, outcome }));
 
+/**
+ * Refuses a Codex that is older than the oldest app-server protocol Maia
+ * qualified, or that reports no version in time, before a person approves
+ * a target every Session would refuse.
+ */
+const requireSupportedCodex = Effect.fn(
+  "IntegrationAuthorization.requireSupportedCodex",
+)(function* (application: IntegrationAuthorizationApplication, path: string) {
+  if (application.codexVersion === undefined)
+    return yield* Effect.fail(integrationUnavailable("Codex"));
+  const version = yield* application.codexVersion(path);
+  if (Option.isNone(version))
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "Codex did not report its version in time. Check that 'codex --version' answers, then plan again.",
+      ),
+    );
+  if (!isSupportedCodexVersion(version.value))
+    return yield* Effect.fail(unsupportedCodexVersion());
+});
+
 const inspectResolvedCodex = Effect.fn(
   "IntegrationAuthorization.inspectResolvedCodex",
 )(function* (application: IntegrationAuthorizationApplication) {
@@ -268,6 +301,7 @@ const inspectResolvedCodex = Effect.fn(
   ) {
     return yield* Effect.fail(integrationUnavailable("Codex"));
   }
+  yield* requireSupportedCodex(application, resolution.executable.path);
   return identity;
 });
 

@@ -19,7 +19,7 @@ import {
   integrationStatusAntigravityResultSchema,
   integrationStatusClaudeCodeResultSchema,
 } from "@maiaos/protocol";
-import { Effect, Ref } from "effect";
+import { Effect, Option, Ref } from "effect";
 import { expect } from "vitest";
 
 import { ANTIGRAVITY_ACP_ENTRY } from "../harness/registry/index.js";
@@ -454,4 +454,76 @@ it.effect(
       );
       expect(replaced.code).toBe("transport_failed");
     }).pipe(Effect.scoped),
+);
+
+/** A Codex the resolver found, whose `--version` reads as `version`. */
+const withCodex = Effect.fn(function* (
+  application: IntegrationAuthorizationApplication,
+  root: string,
+  version: Option.Option<string>,
+) {
+  const directory = join(
+    yield* Effect.promise(() => realpath(root)),
+    "codex-bin",
+  );
+  const path = join(directory, "codex");
+  yield* Effect.promise(async () => {
+    await mkdir(directory);
+    await writeFile(path, nativeAgyBytes(), { mode: 0o755 });
+  });
+  const stat = yield* Effect.promise(() => lstat(path, { bigint: true }));
+  const executable = {
+    device: stat.dev.toString(),
+    executableName: "codex",
+    inode: stat.ino.toString(),
+    path,
+    sizeBytes: stat.size.toString(),
+  };
+  return {
+    ...application,
+    codexVersion: () => Effect.succeed(version),
+    installedHarnesses: {
+      ...application.installedHarnesses,
+      resolveCodexForAuthorization: () =>
+        Effect.succeed({ executable, state: "resolved" as const }),
+    },
+  } satisfies IntegrationAuthorizationApplication;
+});
+
+const planCodex = (application: IntegrationAuthorizationApplication) =>
+  planVendorIntegration(application, codexIntegrationApplication, {
+    commandId: "command_plan_codex",
+    requestDigest: digest("digest_plan_codex"),
+  });
+
+it.effect.each([
+  {
+    message: /older than 0\.153\.0/u,
+    reports: "an old version",
+    version: Option.some("0.0.1"),
+  },
+  {
+    message: /did not report its version/u,
+    reports: "no version in time",
+    version: Option.none<string>(),
+  },
+])("refuses to plan a Codex that reports $reports", ({ message, version }) =>
+  Effect.gen(function* () {
+    const { application, root } = yield* openApplication;
+    const refused = yield* Effect.flip(
+      planCodex(yield* withCodex(application, root, version)),
+    );
+    expect(refused.code).toBe("configuration_invalid");
+    expect(refused.message).toMatch(message);
+  }),
+);
+
+it.effect("plans a Codex at the oldest supported version", () =>
+  Effect.gen(function* () {
+    const { application, root } = yield* openApplication;
+    const plan = yield* planCodex(
+      yield* withCodex(application, root, Option.some("0.153.0")),
+    );
+    expect(plan.target.executableIdentity.sizeBytes).toBe("64");
+  }),
 );

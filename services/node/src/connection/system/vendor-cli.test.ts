@@ -497,3 +497,26 @@ describe("installed vendor CLI detection", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("the version of a CLI at a path", () => {
+  it.live(
+    "reads what --version prints, and none when it hangs past the deadline",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const old = join(fakes.bin, "codex-old");
+        const hung = join(fakes.bin, "codex-hung");
+        yield* Effect.promise(async () => {
+          await writeFile(old, "#!/bin/sh\necho 'codex-cli 0.0.1'\n", {
+            mode: 0o755,
+          });
+          await writeFile(hung, "#!/bin/sh\nexec /bin/sleep 30\n", {
+            mode: 0o755,
+          });
+        });
+        const cli = yield* detector(fakes, { timeout: Duration.millis(400) });
+        expect(yield* cli.version(old)).toEqual(Option.some("0.0.1"));
+        expect(yield* cli.version(hung)).toEqual(Option.none());
+      }).pipe(Effect.scoped),
+  );
+});
