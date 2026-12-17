@@ -257,6 +257,13 @@ export const boardTaskEffectSchema = Schema.Struct({
 export const asField = { as: Schema.optional(boardAgentNameEffectSchema) };
 const changeFields = { commandId: id, expectedRevision: revisionEffectSchema };
 
+/** A task's text: board text with more than whitespace, since a delegation makes it the goal of a Session. */
+export const boardTaskTextEffectSchema = boardTextEffectSchema.check(
+  Schema.makeFilter((value) => value.trim().length > 0, {
+    expected: "task text that is not only whitespace",
+  }),
+);
+
 /** A root message at a path: what a post and a task both start from. */
 export const postFields = {
   ...asField,
@@ -275,6 +282,7 @@ export const postFields = {
 export const boardTaskCreateToolInputEffectSchema = Schema.Struct({
   ...postFields,
   needs: Schema.optional(needsEffectSchema),
+  text: boardTaskTextEffectSchema,
 });
 
 /**
@@ -362,7 +370,7 @@ export const boardTaskUpdateParametersEffectSchema = Schema.Struct({
   priority: Schema.optional(boardTaskPriorityEffectSchema),
   state: Schema.optional(Schema.Literals(["accepted", "claimed", "in_review"])),
   taskId: id,
-  text: Schema.optional(boardTextEffectSchema),
+  text: Schema.optional(boardTaskTextEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) =>

@@ -35,6 +35,23 @@ const shown = (store: ReturnType<typeof setup>["store"], taskId: string) =>
 
 describe("a person's delegation of a task to a new Session", () => {
   it.effect(
+    "previews a task whose checklist lines hold invisible or bidirectional characters",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        const services = delegateServices(
+          store,
+          delegateSessions(database).sessions,
+        );
+        const task = yield* createTask(store, {
+          text: "Clean title\n- [ ] check \u202Eitem\n- [ ] \u200B",
+        });
+        const preview = yield* previewDelegation(services, task);
+        expect(preview.goal.dod).toEqual([{ text: "check item" }]);
+      }),
+  );
+
+  it.effect(
     "creates the Session with the task's goal, then claims the task for it with a link and an activity entry",
     () =>
       Effect.gen(function* () {

@@ -3,7 +3,7 @@
   "shards": {
     "agents.lock.json": "sha256:c7471c3dcf31927d3d2a6cc1f8cb14aa654c56a3bda502abced7f15ae6bfe27c",
     "approval.lock.json": "sha256:852e3ff1cb37434e59b0315bccb64e78747d30592bd679dff7061c1f1e680bf0",
-    "board.lock.json": "sha256:a2e16723ae58545e16e1222fcc14a52a492991b1eded0ec5172f50b1289dabe8",
+    "board.lock.json": "sha256:6b6ffce425e59303f536ca53d96ae93159f8d7b687ea15f63c09375677be45b0",
     "browser.lock.json": "sha256:4450872359495c824afc5db7a4d79c4deb491250132aa36b6f9dc004de373aaa",
     "connection.lock.json": "sha256:24e2a0ea831f56d2211d9fe1547482d9905cc60b148dd38e88f7024d4848b9dd",
     "discovery.lock.json": "sha256:25f5da57b461b61ca80e2565632f8a4a2cb0693c600e15a4922811e360adf9f5",
