@@ -1913,9 +1913,11 @@ finish; digests that ignore the command ID or are not `sha256:`; a
 Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
-`preview-stop.test.mjs` runs the preview-stop verifier on the record in
-`scripts/fixtures/bench-stories/preview-stop.json` and the Node's answer
-to `maia session show`, and fails it, for its own reason, on a dev
+`preview-stop.test.mjs` runs the preview-stop verifier on what the
+published 0.1.0-canary.440 did, recorded in
+`scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
+the Node's answer to `maia session show`. It fails the verifier, for
+its own reason, on a dev
 server process left running, a start that answered as if the server
 listened, failed with another code or printed none, a failed stop, a
 Session the Node still runs, a run that recorded no Session, and a

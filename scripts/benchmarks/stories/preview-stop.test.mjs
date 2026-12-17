@@ -21,7 +21,7 @@ import { runCommand } from "../../lib/process.mjs";
  *
  * @typedef {{ code?: unknown; error?: unknown }} Exit
  * @typedef {{ after?: unknown; before?: unknown; session?: unknown; start: Exit; stop: Exit }} Run
- * @typedef {{ body: { ok: boolean; result: { session: Record<string, unknown> } }; status?: number }} Reply
+ * @typedef {{ body: { ok: boolean; result: { result: { session: Record<string, unknown> } } }; status?: number }} Reply
  * @typedef {Array<[string, Reply]>} World
  * @typedef {Readonly<{ record?: boolean; run?: (run: Run) => void; world?: (world: World) => void }>} Change one case's change
  */
@@ -130,7 +130,8 @@ const MISTAKES = [
     {
       world: (world) => {
         const [, reply] = world[0] ?? [];
-        if (reply !== undefined) reply.body.result.session.state = "running";
+        if (reply !== undefined)
+          reply.body.result.result.session.state = "running";
       },
     },
     /the Session is "running", not stopped/u,
