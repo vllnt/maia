@@ -5,7 +5,7 @@ import {
   type AttachedFile,
   attachmentText,
 } from "../../attachment-text/index.js";
-import { compareVersions } from "../../connection/version/index.js";
+import { compareVersions, isVersion } from "../../connection/version/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -102,17 +102,24 @@ export const unsupportedCodexVersion = (): NodeRuntimeError =>
   );
 
 /**
- * Codex's version from its user agent, at most five digits a part: the
- * version reaches failures and stored runs, so it never carries a long run
- * of vendor digits.
+ * Codex's version from its user agent: the whole token after `maia_node/`,
+ * read as SemVer 2.0.0 with at most five digits a core part. The version
+ * reaches failures and stored runs, so it never carries a long run of vendor
+ * digits.
  */
-const VERSION = /^maia_node\/(\d{1,5}\.\d{1,5}\.\d{1,5})(?!\d)/u;
+const VERSION = /^maia_node\/([0-9A-Za-z.+-]{1,64})(?=\s|$)/u;
+const BOUNDED_CORE = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+]|$)/u;
+
+const readableVersion = (version: string | undefined) =>
+  version !== undefined && BOUNDED_CORE.test(version) && isVersion(version)
+    ? version
+    : undefined;
 
 export const requireSupportedCodexVersion = (
   result: unknown,
 ): Effect.Effect<string, NodeRuntimeError> => {
   const userAgent = decodeWith(initializeSchema)(result)?.userAgent;
-  const version = VERSION.exec(userAgent ?? "")?.[1];
+  const version = readableVersion(VERSION.exec(userAgent ?? "")?.[1]);
   if (version === undefined)
     return Effect.fail(invalid("Codex reported no version Maia can read."));
   return isSupportedCodexVersion(version)
