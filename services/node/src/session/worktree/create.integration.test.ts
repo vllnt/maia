@@ -12,16 +12,22 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import {
+  type FolderProbe,
+  makeRepositoryReadoption,
+  openOwnedDirectory,
   type Readoption,
   RepositoryReadoption,
 } from "../../project-workspace/repository/index.js";
-import { listRecordedRepositories } from "../../project-workspace/storage/index.js";
+import {
+  listRecordedRepositories,
+  readoptRenumberedVolumes,
+} from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/contract/index.js";
 import { verifyProcessLaunchAuthority } from "../../runtime/process/resource/launch/index.js";
@@ -763,14 +769,19 @@ const readoptedEvents = (database: DatabaseSync) =>
     .all()
     .map(({ payload }) => JSON.parse(String(payload)) as unknown);
 
-/** The Node's start, up to the Sessions it resumes: it re-adopts renumbered volumes first. */
-const start = (fixture: Fixture) =>
+/** The Node's start, up to the Sessions it resumes: it re-adopts renumbered volumes first, reading folders through `probe`. */
+const start = (fixture: Fixture, probe: FolderProbe = openOwnedDirectory) =>
   Effect.runPromise(
     reconcileSessionActivations({
       database: fixture.database,
       inspector: fixture.inspector,
       runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
-    }),
+    }).pipe(
+      Effect.provideService(
+        RepositoryReadoption,
+        makeRepositoryReadoption(probe),
+      ),
+    ),
   );
 
 const identityOf = async (path: string) => {
@@ -1042,28 +1053,34 @@ describe("a volume a reboot renumbered", () => {
       Effect.runPromise(
         Effect.gen(function* () {
           const proof = yield* RepositoryReadoption;
-          return yield* Effect.forEach(
-            listRecordedRepositories(storeConnection(database)),
-            proof.prove,
+          return yield* proof.prove(
+            listRecordedRepositories(storeConnection(database)).recorded,
           );
         }),
       );
     database.exec(`UPDATE execution_worktree_identities
       SET git_directory_device = CAST(git_directory_device AS INTEGER) + 1`);
     expect(await prove()).toEqual([
-      Option.some(expect.objectContaining({ worktrees: [] })),
+      {
+        kind: "readopt",
+        readoption: expect.objectContaining({ worktrees: [] }),
+      },
     ]);
 
     database.exec(`UPDATE repositories
       SET git_common_device = CAST(git_common_device AS INTEGER) + 1`);
-    expect(await prove()).toEqual([Option.none()]);
+    expect(await prove()).toEqual([
+      expect.objectContaining({ kind: "refused", reason: "unproven" }),
+    ]);
   });
 
   it("moves nothing and records no event for a repository whose row changed after the proof", async () => {
     const fixture = await fixtureWith();
     using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
     recordBeforeReboot(database);
-    const [recorded] = listRecordedRepositories(storeConnection(database));
+    const [recorded] = listRecordedRepositories(
+      storeConnection(database),
+    ).recorded;
     if (recorded === undefined) throw new Error("No repository.");
     const stale: Readoption = {
       from: recorded.rootIdentity.device,
@@ -1079,11 +1096,192 @@ describe("a volume a reboot renumbered", () => {
       await Effect.runPromise(
         fixture.database.readoptRenumberedVolumes.pipe(
           Effect.provideService(RepositoryReadoption, {
-            prove: () => Effect.succeed(Option.some(stale)),
+            prove: () =>
+              Effect.succeed([{ kind: "readopt", readoption: stale }]),
           }),
         ),
       ),
     ).toBe(0);
     expect(readoptedEvents(database)).toEqual([]);
+  });
+
+  it("starts with a repository whose recorded time does not read, keeps that one as it was and re-adopts the others", async () => {
+    const fixture = await fixtureWith();
+    const other = join(fixture.root, "other");
+    await mkdir(other, { mode: 0o700 });
+    await runGit(other, ["init", "--quiet"]);
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    insertRepository(database, {
+      common: await identityOf(join(other, ".git")),
+      id: "repository_other",
+      path: other,
+      root: await identityOf(other),
+    });
+    recordBeforeReboot(database);
+    const [corrupt] = repositoryDevices(database);
+    database
+      .prepare(
+        "UPDATE repositories SET created_at = 'not a time' WHERE repository_id = ?",
+      )
+      .run(String(corrupt?.id));
+
+    await start(fixture);
+    expect(
+      listRecordedRepositories(storeConnection(database)).unreadable,
+    ).toEqual([corrupt?.id]);
+    expect(readoptedEvents(database)).toEqual([
+      expect.objectContaining({ subjectId: "repository_other" }),
+    ]);
+    const { device } = await identityOf(other);
+    expect(repositoryDevices(database)).toEqual([
+      corrupt,
+      { device, id: "repository_other" },
+    ]);
+  });
+
+  it("probes a volume that never answers once, refuses its repositories and still re-adopts the others", async () => {
+    const fixture = await fixtureWith();
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    recordBeforeReboot(database);
+    const hung = join(fixture.root, "hung");
+    const volume = await identityOf(fixture.root);
+    const device = String(BigInt(volume.device) + 5n);
+    [
+      ["one", 901],
+      ["two", 903],
+    ].forEach(([name, inode]) => {
+      insertRepository(database, {
+        common: { device, inode: String(Number(inode) + 1) },
+        id: `repository_${String(name)}`,
+        path: join(hung, String(name)),
+        root: { device, inode: String(inode) },
+      });
+    });
+    let hungProbes = 0;
+
+    await start(fixture, (path) => {
+      if (!path.startsWith(hung)) return openOwnedDirectory(path);
+      hungProbes += 1;
+      return Effect.never;
+    });
+    expect(hungProbes).toBe(1);
+    expect(readoptedEvents(database)).toEqual([
+      expect.objectContaining({ subject: "repository" }),
+    ]);
+    expect(repositoryDevices(database).slice(1)).toEqual([
+      { device, id: "repository_one" },
+      { device, id: "repository_two" },
+    ]);
+  });
+
+  it("re-adopts a repository and keeps as it was the worktree whose new identity another live worktree holds", async () => {
+    const fixture = await fixtureWith();
+    await createdSession(fixture, "command_held");
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    recordBeforeReboot(database);
+    const before = worktreeRow(database);
+    const { device } = await identityOf(fixture.repository);
+    // A live worktree recorded on the volume's new number, with the Session worktree's inodes.
+    database.exec("PRAGMA foreign_keys = OFF");
+    database
+      .prepare(
+        `INSERT INTO execution_worktree_identities (checkout_id, workspace_id,
+          repository_id, instance_id, root_path, root_path_key, root_device,
+          root_inode, git_directory, git_directory_key, git_directory_device,
+          git_directory_inode, git_common_directory, git_common_device,
+          git_common_inode, branch, base_revision, head_revision, dirty,
+          ownership_kind, lifecycle_state, revision, observed_at, created_at,
+          updated_at)
+         SELECT 'checkout_held', 'workspace_held', repository_id,
+          'instance_held', root_path || '-held', root_path_key || '-held',
+          :device, root_inode, git_directory || '-held',
+          git_directory_key || '-held', :device, git_directory_inode,
+          git_common_directory, :device, git_common_inode, branch,
+          base_revision, head_revision, dirty, ownership_kind,
+          lifecycle_state, revision, observed_at, created_at, updated_at
+         FROM execution_worktree_identities`,
+      )
+      .run({ device });
+
+    await start(fixture);
+    expect(readoptedEvents(database)).toEqual([
+      expect.objectContaining({ subject: "repository" }),
+    ]);
+    expect(worktreeRow(database)).toEqual(before);
+  });
+
+  it("moves neither of two repositories whose volumes swapped numbers and that share an inode", async () => {
+    const fixture = await fixtureWith();
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    [
+      ["a", "101"],
+      ["b", "102"],
+    ].forEach(([name = "", device = ""]) => {
+      insertRepository(database, {
+        common: { device, inode: "901" },
+        id: `repository_${name}`,
+        path: join(fixture.root, name),
+        root: { device, inode: "900" },
+      });
+    });
+    const before = repositoryDevices(database);
+    const store = storeConnection(database);
+    const recorded = listRecordedRepositories(store).recorded;
+    const readoption = (id: string, from: bigint, to: bigint): Readoption => {
+      const repository = recorded.find(
+        ({ repositoryId }) => repositoryId === id,
+      );
+      if (repository === undefined) throw new Error(`No ${id}.`);
+      return { from, repository, to, worktrees: [] };
+    };
+    const events: unknown[] = [];
+
+    expect(
+      readoptRenumberedVolumes({
+        append: (event) => events.push(event),
+        readoptions: [
+          readoption("repository_a", 101n, 102n),
+          readoption("repository_b", 102n, 101n),
+        ],
+        recordedAt: "2026-12-16T00:00:00.000Z",
+        store,
+      }),
+    ).toEqual({
+      moved: 0,
+      refused: ["repository_a", "repository_b"].map((subjectId) => ({
+        reason: "readopt_cycle",
+        subject: "repository",
+        subjectId,
+      })),
+    });
+    expect(events).toEqual([]);
+    expect(repositoryDevices(database)).toEqual(before);
+  });
+
+  it("fails the whole write, and moves nothing, on a store failure that is not another recorded identity", async () => {
+    const fixture = await fixtureWith();
+    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+    recordBeforeReboot(database);
+    const before = repositoryDevices(database);
+    // A constraint other than UNIQUE, on this connection alone.
+    database.exec(`CREATE TEMP TRIGGER refuse_update
+      BEFORE UPDATE ON main.repositories
+      BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    const store = storeConnection(database);
+    const [repository] = listRecordedRepositories(store).recorded;
+    if (repository === undefined) throw new Error("No repository.");
+    const from = repository.rootIdentity.device;
+
+    const events: unknown[] = [];
+    expect(() =>
+      readoptRenumberedVolumes({
+        append: (event) => events.push(event),
+        readoptions: [{ from, repository, to: from - 2n, worktrees: [] }],
+        recordedAt: "2026-12-16T00:00:00.000Z",
+        store,
+      }),
+    ).toThrow("refused");
+    expect(events).toEqual([]);
+    expect(repositoryDevices(database)).toEqual(before);
   });
 });

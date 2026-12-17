@@ -23,7 +23,7 @@ import type {
   WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/protocol";
-import { Effect, Option, type Semaphore } from "effect";
+import { Cause, Effect, Exit, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
@@ -31,7 +31,10 @@ import {
   wrapStoreRead,
   wrapStoreWrite,
 } from "../../storage/journal/index.js";
-import { storeConnection } from "../../storage/transaction/index.js";
+import {
+  type StoreConnection,
+  storeConnection,
+} from "../../storage/transaction/index.js";
 import type {
   ContainerRequest,
   ContainerResult,
@@ -211,8 +214,40 @@ const makeProjectMutationDatabaseOperations = (
     ),
 });
 
+/** Logs each record that keeps its device although its volume renumbered, and why. */
+const logRefusals = (
+  refusals: readonly {
+    readonly reason: string;
+    readonly repositoryId?: string;
+    readonly subject?: string;
+    readonly subjectId?: string;
+  }[],
+) =>
+  Effect.forEach(refusals, (refusal) =>
+    Effect.logWarning("maia.node.repository_readopt_refused", refusal),
+  );
+
+/** The registered repositories whose volume a reboot renumbered, proven; it logs each one it refuses. */
+const provenReadoptions = Effect.fn("ProjectWorkspace.provenReadoptions")(
+  function* (store: StoreConnection) {
+    const { prove } = yield* RepositoryReadoption;
+    const listed = yield* wrapStoreRead(() => listRecordedRepositories(store));
+    yield* logRefusals(
+      listed.unreadable.map((repositoryId) => ({
+        reason: "record_unreadable",
+        repositoryId,
+      })),
+    );
+    const proofs = yield* prove(listed.recorded);
+    yield* logRefusals(proofs.filter((proof) => proof.kind === "refused"));
+    return proofs.flatMap((proof) =>
+      proof.kind === "readopt" ? [proof.readoption] : [],
+    );
+  },
+);
+
 /**
- * Proves each registered repository's renumbered volume, then records the
+ * Proves the registered repositories' renumbered volumes, then records the
  * new devices under the store's lock. Answers the count of rows it moved.
  */
 const readopt = Effect.fn("ProjectWorkspace.readopt")(function* (
@@ -220,10 +255,7 @@ const readopt = Effect.fn("ProjectWorkspace.readopt")(function* (
   semaphore: Semaphore.Semaphore,
 ) {
   const store = storeConnection(database);
-  const { prove } = yield* RepositoryReadoption;
-  const recorded = yield* wrapStoreRead(() => listRecordedRepositories(store));
-  const proven = yield* Effect.forEach(recorded, prove);
-  const readoptions = proven.flatMap(Option.toArray);
+  const readoptions = yield* provenReadoptions(store);
   if (readoptions.length === 0) return 0;
   const outcome = yield* wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
     readoptRenumberedVolumes({
@@ -235,9 +267,7 @@ const readopt = Effect.fn("ProjectWorkspace.readopt")(function* (
       store,
     }),
   );
-  yield* Effect.forEach(outcome.refused, (refusal) =>
-    Effect.logWarning("maia.node.repository_readopt_refused", refusal),
-  );
+  yield* logRefusals(outcome.refused);
   if (outcome.moved > 0)
     yield* Effect.logInfo("maia.node.repositories_readopted", {
       moved: outcome.moved,
@@ -249,15 +279,15 @@ const makeReadoptDatabaseOperation = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): Pick<ProjectWorkspaceDatabaseOperations, "readoptRenumberedVolumes"> => ({
-  // A failed re-adoption leaves every record unchanged, and checks refuse as before.
-  readoptRenumberedVolumes: Effect.result(readopt(database, semaphore)).pipe(
-    Effect.flatMap((result) =>
-      result._tag === "Success"
-        ? Effect.succeed(result.success)
+  // A failed re-adoption, or a defect in it, leaves every record unchanged
+  // and the Node starting: every check refuses as before.
+  readoptRenumberedVolumes: Effect.exit(readopt(database, semaphore)).pipe(
+    Effect.flatMap((exit) =>
+      Exit.isSuccess(exit)
+        ? Effect.succeed(exit.value)
         : Effect.as(
             Effect.logWarning("maia.node.repository_readopt_failed", {
-              code: result.failure.code,
-              message: result.failure.message,
+              cause: Cause.pretty(exit.cause),
             }),
             0,
           ),

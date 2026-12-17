@@ -19,7 +19,10 @@ export {
   showProjectContext,
 } from "./project-context.js";
 export { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
-export { listRecordedRepositories } from "./readopt.js";
+export {
+  listRecordedRepositories,
+  readoptRenumberedVolumes,
+} from "./readopt.js";
 export { projectWorkspaceRequestDigest } from "./request-digest.js";
 export {
   attachWorkspaceRepository,

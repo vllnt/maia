@@ -1,6 +1,5 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
-import { asNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { StoreConnection } from "../../storage/transaction/index.js";
 import type {
   Readoption,
@@ -9,9 +8,13 @@ import type {
 } from "../repository/index.js";
 
 const fileNumber = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u));
+/** A recorded time the Node can compare a folder's birth with. */
+const recordedTime = Schema.String.check(
+  Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
+);
 
 const repositoryRow = Schema.Struct({
-  createdAt: Schema.String,
+  createdAt: recordedTime,
   gitCommonDevice: fileNumber,
   gitCommonDirectory: Schema.String,
   gitCommonInode: fileNumber,
@@ -20,12 +23,11 @@ const repositoryRow = Schema.Struct({
   rootInode: fileNumber,
   rootPath: Schema.String,
 });
-const decodeRepositories = Schema.decodeUnknownSync(
-  Schema.Array(repositoryRow),
-);
+const decodeRepository = Schema.decodeUnknownOption(repositoryRow);
 
 const worktreeRow = Schema.Struct({
   checkoutId: Schema.String,
+  createdAt: recordedTime,
   gitCommonDevice: fileNumber,
   gitCommonDirectory: Schema.String,
   gitCommonInode: fileNumber,
@@ -38,12 +40,15 @@ const worktreeRow = Schema.Struct({
   rootInode: fileNumber,
   rootPath: Schema.String,
 });
-const decodeWorktrees = Schema.decodeUnknownSync(Schema.Array(worktreeRow));
+const decodeWorktree = Schema.decodeUnknownOption(worktreeRow);
 
 const identity = (device: string, inode: string) => ({
   device: BigInt(device),
   inode: BigInt(inode),
 });
+
+const nanoseconds = (time: string): bigint =>
+  BigInt(Date.parse(time)) * 1_000_000n;
 
 const worktreeOf = (row: typeof worktreeRow.Type): RecordedWorktree => ({
   checkoutId: row.checkoutId,
@@ -52,53 +57,69 @@ const worktreeOf = (row: typeof worktreeRow.Type): RecordedWorktree => ({
   gitDirectory: row.gitDirectory,
   gitDirectoryIdentity: identity(row.gitDirectoryDevice, row.gitDirectoryInode),
   lifecycleState: row.lifecycleState,
+  recordedAtNs: nanoseconds(row.createdAt),
   rootIdentity: identity(row.rootDevice, row.rootInode),
   rootPath: row.rootPath,
 });
 
+const repositoryOf = (
+  row: typeof repositoryRow.Type,
+  worktrees: readonly (typeof worktreeRow.Type)[],
+): RecordedRepository => ({
+  gitCommonDirectory: row.gitCommonDirectory,
+  gitCommonIdentity: identity(row.gitCommonDevice, row.gitCommonInode),
+  recordedAtNs: nanoseconds(row.createdAt),
+  repositoryId: row.repositoryId,
+  rootIdentity: identity(row.rootDevice, row.rootInode),
+  rootPath: row.rootPath,
+  worktrees: worktrees
+    .filter(({ repositoryId }) => repositoryId === row.repositoryId)
+    .map(worktreeOf),
+});
+
 const COMMON_COLUMNS = `root_path AS rootPath, root_device AS rootDevice,
   root_inode AS rootInode, git_common_directory AS gitCommonDirectory,
-  git_common_device AS gitCommonDevice, git_common_inode AS gitCommonInode`;
+  git_common_device AS gitCommonDevice, git_common_inode AS gitCommonInode,
+  created_at AS createdAt`;
 
-/** The live Session worktrees: a removed or missing one, or one Maia removes now, keeps the device it recorded. */
+/** The live Session worktrees: a removed or missing one, one Maia removes now, or one whose row does not decode keeps its record. */
 const liveWorktrees = (store: StoreConnection) =>
-  decodeWorktrees(
-    store
-      .prepare(
-        `SELECT checkout_id AS checkoutId, repository_id AS repositoryId,
-          ${COMMON_COLUMNS}, git_directory AS gitDirectory,
-          git_directory_device AS gitDirectoryDevice,
-          git_directory_inode AS gitDirectoryInode,
-          lifecycle_state AS lifecycleState
-         FROM execution_worktree_identities
-         WHERE lifecycle_state IN ('ready', 'moved')`,
-      )
-      .all(),
-  );
+  store
+    .prepare(
+      `SELECT checkout_id AS checkoutId, repository_id AS repositoryId,
+        ${COMMON_COLUMNS}, git_directory AS gitDirectory,
+        git_directory_device AS gitDirectoryDevice,
+        git_directory_inode AS gitDirectoryInode,
+        lifecycle_state AS lifecycleState
+       FROM execution_worktree_identities
+       WHERE lifecycle_state IN ('ready', 'moved')`,
+    )
+    .all()
+    .flatMap((row) => Option.toArray(decodeWorktree(row)));
 
-/** Every registered repository with its live Session worktrees. */
+/** The registered repositories with their live worktrees, and the IDs of the rows that do not decode, which keep their record. */
 export const listRecordedRepositories = (
   store: StoreConnection,
-): readonly RecordedRepository[] => {
+): {
+  readonly recorded: readonly RecordedRepository[];
+  readonly unreadable: readonly string[];
+} => {
   const worktrees = liveWorktrees(store);
-  return decodeRepositories(
-    store
-      .prepare(
-        `SELECT repository_id AS repositoryId, created_at AS createdAt,
-          ${COMMON_COLUMNS} FROM repositories`,
-      )
-      .all(),
-  ).map((row) => ({
-    gitCommonDirectory: row.gitCommonDirectory,
-    gitCommonIdentity: identity(row.gitCommonDevice, row.gitCommonInode),
-    recordedAt: row.createdAt,
-    repositoryId: row.repositoryId,
-    rootIdentity: identity(row.rootDevice, row.rootInode),
-    rootPath: row.rootPath,
-    worktrees: worktrees
-      .filter(({ repositoryId }) => repositoryId === row.repositoryId)
-      .map(worktreeOf),
-  }));
+  const rows = store
+    .prepare(
+      `SELECT repository_id AS repositoryId, ${COMMON_COLUMNS}
+       FROM repositories`,
+    )
+    .all();
+  const recorded: RecordedRepository[] = [];
+  const unreadable: string[] = [];
+  rows.forEach((row) => {
+    Option.match(decodeRepository(row), {
+      onNone: () => unreadable.push(String(row.repositoryId)),
+      onSome: (decoded) => recorded.push(repositoryOf(decoded, worktrees)),
+    });
+  });
+  return { recorded, unreadable };
 };
 
 /** Appends one event in the open transaction, as the Node's journal does. */
@@ -110,11 +131,11 @@ export type AppendEvent = (event: {
   readonly recordedAt: string;
 }) => void;
 
-/** A repository whose new device a recorded identity refused, and why. */
+/** A repository or worktree whose new device another recorded identity holds, and why it keeps its record. */
 export type ReadoptionRefusal = {
-  readonly code: string;
-  readonly message: string;
-  readonly repositoryId: string;
+  readonly reason: "identity_conflict" | "readopt_cycle";
+  readonly subject: "repository" | "worktree";
+  readonly subjectId: string;
 };
 
 /** Each update names the device, inodes and state the Node proved, so a row that changed since keeps its values. */
@@ -148,6 +169,7 @@ type Write = {
   readonly append: AppendEvent;
   readonly readoption: Readoption;
   readonly recordedAt: string;
+  readonly refused: ReadoptionRefusal[];
   readonly store: StoreConnection;
 };
 
@@ -189,92 +211,129 @@ const moveRow = (
   return true;
 };
 
+/** SQLite's extended code for a broken UNIQUE constraint: another recorded identity holds the new one. */
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
+
+const holdsIdentity = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  Reflect.get(error, "errcode") === SQLITE_CONSTRAINT_UNIQUE;
+
+/**
+ * Runs `move` in a savepoint. Another recorded identity on the new device
+ * undoes that move alone and records the refusal; any other failure undoes
+ * it and fails the whole transaction.
+ */
+const isolated = (
+  write: Write,
+  refusal: Omit<ReadoptionRefusal, "reason">,
+  move: () => boolean,
+): boolean => {
+  write.store.exec("SAVEPOINT readopt");
+  try {
+    const moved = move();
+    write.store.exec("RELEASE readopt");
+    return moved;
+  } catch (error) {
+    write.store.exec("ROLLBACK TO readopt");
+    write.store.exec("RELEASE readopt");
+    if (!holdsIdentity(error)) throw error;
+    write.refused.push({ ...refusal, reason: "identity_conflict" });
+    return false;
+  }
+};
+
 const moveWorktree = (write: Write, worktree: RecordedWorktree): boolean =>
-  moveRow(
-    write,
-    {
-      gitCommonInode: worktree.gitCommonIdentity.inode,
-      gitDirectoryInode: worktree.gitDirectoryIdentity.inode,
-      ...(worktree.lifecycleState === "moved"
-        ? { previousState: "moved" }
-        : {}),
-      rootInode: worktree.rootIdentity.inode,
-      subject: "worktree",
-      subjectId: worktree.checkoutId,
-    },
-    {
-      gitDirectory: worktree.gitDirectoryIdentity.inode.toString(),
-      state: worktree.lifecycleState,
-    },
+  isolated(write, { subject: "worktree", subjectId: worktree.checkoutId }, () =>
+    moveRow(
+      write,
+      {
+        gitCommonInode: worktree.gitCommonIdentity.inode,
+        gitDirectoryInode: worktree.gitDirectoryIdentity.inode,
+        ...(worktree.lifecycleState === "moved"
+          ? { previousState: "moved" }
+          : {}),
+        rootInode: worktree.rootIdentity.inode,
+        subject: "worktree",
+        subjectId: worktree.checkoutId,
+      },
+      {
+        gitDirectory: worktree.gitDirectoryIdentity.inode.toString(),
+        state: worktree.lifecycleState,
+      },
+    ),
   );
 
-/** The repository, then each worktree that moved with it; none when the repository's own row changed since. */
+/**
+ * The repository in its savepoint, then each worktree in its own: a worktree
+ * whose new identity another record holds keeps its old device, which every
+ * check refuses, and its repository and the other worktrees still move. No
+ * worktree moves unless its repository did.
+ */
 const moveRepository = (write: Write): number => {
   const { repository, worktrees } = write.readoption;
-  const moved = moveRow(write, {
-    gitCommonInode: repository.gitCommonIdentity.inode,
-    rootInode: repository.rootIdentity.inode,
-    subject: "repository",
-    subjectId: repository.repositoryId,
-  });
+  const moved = isolated(
+    write,
+    { subject: "repository", subjectId: repository.repositoryId },
+    () =>
+      moveRow(write, {
+        gitCommonInode: repository.gitCommonIdentity.inode,
+        rootInode: repository.rootIdentity.inode,
+        subject: "repository",
+        subjectId: repository.repositoryId,
+      }),
+  );
   return moved
     ? 1 + worktrees.filter((worktree) => moveWorktree(write, worktree)).length
     : 0;
 };
 
-/** One repository in a savepoint: a refusal undoes its rows and events, and no other repository's. */
-const moveIsolated = (
-  write: Write,
-): ReadoptionRefusal | { readonly moved: number } => {
-  write.store.exec("SAVEPOINT readopt_repository");
-  try {
-    const moved = moveRepository(write);
-    write.store.exec("RELEASE readopt_repository");
-    return { moved };
-  } catch (error) {
-    write.store.exec("ROLLBACK TO readopt_repository");
-    write.store.exec("RELEASE readopt_repository");
-    const { code, message } = asNodeRuntimeError(
-      error,
-      "storage_conflict",
-      "The repository's new device conflicts with a recorded identity.",
-    );
-    return {
-      code,
-      message,
-      repositoryId: write.readoption.repository.repositoryId,
-    };
-  }
-};
+const sharesInode = (left: RecordedRepository, right: RecordedRepository) =>
+  left.rootIdentity.inode === right.rootIdentity.inode ||
+  left.gitCommonIdentity.inode === right.gitCommonIdentity.inode;
+
+/**
+ * Two repositories whose volumes swapped numbers and share an inode: each
+ * needs the identity the other holds, so neither moves, and both keep their
+ * record.
+ */
+const inCycle = (
+  readoption: Readoption,
+  readoptions: readonly Readoption[],
+): boolean =>
+  readoptions.some(
+    (other) =>
+      other !== readoption &&
+      other.from === readoption.to &&
+      other.to === readoption.from &&
+      sharesInode(other.repository, readoption.repository),
+  );
 
 /**
  * Records the new device of each renumbered repository and the worktrees
  * that moved with it, each with a `node.repository.readopted` event, in one
- * transaction with a savepoint per repository. Answers the count of rows it
- * moved and the repositories a recorded identity refused.
+ * transaction with a savepoint per row. Answers the count of rows it moved
+ * and the rows that keep their record, and why.
  */
-export const readoptRenumberedVolumes = ({
-  append,
-  readoptions,
-  recordedAt,
-  store,
-}: Omit<Write, "readoption"> & {
-  readonly readoptions: readonly Readoption[];
-}): {
+export const readoptRenumberedVolumes = (
+  input: Omit<Write, "readoption" | "refused"> & {
+    readonly readoptions: readonly Readoption[];
+  },
+): {
   readonly moved: number;
   readonly refused: readonly ReadoptionRefusal[];
 } =>
-  store.inImmediateTransaction(() => {
-    const outcomes = readoptions.map((readoption) =>
-      moveIsolated({ append, readoption, recordedAt, store }),
-    );
-    return {
-      moved: outcomes.reduce(
-        (total, outcome) => total + ("moved" in outcome ? outcome.moved : 0),
-        0,
-      ),
-      refused: outcomes.filter(
-        (outcome): outcome is ReadoptionRefusal => "code" in outcome,
-      ),
-    };
+  input.store.inImmediateTransaction(() => {
+    const refused: ReadoptionRefusal[] = [];
+    const moved = input.readoptions.reduce((total, readoption) => {
+      if (!inCycle(readoption, input.readoptions))
+        return total + moveRepository({ ...input, readoption, refused });
+      refused.push({
+        reason: "readopt_cycle",
+        subject: "repository",
+        subjectId: readoption.repository.repositoryId,
+      });
+      return total;
+    }, 0);
+    return { moved, refused };
   });

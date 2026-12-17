@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { Context, Duration, Effect, Fiber, Option } from "effect";
+import { Clock, Context, Duration, Effect, Fiber, Option } from "effect";
 
 import { openOwnedDirectory } from "./inspector.js";
 
@@ -18,6 +18,8 @@ export type RecordedWorktree = {
   readonly gitDirectory: string;
   readonly gitDirectoryIdentity: RecordedIdentity;
   readonly lifecycleState: "moved" | "ready";
+  /** When the Node recorded it, in nanoseconds since the epoch: its folders existed before. */
+  readonly recordedAtNs: bigint;
   readonly rootIdentity: RecordedIdentity;
   readonly rootPath: string;
 };
@@ -26,8 +28,8 @@ export type RecordedWorktree = {
 export type RecordedRepository = {
   readonly gitCommonDirectory: string;
   readonly gitCommonIdentity: RecordedIdentity;
-  /** When the Node registered it: its folders existed before. */
-  readonly recordedAt: string;
+  /** When the Node registered it, in nanoseconds since the epoch: its folders existed before. */
+  readonly recordedAtNs: bigint;
   readonly repositoryId: string;
   readonly rootIdentity: RecordedIdentity;
   readonly rootPath: string;
@@ -42,74 +44,153 @@ export type Readoption = {
   readonly worktrees: readonly RecordedWorktree[];
 };
 
-/** How long one folder may take: a hung mount answers nothing and holds up no start. */
-const FOLDER_DEADLINE = Duration.seconds(2);
+/** Why a repository on a renumbered volume keeps its record. */
+export type ReadoptionRefusalReason =
+  | "birth_time_unavailable"
+  | "start_deadline"
+  | "unproven"
+  | "volume_unresponsive";
+
+/** What the start found for one registered repository. */
+export type ReadoptionProof =
+  | { readonly kind: "readopt"; readonly readoption: Readoption }
+  | {
+      readonly kind: "refused";
+      readonly reason: ReadoptionRefusalReason;
+      readonly repositoryId: string;
+    }
+  | { readonly kind: "unchanged" };
+
+/** A folder as a probe reads it. */
+export type FolderFacts = {
+  readonly birthtimeNs: bigint;
+  readonly dev: bigint;
+  readonly ino: bigint;
+};
+
+/** Reads one folder; none when its path does not name an owned directory alone. */
+export type FolderProbe = (
+  path: string,
+) => Effect.Effect<Option.Option<FolderFacts>>;
+
+/** How long one folder may take before its volume counts as unresponsive. */
+const FOLDER_DEADLINE_MS = 2000;
+/** How long the whole start-time pass may take. */
+const PASS_DEADLINE_MS = 10_000;
 /** How far a folder's birth may pass its record's time, for a clock the host set back. */
 const BIRTH_SLACK_NANOSECONDS = 60_000_000_000n;
 
-/** The folder within the deadline. The check runs detached, so a hung call still closes its descriptor once it returns. */
-const currentFolder = (path: string) =>
-  Effect.forkDetach(openOwnedDirectory(path)).pipe(
-    Effect.flatMap((fiber) =>
-      Fiber.join(fiber).pipe(Effect.timeoutOption(FOLDER_DEADLINE)),
-    ),
-    Effect.map(Option.flatten),
-  );
+/**
+ * One start's pass: its probe, its deadline, and the recorded devices whose
+ * volume did not answer, so no second probe waits on a hung mount and the
+ * host's file system threads stay free.
+ */
+type Pass = {
+  readonly endsAt: number;
+  readonly hung: Set<bigint>;
+  readonly probe: FolderProbe;
+};
 
-/** A folder the record names: its path, the inode it recorded, and when it recorded the folder, if its birth counts. */
+/** A folder within its deadline. On timeout the probe stops, and closes what it opened once the call returns. */
+const probed = Effect.fn("RepositoryReadoption.probed")(function* (
+  pass: Pass,
+  path: string,
+) {
+  const left = pass.endsAt - (yield* Clock.currentTimeMillis);
+  if (left <= 0) return "start_deadline" as const;
+  const fiber = yield* Effect.forkDetach(pass.probe(path));
+  const answer = yield* Fiber.join(fiber).pipe(
+    Effect.timeoutOption(Duration.millis(Math.min(FOLDER_DEADLINE_MS, left))),
+  );
+  if (Option.isSome(answer)) return answer.value;
+  yield* Effect.forkDetach(Fiber.interrupt(fiber));
+  return "volume_unresponsive" as const;
+});
+
+/** A folder the record names: its path, the inode it recorded if any, and when it recorded the folder. */
 type ExpectedFolder = {
   readonly inode?: bigint;
   readonly path: string;
-  readonly recordedAt?: string;
+  readonly recordedAtNs: bigint;
 };
 
-/** Born before the record, where the platform reports a birth: a folder made later is another folder. */
-const bornBefore = (
-  folder: { readonly birthtimeNs: bigint },
-  recordedAt?: string,
-): boolean =>
-  recordedAt === undefined ||
-  folder.birthtimeNs === 0n ||
-  folder.birthtimeNs <=
-    BigInt(Date.parse(recordedAt)) * 1_000_000n + BIRTH_SLACK_NANOSECONDS;
-
-/** The expected folder is on the `to` volume today, with its recorded inode. */
-const movedTo = Effect.fn("RepositoryReadoption.movedTo")(function* (
+/**
+ * Whether a folder read on the `to` volume proves it moved: its recorded
+ * inode, and a birth before the record. No birth time is no evidence, so it
+ * refuses too.
+ */
+const folderVerdict = (
+  folder: FolderFacts,
   expected: ExpectedFolder,
   to: bigint,
+): "moved" | ReadoptionRefusalReason => {
+  if (
+    folder.dev !== to ||
+    (expected.inode !== undefined && folder.ino !== expected.inode)
+  )
+    return "unproven";
+  if (folder.birthtimeNs <= 0n) return "birth_time_unavailable";
+  return folder.birthtimeNs <= expected.recordedAtNs + BIRTH_SLACK_NANOSECONDS
+    ? "moved"
+    : "unproven";
+};
+
+/** Reads and judges one expected folder; an unresponsive volume marks its recorded device. */
+const folderMoved = Effect.fn("RepositoryReadoption.folderMoved")(function* (
+  pass: Pass,
+  readoption: Pick<Readoption, "from" | "to">,
+  expected: ExpectedFolder,
 ) {
-  const current = yield* currentFolder(expected.path);
-  return (
-    Option.isSome(current) &&
-    current.value.dev === to &&
-    (expected.inode === undefined || current.value.ino === expected.inode) &&
-    bornBefore(current.value, expected.recordedAt)
-  );
+  const answer = yield* probed(pass, expected.path);
+  if (answer === "volume_unresponsive") pass.hung.add(readoption.from);
+  if (typeof answer === "string") return answer;
+  return Option.isSome(answer)
+    ? folderVerdict(answer.value, expected, readoption.to)
+    : "unproven";
 });
 
+/** The first refusal among the folders, read in order; `moved` when every one moved. */
+const allMoved = (
+  pass: Pass,
+  readoption: Pick<Readoption, "from" | "to">,
+  folders: readonly ExpectedFolder[],
+) =>
+  Effect.reduce(
+    folders,
+    (): "moved" | ReadoptionRefusalReason => "moved",
+    (verdict, expected) =>
+      verdict === "moved"
+        ? folderMoved(pass, readoption, expected)
+        : Effect.succeed(verdict),
+  );
+
 /**
- * The repository's folders: its root and Git common directory with their
- * recorded inodes, and the common directory's `objects` and `refs`, which a
- * Git repository keeps from its start. The host made each before the record.
+ * The repository's folders after its root: the Git common directory with its
+ * recorded inode, and that directory's `objects` and `refs`, which a Git
+ * repository keeps from its start. Each predates the record.
  */
 const repositoryFolders = ({
   gitCommonDirectory,
   gitCommonIdentity,
-  recordedAt,
-  rootIdentity,
-  rootPath,
+  recordedAtNs,
 }: RecordedRepository): readonly ExpectedFolder[] => [
-  { inode: rootIdentity.inode, path: rootPath, recordedAt },
-  { inode: gitCommonIdentity.inode, path: gitCommonDirectory, recordedAt },
-  { path: join(gitCommonDirectory, "objects"), recordedAt },
-  { path: join(gitCommonDirectory, "refs"), recordedAt },
+  { inode: gitCommonIdentity.inode, path: gitCommonDirectory, recordedAtNs },
+  { path: join(gitCommonDirectory, "objects"), recordedAtNs },
+  { path: join(gitCommonDirectory, "refs"), recordedAtNs },
 ];
 
-/** A worktree moves with its repository: the same Git common directory, every recorded device the repository's old one, and its root and Git directory on the new one. */
+/**
+ * A worktree moves with its repository alone: the same Git common
+ * directory, every recorded device the repository's old one, and its root
+ * and Git directory on the new one, each with its inode and older than the
+ * worktree's record.
+ */
 const worktreeMoved = (
+  pass: Pass,
   { from, repository, to }: Omit<Readoption, "worktrees">,
   worktree: RecordedWorktree,
 ) =>
+  !pass.hung.has(from) &&
   worktree.gitCommonDirectory === repository.gitCommonDirectory &&
   worktree.gitCommonIdentity.inode === repository.gitCommonIdentity.inode &&
   [
@@ -118,59 +199,98 @@ const worktreeMoved = (
     worktree.gitCommonIdentity,
   ].every(({ device }) => device === from)
     ? Effect.map(
-        Effect.forEach(
-          [
-            { inode: worktree.rootIdentity.inode, path: worktree.rootPath },
-            {
-              inode: worktree.gitDirectoryIdentity.inode,
-              path: worktree.gitDirectory,
-            },
-          ],
-          (expected) => movedTo(expected, to),
-        ),
-        (moved) => moved.every(Boolean),
+        allMoved(pass, { from, to }, [
+          {
+            inode: worktree.rootIdentity.inode,
+            path: worktree.rootPath,
+            recordedAtNs: worktree.recordedAtNs,
+          },
+          {
+            inode: worktree.gitDirectoryIdentity.inode,
+            path: worktree.gitDirectory,
+            recordedAtNs: worktree.recordedAtNs,
+          },
+        ]),
+        (verdict) => verdict === "moved",
       )
     : Effect.succeed(false);
 
-/**
- * How a reboot renumbered the volume under a registered repository, when
- * one did: every folder it names keeps its path and inode, predates the
- * record, and moved from the one recorded device to one new device. Its
- * worktrees move with it alone, so no worktree ever holds a device its
- * repository does not. None for anything else, which every check then
- * refuses as before.
- */
-const proveReadoption = Effect.fn("RepositoryReadoption.prove")(function* (
+/** The root as the repository recorded it. */
+const rootFolder = (repository: RecordedRepository): ExpectedFolder => ({
+  inode: repository.rootIdentity.inode,
+  path: repository.rootPath,
+  recordedAtNs: repository.recordedAtNs,
+});
+
+const refused = (
   repository: RecordedRepository,
-) {
-  const from = repository.rootIdentity.device;
-  const root = yield* currentFolder(repository.rootPath);
-  if (
-    Option.isNone(root) ||
-    root.value.dev === from ||
-    repository.gitCommonIdentity.device !== from
-  )
-    return Option.none<Readoption>();
-  const proven = { from, repository, to: root.value.dev };
-  const folders = yield* Effect.forEach(
-    repositoryFolders(repository),
-    (expected) => movedTo(expected, proven.to),
-  );
-  if (!folders.every(Boolean)) return Option.none<Readoption>();
-  const worktrees = yield* Effect.filter(repository.worktrees, (worktree) =>
-    worktreeMoved(proven, worktree),
-  );
-  return Option.some<Readoption>({ ...proven, worktrees });
+  reason: ReadoptionRefusalReason,
+): ReadoptionProof => ({
+  kind: "refused",
+  reason,
+  repositoryId: repository.repositoryId,
 });
 
 /**
- * Proves a recorded repository's renumbered volume at the Node's start. It
- * reads the host's folders; a test provides its own proof.
+ * How a reboot renumbered the volume under one registered repository, when
+ * one did. Its root, read once, is on a new device; then every folder it
+ * names keeps its path and inode, predates the record, and moved from the
+ * one recorded device to that new device. Its worktrees move with it alone,
+ * so no worktree ever holds a device its repository does not. A root that
+ * is missing, a link or on its recorded device leaves the record unchanged.
+ */
+const proveRepository = Effect.fn("RepositoryReadoption.prove")(function* (
+  pass: Pass,
+  repository: RecordedRepository,
+) {
+  const from = repository.rootIdentity.device;
+  if (pass.hung.has(from)) return refused(repository, "volume_unresponsive");
+  const root = yield* probed(pass, repository.rootPath);
+  if (root === "volume_unresponsive") pass.hung.add(from);
+  if (typeof root === "string") return refused(repository, root);
+  if (Option.isNone(root) || root.value.dev === from)
+    return { kind: "unchanged" } as const;
+  const moved = { from, repository, to: root.value.dev };
+  if (repository.gitCommonIdentity.device !== from)
+    return refused(repository, "unproven");
+  const rootVerdict = folderVerdict(
+    root.value,
+    rootFolder(repository),
+    moved.to,
+  );
+  if (rootVerdict !== "moved") return refused(repository, rootVerdict);
+  const verdict = yield* allMoved(pass, moved, repositoryFolders(repository));
+  if (verdict !== "moved") return refused(repository, verdict);
+  const worktrees = yield* Effect.filter(repository.worktrees, (worktree) =>
+    worktreeMoved(pass, moved, worktree),
+  );
+  return { kind: "readopt", readoption: { ...moved, worktrees } } as const;
+});
+
+/** A proof that reads folders through `probe`; the Node's reads the host's own folders. */
+export const makeRepositoryReadoption = (probe: FolderProbe) => ({
+  prove: Effect.fn("RepositoryReadoption.proveAll")(function* (
+    repositories: readonly RecordedRepository[],
+  ) {
+    const pass: Pass = {
+      endsAt: (yield* Clock.currentTimeMillis) + PASS_DEADLINE_MS,
+      hung: new Set(),
+      probe,
+    };
+    return yield* Effect.forEach(repositories, (repository) =>
+      proveRepository(pass, repository),
+    );
+  }),
+});
+
+/**
+ * Proves the renumbered volumes of the registered repositories at the
+ * Node's start. It reads the host's folders; a test provides its own probe.
  */
 export class RepositoryReadoption extends Context.Reference<{
   readonly prove: (
-    repository: RecordedRepository,
-  ) => Effect.Effect<Option.Option<Readoption>>;
+    repositories: readonly RecordedRepository[],
+  ) => Effect.Effect<readonly ReadoptionProof[]>;
 }>("@maiaos/node/project-workspace/RepositoryReadoption", {
-  defaultValue: () => ({ prove: proveReadoption }),
+  defaultValue: () => makeRepositoryReadoption(openOwnedDirectory),
 }) {}
