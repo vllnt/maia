@@ -1,0 +1,174 @@
+{
+  "before596": {
+    "calls": [
+      {
+        "answer": "a correlated answer",
+        "call": "node.shutdown",
+        "outcome": {
+          "ok": true
+        }
+      },
+      {
+        "answer": "an uncorrelated 413 frame_too_large",
+        "call": "node.status",
+        "outcome": {
+          "code": "correlation_mismatch"
+        }
+      },
+      {
+        "answer": "an uncorrelated 413 frame_too_large",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "correlation_mismatch"
+        }
+      },
+      {
+        "answer": "an uncorrelated 426 protocol_incompatible",
+        "call": "node.status",
+        "outcome": {
+          "code": "correlation_mismatch"
+        }
+      },
+      {
+        "answer": "an uncorrelated 426 protocol_incompatible",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "correlation_mismatch"
+        }
+      },
+      {
+        "answer": "a plain-text server error",
+        "call": "node.status",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "a plain-text server error",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "a result with a field the contract does not hold",
+        "call": "node.status",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "a result with a field the contract does not hold",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "malformed JSON",
+        "call": "node.status",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "malformed JSON",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      }
+    ],
+    "sdk": {
+      "version": "0.1.0-canary.424"
+    }
+  },
+  "record": {
+    "calls": [
+      {
+        "answer": "a correlated answer",
+        "call": "node.shutdown",
+        "outcome": {
+          "ok": true
+        }
+      },
+      {
+        "answer": "an uncorrelated 413 frame_too_large",
+        "call": "node.status",
+        "outcome": {
+          "code": "remote_error",
+          "remote": "frame_too_large"
+        }
+      },
+      {
+        "answer": "an uncorrelated 413 frame_too_large",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "remote_error",
+          "remote": "frame_too_large"
+        }
+      },
+      {
+        "answer": "an uncorrelated 426 protocol_incompatible",
+        "call": "node.status",
+        "outcome": {
+          "code": "remote_error",
+          "remote": "protocol_incompatible"
+        }
+      },
+      {
+        "answer": "an uncorrelated 426 protocol_incompatible",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "remote_error",
+          "remote": "protocol_incompatible"
+        }
+      },
+      {
+        "answer": "a plain-text server error",
+        "call": "node.status",
+        "outcome": {
+          "code": "invalid_response"
+        }
+      },
+      {
+        "answer": "a plain-text server error",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "a result with a field the contract does not hold",
+        "call": "node.status",
+        "outcome": {
+          "code": "invalid_response"
+        }
+      },
+      {
+        "answer": "a result with a field the contract does not hold",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      },
+      {
+        "answer": "malformed JSON",
+        "call": "node.status",
+        "outcome": {
+          "code": "invalid_response"
+        }
+      },
+      {
+        "answer": "malformed JSON",
+        "call": "node.shutdown",
+        "outcome": {
+          "code": "outcome_unknown"
+        }
+      }
+    ],
+    "sdk": {
+      "version": "0.1.0-canary.431"
+    }
+  }
+}

@@ -12,13 +12,13 @@ const HOME = "/srv/maia";
 const FILE = `${HOME}/config.toml`;
 
 /** Runs a command that reports the log level it sees, under a scripted config.toml. */
-const start = async (arguments_: readonly string[], config?: string) => {
+const start = async (config?: string, informational = false) => {
   const reported: string[] = [];
   const levels: string[] = [];
   const panelOrigins: (string | undefined)[] = [];
   const roots: (string | undefined)[] = [];
   const code = await Effect.runPromise(
-    withProcessSettings(arguments_, (message) => {
+    withProcessSettings({ informational }, (message) => {
       reported.push(message);
     })(
       Effect.gen(function* () {
@@ -40,7 +40,7 @@ const start = async (arguments_: readonly string[], config?: string) => {
 };
 
 const levelFor = async (config?: string) => {
-  const outcome = await start(["serve"], config);
+  const outcome = await start(config);
   return outcome.levels;
 };
 
@@ -52,7 +52,7 @@ describe("settings at start", () => {
   });
 
   it("refuses an invalid log level before the command runs, naming the key and the line", async () => {
-    const outcome = await start(["serve"], '[log]\nlevel = "loud"\n');
+    const outcome = await start('[log]\nlevel = "loud"\n');
     expect(outcome.code).toBe(70);
     expect(outcome.levels).toEqual([]);
     expect(outcome.reported).toEqual([
@@ -61,18 +61,14 @@ describe("settings at start", () => {
   });
 
   it("refuses an invalid network setting the same way", async () => {
-    const outcome = await start(
-      ["release"],
-      '[network]\nhttps_proxy = "proxy"\n',
-    );
+    const outcome = await start('[network]\nhttps_proxy = "proxy"\n');
     expect(outcome.code).toBe(70);
     expect(outcome.reported[0]).toContain("network.https_proxy");
   });
 
   it("gives the command no extra panel origin unless node.panel_origin sets one", async () => {
-    const unset = await start(["serve"]);
+    const unset = await start();
     const set = await start(
-      ["serve"],
       '[node]\npanel_origin = "https://panel.example.internal:8443"\n',
     );
     expect(unset.panelOrigins).toEqual([undefined]);
@@ -88,9 +84,7 @@ describe("settings at start", () => {
       "https://owner:secret@panel.example.internal",
     ];
     const outcomes = await Promise.all(
-      values.map((value) =>
-        start(["serve"], `[node]\npanel_origin = "${value}"\n`),
-      ),
+      values.map((value) => start(`[node]\npanel_origin = "${value}"\n`)),
     );
     outcomes.forEach((outcome) => {
       expect(outcome.code).toBe(70);
@@ -102,33 +96,32 @@ describe("settings at start", () => {
   });
 
   it("gives the command runtime.root of config.toml, none when the file sets none", async () => {
-    const unset = await start(["serve"]);
-    const set = await start(["serve"], '[runtime]\nroot = "/srv/maia-dev2"\n');
+    const unset = await start();
+    const set = await start('[runtime]\nroot = "/srv/maia-dev2"\n');
     expect(unset.roots).toEqual([undefined]);
     expect(set.roots).toEqual(["/srv/maia-dev2"]);
     expect(set.reported).toEqual([]);
   });
 
   it("refuses a relative runtime.root before the command runs, naming the key", async () => {
-    const outcome = await start(["serve"], '[runtime]\nroot = "maia"\n');
+    const outcome = await start('[runtime]\nroot = "maia"\n');
     expect(outcome.code).toBe(70);
     expect(outcome.roots).toEqual([]);
     expect(outcome.reported[0]).toContain(`${FILE}:2: runtime.root:`);
   });
 
   it("warns once of a deprecated runtime.profile and runs the command, which the key does not change", async () => {
-    const outcome = await start(["serve"], '[runtime]\nprofile = "work"\n');
+    const outcome = await start('[runtime]\nprofile = "work"\n');
     expect(outcome.code).toBe(0);
     expect(outcome.reported).toEqual([RUNTIME_PROFILE_WARNING]);
     expect(outcome.roots).toEqual([undefined]);
   });
 
-  it("lets help and version run when config.toml is broken", async () => {
-    const commands = ["--help", "-h", "help", "--version", "-v", "version"];
-    const outcomes = await Promise.all(
-      commands.map((command) => start([command], "not toml [")),
-    );
-    expect(outcomes.map(({ code }) => code)).toEqual(commands.map(() => 0));
-    expect(outcomes.flatMap(({ reported }) => reported)).toEqual([]);
+  it("lets a command that prints help or the version alone run when config.toml is broken, and refuses any other", async () => {
+    const printing = await start("not toml [", true);
+    const other = await start("not toml [");
+    expect(printing.code).toBe(0);
+    expect(printing.reported).toEqual([]);
+    expect(other.code).toBe(70);
   });
 });
