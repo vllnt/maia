@@ -166,14 +166,17 @@ const PREVIEW_ONLY = new Set([
 ]);
 
 /**
- * A child of this Node that loads the SDK entry its first argument names, reads the
- * confirmation on its input and sends it as `session.setup.confirm` to the
- * Node the fixture's environment names.
+ * A child of this Node that loads the SDK entry its first argument names,
+ * reads the confirmation on its input and sends it as
+ * `session.setup.confirm` to the Node whose runtime root (`runtime.root` of
+ * `config.toml`, which the CLI reads too) its second argument names.
  */
 const CONFIRM = `
 const { connectNodeApi } = await import(process.argv[1]);
 const parameters = JSON.parse(await new Response(process.stdin).text());
-const { client } = await connectNodeApi();
+const { client } = await connectNodeApi({
+  runtimeRootOverride: process.argv[2],
+});
 const result = await client.call("session.setup.confirm", parameters, {
   messageId: "preview-stop-setup-confirm",
 });
@@ -210,7 +213,14 @@ const confirmedThroughSdk = async (fixture, session) => {
   const { entry } = await sdkOf(cliOf(fixture));
   const sent = await runProgram(
     fixture,
-    [process.execPath, "--input-type=module", "-e", CONFIRM, entry],
+    [
+      process.execPath,
+      "--input-type=module",
+      "-e",
+      CONFIRM,
+      entry,
+      fixture.root,
+    ],
     { input: JSON.stringify(confirmation) },
   );
   if (sent.code !== 0)
