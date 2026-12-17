@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 45 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 46 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1115,11 +1115,19 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   second Session never waited for a confirmation; the work is in neither
   the other worktree nor the checkout; and the archive committed it to
   the first Session's branch and to no other branch or the checkout's
-  `HEAD`, with its worktree still there. The story writes the work
-  itself, so it does not show that the agent works in its worktree.
-  A default Node prunes an archived worktree an hour after the archive,
-  longer than a canary job runs, so the story does not show the prune;
-  the canary's hand verification checks it. A host that cannot run the
+  `HEAD`, with its worktree still there. Through the public event read
+  (`maia events read --kind
+session.setup.completed,session.teardown.completed`), each Session has
+  exactly one `session.setup.completed` event under its
+  `session-worktree-setup` subject, `succeeded` with the digest the
+  person confirmed and no field but `sessionId`, `setupDigest` and
+  `state`; and no `session.teardown.completed` event exists yet, since a
+  teardown runs only right before the prune, never on archive. The story
+  writes the work itself, so it does not show that the agent works in
+  its worktree. A default Node prunes an archived worktree an hour after
+  the archive, longer than a canary job runs, so the story does not show
+  the prune or the teardown's outcome event; the canary's hand
+  verification checks the prune. A host that cannot run the
   sandbox blocks the story with the reason. The clock
   (`session-worktrees`) runs from the first Session's create to the
   verifier's verdict.
@@ -1486,7 +1494,12 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   cap and where each profile keeps `maia.sqlite` and `loopback-port`
   under `runtime.root`, and stops it. Last, it creates one Session, waits
   for it to go idle, and reads `maia session placement show` for a
-  second. The verifier (`stories/verifiers/node-settings.mjs`) reads the
+  second. Between the bad values and the cap, with the Node stopped, it
+  runs `maia-node` itself: `release --help` and `state --help`,
+  `--json release status` and `release status --json`, then, over a
+  `config.toml` that is no TOML, `--json release --help` and
+  `--json release status`. The verifier
+  (`stories/verifiers/node-settings.mjs`) reads the
   runner's record and the Node: the Node first had the documented
   defaults, a cap of 8 and 2 account slots; the cap was 5 at start and
   stayed 5 after the change while it ran; after the restart it is 1, not
@@ -1499,8 +1512,17 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   with no `saturation`, 1 active of 1; and the Node holds one
   `codex-cli` account with the file's 3 slots, not the default, the
   plan's Project, the account's active grant to it, and one receipt each
-  for the account's and the Project's creation. The clock (`settings`)
-  runs from the first `maia node start` to the verifier's pass.
+  for the account's and the Project's creation. Each group's `--help`
+  must exit 0 and print that group's usage lines and its one command
+  alone; a leading `--json` must exit 0 with the same `release.status`
+  answer as the trailing one; and over the broken file
+  `--json release --help` must exit 0 with the release group's help as
+  JSON and nothing on standard error, while `--json release status`
+  exits 70, as
+  [the settings page](../getting-started/settings.mdx) promises that a
+  command group's `--help` never reads the file, wherever `--json`
+  stands. The clock (`settings`) runs from the first `maia node start`
+  to the verifier's pass.
 - `setup-file` (row setup.config): each run is a fresh root whose Node
   was never set up, and drives what
   [Set a host up from a file](../getting-started/setup-from-a-file.mdx)
@@ -1661,8 +1683,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `configuration_invalid` on standard error, the first as older than
   0.153.0 and the others as a Codex that reported no version Maia can
   read, and print neither the fake value, nor the part of a version past
-  the bound, nor anything else the stand-in printed. The Codex that never answers must be refused within
-  the reader's deadline, its hard kill and a margin, under the plan's
+  the bound, nor anything else the stand-in printed. The Codex that
+  never answers must be refused within the reader's deadline, its hard
+  kill and a margin, under the plan's
   own deadline, and its process must be gone, or the runner ends it by
   its exact PID and the story fails. The runner then reads
   `maia integration status codex`, which must show no approval, restores
@@ -1680,6 +1703,28 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   which plans each version past the bound, so a failure on such a canary
   names the Codex it approved. The clock (`codex-version`) runs from the
   Node's start to the verifier's pass.
+- `updater-state` (no row; the proof of #587, a BREAK repair): the
+  runner (`updater-state.mjs`) starts a sandboxed Node of the build
+  under test with `maia node start`. It writes the default profile's
+  `update-state.json` owner-only, as the Node requires before it reads
+  a time, with the last millisecond of year 9999 as its check time, and
+  runs `maia node update show` and `check`; then it writes a check time
+  of `1e20`, past year 9999, and runs both again; then it sets the
+  update policy at revision `0` and again at that revision, now stale.
+  It records each command's exit code and error
+  (`MAIA_BENCH_EXPECTED`). The verifier
+  (`stories/verifiers/updater-state.mjs`) checks that each planned step
+  ran once, that `show` and `check` read the valid file, that both
+  refuse the corrupt one as an invalid updater state file with exit 70,
+  a `storage_conflict` that is not retryable, where the Node used to
+  exit 76 with an unknown outcome, and that the stale set fails with
+  exit 75, a retryable `storage_conflict`, not exit 70. It then reads
+  the live Node's `maia node update policy show`, which must still name
+  `manual` at revision 1, so the stale set changed nothing. Its cases
+  (`stories/cases/updater-state.mjs`) replay the record the first
+  published canary with #587 gave and plant the same run through
+  0.1.0-canary.433, published before #587, which fails it. The clock
+  (`updater-state`) runs from `maia node start` to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1981,8 +2026,8 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `setup-file`,
 `start-and-send`, `steer`,
-`team-roles`, `update-keeps-two`, `resume-after-restart` and
-`resume-after-kill`, with fewer
+`team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
+and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
