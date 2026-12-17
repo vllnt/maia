@@ -260,6 +260,71 @@ export const activeGrant = (connection, projectId) =>
       state === "active",
   );
 
+/**
+ * The Node's one `codex-cli` account, enabled with a system-default
+ * config root and the file's Session slots, which are not the default.
+ * @param {Readonly<{ defaultSlots: unknown; slots: unknown }>} setup
+ */
+const setupAccount = ({ defaultSlots, slots }) => {
+  expect(
+    typeof slots === "number" &&
+      typeof defaultSlots === "number" &&
+      slots !== defaultSlots,
+    "the setup file asks for the default Session slots, so it proves nothing",
+  );
+  /** @type {ReadonlyArray<{ configRoot?: { kind?: unknown }; connectionId?: unknown; executor?: unknown; maxConcurrentSessions?: unknown; state?: unknown }>} */
+  const listed = /** @type {never} */ (read("connection", "list").items);
+  const accounts = listed.filter(({ executor }) => executor === "codex-cli");
+  expect(accounts.length === 1, "the Node holds no single codex-cli account");
+  const [account] = accounts;
+  expect(
+    account?.state === "enabled" &&
+      account.configRoot?.kind === "system-default",
+    `the codex-cli account is ${String(account?.state)} with a ${String(account?.configRoot?.kind)} config root, not an enabled system default`,
+  );
+  expect(
+    account.maxConcurrentSessions === slots,
+    `the codex-cli account has ${String(account.maxConcurrentSessions)} Session slots, not the file's ${String(slots)}`,
+  );
+  return account;
+};
+
+/**
+ * A file's setup holds on the Node (the setup.config stories): its
+ * account (`setupAccount`); the plan's Project, by name; the account's
+ * active grant to it; and one account creation and one Project
+ * registration among the receipts. Resolves with the account's and the
+ * Project's IDs.
+ * @param {Readonly<{ defaultSlots: unknown; project: unknown; slots: unknown }>} setup
+ */
+export const setupHeld = ({ defaultSlots, project, slots }) => {
+  expect(
+    typeof project === "string" && project !== "",
+    "the run recorded no Project name of the plan",
+  );
+  const { connectionId } = setupAccount({ defaultSlots, slots });
+  /** @type {ReadonlyArray<{ id?: unknown; name?: unknown }>} */
+  const projects = /** @type {never} */ (read("project", "list").items);
+  const registered = projects.find(({ name }) => name === project);
+  expect(
+    typeof registered?.id === "string" && registered.id !== "",
+    `the plan's Project ${project} is not registered`,
+  );
+  expect(
+    typeof connectionId === "string" && connectionId !== "",
+    "the codex-cli account has no connection ID",
+  );
+  expect(
+    activeGrant(connectionId, registered.id),
+    `the codex-cli account holds no active grant to the Project ${project}`,
+  );
+  expect(
+    receipts("connection.create") === 1 && receipts("project.register") === 1,
+    "the Node holds no single account and Project creation",
+  );
+  return { connectionId, projectId: registered.id };
+};
+
 /** After a fault: the Node answers, every Session is healthy and finished, no turn waits and no stop cut one for good. */
 export const settledNode = () => {
   ready();

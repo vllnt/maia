@@ -687,7 +687,7 @@ const reachProc = writeProc(
   nodeReach.proc.foreign,
 );
 
-/** What the setup-file runner recorded and the replies its Node gave the verifier, from a run of this checkout's build (`setup-file.test.mjs` plants its mistakes). */
+/** What the setup-file runner recorded and the replies its Node gave the verifier, from runs of this checkout's build until a canary run records it (`setup-file.test.mjs` plants its mistakes). */
 const setupFile = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
     readFileSync(
@@ -1122,10 +1122,12 @@ const codexAccount = (maxConcurrentSessions, connectionId = "conn_codex") =>
   ok("connection list", {
     items: [
       {
+        configRoot: { kind: "system-default" },
         connectionId,
         executor: "codex-cli",
         maxConcurrentSessions,
         name: "codex",
+        state: "enabled",
       },
     ],
   });
@@ -4210,7 +4212,14 @@ const SETTINGS_FAILURES = [
       [
         "connection list",
         ok("connection list", {
-          items: [{ executor: "codex-cli", maxConcurrentSessions: 3 }],
+          items: [
+            {
+              configRoot: { kind: "system-default" },
+              executor: "codex-cli",
+              maxConcurrentSessions: 3,
+              state: "enabled",
+            },
+          ],
         }),
       ],
       [

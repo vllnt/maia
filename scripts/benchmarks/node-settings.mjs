@@ -5,22 +5,25 @@ import { join } from "node:path";
 
 import {
   cli,
-  configure,
   crowdedHost,
-  forget,
   HOST_AUTHORITY,
   LOAD_LIMIT_OFF,
   runProgram,
-  sandboxFixture,
-  signalNode,
   startDocumented,
   strayProcesses,
-  tearDown,
-  TEST_MODE,
   textAt,
 } from "./measure-node.mjs";
 import { at, sandboxRuns, StoryFailure } from "./onboarding-drive.mjs";
-import { runVerifier, verifiedRuns } from "./verified-story.mjs";
+import {
+  created,
+  exitOf,
+  onFreshRoot,
+  PLANTED,
+  setupRun,
+  SLOTS,
+  stopped,
+} from "./setup-config.mjs";
+import { verifiedRuns } from "./verified-story.mjs";
 
 /**
  * The node-settings story, on a default Node whose setup never ran: `maia
@@ -35,22 +38,18 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
- * @typedef {Readonly<{ code: number | null; output: string; timedOut: boolean }>} Exit a command's exit code, everything it printed and whether it still ran at its deadline
+ * @typedef {import("./setup-config.mjs").Exit} Exit
  * @typedef {Readonly<{ cli: Exit; key: string; listening: number; node: Exit; ports: number; running: number; status: Exit; value: string }>} Refusal one bad setting: what `maia node start`, `maia status` and `maia-node` itself did with it, then the count of Node ports the root names, of those that still accepted a connection, and of the root's processes still running
  * @typedef {readonly [string, string, string]} Setting a table, a key and its value as written
  */
 
 const STORY = "node-settings";
-/** A plainly fake value, made of fixed words. */
-const PLANTED = ["fake", "planted", "value"].join("-");
 /** The `[node]` cap the story sets; a default Node allows 8. */
 const CAP = 5;
 /** The cap the file holds at the last start: one, so one Session fills it. */
 const LAST_CAP = 1;
 /** What the old `MAIA_NODE_MAX_ACTIVE_SESSIONS` asks for; no build reads it. */
 const LEGACY_CAP = 7;
-/** The Session slots the setup file asks for; an account gets 2 by default. */
-const SLOTS = 3;
 /** A number out of range for every numeric key, and rare in any output. */
 const TOO_BIG = "98765";
 /** The second profile's name. */
@@ -144,43 +143,11 @@ const settingIn = (text, [table, key, value]) => {
 const withSetting = (config, base, ...settings) =>
   writeFile(config, settings.reduce(settingIn, base));
 
-/** A command's exit code, all it printed and whether it hit its deadline. @param {Readonly<{ code: number | null; stderr: string; stdout: string; timedOut: boolean }>} run @returns {Exit} */
-const exitOf = ({ code, stderr, stdout, timedOut }) => ({
-  code,
-  output: `${stdout}${stderr}`,
-  timedOut,
-});
-
-/**
- * `maia --json setup --config <file>` with `flags`, and `input` on its
- * standard input when given; resolves with the exit and the JSON body of
- * its standard output, if it printed one.
- * @param {Guarded} fixture @param {Readonly<{ file: string; flags: ReadonlyArray<string>; input?: string }>} run
- */
-const setupRun = async (fixture, { file, flags, input }) => {
-  const run = await runProgram(
-    fixture,
-    ["maia", "--json", "setup", "--config", file, ...flags],
-    { input },
-  );
-  /** @type {unknown} */
-  const body = run.stdout.trim().startsWith("{")
-    ? JSON.parse(run.stdout)
-    : undefined;
-  return { body, exit: exitOf(run), stdout: run.stdout };
-};
-
 /** The digest with its first hex digit changed. @param {string} digest */
 const tamper = (digest) =>
   digest.replace(/^sha256:(.)/u, (_, first) =>
     first === "0" ? "sha256:1" : "sha256:0",
   );
-
-/** The count of items a list command names. @param {Guarded} fixture @param {ReadonlyArray<string>} list */
-const countOf = async (fixture, list) => {
-  const items = at(await cli(fixture, list), ["items"]);
-  return Array.isArray(items) ? items.length : -1;
-};
 
 /**
  * Pipes the previewed plan back to `--confirm-stdin`, once with one digit
@@ -193,10 +160,7 @@ const confirmByDigest = async (fixture, { digest, file, stdout }) => {
   const flags = ["--confirm-stdin"];
   const changed = stdout.replace(digest, tamper(digest));
   const tampered = await setupRun(fixture, { file, flags, input: changed });
-  const afterTamper = {
-    connections: await countOf(fixture, ["connection", "list"]),
-    projects: await countOf(fixture, ["project", "list"]),
-  };
+  const afterTamper = await created(fixture);
   const applied = await setupRun(fixture, { file, flags, input: stdout });
   if (applied.exit.code !== 0)
     throw new StoryFailure(
@@ -281,15 +245,6 @@ const listening = async (fixture) => {
   const known = ports.filter((port) => Number.isInteger(port) && port > 0);
   const open = await Promise.all(known.map(accepts));
   return { known: known.length, open: open.filter(Boolean).length };
-};
-
-/**
- * Stops the Node with SIGTERM and forgets it.
- * @param {Guarded} fixture @param {RunningNode} node
- */
-const stopped = async (fixture, node) => {
-  await signalNode(node, "SIGTERM");
-  forget(fixture, node.pid);
 };
 
 /**
@@ -587,43 +542,18 @@ const settingsSteps = async (fixture, state) => {
   const record = join(fixture.root, "node-settings-run.json");
   const run = { ...SET, ...first, ...caps, config, nodeOnly, refused };
   await writeFile(record, JSON.stringify(run));
-  return { applied, record };
+  return { record, settings: applied };
 };
 
 /**
  * One run on a fresh root whose Node was never set up (`settingsSteps`),
- * then the verifier. The published packages run a default Node, the
- * runtime folder aside, plus each setting the cap step had to use
- * (`capSteps`); this checkout's build keeps the fixture's settings, which
- * leave the cap at its default. Resolves with the
- * milliseconds from the first start to the verifier's pass.
+ * then the verifier (`onFreshRoot`): the published packages also run each
+ * setting the cap step had to use (`capSteps`); this checkout's build
+ * leaves the cap at its default. Resolves with the milliseconds from the
+ * first start to the verifier's pass.
  * @param {import("./measure.mjs").Options["product"]} product
- * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
  */
-const settingsOnce = async (product) => {
-  const fixture = await sandboxFixture(product);
-  /** @type {{ node?: RunningNode }} */
-  const state = {};
-  try {
-    const settings =
-      product === undefined
-        ? [LOAD_LIMIT_OFF, HOST_AUTHORITY, TEST_MODE]
-        : await configure(fixture, true, {
-            hostAuthority: false,
-            loadLimitOff: false,
-            wide: false,
-          });
-    const began = Date.now();
-    const { applied, record } = await settingsSteps(fixture, state);
-    await runVerifier(fixture, STORY, { ["MAIA_BENCH_EXPECTED"]: record });
-    return {
-      ms: Date.now() - began,
-      settings: [...new Set([...settings, ...applied])],
-    };
-  } finally {
-    await tearDown(fixture, state.node);
-  }
-};
+const settingsOnce = (product) => onFreshRoot(STORY, product, settingsSteps);
 
 /** The node-settings KPI: `runs` runs, each on its own fresh root (`settingsOnce`). */
 export const nodeSettings = verifiedRuns(

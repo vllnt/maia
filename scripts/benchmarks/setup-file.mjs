@@ -1,22 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  cli,
-  configure,
-  forget,
-  HOST_AUTHORITY,
-  LOAD_LIMIT_OFF,
-  runProgram,
-  sandboxFixture,
-  signalNode,
-  startDocumented,
-  tearDown,
-  TEST_MODE,
-} from "./measure-node.mjs";
+import { cli, runProgram, startDocumented } from "./measure-node.mjs";
 import { at, StoryFailure } from "./onboarding-drive.mjs";
+import {
+  created,
+  onFreshRoot,
+  PLANTED,
+  setupRun,
+  SLOTS,
+  stopped,
+} from "./setup-config.mjs";
 import { nodeOrigin } from "./team-roles.mjs";
-import { runVerifier, verifiedRuns } from "./verified-story.mjs";
+import { verifiedRuns } from "./verified-story.mjs";
 
 /**
  * The setup-file story, on a fresh root whose Node was never set up: `maia
@@ -32,81 +28,77 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
- * @typedef {Readonly<{ code: number | null; error?: unknown; ok?: unknown; output: string }>} Exit a command's exit code, everything it printed, and the `ok` and `error` of the JSON body it printed, if any
- * @typedef {Readonly<{ cwd?: string; file: string; flags: ReadonlyArray<string>; input?: string; node?: string }>} SetupCall one setup's file and options, the folder it runs in when not the repository, its standard input and the paired Node it names
+ * @typedef {import("./setup-config.mjs").SetupCall} SetupCall
+ * @typedef {import("./setup-config.mjs").SetupResult} SetupResult
+ * @typedef {Readonly<{ code: number | null; stderr: string; stdout: string }>} Refused a refusal: its exit code and each stream it printed, proofs removed
  * @typedef {Readonly<{ flags: ReadonlyArray<string>; name: string; path: string }>} BadFile
  * @typedef {Readonly<{ bad: ReadonlyArray<BadFile>; good: string; other: string; person: string }>} Files the setup files: the good one, one with other choices, one naming `claude-code` alone, and each bad one
- * @typedef {Readonly<{ connections: number; projects: number }>} Count
  * @typedef {Readonly<{ digest: unknown; noProject: unknown; project: unknown; steps: ReadonlyArray<unknown> }>} PlanRecord
  * @typedef {Readonly<{ plan: unknown; stdout: string }>} Preview a dry run's plan and its standard output
  */
 
 const STORY = "setup-file";
-/** A plainly fake value, made of fixed words. */
-const PLANTED = ["fake", "planted", "value"].join("-");
-/** The Session slots the setup file asks for; an account gets 2 by default. */
-const SLOTS = 3;
+/** A number out of range for `version` and `maxSessions`, and rare in any output. */
+const REJECTED = "98765";
 /** The pairing name the reader's credential takes in the CLI's profile. */
 const READER = "rdr";
 /** The options of a run that confirms at once, with no person. */
 const AT_ONCE = ["--non-interactive", "--yes"];
 /** A file whose unknown key holds the planted value. */
 const UNKNOWN_KEY = `{"version":1,"executors":["codex-cli"],"fake_unknown_key":"${PLANTED}"}`;
+/** The keys of a JSON body the record never keeps: a preview's proof and any token or secret. */
+const WITHHELD = /proof|secret|token/iu;
 
 /**
  * Each bad file: its name in the record, its content (a folder holding
- * the planted value when `undefined`), and any option beside it. A key
- * written twice keeps its last value, as JSON does, so the planted value
- * rides in a file whose one fault is that last value.
+ * the planted value for `folder`, no file at all for `missing`), and any
+ * option beside it.
  */
 const BAD_FILES = /** @type {const} */ ([
   ["folder", undefined, []],
+  ["missing", undefined, []],
   ["tooBig", JSON.stringify({ ["fake_unknown_key"]: PLANTED.repeat(600) }), []],
   ["notJson", `${PLANTED} {`, []],
   ["unknownKey", UNKNOWN_KEY, []],
-  [
-    "version",
-    `{"version":"${PLANTED}","version":2,"executors":["codex-cli"]}`,
-    [],
-  ],
+  ["version", `{"version":${REJECTED},"executors":["codex-cli"]}`, []],
   ["executor", `{"version":1,"executors":["${PLANTED}"]}`, []],
+  ["noExecutors", '{"version":1,"executors":[]}', []],
+  ["twiceExecutor", '{"version":1,"executors":["codex-cli","codex-cli"]}', []],
   [
     "maxSessions",
-    `{"version":1,"executors":["codex-cli"],"maxSessions":"${PLANTED}","maxSessions":65}`,
+    `{"version":1,"executors":["codex-cli"],"maxSessions":${REJECTED}}`,
     [],
   ],
   ["withMaxSessions", UNKNOWN_KEY, ["--max-sessions", String(SLOTS)]],
 ]);
 
-/** The exit of a run: `ok` and `error` from its JSON body. @param {Readonly<{ code: number | null; stderr: string; stdout: string }>} run @param {unknown} [body] @returns {Exit} */
-const exitOf = ({ code, stderr, stdout }, body) => ({
-  code,
-  error: at(body, ["error"]),
-  ok: at(body, ["ok"]),
-  output: `${stdout}${stderr}`,
+/**
+ * `text` without the fields `WITHHELD` names, when `text` holds one JSON
+ * body; any other text unchanged.
+ * @param {string} text
+ */
+const withoutProof = (text) => {
+  try {
+    /** @type {unknown} */
+    const body = JSON.parse(text);
+    return JSON.stringify(body, (key, value) =>
+      WITHHELD.test(key) ? undefined : /** @type {unknown} */ (value),
+    );
+  } catch {
+    return text;
+  }
+};
+
+/** A setup as the record keeps it (`Refused`). @param {SetupResult} ran @returns {Refused} */
+const refusedOf = ({ exit, stderr, stdout }) => ({
+  code: exit.code,
+  stderr: withoutProof(stderr),
+  stdout: withoutProof(stdout),
 });
 
-/**
- * `maia --json setup --config <file>` with `flags`, from the fixture's
- * repository or `cwd`, and `input` on its standard input when given.
- * Resolves with its JSON body (from whichever stream held it), its exit
- * (`exitOf`) and its standard output.
- * @param {Guarded} fixture @param {SetupCall} call
- */
-const setupRun = async (fixture, { cwd, file, flags, input, node }) => {
-  const paired = node === undefined ? [] : ["--node", node];
-  const run = await runProgram(
-    cwd === undefined ? fixture : { ...fixture, repository: cwd },
-    ["maia", ...paired, "--json", "setup", "--config", file, ...flags],
-    { input },
-  );
-  const json = [run.stdout, run.stderr].find((text) =>
-    text.trim().startsWith("{"),
-  );
-  /** @type {unknown} */
-  const body = json === undefined ? undefined : JSON.parse(json);
-  return { body, exit: exitOf(run, body), stdout: run.stdout };
-};
+/** A setup's refusal as the record keeps it. @param {Guarded} fixture @param {SetupCall} call */
+const refusal = async (fixture, call) =>
+  refusedOf(await setupRun(fixture, call));
 
 /** A dry run's plan, or a failure naming the command. @param {Guarded} fixture @param {SetupCall} call @returns {Promise<Preview>} */
 const planOf = async (fixture, call) => {
@@ -130,19 +122,6 @@ const planRecord = (plan) => {
     steps: Array.isArray(steps) ? steps.map((step) => at(step, ["step"])) : [],
   };
 };
-
-/** The count of items a list command names. @param {Guarded} fixture @param {ReadonlyArray<string>} list */
-const countOf = async (fixture, list) => {
-  const listed = await cli(fixture, list);
-  const items = at(listed, ["items"]);
-  return Array.isArray(items) ? items.length : -1;
-};
-
-/** The accounts and Projects the Node holds. @param {Guarded} fixture @returns {Promise<Count>} */
-const created = async (fixture) => ({
-  connections: await countOf(fixture, ["connection", "list"]),
-  projects: await countOf(fixture, ["project", "list"]),
-});
 
 /** The IDs of every receipt the Node holds, on one page. @param {Guarded} fixture */
 const receiptIds = async (fixture) => {
@@ -191,18 +170,15 @@ const writeFiles = async (root) => {
  * @param {Guarded} fixture @param {Files} files
  */
 const beforeStart = async (fixture, { bad, good }) => {
-  /** @type {Record<string, Exit>} */
+  /** @type {Record<string, Refused>} */
   const refused = {};
   await bad.reduce(async (previous, { flags, name, path }) => {
     await previous;
-    const { exit } = await setupRun(fixture, {
-      file: path,
-      flags: [...flags, "--dry-run"],
-    });
-    refused[name] = exit;
+    const call = { file: path, flags: [...flags, "--dry-run"] };
+    refused[name] = await refusal(fixture, call);
   }, Promise.resolve());
-  const noNode = await setupRun(fixture, { file: good, flags: ["--dry-run"] });
-  return { ...refused, noNode: noNode.exit };
+  const noNode = await refusal(fixture, { file: good, flags: ["--dry-run"] });
+  return { ...refused, noNode };
 };
 
 /**
@@ -237,15 +213,15 @@ const previews = async (fixture, good) => {
  */
 const beforeSetup = async (fixture, { good, other }) => {
   const flags = ["--non-interactive"];
-  const unattended = await setupRun(fixture, { file: good, flags });
+  const unattended = await refusal(fixture, { file: good, flags });
   const afterUnattended = await created(fixture);
   const { byId, optedOut, outside } = await previews(fixture, good);
   const input = byId[0]?.stdout ?? "";
   const confirm = ["--confirm-stdin"];
   const noProject = { file: good, flags: [...confirm, "--no-project"], input };
-  const underNoProject = await setupRun(fixture, noProject);
+  const underNoProject = await refusal(fixture, noProject);
   const afterNoProject = await created(fixture);
-  const changed = await setupRun(fixture, {
+  const changed = await refusal(fixture, {
     file: other,
     flags: confirm,
     input,
@@ -258,9 +234,9 @@ const beforeSetup = async (fixture, { good, other }) => {
     outside: planRecord(outside.plan),
     previewed: planRecord(byId[0]?.plan),
     refused: {
-      changedChoices: changed.exit,
-      projectUnderNoProject: underNoProject.exit,
-      unattended: unattended.exit,
+      changedChoices: changed,
+      projectUnderNoProject: underNoProject,
+      unattended,
     },
   };
 };
@@ -283,13 +259,13 @@ const machineChange = async (fixture, good) => {
     );
   const beforeMachine = await created(fixture);
   const confirm = { file: good, flags: ["--confirm-stdin", ...flags] };
-  const refused = await setupRun(fixture, { ...confirm, input: stale.stdout });
+  const refused = await refusal(fixture, { ...confirm, input: stale.stdout });
   const afterMachine = await created(fixture);
   const project = ["result", "result", "project", "projectId"];
   return {
     applied: { code: applied.exit.code, project: at(applied.body, project) },
     counts: { afterMachine, beforeMachine },
-    machineChanged: refused.exit,
+    machineChanged: refused,
   };
 };
 
@@ -300,15 +276,10 @@ const machineChange = async (fixture, good) => {
  */
 const repeated = async (fixture, good) => {
   const before = await receiptIds(fixture);
-  const again = await runProgram(fixture, [
-    "maia",
-    "setup",
-    "--config",
-    good,
-    ...AT_ONCE,
-  ]);
+  const call = { file: good, flags: AT_ONCE, json: false };
+  const { exit } = await setupRun(fixture, call);
   const after = await receiptIds(fixture);
-  return { after, before, code: again.code, output: exitOf(again).output };
+  return { after, before, code: exit.code, output: exit.output };
 };
 
 /**
@@ -342,8 +313,7 @@ const asReader = async (fixture, good) => {
     "status",
   ]);
   const call = { file: good, flags: AT_ONCE, node: READER };
-  const refused = await setupRun(fixture, call);
-  return { refused: refused.exit, status: status.code };
+  return { refused: await refusal(fixture, call), status: status.code };
 };
 
 /**
@@ -355,12 +325,11 @@ const whileStopped = async (fixture, state, good) => {
   const { node } = state;
   if (node !== undefined) {
     state.node = undefined;
-    await signalNode(node, "SIGTERM");
-    forget(fixture, node.pid);
+    await stopped(fixture, node);
   }
-  const stopped = await setupRun(fixture, { file: good, flags: AT_ONCE });
+  const refused = await refusal(fixture, { file: good, flags: AT_ONCE });
   state.node = await startDocumented(fixture);
-  return stopped.exit;
+  return refused;
 };
 
 /**
@@ -376,9 +345,9 @@ const onTheNode = async (fixture, state, files) => {
   const changed = await machineChange(fixture, files.good);
   const repeat = await repeated(fixture, files.good);
   const call = { file: files.person, flags: AT_ONCE };
-  const person = await setupRun(fixture, call);
+  const needsPerson = await refusal(fixture, call);
   const reader = await asReader(fixture, files.good);
-  const stopped = await whileStopped(fixture, state, files.good);
+  const stoppedNode = await whileStopped(fixture, state, files.good);
   const { counts, refused, ...plans } = planned;
   return {
     ...plans,
@@ -388,9 +357,9 @@ const onTheNode = async (fixture, state, files) => {
     refused: {
       ...refused,
       machineChanged: changed.machineChanged,
-      needsPerson: person.exit,
+      needsPerson,
       reader: reader.refused,
-      stopped,
+      stopped: stoppedNode,
     },
     repeat,
   };
@@ -409,51 +378,20 @@ const fileSteps = async (fixture, state) => {
   state.node = await startDocumented(fixture);
   const { refused, ...steps } = await onTheNode(fixture, state, files);
   const record = join(fixture.root, "setup-file-run.json");
-  const run = { ...steps, planted: PLANTED, slots: SLOTS };
+  const run = { ...steps, planted: PLANTED, rejected: REJECTED, slots: SLOTS };
   await writeFile(
     record,
     JSON.stringify({ ...run, refused: { ...early, ...refused } }),
   );
-  return record;
+  return { record };
 };
 
-/**
- * One run on a fresh root whose Node was never set up (`fileSteps`), then
- * the verifier. The published packages run a default Node, the runtime
- * folder aside; this checkout's build keeps the fixture's settings.
- * Resolves with the milliseconds from the first setup command to the
- * verifier's pass.
- * @param {import("./measure.mjs").Options["product"]} product
- * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
- */
-const fileOnce = async (product) => {
-  const fixture = await sandboxFixture(product);
-  /** @type {{ node?: RunningNode }} */
-  const state = {};
-  try {
-    const settings =
-      product === undefined
-        ? [LOAD_LIMIT_OFF, HOST_AUTHORITY, TEST_MODE]
-        : await configure(fixture, true, {
-            hostAuthority: false,
-            loadLimitOff: false,
-            wide: false,
-          });
-    const began = Date.now();
-    const record = await fileSteps(fixture, state);
-    await runVerifier(fixture, STORY, { ["MAIA_BENCH_EXPECTED"]: record });
-    return { ms: Date.now() - began, settings };
-  } finally {
-    await tearDown(fixture, state.node);
-  }
-};
-
-/** The setup-file KPI: `runs` runs, each on its own fresh root (`fileOnce`). */
+/** The setup-file KPI: `runs` runs, each on its own fresh root (`onFreshRoot`). */
 export const setupFile = verifiedRuns(
   {
-    note: "each run is a fresh root whose Node was never set up; maia setup --config refuses eight bad files before any Node runs, an unattended run without a confirmation flag, a piped plan under --no-project, with other choices, and after the machine changed, a reader pairing and a stopped Node; it plans by command ID, outside a Git repository and under --no-project, applies with --yes, finds a second run already done and names a listed CLI that needs a person; the clock runs from the first setup command to the verifier's pass",
+    note: "each run is a fresh root whose Node was never set up; maia setup --config refuses eleven bad files before any Node runs, an unattended run without a confirmation flag, a piped plan under --no-project, with other choices, and after the machine changed, a reader pairing and a stopped Node; it plans by command ID, outside a Git repository and under --no-project, applies with --yes, finds a second run already done and names a listed CLI that needs a person; the clock runs from the first setup command to the verifier's pass",
     series: "file",
     story: STORY,
   },
-  fileOnce,
+  (product) => onFreshRoot(STORY, product, fileSteps),
 );

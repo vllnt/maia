@@ -1,31 +1,36 @@
 import { readFileSync } from "node:fs";
 
 import {
-  activeGrant,
   environment,
   expect,
   read,
-  receipts,
+  setupHeld,
   unsupported,
   verify,
 } from "../verify.mjs";
 
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_EXPECTED`, a
- * JSON file): each refused command's exit, the plans it read, the
- * accounts and Projects the Node held after each refusal, the apply, the
- * repeat with the receipts around it, and the reader's own read.
- * @typedef {Readonly<{ code: unknown; error?: Readonly<{ code?: unknown; message?: unknown }>; ok?: unknown; output: string }>} Exit
+ * JSON file): each refused command's exit and streams, the plans it read,
+ * the accounts and Projects the Node held around each refusal, the apply,
+ * the repeat with the receipts around it, and the reader's own read.
+ * @typedef {Readonly<{ code: unknown; stderr: string; stdout: string }>} Refused
  * @typedef {Readonly<{ connections: unknown; projects: unknown }>} Count
  * @typedef {Readonly<{ digest: unknown; noProject: unknown; project: unknown; steps: ReadonlyArray<unknown> }>} Plan
  * @typedef {Readonly<{ after: ReadonlyArray<unknown>; before: ReadonlyArray<unknown>; code: unknown; output: string }>} Repeat
- * @typedef {Readonly<{ applied: Readonly<{ code: unknown; project: unknown }>; counts: Readonly<Record<string, Count>>; digests: ReadonlyArray<unknown>; optedOut: Plan; outside: Plan; planted: string; previewed: Plan; readerStatus: unknown; refused: Readonly<Record<string, Exit>>; repeat: Repeat; slots: unknown }>} Run
+ * @typedef {Readonly<{ applied: Readonly<{ code: unknown; project: unknown }>; counts: Readonly<Record<string, Count>>; digests: ReadonlyArray<unknown>; optedOut: Plan; outside: Plan; planted: string; previewed: Plan; readerStatus: unknown; refused: Readonly<Record<string, Refused>>; rejected: string; repeat: Repeat; slots: unknown }>} Run
+ * @typedef {Readonly<{ error?: Readonly<{ code?: unknown; message?: unknown }>; hint?: unknown; ok?: unknown; result?: unknown }>} Body
+ * @typedef {readonly [string, number, string, ReadonlyArray<string>]} Refusal a refusal's name in the record, exit code, JSON error code and the words its message holds
  */
 
+/** What the rejection of a file's every value says. */
+const SCHEMA = 'must hold { "version": 1';
+/** The command a refused or partial setup names to finish the rest. */
+const RESUME = "maia setup --non-interactive --config <path> --yes";
+
 /**
- * Each refusal the run must hold: its exit code, its JSON error code and
- * the words its message must hold.
- * @type {ReadonlyArray<readonly [string, number, string, ReadonlyArray<string>]>}
+ * Each refusal the run must hold, its JSON body on standard error.
+ * @type {ReadonlyArray<Refusal>}
  */
 const REFUSALS = [
   [
@@ -34,6 +39,7 @@ const REFUSALS = [
     "invalid_argument",
     ["must name a file of at most 8192 bytes"],
   ],
+  ["missing", 64, "invalid_argument", ["must name a readable UTF-8 file"]],
   [
     "tooBig",
     64,
@@ -47,9 +53,11 @@ const REFUSALS = [
     "invalid_argument",
     ['must not hold the key "fake_unknown_key"'],
   ],
-  ["version", 64, "invalid_argument", ['must hold { "version": 1']],
-  ["executor", 64, "invalid_argument", ['must hold { "version": 1']],
-  ["maxSessions", 64, "invalid_argument", ['must hold { "version": 1']],
+  ["version", 64, "invalid_argument", [SCHEMA]],
+  ["executor", 64, "invalid_argument", [SCHEMA]],
+  ["noExecutors", 64, "invalid_argument", [SCHEMA]],
+  ["twiceExecutor", 64, "invalid_argument", [SCHEMA]],
+  ["maxSessions", 64, "invalid_argument", [SCHEMA]],
   [
     "withMaxSessions",
     64,
@@ -81,21 +89,24 @@ const REFUSALS = [
     ["The piped plan does not match its digest or the file"],
   ],
   ["machineChanged", 70, "storage_conflict", ["changed since the preview"]],
-  [
-    "needsPerson",
-    66,
-    "resource_not_found",
-    ["Setup needs a person for claude-code"],
-  ],
   ["reader", 77, "role_denied", ["connection.system.preview"]],
   ["stopped", 69, "node_unavailable", []],
 ];
+
+/** The bad files whose rejected value is the out-of-range number. */
+const NUMBER_REJECTED = ["maxSessions", "version"];
 
 /** Why a plan has no Project step, as the setup page documents. */
 const NO_PROJECT = {
   optedOut: "'--no-project' asked for none",
   outside: "the working directory is not inside a Git repository",
 };
+
+/** Why a CLI the Node cannot find, or one signed out, waits for a person. */
+const PERSON_REASONS = [
+  "not installed",
+  "signed out; sign in with the CLI itself first",
+];
 
 /** The counts recorded after each refusal that must leave a fresh Node empty, and the refusal. */
 const EMPTY_AFTER = /** @type {const} */ ([
@@ -104,17 +115,17 @@ const EMPTY_AFTER = /** @type {const} */ ([
   ["afterChanged", "the plan piped with other choices"],
 ]);
 
+/** A plan digest's form. */
+const DIGEST = /^sha256:[0-9a-f]{64}$/u;
+
 /** Whether `value` holds a number. @param {unknown} value @returns {value is number} */
 const isNumber = (value) => typeof value === "number";
 
 /** Whether `value` holds a non-empty string. @param {unknown} value @returns {value is string} */
 const isText = (value) => typeof value === "string" && value !== "";
 
-/**
- * A reply read as the fields this verifier checks.
- * @template T @param {unknown} reply @returns {T}
- */
-const as = (reply) => /** @type {T} */ (reply);
+/** Whether `value` is a plan digest. @param {unknown} value */
+const isDigest = (value) => typeof value === "string" && DIGEST.test(value);
 
 /** @returns {Run} */
 const recorded = () => {
@@ -126,36 +137,123 @@ const recorded = () => {
   return run;
 };
 
+/** The JSON body a stream holds, if it holds one. @param {string} stream @returns {Body | undefined} */
+const bodyOf = (stream) =>
+  stream.trim().startsWith("{")
+    ? /** @type {Body} */ (JSON.parse(stream))
+    : undefined;
+
 /**
- * Each refusal: its exit code, `ok: false` with its error code, the words
- * of its message, and never the planted value.
+ * One refusal: its exit code, `ok: false` and its error code in the JSON
+ * body on standard error, each of its words in the message, and never the
+ * planted value.
+ * @param {Run} run @param {Refusal} refusal
+ */
+const refusedOne = ({ planted, refused }, [name, exit, code, words]) => {
+  const found = refused[name];
+  expect(found !== undefined, `the run recorded no ${name} refusal`);
+  expect(
+    found.code === exit,
+    `the ${name} setup exited ${String(found.code)}, not ${String(exit)}`,
+  );
+  const body = bodyOf(found.stderr);
+  expect(body?.ok === false, `the ${name} setup printed no ok: false`);
+  expect(
+    body?.error?.code === code,
+    `the ${name} setup failed ${String(body?.error?.code)}, not ${code}`,
+  );
+  const message = String(body?.error?.message);
+  const missing = words.filter((word) => !message.includes(word));
+  expect(
+    missing.length === 0,
+    `the ${name} setup's message does not say ${JSON.stringify(missing)}`,
+  );
+  expect(
+    !`${found.stdout}${found.stderr}`.includes(planted),
+    `the ${name} setup printed the planted value`,
+  );
+};
+
+/**
+ * Each refusal (`refusedOne`); the out-of-range number never printed back;
+ * and the refused confirmation names the command that finishes the rest.
  * @param {Run} run
  */
-const refusedEach = ({ planted, refused }) => {
+const refusedEach = (run) => {
+  const { planted, refused, rejected } = run;
   expect(isText(planted), "the run recorded no planted value");
-  REFUSALS.forEach(([name, exit, code, words]) => {
+  expect(isText(rejected), "the run recorded no rejected number");
+  REFUSALS.forEach((refusal) => {
+    refusedOne(run, refusal);
+  });
+  NUMBER_REJECTED.forEach((name) => {
     const found = refused[name];
-    expect(found !== undefined, `the run recorded no ${name} refusal`);
     expect(
-      found.code === exit,
-      `the ${name} setup exited ${String(found.code)}, not ${String(exit)}`,
-    );
-    expect(found.ok === false, `the ${name} setup printed no ok: false`);
-    expect(
-      found.error?.code === code,
-      `the ${name} setup failed ${String(found.error?.code)}, not ${code}`,
-    );
-    const message = String(found.error?.message);
-    const missing = words.filter((word) => !message.includes(word));
-    expect(
-      missing.length === 0,
-      `the ${name} setup's message does not say ${JSON.stringify(missing)}`,
-    );
-    expect(
-      !found.output.includes(planted),
-      `the ${name} setup printed the planted value`,
+      !`${String(found?.stdout)}${String(found?.stderr)}`.includes(rejected),
+      `the ${name} setup printed the rejected ${rejected}`,
     );
   });
+  const hint = bodyOf(refused.machineChanged?.stderr ?? "")?.hint;
+  expect(
+    String(hint).includes(RESUME),
+    `the confirmation the machine no longer matched does not name '${RESUME}'`,
+  );
+};
+
+/**
+ * The message of the run that needed a person names `claude-code`, its
+ * reason and the command that finishes the rest.
+ * @param {string} message
+ */
+const personWhy = (message) => {
+  expect(
+    PERSON_REASONS.some((reason) =>
+      message.includes(`Setup needs a person for claude-code (${reason}`),
+    ),
+    `the setup that needed a person does not name claude-code and why: ${message}`,
+  );
+  expect(
+    message.includes(`then run '${RESUME}'`),
+    `the setup that needed a person does not name '${RESUME}'`,
+  );
+};
+
+/**
+ * The run listing a CLI that needs a person: exit 66 with its JSON body on
+ * standard output, `ok: false`, `resource_not_found`, the message
+ * (`personWhy`), the plan it ran, and never the planted value.
+ * @param {Run} run
+ */
+const personNamed = ({ planted, refused }) => {
+  const found = refused.needsPerson;
+  expect(
+    found?.code === 66,
+    `the setup that needed a person exited ${String(found?.code)}, not 66`,
+  );
+  const body = bodyOf(found.stdout);
+  expect(
+    body !== undefined,
+    "the setup that needed a person printed no JSON body on its standard output",
+  );
+  expect(
+    body.ok === false,
+    "the setup that needed a person printed no ok: false",
+  );
+  expect(
+    body.error?.code === "resource_not_found",
+    `the setup that needed a person failed ${String(body.error?.code)}, not resource_not_found`,
+  );
+  personWhy(String(body.error?.message));
+  /** @type {{ result?: { preview?: { plan?: { digest?: unknown } } } }} */
+  const result = /** @type {never} */ (body.result);
+  expect(
+    isDigest(result.result?.preview?.plan?.digest),
+    "the setup that needed a person printed no plan in its result",
+  );
+  expect(
+    !`${found.stdout}${found.stderr}`.includes(planted),
+    "the setup that needed a person printed the planted value",
+  );
 };
 
 /**
@@ -163,10 +261,11 @@ const refusedEach = ({ planted, refused }) => {
  * command ID gives another.
  * @param {ReadonlyArray<unknown>} digests
  */
-const digestsFollowCommand = ([first, again, other]) => {
+const digestsFollowCommand = (digests) => {
+  const [first, again, other] = digests;
   expect(
-    isText(first) && isText(other),
-    "the run recorded no digest of its previews",
+    digests.length === 3 && digests.every(isDigest),
+    `the run recorded no three sha256 digests of its previews (${JSON.stringify(digests)})`,
   );
   expect(
     again === first,
@@ -177,13 +276,16 @@ const digestsFollowCommand = ([first, again, other]) => {
 
 /**
  * A plan without a Project step, saying why; and the plan inside the
- * repository has one, so the difference is the option or the folder.
+ * repository has its Project and grant steps, so the difference is the
+ * option or the folder.
  * @param {Run} run
  */
 const projectSteps = ({ optedOut, outside, previewed }) => {
   expect(
-    isText(previewed.project) && previewed.steps.includes("project"),
-    "the plan inside the Git repository has no Project step",
+    isText(previewed.project) &&
+      previewed.steps.includes("project") &&
+      previewed.steps.includes("grant"),
+    "the plan inside the Git repository has no Project and grant steps",
   );
   /** @type {ReadonlyArray<readonly [string, Plan, string]>} */ ([
     ["outside a Git repository", outside, NO_PROJECT.outside],
@@ -254,69 +356,36 @@ const repeatedDone = ({ after, before, code, output }) => {
 };
 
 /**
- * The Node's one `codex-cli` account, enabled with the file's slots, not
- * the default, still in use after the run that needed a person, and no
- * `claude-code` account.
- * @param {unknown} slots @param {unknown} defaultSlots
+ * The apply exited 0 and its Project is the plan's, which the Node holds
+ * with the file's account (`setupHeld`); the Node holds no `claude-code`
+ * account.
+ * @param {Run} run
  */
-const accountHeld = (slots, defaultSlots) => {
-  expect(
-    isNumber(slots) && isNumber(defaultSlots) && slots !== defaultSlots,
-    "the setup file asks for the default Session slots, so it proves nothing",
-  );
-  /** @type {ReadonlyArray<{ connectionId?: unknown; executor?: unknown; maxConcurrentSessions?: unknown; state?: unknown }>} */
-  const listed = as(read("connection", "list").items);
-  const accounts = listed.filter(({ executor }) => executor === "codex-cli");
-  expect(accounts.length === 1, "the Node holds no single codex-cli account");
-  const [account] = accounts;
-  expect(
-    account?.state === "enabled",
-    `the codex-cli account is ${String(account?.state)}, not enabled`,
-  );
-  expect(
-    account.maxConcurrentSessions === slots,
-    `the codex-cli account has ${String(account.maxConcurrentSessions)} Session slots, not the file's ${String(slots)}`,
-  );
-  expect(
-    !listed.some(({ executor }) => executor === "claude-code"),
-    "the Node holds a claude-code account the file could not set up",
-  );
-  return account;
-};
-
-/**
- * The applied run's Project is the plan's, and the account holds an
- * active grant to it; the Node created one account and one Project in
- * all.
- * @param {Run} run @param {unknown} defaultSlots
- */
-const appliedOnce = ({ applied, previewed, slots }, defaultSlots) => {
+const appliedOnce = ({ applied, previewed, slots }) => {
   expect(applied.code === 0, `the apply exited ${String(applied.code)}`);
-  const account = accountHeld(slots, defaultSlots);
-  /** @type {ReadonlyArray<{ id?: unknown; name?: unknown }>} */
-  const projects = as(read("project", "list").items);
-  const project = projects.find(({ id }) => id === applied.project);
+  /** @type {{ admissionCaps?: { defaultAccountSessions?: unknown } }} */
+  const status = /** @type {never} */ (read("node", "status"));
+  const { projectId } = setupHeld({
+    defaultSlots: status.admissionCaps?.defaultAccountSessions,
+    project: previewed.project,
+    slots,
+  });
   expect(
-    isText(applied.project) && typeof project?.id === "string",
-    `the applied Project ${String(applied.project)} is not registered`,
+    projectId === applied.project,
+    `the applied Project ${String(applied.project)} is not the plan's ${projectId}`,
   );
+  /** @type {ReadonlyArray<{ executor?: unknown }>} */
+  const accounts = /** @type {never} */ (read("connection", "list").items);
   expect(
-    project.name === previewed.project,
-    `the applied Project is ${String(project.name)}, not the plan's ${String(previewed.project)}`,
-  );
-  expect(
-    activeGrant(account.connectionId, project.id),
-    `the codex-cli account holds no active grant to the Project ${applied.project}`,
-  );
-  expect(
-    receipts("connection.create") === 1 && receipts("project.register") === 1,
-    "the Node holds no single account and Project creation",
+    !accounts.some(({ executor }) => executor === "claude-code"),
+    "the Node holds a claude-code account the file could not set up",
   );
 };
 
 verify(import.meta.url, () => {
   const run = recorded();
   refusedEach(run);
+  personNamed(run);
   expect(
     run.readerStatus === 0,
     `the reader pairing's own read exited ${String(run.readerStatus)}, so its refusal proves nothing`,
@@ -325,7 +394,5 @@ verify(import.meta.url, () => {
   projectSteps(run);
   createdNothing(run.counts);
   repeatedDone(run.repeat);
-  /** @type {{ admissionCaps?: { defaultAccountSessions?: unknown } }} */
-  const status = as(read("node", "status"));
-  appliedOnce(run, status.admissionCaps?.defaultAccountSessions);
+  appliedOnce(run);
 });

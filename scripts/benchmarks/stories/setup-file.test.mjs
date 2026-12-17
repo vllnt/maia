@@ -16,16 +16,17 @@ import { runCommand } from "../../lib/process.mjs";
 
 /**
  * The setup-file verifier on one run: the runner's record and the replies
- * the Node gave the verifier's own reads, recorded from a run of this
- * checkout's build. Each case changes one value and must fail the
- * verifier for its own reason.
+ * the Node gave the verifier's own reads, recorded from runs of this
+ * checkout's build until a canary run records them. Each case changes one
+ * value and must fail the verifier for its own reason.
  *
  * @typedef {{ body: { ok: boolean; result: { result?: Record<string, unknown> } & Record<string, unknown> }; status?: number }} Reply
  * @typedef {Array<[string, Reply]>} World
- * @typedef {{ code: number | null; error?: { code?: string; message?: string }; ok?: boolean; output: string }} Exit
+ * @typedef {{ code: number | null; stderr: string; stdout: string }} Refused
+ * @typedef {{ error?: { code?: string; message?: string }; hint?: string; ok?: boolean; result?: { result?: { preview?: { plan?: { digest?: string } } } } }} Body
  * @typedef {{ connections: number; projects: number }} Count
  * @typedef {{ digest?: string; noProject?: string; project?: string; steps: string[] }} Plan
- * @typedef {{ applied: { code: number; project?: string }; counts: Record<string, Count>; digests: Array<string | undefined>; optedOut: Plan; outside: Plan; planted: string; previewed: Plan; readerStatus: number; refused: Record<string, Exit>; repeat: { after: string[]; before: unknown[]; code: number; output: string }; slots?: number }} Run
+ * @typedef {{ applied: { code: number; project?: string }; counts: Record<string, Count>; digests: Array<string | undefined>; optedOut: Plan; outside: Plan; planted: string; previewed: Plan; readerStatus: number; refused: Record<string, Refused>; rejected?: string; repeat: { after: string[]; before: unknown[]; code: number; output: string }; slots?: number }} Run
  * @typedef {Readonly<{ record?: boolean; run?: (run: Run) => void; world?: (world: World) => void }>} Change one case's change
  */
 
@@ -103,6 +104,19 @@ const refusalOf = (run, name) => {
   return found;
 };
 
+/** The stream of a refusal that holds its JSON body. @param {Refused} refusal @returns {"stderr" | "stdout"} */
+const streamOf = (refusal) =>
+  refusal.stdout.trim().startsWith("{") ? "stdout" : "stderr";
+
+/** Changes the JSON body of a refusal in place. @param {Refused} refusal @param {(body: Body) => void} change */
+const withBody = (refusal, change) => {
+  const stream = streamOf(refusal);
+  /** @type {Body} */
+  const body = JSON.parse(refusal[stream]);
+  change(body);
+  refusal[stream] = JSON.stringify(body);
+};
+
 /** The list the Node answered to `key`, to change in place. @param {World} world @param {string} key */
 const itemsOf = (world, key) => {
   const found = world.find(([name]) => name === key);
@@ -127,7 +141,7 @@ const literally = (text) =>
 const PROJECT = recorded.record.applied.project ?? "";
 const GRANTS = `connection grant list --project ${PROJECT}`;
 
-/** A change to the refusal `name`. @param {string} name @param {(refusal: Exit) => void} change @returns {Change} */
+/** A change to the refusal `name`. @param {string} name @param {(refusal: Refused) => void} change @returns {Change} */
 const onRefusal = (name, change) => ({
   run: (run) => {
     change(refusalOf(run, name));
@@ -137,7 +151,7 @@ const onRefusal = (name, change) => ({
 /**
  * One mistake per check of the refusal `name`: its exit code, `ok`, its
  * error code and the planted value.
- * @param {string} name @param {Exit} exit
+ * @param {string} name @param {Refused} exit
  * @returns {ReadonlyArray<readonly [string, Change, RegExp]>}
  */
 const mistakesOf = (name, exit) => [
@@ -148,45 +162,52 @@ const mistakesOf = (name, exit) => [
   ],
   [
     `${name} printing ok: true`,
-    onRefusal(name, (refusal) => Object.assign(refusal, { ok: true })),
+    onRefusal(name, (refusal) => {
+      withBody(refusal, (body) => Object.assign(body, { ok: true }));
+    }),
     literally(`the ${name} setup printed no ok: false`),
   ],
   [
     `${name} failing for another code`,
     onRefusal(name, (refusal) => {
-      refusal.error = { ...refusal.error, code: "internal_error" };
+      withBody(refusal, (body) => {
+        body.error = { ...body.error, code: "internal_error" };
+      });
     }),
     literally(`the ${name} setup failed internal_error`),
   ],
   [
     `${name} printing the planted value`,
     onRefusal(name, (refusal) => {
-      refusal.output += recorded.record.planted;
+      refusal.stdout += recorded.record.planted;
     }),
     literally(`the ${name} setup printed the planted value`),
   ],
 ];
 
 /** Every refusal the record holds, each with its mistakes (`mistakesOf`) and a record without it. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
-const REFUSAL_MISTAKES = Object.entries(recorded.record.refused).flatMap(
-  ([name, exit]) => [
+const REFUSAL_MISTAKES = Object.entries(recorded.record.refused)
+  .filter(([name]) => name !== "needsPerson")
+  .flatMap(([name, exit]) => [
     ...mistakesOf(name, exit),
     [
       `no ${name} refusal`,
       { run: (run) => Reflect.deleteProperty(run.refused, name) },
       literally(`the run recorded no ${name} refusal`),
     ],
-  ],
-);
+  ]);
 
 /** The words each refusal's message must say, as the verifier lists them. */
 const WORDS = /** @type {ReadonlyArray<readonly [string, string]>} */ ([
   ["folder", "must name a file of at most 8192 bytes"],
+  ["missing", "must name a readable UTF-8 file"],
   ["tooBig", "must name a file of at most 8192 bytes"],
   ["notJson", "must hold one JSON document"],
   ["unknownKey", 'must not hold the key "fake_unknown_key"'],
   ["version", 'must hold { "version": 1'],
   ["executor", 'must hold { "version": 1'],
+  ["noExecutors", 'must hold { "version": 1'],
+  ["twiceExecutor", 'must hold { "version": 1'],
   ["maxSessions", 'must hold { "version": 1'],
   ["withMaxSessions", "Use one of '--config' or '--max-sessions'"],
   ["unattended", "No person can confirm here"],
@@ -199,7 +220,6 @@ const WORDS = /** @type {ReadonlyArray<readonly [string, string]>} */ ([
   ],
   ["changedChoices", "The piped plan does not match its digest or the file"],
   ["machineChanged", "changed since the preview"],
-  ["needsPerson", "Setup needs a person for claude-code"],
   ["reader", "connection.system.preview"],
 ]);
 
@@ -208,11 +228,12 @@ const WORD_MISTAKES = WORDS.map(([name, word]) => [
   `${name} not saying ${word}`,
   {
     run: (run) => {
-      const refusal = refusalOf(run, name);
-      refusal.error = {
-        ...refusal.error,
-        message: String(refusal.error?.message).replaceAll(word, ""),
-      };
+      withBody(refusalOf(run, name), (body) => {
+        body.error = {
+          ...body.error,
+          message: String(body.error?.message).replaceAll(word, ""),
+        };
+      });
     },
   },
   literally(
@@ -263,7 +284,7 @@ const RECORD_MISTAKES = [
         run.digests = [undefined, undefined, run.digests[2]];
       },
     },
-    /the run recorded no digest of its previews/u,
+    /the run recorded no three sha256 digests of its previews/u,
   ],
   [
     "no digest under another command ID",
@@ -272,7 +293,7 @@ const RECORD_MISTAKES = [
         run.digests[2] = undefined;
       },
     },
-    /the run recorded no digest of its previews/u,
+    /the run recorded no three sha256 digests of its previews/u,
   ],
   [
     "two digests for one command ID",
@@ -295,12 +316,74 @@ const RECORD_MISTAKES = [
   [
     "no Project in the repository's plan",
     planned("previewed", { project: undefined }),
-    /the plan inside the Git repository has no Project step/u,
+    /the plan inside the Git repository has no Project and grant steps/u,
   ],
   [
     "no Project step in the repository's plan",
     planned("previewed", { steps: ["use", "executable", "account"] }),
-    /the plan inside the Git repository has no Project step/u,
+    /the plan inside the Git repository has no Project and grant steps/u,
+  ],
+  [
+    "no grant step in the repository's plan",
+    planned("previewed", {
+      steps: ["use", "executable", "account", "project"],
+    }),
+    /the plan inside the Git repository has no Project and grant steps/u,
+  ],
+  [
+    "a digest of another form",
+    {
+      run: (run) => {
+        run.digests = run.digests.map((digest) =>
+          String(digest).replace("sha256:", "sha1:"),
+        );
+      },
+    },
+    /the run recorded no three sha256 digests of its previews/u,
+  ],
+  [
+    "a digest of another length",
+    {
+      run: (run) => {
+        run.digests = run.digests.map((digest) => `${String(digest)}0`);
+      },
+    },
+    /the run recorded no three sha256 digests of its previews/u,
+  ],
+  [
+    "no rejected number",
+    {
+      run: (run) => {
+        Reflect.deleteProperty(run, "rejected");
+      },
+    },
+    /the run recorded no rejected number/u,
+  ],
+  ...["version", "maxSessions"].map(
+    (name) =>
+      /** @type {const} */ ([
+        `${name} printing the rejected number`,
+        onRefusal(name, (refusal) => {
+          withBody(refusal, (body) => {
+            body.error = {
+              ...body.error,
+              message: `${String(body.error?.message)} ${String(recorded.record.rejected)}`,
+            };
+          });
+        }),
+        literally(
+          `the ${name} setup printed the rejected ${String(recorded.record.rejected)}`,
+        ),
+      ]),
+  ),
+  [
+    "a stale confirmation that names no way to finish",
+    onRefusal("machineChanged", (refusal) => {
+      withBody(refusal, (body) => {
+        Reflect.deleteProperty(body, "hint");
+      });
+    }),
+    /the confirmation the machine no longer matched does not name 'maia setup --non-interactive --config <path> --yes'/u,
   ],
   [
     "a Project step outside a repository",
@@ -473,7 +556,105 @@ const RECORD_MISTAKES = [
         Reflect.deleteProperty(run.applied, "project");
       },
     },
-    /the applied Project undefined is not registered/u,
+    literally(`the applied Project undefined is not the plan's ${PROJECT}`),
+  ],
+  [
+    "another applied Project in the record",
+    {
+      run: (run) => {
+        run.applied.project = "project_other";
+      },
+    },
+    literally(`the applied Project project_other is not the plan's ${PROJECT}`),
+  ],
+];
+
+/** The resume command a person's setup names. */
+const RESUME = "maia setup --non-interactive --config <path> --yes";
+
+/** A change to the message of the run that needed a person. @param {(message: string) => string} change @returns {Change} */
+const personSays = (change) =>
+  onRefusal("needsPerson", (refusal) => {
+    withBody(refusal, (body) => {
+      body.error = {
+        ...body.error,
+        message: change(String(body.error?.message)),
+      };
+    });
+  });
+
+/** The run listing a CLI that needs a person. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
+const PERSON_MISTAKES = [
+  [
+    "needsPerson exiting 0",
+    onRefusal("needsPerson", (refusal) => Object.assign(refusal, { code: 0 })),
+    /the setup that needed a person exited 0, not 66/u,
+  ],
+  [
+    "no needsPerson refusal",
+    { run: (run) => Reflect.deleteProperty(run.refused, "needsPerson") },
+    /the setup that needed a person exited undefined, not 66/u,
+  ],
+  [
+    "needsPerson's body on standard error",
+    onRefusal("needsPerson", (refusal) => {
+      Object.assign(refusal, { stderr: refusal.stdout, stdout: "" });
+    }),
+    /the setup that needed a person printed no JSON body on its standard output/u,
+  ],
+  [
+    "needsPerson printing ok: true",
+    onRefusal("needsPerson", (refusal) => {
+      withBody(refusal, (body) => Object.assign(body, { ok: true }));
+    }),
+    /the setup that needed a person printed no ok: false/u,
+  ],
+  [
+    "needsPerson failing for another code",
+    onRefusal("needsPerson", (refusal) => {
+      withBody(refusal, (body) => {
+        body.error = { ...body.error, code: "internal_error" };
+      });
+    }),
+    /the setup that needed a person failed internal_error, not resource_not_found/u,
+  ],
+  [
+    "needsPerson naming another CLI",
+    personSays((message) =>
+      message.replace("for claude-code", "for codex-cli"),
+    ),
+    /the setup that needed a person does not name claude-code and why/u,
+  ],
+  [
+    "needsPerson giving another reason",
+    personSays((message) =>
+      message.replace(
+        "signed out; sign in with the CLI itself first",
+        "Maia could not read its sign-in",
+      ),
+    ),
+    /the setup that needed a person does not name claude-code and why/u,
+  ],
+  [
+    "needsPerson naming no way to finish",
+    personSays((message) => message.replace(RESUME, "maia setup")),
+    literally(`the setup that needed a person does not name '${RESUME}'`),
+  ],
+  [
+    "needsPerson printing no plan",
+    onRefusal("needsPerson", (refusal) => {
+      withBody(refusal, (body) => {
+        Reflect.deleteProperty(body.result?.result?.preview ?? {}, "plan");
+      });
+    }),
+    /the setup that needed a person printed no plan in its result/u,
+  ],
+  [
+    "needsPerson printing the planted value",
+    onRefusal("needsPerson", (refusal) => {
+      refusal.stderr += recorded.record.planted;
+    }),
+    /the setup that needed a person printed the planted value/u,
   ],
 ];
 
@@ -529,7 +710,16 @@ const LIVE_MISTAKES = [
         accountOf(world).state = "disabled";
       },
     },
-    /the codex-cli account is disabled, not enabled/u,
+    /the codex-cli account is disabled with a system-default config root, not an enabled system default/u,
+  ],
+  [
+    "an account with its own config root",
+    {
+      world: (world) => {
+        accountOf(world).configRoot = { kind: "custom" };
+      },
+    },
+    /the codex-cli account is enabled with a custom config root, not an enabled system default/u,
   ],
   [
     "the default slots on the account",
@@ -554,18 +744,7 @@ const LIVE_MISTAKES = [
     /the Node holds a claude-code account the file could not set up/u,
   ],
   [
-    "the applied Project not registered",
-    {
-      world: (world) => {
-        itemsOf(world, "project list").forEach((item) => {
-          item.id = "project_other";
-        });
-      },
-    },
-    literally(`the applied Project ${PROJECT} is not registered`),
-  ],
-  [
-    "the applied Project under another name",
+    "the plan's Project under another name",
     {
       world: (world) => {
         itemsOf(world, "project list").forEach((item) => {
@@ -573,7 +752,7 @@ const LIVE_MISTAKES = [
         });
       },
     },
-    /the applied Project is other, not the plan's repository/u,
+    /the plan's Project repository is not registered/u,
   ],
   [
     "no active grant",
@@ -584,9 +763,7 @@ const LIVE_MISTAKES = [
         });
       },
     },
-    literally(
-      `the codex-cli account holds no active grant to the Project ${PROJECT}`,
-    ),
+    /the codex-cli account holds no active grant to the Project repository/u,
   ],
   [
     "a second account creation",
@@ -619,6 +796,7 @@ const LIVE_MISTAKES = [
 const MISTAKES = [
   ...REFUSAL_MISTAKES,
   ...WORD_MISTAKES,
+  ...PERSON_MISTAKES,
   ...RECORD_MISTAKES,
   ...LIVE_MISTAKES,
 ];
@@ -630,13 +808,16 @@ void test("the recorded setup-file run holds every refusal the verifier checks",
     "folder",
     "machineChanged",
     "maxSessions",
+    "missing",
     "needsPerson",
+    "noExecutors",
     "noNode",
     "notJson",
     "projectUnderNoProject",
     "reader",
     "stopped",
     "tooBig",
+    "twiceExecutor",
     "unattended",
     "unknownKey",
     "version",
@@ -647,11 +828,23 @@ void test("the recorded setup-file run holds every refusal the verifier checks",
 void test("the setup-file run passes, and fails on a refusal with the wrong exit, error or words or that prints the planted value, a digest that ignores the command ID, a Project step where none belongs, a refusal that created something, a repeat that changed something, or a Node that does not hold the file's setup", () => {
   const green = verdict();
   assert.equal(green.status, 0, green.reason);
-  MISTAKES.forEach(([what, change, reason]) => {
+  const missed = MISTAKES.filter(([, change, reason]) => {
     const { reason: said, status } = verdict(change);
-    assert.equal(status, 1, `${what} still passes`);
-    assert.match(said, reason, what);
-  });
+    return status !== 1 || !reason.test(said);
+  }).map(([what]) => what);
+  assert.deepEqual(missed, [], `${String(missed.length)} mistakes still pass`);
+});
+
+void test("the setup-file run passes when the CLI that needs a person is not installed, as on a host without it", () => {
+  const missing = verdict(
+    personSays((message) =>
+      message.replace(
+        "signed out; sign in with the CLI itself first; run 'claude auth login'",
+        "not installed",
+      ),
+    ),
+  );
+  assert.equal(missing.status, 0, missing.reason);
 });
 
 void test("the setup-file verifier cannot judge a run without its record", () => {

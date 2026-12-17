@@ -48,168 +48,6 @@
       "steps": ["use", "executable", "account", "project", "grant"]
     },
     "readerStatus": 0,
-    "refused": {
-      "folder": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must name a file of at most 8192 bytes.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must name a file of at most 8192 bytes.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "tooBig": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must name a file of at most 8192 bytes.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must name a file of at most 8192 bytes.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "notJson": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must hold one JSON document.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold one JSON document.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "unknownKey": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must not hold the key \"fake_unknown_key\"; its keys are \"version\", \"executors\" and \"maxSessions\".",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must not hold the key \\\"fake_unknown_key\\\"; its keys are \\\"version\\\", \\\"executors\\\" and \\\"maxSessions\\\".\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "version": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must hold { \"version\": 1, \"executors\": [one or two of \"claude-code\", \"codex-cli\"], \"maxSessions\"?: 1 to 64 } and no other key.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "executor": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must hold { \"version\": 1, \"executors\": [one or two of \"claude-code\", \"codex-cli\"], \"maxSessions\"?: 1 to 64 } and no other key.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "maxSessions": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Option '--config' must hold { \"version\": 1, \"executors\": [one or two of \"claude-code\", \"codex-cli\"], \"maxSessions\"?: 1 to 64 } and no other key.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "withMaxSessions": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "Use one of '--config' or '--max-sessions': the file declares the cap.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Use one of '--config' or '--max-sessions': the file declares the cap.\",\"retryable\":false},\"ok\":false,\"hint\":\"Example: maia setup --max-sessions 4\\nRun 'maia setup --help' for details.\",\"usage\":[\"maia setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]\"]}\n"
-      },
-      "noNode": {
-        "code": 69,
-        "error": {
-          "code": "node_unavailable",
-          "message": "The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start",
-          "retryable": true
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"node_unavailable\",\"message\":\"The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start\",\"retryable\":true},\"ok\":false}\n"
-      },
-      "changedChoices": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "The piped plan does not match its digest or the file; preview again with '--dry-run'.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"The piped plan does not match its digest or the file; preview again with '--dry-run'.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "projectUnderNoProject": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "The piped plan does not match its digest or the file; preview again with '--dry-run'.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"The piped plan does not match its digest or the file; preview again with '--dry-run'.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "unattended": {
-        "code": 64,
-        "error": {
-          "code": "invalid_argument",
-          "message": "No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'.\",\"retryable\":false},\"ok\":false,\"hint\":\"Example: maia setup --max-sessions 4\\nRun 'maia setup --help' for details.\",\"usage\":[\"maia setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]\"]}\n"
-      },
-      "machineChanged": {
-        "code": 70,
-        "error": {
-          "code": "storage_conflict",
-          "message": "The installed CLIs or Maia's accounts changed since the preview; run setup again.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"storage_conflict\",\"message\":\"The installed CLIs or Maia's accounts changed since the preview; run setup again.\",\"retryable\":false},\"ok\":false,\"hint\":\"Steps already done stay done; run 'maia setup --non-interactive --config <path> --yes' for the rest.\"}\n"
-      },
-      "needsPerson": {
-        "code": 66,
-        "error": {
-          "code": "resource_not_found",
-          "message": "Setup needs a person for claude-code (signed out; sign in with the CLI itself first; run 'claude auth login'); then run 'maia setup --non-interactive --config <path> --yes'.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"resource_not_found\",\"message\":\"Setup needs a person for claude-code (signed out; sign in with the CLI itself first; run 'claude auth login'); then run 'maia setup --non-interactive --config <path> --yes'.\",\"retryable\":false},\"ok\":false,\"result\":{\"command\":\"setup\",\"result\":{\"preview\":{\"actorId\":\"actor_local_user\",\"commandId\":\"command_297104dfeddc4899bc306b7b3702ce34\",\"expiresAt\":\"2026-12-17T09:43:54.133Z\",\"inputDigest\":\"sha256:30faf15502956c02418e1075549873b56c56086cda42543a191e2d0861c21c34\",\"issuedAt\":\"2026-12-17T09:42:54.133Z\",\"items\":[{\"auth\":\"none\",\"executor\":\"claude-code\",\"reason\":\"signed-out\"},{\"auth\":\"vendor-login\",\"connection\":{\"action\":\"existing\",\"connectionId\":\"connection_d15a963bb9e149ae979c668f92f508e7\",\"maxConcurrentSessions\":3,\"name\":\"codex\"},\"executable\":{\"action\":\"existing\",\"path\":\"/tmp/maia-onboarding-example/bin/codex\",\"version\":\"0.153.4\",\"pathScope\":\"node-local\"},\"executor\":\"codex-cli\"}],\"method\":\"connection.system.preview\",\"proof\":\"<redacted>\",\"plan\":{\"file\":{\"executors\":[\"claude-code\"],\"version\":1},\"project\":{\"name\":\"repository\",\"path\":\"/tmp/maia-onboarding-example/repository\",\"pathScope\":\"node-local\",\"projectId\":\"project_e82294c2048f41c8a9b61743fb2bb0eb\"},\"steps\":[{\"command\":\"claude auth login\",\"executor\":\"claude-code\",\"state\":\"needs-person\",\"step\":\"use\",\"text\":\"signed out; sign in with the CLI itself first\"},{\"executor\":\"codex-cli\",\"state\":\"done\",\"step\":\"executable\",\"text\":\"approve the installed build 0.153.4\"},{\"executor\":\"codex-cli\",\"state\":\"done\",\"step\":\"account\",\"text\":\"use account codex (system default, 3 Sessions)\"},{\"state\":\"done\",\"step\":\"project\",\"text\":\"use Project repository (project_e82294c2048f41c8a9b61743fb2bb0eb)\"},{\"executor\":\"codex-cli\",\"state\":\"done\",\"step\":\"grant\",\"text\":\"grant account codex to Project repository\"}],\"digest\":\"sha256:173d43572fde15e3fa690208d224ea58b9782318c4bbd5d87f003c1123f6cf56\",\"resume\":\"maia setup --non-interactive --config <path> --yes\"}}}}}\n"
-      },
-      "reader": {
-        "code": 77,
-        "error": {
-          "code": "role_denied",
-          "message": "The reader role of this pairing credential does not allow connection.system.preview.",
-          "retryable": false
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"role_denied\",\"message\":\"The reader role of this pairing credential does not allow connection.system.preview.\",\"retryable\":false},\"ok\":false}\n"
-      },
-      "stopped": {
-        "code": 69,
-        "error": {
-          "code": "node_unavailable",
-          "message": "The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start",
-          "retryable": true
-        },
-        "ok": false,
-        "output": "{\"error\":{\"code\":\"node_unavailable\",\"message\":\"The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start\",\"retryable\":true},\"ok\":false}\n"
-      }
-    },
     "repeat": {
       "after": [
         "receipt_3880d649ad494fb788eddfbb21841deb",
@@ -226,7 +64,105 @@
       "code": 0,
       "output": "Maia uses the installed CLIs as they are, with your own login and config:\n  claude-code: skipped, signed out; sign in with the CLI itself first\n  codex-cli 0.153.4: use account codex (3 Sessions); executable already approved\nPlan sha256:79bce4d3de343cc479d7597eed2e6ba08956e8a24b8f80234dca6ed3b8016e11:\n  claude-code: skipped, signed out; sign in with the CLI itself first; run 'claude auth login'\n  codex-cli: done, approve the installed build 0.153.4\n  codex-cli: done, use account codex (system default, 3 Sessions)\n  project: done, use Project repository (project_e82294c2048f41c8a9b61743fb2bb0eb)\n  codex-cli: done, grant account codex to Project repository\nAlready set up.\n"
     },
-    "slots": 3
+    "rejected": "98765",
+    "slots": 3,
+    "refused": {
+      "folder": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must name a file of at most 8192 bytes.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "missing": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must name a readable UTF-8 file.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "tooBig": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must name a file of at most 8192 bytes.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "notJson": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold one JSON document.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "unknownKey": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must not hold the key \\\"fake_unknown_key\\\"; its keys are \\\"version\\\", \\\"executors\\\" and \\\"maxSessions\\\".\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "version": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "executor": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "noExecutors": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "twiceExecutor": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "maxSessions": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Option '--config' must hold { \\\"version\\\": 1, \\\"executors\\\": [one or two of \\\"claude-code\\\", \\\"codex-cli\\\"], \\\"maxSessions\\\"?: 1 to 64 } and no other key.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "withMaxSessions": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Use one of '--config' or '--max-sessions': the file declares the cap.\",\"retryable\":false},\"ok\":false,\"hint\":\"Example: maia setup --max-sessions 4\\nRun 'maia setup --help' for details.\",\"usage\":[\"maia setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]\"]}",
+        "stdout": ""
+      },
+      "noNode": {
+        "code": 69,
+        "stderr": "{\"error\":{\"code\":\"node_unavailable\",\"message\":\"The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start\",\"retryable\":true},\"ok\":false}",
+        "stdout": ""
+      },
+      "changedChoices": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"The piped plan does not match its digest or the file; preview again with '--dry-run'.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "projectUnderNoProject": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"The piped plan does not match its digest or the file; preview again with '--dry-run'.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "unattended": {
+        "code": 64,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'.\",\"retryable\":false},\"ok\":false,\"hint\":\"Example: maia setup --max-sessions 4\\nRun 'maia setup --help' for details.\",\"usage\":[\"maia setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]\"]}",
+        "stdout": ""
+      },
+      "machineChanged": {
+        "code": 70,
+        "stderr": "{\"error\":{\"code\":\"storage_conflict\",\"message\":\"The installed CLIs or Maia's accounts changed since the preview; run setup again.\",\"retryable\":false},\"ok\":false,\"hint\":\"Steps already done stay done; run 'maia setup --non-interactive --config <path> --yes' for the rest.\"}",
+        "stdout": ""
+      },
+      "needsPerson": {
+        "code": 66,
+        "stderr": "",
+        "stdout": "{\"error\":{\"code\":\"resource_not_found\",\"message\":\"Setup needs a person for claude-code (signed out; sign in with the CLI itself first; run 'claude auth login'); then run 'maia setup --non-interactive --config <path> --yes'.\",\"retryable\":false},\"ok\":false,\"result\":{\"command\":\"setup\",\"result\":{\"preview\":{\"actorId\":\"actor_local_user\",\"commandId\":\"command_297104dfeddc4899bc306b7b3702ce34\",\"expiresAt\":\"2026-12-17T09:43:54.133Z\",\"inputDigest\":\"sha256:30faf15502956c02418e1075549873b56c56086cda42543a191e2d0861c21c34\",\"issuedAt\":\"2026-12-17T09:42:54.133Z\",\"items\":[{\"auth\":\"none\",\"executor\":\"claude-code\",\"reason\":\"signed-out\"},{\"auth\":\"vendor-login\",\"connection\":{\"action\":\"existing\",\"connectionId\":\"connection_d15a963bb9e149ae979c668f92f508e7\",\"maxConcurrentSessions\":3,\"name\":\"codex\"},\"executable\":{\"action\":\"existing\",\"path\":\"/tmp/maia-onboarding-example/bin/codex\",\"version\":\"0.153.4\",\"pathScope\":\"node-local\"},\"executor\":\"codex-cli\"}],\"method\":\"connection.system.preview\",\"plan\":{\"file\":{\"executors\":[\"claude-code\"],\"version\":1},\"project\":{\"name\":\"repository\",\"path\":\"/tmp/maia-onboarding-example/repository\",\"pathScope\":\"node-local\",\"projectId\":\"project_e82294c2048f41c8a9b61743fb2bb0eb\"},\"steps\":[{\"command\":\"claude auth login\",\"executor\":\"claude-code\",\"state\":\"needs-person\",\"step\":\"use\",\"text\":\"signed out; sign in with the CLI itself first\"},{\"executor\":\"codex-cli\",\"state\":\"done\",\"step\":\"executable\",\"text\":\"approve the installed build 0.153.4\"},{\"executor\":\"codex-cli\",\"state\":\"done\",\"step\":\"account\",\"text\":\"use account codex (system default, 3 Sessions)\"},{\"state\":\"done\",\"step\":\"project\",\"text\":\"use Project repository (project_e82294c2048f41c8a9b61743fb2bb0eb)\"},{\"executor\":\"codex-cli\",\"state\":\"done\",\"step\":\"grant\",\"text\":\"grant account codex to Project repository\"}],\"digest\":\"sha256:173d43572fde15e3fa690208d224ea58b9782318c4bbd5d87f003c1123f6cf56\",\"resume\":\"maia setup --non-interactive --config <path> --yes\"}}}}}"
+      },
+      "reader": {
+        "code": 77,
+        "stderr": "{\"error\":{\"code\":\"role_denied\",\"message\":\"The reader role of this pairing credential does not allow connection.system.preview.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "stopped": {
+        "code": 69,
+        "stderr": "{\"error\":{\"code\":\"node_unavailable\",\"message\":\"The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia node start\",\"retryable\":true},\"ok\":false}",
+        "stdout": ""
+      }
+    }
   },
   "world": [
     [
