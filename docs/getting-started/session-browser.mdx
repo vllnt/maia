@@ -67,9 +67,9 @@ The browser admits exactly `http://127.0.0.1:<port>/` on the leased port, whatev
 
 The server belongs to the Session and never outlives it:
 
-- `browser_preview_stop` stops it and its whole process tree. Starting a preview again stops the earlier one first, or its start that has not listened yet.
+- `browser_preview_stop` stops it and its whole process tree, and returns once it stopped. Of stops that overlap, only the one that ended the preview answers `stopped: true`. If the browser breaks while it stops admitting the URL, that stop still stops the server but fails with `browser_preview_failed`, since the browser may still admit the URL: close the Session's browser. Starting a preview again stops the earlier one first, or its start that has not listened yet.
 - When the Session stops, the Node stops its preview, or its start, and records a `browser.preview.stopped` event with the reason `session_ended` for a preview that was running.
-- A stop, the Session's end or an interrupted request at any step before the start answers ends the start: the server stops, or never starts, and the start fails with `browser_preview_failed` once the server stopped. A server that exits before the start answers fails it the same way, with no event.
+- A stop or the Session's end at any step before the start answers ends the start: the server stops, or never starts, and the start fails with `browser_preview_failed` once the server stopped. A server that exits before the start answers, even while its URL is being admitted, fails the start the same way, with no event. An interrupted start request ends the start too, and returns once the server stopped.
 - When the Node stops, it stops every preview and waits until each server stopped. A start from then on fails with `browser_preview_failed`, and a stop waits until every server stopped.
 - When the server exits by itself, the Node stops admitting its URL and records a `browser.preview.exited` event with its exit code.
 - A preview runs at most 12 hours.

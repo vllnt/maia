@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Logger, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -246,6 +246,21 @@ const stopBeforeSpawn = (step: "probe" | "spawn", key: string) =>
 const isDone = <TValue, TError>(fiber: Fiber.Fiber<TValue, TError>) =>
   Effect.sync(() => fiber.pollUnsafe() !== undefined);
 
+/** Lets other fibers run a bounded number of times, so a hang fails instead of stalling. */
+const runOthers = Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
+
+/** The messages every log line carries while `effect` runs, the preview fibers it forks included. */
+const loggedWhile = <TValue, TError>(effect: Effect.Effect<TValue, TError>) => {
+  const messages: unknown[] = [];
+  const logger = Logger.make(({ message }) => {
+    messages.push(...[message].flat());
+  });
+  return Effect.map(
+    Effect.provide(effect, Logger.layer([logger])),
+    (value) => ({ messages, value }),
+  );
+};
+
 /** Lets other fibers run until `done` holds. */
 const settle = (done: () => boolean) =>
   Effect.yieldNow.pipe(Effect.repeat({ until: done }));
@@ -364,7 +379,7 @@ describe("dev server previews", () => {
       return { first, fixture, gate };
     });
 
-    it.effect("a second stop returns once the server stopped", () =>
+    it.effect("a second stop answers false once the server stopped", () =>
       Effect.gen(function* () {
         const { first, fixture, gate } = yield* closing;
         const second = yield* Effect.forkChild(
@@ -373,7 +388,7 @@ describe("dev server previews", () => {
         yield* Effect.yieldNow;
         expect(yield* isDone(second)).toBe(false);
         yield* Deferred.succeed(gate.release, true);
-        expect(yield* Fiber.join(second)).toBe(true);
+        expect(yield* Fiber.join(second)).toBe(false);
         expect(yield* Fiber.join(first)).toBe(true);
         expectNoPreview(fixture);
       }).pipe(Effect.scoped),
@@ -434,7 +449,7 @@ describe("dev server previews", () => {
   );
 
   it.effect(
-    "a server that exits while its start admits the port leaves no port admitted, and records its exit only once it ran",
+    "a server that exits while its start admits the port fails the start, leaves no port admitted and records nothing",
     () =>
       Effect.gen(function* () {
         const fixture = yield* makeFixture;
@@ -444,23 +459,29 @@ describe("dev server previews", () => {
         const fiber = yield* Effect.forkChild(start(previews, "session_a"));
         yield* Deferred.await(gate.entered);
         yield* exitServer(world, 1, port);
-        yield* Effect.yieldNow;
+        yield* runOthers;
         yield* Deferred.succeed(gate.release, true);
-        const started = yield* Fiber.await(fiber);
-        yield* settle(() => ownedFibers(previews) === 0);
+        const refused = yield* Effect.flip(Fiber.join(fiber));
+        expect(refused.message).toContain("before its preview started");
+        yield* runOthers;
         expectNoPreview(fixture);
-        expect(world.ended).toEqual(
-          Exit.isSuccess(started)
-            ? [
-                {
-                  code: 0,
-                  kind: "browser.preview.exited",
-                  signal: NO_SIGNAL,
-                  state: "exited",
-                },
-              ]
-            : [],
-        );
+        expect(world.ended).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a server that exits before it listens fails the start and records nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture;
+        const { world } = fixture;
+        const fiber = yield* hungStart(fixture, "session_a");
+        yield* exitServer(world, 1, PORTS.get("session_a") ?? 0);
+        const refused = yield* Effect.flip(Fiber.join(fiber));
+        expect(refused.message).toContain("before it listened");
+        yield* runOthers;
+        expectNoPreview(fixture);
+        expect(world.ended).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -536,7 +557,7 @@ describe("dev server previews", () => {
   );
 
   it.effect(
-    "a host that breaks while a stop revokes the port still stops the server, and both stops return",
+    "a host that breaks while a stop revokes the port stops the server, fails that stop and logs the break",
     () =>
       Effect.gen(function* () {
         const fixture = yield* makeFixture;
@@ -553,11 +574,44 @@ describe("dev server previews", () => {
         );
         yield* Effect.yieldNow;
         yield* Deferred.succeed(gate.release, true);
-        expect(yield* Fiber.join(first)).toBe(true);
-        expect(yield* Fiber.join(second)).toBe(true);
+        const broke = yield* Effect.flip(Fiber.join(first));
+        expect(broke.code).toBe("browser_preview_failed");
+        expect(yield* Fiber.join(second)).toBe(false);
         expect(world.alive).toEqual(new Set());
         expect(ownedFibers(previews)).toBe(0);
         expect(previews.ports.size).toBe(0);
+      }).pipe(
+        Effect.scoped,
+        loggedWhile,
+        Effect.map(({ messages }) => {
+          expect(messages).toContain("maia.node.browser.preview_broke");
+        }),
+      ),
+  );
+
+  it.effect(
+    "a stop during the Session's end answers false, and the end alone records the stop",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture;
+        const { previews, world } = fixture;
+        yield* start(previews, "session_a");
+        const gate = yield* holdAt(fixture, "close", "session_a");
+        const ending = yield* Effect.forkChild(
+          stopEndedPreview(previews, "session_a"),
+        );
+        yield* Deferred.await(gate.entered);
+        const stop = yield* Effect.forkChild(
+          stopPreview(previews, "session_a"),
+        );
+        yield* runOthers;
+        yield* Deferred.succeed(gate.release, true);
+        expect(yield* Fiber.join(stop)).toBe(false);
+        yield* Fiber.join(ending);
+        expectNoPreview(fixture);
+        expect(world.ended).toEqual([
+          { kind: "browser.preview.stopped", reason: "session_ended" },
+        ]);
       }).pipe(Effect.scoped),
   );
 
@@ -618,9 +672,6 @@ describe("dev server previews", () => {
   );
 });
 
-/** Lets other fibers run a bounded number of times, so a hang fails instead of stalling. */
-const runOthers = Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
-
 describe("a preview's one owner, from its start until its server stopped", () => {
   it.effect(
     "shutdown refuses a start and holds a stop until every server stopped",
@@ -641,7 +692,8 @@ describe("a preview's one owner, from its start until its server stopped", () =>
         yield* Deferred.succeed(gate.release, true);
         yield* Fiber.join(closing);
         yield* Fiber.join(stop);
-        expect(Exit.isFailure(yield* Fiber.await(late))).toBe(true);
+        const refused = yield* Effect.flip(Fiber.join(late));
+        expect(refused.message).toContain("starts no other");
         expect(world.spawns).toBe(1);
         expectNoPreview(fixture);
       }).pipe(Effect.scoped),
