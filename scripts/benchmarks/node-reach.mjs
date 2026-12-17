@@ -1,7 +1,7 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { readdirSync, readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { readFileSync } from "node:fs";
+import { stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,34 +20,49 @@ import {
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
-import { at, StoryFailure } from "./onboarding-drive.mjs";
+import { sessionOnReach, storySettings } from "./node-reach-session.mjs";
+import { at } from "./onboarding-drive.mjs";
+import {
+  answerOf,
+  fileUnder,
+  freePort,
+  lastJson,
+  loopbackApi,
+  operation,
+  pathUnder,
+  REACH_ADDRESS,
+  reachCall,
+  reachRun,
+} from "./reach-probe.mjs";
 import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 
 /**
  * The node-reach story (plat.selfhost), on one fresh default Node: where
  * the Node listens, read from the operating system's socket table
  * (`listeningSockets`) at each stage. It listens on loopback alone until a
- * person confirms one private address; the Node refuses a wildcard,
- * public, link-local, named, IPv6 or privileged bind, and a preview
- * opens nothing. The confirmed listener refuses a request without the
- * operator's bearer, with a browser Origin or another Host, the panel and
- * an operation the Node keeps to loopback, and serves a read with the bearer. It
- * re-opens after a restart, a bind that cannot open leaves the Node on
- * loopback, and disabling it closes it. The story's verifier then reads
- * the Node and the record of the run (`MAIA_BENCH_EXPECTED`).
+ * person confirms one private address, through a dry-run preview piped
+ * to `--confirm-stdin`; the Node refuses a preview of the other change
+ * and one with its digest changed. The Node refuses a wildcard, public,
+ * link-local, named, IPv6 or privileged bind, and a preview opens
+ * nothing. The confirmed listener refuses a request without the
+ * operator's bearer, with a browser Origin or another Host, with the
+ * coordinator mark, the panel, `/mcp` and an operation the Node keeps to
+ * loopback, and serves a read with the bearer. It re-opens after a
+ * restart, which replaces the owner-private bearer file's token; a bind
+ * that cannot open leaves the Node on loopback, and disabling it closes
+ * it. The listener refuses a Session's own credential too
+ * (`sessionOnReach`). The story's verifier then reads the Node and the
+ * record of the run (`MAIA_BENCH_EXPECTED`).
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
- * @typedef {Readonly<{ code: number | null; error?: unknown; result?: unknown }>} Ran a `maia --json` call: its exit code, the error code it printed and its result
- * @typedef {Readonly<{ body?: string; headers?: Readonly<Record<string, string>>; method?: string; path?: string }>} Sent one request: its body, the headers beyond the content type and Host, its method and its path
+ * @typedef {import("./reach-probe.mjs").Ran} Ran
+ * @typedef {import("./reach-probe.mjs").Sent} Sent
  * @typedef {Readonly<{ api: string; name: string; pid: number; reach: unknown; sockets: ReadonlyArray<string> }>} Stage the Node's PID and loopback API at one point of the run, where it listened and what `maia node reach show` said
+ * @typedef {Readonly<{ digest: string; mode: number }>} Bearer the bearer file's permission bits, and the first 16 hex digits of its token's SHA-256
  */
 
 const STORY = "node-reach";
-/** The confirmed listener's address: a loopback-range private address, so the story runs on one host. */
-export const REACH_ADDRESS = "127.0.0.2";
-/** The protocol version of an operation request (`packages/protocol/src/envelope/policy.ts`). */
-const PROTOCOL = "maia.protocol/v1alpha1";
 
 /**
  * The hosts the Node must refuse to listen on, one of each kind the reach
@@ -76,64 +91,19 @@ export const refusedBinds = (port) => [
   `${REACH_ADDRESS}:80`,
 ];
 
-/** A free port on `address`. @param {string} address @returns {Promise<number>} */
-const freePort = (address) =>
-  new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, address, () => {
-      const bound = server.address();
-      server.close(() => {
-        resolve(typeof bound === "object" && bound !== null ? bound.port : 0);
-      });
-    });
-  });
-
-/** The JSON object on the last line of `text` that holds one, if any. @param {string} text @returns {unknown} */
-const lastJson = (text) => {
-  const line = text
-    .trim()
-    .split("\n")
-    .findLast((each) => each.trim().startsWith("{"));
-  try {
-    return line === undefined ? undefined : JSON.parse(line);
-  } catch {
-    return;
-  }
-};
-
 /**
- * One `maia --json node reach` call: its exit code, the error code it
- * printed and its result.
- * @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_ @returns {Promise<Ran>}
+ * A dry-run's printed preview with the last digit of its input digest
+ * changed: the preview of a change nobody previewed.
+ * @param {string} printed
  */
-const reachCall = async (fixture, arguments_) => {
-  const run = await runProgram(fixture, [
-    "maia",
-    "--json",
-    "node",
-    "reach",
-    ...arguments_,
-  ]);
-  const error = at(lastJson(run.stderr), ["error", "code"]);
-  const result = at(lastJson(run.stdout), ["result", "result"]);
-  return {
-    code: run.code,
-    ...(error === undefined ? {} : { error }),
-    ...(result === undefined ? {} : { result }),
-  };
-};
-
-/** The one file named `name` under the fixture's root. @param {Guarded} fixture @param {string} name */
-const fileUnder = async (fixture, name) => {
-  const found = readdirSync(fixture.root, {
-    recursive: true,
-    withFileTypes: true,
-  }).find((entry) => entry.isFile() && entry.name === name);
-  if (found === undefined)
-    throw new StoryFailure(`the Node wrote no ${name} under its root`);
-  const text = await readFile(join(found.parentPath, found.name), "utf8");
-  return text.trim();
+const changedDigest = (printed) => {
+  const envelope =
+    /** @type {{ result: { result: Record<string, unknown> } }} */ (
+      lastJson(printed)
+    );
+  const digest = String(at(envelope, ["result", "result", "inputDigest"]));
+  envelope.result.result.inputDigest = `${digest.slice(0, -1)}${digest.endsWith("0") ? "1" : "0"}`;
+  return JSON.stringify(envelope);
 };
 
 /**
@@ -141,68 +111,57 @@ const fileUnder = async (fixture, name) => {
  * @param {Guarded} fixture @param {RunningNode} node @param {string} name @returns {Promise<Stage>}
  */
 const stageOf = async (fixture, node, name) => ({
-  api: `127.0.0.1:${await fileUnder(fixture, "loopback-port")}`,
+  api: await loopbackApi(fixture),
   name,
   pid: node.pid,
   reach: await cli(fixture, ["node", "reach", "show"]),
   sockets: listeningSockets(node.pid),
 });
 
-/**
- * The HTTP status of one request to `origin`.
- * @param {string} origin `<address>:<port>`
- * @param {Sent} sent
- * @returns {Promise<number>}
- */
-const statusOf = (
-  origin,
-  { body, headers = {}, method = "POST", path = "/api/v1/operations" },
-) =>
-  new Promise((resolve, reject) => {
-    const [host = "", port = ""] = origin.split(":");
-    const sent = request(
-      {
-        headers: {
-          ["content-type"]: "application/json",
-          host: origin,
-          ...headers,
-        },
-        host,
-        method,
-        path,
-        port: Number(port),
-      },
-      (response) => {
-        response.resume();
-        resolve(response.statusCode ?? 0);
-      },
-    );
-    sent.once("error", reject);
-    sent.end(body);
-  });
+/** A file's permission bits. @param {string} path */
+const modeOf = async (path) => {
+  const { mode } = await stat(path);
+  return mode & 0o777;
+};
 
-/** An operation request for `method` with no parameters. @param {string} method */
-const operation = (method) =>
-  JSON.stringify({
-    kind: "request",
-    messageId: `node-reach-${method.replaceAll(".", "-")}`,
-    payload: { method, parameters: {} },
-    protocolVersion: PROTOCOL,
-  });
+/** The bearer file now (`Bearer`); its token never leaves the run. @param {Guarded} fixture @returns {Promise<Bearer>} */
+const bearerFile = async (fixture) => ({
+  digest: createHash("sha256")
+    .update(await fileUnder(fixture, "auth.token"))
+    .digest("hex")
+    .slice(0, 16),
+  mode: await modeOf(pathUnder(fixture, "auth.token")),
+});
+
+/**
+ * What the probes send with the operator's bearer `token`: its header,
+ * that header with the coordinator mark, a request to `/mcp`, the read the
+ * Node keeps to loopback and a read it serves anywhere.
+ * @param {string} token
+ */
+const sendsOf = (token) => {
+  const bearer = { authorization: `Bearer ${token}` };
+  return {
+    bearer,
+    coordinator: { ...bearer, ["x-maia-principal"]: "coordinator" },
+    mcp: { body: "{}", headers: bearer, path: "/mcp" },
+    owner: operation("node.principal.show"),
+    read: operation("node.status"),
+  };
+};
 
 /**
  * What the confirmed listener at `origin` answers: a read without a
- * bearer, with a wrong one and with the operator's; with a browser Origin
- * and with another Host; the panel; a read the Node keeps to loopback; and
- * that read on loopback, where the Node serves it.
+ * bearer, with a wrong one and with the operator's; with a browser Origin,
+ * with another Host and with the coordinator mark; the panel; `/mcp`; a
+ * read the Node keeps to loopback. On loopback, where the Node serves
+ * them, the coordinator's read, `/mcp` and the read it keeps there.
  * @param {Readonly<{ api: string; origin: string; token: string }>} at
+ * @returns {ReadonlyArray<readonly [string, string, Sent]>} each probe's name, where it goes and what it sends
  */
-const probes = async ({ api, origin, token }) => {
-  const bearer = { authorization: `Bearer ${token}` };
-  const read = operation("node.status");
-  const owner = operation("node.principal.show");
-  /** @type {ReadonlyArray<readonly [string, string, Sent]>} */
-  const tries = [
+const probeList = ({ api, origin, token }) => {
+  const { bearer, coordinator, mcp, owner, read } = sendsOf(token);
+  return [
     ["no bearer", origin, { body: read }],
     [
       "a wrong bearer",
@@ -216,17 +175,28 @@ const probes = async ({ api, origin, token }) => {
       { body: read, headers: { ...bearer, origin: "http://example.com" } },
     ],
     ["another Host", origin, { body: read, headers: { ...bearer, host: api } }],
+    ["the coordinator mark", origin, { body: read, headers: coordinator }],
+    [
+      "the coordinator mark on loopback",
+      api,
+      { body: read, headers: coordinator },
+    ],
     ["the panel", origin, { headers: bearer, method: "GET", path: "/panel/" }],
+    ["/mcp", origin, mcp],
+    ["/mcp on loopback", api, mcp],
     ["a loopback-only read", origin, { body: owner, headers: bearer }],
     ["a loopback-only read on loopback", api, { body: owner, headers: bearer }],
   ];
-  return Promise.all(
-    tries.map(async ([what, to, sent]) => ({
-      status: await statusOf(to, sent),
+};
+
+/** What each probe of `probeList` got. @param {Readonly<{ api: string; origin: string; token: string }>} at */
+const probes = (at) =>
+  Promise.all(
+    probeList(at).map(async ([what, to, sent]) => ({
+      ...(await answerOf(to, sent)),
       what,
     })),
   );
-};
 
 /**
  * Stops the Node with SIGTERM, forgets it and starts it again.
@@ -264,26 +234,89 @@ const busyBind = async (fixture, node, port) => {
 };
 
 /**
- * The confirmed listener: the dry-run, the confirmation, the probes and a
- * restart. Resolves with what they did and its three stages; the running
- * Node stays in `state`.
+ * The confirmations piped to `--confirm-stdin`: the bind's dry-run piped
+ * to `disable` and, with its digest changed, to `enable`, both refused;
+ * the stage after them; then that dry-run piped to `enable`. Resolves
+ * with what each did, and the stage.
+ * @param {Guarded} fixture @param {RunningNode} node @param {string} bind
+ */
+const pipedConfirmations = async (fixture, node, bind) => {
+  const preview = await reachRun(fixture, ["enable", bind, "--dry-run"]);
+  const otherLeaf = await reachCall(
+    fixture,
+    ["disable", "--confirm-stdin"],
+    preview.printed,
+  );
+  const another = await reachRun(fixture, ["enable", bind, "--dry-run"]);
+  const changed = await reachCall(
+    fixture,
+    ["enable", "--confirm-stdin"],
+    changedDigest(another.printed),
+  );
+  const afterPreview = await stageOf(fixture, node, "previewed");
+  const confirmed = await reachCall(
+    fixture,
+    ["enable", "--confirm-stdin"],
+    preview.printed,
+  );
+  return {
+    afterPreview,
+    changed,
+    confirmed,
+    otherLeaf,
+    previewed: preview.ran,
+  };
+};
+
+/**
+ * The bearer across a restart: the file before and after, and what the
+ * restarted Node's loopback answers the old token and the new one.
+ * @param {Guarded} fixture @param {{ node?: RunningNode }} state @param {Readonly<{ before: Bearer; token: string }>} held
+ */
+const restartedBearer = async (fixture, state, { before, token }) => {
+  state.node = await restarted(
+    fixture,
+    /** @type {RunningNode} */ (state.node),
+  );
+  const api = await loopbackApi(fixture);
+  const read = operation("node.status");
+  const fresh = await fileUnder(fixture, "auth.token");
+  return {
+    bearer: {
+      after: await bearerFile(fixture),
+      before,
+      current: await answerOf(api, {
+        body: read,
+        headers: { authorization: `Bearer ${fresh}` },
+      }),
+      old: await answerOf(api, {
+        body: read,
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    },
+    stage: await stageOf(fixture, state.node, "restarted"),
+  };
+};
+
+/**
+ * The confirmed listener: the dry-run, the piped confirmations, the probes
+ * and a restart. Resolves with what they did and its three stages; the
+ * running Node stays in `state`.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state @param {Readonly<{ api: string; bind: string }>} where
  */
 const confirmedListener = async (fixture, state, { api, bind }) => {
   const node = /** @type {RunningNode} */ (state.node);
-  const previewed = await reachCall(fixture, ["enable", bind, "--dry-run"]);
-  const afterPreview = await stageOf(fixture, node, "previewed");
-  const confirmed = await reachCall(fixture, ["enable", bind, "--yes"]);
+  const piped = await pipedConfirmations(fixture, node, bind);
   const listening = await stageOf(fixture, node, "listening");
   const token = await fileUnder(fixture, "auth.token");
   const answered = await probes({ api, origin: bind, token });
-  state.node = await restarted(fixture, node);
-  const afterRestart = await stageOf(fixture, state.node, "restarted");
+  const before = await bearerFile(fixture);
+  const restart = await restartedBearer(fixture, state, { before, token });
   return {
     answered,
-    confirmed,
-    previewed,
-    stages: [afterPreview, listening, afterRestart],
+    bearer: restart.bearer,
+    piped,
+    stages: [piped.afterPreview, listening, restart.stage],
   };
 };
 
@@ -305,50 +338,63 @@ const refusals = (fixture, port) =>
     Promise.resolve([]),
   );
 
-/** Writes the run's record under the fixture's root; resolves with its path. @param {Guarded} fixture @param {unknown} run */
-const written = async (fixture, run) => {
-  const record = join(fixture.root, "node-reach-run.json");
-  await writeFile(record, JSON.stringify(run));
-  return record;
+/** Disables reach through its dry-run piped to `--confirm-stdin`. @param {Guarded} fixture */
+const pipedDisable = async (fixture) => {
+  const { printed } = await reachRun(fixture, ["disable", "--dry-run"]);
+  return reachCall(fixture, ["disable", "--confirm-stdin"], printed);
 };
 
 /**
- * The steps of one run (see the module comment). Resolves with the
- * record the verifier reads, keeping the running Node in `state` so a
- * failure can stop it.
+ * The end of a run: a confirmed bind on a busy port (`busyBind`), then a
+ * piped disable (`pipedDisable`), each with the stage after it.
+ * @param {Guarded} fixture @param {RunningNode} node
+ */
+const closing = async (fixture, node) => {
+  const busy = await busyBind(fixture, node, await freePort(REACH_ADDRESS));
+  const disabled = await pipedDisable(fixture);
+  return { busy, disabled, last: await stageOf(fixture, node, "disabled") };
+};
+
+/**
+ * The steps of one run on the default Node (see the module comment).
+ * Resolves with what the verifier reads of them, keeping the running Node
+ * in `state` so a failure can stop it.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state
  */
 const reachSteps = async (fixture, state) => {
   state.node = await startDocumented(fixture);
-  const api = `127.0.0.1:${await fileUnder(fixture, "loopback-port")}`;
+  const api = await loopbackApi(fixture);
   const first = await stageOf(fixture, state.node, "default");
   const port = await freePort(REACH_ADDRESS);
   const bind = `${REACH_ADDRESS}:${String(port)}`;
   const refused = await refusals(fixture, port);
   const afterRefusals = await stageOf(fixture, state.node, "refused");
   const listener = await confirmedListener(fixture, state, { api, bind });
-  const node = /** @type {RunningNode} */ (state.node);
-  const busy = await busyBind(fixture, node, await freePort(REACH_ADDRESS));
-  const disabled = await reachCall(fixture, ["disable", "--yes"]);
-  const last = await stageOf(fixture, node, "disabled");
-  const { answered, confirmed, previewed, stages } = listener;
-  return written(fixture, {
+  const { busy, disabled, last } = await closing(
+    fixture,
+    /** @type {RunningNode} */ (state.node),
+  );
+  const { changed, confirmed, otherLeaf, previewed } = listener.piped;
+  return {
+    bearer: listener.bearer,
     bind,
     busy: { confirmed: busy.confirmed, loopback: busy.loopback },
     confirmed,
     disabled,
+    piped: { changed, otherLeaf },
     previewed,
-    probes: answered,
+    probes: listener.answered,
     refused,
-    stages: [first, afterRefusals, ...stages, busy.stage, last],
-  });
+    stages: [first, afterRefusals, ...listener.stages, busy.stage, last],
+  };
 };
 
 /**
- * One run on a fresh root (`reachSteps`), then the verifier. The published
- * packages run a default Node, the runtime folder aside; this checkout's
- * build keeps the fixture's settings. Resolves with the milliseconds from
- * the first start to the verifier's pass.
+ * One run on a fresh root (`reachSteps`), the Session part on its own
+ * root (`sessionOnReach`), then the verifier. The published packages run
+ * a default Node, the runtime folder aside; this checkout's build keeps
+ * the fixture's settings. Resolves with the milliseconds from the first
+ * start to the verifier's pass, and every setting either Node needed.
  * @param {import("./measure.mjs").Options["product"]} product
  * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
  */
@@ -366,9 +412,18 @@ const reachOnce = async (product) => {
             wide: false,
           });
     const began = Date.now();
-    const record = await reachSteps(fixture, state);
+    const run = await reachSteps(fixture, state);
+    const session = await sessionOnReach(product);
+    const record = join(fixture.root, "node-reach-run.json");
+    await writeFile(
+      record,
+      JSON.stringify({ ...run, session: session.answers }),
+    );
     await runVerifier(fixture, STORY, { ["MAIA_BENCH_EXPECTED"]: record });
-    return { ms: Date.now() - began, settings };
+    return {
+      ms: Date.now() - began,
+      settings: storySettings(settings, session),
+    };
   } finally {
     await tearDown(fixture, state.node);
   }
@@ -377,7 +432,7 @@ const reachOnce = async (product) => {
 /** The node-reach KPI: `runs` runs, each on its own fresh root (`reachOnce`). */
 export const nodeReach = verifiedRuns(
   {
-    note: "each run is a fresh root's default Node; where it listens is read from /proc at each stage; six wildcard, public, link-local, named, IPv6 and privileged binds must be refused, a dry-run opens nothing, the confirmed listener on 127.0.0.2 (a loopback-range private address, so one host serves) answers eight probes, re-opens after a restart, a busy port leaves the Node on loopback and disable closes it; the clock runs from the first maia node start to the verifier's pass",
+    note: "each run is a fresh root's default Node; where it listens is read from /proc at each stage; six wildcard, public, link-local, named, IPv6 and privileged binds must be refused, a dry-run opens nothing, the bind is confirmed by piping its dry-run to --confirm-stdin after a preview of the other change and one with a changed digest are refused, the confirmed listener on 127.0.0.2 (a loopback-range private address, so one host serves) answers twelve probes, re-opens after a restart that replaces the bearer, a busy port leaves the Node on loopback and a piped disable closes it; a Session's credential is then sent to the listener of a set-up Node on its own root; the clock runs from the first maia node start to the verifier's pass",
     series: "reach",
     story: STORY,
   },
