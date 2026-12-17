@@ -949,7 +949,9 @@ const settingsRefusal = (key, message) =>
  * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
  * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
  * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
- * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
+ * @typedef {{ code: unknown; stderr: string; stdout: string }} SettingsSaid
+ * @typedef {{ broken: { help: SettingsSaid; status: SettingsSaid }; groups: { release: SettingsSaid; state: SettingsSaid }; leading: SettingsSaid; trailing: SettingsSaid }} SettingsHelp
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; help: SettingsHelp; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
  */
 /** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
 const refusalOf = (key, value, message) => {
@@ -1025,11 +1027,64 @@ const MORE_REFUSALS = [
   ["runtime.root", FAKE_QUOTED, "Expected a string matching"],
   ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
 ].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
+/** The release group's usage lines, as `maia-node` prints them. */
+const RELEASE_USAGE = [
+  "maia-node release status [--json]",
+  "maia-node release install <version|nightly|canary> [--json]",
+];
+/** The state group's usage line. */
+const STATE_USAGE = ["maia-node state check [--profile <name>] [--json]"];
+/**
+ * What `maia-node` prints for help with `usage` and `commands`.
+ * @param {ReadonlyArray<string>} usage @param {ReadonlyArray<string>} commands
+ */
+const nodeHelpText = (usage, commands) =>
+  [
+    "Maia Node 0.1.0-canary.438",
+    "",
+    "Usage:",
+    ...usage.map((line) => `  ${line}`),
+    "",
+    "Implemented commands:",
+    ...commands.map((name) => `  ${name.padEnd(9)}The ${name} commands.`),
+    "",
+    "Desktop-local lifecycle, readiness, status, and shutdown are implemented.",
+    "",
+  ].join("\n");
+/** `maia-node`'s help as JSON, with `usage`. @param {ReadonlyArray<string>} usage */
+const nodeHelpJson = (usage) =>
+  `${JSON.stringify({ ok: true, result: { command: "help", commands: [{ name: "release", summary: "The release commands." }], name: "maia-node", usage, version: "0.1.0-canary.438" } })}\n`;
+/** `release status` as JSON on a root with nothing installed. */
+const RELEASE_STATUS = `${JSON.stringify({ ok: true, result: { command: "release.status", incomplete: [], installed: [], schema: "maia.release/v1" } })}\n`;
+/** What `maia-node` said once `config.toml` held no TOML. */
+const CONFIG_BROKEN = `${JSON.stringify({ error: { code: "invalid_configuration", message: "config.toml is not valid TOML.", retryable: false }, ok: false })}\n`;
+/** `maia-node`'s answers to each group's help and a leading `--json` (#605). @type {SettingsHelp} */
+const SETTINGS_HELP = {
+  broken: {
+    help: { code: 0, stderr: "", stdout: nodeHelpJson(RELEASE_USAGE) },
+    status: { code: 70, stderr: CONFIG_BROKEN, stdout: "" },
+  },
+  groups: {
+    release: {
+      code: 0,
+      stderr: "",
+      stdout: nodeHelpText(RELEASE_USAGE, ["release"]),
+    },
+    state: {
+      code: 0,
+      stderr: "",
+      stdout: nodeHelpText(STATE_USAGE, ["state"]),
+    },
+  },
+  leading: { code: 0, stderr: "", stdout: RELEASE_STATUS },
+  trailing: { code: 0, stderr: "", stdout: RELEASE_STATUS },
+};
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
 const SETTINGS_RUN = {
   cap: 5,
   config: SETTINGS_CONFIG,
   defaultCap: 8,
+  help: SETTINGS_HELP,
   lastCap: 1,
   lastStart: {
     caFile: '"/fake-planted-value/ca.pem"',
@@ -4042,6 +4097,160 @@ const SETTINGS_FAILURES = [
     [],
     (run) => {
       refusalAt(run, 1).status.timedOut = true;
+    },
+  ],
+  [
+    /maia-node release --help exited 64, not 0/u,
+    [],
+    (run) => {
+      run.help.groups.release = { code: 64, stderr: CONFIG_BROKEN, stdout: "" };
+    },
+  ],
+  [
+    /maia-node state --help exited 64, not 0/u,
+    [],
+    (run) => {
+      run.help.groups.state.code = 64;
+    },
+  ],
+  [
+    /maia-node release --help printed usage lines that are not release's alone/u,
+    [],
+    (run) => {
+      run.help.groups.release.stdout = nodeHelpText(
+        ["maia-node [--json] --help", ...RELEASE_USAGE],
+        ["release"],
+      );
+    },
+  ],
+  [
+    /maia-node state --help printed usage lines that are not state's alone/u,
+    [],
+    (run) => {
+      run.help.groups.state.stdout = "Maia Node 0.1.0-canary.438\n";
+    },
+  ],
+  [
+    /maia-node release --help listed commands other than release/u,
+    [],
+    (run) => {
+      run.help.groups.release.stdout = nodeHelpText(RELEASE_USAGE, [
+        "release",
+        "state",
+      ]);
+    },
+  ],
+  [
+    /maia-node state --help listed commands other than state/u,
+    [],
+    (run) => {
+      run.help.groups.state.stdout = nodeHelpText(STATE_USAGE, ["release"]);
+    },
+  ],
+  [
+    /maia-node --json release status exited 64, not 0/u,
+    [],
+    (run) => {
+      run.help.leading = { code: 64, stderr: CONFIG_BROKEN, stdout: "" };
+    },
+  ],
+  [
+    /maia-node --json release status printed no release\.status answer/u,
+    [],
+    (run) => {
+      run.help.leading.stdout = nodeHelpJson(RELEASE_USAGE);
+    },
+  ],
+  [
+    /maia-node --json release status printed no release\.status answer/u,
+    [],
+    (run) => {
+      run.help.leading.stdout = RELEASE_STATUS.replace(
+        '"ok":true',
+        '"ok":false',
+      );
+    },
+  ],
+  [
+    /maia-node --json release status answered unlike maia-node release status --json/u,
+    [],
+    (run) => {
+      run.help.leading.stdout = RELEASE_STATUS.replace(
+        '"installed":[]',
+        '"installed":["0.1.0-canary.438"]',
+      );
+    },
+  ],
+  [
+    /maia-node --json release status answered unlike maia-node release status --json/u,
+    [],
+    (run) => {
+      run.help.trailing.code = 64;
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help exited 70, not 0/u,
+    [],
+    (run) => {
+      run.help.broken.help = { code: 70, stderr: CONFIG_BROKEN, stdout: "" };
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed on standard error/u,
+    [],
+    (run) => {
+      run.help.broken.help.stderr = CONFIG_BROKEN;
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson([
+        "maia-node [--json] --help",
+        ...RELEASE_USAGE,
+      ]);
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson([]);
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson(RELEASE_USAGE).replace(
+        '"ok":true',
+        '"ok":false',
+      );
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = nodeHelpJson(RELEASE_USAGE).replace(
+        '"command":"help"',
+        '"command":"version"',
+      );
+    },
+  ],
+  [
+    /no TOML, maia-node --json release --help printed no help of the release group as JSON/u,
+    [],
+    (run) => {
+      run.help.broken.help.stdout = `${JSON.stringify({ ok: true, result: { command: "help", usage: RELEASE_USAGE[0] } })}\n`;
+    },
+  ],
+  [
+    /no TOML, maia-node --json release status exited 0, not 70/u,
+    [],
+    (run) => {
+      run.help.broken.status = { code: 0, stderr: "", stdout: RELEASE_STATUS };
     },
   ],
 ];
