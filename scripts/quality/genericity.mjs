@@ -16,8 +16,8 @@ import {
 
 /**
  * Fails closed on private data (GEN), as the shared policy defines it
- * (private-data-policy.mjs): user-home paths, private network addresses and
- * deployment-specific terms. The terms come from the `MAIA_GEN_DENYLIST`
+ * (private-data-policy.mjs): user-home paths, private network addresses,
+ * private hostnames and deployment-specific terms. The terms come from the `MAIA_GEN_DENYLIST`
  * secret, one per line, and on a developer machine also from the file
  * `MAIA_GEN_DENYLIST_FILE` names.
  * The scan covers every tracked file, and on request the commits of a range

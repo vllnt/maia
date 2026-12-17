@@ -76,7 +76,8 @@ export const outgoingObjects = (root, { records, tips }) => [
 const locationMatches = privateDataMatcher();
 
 /**
- * A message's user-home paths and private addresses, by line and class.
+ * A message's user-home paths, private addresses and hostnames, by line and
+ * class.
  * @param {string} label @param {string} message
  */
 const locationProblems = (label, message) =>
