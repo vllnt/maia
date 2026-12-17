@@ -338,6 +338,22 @@ void test("the process tree follows parent IDs and a stray process names the roo
   assert.deepEqual(strayProcesses("/tmp/none", proc), []);
 });
 
+void test("a stray process names the root in its environment when the caller asks", (context) => {
+  const proc = fakeProc({ 20: [1, "maia-node --desktop"], 21: [1, "other"] });
+  writeFileSync(
+    join(proc, "20", "environ"),
+    "MAIA_HOME=/tmp/root-c/maia-home\0",
+  );
+  context.after(() => {
+    rmSync(proc, { force: true, recursive: true });
+  });
+  assert.deepEqual(strayProcesses("/tmp/root-c", proc), []);
+  assert.deepEqual(
+    strayProcesses("/tmp/root-c", proc, ["cmdline", "environ"]),
+    [20],
+  );
+});
+
 void test("a Node that ended before its PSS was read fails, not 0 bytes", (context) => {
   const proc = fakeProc({ 10: [1, "node"] });
   context.after(() => {
