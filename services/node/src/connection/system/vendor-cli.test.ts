@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
@@ -526,6 +534,34 @@ describe("the version of a CLI at a path", () => {
         expect(yield* cli.codexVersion(hung)).toEqual(Option.none());
         expect(yield* cli.codexVersion(silent)).toEqual(Option.none());
       }).pipe(Effect.scoped),
+  );
+
+  it.live("runs no symlink, and reads none from it", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      const target = join(fakes.root, "codex-target");
+      const marker = join(fakes.root, "codex-ran");
+      const link = join(fakes.bin, "codex-link");
+      yield* Effect.promise(async () => {
+        await writeFile(
+          target,
+          `#!/bin/sh\ntouch '${marker}'\necho 'codex-cli 0.160.0'\n`,
+          { mode: 0o755 },
+        );
+        await symlink(target, link);
+      });
+      const cli = yield* detector(fakes);
+      expect(yield* cli.codexVersion(target)).toEqual(Option.some("0.160.0"));
+      yield* Effect.promise(() => rm(marker));
+      expect(yield* cli.codexVersion(link)).toEqual(Option.none());
+      const ran = yield* Effect.promise(() =>
+        access(marker).then(
+          () => true,
+          () => false,
+        ),
+      );
+      expect(ran).toBe(false);
+    }).pipe(Effect.scoped),
   );
 });
 

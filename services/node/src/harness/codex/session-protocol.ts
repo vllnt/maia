@@ -5,7 +5,10 @@ import {
   type AttachedFile,
   attachmentText,
 } from "../../attachment-text/index.js";
-import { compareVersions, isVersion } from "../../connection/version/index.js";
+import {
+  compareVersions,
+  isBoundedVersion,
+} from "../../connection/version/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -103,17 +106,14 @@ export const unsupportedCodexVersion = (): NodeRuntimeError =>
 
 /**
  * Codex's version from its user agent: the whole token after `maia_node/`,
- * read as SemVer 2.0.0 with at most five digits a core part. The version
- * reaches failures and stored runs, so it never carries a long run of vendor
- * digits.
+ * read as a bounded SemVer 2.0.0 version. The version reaches failures and
+ * stored runs, so it never carries a long run of vendor digits or a long
+ * prerelease or build identifier.
  */
 const VERSION = /^maia_node\/([0-9A-Za-z.+-]{1,64})(?=\s|$)/u;
-const BOUNDED_CORE = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+]|$)/u;
 
 const readableVersion = (version: string | undefined) =>
-  version !== undefined && BOUNDED_CORE.test(version) && isVersion(version)
-    ? version
-    : undefined;
+  version !== undefined && isBoundedVersion(version) ? version : undefined;
 
 export const requireSupportedCodexVersion = (
   result: unknown,
