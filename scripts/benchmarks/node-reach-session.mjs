@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import {
   createSession,
-  processTree,
   readyNode,
   recordTime,
   tearDown,
@@ -26,31 +27,37 @@ import {
  * @typedef {import("./reach-probe.mjs").Answer} Answer
  */
 
-/** The variable that carries a Session's credential into its processes. */
-const CREDENTIAL = "MAIA_SESSION_CREDENTIAL=";
+/** The folder of the Node's state that holds each Session's credential file (`services/node/src/session-credential/service.ts`). */
+const CREDENTIALS = "session-credentials";
 /** A turn the stand-in agent keeps running until a steer or an interrupt ends it, so its process stays. */
 const HOLD = "Hold: keep this Session running while node-reach probes it.";
 
 /**
- * The Session credentials the processes under the Node carry, each once,
- * from each process's environment in `/proc`. They are never printed or
- * written.
- * @param {number} pid @returns {string[]}
+ * The credential the Node issued to `session`'s running launch, from the
+ * owner-private file it writes at
+ * `<state>/session-credentials/<session>/credential` for the worker MCP
+ * server. The runner never prints or writes it; a run with no such file, or
+ * more than one, blocks.
+ * @param {import("./reach-probe.mjs").Rooted} fixture @param {string} session
  */
-const sessionCredentials = (pid) => [
-  ...new Set(
-    processTree(pid).flatMap((each) => {
-      try {
-        return readFileSync(`/proc/${String(each)}/environ`, "utf8")
-          .split("\0")
-          .filter((entry) => entry.startsWith(CREDENTIAL))
-          .map((entry) => entry.slice(CREDENTIAL.length));
-      } catch {
-        return [];
-      }
-    }),
-  ),
-];
+const sessionCredential = async (fixture, session) => {
+  const files = readdirSync(fixture.root, {
+    recursive: true,
+    withFileTypes: true,
+  }).filter(
+    (entry) =>
+      entry.isFile() &&
+      entry.name === "credential" &&
+      entry.parentPath.endsWith(join(CREDENTIALS, session)),
+  );
+  const [file] = files;
+  if (files.length !== 1 || file === undefined)
+    throw new Error(
+      `the Node wrote ${String(files.length)} credential files for the Session, not one`,
+    );
+  const text = await readFile(join(file.parentPath, file.name), "utf8");
+  return text.trim();
+};
 
 /**
  * Turns on the confirmed listener of a set-up Node on a free port, and
@@ -70,9 +77,9 @@ const listenerOn = async (fixture) => {
 /**
  * One Session's credential sent with `node.status`, a read a Session may
  * make: to the confirmed listener, which must refuse it, and to loopback,
- * where the Node serves it. The run holds one Session, so its processes
- * must carry one credential and no other; any other count blocks the run,
- * which cannot then judge the listener.
+ * where the Node serves it. The credential is the one the Node issued
+ * to the Session's held launch; without it the run blocks, as it cannot
+ * then judge the listener.
  * @param {import("./measure.mjs").Options["product"]} product
  * @returns {Promise<Readonly<{ listener: Answer; loopback: Answer }>>}
  */
@@ -88,15 +95,11 @@ export const sessionOnReach = async (product) => {
         (record) => at(record, ["turnId"]) === turn,
       ),
     );
-    const credentials = sessionCredentials(ready.node.pid);
-    if (credentials.length !== 1)
-      throw new Error(
-        `the Node's processes carry ${String(credentials.length)} Session credentials, not the one Session's`,
-      );
+    const credential = await sessionCredential(ready.fixture, session);
     const bind = await listenerOn(ready.fixture);
     const sent = {
       body: operation("node.status"),
-      headers: { authorization: `Maia-Session ${String(credentials[0])}` },
+      headers: { authorization: `Maia-Session ${credential}` },
     };
     return {
       listener: await answerOf(bind, sent),

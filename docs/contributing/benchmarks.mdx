@@ -1430,7 +1430,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   to `--confirm-stdin`. Then, on a second fresh root whose Node is set
   up as the Session stories set it up, it opens a Session on the
   stand-in agent with a held turn, reads the Session's credential from
-  the environment of the Node's descendants in `/proc` (never printed or
+  the owner-private file the Node writes for its launch under
+  `session-credentials/<session>/` in its state (never printed or
   written), enables reach and sends `node.status` with that credential
   to the listener and to loopback. The verifier
   (`stories/verifiers/node-reach.mjs`) checks that, before the
