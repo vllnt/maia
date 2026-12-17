@@ -69,7 +69,8 @@ const AUTHENTICATION_FAILED = "authentication_failed";
 const PROBES = {
   ["/mcp"]: ({ code, status }) =>
     status === 404 && code === "resource_not_found",
-  ["/mcp on loopback"]: ({ status }) => status === 401,
+  ["/mcp on loopback"]: ({ code, status }) =>
+    status === 401 && code === AUTHENTICATION_FAILED,
   ["a browser Origin"]: ({ status }) => isRefusal(status),
   ["a loopback-only read"]: ({ status }) => status === 403,
   ["a loopback-only read on loopback"]: ({ status }) => status === 200,
@@ -255,8 +256,13 @@ const bindsRefused = (refused) => {
   });
 };
 
-/** Whether a call confirmed a preview piped to it. @param {Ran} ran */
-const piped = ({ argv }) => argv?.includes("--confirm-stdin") === true;
+/**
+ * Whether a call ran `leaf` (`enable` or `disable`) with a preview piped
+ * to `--confirm-stdin`.
+ * @param {Ran} ran @param {string} leaf
+ */
+const piped = ({ argv }, leaf) =>
+  argv?.[0] === leaf && argv.includes("--confirm-stdin");
 
 /**
  * The dry-run names cleartext HTTP; the confirmation and disable applied,
@@ -269,7 +275,7 @@ const confirmationsApplied = ({ confirmed, disabled, previewed }) => {
     `the dry-run exited ${String(previewed.code)} naming ${String(previewed.result?.transport)}, not cleartext-http`,
   );
   expect(
-    piped(confirmed) && piped(disabled),
+    piped(confirmed, "enable") && piped(disabled, "disable"),
     `the run confirmed with ${JSON.stringify(confirmed.argv)} and disabled with ${JSON.stringify(disabled.argv)}, not a preview piped to --confirm-stdin`,
   );
   expect(
@@ -290,11 +296,14 @@ const confirmationsApplied = ({ confirmed, disabled, previewed }) => {
  */
 const pipesRefused = ({ changed, otherLeaf }) => {
   expect(
-    piped(otherLeaf) && otherLeaf.code === 64 && otherLeaf.result === undefined,
+    piped(otherLeaf, "disable") &&
+      otherLeaf.code === 64 &&
+      otherLeaf.result === undefined,
     `a preview piped to the other change exited ${String(otherLeaf.code)}, not 64 with nothing applied`,
   );
   expect(
-    piped(changed) &&
+    piped(changed, "enable") &&
+      typeof changed.code === "number" &&
       changed.code !== 0 &&
       changed.error === "storage_conflict" &&
       changed.result === undefined,
@@ -306,9 +315,12 @@ const pipesRefused = ({ changed, otherLeaf }) => {
 const isDigest = (digest) =>
   typeof digest === "string" && /^[\da-f]{16}$/u.test(digest);
 
-/** A bearer file no one but its owner may touch: no group or other bits. @param {BearerFile} file */
+/** A bearer file no one but its owner may touch: permission bits with some for the owner and none for its group or others. @param {BearerFile} file */
 const ownerPrivate = ({ mode }) =>
-  typeof mode === "number" && (mode & 0o077) === 0;
+  Number.isInteger(mode) &&
+  Number(mode) > 0 &&
+  Number(mode) <= 0o777 &&
+  (Number(mode) & 0o077) === 0;
 
 /**
  * The restart replaced the bearer: the file stayed owner-private, its

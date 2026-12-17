@@ -25,6 +25,7 @@ import {
  * its own fresh root and the story's default Node keeps its settings.
  *
  * @typedef {import("./reach-probe.mjs").Answer} Answer
+ * @typedef {Readonly<{ answers: Readonly<{ listener: Answer; loopback: Answer }>; settings: ReadonlyArray<string> }>} SessionPart the Session part's two answers, and the settings its Node needed beyond a user's default
  */
 
 /** The folder of the Node's state that holds each Session's credential file (`services/node/src/session-credential/service.ts`). */
@@ -60,6 +61,17 @@ const sessionCredential = async (fixture, session) => {
 };
 
 /**
+ * Every setting the story's Nodes needed beyond a user's default, each
+ * once: the default Node's and the Session Node's. A fallback the Session
+ * Node took, such as host authority or the load limit off, is then
+ * reported, and the run is not counted as proven on a default Node.
+ * @param {ReadonlyArray<string>} settings @param {Pick<SessionPart, "settings">} part
+ */
+export const storySettings = (settings, part) => [
+  ...new Set([...settings, ...part.settings]),
+];
+
+/**
  * Turns on the confirmed listener of a set-up Node on a free port, and
  * resolves with its `<address>:<port>`. A refusal fails the story.
  * @param {import("./measure-node.mjs").Guarded} fixture
@@ -79,9 +91,10 @@ const listenerOn = async (fixture) => {
  * make: to the confirmed listener, which must refuse it, and to loopback,
  * where the Node serves it. The credential is the one the Node issued
  * to the Session's held launch; without it the run blocks, as it cannot
- * then judge the listener.
+ * then judge the listener. It resolves with both answers and the
+ * settings the Session Node needed beyond a user's default.
  * @param {import("./measure.mjs").Options["product"]} product
- * @returns {Promise<Readonly<{ listener: Answer; loopback: Answer }>>}
+ * @returns {Promise<SessionPart>}
  */
 export const sessionOnReach = async (product) => {
   const ready = await readyNode({ product, warm: true });
@@ -102,8 +115,11 @@ export const sessionOnReach = async (product) => {
       headers: { authorization: `Maia-Session ${credential}` },
     };
     return {
-      listener: await answerOf(bind, sent),
-      loopback: await answerOf(await loopbackApi(ready.fixture), sent),
+      answers: {
+        listener: await answerOf(bind, sent),
+        loopback: await answerOf(await loopbackApi(ready.fixture), sent),
+      },
+      settings: ready.settings,
     };
   } finally {
     await tearDown(ready.fixture, ready.node);

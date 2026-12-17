@@ -20,7 +20,7 @@ import {
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
-import { sessionOnReach } from "./node-reach-session.mjs";
+import { sessionOnReach, storySettings } from "./node-reach-session.mjs";
 import { at } from "./onboarding-drive.mjs";
 import {
   answerOf,
@@ -394,7 +394,7 @@ const reachSteps = async (fixture, state) => {
  * root (`sessionOnReach`), then the verifier. The published packages run
  * a default Node, the runtime folder aside; this checkout's build keeps
  * the fixture's settings. Resolves with the milliseconds from the first
- * start to the verifier's pass.
+ * start to the verifier's pass, and every setting either Node needed.
  * @param {import("./measure.mjs").Options["product"]} product
  * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
  */
@@ -415,9 +415,15 @@ const reachOnce = async (product) => {
     const run = await reachSteps(fixture, state);
     const session = await sessionOnReach(product);
     const record = join(fixture.root, "node-reach-run.json");
-    await writeFile(record, JSON.stringify({ ...run, session }));
+    await writeFile(
+      record,
+      JSON.stringify({ ...run, session: session.answers }),
+    );
     await runVerifier(fixture, STORY, { ["MAIA_BENCH_EXPECTED"]: record });
-    return { ms: Date.now() - began, settings };
+    return {
+      ms: Date.now() - began,
+      settings: storySettings(settings, session),
+    };
   } finally {
     await tearDown(fixture, state.node);
   }

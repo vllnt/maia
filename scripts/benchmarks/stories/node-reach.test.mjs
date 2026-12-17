@@ -949,6 +949,51 @@ const CREDENTIAL_MISTAKES = [
     },
     /the run recorded no bearer, piped previews or Session part/u,
   ],
+  [
+    "no first bearer digest recorded",
+    {
+      run: (run) => {
+        bearerOf(run).before.digest = "";
+      },
+    },
+    /the bearer did not change at the restart/u,
+  ],
+  [
+    "/mcp on loopback refused for another reason",
+    {
+      run: (run) => {
+        probeOf(run, "/mcp on loopback").code = "role_denied";
+      },
+    },
+    /answered \/mcp on loopback with 401 role_denied/u,
+  ],
+  [
+    "a bearer file with no permission bits",
+    {
+      run: (run) => {
+        bearerOf(run).before.mode = 0;
+      },
+    },
+    /the bearer file's mode is 0 then 384, not owner-private/u,
+  ],
+  [
+    "the bearer file's mode recorded as text",
+    {
+      run: (run) => {
+        Object.assign(bearerOf(run).before, { mode: "384" });
+      },
+    },
+    /the bearer file's mode is 384 then 384, not owner-private/u,
+  ],
+  [
+    "the bearer file's whole stat mode recorded, file type bits included",
+    {
+      run: (run) => {
+        bearerOf(run).after.mode = 0o10_0600;
+      },
+    },
+    /the bearer file's mode is 384 then 33152, not owner-private/u,
+  ],
 ];
 
 /** The previews piped to `--confirm-stdin`. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
@@ -1059,6 +1104,42 @@ const PIPED_MISTAKES = [
       },
     },
     /with storage_conflict, not storage_conflict with nothing applied/u,
+  ],
+  [
+    "the other change's preview sent to enable",
+    {
+      run: (run) => {
+        pipedOf(run).otherLeaf.argv = ["enable", "--confirm-stdin"];
+      },
+    },
+    /a preview piped to the other change exited 64, not 64 with nothing applied/u,
+  ],
+  [
+    "a changed preview sent to disable",
+    {
+      run: (run) => {
+        pipedOf(run).changed.argv = ["disable", "--confirm-stdin"];
+      },
+    },
+    /a preview with its digest changed exited 70 with storage_conflict, not storage_conflict with nothing applied/u,
+  ],
+  [
+    "the confirmation recorded as a piped disable",
+    {
+      run: (run) => {
+        run.confirmed.argv = ["disable", "--confirm-stdin"];
+      },
+    },
+    /not a preview piped to --confirm-stdin/u,
+  ],
+  [
+    "a changed preview with no exit code",
+    {
+      run: (run) => {
+        Reflect.deleteProperty(pipedOf(run).changed, "code");
+      },
+    },
+    /a preview with its digest changed exited undefined with storage_conflict/u,
   ],
 ];
 

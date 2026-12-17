@@ -1477,7 +1477,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   the owner-private file the Node writes for its launch under
   `session-credentials/<session>/` in its state (never printed or
   written), enables reach and sends `node.status` with that credential
-  to the listener and to loopback. The verifier
+  to the listener and to loopback. A setting that second Node needed
+  beyond a user's default, such as host authority, joins the run's
+  settings, so such a run counts as passed with settings. The verifier
   (`stories/verifiers/node-reach.mjs`) checks that, before the
   confirmation, after the dry-run and the two refused previews, on the
   busy port and after disable, the Node listens on `127.0.0.1` and
@@ -1493,9 +1495,10 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   bearer and loopback-only reads must be refused with 401 or 403 and
   403, the browser `Origin`, other `Host` and panel with a client error,
   the coordinator mark with 401 `authentication_failed` and `/mcp` with
-  404 `resource_not_found`; on loopback the coordinator's read, the
-  operator's read and the loopback-only read must answer 200, and `/mcp`
-  must answer 401, asking for a bot's token. The bearer file must give
+  404 `resource_not_found`, and the operator's read must answer 200; on
+  loopback the coordinator's read and the loopback-only read must answer
+  200, and `/mcp` must answer 401 `authentication_failed`, asking for a
+  bot's token. The bearer file must give
   its group and others no permission before and after the restart, its
   token must change, and the restarted Node must refuse the old token
   with 401 `authentication_failed` and serve the new one. The Session's
