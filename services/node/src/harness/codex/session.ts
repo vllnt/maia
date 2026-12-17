@@ -5,8 +5,6 @@ import {
   type Connection,
   type FailureDetail,
   parseSessionCommandLine,
-  TURN_STOP_TEARDOWN_MS,
-  TURN_STOP_WINDOW_MS,
 } from "@maiaos/protocol";
 import {
   Clock,
@@ -374,9 +372,16 @@ const RETRY_WINDOW = Duration.seconds(30);
 /**
  * How long Codex has to confirm it stopped a turn. Without that confirmation
  * a turn Maia failed keeps an unknown outcome, and a turn a person stopped
- * ends with its worker.
+ * ends with its worker. With `STOP_TEARDOWN_MS` and 5 s for a slow host, it
+ * stays within the SDK's `TURN_INTERRUPT_DEADLINE_MS`, so the Node answers
+ * a person's interrupt first.
  */
-const STOP_WINDOW = Duration.millis(TURN_STOP_WINDOW_MS);
+export const STOP_WINDOW_MS = 8000;
+
+/** The longest a stopped worker's process tree has to end before the interrupt answers. */
+export const STOP_TEARDOWN_MS = 2000;
+
+const STOP_WINDOW = Duration.millis(STOP_WINDOW_MS);
 
 const FORCED_STOP =
   "Codex did not stop the turn within the stop window; Maia stopped its worker.";
@@ -1794,7 +1799,7 @@ const stopWorkerOf = (
   owned: Effect.Success<ReturnType<typeof launchCodexProcess>>["owned"],
 ) =>
   owned.process.terminate.pipe(
-    Effect.timeoutOption(Duration.millis(TURN_STOP_TEARDOWN_MS)),
+    Effect.timeoutOption(Duration.millis(STOP_TEARDOWN_MS)),
     Effect.ignore,
   );
 

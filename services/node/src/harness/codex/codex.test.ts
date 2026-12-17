@@ -13,11 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import {
-  type Connection,
-  type Turn,
-  TURN_STOP_WINDOW_MS,
-} from "@maiaos/protocol";
+import type { Connection, Turn } from "@maiaos/protocol";
 import {
   Deferred,
   Duration,
@@ -77,6 +73,8 @@ import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 import {
   type CodexExecutorDependencies,
   openCodexConversation,
+  STOP_TEARDOWN_MS,
+  STOP_WINDOW_MS,
 } from "./session.js";
 import { codexHostLaunch } from "./session-launch.js";
 import {
@@ -951,7 +949,7 @@ describe("a person's interrupt Codex ignores", () => {
         );
         yield* run.interrupt ?? Effect.void;
         yield* untilReceived(harness.log, "turn/interrupt");
-        yield* TestClock.adjust(Duration.millis(TURN_STOP_WINDOW_MS));
+        yield* TestClock.adjust(Duration.millis(STOP_WINDOW_MS));
 
         const forced = yield* Fiber.join(settled);
         expect(yield* running(worker)).toBe(false);
@@ -960,6 +958,32 @@ describe("a person's interrupt Codex ignores", () => {
       }).pipe(Effect.scoped),
     30_000,
   );
+});
+
+/** The SDK's client deadline for `turn.interrupt`, as its source states it. */
+const sdkInterruptDeadline = async () => {
+  const source = await readFile(
+    fileURLToPath(
+      new URL(
+        "../../../../../packages/sdk/src/node/deadlines.ts",
+        import.meta.url,
+      ),
+    ),
+    "utf8",
+  );
+  return Number(
+    /TURN_INTERRUPT_DEADLINE_MS = ([\d_]+);/u
+      .exec(source)?.[1]
+      ?.replaceAll("_", "") ?? Number.NaN,
+  );
+};
+
+describe("the stop window of a person's interrupt", () => {
+  it("leaves the stop, the teardown and 5 s for a slow host inside the SDK's deadline, so the Node answers first", async () => {
+    expect(STOP_WINDOW_MS + STOP_TEARDOWN_MS + 5000).toBeLessThanOrEqual(
+      await sdkInterruptDeadline(),
+    );
+  });
 });
 
 describe("a Codex Session that names its model", () => {

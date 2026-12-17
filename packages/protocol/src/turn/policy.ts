@@ -19,20 +19,6 @@ export const MAX_TURN_WAIT_IDS = 16;
  */
 export const MAX_TURN_WAIT_MILLISECONDS = 4000;
 /**
- * How long a runtime has to confirm it stopped a turn. When a person's
- * interrupt outlasts it, the Node stops the worker and waits for its
- * process tree to end, at most `TURN_STOP_TEARDOWN_MS`, before it answers.
- */
-export const TURN_STOP_WINDOW_MS = 8000;
-/** The longest the Node waits for a stopped worker's process tree to end. */
-export const TURN_STOP_TEARDOWN_MS = 2000;
-/**
- * The client's deadline for `turn.interrupt`: the stop window and the
- * teardown, plus 5 s for a slow host, so the Node answers first.
- */
-export const TURN_INTERRUPT_DEADLINE_MS =
-  TURN_STOP_WINDOW_MS + TURN_STOP_TEARDOWN_MS + 5000;
-/**
  * The media types a turn's attachment may have: the images every executor
  * that declares `attachments` takes as native input, and the pages and
  * drawings it reads as text (`TURN_ATTACHMENT_TEXT_MEDIA_TYPES`). The Node's

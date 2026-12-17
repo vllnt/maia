@@ -7,7 +7,6 @@ import {
   sessionEventsListResultSchema,
   sessionListResultSchema,
   sessionShowResultSchema,
-  TURN_INTERRUPT_DEADLINE_MS,
   turnWaitResultSchema,
   workspaceListResultSchema,
 } from "@maiaos/protocol";
@@ -558,9 +557,7 @@ it.live.skipIf(!nativeHost)(
         ]),
       );
       expect(interrupted.state).toBe("interrupted");
-      expect((yield* Clock.currentTimeMillis) - asked).toBeLessThan(
-        TURN_INTERRUPT_DEADLINE_MS,
-      );
+      expect((yield* Clock.currentTimeMillis) - asked).toBeLessThan(15_000);
       expect(yield* running(first?.pid ?? 0)).toBe(false);
 
       const waited = turnWaitResultSchema.parse(

@@ -2,7 +2,6 @@ import {
   type LocalNodeRequestMethod,
   MAX_TERMINAL_OBSERVER_WAIT_MS,
   type ProtocolRequestEnvelope,
-  TURN_INTERRUPT_DEADLINE_MS,
 } from "@maiaos/protocol";
 
 /** What every Node API request gets unless it hashes a vendor binary. */
@@ -101,6 +100,15 @@ const SNAPSHOT_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
 
 /** A terminal wait bounds itself at `MAX_TERMINAL_OBSERVER_WAIT_MS`; outlast it so the Node answers `timeout` first. */
 export const TERMINAL_WAIT_DEADLINE_MS = MAX_TERMINAL_OBSERVER_WAIT_MS + 5000;
+
+/**
+ * A person's interrupt waits for the runtime to confirm it stopped the turn.
+ * The Node bounds that wait at its 8 s stop window, then stops the worker and
+ * waits up to 2 s for it to end (`services/node/src/harness/codex/session.ts`,
+ * `STOP_WINDOW_MS` and `STOP_TEARDOWN_MS`, whose test checks this stays at
+ * least 5 s above both); the client outlasts it so the Node answers first.
+ */
+export const TURN_INTERRUPT_DEADLINE_MS = 15_000;
 
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
