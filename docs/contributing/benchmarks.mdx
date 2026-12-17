@@ -894,11 +894,15 @@ record does not count. An answer is a completed assistant message
   alone, so no other agent CLI is found. The stand-in sends its answer
   whole, so the first token arrives with it. A Node built before a change
   to the agent package's `README.md` or `package.json` refuses that agent,
-  so the build counts as stale then. After the first answer, before the
-  drive stops the Node, the verifier checks that the Node is settled, as
-  after a fault, and that every Session answered with text, belongs to a
-  Project the Node lists and runs on an enabled account holding an active
-  grant to that Project, which is what `maia setup --yes` makes. It does
+  so the build counts as stale then. The drive types the quick start's
+  `--harness claude-code` as `--harness codex-cli`, the stand-in's
+  executor, and says so in the run's notes. After the first answer, before
+  the drive stops the Node, the verifier waits up to a minute for each
+  Session to go idle, then checks that the Node is settled, as after a
+  fault, and that every Session answered with text, belongs to a Project
+  the Node lists and runs `codex-cli` on an enabled `codex-cli` account
+  holding an active grant to that Project, which is what `maia setup`
+  makes. It does
   not prove the installers or their signing, the Desktop start, a real
   agent sign-in, the answer's content or setup's refusals.
 - `start-and-send`: `maia session create` with a first message, then a

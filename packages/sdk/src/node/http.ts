@@ -19,6 +19,7 @@ import {
   type ProtocolError,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
+import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -315,8 +316,8 @@ const decodeResponseBody = (body: string) =>
   );
 
 // Node answers these before it reads a request identity, so the answer has no
-// correlation: a failed authentication, or a request past its connection limit
-// that never ran.
+// correlation: a failed authentication, or a request past its connection
+// limit, its body limit or its protocol version that never ran.
 const uncorrelatedRejection = (
   status: number,
   error: ProtocolError,
@@ -329,8 +330,34 @@ const uncorrelatedRejection = (
     error.saturation === "admission"
   )
     return "The Maia Node API refused the request at its connection limit.";
+  if (status === 413 && error.code === "frame_too_large")
+    return "The Maia Node API refused a request past its body limit.";
+  if (status === 426 && error.code === "protocol_incompatible")
+    return "The Maia Node API refused the request's protocol version.";
   return undefined;
 };
+
+const READ_METHODS: ReadonlySet<string> = new Set(
+  MAIA_FEATURE_OPERATIONS.filter(({ policy }) => policy.risk === "read").map(
+    ({ method }) => method,
+  ),
+);
+
+const isRead = ({ payload }: ProtocolRequestEnvelope<unknown>): boolean =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "method" in payload &&
+  typeof payload.method === "string" &&
+  READ_METHODS.has(payload.method);
+
+/**
+ * An answer the client cannot read: a read ran nothing to reconcile, so it
+ * stays an invalid response, while a sent mutation may have committed.
+ */
+const unreadableAnswer =
+  (envelope: ProtocolRequestEnvelope<unknown>) =>
+  (error: NodeApiTransportError): NodeApiTransportError =>
+    isRead(envelope) ? error : dispatchFailure(true);
 
 /**
  * A request this client built from its own contract and validated, which the
@@ -355,11 +382,15 @@ const contractMismatch = (status: number, error: ProtocolError) =>
     : undefined;
 
 const decodeHttpResponse = Effect.fn("NodeApiTransport.decodeResponse")(
-  function* (response: Response, requestUrl: string) {
+  function* (
+    response: Response,
+    requestUrl: string,
+    envelope: ProtocolRequestEnvelope<unknown>,
+  ) {
     const decoded = yield* validateResponseMetadata(response).pipe(
       Effect.andThen(readBoundedResponse(response)),
       Effect.flatMap(decodeResponseBody),
-      Effect.mapError(() => dispatchFailure(true)),
+      Effect.mapError(unreadableAnswer(envelope)),
     );
     const { correlationId, payload } = decoded;
     if (
@@ -541,6 +572,7 @@ const executeHttpRequest = Effect.fn("NodeApiTransport.request")(function* (
   return yield* decodeHttpResponse(
     response,
     `${options.endpoint.origin}${NODE_API_OPERATION_PATH}`,
+    context.envelope,
   );
 });
 
