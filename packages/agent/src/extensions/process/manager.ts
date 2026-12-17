@@ -78,6 +78,9 @@ const attach = (managed: ManagedProcess): void => {
   managed.child.stderr.on("data", (chunk: Buffer) => {
     managed.output = boundedOutput(managed.output, chunk);
   });
+  managed.child.stdin.on("error", (error) => {
+    managed.output = boundedOutput(managed.output, Buffer.from(String(error)));
+  });
   managed.child.once("error", (error) => {
     managed.output = boundedOutput(managed.output, Buffer.from(String(error)));
     settle(managed, 1);
