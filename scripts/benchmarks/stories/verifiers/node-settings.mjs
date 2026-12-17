@@ -24,7 +24,7 @@ import {
  * @typedef {Readonly<{ caUnreadable: Exit; rootTooLong: Exit; running: unknown }>} NodeOnly
  * @typedef {Readonly<{ cap: unknown; databases: ReadonlyArray<string>; pid: unknown; ports: ReadonlyArray<string>; profilePid: unknown }>} Profiles
  * @typedef {Readonly<{ ready?: unknown; refusal?: Readonly<{ code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown }> }>} Placement
- * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
+ * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated?: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
  */
 
 /**
@@ -314,7 +314,7 @@ const ownProfile = ({ lastCap, profile, profiles }) => {
  * @param {Run} run
  */
 const heldCap = ({ lastCap, saturated }) => {
-  const { ready, refusal } = saturated;
+  const { ready, refusal } = saturated ?? {};
   expect(
     ready === false &&
       refusal?.code === "saturated" &&

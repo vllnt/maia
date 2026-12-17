@@ -441,14 +441,13 @@ const idleSession = async (fixture, placement) => {
  */
 const atCap = async (fixture, placement) => {
   await idleSession(fixture, placement);
-  const shown = await cli(fixture, [
+  return cli(fixture, [
     "session",
     "placement",
     "show",
     "--harness",
     "codex-cli",
   ]);
-  return at(shown, ["items", "0"]);
 };
 
 /**

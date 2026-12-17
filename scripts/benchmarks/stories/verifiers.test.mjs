@@ -3792,6 +3792,13 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
+    /placement answers undefined, not the cap's refusal/u,
+    [],
+    (run) => {
+      Reflect.deleteProperty(run, "saturated");
+    },
+  ],
+  [
     /placement answers \{"ready":true\}, not the cap's refusal/u,
     [],
     (run) => {
