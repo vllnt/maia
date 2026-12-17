@@ -77,13 +77,19 @@ export type FolderProbe = (
 const FOLDER_DEADLINE_MS = 2000;
 /** How long the whole start-time pass may take. */
 const PASS_DEADLINE_MS = 10_000;
+/**
+ * The count of probes that may time out in one pass. A probe that never returns
+ * holds one of the host's four file system threads until it does, so the
+ * pass stops reading folders after the second and keeps two free.
+ */
+const MAX_HUNG_PROBES = 2;
 /** How far a folder's birth may pass its record's time, for a clock the host set back. */
 const BIRTH_SLACK_NANOSECONDS = 60_000_000_000n;
 
 /**
  * One start's pass: its probe, its deadline, and the recorded devices whose
- * volume did not answer, so no second probe waits on a hung mount and the
- * host's file system threads stay free.
+ * volume did not answer, so no second probe waits on a hung mount, and no
+ * probe at all once `MAX_HUNG_PROBES` did.
  */
 type Pass = {
   readonly endsAt: number;
@@ -91,20 +97,24 @@ type Pass = {
   readonly probe: FolderProbe;
 };
 
-/** A folder within its deadline. On timeout the probe stops, and closes what it opened once the call returns. */
+/** A folder within its deadline, or the pass's when that comes first. On timeout the probe stops, and closes what it opened once the call returns. */
 const probed = Effect.fn("RepositoryReadoption.probed")(function* (
   pass: Pass,
   path: string,
 ) {
+  if (pass.hung.size >= MAX_HUNG_PROBES) return "volume_unresponsive" as const;
   const left = pass.endsAt - (yield* Clock.currentTimeMillis);
   if (left <= 0) return "start_deadline" as const;
+  const wait = Math.min(FOLDER_DEADLINE_MS, left);
   const fiber = yield* Effect.forkDetach(pass.probe(path));
   const answer = yield* Fiber.join(fiber).pipe(
-    Effect.timeoutOption(Duration.millis(Math.min(FOLDER_DEADLINE_MS, left))),
+    Effect.timeoutOption(Duration.millis(wait)),
   );
   if (Option.isSome(answer)) return answer.value;
   yield* Effect.forkDetach(Fiber.interrupt(fiber));
-  return "volume_unresponsive" as const;
+  return wait < FOLDER_DEADLINE_MS
+    ? ("start_deadline" as const)
+    : ("volume_unresponsive" as const);
 });
 
 /** A folder the record names: its path, the inode it recorded if any, and when it recorded the folder. */

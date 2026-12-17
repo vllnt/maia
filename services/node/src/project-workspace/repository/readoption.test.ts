@@ -205,23 +205,65 @@ describe("RepositoryReadoption", () => {
       }),
   );
 
+  it.effect(
+    "stops probing after two probes hung, and still re-adopts a repository it read before",
+    () =>
+      Effect.gen(function* () {
+        let hungProbes = 0;
+        const folders = volume();
+        const probe = (path: string) => {
+          if (!path.startsWith("/hung")) {
+            return Effect.succeed(Option.fromUndefinedOr(folders.get(path)));
+          }
+          hungProbes += 1;
+          return Effect.never;
+        };
+        const fiber = yield* Effect.forkChild(
+          makeRepositoryReadoption(probe).prove([
+            repository("hung/one", 1n),
+            repository("repo"),
+            repository("hung/two", 2n),
+            repository("hung/three", 3n),
+            repository("hung/four", 4n),
+          ]),
+        );
+        yield* Effect.forEach([1, 2], () => TestClock.adjust("2 seconds"));
+        const proofs = yield* Fiber.join(fiber);
+        expect(
+          proofs.map((proof) =>
+            proof.kind === "refused" ? proof.reason : proof.kind,
+          ),
+        ).toEqual([
+          "volume_unresponsive",
+          "readopt",
+          ...Array.from({ length: 3 }, () => "volume_unresponsive"),
+        ]);
+        expect(hungProbes).toBe(2);
+      }),
+  );
+
   it.effect("ends the whole pass at its deadline", () =>
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
-        makeRepositoryReadoption(() => Effect.never).prove(
-          [1n, 2n, 3n, 4n, 5n, 6n].map((device) =>
-            repository(`hung${String(device)}`, device),
+        makeRepositoryReadoption(() =>
+          Effect.as(Effect.sleep("1500 millis"), Option.none()),
+        ).prove(
+          Array.from({ length: 8 }, (_, index) =>
+            repository(`slow${String(index)}`, BigInt(index + 1)),
           ),
         ),
       );
-      yield* Effect.forEach(Array.from({ length: 5 }), () =>
-        TestClock.adjust("2 seconds"),
+      yield* Effect.forEach(Array.from({ length: 20 }), () =>
+        TestClock.adjust("500 millis"),
       );
       const proofs = yield* Fiber.join(fiber);
       expect(
-        proofs.map((proof) => (proof.kind === "refused" ? proof.reason : "")),
+        proofs.map((proof) =>
+          proof.kind === "refused" ? proof.reason : proof.kind,
+        ),
       ).toEqual([
-        ...Array.from({ length: 5 }, () => "volume_unresponsive"),
+        ...Array.from({ length: 6 }, () => "unchanged"),
+        "start_deadline",
         "start_deadline",
       ]);
     }),

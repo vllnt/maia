@@ -1210,53 +1210,122 @@ describe("a volume a reboot renumbered", () => {
     expect(worktreeRow(database)).toEqual(before);
   });
 
-  it("moves neither of two repositories whose volumes swapped numbers and that share an inode", async () => {
-    const fixture = await fixtureWith();
-    using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
-    [
-      ["a", "101"],
-      ["b", "102"],
-    ].forEach(([name = "", device = ""]) => {
-      insertRepository(database, {
-        common: { device, inode: "901" },
-        id: `repository_${name}`,
-        path: join(fixture.root, name),
-        root: { device, inode: "900" },
+  type Renumbering = {
+    /** Each repository's device after the write. */
+    readonly after: readonly (readonly [string, number])[];
+    /** A recorded repository that does not move. */
+    readonly held: readonly (readonly [string, number])[];
+    readonly moves: readonly (readonly [string, number, number])[];
+    readonly name: string;
+    readonly refused: readonly string[];
+  };
+  it.each<Renumbering>([
+    {
+      after: [
+        ["a", 102],
+        ["b", 101],
+      ],
+      held: [],
+      moves: [
+        ["a", 101, 102],
+        ["b", 102, 101],
+      ],
+      name: "two volumes that swapped numbers",
+      refused: [],
+    },
+    {
+      after: [
+        ["a", 102],
+        ["b", 103],
+        ["c", 101],
+      ],
+      held: [],
+      moves: [
+        ["a", 101, 102],
+        ["b", 102, 103],
+        ["c", 103, 101],
+      ],
+      name: "three volumes whose numbers went round",
+      refused: [],
+    },
+    {
+      after: [
+        ["a", 102],
+        ["b", 103],
+      ],
+      held: [],
+      moves: [
+        ["a", 101, 102],
+        ["b", 102, 103],
+      ],
+      name: "a chain of renumbered volumes",
+      refused: [],
+    },
+    {
+      after: [
+        ["a", 101],
+        ["b", 102],
+      ],
+      held: [["b", 102]],
+      moves: [["a", 101, 102]],
+      name: "nothing onto the number an unrelated record holds",
+      refused: ["a"],
+    },
+  ])(
+    "re-adopts $name, for repositories that share inodes, in one write",
+    async ({ after, held, moves, refused }) => {
+      const fixture = await fixtureWith();
+      using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+      [...moves, ...held].forEach(([name, device]) => {
+        insertRepository(database, {
+          common: { device: String(device), inode: "901" },
+          id: `repository_${name}`,
+          path: join(fixture.root, name),
+          root: { device: String(device), inode: "900" },
+        });
       });
-    });
-    const before = repositoryDevices(database);
-    const store = storeConnection(database);
-    const recorded = listRecordedRepositories(store).recorded;
-    const readoption = (id: string, from: bigint, to: bigint): Readoption => {
-      const repository = recorded.find(
-        ({ repositoryId }) => repositoryId === id,
-      );
-      if (repository === undefined) throw new Error(`No ${id}.`);
-      return { from, repository, to, worktrees: [] };
-    };
-    const events: unknown[] = [];
+      const store = storeConnection(database);
+      const { recorded } = listRecordedRepositories(store);
+      const readoptions = moves.map(([name, from, to]): Readoption => {
+        const repository = recorded.find(
+          ({ repositoryId }) => repositoryId === `repository_${name}`,
+        );
+        if (repository === undefined) throw new Error(`No ${name}.`);
+        return {
+          from: BigInt(from),
+          repository,
+          to: BigInt(to),
+          worktrees: [],
+        };
+      });
+      const events: unknown[] = [];
 
-    expect(
-      readoptRenumberedVolumes({
-        append: (event) => events.push(event),
-        readoptions: [
-          readoption("repository_a", 101n, 102n),
-          readoption("repository_b", 102n, 101n),
-        ],
-        recordedAt: "2026-12-16T00:00:00.000Z",
-        store,
-      }),
-    ).toEqual({
-      moved: 0,
-      refused: ["repository_a", "repository_b"].map((subjectId) => ({
-        reason: "readopt_cycle",
-        subject: "repository",
-        subjectId,
-      })),
-    });
-    expect(events).toEqual([]);
-    expect(repositoryDevices(database)).toEqual(before);
-  });
+      expect(
+        readoptRenumberedVolumes({
+          append: (event) => events.push(event),
+          readoptions,
+          recordedAt: "2026-12-16T00:00:00.000Z",
+          store,
+        }),
+      ).toEqual({
+        moved: moves.length - refused.length,
+        refused: refused.map((name) => ({
+          reason: "identity_conflict",
+          subject: "repository",
+          subjectId: `repository_${name}`,
+        })),
+      });
+      expect(events).toHaveLength(moves.length - refused.length);
+      expect(repositoryDevices(database)).toEqual(
+        expect.arrayContaining(
+          after.map(([name, device]) => ({
+            device: String(device),
+            id: `repository_${name}`,
+          })),
+        ),
+      );
+    },
+  );
 
   it("fails the whole write, and moves nothing, on a store failure that is not another recorded identity", async () => {
     const fixture = await fixtureWith();
@@ -1264,13 +1333,15 @@ describe("a volume a reboot renumbered", () => {
     recordBeforeReboot(database);
     const before = repositoryDevices(database);
     // A constraint other than UNIQUE, on this connection alone.
-    database.exec(`CREATE TEMP TRIGGER refuse_update
-      BEFORE UPDATE ON main.repositories
-      BEGIN SELECT RAISE(ABORT, 'refused'); END`);
     const store = storeConnection(database);
     const [repository] = listRecordedRepositories(store).recorded;
     if (repository === undefined) throw new Error("No repository.");
     const from = repository.rootIdentity.device;
+    // It refuses the move to the new device alone, after the row staged.
+    database.exec(`CREATE TEMP TRIGGER refuse_update
+      BEFORE UPDATE ON main.repositories
+      WHEN NEW.root_device = '${String(from - 2n)}'
+      BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
     const events: unknown[] = [];
     expect(() =>

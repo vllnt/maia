@@ -131,28 +131,51 @@ export type AppendEvent = (event: {
   readonly recordedAt: string;
 }) => void;
 
-/** A repository or worktree whose new device another recorded identity holds, and why it keeps its record. */
+/** A repository or worktree whose new identity an unrelated record holds: it keeps its record. */
 export type ReadoptionRefusal = {
-  readonly reason: "identity_conflict" | "readopt_cycle";
+  readonly reason: "identity_conflict";
   readonly subject: "repository" | "worktree";
   readonly subjectId: string;
 };
 
-/** Each update names the device, inodes and state the Node proved, so a row that changed since keeps its values. */
-const UPDATE_SQL = {
-  repository: `UPDATE repositories SET root_device = :to,
-      git_common_device = :to, updated_at = :recordedAt
-    WHERE repository_id = :id AND root_device = :from AND root_inode = :root
-      AND git_common_device = :from AND git_common_inode = :common`,
-  worktree: `UPDATE execution_worktree_identities SET root_device = :to,
-      git_directory_device = :to, git_common_device = :to,
-      lifecycle_state = 'ready',
-      revision = revision + (lifecycle_state = 'moved'),
-      updated_at = :recordedAt
-    WHERE checkout_id = :id AND lifecycle_state = :state
-      AND root_device = :from AND root_inode = :root
-      AND git_common_device = :from AND git_common_inode = :common
-      AND git_directory_device = :from AND git_directory_inode = :gitDirectory`,
+/**
+ * The two phases of a move. `stage` takes a row the Node proved, by
+ * compare-and-set on the device, inodes and state of the proof, to a
+ * device value of its own that no folder has; `settle` takes it to its new
+ * device; `restore` takes it back to its old one when an unrelated record
+ * holds the new identity. Staging first frees every old identity, so
+ * volumes that swapped numbers, in a ring or a chain, all move.
+ */
+const MOVE_SQL = {
+  repository: {
+    restore: `UPDATE repositories SET root_device = :from,
+        git_common_device = :from
+      WHERE repository_id = :id AND root_device = :stage`,
+    settle: `UPDATE repositories SET root_device = :to,
+        git_common_device = :to, updated_at = :recordedAt
+      WHERE repository_id = :id AND root_device = :stage`,
+    stage: `UPDATE repositories SET root_device = :stage,
+        git_common_device = :stage
+      WHERE repository_id = :id AND root_device = :from AND root_inode = :root
+        AND git_common_device = :from AND git_common_inode = :common`,
+  },
+  worktree: {
+    restore: `UPDATE execution_worktree_identities SET root_device = :from,
+        git_directory_device = :from, git_common_device = :from
+      WHERE checkout_id = :id AND root_device = :stage`,
+    settle: `UPDATE execution_worktree_identities SET root_device = :to,
+        git_directory_device = :to, git_common_device = :to,
+        lifecycle_state = 'ready',
+        revision = revision + (lifecycle_state = 'moved'),
+        updated_at = :recordedAt
+      WHERE checkout_id = :id AND root_device = :stage`,
+    stage: `UPDATE execution_worktree_identities SET root_device = :stage,
+        git_directory_device = :stage, git_common_device = :stage
+      WHERE checkout_id = :id AND lifecycle_state = :state
+        AND root_device = :from AND root_inode = :root
+        AND git_common_device = :from AND git_common_inode = :common
+        AND git_directory_device = :from AND git_directory_inode = :gitDirectory`,
+  },
 } as const;
 
 /** The subject an event names, and the inodes the Node verified for it. */
@@ -165,51 +188,95 @@ type Moved = {
   readonly subjectId: string;
 };
 
+/** One row to move: its event, and the values its stage compares. */
+type Row = {
+  readonly moved: Moved;
+  readonly proven: Readonly<Record<string, string>>;
+};
+
+/** One readoption's devices: old, staged and new. */
+type Move = {
+  readonly from: string;
+  readonly stage: string;
+  readonly to: string;
+};
+
 type Write = {
   readonly append: AppendEvent;
-  readonly readoption: Readoption;
   readonly recordedAt: string;
   readonly refused: ReadoptionRefusal[];
   readonly store: StoreConnection;
 };
 
+const repositoryMove = ({ repository }: Readoption): Row => ({
+  moved: {
+    gitCommonInode: repository.gitCommonIdentity.inode,
+    rootInode: repository.rootIdentity.inode,
+    subject: "repository",
+    subjectId: repository.repositoryId,
+  },
+  proven: {
+    common: repository.gitCommonIdentity.inode.toString(),
+    root: repository.rootIdentity.inode.toString(),
+  },
+});
+
+const worktreeMove = (worktree: RecordedWorktree): Row => ({
+  moved: {
+    gitCommonInode: worktree.gitCommonIdentity.inode,
+    gitDirectoryInode: worktree.gitDirectoryIdentity.inode,
+    ...(worktree.lifecycleState === "moved" ? { previousState: "moved" } : {}),
+    rootInode: worktree.rootIdentity.inode,
+    subject: "worktree",
+    subjectId: worktree.checkoutId,
+  },
+  proven: {
+    common: worktree.gitCommonIdentity.inode.toString(),
+    gitDirectory: worktree.gitDirectoryIdentity.inode.toString(),
+    root: worktree.rootIdentity.inode.toString(),
+    state: worktree.lifecycleState,
+  },
+});
+
+const changedOne = (
+  write: Write,
+  sql: string,
+  values: Readonly<Record<string, string>>,
+): boolean => Number(write.store.prepare(sql).run(values).changes) === 1;
+
+const stage = (write: Write, move: Move, { moved, proven }: Row): boolean =>
+  changedOne(write, MOVE_SQL[moved.subject].stage, {
+    from: move.from,
+    id: moved.subjectId,
+    stage: move.stage,
+    ...proven,
+  });
+
+const restore = (write: Write, move: Move, { moved }: Row): void => {
+  changedOne(write, MOVE_SQL[moved.subject].restore, {
+    from: move.from,
+    id: moved.subjectId,
+    stage: move.stage,
+  });
+};
+
 /** The `node.repository.readopted` event of one moved row. */
-const readoptedEvent = (write: Write, moved: Moved) => ({
+const readoptedEvent = (write: Write, move: Move, moved: Moved) => ({
   aggregateId: "repository",
   aggregateType: "node",
   kind: "node.repository.readopted",
   payloadJson: JSON.stringify({
-    fromDevice: write.readoption.from.toString(),
+    fromDevice: move.from,
     gitCommonInode: moved.gitCommonInode.toString(),
     gitDirectoryInode: moved.gitDirectoryInode?.toString(),
     previousState: moved.previousState,
     rootInode: moved.rootInode.toString(),
     subject: moved.subject,
     subjectId: moved.subjectId,
-    toDevice: write.readoption.to.toString(),
+    toDevice: move.to,
   }),
   recordedAt: write.recordedAt,
 });
-
-const moveRow = (
-  write: Write,
-  moved: Moved,
-  extra: Readonly<Record<string, string>> = {},
-): boolean => {
-  const { from, to } = write.readoption;
-  const { changes } = write.store.prepare(UPDATE_SQL[moved.subject]).run({
-    common: moved.gitCommonInode.toString(),
-    from: from.toString(),
-    id: moved.subjectId,
-    recordedAt: write.recordedAt,
-    root: moved.rootInode.toString(),
-    to: to.toString(),
-    ...extra,
-  });
-  if (Number(changes) !== 1) return false;
-  write.append(readoptedEvent(write, moved));
-  return true;
-};
 
 /** SQLite's extended code for a broken UNIQUE constraint: another recorded identity holds the new one. */
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
@@ -220,103 +287,81 @@ const holdsIdentity = (error: unknown): boolean =>
   Reflect.get(error, "errcode") === SQLITE_CONSTRAINT_UNIQUE;
 
 /**
- * Runs `move` in a savepoint. Another recorded identity on the new device
- * undoes that move alone and records the refusal; any other failure undoes
- * it and fails the whole transaction.
+ * Takes a staged row to its new device in a savepoint. An unrelated record
+ * that holds the new identity sends it back to its old device and records
+ * the refusal; any other failure, or a way back another move took, fails
+ * the whole transaction, and nothing moves.
  */
-const isolated = (
-  write: Write,
-  refusal: Omit<ReadoptionRefusal, "reason">,
-  move: () => boolean,
-): boolean => {
+const settle = (write: Write, move: Move, row: Row): boolean => {
   write.store.exec("SAVEPOINT readopt");
   try {
-    const moved = move();
+    changedOne(write, MOVE_SQL[row.moved.subject].settle, {
+      id: row.moved.subjectId,
+      recordedAt: write.recordedAt,
+      stage: move.stage,
+      to: move.to,
+    });
     write.store.exec("RELEASE readopt");
-    return moved;
   } catch (error) {
     write.store.exec("ROLLBACK TO readopt");
     write.store.exec("RELEASE readopt");
     if (!holdsIdentity(error)) throw error;
-    write.refused.push({ ...refusal, reason: "identity_conflict" });
+    restore(write, move, row);
+    write.refused.push({
+      reason: "identity_conflict",
+      subject: row.moved.subject,
+      subjectId: row.moved.subjectId,
+    });
     return false;
   }
+  write.append(readoptedEvent(write, move, row.moved));
+  return true;
 };
 
-const moveWorktree = (write: Write, worktree: RecordedWorktree): boolean =>
-  isolated(write, { subject: "worktree", subjectId: worktree.checkoutId }, () =>
-    moveRow(
-      write,
-      {
-        gitCommonInode: worktree.gitCommonIdentity.inode,
-        gitDirectoryInode: worktree.gitDirectoryIdentity.inode,
-        ...(worktree.lifecycleState === "moved"
-          ? { previousState: "moved" }
-          : {}),
-        rootInode: worktree.rootIdentity.inode,
-        subject: "worktree",
-        subjectId: worktree.checkoutId,
-      },
-      {
-        gitDirectory: worktree.gitDirectoryIdentity.inode.toString(),
-        state: worktree.lifecycleState,
-      },
-    ),
-  );
-
-/**
- * The repository in its savepoint, then each worktree in its own: a worktree
- * whose new identity another record holds keeps its old device, which every
- * check refuses, and its repository and the other worktrees still move. No
- * worktree moves unless its repository did.
- */
-const moveRepository = (write: Write): number => {
-  const { repository, worktrees } = write.readoption;
-  const moved = isolated(
-    write,
-    { subject: "repository", subjectId: repository.repositoryId },
-    () =>
-      moveRow(write, {
-        gitCommonInode: repository.gitCommonIdentity.inode,
-        rootInode: repository.rootIdentity.inode,
-        subject: "repository",
-        subjectId: repository.repositoryId,
-      }),
-  );
-  return moved
-    ? 1 + worktrees.filter((worktree) => moveWorktree(write, worktree)).length
-    : 0;
+/** A readoption whose repository staged, with the worktrees that staged with it. */
+type Staged = {
+  readonly move: Move;
+  readonly repository: Row;
+  readonly worktrees: readonly Row[];
 };
 
-const sharesInode = (left: RecordedRepository, right: RecordedRepository) =>
-  left.rootIdentity.inode === right.rootIdentity.inode ||
-  left.gitCommonIdentity.inode === right.gitCommonIdentity.inode;
-
-/**
- * Two repositories whose volumes swapped numbers and share an inode: each
- * needs the identity the other holds, so neither moves, and both keep their
- * record.
- */
-const inCycle = (
+const staged = (
+  write: Write,
   readoption: Readoption,
-  readoptions: readonly Readoption[],
-): boolean =>
-  readoptions.some(
-    (other) =>
-      other !== readoption &&
-      other.from === readoption.to &&
-      other.to === readoption.from &&
-      sharesInode(other.repository, readoption.repository),
-  );
+  index: number,
+): readonly Staged[] => {
+  const move = {
+    from: readoption.from.toString(),
+    stage: `readopt-${String(index)}`,
+    to: readoption.to.toString(),
+  };
+  const repository = repositoryMove(readoption);
+  if (!stage(write, move, repository)) return [];
+  const worktrees = readoption.worktrees
+    .map(worktreeMove)
+    .filter((row) => stage(write, move, row));
+  return [{ move, repository, worktrees }];
+};
+
+/** Settles the repository, then its worktrees; no worktree moves unless its repository did. */
+const settled = (write: Write, { move, repository, worktrees }: Staged) => {
+  if (!settle(write, move, repository)) {
+    worktrees.forEach((row) => {
+      restore(write, move, row);
+    });
+    return 0;
+  }
+  return 1 + worktrees.filter((row) => settle(write, move, row)).length;
+};
 
 /**
  * Records the new device of each renumbered repository and the worktrees
  * that moved with it, each with a `node.repository.readopted` event, in one
- * transaction with a savepoint per row. Answers the count of rows it moved
- * and the rows that keep their record, and why.
+ * transaction: every proven row stages first, then settles. Answers the
+ * count of rows it moved and the rows that keep their record.
  */
 export const readoptRenumberedVolumes = (
-  input: Omit<Write, "readoption" | "refused"> & {
+  input: Omit<Write, "refused"> & {
     readonly readoptions: readonly Readoption[];
   },
 ): {
@@ -324,16 +369,13 @@ export const readoptRenumberedVolumes = (
   readonly refused: readonly ReadoptionRefusal[];
 } =>
   input.store.inImmediateTransaction(() => {
-    const refused: ReadoptionRefusal[] = [];
-    const moved = input.readoptions.reduce((total, readoption) => {
-      if (!inCycle(readoption, input.readoptions))
-        return total + moveRepository({ ...input, readoption, refused });
-      refused.push({
-        reason: "readopt_cycle",
-        subject: "repository",
-        subjectId: readoption.repository.repositoryId,
-      });
-      return total;
-    }, 0);
-    return { moved, refused };
+    const write: Write = { ...input, refused: [] };
+    const moves = input.readoptions.flatMap((readoption, index) =>
+      staged(write, readoption, index),
+    );
+    const moved = moves.reduce(
+      (total, move) => total + settled(write, move),
+      0,
+    );
+    return { moved, refused: write.refused };
   });
