@@ -236,12 +236,32 @@ const jsonAfterGroup = (arguments_: readonly string[]): readonly string[] =>
     ? [...arguments_.slice(1), "--json"]
     : arguments_;
 
-/** The group `<group> --help` or `<group> <command> --help` asks about, if any. */
+/** A group's commands, read off its usage lines: `maia-node release status ...` gives `status`. */
+const groupCommands = (group: string): ReadonlySet<string> =>
+  new Set(
+    HELP_USAGE.filter((line) => line.startsWith(`maia-node ${group} `))
+      .map((line) => line.split(" ")[2] ?? "")
+      .filter((word) => /^[a-z]+$/u.test(word)),
+  );
+
+/**
+ * The group `<group> --help` or `<group> <command> --help` asks about, with
+ * `-h` for `--help` and at most one `--json`; any other shape is the group's
+ * to parse and refuse.
+ */
 const groupAskingHelp = (arguments_: readonly string[]): string | undefined => {
   const [group, ...rest] = arguments_;
   if (group === undefined || !COMMAND_GROUPS.has(group)) return undefined;
-  const words = rest.filter((word) => word !== "--json").slice(0, 2);
-  return words.some((word) => HELP_FLAGS.has(word)) ? group : undefined;
+  if (rest.filter((word) => word === "--json").length > 1) return undefined;
+  const words = rest.filter((word) => word !== "--json");
+  const [first, second] = words;
+  const asks =
+    words.length === 1
+      ? HELP_FLAGS.has(first ?? "")
+      : words.length === 2 &&
+        groupCommands(group).has(first ?? "") &&
+        HELP_FLAGS.has(second ?? "");
+  return asks ? group : undefined;
 };
 
 const createVersionResult = (
@@ -754,6 +774,32 @@ const runService = (
     version: options.version,
   });
 
+/** The group whose help a bounded command line asks for, if any. */
+const helpGroupOf = (arguments_: readonly string[]): string | undefined =>
+  validateArguments(arguments_) === undefined
+    ? groupAskingHelp(arguments_)
+    : undefined;
+
+/**
+ * Whether a command line prints help or the version and nothing else: top-level help and
+ * version, and a group's help. Such a command reads no settings, so a broken
+ * `config.toml` never blocks it.
+ */
+export const isInformationalCommand = (given: readonly string[]): boolean => {
+  const arguments_ = jsonAfterGroup(given);
+  if (helpGroupOf(arguments_) !== undefined) return true;
+  if (
+    COMMAND_GROUPS.has(arguments_[0] ?? "") ||
+    validateArguments(arguments_) !== undefined
+  )
+    return false;
+  const parsed = parseArguments(arguments_);
+  return (
+    !isProtocolError(parsed) &&
+    (parsed.command === "help" || parsed.command === "version")
+  );
+};
+
 const runGroupHelp = (
   group: string,
   json: boolean,
@@ -773,7 +819,7 @@ export const runNodeCli = (
   options: RunNodeCliOptions,
 ): Effect.Effect<number> => {
   const arguments_ = jsonAfterGroup(given);
-  const helpGroup = groupAskingHelp(arguments_);
+  const helpGroup = helpGroupOf(arguments_);
   if (helpGroup !== undefined)
     return runGroupHelp(helpGroup, arguments_.includes("--json"), options);
   if (arguments_[0] === "bridge" || arguments_[0] === "remote") {

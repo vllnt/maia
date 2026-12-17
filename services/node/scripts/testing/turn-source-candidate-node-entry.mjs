@@ -8,6 +8,7 @@ import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { Effect } from "effect";
 
 import { runDesktopNode } from "../../src/application/run-desktop-node.js";
+import { isInformationalCommand } from "../../src/command-line/index.js";
 import { runNodeCli } from "../../src/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../../src/runtime/process/resource/native-host/artifact/release-identity.js";
 import {
@@ -49,7 +50,10 @@ const main = Effect.gen(function* () {
     version: "0.0.0",
   });
 }).pipe(
-  withProcessSettings(process.argv.slice(2), io.stderr),
+  withProcessSettings(
+    { informational: isInformationalCommand(process.argv.slice(2)) },
+    io.stderr,
+  ),
   Effect.provide(NodeFileSystem.layer),
   Effect.tap((exitCode) =>
     Effect.sync(() => {

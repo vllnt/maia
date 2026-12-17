@@ -1,4 +1,5 @@
 export {
+  isInformationalCommand,
   type NodeCliDependencies,
   type NodeCliErrorOutput,
   type NodeCliIo,

@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
@@ -11,13 +14,22 @@ const binary = fileURLToPath(
 );
 const uncachedHome = uncachedNodeHome();
 
-afterAll(uncachedHome.remove);
+const brokenHome = mkdtempSync(join(tmpdir(), "maia-node-broken-config-"));
+writeFileSync(join(brokenHome, "config.toml"), "not toml [\n");
 
-const invoke = (arguments_: readonly string[]) =>
+afterAll(() => {
+  uncachedHome.remove();
+  rmSync(brokenHome, { force: true, recursive: true });
+});
+
+const invoke = (
+  arguments_: readonly string[],
+  environment: NodeJS.ProcessEnv = uncachedHome.environment,
+) =>
   Effect.sync(() =>
     spawnSync(process.execPath, [binary, ...arguments_], {
       encoding: "utf8",
-      env: uncachedHome.environment,
+      env: environment,
       maxBuffer: 64 * 1024,
       timeout: 8000,
     }),
@@ -71,4 +83,37 @@ describe("built Node CLI runtime-profile surface", () => {
       }),
     ),
   );
+});
+
+describe("built Node CLI help under a broken config.toml", () => {
+  const broken = { ...process.env, ["MAIA_HOME"]: brokenHome };
+
+  it.each([
+    [["--json", "--help"]],
+    [["--json", "version"]],
+    [["release", "--help", "--json"]],
+    [["--json", "release", "--help"]],
+    [["--json", "remote", "probe", "--help"]],
+  ])("prints %j without reading config.toml", (arguments_: readonly string[]) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* invoke(arguments_, broken);
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe("");
+        expect(JSON.parse(result.stdout)).toMatchObject({ ok: true });
+      }),
+    ),
+  );
+
+  it("still refuses a command that reads config.toml", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* invoke(
+          ["--json", "release", "bogus", "--help"],
+          broken,
+        );
+        expect(result.status).toBe(70);
+        expect(result.stdout).toBe("");
+      }),
+    ));
 });
