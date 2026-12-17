@@ -482,7 +482,7 @@ const statusRequest = (
 });
 
 (["malformed", "oversized"] as const).forEach((behavior) => {
-  void test(`preserves an unknown outcome for a ${behavior} post-dispatch response`, async () => {
+  void test(`reports a ${behavior} answer to a read as invalid, not an unknown outcome`, async () => {
     const fixture = await createDiscoveryFixture(behavior);
     try {
       const transport = createNodeApiTransport({
@@ -498,7 +498,7 @@ const statusRequest = (
         transport.request(statusRequest(`node_api_${behavior}_response`)),
         (error: unknown) => {
           assert.ok(error instanceof MaiaClientError);
-          assert.equal(error.code, "outcome_unknown");
+          assert.equal(error.code, "invalid_response");
           return true;
         },
       );
