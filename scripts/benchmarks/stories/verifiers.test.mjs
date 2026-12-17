@@ -978,16 +978,41 @@ const RESUMED_SAID = [
   { role: "tool", text: "git status", turnId: "turn_q" },
   { role: "assistant", text: `Heard: ${QUEUED}`, turnId: "turn_q" },
 ];
-/** A transcript as `session history read` gives it. @param {ReadonlyArray<Said>} said @returns {Reply} */
-const spokenReply = (said) =>
-  ok("session history read", {
-    executor: "codex-cli",
-    messages: said.map((message, index) => ({
-      index,
-      truncated: false,
-      ...message,
-    })),
-  });
+/**
+ * A transcript as `session history read` gives it: the CLI's default
+ * call, which returns 20 messages, and each 50-message page the verifier
+ * asks for. A message keeps its own native index when it names one.
+ * @param {string} id @param {ReadonlyArray<Said>} said @returns {World}
+ */
+const historyReplies = (id, said) => {
+  const all = said.map((message, index) => ({
+    index,
+    truncated: false,
+    ...message,
+  }));
+  /** @param {number} offset @param {number} limit @returns {Reply} */
+  const page = (offset, limit) =>
+    ok("session history read", {
+      executor: "codex-cli",
+      messages: all.slice(offset, offset + limit),
+      offset,
+      ...(offset + limit < all.length ? { nextOffset: offset + limit } : {}),
+    });
+  const offsets = Array.from(
+    { length: Math.max(1, Math.ceil(all.length / 50)) },
+    (_, index) => index * 50,
+  );
+  return [
+    [historyKey(id), page(0, 20)],
+    ...offsets.map(
+      (offset) =>
+        /** @type {const} */ ([
+          `${historyKey(id)} --limit 50 --offset ${String(offset)}`,
+          page(offset, 50),
+        ]),
+    ),
+  ];
+};
 const CUT_KEY = "session turn show turn_cut --include-content";
 /** The cut turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
 const cutTurn = (state, input = CUT) =>
@@ -1023,8 +1048,8 @@ const restartWorld = patched(healthyWorld(2), [
     "project list",
     ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
   ],
-  [historyKey("s1"), spokenReply(IDLE_SAID)],
-  [historyKey("s2"), spokenReply(RESUMED_SAID)],
+  ...historyReplies("s1", IDLE_SAID),
+  ...historyReplies("s2", RESUMED_SAID),
   [CUT_KEY, cutTurn("completed")],
 ]);
 
@@ -3669,13 +3694,22 @@ const resumedAs = (change) => {
   /** @type {Said[]} */
   const said = JSON.parse(JSON.stringify(RESUMED_SAID));
   change(said);
-  return [[historyKey("s2"), spokenReply(said)]];
+  return historyReplies("s2", said);
 };
 /** The index of s2's message with this text and turn. @param {Said[]} said @param {string} text @param {string} [turnId] */
 const indexOf = (said, text, turnId) =>
   said.findIndex(
     (message) => message.text === text && message.turnId === turnId,
   );
+
+/** s2's transcript with every answer of `turnId` holding `text`. @param {string} turnId @param {string} text @returns {World} */
+const answered = (turnId, text) =>
+  resumedAs((said) => {
+    said.forEach((message) => {
+      if (message.role === "assistant" && message.turnId === turnId)
+        message.text = text;
+    });
+  });
 
 /** What a Node that breaks the restart promise looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [RegExp, World, ((run: RestartRun, record: { runs: RestartRun[] }) => void)?]>} */
 const RESTART_FAILURES = [
@@ -3705,19 +3739,15 @@ const RESTART_FAILURES = [
   ],
   [
     /s1 lost or changed its message 0 after the restart/u,
-    [
-      [
-        historyKey("s1"),
-        spokenReply(
-          IDLE_SAID.map((message, index) =>
-            index === 0 ? { ...message, role: "assistant" } : message,
-          ),
-        ),
-      ],
-    ],
+    historyReplies(
+      "s1",
+      IDLE_SAID.map((message, index) =>
+        index === 0 ? { ...message, role: "assistant" } : message,
+      ),
+    ),
   ],
   [
-    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
     resumedAs((said) => {
       said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 1);
       const answer = said[indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut")];
@@ -3733,20 +3763,16 @@ const RESTART_FAILURES = [
   ],
   [
     /s1 lost or changed its message 1 after the restart/u,
-    [
-      [
-        historyKey("s1"),
-        spokenReply(
-          [IDLE_SAID[0], IDLE_SAID[2]].flatMap((message) =>
-            message === undefined ? [] : [message],
-          ),
-        ),
-      ],
-    ],
+    historyReplies(
+      "s1",
+      [IDLE_SAID[0], IDLE_SAID[2]].flatMap((message) =>
+        message === undefined ? [] : [message],
+      ),
+    ),
   ],
   [
     /s1 lost or changed its message 0 after the restart/u,
-    [[historyKey("s1"), spokenReply([...IDLE_SAID].reverse())]],
+    historyReplies("s1", [...IDLE_SAID].reverse()),
   ],
   [
     /s2 lost or changed its message 3 after the restart/u,
@@ -3761,27 +3787,27 @@ const RESTART_FAILURES = [
     }),
   ],
   [
-    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
     resumedAs((said) => {
       said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 1);
     }),
   ],
   [
-    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
     resumedAs((said) => {
       const note = said[indexOf(said, RESUME_NOTE, "turn_cut")];
       if (note !== undefined) note.turnId = "turn_new";
     }),
   ],
   [
-    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
     resumedAs((said) => {
       const note = said[indexOf(said, RESUME_NOTE, "turn_cut")];
       if (note !== undefined) note.text = "Continue.";
     }),
   ],
   [
-    /s2: the cut turn turn_cut holds no resume note after the restart/u,
+    /s2: the cut turn turn_cut holds [01] resume note\(s\), not one after the recorded transcript/u,
     [],
     (run) => {
       run.before.histories.s2?.push(...RESUMED_SAID.slice(4, 6));
@@ -3796,7 +3822,7 @@ const RESTART_FAILURES = [
     [[CUT_KEY, cutTurn("completed", "Continue.")]],
   ],
   [
-    /s2: the cut turn turn_cut answered 2 time\(s\), not once/u,
+    /s2: the cut turn turn_cut answered 2 time\(s\), not once after its resume note/u,
     resumedAs((said) => {
       said.splice(7, 0, {
         role: "assistant",
@@ -3806,7 +3832,7 @@ const RESTART_FAILURES = [
     }),
   ],
   [
-    /s2: the cut turn turn_cut answered 0 time\(s\), not once/u,
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once after its resume note/u,
     resumedAs((said) => {
       said.splice(indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"), 1);
     }),
@@ -3934,6 +3960,99 @@ const RESTART_FAILURES = [
       run.before.sessions.push("");
     },
   ],
+  [
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once after its resume note/u,
+    answered("turn_cut", ""),
+  ],
+  [
+    /s2: the cut turn turn_cut answered 0 time\(s\), not once after its resume note/u,
+    answered("turn_cut", " \n"),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    answered("turn_q", ""),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    answered("turn_q", " \n"),
+  ],
+  [
+    /s2: the cut turn turn_cut answered 1 time\(s\), not once after its resume note/u,
+    resumedAs((said) => {
+      const [answer] = said.splice(
+        indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"),
+        1,
+      );
+      if (answer !== undefined)
+        said.splice(indexOf(said, RESUME_NOTE, "turn_cut"), 0, answer);
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const queued = said.splice(indexOf(said, QUEUED, "turn_q"), 3);
+      said.splice(
+        indexOf(said, `Heard: ${RESUME_NOTE}`, "turn_cut"),
+        0,
+        ...queued,
+      );
+    }),
+  ],
+  [
+    /s2: the queued message was not answered once, after the cut turn/u,
+    resumedAs((said) => {
+      const [answer] = said.splice(
+        indexOf(said, `Heard: ${QUEUED}`, "turn_q"),
+        1,
+      );
+      if (answer !== undefined)
+        said.splice(indexOf(said, QUEUED, "turn_q"), 0, answer);
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds 2 resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      said.push({ role: "user", text: RESUME_NOTE, turnId: "turn_cut" });
+    }),
+  ],
+  [
+    /s2: the cut turn turn_cut holds 1 resume note\(s\), not one after the recorded transcript/u,
+    resumedAs((said) => {
+      said.forEach((message, index) => {
+        message.index = index + 10;
+      });
+    }),
+    (run) => {
+      run.before.histories.s2?.push(...RESUMED_SAID.slice(4, 6));
+    },
+  ],
+  [
+    /the run recorded no transcript of s1/u,
+    [],
+    (run) => {
+      delete run.before.histories.s1;
+    },
+  ],
+  [
+    /the Project project_1 \(\) is gone or renamed/u,
+    [
+      [
+        "project list",
+        ok("project list", { items: [{ id: "project_1", name: "" }] }),
+      ],
+    ],
+    (run) => {
+      run.before.projects = [{ id: "project_1", name: "" }];
+    },
+  ],
+  [
+    /s2: the cut turn turn_cut holds 1 resume note\(s\), not one after the recorded transcript/u,
+    [],
+    (run) => {
+      delete run.before.histories.s2;
+      run.before.sessions = ["s1"];
+    },
+  ],
 ];
 
 void test("resume-after-kill and resume-after-restart fail when the Node loses or changes what it held, or does not resume the cut turn as itself", () => {
@@ -3965,6 +4084,33 @@ void test("resume-after-kill and resume-after-restart pass when the agent repeat
   ["resume-after-kill", "resume-after-restart"].forEach((id) => {
     const { reason, status } = verify(id, {
       world: patched(restartWorld, echoed),
+    });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+/** 30 turns s2 held before the run, 60 messages: more than one page. @type {Said[]} */
+const EARLIER_SAID = Array.from({ length: 30 }, (_, turn) => [
+  {
+    role: "user",
+    text: `Earlier ask ${String(turn)}`,
+    turnId: `turn_e${String(turn)}`,
+  },
+  {
+    role: "assistant",
+    text: `Earlier answer ${String(turn)}`,
+    turnId: `turn_e${String(turn)}`,
+  },
+]).flat();
+
+void test("resume-after-kill and resume-after-restart read every page of a transcript longer than one page", () => {
+  const long = historyReplies("s2", [...EARLIER_SAID, ...RESUMED_SAID]);
+  ["resume-after-kill", "resume-after-restart"].forEach((id) => {
+    const { reason, status } = verify(id, {
+      expected: restartRecord(`${id}-long`, (run) => {
+        run.before.histories.s2 = [...EARLIER_SAID, ...WORKING_SAID];
+      }),
+      world: patched(restartWorld, long),
     });
     assert.equal(status, 0, reason ?? "no reason");
   });

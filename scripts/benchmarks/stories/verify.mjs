@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 import { runCommand } from "../../lib/process.mjs";
+import { wholeHistory } from "../history-pages.mjs";
 
 /**
  * The shared half of a story verifier. A verifier reads the Node's records
@@ -431,7 +432,7 @@ export const restoredNode = () => {
  * @typedef {Readonly<{ role: unknown; text: unknown }>} Said
  * @typedef {Readonly<{ histories: Readonly<Record<string, ReadonlyArray<Said>>>; projects: ReadonlyArray<Readonly<{ id: unknown; name: unknown }>>; sessions: ReadonlyArray<unknown> }>} Held
  * @typedef {Readonly<{ before: Held; cut: unknown; queued: unknown; session: unknown; working: unknown }>} RestartRun
- * @typedef {Readonly<{ index: number; role: string; text: string; turnId?: string }>} Spoken
+ * @typedef {Readonly<{ role: string; text: string; turnId?: string }>} Spoken
  */
 
 /** The note a resumed turn starts with (getting-started/inbox.mdx). */
@@ -451,10 +452,10 @@ const restartRuns = () => {
   return runs;
 };
 
-/** A Session's transcript, with each message's turn. @param {string} id @returns {ReadonlyArray<Spoken>} */
+/** A Session's whole transcript (`wholeHistory`), with each message's turn. @param {string} id @returns {ReadonlyArray<Spoken>} */
 const spoken = (id) =>
   /** @type {ReadonlyArray<Spoken>} */ (
-    read("session", "history", "read", id).messages
+    wholeHistory(id, (arguments_) => read(...arguments_))
   );
 
 /**
@@ -468,6 +469,7 @@ const keptProjects = (projects) => {
   projects.forEach(({ id, name }) => {
     expect(
       filled(id) &&
+        filled(name) &&
         now.some((project) => project.id === id && project.name === name),
       `the Project ${String(id)} (${String(name)}) is gone or renamed after the restart`,
     );
@@ -475,18 +477,25 @@ const keptProjects = (projects) => {
 };
 
 /**
- * Each recorded transcript starts with the recorded messages, unchanged and
- * in order.
- * @param {Held["histories"]} histories
+ * Each recorded Session is still listed, and its transcript starts with
+ * the recorded messages, unchanged and in order. A record without a
+ * Session's transcript cannot prove the Node kept it, so it fails.
+ * @param {Held} before
  */
-const keptTranscripts = (histories) => {
-  Object.entries(histories).forEach(([id, said]) => {
-    const messages = spoken(id);
-    expect(said.length > 0, `the run recorded no transcript of ${id}`);
+const keptSessions = ({ histories, sessions: held }) => {
+  const listed = new Set(sessions().map(({ id }) => id));
+  held.forEach((id) => {
+    expect(
+      listed.has(/** @type {string} */ (id)),
+      `the Session ${String(id)} is gone after the restart`,
+    );
+    const said = histories[/** @type {string} */ (id)] ?? [];
+    expect(said.length > 0, `the run recorded no transcript of ${String(id)}`);
+    const messages = spoken(/** @type {string} */ (id));
     said.forEach(({ role, text }, index) => {
       expect(
         messages[index]?.role === role && messages[index]?.text === text,
-        `${id} lost or changed its message ${String(index)} after the restart`,
+        `${String(id)} lost or changed its message ${String(index)} after the restart`,
       );
     });
   });
@@ -494,31 +503,26 @@ const keptTranscripts = (histories) => {
 
 /**
  * Everything the Node held before the stop is still there: each Project
- * with its name (`keptProjects`), each Session, and each recorded
- * transcript (`keptTranscripts`).
+ * with its name (`keptProjects`), and each Session with its transcript
+ * (`keptSessions`).
  * @param {Held} before
  */
-const keptWhatItHeld = ({ histories, projects, sessions: held }) => {
+const keptWhatItHeld = (before) => {
   expect(
-    projects.length > 0 && held.length > 0,
+    before.projects.length > 0 && before.sessions.length > 0,
     "the run recorded no Project or Session",
   );
-  keptProjects(projects);
-  const listed = new Set(sessions().map(({ id }) => id));
-  held.forEach((id) => {
-    expect(
-      listed.has(/** @type {string} */ (id)),
-      `the Session ${String(id)} is gone after the restart`,
-    );
-  });
-  keptTranscripts(histories);
+  keptProjects(before.projects);
+  keptSessions(before);
 };
 
-/** The count of answers a turn has in a transcript. @param {ReadonlyArray<Spoken>} messages @param {unknown} turnId */
+/** The positions of a turn's answers, each with text, in a transcript. @param {ReadonlyArray<Spoken>} messages @param {unknown} turnId */
 const answersOf = (messages, turnId) =>
-  messages.filter(
-    (message) => message.role === "assistant" && message.turnId === turnId,
-  ).length;
+  messages.flatMap(({ role, text, turnId: turn }, position) =>
+    role === "assistant" && turn === turnId && text.trim() !== ""
+      ? [position]
+      : [],
+  );
 
 /** The turn completed with its own input. @param {string} id @param {string} working @param {unknown} cut */
 const completedAsItself = (id, working, cut) => {
@@ -533,41 +537,44 @@ const completedAsItself = (id, working, cut) => {
 };
 
 /**
- * The cut turn went on as itself: its ID holds the resume note after the
- * recorded transcript, the turn completed with its own input
- * (`completedAsItself`) and one answer, and no other turn redid that
- * input. Resolves with the note.
+ * The cut turn went on as itself: its ID holds one resume note, after the
+ * recorded transcript; the turn completed with its own input
+ * (`completedAsItself`) and one answer, after the note; and no other turn
+ * redid that input. Positions count messages in the transcript. Returns
+ * the answer's position.
  * @param {ReadonlyArray<Spoken>} messages @param {Readonly<{ cut: unknown; id: string; recorded: number; working: string }>} run
  */
 const cutResumed = (messages, { cut, id, recorded, working }) => {
-  const note = messages.find(
-    ({ index, role, text, turnId }) =>
-      role === "user" &&
-      turnId === working &&
-      index >= recorded &&
-      text.startsWith(RESUMED),
+  const notes = messages.flatMap(({ role, text, turnId }, position) =>
+    role === "user" && turnId === working && text.startsWith(RESUMED)
+      ? [position]
+      : [],
   );
+  const [note = -1] = notes;
   expect(
-    note !== undefined,
-    `${id}: the cut turn ${working} holds no resume note after the restart`,
+    notes.length === 1 && note >= recorded,
+    `${id}: the cut turn ${working} holds ${String(notes.length)} resume note(s), not one after the recorded transcript`,
   );
   completedAsItself(id, working, cut);
   const answers = answersOf(messages, working);
+  const [answer = -1] = answers;
   expect(
-    answers === 1,
-    `${id}: the cut turn ${working} answered ${String(answers)} time(s), not once`,
+    answers.length === 1 && answer > note,
+    `${id}: the cut turn ${working} answered ${String(answers.length)} time(s), not once after its resume note`,
   );
   expect(
     messages.filter(({ role, text }) => role === "user" && text === cut)
       .length === 1,
     `${id}: the cut turn's input was sent again as a new turn`,
   );
-  return note;
+  return answer;
 };
 
 /**
  * The cut turn went on as itself (`cutResumed`), and the queued message
- * then got one answer, in a turn of its own.
+ * then came once, after the cut turn's answer, in a turn that answered it
+ * once, after it: a turn of its own, since the cut turn's one answer came
+ * before it.
  * @param {RestartRun} run
  */
 const resumedAsItself = ({ before, cut, queued, session, working }) => {
@@ -578,18 +585,23 @@ const resumedAsItself = ({ before, cut, queued, session, working }) => {
   const id = /** @type {string} */ (session);
   const messages = spoken(id);
   const recorded = before.histories[id]?.length ?? Infinity;
-  const turn = /** @type {string} */ (working);
-  const note = cutResumed(messages, { cut, id, recorded, working: turn });
-  const [question, ...again] = messages.filter(
-    ({ role, text }) => role === "user" && text === queued,
+  const cutAnswer = cutResumed(messages, {
+    cut,
+    id,
+    recorded,
+    working: /** @type {string} */ (working),
+  });
+  const asked = messages.flatMap(({ role, text }, position) =>
+    role === "user" && text === queued ? [position] : [],
   );
+  const [question = -1] = asked;
+  const { turnId } = messages[question] ?? {};
+  const answers = filled(turnId) ? answersOf(messages, turnId) : [];
   expect(
-    question !== undefined &&
-      again.length === 0 &&
-      question.index > note.index &&
-      filled(question.turnId) &&
-      question.turnId !== turn &&
-      answersOf(messages, question.turnId) === 1,
+    asked.length === 1 &&
+      question > cutAnswer &&
+      answers.length === 1 &&
+      (answers[0] ?? -1) > question,
     `${id}: the queued message was not answered once, after the cut turn`,
   );
 };

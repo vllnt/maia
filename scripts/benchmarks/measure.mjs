@@ -23,6 +23,7 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 import { auditTrail } from "./audit-trail.mjs";
 import { confirmBeforeChange } from "./confirm-before-change.mjs";
 import { fork } from "./fork-story.mjs";
+import { wholeHistory } from "./history-pages.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -253,30 +254,39 @@ const queueMessage = (fixture, session, text) =>
 /** The rows of a list the CLI printed. @param {unknown} reply @returns {ReadonlyArray<Record<string, unknown>>} */
 const itemsOf = (reply) => /** @type {never} */ (at(reply, ["items"]) ?? []);
 
-/** A transcript's messages as roles and texts. @param {unknown} history */
-const saidIn = (history) =>
-  /** @type {ReadonlyArray<Record<string, unknown>>} */ (
-    at(history, ["messages"]) ?? []
-  ).map(({ role, text }) => ({ role, text }));
+/**
+ * A Session's whole transcript (`wholeHistory`), as roles and texts.
+ * @param {Guarded} fixture @param {string} id
+ */
+const saidIn = async (fixture, id) => {
+  const messages =
+    await /** @type {Promise<ReadonlyArray<Record<string, unknown>>>} */ (
+      wholeHistory(id, (arguments_) => cli(fixture, [...arguments_]))
+    );
+  return messages.map(({ role, text }) => ({ role, text }));
+};
 
 /**
  * What a restart must keep, read right before the stop: each Project's ID
- * and name, each Session's ID, and the transcript, as roles and texts, of
- * each Session in `kept`.
- * @param {Guarded} fixture @param {ReadonlyArray<string>} kept
+ * and name, each Session's ID, and each Session's whole transcript, as
+ * roles and texts.
+ * @param {Guarded} fixture
  */
-const heldBefore = async (fixture, kept) => {
-  const [projects, listed, ...histories] = await Promise.all([
+const heldBefore = async (fixture) => {
+  const [projects, listed] = await Promise.all([
     cli(fixture, ["project", "list"]),
     cli(fixture, ["session", "list", "--all", "--limit", "100"]),
-    ...kept.map((id) => cli(fixture, ["session", "history", "read", id])),
   ]);
+  const sessions = itemsOf(listed).map(({ id }) => String(id));
+  const histories = await Promise.all(
+    sessions.map((id) => saidIn(fixture, id)),
+  );
   return {
     histories: Object.fromEntries(
-      kept.map((id, index) => [id, saidIn(histories[index])]),
+      sessions.map((id, index) => [id, histories[index]]),
     ),
     projects: itemsOf(projects).map(({ id, name }) => ({ id, name })),
-    sessions: itemsOf(listed).map(({ id }) => id),
+    sessions,
   };
 };
 
@@ -297,7 +307,7 @@ const workToCut = async (fixture, pair, index) => {
     session,
     (record) => at(record, ["turnId"]) === working,
   );
-  const before = await heldBefore(fixture, pair);
+  const before = await heldBefore(fixture);
   const queued = `Reply with the word kumquat, run ${run}.`;
   await storyStep("queueing a message", queueMessage(fixture, session, queued));
   return { before, cut, queued, session, working };
@@ -380,7 +390,7 @@ const FAULT_OF_SIGNAL = {
 /** The note for how the Node stops. @param {"SIGKILL" | "SIGTERM"} signal */
 const stopNote = (signal) =>
   signal === "SIGKILL"
-    ? "the Node and every descendant, the agent included, get SIGKILL in the middle of a turn, with a message queued behind it; maia node start brings it back"
+    ? "the Node and every descendant, the agent included, get SIGKILL in the middle of a turn, with a message queued behind it; maia node start brings it back; two Sessions take turns at work"
     : "the Node gets SIGTERM in the middle of a turn, with a message queued behind it, and exits; maia node start brings it back; two Sessions take turns at work";
 
 /**

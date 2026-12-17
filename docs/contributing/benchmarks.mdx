@@ -904,15 +904,19 @@ record does not count. An answer is a completed assistant message
   gets SIGTERM, on which it must exit within a minute, or SIGKILL to it
   and every descendant, the agent included. `maia node start` brings it
   back. After a kill, the killed turn must finish by itself; after
-  either, the queued message must get its answer. The verifier then
+  either, the queued message must get its answer. The runner and the
+  verifier read each transcript whole, page by page. The verifier then
   checks, for every run, that each recorded Project, Session and
-  transcript is still there, unchanged and in order; that the cut turn
-  went on as itself, with the `Maia Node restarted, turn resumed` note
-  under its ID after the recorded transcript, its own input, one answer
-  and no new turn that redid that input; and that the queued message got
-  one answer in a turn of its own, after the note. Taking turns keeps
-  each Session within the 3 automatic resumes per hour of a default Node
-  (`auto_resume_limit`), so a story runs at most 6 times. The record
+  transcript is still there, unchanged and in order, and that the record
+  holds every listed Session's transcript; that the cut turn went on as
+  itself, with one `Maia Node restarted, turn resumed` note under its ID
+  after the recorded transcript, its own input, one answer with text
+  after the note and no new turn that redid that input; and that the
+  queued message came once, after that answer, in a turn of its own with
+  one answer with text after it. Taking turns keeps each Session within
+  the 3 automatic resumes per hour of a default Node
+  (`auto_resume_limit`), so a story runs at most 6 times; the canary runs
+  each 5 times, so one Session resumes its third cut turn. The record
   holds only messages written seconds before each stop, so event
   retention cannot prune what the checks read. The stories do not prove
   output a turn streamed before the stop (the stand-in streams none), the
