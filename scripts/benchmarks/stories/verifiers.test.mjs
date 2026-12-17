@@ -4561,6 +4561,61 @@ void test("client-gone passes when the agent repeats the input word for word, an
   });
 });
 
+/** The input of a second run on s2, after the first one's turn. */
+const NEXT_INPUT = "Wait: keep working with no client, run 3.";
+/** s2's second run's turn as the transcript holds it. @type {Said[]} */
+const NEXT_SAID = [
+  { role: "user", text: NEXT_INPUT, turnId: "turn_next" },
+  { role: "tool", text: "git status", turnId: "turn_next" },
+  { role: "assistant", text: `Heard: ${NEXT_INPUT}`, turnId: "turn_next" },
+];
+/** A record of two runs on s2, the second after the first's turn, as the runner takes turns between two Sessions. @param {string} name */
+const twoRuns = (name) =>
+  goneRecord(name, (run, record) => {
+    record.runs.push({
+      ...run,
+      before: {
+        ...run.before,
+        histories: { ...run.before.histories, s2: GONE_SAID },
+      },
+      input: NEXT_INPUT,
+      later: { answer: `Heard: ${NEXT_INPUT}`, state: "completed" },
+      turn: "turn_next",
+    });
+  });
+/** The Node after both runs on s2, with `between` said between the two turns. @param {Said[]} [between] @returns {World} */
+const twoRunsWorld = (between = []) =>
+  patched(goneWorld, [
+    ...historyReplies("s2", [...GONE_SAID, ...between, ...NEXT_SAID]),
+    [
+      "session turn show turn_next --include-content",
+      ok("session turn show", {
+        turn: {
+          id: "turn_next",
+          input: { text: NEXT_INPUT },
+          state: "completed",
+        },
+      }),
+    ],
+  ]);
+
+void test("client-gone reads each run's turn up to the next run's, when the same Session ran both", () => {
+  const passed = verify("client-gone", {
+    expected: twoRuns("gone-two"),
+    world: twoRunsWorld(),
+  });
+  assert.equal(passed.status, 0, passed.reason ?? "no reason");
+  const redone = verify("client-gone", {
+    expected: twoRuns("gone-two-redone"),
+    world: twoRunsWorld([
+      { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+      { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+    ]),
+  });
+  assert.equal(redone.status, 1, redone.reason ?? "no reason");
+  assert.match(redone.reason ?? "", goneTail(5));
+});
+
 void test("client-gone without a record of the run is unsupported", () => {
   const { reason, status } = verify("client-gone", { expected: undefined });
   assert.equal(status, 3, reason ?? "no reason");
