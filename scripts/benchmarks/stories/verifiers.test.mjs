@@ -726,6 +726,7 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 const worldOf = (id) =>
   new Map([
     ["backup-and-restore", restoredWorld],
+    ["client-gone", goneWorld],
     ["confirm-before-change", confirmTrail],
     ["first-run", firstRunWorld],
     ["fork", forkWorld],
@@ -1107,9 +1108,83 @@ const restartWorld = patched(healthyWorld(2), [
   [CUT_KEY, cutTurn("completed")],
 ]);
 
+/**
+ * The client-gone record and the Node after it: s1 stayed idle; s2
+ * answered once, then a client sent its `Wait:` turn and got SIGINT while
+ * the turn ran; the Node, still the same process, finished the turn, and
+ * a later client read it completed with its answer.
+ * @typedef {{ code?: unknown; signal?: unknown; state: unknown }} Gone
+ * @typedef {{ before: RestartRun["before"]; client: Gone; input: unknown; later: { answer: unknown; state: unknown }; nodePid: unknown; session: unknown; turn: unknown }} GoneRun
+ */
+const GONE_INPUT = "Wait: keep working with no client, run 1.";
+const GONE_ANSWER = `Heard: ${GONE_INPUT}`;
+/** @type {Said[]} */
+const GONE_BEFORE = WORKING_SAID.slice(0, 3).map((message) => ({
+  ...message,
+  turnId: "turn_1",
+}));
+/** The turn's input and answer as the transcript holds them. @type {Said} */
+const GONE_ASKED = { role: "user", text: GONE_INPUT, turnId: "turn_gone" };
+/** @type {Said} */
+const GONE_ANSWERED = {
+  role: "assistant",
+  text: GONE_ANSWER,
+  turnId: "turn_gone",
+};
+/** @type {Said[]} */
+const GONE_SAID = [
+  ...GONE_BEFORE,
+  GONE_ASKED,
+  { role: "tool", text: "git status", turnId: "turn_gone" },
+  GONE_ANSWERED,
+];
+/** @type {GoneRun} */
+const GONE_RUN = {
+  before: {
+    histories: { s1: IDLE_SAID, s2: GONE_BEFORE },
+    projects: [{ id: "project_1", name: "repository" }],
+    sessions: ["s1", "s2"],
+  },
+  client: { signal: "SIGINT", state: "running" },
+  input: GONE_INPUT,
+  later: { answer: GONE_ANSWER, state: "completed" },
+  nodePid: 4242,
+  session: "s2",
+  turn: "turn_gone",
+};
+/** The client-gone record file with `change`, if any, applied to a copy. @param {string} name @param {(run: GoneRun, record: { runs: GoneRun[] }) => void} [change] */
+const goneRecord = (name, change) => {
+  /** @type {{ runs: GoneRun[] }} */
+  const record = { runs: [JSON.parse(JSON.stringify(GONE_RUN))] };
+  const [run] = record.runs;
+  if (run !== undefined) change?.(run, record);
+  const file = join(scratch, `${name}.json`);
+  writeFileSync(file, JSON.stringify(record));
+  return file;
+};
+const goneRun = goneRecord("gone-run");
+const GONE_KEY = "session turn show turn_gone --include-content";
+/** The left turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
+const goneTurn = (state, input = GONE_INPUT) =>
+  ok("session turn show", {
+    turn: { id: "turn_gone", input: { text: input }, state },
+  });
+/** The Node after the client left, as the client-gone record expects it. @type {World} */
+const goneWorld = patched(healthyWorld(2), [
+  ["status", flat("status", { lifecycle: "ready", pid: 4242 })],
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  ...historyReplies("s1", IDLE_SAID),
+  ...historyReplies("s2", GONE_SAID),
+  [GONE_KEY, goneTurn("completed")],
+]);
+
 /** The record of the run each story's verifier reads (`MAIA_BENCH_EXPECTED`), for the stories that read one. @type {Readonly<Record<string, string>>} */
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
+  ["client-gone"]: goneRun,
   fork: forkRun,
   ["node-settings"]: settingsRun,
   ["provider-connect"]: providerRun,
@@ -4176,6 +4251,284 @@ void test("resume-after-kill and resume-after-restart without a record of the ru
     const { reason, status } = verify(id, { expected: undefined });
     assert.equal(status, 3, reason ?? "no reason");
   });
+});
+
+/** s2's transcript after the client left, with `change` applied to a copy. @param {(said: Said[]) => void} change @returns {World} */
+const goneAs = (change) => {
+  /** @type {Said[]} */
+  const said = JSON.parse(JSON.stringify(GONE_SAID));
+  change(said);
+  return historyReplies("s2", said);
+};
+/** The tail's failure for `count` messages after the recorded transcript. @param {number} count */
+const goneTail = (count) =>
+  new RegExp(
+    `s2: after the recorded transcript the history holds ${String(count)} message\\(s\\), not the turn turn_gone alone`,
+    "u",
+  );
+
+/** What a Node that drops or redoes a turn its client left looks like: the reason, the replies to swap in, and the change to the run's record. @type {ReadonlyArray<readonly [string, RegExp, World, ((run: GoneRun, record: { runs: GoneRun[] }) => void)?]>} */
+const GONE_FAILURES = [
+  [
+    "the client waited for the end instead of leaving",
+    /s2: the client ended by 0 with its turn completed, not by SIGINT/u,
+    [],
+    (run) => {
+      run.client = { code: 0, state: "completed" };
+    },
+  ],
+  [
+    "the client left after its turn had ended",
+    /s2: the client ended by SIGINT with its turn completed, not by SIGINT while it ran/u,
+    [],
+    (run) => {
+      run.client.state = "completed";
+    },
+  ],
+  [
+    "the client ended another way",
+    /s2: the client ended by SIGKILL with its turn running/u,
+    [],
+    (run) => {
+      run.client.signal = "SIGKILL";
+    },
+  ],
+  [
+    "no turn recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.turn = "";
+    },
+  ],
+  [
+    "no input recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.input = "";
+    },
+  ],
+  [
+    "no Session recorded",
+    /the run recorded no turn and its input/u,
+    [],
+    (run) => {
+      run.session = "";
+    },
+  ],
+  [
+    "no run recorded",
+    /the run recorded no client that left/u,
+    [],
+    (_, record) => {
+      record.runs = [];
+    },
+  ],
+  [
+    "the Node restarted while the turn ran",
+    /s2: the Node runs as 4343, not 4242, which ran the turn/u,
+    [["status", flat("status", { lifecycle: "ready", pid: 4343 })]],
+  ],
+  [
+    "a record whose Node PID is text",
+    /s2: the Node runs as 4242, not 4242, which ran the turn/u,
+    [],
+    (run) => {
+      run.nodePid = "4242";
+    },
+  ],
+  [
+    "neither the record nor the Node names a PID",
+    /s2: the Node runs as undefined, not undefined, which ran the turn/u,
+    [["status", flat("status", { lifecycle: "ready" })]],
+    (run) => {
+      run.nodePid = undefined;
+    },
+  ],
+  [
+    "the turn stopped when the client left",
+    /s2: the turn turn_gone did not complete as itself/u,
+    [[GONE_KEY, goneTurn("interrupted")]],
+  ],
+  [
+    "the turn completed with another input",
+    /s2: the turn turn_gone did not complete as itself/u,
+    [[GONE_KEY, goneTurn("completed", "Wait: something else.")]],
+  ],
+  [
+    "the Project gone",
+    /the Project project_1 \(repository\) is gone or renamed after the client left/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    "the idle Session gone",
+    /the Session s9 is gone after the client left/u,
+    [],
+    (run) => {
+      run.before.sessions.push("s9");
+      run.before.histories.s9 = IDLE_SAID;
+    },
+  ],
+  [
+    "an earlier message lost",
+    /s2 lost or changed its message 1 after the client left/u,
+    goneAs((said) => {
+      said.splice(1, 1);
+    }),
+  ],
+  [
+    "the answer missing",
+    goneTail(2),
+    goneAs((said) => {
+      said.pop();
+    }),
+  ],
+  [
+    "the answer blank",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(-1, 1, { ...GONE_ANSWERED, text: " \n" });
+    }),
+  ],
+  [
+    "the input missing",
+    goneTail(2),
+    goneAs((said) => {
+      said.splice(3, 1);
+    }),
+  ],
+  [
+    "the turn redone as a new turn",
+    goneTail(6),
+    goneAs((said) => {
+      said.push(
+        { role: "user", text: GONE_INPUT, turnId: "turn_again" },
+        { role: "tool", text: "git status", turnId: "turn_again" },
+        { role: "assistant", text: GONE_ANSWER, turnId: "turn_again" },
+      );
+    }),
+  ],
+  [
+    "the turn redone within itself",
+    goneTail(5),
+    goneAs((said) => {
+      said.push(
+        { role: "user", text: GONE_INPUT, turnId: "turn_gone" },
+        { role: "assistant", text: GONE_ANSWER, turnId: "turn_gone" },
+      );
+    }),
+  ],
+  [
+    "the turn resumed as if the Node had stopped",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(4, 0, {
+        role: "user",
+        text: RESUME_NOTE,
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the turn answered twice",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(4, 0, {
+        role: "assistant",
+        text: "Halfway",
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the answer not last",
+    goneTail(4),
+    goneAs((said) => {
+      said.push({ role: "tool", text: "git status", turnId: "turn_gone" });
+    }),
+  ],
+  [
+    "the input first shown as a tool message",
+    goneTail(4),
+    goneAs((said) => {
+      said.splice(3, 0, {
+        role: "tool",
+        text: GONE_INPUT,
+        turnId: "turn_gone",
+      });
+    }),
+  ],
+  [
+    "the transcript holding another input than the turn's",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(3, 1, { ...GONE_ASKED, text: "Wait: something else." });
+    }),
+  ],
+  [
+    "the input under another turn",
+    goneTail(3),
+    goneAs((said) => {
+      said.splice(3, 1, { ...GONE_ASKED, turnId: "turn_other" });
+    }),
+  ],
+  [
+    "the later client read the turn interrupted",
+    /s2: a later client read the turn interrupted, not completed with its answer/u,
+    [],
+    (run) => {
+      run.later.state = "interrupted";
+    },
+  ],
+  [
+    "the later client read another answer",
+    /s2: a later client read the turn completed, not completed with its answer/u,
+    [],
+    (run) => {
+      run.later.answer = "Halfway";
+    },
+  ],
+];
+
+void test("client-gone fails when the client did not leave mid-turn, or the Node stopped, cut, lost or redid the turn", () => {
+  GONE_FAILURES.forEach(([what, reason, replies, change], index) => {
+    const failed = verify("client-gone", {
+      expected: goneRecord(`gone-${String(index)}`, change),
+      world: patched(goneWorld, replies),
+    });
+    assert.equal(failed.status, 1, `${what}: ${failed.reason ?? "no reason"}`);
+    assert.match(failed.reason ?? "", reason, what);
+  });
+});
+
+void test("client-gone passes when the agent repeats the input word for word, and reads every page of a long transcript", () => {
+  const echoed = goneAs((said) => {
+    said.splice(-1, 1, { ...GONE_ANSWERED, text: GONE_INPUT });
+  });
+  const long = historyReplies("s2", [...EARLIER_SAID, ...GONE_SAID]);
+  /** @type {ReadonlyArray<readonly [string, World]>} */ ([
+    [
+      goneRecord("gone-echo", (run) => {
+        run.later.answer = GONE_INPUT;
+      }),
+      patched(goneWorld, echoed),
+    ],
+    [
+      goneRecord("gone-long", (run) => {
+        run.before.histories.s2 = [...EARLIER_SAID, ...GONE_BEFORE];
+      }),
+      patched(goneWorld, long),
+    ],
+  ]).forEach(([expected, world]) => {
+    const { reason, status } = verify("client-gone", { expected, world });
+    assert.equal(status, 0, reason ?? "no reason");
+  });
+});
+
+void test("client-gone without a record of the run is unsupported", () => {
+  const { reason, status } = verify("client-gone", { expected: undefined });
+  assert.equal(status, 3, reason ?? "no reason");
 });
 
 /** What a first run that setup or the first Session broke looks like: the reason and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
