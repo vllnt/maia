@@ -15,8 +15,23 @@ import {
 } from "./protocol.js";
 import { ManagedPiWorker } from "./worker.js";
 
+/**
+ * A reader that goes away breaks the output pipe. Node reports that to the
+ * write's callback, which fails the write `write_failed`, and as an `error`
+ * event on stdout, which with no listener crashes the worker. The listener
+ * marks the output broken, so every later write fails `write_failed` too.
+ */
+const outputState = { broken: false };
+process.stdout.on("error", () => {
+  outputState.broken = true;
+});
+
 const output = workerLineOutputLayer((text) =>
   Effect.callback<boolean, WorkerChannelError>((resume) => {
+    if (outputState.broken) {
+      resume(Effect.fail(new WorkerChannelError("write_failed")));
+      return;
+    }
     process.stdout.write(text, (error) => {
       resume(
         error

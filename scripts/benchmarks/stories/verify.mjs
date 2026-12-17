@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 import { runCommand } from "../../lib/process.mjs";
+import { wholeHistory } from "../history-pages.mjs";
 
 /**
  * The shared half of a story verifier. A verifier reads the Node's records
@@ -17,7 +18,7 @@ import { runCommand } from "../../lib/process.mjs";
  * folder holding a `check.mjs`) or a fault of the story did not fire
  * (`MAIA_BENCH_FAULTS`, comma-separated).
  *
- * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string; kind?: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; projectId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
  * @typedef {Readonly<{ role: string; text: string }>} Message one message of a Session's transcript
@@ -241,6 +242,24 @@ export const accounts = () =>
     .items.filter((item) => item.state === "enabled")
     .map((item) => item.connectionId);
 
+/**
+ * The account holds an active grant scoped to the Project: the grant
+ * `maia setup` adds when it registers a repository. `--project` lists the
+ * Project's own grants alone, so a grant to the whole Workspace or to
+ * another Project neither counts nor shows.
+ * @param {unknown} connection @param {string} projectId
+ */
+export const activeGrant = (connection, projectId) =>
+  /** @type {ReadonlyArray<{ connectionId?: unknown; scope?: { id?: unknown; kind?: unknown }; state?: unknown }>} */ (
+    read("connection", "grant", "list", "--project", projectId).items
+  ).some(
+    ({ connectionId, scope, state }) =>
+      connectionId === connection &&
+      scope?.kind === "project" &&
+      scope.id === projectId &&
+      state === "active",
+  );
+
 /** After a fault: the Node answers, every Session is healthy and finished, no turn waits and no stop cut one for good. */
 export const settledNode = () => {
   ready();
@@ -421,5 +440,317 @@ export const restoredNode = () => {
     expect(session, `${source.id} from the source Node is missing`);
     sameEvents(session, source);
     sameTurn(source);
+  });
+};
+
+/**
+ * One restart run as the runner recorded it right before the stop: what the
+ * Node held (each Project, each Session and two transcripts), the cut turn
+ * with its input, and the message queued behind it.
+ * @typedef {Readonly<{ role: unknown; text: unknown }>} Said
+ * @typedef {Readonly<{ histories: Readonly<Record<string, ReadonlyArray<Said>>>; projects: ReadonlyArray<Readonly<{ id: unknown; name: unknown }>>; sessions: ReadonlyArray<unknown> }>} Held
+ * @typedef {Readonly<{ before: Held; cut: unknown; queued: unknown; session: unknown; working: unknown }>} RestartRun
+ * @typedef {Readonly<{ role: string; text: string; turnId?: string }>} Spoken
+ */
+
+/** The note a resumed turn starts with (getting-started/inbox.mdx). */
+const RESUMED = "Maia Node restarted, turn resumed";
+
+/**
+ * The runs the runner recorded (`MAIA_BENCH_EXPECTED`); without a record
+ * the story cannot judge, so it answers unsupported.
+ * @template Run @param {string} what the subject of the record, for the unsupported answer
+ * @param {string} event what each run recorded, for an empty record
+ * @returns {ReadonlyArray<Run>}
+ */
+const recordedRuns = (what, event) => {
+  const path = environment("MAIA_BENCH_EXPECTED");
+  if (path === undefined) unsupported(`no record of the run names ${what}`);
+  /** @type {{ runs?: ReadonlyArray<Run> }} */
+  const record = JSON.parse(readFileSync(path, "utf8"));
+  const runs = record.runs ?? [];
+  expect(runs.length > 0, `the run recorded no ${event}`);
+  return runs;
+};
+
+/** A Session's whole transcript (`wholeHistory`), with each message's turn. @param {string} id @returns {ReadonlyArray<Spoken>} */
+const spoken = (id) =>
+  /** @type {ReadonlyArray<Spoken>} */ (
+    wholeHistory(id, (arguments_) => read(...arguments_))
+  );
+
+/**
+ * Each recorded Project is still there, with its name.
+ * @param {Held["projects"]} projects @param {string} after when, for the failure
+ */
+const keptProjects = (projects, after) => {
+  const now = /** @type {ReadonlyArray<{ id?: unknown; name?: unknown }>} */ (
+    read("project", "list").items
+  );
+  projects.forEach(({ id, name }) => {
+    expect(
+      filled(id) &&
+        filled(name) &&
+        now.some((project) => project.id === id && project.name === name),
+      `the Project ${String(id)} (${String(name)}) is gone or renamed ${after}`,
+    );
+  });
+};
+
+/**
+ * Each recorded Session is still listed, and its transcript starts with
+ * the recorded messages, unchanged and in order. A record without a
+ * Session's transcript cannot prove the Node kept it, so it fails.
+ * @param {Held} before @param {string} after when, for the failure
+ */
+const keptSessions = ({ histories, sessions: held }, after) => {
+  const listed = new Set(sessions().map(({ id }) => id));
+  held.forEach((id) => {
+    expect(
+      listed.has(/** @type {string} */ (id)),
+      `the Session ${String(id)} is gone ${after}`,
+    );
+    const said = histories[/** @type {string} */ (id)] ?? [];
+    expect(said.length > 0, `the run recorded no transcript of ${String(id)}`);
+    const messages = spoken(/** @type {string} */ (id));
+    said.forEach(({ role, text }, index) => {
+      expect(
+        messages[index]?.role === role && messages[index]?.text === text,
+        `${String(id)} lost or changed its message ${String(index)} ${after}`,
+      );
+    });
+  });
+};
+
+/**
+ * Everything the Node held before the stop is still there: each Project
+ * with its name (`keptProjects`), and each Session with its transcript
+ * (`keptSessions`).
+ * @param {Held} before @param {string} [after] when, for the failure
+ */
+const keptWhatItHeld = (before, after = "after the restart") => {
+  expect(
+    before.projects.length > 0 && before.sessions.length > 0,
+    "the run recorded no Project or Session",
+  );
+  keptProjects(before.projects, after);
+  keptSessions(before, after);
+};
+
+/** The positions of a turn's answers, each with text, in a transcript. @param {ReadonlyArray<Spoken>} messages @param {unknown} turnId */
+const answersOf = (messages, turnId) =>
+  messages.flatMap(({ role, text, turnId: turn }, position) =>
+    role === "assistant" && turn === turnId && text.trim() !== ""
+      ? [position]
+      : [],
+  );
+
+/**
+ * The turn completed with its own input.
+ * @param {string} id @param {Readonly<{ cut: unknown; what?: string; working: string }>} turn `what` names it in the failure
+ */
+const completedAsItself = (id, { cut, what = "the cut turn", working }) => {
+  const shown = read("session", "turn", "show", working, "--include-content");
+  const turn = /** @type {{ input?: { text?: unknown }; state?: unknown }} */ (
+    shown.turn
+  );
+  expect(
+    turn.state === "completed" && turn.input?.text === cut,
+    `${id}: ${what} ${working} did not complete as itself`,
+  );
+};
+
+/**
+ * The cut turn went on as itself: its ID holds one resume note, after the
+ * recorded transcript; the turn completed with its own input
+ * (`completedAsItself`) and one answer, after the note; and no other turn
+ * redid that input. Positions count messages in the transcript. Returns
+ * the answer's position.
+ * @param {ReadonlyArray<Spoken>} messages @param {Readonly<{ cut: unknown; id: string; recorded: number; working: string }>} run
+ */
+const cutResumed = (messages, { cut, id, recorded, working }) => {
+  const notes = messages.flatMap(({ role, text, turnId }, position) =>
+    role === "user" && turnId === working && text.startsWith(RESUMED)
+      ? [position]
+      : [],
+  );
+  const [note = -1] = notes;
+  expect(
+    notes.length === 1 && note >= recorded,
+    `${id}: the cut turn ${working} holds ${String(notes.length)} resume note(s), not one after the recorded transcript`,
+  );
+  completedAsItself(id, { cut, working });
+  const answers = answersOf(messages, working);
+  const [answer = -1] = answers;
+  expect(
+    answers.length === 1 && answer > note,
+    `${id}: the cut turn ${working} answered ${String(answers.length)} time(s), not once after its resume note`,
+  );
+  expect(
+    messages.filter(({ role, text }) => role === "user" && text === cut)
+      .length === 1,
+    `${id}: the cut turn's input was sent again as a new turn`,
+  );
+  return answer;
+};
+
+/**
+ * The cut turn went on as itself (`cutResumed`), and the queued message
+ * then came once, after the cut turn's answer, in a turn that answered it
+ * once, after it: a turn of its own, since the cut turn's one answer came
+ * before it.
+ * @param {RestartRun} run
+ */
+const resumedAsItself = ({ before, cut, queued, session, working }) => {
+  expect(
+    [cut, queued, session, working].every(filled),
+    "the run recorded no cut turn and queued message",
+  );
+  const id = /** @type {string} */ (session);
+  const messages = spoken(id);
+  const recorded = before.histories[id]?.length ?? Infinity;
+  const cutAnswer = cutResumed(messages, {
+    cut,
+    id,
+    recorded,
+    working: /** @type {string} */ (working),
+  });
+  const asked = messages.flatMap(({ role, text }, position) =>
+    role === "user" && text === queued ? [position] : [],
+  );
+  const [question = -1] = asked;
+  const { turnId } = messages[question] ?? {};
+  const answers = filled(turnId) ? answersOf(messages, turnId) : [];
+  expect(
+    asked.length === 1 &&
+      question > cutAnswer &&
+      answers.length === 1 &&
+      (answers[0] ?? -1) > question,
+    `${id}: the queued message was not answered once, after the cut turn`,
+  );
+};
+
+/**
+ * The checks of a Node that came back from a stop in the middle of a turn,
+ * after `settledNode`: for each recorded run, it kept what it held
+ * (`keptWhatItHeld`) and resumed the cut turn as itself (`resumedAsItself`).
+ * Without the runner's record the story cannot judge, so it answers
+ * unsupported.
+ */
+export const restarted = () => {
+  /** @type {ReadonlyArray<RestartRun>} */ (
+    recordedRuns("what the Node held before it stopped", "stop")
+  ).forEach((run) => {
+    keptWhatItHeld(run.before);
+    resumedAsItself(run);
+  });
+};
+
+/**
+ * One run of a client that left in the middle of its turn, as the runner
+ * recorded it: what the Node held before the send, the turn and its input,
+ * how the client ended and the turn's state right after, the state a
+ * read saw once the turn ended with no client attached, the Node's PID,
+ * and what a later client read then.
+ * @typedef {Readonly<{ code: unknown; signal: unknown; state: unknown }>} Gone how the client ended, and its turn's state right after
+ * @typedef {Readonly<{ answer: unknown; state: unknown }>} Later what `session turn wait` and `session turn show` told a later client
+ * @typedef {Readonly<{ alone: unknown; before: Held; client: Gone; input: unknown; later: Later; nodePid: unknown; session: unknown; turn: unknown }>} ClientRun
+ */
+
+/**
+ * A run's part of a Session's transcript: the messages after the
+ * `recorded` ones, up to the first of a later run's turn in that Session;
+ * without a recorded transcript, nothing.
+ * @param {string} id @param {number | undefined} recorded @param {ReadonlyArray<unknown>} laterTurns
+ */
+const runTurn = (id, recorded, laterTurns) => {
+  const after = spoken(id).slice(recorded ?? Infinity);
+  const end = after.findIndex(({ turnId }) => laterTurns.includes(turnId));
+  return end === -1 ? after : after.slice(0, end);
+};
+
+/**
+ * A run's part of the transcript holds its turn alone: its input first,
+ * no other message from the person, and one message from the agent,
+ * last, with text. Resolves with that answer.
+ * @param {string} id @param {ReadonlyArray<Spoken>} tail @param {Readonly<{ input: unknown; working: string }>} turn
+ */
+const heldAlone = (id, tail, { input, working }) => {
+  const [asked] = tail;
+  const [answered] = answersOf(tail, working);
+  const by = (/** @type {string} */ role) =>
+    tail.filter((message) => message.role === role).length;
+  expect(
+    asked?.role === "user" &&
+      asked.text === input &&
+      tail.every(({ turnId }) => turnId === working) &&
+      by("user") === 1 &&
+      by("assistant") === 1 &&
+      answered === tail.length - 1,
+    `${id}: after the recorded transcript the history holds ${String(tail.length)} message(s), not the turn ${working} alone, from its input to one answer`,
+  );
+  return tail.at(-1);
+};
+
+/**
+ * The turn finished with no client attached, as itself: the Node that
+ * ran it still runs; a read with no client attached saw the turn
+ * completed; the turn completed with its own input (`completedAsItself`);
+ * after the recorded transcript, up to the first message of a later run's
+ * turn, the history holds that turn alone (`heldAlone`); and the later
+ * client read it completed, with that answer.
+ * @param {ClientRun} run @param {ReadonlyArray<unknown>} laterTurns the turns of the later runs in its Session
+ */
+const finishedAlone = (
+  { alone, before, input, later, nodePid, session, turn },
+  laterTurns,
+) => {
+  const id = /** @type {string} */ (session);
+  const working = /** @type {string} */ (turn);
+  const { pid } = /** @type {{ pid?: unknown }} */ (read("status"));
+  expect(
+    typeof nodePid === "number" && pid === nodePid,
+    `${id}: the Node runs as ${String(pid)}, not ${String(nodePid)}, which ran the turn`,
+  );
+  expect(
+    alone === "completed",
+    `${id}: with no client attached the turn ${working} ended ${String(alone)}, not completed`,
+  );
+  completedAsItself(id, { cut: input, what: "the turn", working });
+  const tail = runTurn(id, before.histories[id]?.length, laterTurns);
+  const answer = heldAlone(id, tail, { input, working });
+  expect(
+    later.state === "completed" && later.answer === answer?.text,
+    `${id}: a later client read the turn ${String(later.state)}, not completed with its answer`,
+  );
+};
+
+/**
+ * The checks of a Node whose client left in the middle of a turn, after
+ * `settledNode`: for each recorded run, the client ended by SIGINT while
+ * its turn still ran; the Node kept what it held (`keptWhatItHeld`) and
+ * finished the turn alone (`finishedAlone`). Without the runner's record
+ * the story cannot judge, so it answers unsupported.
+ */
+export const clientLeft = () => {
+  /** @type {ReadonlyArray<ClientRun>} */ (
+    recordedRuns("the turn a client left", "client that left")
+  ).forEach((run, index, runs) => {
+    expect(
+      [run.input, run.session, run.turn].every(filled),
+      "the run recorded no turn and its input",
+    );
+    expect(
+      run.client.signal === "SIGINT" && run.client.state === "running",
+      `${String(run.session)}: the client ended by ${String(run.client.signal ?? run.client.code)} with its turn ${String(run.client.state)}, not by SIGINT while it ran`,
+    );
+    keptWhatItHeld(run.before, "after the client left");
+    finishedAlone(
+      run,
+      runs
+        .slice(index + 1)
+        .filter((later) => later.session === run.session)
+        .map(({ turn }) => turn),
+    );
   });
 };

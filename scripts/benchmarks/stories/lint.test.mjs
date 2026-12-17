@@ -15,48 +15,6 @@ import { stringify } from "yaml";
 
 import { FAULTS, lintStories } from "./lint.mjs";
 
-const SHIPPED = [
-  "audit-trail",
-  "backup-and-restore",
-  "bad-input",
-  "confirm-before-change",
-  "first-run",
-  "flaky-network",
-  "fork",
-  "idle-footprint",
-  "install",
-  "json-scripting",
-  "login-reuse",
-  "long-task",
-  "low-memory-host",
-  "multi-repository",
-  "node-settings",
-  "non-interactive-permission",
-  "observability",
-  "parallel-sessions",
-  "provider-connect",
-  "queue-and-cancel",
-  "release-channels",
-  "remote-node",
-  "restore-source-stopped",
-  "resume-after-kill",
-  "resume-after-restart",
-  "sandbox",
-  "schedule",
-  "secrets",
-  "self-setup",
-  "session-worktrees",
-  "signed-trigger",
-  "start-and-send",
-  "steer",
-  "sub-agent",
-  "team-roles",
-  "token-efficiency",
-  "unattended-goal",
-  "uninstall",
-  "update-while-running",
-];
-
 const storyBase = {
   budgets: { interventions: 0, wallSeconds: 60 },
   id: "install",
@@ -80,6 +38,7 @@ const lint = (files, verifiers = ["install"]) => {
   const root = mkdtempSync(join(tmpdir(), "maia-story-lint-"));
   try {
     mkdirSync(join(root, "verifiers"));
+    mkdirSync(join(root, "kpis"));
     verifiers.forEach((id) => {
       writeFileSync(join(root, "verifiers", `${id}.mjs`), "");
     });
@@ -214,11 +173,39 @@ void test("invalid YAML and an empty folder fail", () => {
   assert.deepEqual(lint([]).findings.length, 1);
 });
 
-void test("the shipped suite holds the 39 stories, all valid", () => {
+void test("the shipped suite is valid, one story per YAML file", () => {
   const directory = dirname(fileURLToPath(import.meta.url));
-  const ids = readdirSync(directory)
-    .filter((name) => name.endsWith(".yaml"))
-    .map((name) => name.slice(0, -".yaml".length));
-  assert.deepEqual(ids, SHIPPED);
-  assert.deepEqual(lintStories(directory), { count: 39, findings: [] });
+  const count = readdirSync(directory).filter((name) =>
+    name.endsWith(".yaml"),
+  ).length;
+  assert.ok(count >= 41, "the shipped stories");
+  assert.deepEqual(lintStories(directory), { count, findings: [] });
+});
+
+void test("a story's KPI module needs the story's YAML", () => {
+  const kpi = "export const kpi = {};\n";
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["kpis/install.mjs", kpi],
+    ]).findings,
+    [],
+  );
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["kpis/other.mjs", kpi],
+    ]).findings,
+    ["kpis/other.mjs: kpi: no story other.yaml"],
+  );
+});
+
+void test("a story's KPI module never imports measure.mjs, which loads it", () => {
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["kpis/install.mjs", 'import { KPIS } from "../../measure.mjs";\n'],
+    ]).findings,
+    ["kpis/install.mjs: kpi: imports measure.mjs, which loads this module"],
+  );
 });

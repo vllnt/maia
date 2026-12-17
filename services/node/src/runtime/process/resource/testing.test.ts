@@ -88,3 +88,37 @@ describe("test process resource manager output", () => {
     });
   });
 });
+
+describe("test process resource manager input", () => {
+  /**
+   * The child closes its end of the input pipe and stays alive, as a worker
+   * the Node is stopping does between its last read and its exit. Node
+   * reports the broken pipe both to the write callback and as an `error`
+   * event on the stream; with no listener the event is an uncaught
+   * exception, which Vitest reports as an unhandled error and fails the run.
+   */
+  it("fails a write to a closed input pipe without an uncaught error", async () => {
+    const { manager } = makeTestProcessResourceManager();
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const process_ = yield* manager.spawn({
+            ...launch(
+              'require("node:fs").closeSync(0); process.stdout.write("closed"); setTimeout(() => undefined, 60_000)',
+            ),
+            standardInput: "pipe",
+          });
+          yield* Stream.runHead(process_.standardOutput);
+          const input = process_.standardInput;
+          if (input === undefined) return "no-input";
+          const written = yield* Effect.result(
+            input.write(Buffer.from("after the reader left\n")),
+          );
+          yield* process_.terminate;
+          return written._tag === "Failure" ? written.failure.code : "written";
+        }),
+      ),
+    );
+    expect(result).toBe("transport_failed");
+  });
+});

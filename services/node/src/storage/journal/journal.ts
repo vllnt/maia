@@ -751,6 +751,8 @@ type DerivedEvent = {
   readonly kind: string;
   readonly payloadJson: string;
   readonly recordedAt: string;
+  /** The kind's registered payload version; 1 unless the kind registers another. */
+  readonly version?: number;
 };
 
 /**
@@ -776,7 +778,7 @@ export const appendDerivedEvent = (
     kind: event.kind,
     payloadJson: event.payloadJson,
     recordedAt: event.recordedAt,
-    version: 1,
+    version: event.version ?? 1,
   });
   updateRevision(database, identity, sequence);
   return sequence;
