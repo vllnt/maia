@@ -22,6 +22,7 @@ import {
   at,
   cannotDrive,
   driveFlow,
+  killGroup,
   onboardingCodex,
   onTerminal,
   REPOSITORY_ROOT,
@@ -372,29 +373,45 @@ void test("the drive fails a line that ended before it read the answer to its qu
   );
 });
 
-void test("the drive stops a terminal whose input fails other than by EPIPE", () => {
-  const child = {
-    pid: undefined,
-    stdin: new PassThrough(),
-    stdout: new PassThrough(),
-  };
+void test("the drive stops a terminal whose input fails other than by EPIPE, and no other", (context) => {
+  const child = { stdin: new PassThrough(), stdout: new PassThrough() };
   const seen = { output: "", questions: 0, undelivered: false };
   const failures = /** @type {unknown[]} */ ([]);
-  answerQuestions(child, seen, (error) => failures.push(error));
+  const stop = context.mock.fn();
+  answerQuestions(child, seen, {
+    reject: (error) => failures.push(error),
+    stop,
+  });
+  child.stdout.write("done\n");
   child.stdin.emit(
     "error",
     Object.assign(new Error("gone"), { code: "EPIPE" }),
   );
-  child.stdin.emit("error", Object.assign(new Error("bad"), { code: "EBADF" }));
   assert.equal(
     seen.undelivered,
     true,
     "an EPIPE leaves the answer undelivered",
   );
+  assert.equal(stop.mock.callCount(), 0, "output and an EPIPE stop nothing");
+  child.stdin.emit("error", Object.assign(new Error("bad"), { code: "EBADF" }));
   assert.deepEqual(
     failures.map((error) => at(error, ["code"])),
     ["EBADF"],
   );
+  assert.equal(stop.mock.callCount(), 1);
+});
+
+void test("killGroup signals no group for a PID of 1 or less", (context) => {
+  const kill = context.mock.method(process, "kill", () => true);
+  [0, 1, -4].forEach((pid) => {
+    killGroup(
+      /** @type {import("node:child_process").ChildProcess} */ (
+        /** @type {unknown} */ ({ pid })
+      ),
+      "SIGKILL",
+    );
+  });
+  assert.equal(kill.mock.callCount(), 0);
 });
 
 void test("a live drive of the flow on the built Node runs the page's commands and asks its questions", async (context) => {

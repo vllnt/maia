@@ -421,11 +421,12 @@ const ended = (child) => child.exitCode !== null || child.signalCode !== null;
 
 /**
  * Signals a child's whole process group; a group already gone is nothing to
- * stop.
- * @param {Pick<ChildProcess, "pid">} child @param {NodeJS.Signals} signal
+ * stop. A PID of 1 or less names no child's group (0 is this process's
+ * group, -1 every process it may signal), so it signals nothing.
+ * @param {ChildProcess} child @param {NodeJS.Signals} signal
  */
 export const killGroup = (child, signal) => {
-  if (child.pid === undefined) return;
+  if (child.pid === undefined || child.pid <= 1) return;
   try {
     process.kill(-child.pid, signal);
   } catch (error) {
@@ -442,18 +443,19 @@ export const killGroup = (child, signal) => {
  * Keeps a terminal's output and answers `y` to each new question in it,
  * and writes nothing while it has no answer to give. A write that fails
  * with EPIPE leaves the answer undelivered: the terminal ended before it
- * read it, as a loaded host can find. Any other input error stops the
- * terminal.
- * @param {Pick<ChildProcess, "pid"> & { stdin: import("node:stream").Writable; stdout: import("node:stream").Readable }} child
- * @param {Seen} seen @param {(error: unknown) => void} reject
+ * read it, as a loaded host can find. Any other input error calls `stop`
+ * and fails the line.
+ * @param {{ stdin: import("node:stream").Writable; stdout: import("node:stream").Readable }} child
+ * @param {Seen} seen
+ * @param {Readonly<{ reject: (error: unknown) => void; stop: () => void }>} settle
  */
-export const answerQuestions = (child, seen, reject) => {
+export const answerQuestions = (child, seen, { reject, stop }) => {
   child.stdin.on("error", (error) => {
     if (at(error, ["code"]) === "EPIPE") {
       seen.undelivered = true;
       return;
     }
-    killGroup(child, "SIGKILL");
+    stop();
     reject(error);
   });
   child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
@@ -497,7 +499,12 @@ export const onTerminal = (line, { cwd, environment }) => {
   const seen = { output: "", questions: 0, undelivered: false };
   /** @type {Promise<TerminalRun>} */
   const exited = new Promise((resolve, reject) => {
-    answerQuestions(child, seen, reject);
+    answerQuestions(child, seen, {
+      reject,
+      stop: () => {
+        killGroup(child, "SIGKILL");
+      },
+    });
     child.once("error", reject);
     child.once("close", (code) => {
       child.stdin.end();
