@@ -1,4 +1,8 @@
-import { hasControlCharacter, MAX_GOAL_DOD_LINES } from "@maiaos/protocol";
+import {
+  hasControlCharacter,
+  MAX_GOAL_DOD_LINES,
+  MAX_GOAL_LINE_BYTES,
+} from "@maiaos/protocol";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -38,6 +42,10 @@ const renderedOf = (draft: ReturnType<typeof goalDraftOf>): string =>
     revision: "1",
     sessionId: "session_01",
   })?.block ?? "";
+
+/** The definition of done drafted from a person's task with one open checklist line. */
+const dodFor = (line: string) =>
+  goalDraftOf({ ...task, text: `Clean\n- [ ] ${line}` }).dod;
 
 describe("a delegation's goal draft", () => {
   it("keeps a person's ready task as the objective with the default line", () => {
@@ -81,6 +89,24 @@ describe("a delegation's goal draft", () => {
     });
     expect(dod).toEqual([{ text: "check item" }, { text: "emoji \u200D ok" }]);
     expect(dod?.some(({ text }) => hasControlCharacter(text))).toBe(false);
+  });
+
+  describe("a checklist line at the byte bound", () => {
+    it("skips a line whose first character passes the bound, with no blank line left", () => {
+      const big = `a${"\u0301".repeat(600)}`;
+      expect(dodFor(`${big}   ${big}`)).toEqual([
+        { text: DEFAULT_DELEGATE_DOD },
+      ]);
+    });
+
+    it("cuts before the first character that passes the bound, never later text", () => {
+      const near = "x".repeat(MAX_GOAL_LINE_BYTES - 2);
+      expect(dodFor(`${near}\u{1F600}y`)).toEqual([{ text: near }]);
+    });
+
+    it("skips a line of spaces around an invisible character", () => {
+      expect(dodFor(" \u200B  ")).toEqual([{ text: DEFAULT_DELEGATE_DOD }]);
+    });
   });
 
   it("renders untrusted text, title and checklist inside one escaped fence with the Node's own line", () => {

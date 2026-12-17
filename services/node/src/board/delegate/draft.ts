@@ -15,27 +15,32 @@ const utf8 = new TextEncoder();
 const OPEN_ITEM = /^\s*[-*]\s+\[ \]\s+(\S.*)$/u;
 
 /**
- * Whole characters of `line` within the goal line bound, with every
- * character a goal line refuses dropped: terminal controls, separators
- * and invisible format characters such as a bidirectional override.
+ * Whole characters of `line` up to the first that would pass the goal
+ * line bound, then trimmed, with every character a goal line refuses
+ * dropped first: terminal controls, separators and invisible format
+ * characters such as a bidirectional override.
  */
-const goalLineOf = (line: string): string =>
-  Array.from(
+const goalLineOf = (line: string): string => {
+  const characters = Array.from(
     new Intl.Segmenter().segment(
       Array.from(line, (character) =>
         isControlCharacter(character) ? "" : character,
-      )
-        .join("")
-        .trim(),
+      ).join(""),
     ),
     ({ segment }) => segment,
-  ).reduce(
-    (kept, character) =>
-      utf8.encode(kept + character).byteLength <= MAX_GOAL_LINE_BYTES
-        ? kept + character
-        : kept,
-    "",
   );
+  const ends = characters.reduce<readonly number[]>(
+    (kept, character) => [
+      ...kept,
+      (kept.at(-1) ?? 0) + utf8.encode(character).byteLength,
+    ],
+    [],
+  );
+  return characters
+    .slice(0, ends.filter((end) => end <= MAX_GOAL_LINE_BYTES).length)
+    .join("")
+    .trim();
+};
 
 /** The task's open `- [ ]` lines, first 32, or the default line when it has none. */
 const dodOf = (text: string): readonly { readonly text: string }[] => {
