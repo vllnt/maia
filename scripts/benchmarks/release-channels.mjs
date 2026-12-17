@@ -82,10 +82,14 @@ const called = (fixture, program, arguments_) =>
     );
   });
 
-/** `maia-node <arguments> --json`, as the fixture's PATH finds it. @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_ */
-export const maiaNode = async (fixture, arguments_) => {
+/**
+ * `maia-node <arguments> --json`, as the fixture's PATH finds it, in the
+ * fixture's environment or `environment`.
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} arguments_ @param {NodeJS.ProcessEnv} [environment]
+ */
+export const maiaNode = async (fixture, arguments_, environment) => {
   const { code, stderr, stdout } = await called(
-    fixture,
+    environment === undefined ? fixture : { ...fixture, environment },
     join(fixture.bin, "maia-node"),
     [...arguments_, "--json"],
   );

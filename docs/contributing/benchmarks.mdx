@@ -1236,8 +1236,16 @@ canary` installed; that each switch applied and `release status`
   published `maia-node` under test installs the two canaries published
   before its own version (`release install`), selects the oldest
   (`release use`), installs the middle one, and updates the profile to
-  its own version (`release update`), as the macOS updater does. `pnpm`
-  is on the `PATH`. The verifier, given the run's record
+  its own version (`release update`), as the macOS updater does. Then,
+  with the middle release installed again each time, it switches to the
+  oldest on a Node.js copied into the middle release's tree and back to
+  its own version; installs its own version while a process whose command
+  line names that tree runs; updates to a canary no registry publishes,
+  which fails; and installs its own version three times: while the restore
+  point names an interrupted switch to the middle release, while the
+  restore point is a symbolic link, and with the restore point back and a
+  removal's leftover folder in `versions/`. `pnpm` is on the `PATH`. The
+  verifier, given the run's record
   (`MAIA_BENCH_EXPECTED`), checks that the three releases are distinct
   canaries, oldest first, and the last is the version `maia version`
   reports; that the commands ran in that order, once each; that each
@@ -1246,8 +1254,16 @@ canary` installed; that each switch applied and `release status`
   removed the middle release alone, failed to remove nothing and skipped
   no clean-up; that `release status` then lists exactly the oldest and
   the target installed, with the target selected and the oldest before
-  it; and it reads the home's `versions/` itself, which must hold those
-  two and nothing else. A checkout's build blocks the story: it installs
+  it; that the clean-up kept the middle release, removing nothing, for
+  "the selected Node.js runs from it", "a running process uses it" and
+  "the restore point names it", and removed it alone on the switch back;
+  that the update to the unpublished canary failed and its clean-up still
+  removed the middle release, as the next `release status` shows; that
+  the clean-up with a linked restore point skipped, naming the symbolic
+  link, and removed nothing; that the last install removed the middle
+  release alone and the last `release status` reads as the first; and it
+  reads the home's `versions/` itself, which must hold those two and
+  nothing else, with no removal's leftover. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
@@ -1998,11 +2014,12 @@ ends the server before it answers passes the verifier, and one that
 answers first and ends the server 5 seconds later fails it, and so
 does a stop that goes out once the start failed on its own.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
-the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
+the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
 kept to the fields the verifier reads, and a home whose `versions/`
-holds a folder for each release listed. It passes on 0.1.0-canary.436,
-the first with the clean-up, and fails on 0.1.0-canary.435, which
+holds a folder for each release the last status lists. It passes on
+0.1.0-canary.446, and fails on 0.1.0-canary.435, the last before the
+clean-up, which
 reported no clean-up and kept all three releases. It also fails, for its own
 reason, on an update that removed nothing, the previous release or both
 older ones, failed a removal or skipped the clean-up; an install of the
@@ -2010,7 +2027,15 @@ middle release that removed the selected one; a switch or an update that
 applied nothing, or an update to another release; an install of another
 release; a status that lists the middle release or selects another one;
 a home that still holds the middle release, a removal's leftover, lost
-the selected release or has no `versions/`; a target other than the
+the selected release, or lost the previous one, the rollback target,
+while the clean-up claimed it removed the middle release alone, or has
+no `versions/`; a clean-up that removed the middle release, or kept it
+for another reason, while the selected Node.js ran from its tree, while
+a process used it or while the restore point named it; a switch back or
+a last clean-up that removed nothing; an update to the unpublished
+canary that succeeded, or whose clean-up kept the middle release; a
+clean-up that trusted a linked restore point or skipped it for another
+reason; a last status that selects another release; a target other than the
 CLI's version; releases out of order or not canaries; a run that skipped
 or repeated a command; and a command with no result. Removing any one
 check from the verifier fails a case.

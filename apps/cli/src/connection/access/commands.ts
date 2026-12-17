@@ -91,6 +91,8 @@ type SetSpec<TPreviewInput, TConfirmInput> = {
   readonly flags: readonly string[];
   readonly options: ReadonlySet<string>;
   readonly preview: Step<TPreviewInput, ConnectionAccessResult>;
+  /** The preview's fields its confirmation refuses. */
+  readonly previewOnly: readonly string[];
   readonly read: (
     parsed: ParsedOptions,
   ) => Effect.Effect<TPreviewInput, never, SecureRandom.SecureRandom>;
@@ -112,7 +114,7 @@ const runSet = <TPreviewInput, TConfirmInput>(
     return yield* runTwoPhase({
       confirm: (previewed) =>
         Effect.flatMap(
-          confirmParameters(spec.confirmSchema, previewed, ["current"]),
+          confirmParameters(spec.confirmSchema, previewed, spec.previewOnly),
           send,
         ),
       context,
@@ -136,6 +138,7 @@ export const runConnectionGrantSet = set({
   flags: ["--revoke", ...TWO_PHASE_FLAGS],
   options: GRANT_SET_OPTIONS,
   preview: (dependencies) => dependencies.previewConnectionGrant,
+  previewOnly: ["current"],
   read: readGrantPreview,
 });
 
@@ -149,5 +152,6 @@ export const runConnectionPoolSet = set({
   flags: TWO_PHASE_FLAGS,
   options: POOL_SET_OPTIONS,
   preview: (dependencies) => dependencies.previewConnectionPool,
+  previewOnly: ["current"],
   read: readPoolPreview,
 });

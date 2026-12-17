@@ -1313,12 +1313,14 @@ Check a pull request title, description or comment before you post it:
 draft rules of pre-push: an attribution trailer whose address is not a
 noreply one, another address outside placeholder domains, and the
 [private-data policy](#private-data-policy): a user-home path, a private
-address, a private hostname, and the terms when a term list is set
-(without one, a note when nothing else matched, and the other rules still
-run). It also refuses a credential-shaped value, with the pre-commit
-secret patterns, named by its line and kind. Exit 0: the draft may be
+address, a private hostname, and the terms when a term list is set. It
+also refuses a credential-shaped value, with the pre-commit secret
+patterns, named by its line and kind. Exit 0: the draft may be
 published; exit 1: a finding,
-named by its line, never by its text; exit 2: no draft given.
+named by its line, never by its text; exit 2: no draft given, or no term
+list set or readable, so the terms went unchecked: the other rules still
+run and report, and the draft is never called publishable. Export
+`MAIA_GEN_DENYLIST_FILE` before you run it.
 
 ```bash
 MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs

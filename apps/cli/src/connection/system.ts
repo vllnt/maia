@@ -19,6 +19,7 @@ import {
   harnessInstallConfirmParametersSchema,
   type HarnessInstallConfirmResult,
   type HarnessInstallPreviewResult,
+  harnessUpdateConfirmParametersSchema,
   type HarnessUpdateConfirmResult,
   type HarnessUpdatePreviewResult,
 } from "@maiaos/sdk";
@@ -901,22 +902,25 @@ const previewChange = (
   );
 
 /** The confirmation takes the preview's proof and digest, not its plan. */
-const confirmChange = (context: CommandContext, kind: Kind, piped: object) =>
-  Effect.flatMap(
-    confirmParameters(harnessInstallConfirmParametersSchema, piped, [
-      "plan",
-      "state",
-    ]),
-    (parameters) => {
-      const { confirmHarnessInstall, confirmHarnessUpdate } =
-        context.dependencies;
-      return required<Confirmed>(
-        kind === "install"
-          ? confirmHarnessInstall?.(parameters)
-          : confirmHarnessUpdate?.(parameters),
+const confirmChange = (context: CommandContext, kind: Kind, piped: object) => {
+  const { confirmHarnessInstall, confirmHarnessUpdate } = context.dependencies;
+  return kind === "install"
+    ? Effect.flatMap(
+        confirmParameters(harnessInstallConfirmParametersSchema, piped, [
+          "plan",
+          "state",
+        ]),
+        (parameters) =>
+          required<Confirmed>(confirmHarnessInstall?.(parameters)),
+      )
+    : Effect.flatMap(
+        confirmParameters(harnessUpdateConfirmParametersSchema, piped, [
+          "plan",
+          "state",
+        ]),
+        (parameters) => required<Confirmed>(confirmHarnessUpdate?.(parameters)),
       );
-    },
-  );
+};
 
 const readRequest = (tokens: readonly string[]) => {
   const parsed = parseOptions(
