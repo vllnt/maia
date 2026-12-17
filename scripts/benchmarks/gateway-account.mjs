@@ -37,12 +37,21 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 const STORY = "gateway-account";
 /** A plainly fake key, made of fixed words, that the run gives `gw`. */
 export const PLANTED = ["fake", "gateway", "key", "0123"].join("-");
+/**
+ * A second plainly fake key the replay sends: the Node leaves the key out of
+ * a creation's request digest and keeps the first one it stored, so the
+ * models read still carries `PLANTED`.
+ */
+export const REPLAY_KEY = ["fake", "replay", "key", "4567"].join("-");
 /** A plainly fake key one character under the protocol's eight. */
 export const SHORT_KEY = ["fake", "12"].join("-");
-/** The command IDs of the two creations of `gw` and of the second account. */
+/** The command IDs of the creations, of the second account and of each state change. */
 export const COMMAND_IDS = {
+  disabled: "gateway-account-disable-1",
+  enabled: "gateway-account-enable-1",
   referenced: "gateway-account-create-3",
   same: "gateway-account-create-1",
+  stale: "gateway-account-disable-2",
   taken: "gateway-account-create-2",
 };
 /** The one path the Node reads a gateway's models at (`request` of the Node's `models.ts`). */
@@ -119,7 +128,7 @@ export const startGateway = async (key) => {
  */
 export const printedOf = ({ code, stderr, stdout }) => ({
   code,
-  keyShown: [PLANTED, SHORT_KEY].some(
+  keyShown: [PLANTED, REPLAY_KEY, SHORT_KEY].some(
     (key) => stdout.includes(key) || stderr.includes(key),
   ),
   stderr: scrubbed(stderr),
@@ -153,31 +162,34 @@ const REMOTE = "https://gateway.example.com";
 const STDIN = ["--api-key-stdin"];
 
 /**
- * Each refused `maia login gateway`: its arguments and standard input.
- * @type {Readonly<Record<string, readonly [ReadonlyArray<string>, string]>>}
+ * Each refused `maia login gateway`: its arguments and standard input. Each
+ * but the one off the loopback names the stand-in, so a request it sent
+ * before refusing would reach the stand-in's log.
+ * @param {string} baseUrl the stand-in's
+ * @returns {Readonly<Record<string, readonly [ReadonlyArray<string>, string]>>}
  */
-export const REFUSALS = {
+export const refusalsAt = (baseUrl) => ({
   bothSources: [
-    gateway("gw", REMOTE, [...STDIN, "--api-key-env", "MAIA_GATEWAY_API_KEY"]),
+    gateway("gw", baseUrl, [...STDIN, "--api-key-env", "MAIA_GATEWAY_API_KEY"]),
     `${PLANTED}\n`,
   ],
-  name: [gateway("Gw", REMOTE, STDIN), `${PLANTED}\n`],
-  query: [gateway("gw", `${REMOTE}?region=one`, STDIN), `${PLANTED}\n`],
+  name: [gateway("Gw", baseUrl, STDIN), `${PLANTED}\n`],
+  query: [gateway("gw", `${baseUrl}?region=one`, STDIN), `${PLANTED}\n`],
   remoteHttp: [
     gateway("gw", "http://gateway.example.com", STDIN),
     `${PLANTED}\n`,
   ],
-  shortKey: [gateway("gw", REMOTE, STDIN), `${SHORT_KEY}\n`],
+  shortKey: [gateway("gw", baseUrl, STDIN), `${SHORT_KEY}\n`],
   variable: [
-    gateway("gw", REMOTE, ["--api-key-env", "MAIA_GATEWAY_KEY"]),
+    gateway("gw", baseUrl, ["--api-key-env", "MAIA_GATEWAY_KEY"]),
     `${PLANTED}\n`,
   ],
-  versionPath: [gateway("gw", `${REMOTE}/v1`, STDIN), `${PLANTED}\n`],
-};
+  versionPath: [gateway("gw", `${baseUrl}/v1`, STDIN), `${PLANTED}\n`],
+});
 
-/** Each refusal in turn, one after the other. @param {Guarded} fixture */
-const refusals = (fixture) =>
-  Object.entries(REFUSALS).reduce(
+/** Each refusal in turn, one after the other. @param {Guarded} fixture @param {string} baseUrl */
+const refusals = (fixture, baseUrl) =>
+  Object.entries(refusalsAt(baseUrl)).reduce(
     async (earlier, [name, [arguments_, input]]) => {
       const done = await earlier;
       return { ...done, [name]: await maia(fixture, arguments_, input) };
@@ -186,22 +198,23 @@ const refusals = (fixture) =>
   );
 
 /**
- * `gw` created with the key on standard input, the same command again,
- * `gw` under another command ID, and a second account whose key the
- * Node's environment holds, which the Node never reads to create it.
+ * `gw` created with the key on standard input, the same command again with
+ * another key (`REPLAY_KEY`), `gw` under another command ID, and a second
+ * account whose key the Node's environment holds, which the Node never
+ * reads to create it.
  * @param {Guarded} fixture @param {string} baseUrl
  */
 const creations = async (fixture, baseUrl) => {
-  /** @param {string} commandId */
-  const createGw = (commandId) =>
+  /** @param {string} commandId @param {string} key */
+  const createGw = (commandId, key) =>
     maia(
       fixture,
       gateway("gw", baseUrl, [...STDIN, "--command-id", commandId]),
-      `${PLANTED}\n`,
+      `${key}\n`,
     );
-  const created = await createGw(COMMAND_IDS.same);
-  const replayed = await createGw(COMMAND_IDS.same);
-  const taken = await createGw(COMMAND_IDS.taken);
+  const created = await createGw(COMMAND_IDS.same, PLANTED);
+  const replayed = await createGw(COMMAND_IDS.same, REPLAY_KEY);
+  const taken = await createGw(COMMAND_IDS.taken, PLANTED);
   const referenced = await maia(
     fixture,
     gateway("team-b", REMOTE, [
@@ -223,14 +236,16 @@ const creations = async (fixture, baseUrl) => {
  * @param {Guarded} fixture
  */
 const readsAndStates = async (fixture) => {
-  /** @param {"disable" | "enable"} change @param {string} revision */
-  const changed = (change, revision) =>
+  /** @param {"disable" | "enable"} change @param {string} revision @param {string} commandId */
+  const changed = (change, revision, commandId) =>
     maia(fixture, [
       "connection",
       change,
       "gw",
       "--expected-revision",
       revision,
+      "--command-id",
+      commandId,
     ]);
   const listed = await maia(fixture, ["connection", "list"]);
   const shown = await maia(fixture, ["connection", "show", "gw"]);
@@ -241,9 +256,9 @@ const readsAndStates = async (fixture) => {
     "--connection",
     "gw",
   ]);
-  const disabled = await changed("disable", "1");
-  const stale = await changed("disable", "1");
-  const enabled = await changed("enable", "2");
+  const disabled = await changed("disable", "1", COMMAND_IDS.disabled);
+  const stale = await changed("disable", "1", COMMAND_IDS.stale);
+  const enabled = await changed("enable", "2", COMMAND_IDS.enabled);
   return { disabled, enabled, listed, models, shown, stale };
 };
 
@@ -252,7 +267,7 @@ const steps = async (fixture) => {
   const stand = await startGateway(PLANTED);
   try {
     await startDocumented(fixture);
-    const refused = await refusals(fixture);
+    const refused = await refusals(fixture, stand.baseUrl);
     const created = await creations(fixture, stand.baseUrl);
     const read = await readsAndStates(fixture);
     return {
@@ -262,6 +277,7 @@ const steps = async (fixture) => {
       gateway: { requests: [...stand.requests], served: MODELS },
       planted: PLANTED,
       refusals: refused,
+      replayKey: REPLAY_KEY,
     };
   } finally {
     await stand.close();
@@ -302,7 +318,7 @@ const oneRun = async (product) => {
 /** The gateway-account KPI: `runs` runs, each on its own fresh root (`oneRun`). */
 export const gatewayAccount = verifiedRuns(
   {
-    note: "each run is a fresh root's default Node and a stand-in gateway on 127.0.0.1 that the run starts; maia login gateway must refuse seven bad inputs with exit 64, create gw with a plainly fake key on standard input with a receipt, replay the same command ID, refuse the name under another command ID and add a second account by key variable; connection list and show show the base URL and never the key, connection models list reaches the stand-in with the key as a bearer token, and disable and enable advance the revision while a stale revision is refused; the clock runs from the stand-in's start to the verifier's pass",
+    note: "each run is a fresh root's default Node and a stand-in gateway on 127.0.0.1 that the run starts; maia login gateway must refuse seven bad inputs with exit 64 before the stand-in sees any request, create gw with a plainly fake key on standard input with a receipt, replay the same command ID sent with another key and keep the first, refuse the name under another command ID and add a second account by key variable; connection list and show show the base URL and never the key, connection models list is the one request the stand-in sees, with the first key as a bearer token, and disable and enable advance the revision while a stale revision is refused; the clock runs from the stand-in's start to the verifier's pass",
     series: STORY,
     story: STORY,
   },

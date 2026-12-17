@@ -6,25 +6,21 @@ import { copied } from "../verifier-cases.mjs";
 
 /**
  * The gateway-account verifier's cases. Its record and world
- * (`scripts/fixtures/bench-stories/gateway-account.json`) come by hand
- * from what the source prints: the CLI's `login/gateway.ts`,
- * `connection/commands.ts` and `command-line/emit/output.ts`, the
- * protocol's connection result schemas, and the Node's
- * `connection/mutations.ts`, `connection/application.ts` and
- * `connection/gateway/models.ts`. No canary run recorded them yet; a
- * `canary-verify` run with recording on replaces them. The failures change
- * the fields the verifier reads and no other, so they hold on whatever a
- * later run records.
+ * (`scripts/fixtures/bench-stories/gateway-account.json`) are what a
+ * `canary-verify` run with recording on took from a published canary.
+ * The failures change the fields the verifier reads and no other, and
+ * take the Connection ID and command IDs from the record, so they hold on
+ * whatever a later run records.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").World} World
  * @typedef {Record<string, unknown>} Printed one command's `{ code, keyShown, stderr, stdout }`
- * @typedef {{ aggregateRevision?: unknown; commandId?: unknown; method?: unknown; target: { id?: unknown; type?: unknown } }} Receipt
+ * @typedef {{ aggregateRevision?: unknown; commandId?: unknown; method?: unknown; state?: unknown; target: { id?: unknown; type?: unknown } }} Receipt
  * @typedef {{ connectionId?: unknown; executor?: unknown; gateway: { baseUrl?: unknown; keyEnv?: unknown }; name?: unknown; revision?: unknown; state?: unknown }} Connection
- * @typedef {{ commandId?: unknown; connection: Connection; delivery?: unknown; items: Connection[]; keyCustody?: unknown; models?: unknown; note?: unknown; receipt: Receipt }} Result a command's result, as its body holds it
+ * @typedef {{ commandId?: unknown; connection: Connection; connectionId?: unknown; delivery?: unknown; items: Connection[]; keyCustody?: unknown; models?: unknown; note?: unknown; receipt?: Receipt }} Result a command's result, as its body holds it
  * @typedef {{ result: { result: Result } }} Body
  * @typedef {"created" | "disabled" | "enabled" | "listed" | "models" | "referenced" | "replayed" | "shown" | "stale" | "taken"} Step
- * @typedef {Record<Step, Printed> & { baseUrl: unknown; gateway: { requests: Array<Record<string, unknown>>; served?: unknown }; planted: unknown; refusals: Record<string, Printed> }} Run
+ * @typedef {Record<Step, Printed> & { baseUrl: unknown; gateway: { requests: Array<Record<string, unknown>>; served?: unknown }; planted: unknown; refusals: Record<string, Printed>; replayKey?: unknown }} Run
  */
 
 const { record: healthy, world } =
@@ -46,8 +42,18 @@ export { world };
 export const record = healthy;
 
 const PLANTED = String(healthy.planted);
+const REPLAY_KEY = String(healthy.replayKey);
 const INVALID =
   "Invalid gateway: '--base-url' must be https, or http to a loopback host";
+
+/** What a recorded step's result holds. @param {Step} key @returns {Result} */
+const resultOf = (key) => {
+  const body = /** @type {Body} */ (JSON.parse(String(healthy[key].stdout)));
+  return body.result.result;
+};
+
+/** The Connection ID of `gw`, as its creation answered. */
+const ID = String(resultOf("created").connection.connectionId);
 
 /** The record with `change` applied to a copy. @param {(run: Run) => void} change */
 const changed = (change) => {
@@ -189,10 +195,20 @@ const bodyFailures = ({ code, remove, replace, what, words }) => [
     [],
     replace({ stderr: refused(code, "Refused.") }),
   ],
+  [literally(`the record holds no run of ${what}`), [], remove()],
+];
+
+/** What the failures of one refusal's key check say: either key printed, or no check. @param {Refusal} refusal @returns {ReadonlyArray<Failure>} */
+const refusalKeyFailures = ({ code, replace, what, words }) => [
   [
     literally(`${what} printed the key`),
     [],
     replace({ stderr: refused(code, `${words} ${PLANTED}`) }),
+  ],
+  [
+    literally(`${what} printed the key`),
+    [],
+    replace({ stderr: refused(code, `${words} ${REPLAY_KEY}`) }),
   ],
   [literally(`${what} printed the key`), [], replace({ keyShown: true })],
   [
@@ -200,22 +216,22 @@ const bodyFailures = ({ code, remove, replace, what, words }) => [
     [],
     replace({ keyShown: undefined }),
   ],
-  [literally(`the record holds no run of ${what}`), [], remove()],
 ];
 
 /** What the failures of one refusal say. @param {Refusal} refusal @returns {ReadonlyArray<Failure>} */
 const refusalFailures = (refusal) => [
   ...exitFailures(refusal),
   ...bodyFailures(refusal),
+  ...refusalKeyFailures(refusal),
 ];
 
-/** The key planted in a success's output. @param {Step} key */
-const leaked = (key) =>
+/** A key in a success's output. @param {Step} key @param {string} value */
+const leaked = (key, value) =>
   withResult(key, (result) => {
-    result.note = PLANTED;
+    result.note = value;
   });
 
-/** The failures every successful step shares: its exit, its answer, the key, its run. @param {Step} key @param {string} what @returns {ReadonlyArray<Failure>} */
+/** The failures every successful step shares: its exit, its answer, either key, its run. @param {Step} key @param {string} what @returns {ReadonlyArray<Failure>} */
 const answerFailures = (key, what) => [
   [literally(`${what} exited 1, not 0`), [], withRun(key, { code: 1 })],
   [
@@ -223,7 +239,8 @@ const answerFailures = (key, what) => [
     [],
     withRun(key, { stdout: "" }),
   ],
-  [literally(`${what} printed the key`), [], leaked(key)],
+  [literally(`${what} printed the key`), [], leaked(key, PLANTED)],
+  [literally(`${what} printed the key`), [], leaked(key, REPLAY_KEY)],
   [literally(`${what} printed the key`), [], withRun(key, { keyShown: true })],
   [
     literally(`the record holds no key check of ${what}`),
@@ -233,72 +250,136 @@ const answerFailures = (key, what) => [
   [literally(`the record holds no run of ${what}`), [], without(key)],
 ];
 
-/** The failure of a result's own command ID: another one, or none for a state change. @param {Step} key @param {Readonly<{ commandId: string; fixed: boolean; what: string }>} expected @returns {Failure} */
-const commandFailure = (key, { commandId, fixed, what }) =>
-  fixed
-    ? [
-        literally(`${what} answered command other-command, not ${commandId}`),
-        [],
-        withResult(key, (result) => {
-          result.commandId = "other-command";
-        }),
-      ]
-    : [
-        literally(`${what} answered command undefined`),
-        [],
-        withResult(key, (result) =>
-          Reflect.deleteProperty(result, "commandId"),
-        ),
-      ];
+/** A step's result whose Connection, and receipt's target when it has one, hold no ID. @param {Step} key */
+const withoutConnectionId = (key) =>
+  withResult(key, (result) => {
+    Reflect.deleteProperty(result.connection, "connectionId");
+    if (result.receipt !== undefined)
+      Reflect.deleteProperty(result.receipt.target, "id");
+  });
+
+/** A step's result with its Connection, and its receipt's target when it has one, given `id`. @param {Step} key @param {unknown} id */
+const withConnectionId = (key, id) =>
+  withResult(key, (result) => {
+    result.connection.connectionId = id;
+    if (result.receipt !== undefined) result.receipt.target.id = id;
+  });
 
 /**
- * The failures of a receipt's fields. A creation names its command ID;
- * a state change's comes from the CLI, so its own failure is a result
- * that names none.
- * @param {Step} key @param {Readonly<{ commandId: string; fixed: boolean; method: string; revision: string; what: string }>} expected @returns {ReadonlyArray<Failure>}
+ * The failures of the ID of the Connection a step answered: missing or
+ * empty (in the receipt's target too), or another one.
+ * @param {Step} key @param {Readonly<{ id?: string; what: string }>} expected @returns {ReadonlyArray<Failure>}
  */
-const receiptIdFailures = (key, { commandId, fixed, what }) => [
+const connectionIdFailures = (key, { id, what }) => [
   [
-    literally(`${what} answered with no receipt`),
+    literally(`${what} answered Connection undefined, not ${id ?? "one"}`),
     [],
-    withResult(key, (result) => Reflect.deleteProperty(result, "receipt")),
+    withoutConnectionId(key),
   ],
-  commandFailure(key, { commandId, fixed, what }),
+  [
+    literally(`${what} answered Connection , not ${id ?? "one"}`),
+    [],
+    withConnectionId(key, ""),
+  ],
+  ...(id === undefined
+    ? []
+    : [
+        /** @type {Failure} */ ([
+          literally(`${what} answered Connection connection_other, not ${id}`),
+          [],
+          withConnectionId(key, "connection_other"),
+        ]),
+      ]),
+];
+
+/**
+ * The failures of the Connection a step answered: its ID, another name or
+ * executor.
+ * @param {Step} key @param {Readonly<{ id?: string; name: string; what: string }>} expected @returns {ReadonlyArray<Failure>}
+ */
+const identityFailures = (key, { id, name, what }) => [
+  ...connectionIdFailures(key, { id, what }),
+  [
+    literally(`${what} answered a Connection named other, not ${name}`),
+    [],
+    withResult(key, (result) => {
+      result.connection.name = "other";
+    }),
+  ],
+  [
+    literally(
+      `${what} answered a Connection of executor codex-cli, not gateway`,
+    ),
+    [],
+    withResult(key, (result) => {
+      result.connection.executor = "codex-cli";
+    }),
+  ],
+];
+
+/** The failures of the command a result and its receipt name. @param {Step} key @param {Readonly<{ commandId: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
+const receiptIdFailures = (key, { commandId, what }) => [
+  [
+    literally(`${what} answered command other-command, not ${commandId}`),
+    [],
+    withResult(key, (result) => {
+      result.commandId = "other-command";
+    }),
+  ],
+  [
+    literally(`${what} answered command , not ${commandId}`),
+    [],
+    withResult(key, (result) => {
+      result.commandId = "";
+      if (result.receipt !== undefined) result.receipt.commandId = "";
+    }),
+  ],
   [
     literally(
       `the receipt of ${what} names command other-command, not ${commandId}`,
     ),
     [],
-    withResult(key, (result) => {
-      result.receipt.commandId = "other-command";
+    withReceipt(key, (receipt) => {
+      receipt.commandId = "other-command";
     }),
   ],
 ];
 
-/** The failures of a receipt's method, target and revision. @param {Step} key @param {Readonly<{ method: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
+/** The record with `change` applied to a step's receipt. @param {Step} key @param {(receipt: Receipt) => void} change */
+const withReceipt = (key, change) =>
+  withResult(key, (result) => {
+    if (result.receipt !== undefined) change(result.receipt);
+  });
+
+/** The failures of a receipt's method and target. @param {Step} key @param {Readonly<{ method: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
 const receiptFieldFailures = (key, { method, what }) => [
   [
     literally(
       `the receipt of ${what} names method connection.create, not ${method}`,
     ),
     [],
-    withResult(key, (result) => {
-      result.receipt.method = "connection.create";
+    withReceipt(key, (receipt) => {
+      receipt.method = "connection.create";
     }),
   ],
   [
     literally(`the receipt of ${what} names another target`),
     [],
-    withResult(key, (result) => {
-      result.receipt.target.type = "session";
+    withReceipt(key, (receipt) => {
+      receipt.target.type = "session";
     }),
   ],
   [
     literally(`the receipt of ${what} names another target`),
     [],
-    withResult(key, (result) => {
-      result.receipt.target.id = "connection_other";
+    withReceipt(key, (receipt) => {
+      receipt.target.id = "connection_other";
     }),
+  ],
+  [
+    literally(`the receipt of ${what} names another target`),
+    [],
+    withReceipt(key, (receipt) => Reflect.deleteProperty(receipt.target, "id")),
   ],
 ];
 
@@ -309,8 +390,8 @@ const revisionFailures = (key, { revision, what }) => [
       `${what} left revision ${revision} with a receipt at 9, not ${revision}`,
     ),
     [],
-    withResult(key, (result) => {
-      result.receipt.aggregateRevision = "9";
+    withReceipt(key, (receipt) => {
+      receipt.aggregateRevision = "9";
     }),
   ],
   [
@@ -324,27 +405,57 @@ const revisionFailures = (key, { revision, what }) => [
   ],
 ];
 
-/** Every failure of a receipt. @param {Step} key @param {Readonly<{ commandId: string; fixed: boolean; method: string; revision: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
+/** Every failure of a receipt. @param {Step} key @param {Readonly<{ commandId: string; method: string; revision: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
 const receiptFailures = (key, expected) => [
+  [
+    literally(`${expected.what} answered with no receipt`),
+    [],
+    withResult(key, (result) => Reflect.deleteProperty(result, "receipt")),
+  ],
   ...receiptIdFailures(key, expected),
+  [
+    literally(`the receipt of ${expected.what} is failed, not succeeded`),
+    [],
+    withReceipt(key, (receipt) => {
+      receipt.state = "failed";
+    }),
+  ],
   ...receiptFieldFailures(key, expected),
   ...revisionFailures(key, expected),
 ];
 
+/** The failures of a creation's delivery and key custody. @param {Step} key @param {Readonly<{ custody: string; delivery: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
+const deliveryFailures = (key, { custody, delivery, what }) => {
+  const otherDelivery = delivery === "new" ? "duplicate" : "new";
+  const otherCustody = custody === "stored" ? "kept" : "stored";
+  return [
+    [
+      literally(`${what} answered delivery ${otherDelivery}, not ${delivery}`),
+      [],
+      withResult(key, (result) => {
+        result.delivery = otherDelivery;
+      }),
+    ],
+    [
+      literally(`${what} reports key custody ${otherCustody}, not ${custody}`),
+      [],
+      withResult(key, (result) => {
+        result.keyCustody = otherCustody;
+      }),
+    ],
+  ];
+};
+
+const CREATE = "connection.gateway.create";
 const CREATED = "the first maia login gateway";
 const REPLAYED = "maia login gateway again with the same command ID";
 const REFERENCED = "maia login gateway with --api-key-env";
+const CREATE_ID = String(resultOf("created").commandId);
 
-/** The creations' failures. @type {ReadonlyArray<Failure>} */
-const creationFailures = [
+/** The first creation's failures. @type {ReadonlyArray<Failure>} */
+const createdFailures = [
   ...answerFailures("created", CREATED),
-  [
-    literally(`${CREATED} made a Connection of executor codex, not gateway`),
-    [],
-    withResult("created", (result) => {
-      result.connection.executor = "codex";
-    }),
-  ],
+  ...identityFailures("created", { name: "gw", what: CREATED }),
   [
     literally(
       `${CREATED} recorded base URL https://gateway.example.com, not the stand-in's`,
@@ -355,44 +466,55 @@ const creationFailures = [
     }),
   ],
   [
-    literally(`${CREATED} reports key custody kept, not stored`),
+    literally(`${CREATED} left gw disabled, not enabled`),
     [],
     withResult("created", (result) => {
-      result.keyCustody = "kept";
+      result.connection.state = "disabled";
     }),
   ],
+  ...deliveryFailures("created", {
+    custody: "stored",
+    delivery: "new",
+    what: CREATED,
+  }),
   ...receiptFailures("created", {
-    commandId: "gateway-account-create-1",
-    fixed: true,
-    method: "connection.gateway.create",
+    commandId: CREATE_ID,
+    method: CREATE,
     revision: "1",
     what: CREATED,
   }),
+];
+
+/** The replay's failures. @type {ReadonlyArray<Failure>} */
+const replayedFailures = [
   ...answerFailures("replayed", REPLAYED),
+  ...identityFailures("replayed", { id: ID, name: "gw", what: REPLAYED }),
+  ...deliveryFailures("replayed", {
+    custody: "kept",
+    delivery: "duplicate",
+    what: REPLAYED,
+  }),
+  ...receiptFailures("replayed", {
+    commandId: CREATE_ID,
+    method: CREATE,
+    revision: "1",
+    what: REPLAYED,
+  }),
+];
+
+/** The second account's failures. @type {ReadonlyArray<Failure>} */
+const referencedFailures = [
+  ...answerFailures("referenced", REFERENCED),
+  ...identityFailures("referenced", { name: "team-b", what: REFERENCED }),
   [
     literally(
-      `${REPLAYED} answered Connection connection_other, not the first one's`,
+      `${REFERENCED} recorded base URL http://other.example.com, not https://gateway.example.com`,
     ),
     [],
-    withResult("replayed", (result) => {
-      result.connection.connectionId = "connection_other";
+    withResult("referenced", (result) => {
+      result.connection.gateway.baseUrl = "http://other.example.com";
     }),
   ],
-  [
-    literally(`${REPLAYED} answered delivery new, not duplicate`),
-    [],
-    withResult("replayed", (result) => {
-      result.delivery = "new";
-    }),
-  ],
-  [
-    literally(`${REPLAYED} reports key custody stored, not kept`),
-    [],
-    withResult("replayed", (result) => {
-      result.keyCustody = "stored";
-    }),
-  ],
-  ...answerFailures("referenced", REFERENCED),
   [
     literally(
       `${REFERENCED} shows key variable undefined, not MAIA_GATEWAY_API_KEY_TEAM_B`,
@@ -402,13 +524,17 @@ const creationFailures = [
       Reflect.deleteProperty(result.connection.gateway, "keyEnv"),
     ),
   ],
-  [
-    literally(`${REFERENCED} reports key custody stored, not referenced`),
-    [],
-    withResult("referenced", (result) => {
-      result.keyCustody = "stored";
-    }),
-  ],
+  ...deliveryFailures("referenced", {
+    custody: "referenced",
+    delivery: "new",
+    what: REFERENCED,
+  }),
+  ...receiptFailures("referenced", {
+    commandId: String(resultOf("referenced").commandId),
+    method: CREATE,
+    revision: "1",
+    what: REFERENCED,
+  }),
 ];
 
 const LISTED = "maia connection list";
@@ -419,8 +545,8 @@ const MODELS = "maia connection models list --connection gw";
 const item = (result, name) =>
   result.items.find((each) => each.name === name) ?? { gateway: {} };
 
-/** The reads' failures. @type {ReadonlyArray<Failure>} */
-const readFailures = [
+/** The list's failures. @type {ReadonlyArray<Failure>} */
+const listedFailures = [
   ...answerFailures("listed", LISTED),
   [
     literally(`${LISTED} holds 0 Connections named gw, not one`),
@@ -444,6 +570,13 @@ const readFailures = [
     }),
   ],
   [
+    literally(`${LISTED} holds gw as another Connection than the one created`),
+    [],
+    withResult("listed", (result) => {
+      item(result, "gw").connectionId = "";
+    }),
+  ],
+  [
     literally(
       `${LISTED} shows gw's base URL as https://gateway.example.com, not the stand-in's`,
     ),
@@ -459,14 +592,12 @@ const readFailures = [
       Reflect.deleteProperty(item(result, "team-b").gateway, "keyEnv"),
     ),
   ],
+];
+
+/** The show's failures. @type {ReadonlyArray<Failure>} */
+const shownFailures = [
   ...answerFailures("shown", SHOWN),
-  [
-    literally(`${SHOWN} showed team-b, not gw`),
-    [],
-    withResult("shown", (result) => {
-      result.connection.name = "team-b";
-    }),
-  ],
+  ...identityFailures("shown", { id: ID, name: "gw", what: SHOWN }),
   [
     literally(
       `${SHOWN} shows the base URL as https://gateway.example.com, not the stand-in's`,
@@ -476,7 +607,28 @@ const readFailures = [
       result.connection.gateway.baseUrl = "https://gateway.example.com";
     }),
   ],
+];
+
+const NO_MODELS = "the record names no models the stand-in gateway served";
+
+/** The record with the models the stand-in served replaced. @param {unknown} served */
+const withServed = (served) =>
+  changed((run) => {
+    run.gateway.served = served;
+  });
+
+/** The models read's failures. @type {ReadonlyArray<Failure>} */
+const modelsFailures = [
   ...answerFailures("models", MODELS),
+  [
+    literally(
+      `${MODELS} listed the models of Connection connection_other, not gw's`,
+    ),
+    [],
+    withResult("models", (result) => {
+      result.connectionId = "connection_other";
+    }),
+  ],
   [
     literally(`${MODELS} listed ["fake-model-a"], not the stand-in's`),
     [],
@@ -492,14 +644,17 @@ const readFailures = [
     }),
   ],
   [
-    literally("the record names no models the stand-in gateway served"),
+    literally(`${MODELS} listed [null,null], not the stand-in's`),
     [],
-    changed((run) => {
-      run.gateway.served = [];
+    withResult("models", (result) => {
+      result.models = [{}, {}];
     }),
   ],
+  [literally(NO_MODELS), [], withServed([])],
+  [literally(NO_MODELS), [], withServed([undefined])],
+  [literally(NO_MODELS), [], withServed([""])],
   [
-    literally("the record names no models the stand-in gateway served"),
+    literally(NO_MODELS),
     [],
     changed((run) => Reflect.deleteProperty(run.gateway, "served")),
   ],
@@ -517,12 +672,37 @@ const withRequest = (fields) =>
     }));
   });
 
+/** The stand-in's log with `requests` before its own. @param {ReadonlyArray<Record<string, unknown>>} requests */
+const withEarlier = (requests) =>
+  changed((run) => {
+    run.gateway.requests = [...requests, ...run.gateway.requests];
+  });
+
 /** The stand-in's log failures. @type {ReadonlyArray<Failure>} */
 const bearerFailures = [
   [literally(NO_BEARER), [], withRequest({ keyMatched: false })],
   [literally(NO_BEARER), [], withRequest({ scheme: "Basic" })],
   [literally(NO_BEARER), [], withRequest({ path: "/models" })],
   [literally(NO_BEARER), [], withRequest({ method: "POST" })],
+  [
+    literally(
+      "the stand-in gateway saw 3 requests, where the models read is the one it may see",
+    ),
+    [],
+    withEarlier([
+      { keyMatched: false, method: "POST", path: "/v1/models", scheme: "" },
+      { keyMatched: false, method: "GET", path: "/v1/models", scheme: "Basic" },
+    ]),
+  ],
+  [
+    literally(
+      "the stand-in gateway saw 2 requests, where the models read is the one it may see",
+    ),
+    [],
+    withEarlier([
+      { keyMatched: true, method: "GET", path: "/v1/models", scheme: "Bearer" },
+    ]),
+  ],
   [
     literally("the stand-in gateway recorded no request"),
     [],
@@ -537,45 +717,40 @@ const bearerFailures = [
   ],
 ];
 
-/** The command ID the CLI gave a recorded state change. @param {Step} key */
-const commandIdOf = (key) => {
-  const body = /** @type {Body} */ (JSON.parse(String(healthy[key].stdout)));
-  return String(body.result.result.commandId);
-};
-
 const DISABLED = "maia connection disable gw --expected-revision 1";
 const ENABLED = "maia connection enable gw --expected-revision 2";
 
+/** One state change's failures. @param {Step} key @param {Readonly<{ other: string; revision: string; state: string; what: string }>} expected @returns {ReadonlyArray<Failure>} */
+const stateChangeFailures = (key, { other, revision, state, what }) => [
+  ...answerFailures(key, what),
+  ...identityFailures(key, { id: ID, name: "gw", what }),
+  [
+    literally(`${what} left gw ${other}, not ${state}`),
+    [],
+    withResult(key, (result) => {
+      result.connection.state = other;
+    }),
+  ],
+  ...receiptFailures(key, {
+    commandId: String(resultOf(key).commandId),
+    method: "connection.state.set",
+    revision,
+    what,
+  }),
+];
+
 /** The state changes' failures. @type {ReadonlyArray<Failure>} */
 const stateFailures = [
-  ...answerFailures("disabled", DISABLED),
-  [
-    literally(`${DISABLED} left gw enabled, not disabled`),
-    [],
-    withResult("disabled", (result) => {
-      result.connection.state = "enabled";
-    }),
-  ],
-  ...receiptFailures("disabled", {
-    commandId: commandIdOf("disabled"),
-    fixed: false,
-    method: "connection.state.set",
+  ...stateChangeFailures("disabled", {
+    other: "enabled",
     revision: "2",
+    state: "disabled",
     what: DISABLED,
   }),
-  ...answerFailures("enabled", ENABLED),
-  [
-    literally(`${ENABLED} left gw disabled, not enabled`),
-    [],
-    withResult("enabled", (result) => {
-      result.connection.state = "disabled";
-    }),
-  ],
-  ...receiptFailures("enabled", {
-    commandId: commandIdOf("enabled"),
-    fixed: false,
-    method: "connection.state.set",
+  ...stateChangeFailures("enabled", {
+    other: "disabled",
     revision: "3",
+    state: "enabled",
     what: ENABLED,
   }),
 ];
@@ -588,8 +763,10 @@ const listedNow = (change) => {
   return [["connection list", reply]];
 };
 
-/** The final read's and the record's own failures. @type {ReadonlyArray<Failure>} */
-const endFailures = [
+const FINAL_OTHER = "at the end of the run, not the one created at revision 3";
+
+/** The final read's failures. @type {ReadonlyArray<Failure>} */
+const finalFailures = [
   [
     literally("maia connection list shows no enabled gw at the end of the run"),
     listedNow((result) => {
@@ -603,9 +780,31 @@ const endFailures = [
     }),
   ],
   [
+    literally(
+      `maia connection list shows gw as ${ID} at revision 1 ${FINAL_OTHER}`,
+    ),
+    listedNow((result) => {
+      item(result, "gw").revision = "1";
+    }),
+  ],
+  [
+    literally(
+      `maia connection list shows gw as connection_other at revision 3 ${FINAL_OTHER}`,
+    ),
+    listedNow((result) => {
+      item(result, "gw").connectionId = "connection_other";
+    }),
+  ],
+  [
     literally("maia connection list shows the key at the end of the run"),
     listedNow((result) => {
       result.note = PLANTED;
+    }),
+  ],
+  [
+    literally("maia connection list shows the key at the end of the run"),
+    listedNow((result) => {
+      result.note = REPLAY_KEY;
     }),
   ],
   [
@@ -617,11 +816,25 @@ const endFailures = [
       ],
     ],
   ],
+];
+
+const NO_REPLAY_KEY = "the record names no other key the replay sent";
+
+/** The record's own failures. @type {ReadonlyArray<Failure>} */
+const recordFailures = [
   [
     literally("the record names no planted key"),
     [],
     changed((run) => {
       run.planted = "";
+    }),
+  ],
+  [literally(NO_REPLAY_KEY), [], without("replayKey")],
+  [
+    literally(NO_REPLAY_KEY),
+    [],
+    changed((run) => {
+      run.replayKey = run.planted;
     }),
   ],
   [
@@ -642,9 +855,14 @@ const endFailures = [
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...REFUSALS.flatMap(refusalFailures),
-  ...creationFailures,
-  ...readFailures,
+  ...createdFailures,
+  ...replayedFailures,
+  ...referencedFailures,
+  ...listedFailures,
+  ...shownFailures,
+  ...modelsFailures,
   ...bearerFailures,
   ...stateFailures,
-  ...endFailures,
+  ...finalFailures,
+  ...recordFailures,
 ];
