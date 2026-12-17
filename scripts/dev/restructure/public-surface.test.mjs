@@ -177,6 +177,39 @@ void test("an entry whose conditions name different files, or no file, fails", (
   );
 });
 
+void test("a nested condition that names another file than its sibling conditions fails", () => {
+  const nested = {
+    ...repository("resources/utility"),
+    [`${folder}/package.json`]: JSON.stringify({
+      exports: {
+        "./utility": {
+          import: { default: "./dist/index.js" },
+          types: "./dist/resources/utility/index.d.ts",
+        },
+      },
+      name: "@example/library",
+    }),
+  };
+  assert.throws(
+    () => surfaceOf(nested),
+    /the conditions of exports\["\.\/utility"\]\.import\.default name different sources/u,
+  );
+});
+
+void test("a folder's old place comes from a file that kept its place in it, not a renamed file or a moved test", () => {
+  const back = beforeTheMove([
+    ["lib/src/session/a.test.ts", "lib/src/work/session/test/a.test.ts"],
+    ["lib/src/session/database.ts", "lib/src/work/session/storage.ts"],
+    ["lib/src/session/index.ts", "lib/src/work/session/index.ts"],
+  ]);
+  assert.equal(back("lib/src/work/session"), "lib/src/session");
+  assert.equal(
+    back("lib/src/work/session/storage.ts"),
+    "lib/src/session/database.ts",
+  );
+  assert.equal(back("lib/src/staying"), "lib/src/staying");
+});
+
 void test("a removed command is reported", () => {
   const files = repository("utility");
   files[`${folder}/package.json`] = manifest("utility", { bin: {} });

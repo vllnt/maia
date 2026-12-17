@@ -97,11 +97,10 @@ export const referencesIn = (file, text) => {
     const line = index + 1;
     /** @param {RegExp} pattern @param {(path: string) => string} resolve */
     const found = (pattern, resolve) =>
-      [...content.matchAll(pattern)].map((match) => ({
-        line,
-        path: resolve(trim(match[1] ?? "")),
-        reference: match[1] ?? "",
-      }));
+      [...content.matchAll(pattern)].map((match) => {
+        const reference = trim(match[1] ?? "");
+        return { line, path: resolve(reference), reference };
+      });
     return [
       ...found(repositoryPath, (path) => path),
       ...found(relativePath, (path) =>

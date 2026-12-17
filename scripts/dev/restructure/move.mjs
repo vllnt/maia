@@ -192,12 +192,13 @@ const moveThroughStaging = (root, map) => {
  * @param {string} root @param {Restructure} result
  */
 export const applyRestructure = (root, { edits, map }) => {
-  const blocked = [...map.values()].filter(
-    (to) => !map.has(to) && existsSync(join(root, to)),
-  );
-  if (blocked.length > 0 || existsSync(join(root, staging)))
+  const blocked = [
+    ...[...map.values()].filter((to) => !map.has(to)),
+    staging,
+  ].filter((path) => existsSync(join(root, path)));
+  if (blocked.length > 0)
     throw new Error(
-      `Nothing moved: ${[...blocked, staging].join(", ")} already exists; move it aside first.`,
+      `Nothing moved: ${blocked.join(", ")} already exists; move it aside first.`,
     );
   edits.forEach((text, file) => {
     writeFileSync(join(root, file), text);

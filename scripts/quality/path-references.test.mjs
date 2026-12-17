@@ -116,8 +116,11 @@ void test("a path relative to the file's folder, a scripts path and a YAML list 
     referencesIn(
       ".github/workflows/ci.yml",
       "paths: [services/node/src/a.ts, ./scripts/fixtures/b]",
-    ).map(({ path }) => path),
-    ["services/node/src/a.ts", "scripts/fixtures/b"],
+    ).map(({ path, reference }) => [path, reference]),
+    [
+      ["services/node/src/a.ts", "services/node/src/a.ts"],
+      ["scripts/fixtures/b", "scripts/fixtures/b"],
+    ],
   );
   assert.deepEqual(
     referencesIn(
@@ -137,7 +140,7 @@ void test("a planted moved path fails in a subfolder's tsconfig and in a guardra
         '{ "include": ["../src/MOVED-release/build.d.ts"] }\n',
     }),
     [
-      'apps/web/scripts/one-ui.test.ts:1: "src/MOVED-connection/" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.',
+      'apps/web/scripts/one-ui.test.ts:1: "src/MOVED-connection" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.',
       'services/node/scripts/tsconfig.json:1: "../src/MOVED-release/build.d.ts" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.',
     ],
   );
