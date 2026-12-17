@@ -1,0 +1,14 @@
+id: preview-stop
+title: A stopped run leaves no dev server
+intent: When a coding run stops while its project's dev server is still starting, the server and every process it started stop with it, and the preview reports that it failed.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, on a host whose agent can run its own sandbox
+verifier: verifiers/preview-stop.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 1
+  commands: 8
+tags:
+  - sessions
+  - reliability
