@@ -1,0 +1,70 @@
+{
+  "before587": {
+    "steps": [
+      { "name": "show on a valid state", "outcome": { "exit": 0 } },
+      { "name": "check on a valid state", "outcome": { "exit": 0 } },
+      {
+        "name": "show with a check time past year 9999",
+        "outcome": {
+          "code": "outcome_unknown",
+          "exit": 76,
+          "message": "Local request outcome unknown.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with a check time past year 9999",
+        "outcome": {
+          "code": "outcome_unknown",
+          "exit": 76,
+          "message": "Local request outcome unknown.",
+          "retryable": false
+        }
+      },
+      { "name": "policy set at the revision read", "outcome": { "exit": 0 } },
+      {
+        "name": "policy set at that revision, now stale",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The update policy changed after this revision was read; read it again.",
+          "retryable": false
+        }
+      }
+    ]
+  },
+  "record": {
+    "steps": [
+      { "name": "show on a valid state", "outcome": { "exit": 0 } },
+      { "name": "check on a valid state", "outcome": { "exit": 0 } },
+      {
+        "name": "show with a check time past year 9999",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with a check time past year 9999",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      { "name": "policy set at the revision read", "outcome": { "exit": 0 } },
+      {
+        "name": "policy set at that revision, now stale",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 75,
+          "message": "The update policy changed after this revision was read; read it again.",
+          "retryable": true
+        }
+      }
+    ]
+  }
+}

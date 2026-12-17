@@ -994,6 +994,15 @@ const CREDENTIAL_MISTAKES = [
     },
     /the bearer file's mode is 384 then 33152, not owner-private/u,
   ],
+  [
+    "/mcp on loopback refused with another status",
+    {
+      run: (run) => {
+        probeOf(run, "/mcp on loopback").status = 403;
+      },
+    },
+    /answered \/mcp on loopback with 403 authentication_failed/u,
+  ],
 ];
 
 /** The previews piped to `--confirm-stdin`. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
@@ -1140,6 +1149,15 @@ const PIPED_MISTAKES = [
       },
     },
     /a preview with its digest changed exited undefined with storage_conflict/u,
+  ],
+  [
+    "reach disabled through a piped enable",
+    {
+      run: (run) => {
+        run.disabled.argv = ["enable", "--confirm-stdin"];
+      },
+    },
+    /not a preview piped to --confirm-stdin/u,
   ],
 ];
 

@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 41 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 44 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1154,14 +1154,31 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   `PATH`, as the [install page](../getting-started/install.mdx) asks.
   `maia` and `maia-node` then run the Maia home's launchers. The
   runner sets the Node up on the older release and a Session answers.
-  It then stops the Node, runs `release use canary`, starts it, and the
-  same Session answers a new turn; then the same with `release use
-previous`. Each Session message asks for its own word. The verifier,
+  It then stops the Node, previews `release update canary`, confirms
+  that update with the `<id>:<digest>` the preview printed, starts the
+  Node, and the same Session answers a new turn; then the same with
+  `release use previous`. Each Session message asks for its own word.
+  After each switch the runner reads the restore point the switch left
+  (`.restore-point`, its state directory kept as the first 16 hex
+  digits of its SHA-256, so the record holds no path), and at each
+  stage `maia node update check`. The verifier,
   given the run's record (`MAIA_BENCH_EXPECTED`), checks that every
   package's `canary` and `latest` name the canary `release install
 canary` installed; that each switch applied and `release status`
   selects the release asked for, with `previous` naming the release
-  each switch left; that the CLI runs that release and the Node that
+  each switch left; that each switch left a restore point naming the
+  release it left (none before the first selection) and its target,
+  one state directory, the data's schema version once there is data,
+  backups named as migration backups and an `end` line; that no switch
+  but the one back restores anything, and that after the update reads
+  the data as `migrates` the switch back restores the backup, after
+  `readable` it restores nothing, and either way it leaves the data at
+  its schema before the update; that each switch's clean-up removed
+  nothing and kept the selected release and the previous one; that the
+  update's preview changed nothing, printed a confirmation and was
+  `planned`, and its confirmation left it `selected_pending_restart`;
+  that `maia node update check` reports the running release and none
+  available; that the CLI runs that release and the Node that
   answered runs the CLI's build, the same Node before and after the
   turn, a new one after each switch, and the first stage's build again
   after `previous`; that every build, release and Session it compares
@@ -1484,6 +1501,61 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   plan's Project, the account's active grant to it, and one receipt each
   for the account's and the Project's creation. The clock (`settings`)
   runs from the first `maia node start` to the verifier's pass.
+- `setup-file` (row setup.config): each run is a fresh root whose Node
+  was never set up, and drives what
+  [Set a host up from a file](../getting-started/setup-from-a-file.mdx)
+  promises through `maia --json setup --config <file>`. Before the Node
+  first starts, eleven bad files and options must each exit 64 with
+  `invalid_argument` and the page's words: a folder and a file over
+  8192 bytes (`must name a file of at most 8192 bytes`), a missing file
+  (`must name a readable UTF-8 file`), text that is not JSON, an unknown
+  key (the message names the key), version 98765, an executor that is
+  neither CLI, an empty and a repeated `executors` list and
+  `maxSessions` 98765 (each refused with the format the page names), and
+  `--config` with `--max-sessions`. No output may print the plainly fake
+  value the files hold, nor 98765. The good file then exits 69 with
+  `node_unavailable`, so the refusals came before any Node answered. On
+  the started Node, `--non-interactive` without `--dry-run`,
+  `--confirm-stdin` or `--yes` exits 64 naming the three. Two previews
+  with one `--command-id` give one `sha256:` digest and a third with
+  another gives another; the preview inside the repository has a Project
+  and a grant step, while a preview from a folder outside any Git
+  repository and one under `--no-project` have neither and say why in
+  `noProject`. The first preview, piped to
+  `--confirm-stdin --no-project`, and the same preview confirmed with
+  `--config` naming a file of other choices, each exit 64 with the
+  stale-plan message, and the Node holds no account and no Project after
+  each refusal. A preview under `--no-project`, then
+  `--non-interactive --yes`, which sets up the account and the Project,
+  then that preview piped back exits 70, `storage_conflict` and
+  `changed since the preview`, names
+  `maia setup --non-interactive --config <path> --yes` in its hint, and
+  creates nothing. A preview with a Project step cannot show this: the
+  CLI refuses it with exit 64 once the Project exists, before the Node
+  checks the machine. The same `--yes` run again prints
+  `Already set up.`, exits 0 and leaves `maia receipt list` as it was. A
+  file listing only `claude-code` exits 66 and prints its JSON body on
+  standard output: `resource_not_found`, a message naming `claude-code`,
+  its reason (`not installed`, or
+  `signed out; sign in with the CLI itself first`) and the same resume
+  command, and the plan it ran. A
+  reader pairing of the same Node over loopback
+  (`maia node pair --role reader`, then `maia node pair redeem`) reads
+  `maia node status`, but its setup exits 77, `role_denied`, at the
+  preview; the confirmation step's refusal cannot be reached for a
+  reader, so the story does not claim it. After SIGTERM the setup exits
+  69, and the Node starts again for the verifier
+  (`stories/verifiers/setup-file.mjs`), which checks each refusal's exit
+  code, `ok: false`, error code and words and the absent fake value, and
+  reads the Node through the check it shares with `node-settings`
+  (`setupHeld` in `stories/verify.mjs`): one enabled `codex-cli` account
+  with a system-default config root and the file's 3 Session slots, not
+  the default, the plan's Project with the account's active grant, and
+  one receipt each for the account's and the Project's creation; the
+  applied Project is that one, and no `claude-code` account exists. The
+  runner's record keeps each command's standard output and error apart,
+  without a preview's proof or any token or secret field. The clock
+  (`file`) runs from the first setup command to the verifier's pass.
 - `node-reach` (row plat.selfhost): each run is a fresh root whose Node
   starts on its default settings. At each stage the runner reads where
   the Node's process tree listens from the kernel's socket table
@@ -1574,6 +1646,28 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   record the published 0.1.0-canary.431 gave and plant the same run
   through 0.1.0-canary.424, published before #596, which fails it. The clock (`sdk-decode`) runs from
   the SDK's load to the verifier's pass.
+- `updater-state` (no row; the proof of #587, a BREAK repair): the
+  runner (`updater-state.mjs`) starts a sandboxed Node of the build
+  under test with `maia node start`. It writes the default profile's
+  `update-state.json` owner-only, as the Node requires before it reads
+  a time, with the last millisecond of year 9999 as its check time, and
+  runs `maia node update show` and `check`; then it writes a check time
+  of `1e20`, past year 9999, and runs both again; then it sets the
+  update policy at revision `0` and again at that revision, now stale.
+  It records each command's exit code and error
+  (`MAIA_BENCH_EXPECTED`). The verifier
+  (`stories/verifiers/updater-state.mjs`) checks that each planned step
+  ran once, that `show` and `check` read the valid file, that both
+  refuse the corrupt one as an invalid updater state file with exit 70,
+  a `storage_conflict` that is not retryable, where the Node used to
+  exit 76 with an unknown outcome, and that the stale set fails with
+  exit 75, a retryable `storage_conflict`, not exit 70. It then reads
+  the live Node's `maia node update policy show`, which must still name
+  `manual` at revision 1, so the stale set changed nothing. Its cases
+  (`stories/cases/updater-state.mjs`) replay the record the first
+  published canary with #587 gave and plant the same run through
+  0.1.0-canary.433, published before #587, which fails it. The clock
+  (`updater-state`) runs from `maia node start` to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -1715,7 +1809,8 @@ one cancelled, or was not satisfied; a queued turn read back still
 queued; an archived Session that took a message; one that came back
 running; and one that did not resume.
 `release-channels.test.mjs` runs the release-channels verifier on what
-the published canary 0.1.0-canary.408 did and answered, recorded in
+the published canary 0.1.0-canary.437 and the release before it did
+and answered (canary-verify run 50086918461), recorded in
 `scripts/fixtures/bench-stories/release-channels.json` with the Node's
 status kept to the fields the verifier reads. It passes on them and
 fails, for its own reason, on a switch that lost the Session or its
@@ -1735,12 +1830,43 @@ after two releases; an answer holding another turn's word; a record
 with a build or PID missing or only spaces, empty tags, no older
 release or an empty Session; and, read at the end, a Node on another
 release or build than the CLI, the CLI and the Node on a third build,
-another Node than the last one, or a Session missing a turn. Removing
-any one check from the verifier fails a case. The story's own
+another Node than the last one, or a Session missing a turn. It also
+fails on a first selection that asked for the canary; a restore point
+that names a switch backwards, is left from an earlier switch, names a
+release before the first selection, is missing, has no `end` line,
+lists the database as a backup, has no schema version or one that is
+not a number, names another state directory or records it as a path;
+a first selection or update that planned a restore or restored data;
+an update that read the data as `newer`; a switch back after a
+migration that restored nothing, planned no restore or read the data
+as `readable`; a switch back that restored, planned a restore of or
+read as `newer` data the canary read unchanged; data left at the
+canary's schema; a clean-up that removed the release left, reported
+nothing or reported its removals as text, or kept the selected or
+previous release for another reason or not at all; an update preview
+that applied, reported another state, printed no confirmation or left
+the canary selected, or none recorded; an update the confirmation did
+not apply; and an update check that reports the release before the
+switch, invents an available release or is missing. A switch back that
+restored the backup after a migration passes. Removing any one check
+from the verifier fails a case. The story's own
 `scripts/benchmarks/release-channels.test.mjs` proves that it installs
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
+`stories/setup-file.test.mjs` runs the setup-file verifier on the
+runner's record and the replies its Node gave, recorded in
+`scripts/fixtures/bench-stories/setup-file.json` by a `canary-verify`
+run with `record` on. It passes on them, also when the CLI that needs
+a person is signed out, and fails, for
+its own reason, on each refusal with another exit, `ok`, error code or
+word, or printing the fake value or the rejected number; a run that
+needed a person with its body on standard error, another CLI, reason or
+resume command, or no plan; a stale confirmation naming no way to
+finish; digests that ignore the command ID or are not `sha256:`; a
+Project or grant step missing inside the repository or present outside
+it; a refusal that created something; a repeat that changed something;
+and a Node that does not hold the file's setup.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -1823,9 +1949,10 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
-`secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
-`team-roles`, `update-keeps-two`, `resume-after-restart` and
-`resume-after-kill`, with fewer
+`secrets`, `self-setup`, `session-worktrees`, `setup-file`,
+`start-and-send`, `steer`,
+`team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
+and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
