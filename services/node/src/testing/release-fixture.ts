@@ -31,6 +31,8 @@ import { crashingFileSystem } from "./crashing-file-system.js";
 
 export const NIGHTLY_1 = "0.1.0-nightly.20261023.1";
 export const NIGHTLY_2 = "0.1.0-nightly.20261023.2";
+export const NIGHTLY_3 = "0.1.0-nightly.20261024.1";
+export const NIGHTLY_4 = "0.1.0-nightly.20261025.1";
 export const CANARY_2 = "0.1.0-canary.2";
 
 /** The published package names, as `RELEASE_PACKAGES` in scripts/release orders them. */
@@ -432,7 +434,7 @@ export const crashingServices = (
 
 /** The fake releases every release test serves. */
 export const fakeReleases: ReadonlyMap<string, FakeAssets> = new Map(
-  [NIGHTLY_1, NIGHTLY_2, CANARY_2].map(
+  [NIGHTLY_1, NIGHTLY_2, NIGHTLY_3, NIGHTLY_4, CANARY_2].map(
     (version) => [version, fakeAssets(version)] as const,
   ),
 );

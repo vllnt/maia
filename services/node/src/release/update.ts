@@ -20,8 +20,10 @@ import {
   type ReleaseLayout,
   type Selection,
 } from "./layout.js";
+import { prunedAfter, type PruneReport } from "./prune.js";
 import {
   canonicalPath,
+  homeFacts,
   readStatus,
   type ReleaseStatus,
   withInstallLock,
@@ -86,6 +88,8 @@ export type UpdateResult = {
   readonly id?: string;
   readonly plan?: UsePlan;
   readonly profile: string;
+  /** The installs the update removed afterwards and why each other one stays. */
+  readonly pruned?: PruneReport;
   /** True when this run finished or reported an update that an earlier run began. */
   readonly resumed: boolean;
   /** `superseded`: the update finished earlier and the selection has changed since. */
@@ -420,11 +424,20 @@ const reconciled = (input: UpdateInput) =>
  * target; a new attempt alone resolves a channel and stages an install. It
  * selects a target that migrates the data after a restore point; data newer
  * than the target reads stays refused, and `release use` is the way back,
- * which restores the migration backup.
+ * which restores the migration backup. Every attempt, whatever its outcome,
+ * then removes the installs the home no longer keeps (`prunedAfter`).
  */
 export const updateRelease = (input: UpdateInput) =>
   Effect.gen(function* () {
     yield* requireSupportedPlatform(input.platform);
     const layout = yield* resolveHome(input.layout);
-    return yield* withInstallLock(layout, reconciled({ ...input, layout }));
+    return yield* withInstallLock(
+      layout,
+      reconciled({ ...input, layout }).pipe(
+        prunedAfter(layout, {
+          command: (result: UpdateResult) => [result.to],
+          facts: homeFacts(layout, listUpdates),
+        }),
+      ),
+    );
   });
