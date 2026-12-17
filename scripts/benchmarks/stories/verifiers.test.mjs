@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
+import { writeProc } from "../../fixtures/bench-stories/fake-proc.mjs";
 import {
   initializeFixtureRepository,
   runCommand,
@@ -668,6 +669,24 @@ const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
 const releaseRun = join(scratch, "release-channels-run.json");
 writeFileSync(releaseRun, JSON.stringify(releaseChannels.record));
 
+/** What the node-reach runner recorded, the replies its Node gave the verifier and the Node's sockets in a stand-in `/proc`. */
+const nodeReach =
+  /** @type {{ proc: { foreign: string[]; processes: Array<{ parent: number; pid: number; sockets: string[] }> }; record: unknown; world: World }} */ (
+    JSON.parse(
+      readFileSync(
+        join(stories, "../../fixtures/bench-stories/node-reach.json"),
+        "utf8",
+      ),
+    )
+  );
+const reachRun = join(scratch, "node-reach-run.json");
+writeFileSync(reachRun, JSON.stringify(nodeReach.record));
+const reachProc = writeProc(
+  join(scratch, "proc-reach"),
+  nodeReach.proc.processes,
+  nodeReach.proc.foreign,
+);
+
 /** What a published canary did and answered in the provider-connect story: the run's record and the control Node's replies to the verifier's reads. */
 const providerConnect = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
@@ -717,10 +736,11 @@ const worldSize = (id) => (id === "idle-footprint" ? 8 : 2);
 
 /**
  * The world a story's verifier passes in: the confirm-before-change, fork,
- * team-roles, parallel-sessions, provider-connect and release-channels
- * replies answer each call in order, so they stand alone, the restore
- * stories' Node holds what the source Node recorded and the steer story's
- * Node holds a steered Session; every other story shares the healthy Node.
+ * team-roles, parallel-sessions, node-reach, provider-connect and
+ * release-channels replies answer each call in order, so they stand
+ * alone, the restore stories' Node holds what the source Node recorded
+ * and the steer story's Node holds a steered Session; every other story
+ * shares the healthy Node.
  * @param {string} id @returns {World}
  */
 const worldOf = (id) =>
@@ -729,6 +749,7 @@ const worldOf = (id) =>
     ["confirm-before-change", confirmTrail],
     ["first-run", firstRunWorld],
     ["fork", forkWorld],
+    ["node-reach", nodeReach.world],
     ["node-settings", settingsWorld],
     ["parallel-sessions", parallelTrail],
     ["provider-connect", providerConnect.world],
@@ -822,6 +843,7 @@ const storyEnvironment = (id, { sandbox, state }) => {
       ["MAIA_BENCH_PLACEMENT"]: "--base HEAD",
       ["MAIA_BENCH_PROJECT"]: PARALLEL_PROJECT,
     };
+  if (id === "node-reach") return { ["MAIA_BENCH_PROC"]: reachProc };
   if (id === "team-roles")
     return {
       ["MAIA_BENCH_CURL"]: cli,
@@ -1111,6 +1133,7 @@ const restartWorld = patched(healthyWorld(2), [
 const RECORDS = {
   ["backup-and-restore"]: recordedSource,
   fork: forkRun,
+  ["node-reach"]: reachRun,
   ["node-settings"]: settingsRun,
   ["provider-connect"]: providerRun,
   ["release-channels"]: releaseRun,
@@ -2065,6 +2088,18 @@ const MUTATIONS = [
   ],
   ["json-scripting", [["receipt list", refusal(70)]]],
   ["login-reuse", [["connection list", ok("connection list", { items: [] })]]],
+  [
+    "node-reach",
+    [
+      [
+        "node reach show",
+        ok("node reach show", {
+          bind: { address: "127.0.0.2", port: 41_000 },
+          state: "listening",
+        }),
+      ],
+    ],
+  ],
   ["node-settings", [["node status", nodeStatus(8)]]],
   ["long-task", [[LIST, list(stuck)]]],
   ["multi-repository", [[LIST, list(stuck)]]],

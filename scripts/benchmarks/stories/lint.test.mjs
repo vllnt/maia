@@ -178,7 +178,7 @@ void test("the shipped suite is valid, one story per YAML file", () => {
   const count = readdirSync(directory).filter((name) =>
     name.endsWith(".yaml"),
   ).length;
-  assert.ok(count >= 39, "the shipped stories");
+  assert.ok(count >= 40, "the shipped stories");
   assert.deepEqual(lintStories(directory), { count, findings: [] });
 });
 

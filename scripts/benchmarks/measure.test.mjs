@@ -211,6 +211,7 @@ void test("--warmup counts for a KPI that runs warm-up and fails for one that ru
     "first-run",
     "fork",
     "install",
+    "node-reach",
     "node-settings",
     "remote-node",
     "restore-source-stopped",
