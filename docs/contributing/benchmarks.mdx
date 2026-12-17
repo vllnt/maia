@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 41 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 44 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1484,6 +1484,61 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   plan's Project, the account's active grant to it, and one receipt each
   for the account's and the Project's creation. The clock (`settings`)
   runs from the first `maia node start` to the verifier's pass.
+- `setup-file` (row setup.config): each run is a fresh root whose Node
+  was never set up, and drives what
+  [Set a host up from a file](../getting-started/setup-from-a-file.mdx)
+  promises through `maia --json setup --config <file>`. Before the Node
+  first starts, eleven bad files and options must each exit 64 with
+  `invalid_argument` and the page's words: a folder and a file over
+  8192 bytes (`must name a file of at most 8192 bytes`), a missing file
+  (`must name a readable UTF-8 file`), text that is not JSON, an unknown
+  key (the message names the key), version 98765, an executor that is
+  neither CLI, an empty and a repeated `executors` list and
+  `maxSessions` 98765 (each refused with the format the page names), and
+  `--config` with `--max-sessions`. No output may print the plainly fake
+  value the files hold, nor 98765. The good file then exits 69 with
+  `node_unavailable`, so the refusals came before any Node answered. On
+  the started Node, `--non-interactive` without `--dry-run`,
+  `--confirm-stdin` or `--yes` exits 64 naming the three. Two previews
+  with one `--command-id` give one `sha256:` digest and a third with
+  another gives another; the preview inside the repository has a Project
+  and a grant step, while a preview from a folder outside any Git
+  repository and one under `--no-project` have neither and say why in
+  `noProject`. The first preview, piped to
+  `--confirm-stdin --no-project`, and the same preview confirmed with
+  `--config` naming a file of other choices, each exit 64 with the
+  stale-plan message, and the Node holds no account and no Project after
+  each refusal. A preview under `--no-project`, then
+  `--non-interactive --yes`, which sets up the account and the Project,
+  then that preview piped back exits 70, `storage_conflict` and
+  `changed since the preview`, names
+  `maia setup --non-interactive --config <path> --yes` in its hint, and
+  creates nothing. A preview with a Project step cannot show this: the
+  CLI refuses it with exit 64 once the Project exists, before the Node
+  checks the machine. The same `--yes` run again prints
+  `Already set up.`, exits 0 and leaves `maia receipt list` as it was. A
+  file listing only `claude-code` exits 66 and prints its JSON body on
+  standard output: `resource_not_found`, a message naming `claude-code`,
+  its reason (`not installed`, or
+  `signed out; sign in with the CLI itself first`) and the same resume
+  command, and the plan it ran. A
+  reader pairing of the same Node over loopback
+  (`maia node pair --role reader`, then `maia node pair redeem`) reads
+  `maia node status`, but its setup exits 77, `role_denied`, at the
+  preview; the confirmation step's refusal cannot be reached for a
+  reader, so the story does not claim it. After SIGTERM the setup exits
+  69, and the Node starts again for the verifier
+  (`stories/verifiers/setup-file.mjs`), which checks each refusal's exit
+  code, `ok: false`, error code and words and the absent fake value, and
+  reads the Node through the check it shares with `node-settings`
+  (`setupHeld` in `stories/verify.mjs`): one enabled `codex-cli` account
+  with a system-default config root and the file's 3 Session slots, not
+  the default, the plan's Project with the account's active grant, and
+  one receipt each for the account's and the Project's creation; the
+  applied Project is that one, and no `claude-code` account exists. The
+  runner's record keeps each command's standard output and error apart,
+  without a preview's proof or any token or secret field. The clock
+  (`file`) runs from the first setup command to the verifier's pass.
 - `node-reach` (row plat.selfhost): each run is a fresh root whose Node
   starts on its default settings. At each stage the runner reads where
   the Node's process tree listens from the kernel's socket table
@@ -1741,6 +1796,19 @@ any one check from the verifier fails a case. The story's own
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
+`stories/setup-file.test.mjs` runs the setup-file verifier on the
+runner's record and the replies its Node gave, recorded in
+`scripts/fixtures/bench-stories/setup-file.json` by a `canary-verify`
+run with `record` on. It passes on them, also when the CLI that needs
+a person is signed out, and fails, for
+its own reason, on each refusal with another exit, `ok`, error code or
+word, or printing the fake value or the rejected number; a run that
+needed a person with its body on standard error, another CLI, reason or
+resume command, or no plan; a stale confirmation naming no way to
+finish; digests that ignore the command ID or are not `sha256:`; a
+Project or grant step missing inside the repository or present outside
+it; a refusal that created something; a repeat that changed something;
+and a Node that does not hold the file's setup.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -1823,7 +1891,8 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
-`secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
+`secrets`, `self-setup`, `session-worktrees`, `setup-file`,
+`start-and-send`, `steer`,
 `team-roles`, `update-keeps-two`, `resume-after-restart` and
 `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under

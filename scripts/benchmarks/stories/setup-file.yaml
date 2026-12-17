@@ -1,0 +1,14 @@
+id: setup-file
+title: Setup from a file
+intent: Set a host up with no person at the terminal from a file of choices; each bad file or missing confirmation is refused before anything changes and without repeating a value of the file, a plan that no longer matches its options, file or machine is refused, the file applies once and a second run finds it done, a listed coding agent that needs a person is named, and a reader pairing and a stopped Node are refused.
+setup:
+  - host: no terminal attached and standard input closed
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed and never set up, inside a Git repository
+verifier: verifiers/setup-file.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+tags:
+  - onboarding
+  - safety
