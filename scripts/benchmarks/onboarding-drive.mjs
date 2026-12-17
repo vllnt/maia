@@ -421,11 +421,12 @@ const ended = (child) => child.exitCode !== null || child.signalCode !== null;
 
 /**
  * Signals a child's whole process group; a group already gone is nothing to
- * stop.
+ * stop. A PID of 1 or less names no child's group (0 is this process's
+ * group, -1 every process it may signal), so it signals nothing.
  * @param {ChildProcess} child @param {NodeJS.Signals} signal
  */
 export const killGroup = (child, signal) => {
-  if (child.pid === undefined) return;
+  if (child.pid === undefined || child.pid <= 1) return;
   try {
     process.kill(-child.pid, signal);
   } catch (error) {
@@ -434,35 +435,82 @@ export const killGroup = (child, signal) => {
 };
 
 /**
+ * @typedef {{ output: string; questions: number; undelivered: boolean }} Seen
+ * @typedef {Readonly<{ output: string; questions: number; ran: number }>} TerminalRun
+ */
+
+/**
+ * Keeps a terminal's output and answers `y` to each new question in it,
+ * and writes nothing while it has no answer to give. A write that fails
+ * with EPIPE leaves the answer undelivered: the terminal ended before it
+ * read it, as a loaded host can find. Any other input error calls `stop`
+ * and fails the line.
+ * @param {{ stdin: import("node:stream").Writable; stdout: import("node:stream").Readable }} child
+ * @param {Seen} seen
+ * @param {Readonly<{ reject: (error: unknown) => void; stop: () => void }>} settle
+ */
+export const answerQuestions = (child, seen, { reject, stop }) => {
+  child.stdin.on("error", (error) => {
+    if (at(error, ["code"]) === "EPIPE") {
+      seen.undelivered = true;
+      return;
+    }
+    stop();
+    reject(error);
+  });
+  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
+    seen.output += chunk.toString("utf8");
+    const asked = plain(seen.output).split(QUESTION).length - 1;
+    if (asked <= seen.questions) return;
+    child.stdin.write("y\n".repeat(asked - seen.questions));
+    seen.questions = asked;
+  });
+};
+
+/**
+ * What a line gave once its terminal closed with `code`, or why it failed.
+ * @param {string} line @param {number | null} code @param {Seen} seen
+ * @returns {TerminalRun | Error}
+ */
+const terminalRun = (line, code, seen) => {
+  const output = plain(seen.output);
+  if (code !== 0)
+    return new Error(`'${line}' exited with ${String(code)}:\n${output}`);
+  if (seen.undelivered)
+    return new Error(
+      `'${line}' ended before it read the answer to its question:\n${output}`,
+    );
+  return { output, questions: seen.questions, ran: tracesIn(output) };
+};
+
+/**
  * Runs one line on a pseudo-terminal, answers `y` to each question it asks,
  * and gives its output, the questions and the commands the shell traced.
  * @param {string} line @param {Where} where
- * @returns {Promise<{ output: string; questions: number; ran: number }>}
+ * @returns {Promise<TerminalRun>}
  */
-const onTerminal = (line, { cwd, environment }) => {
+export const onTerminal = (line, { cwd, environment }) => {
   const child = spawn("script", ["-q", "-e", "-c", line, "/dev/null"], {
     cwd,
     detached: true,
     env: environment,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  const seen = { output: "", questions: 0 };
-  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
-    seen.output += chunk.toString("utf8");
-    const asked = plain(seen.output).split(QUESTION).length - 1;
-    child.stdin.write("y\n".repeat(Math.max(0, asked - seen.questions)));
-    seen.questions = Math.max(asked, seen.questions);
-  });
-  /** @type {Promise<{ output: string; questions: number; ran: number }>} */
+  const seen = { output: "", questions: 0, undelivered: false };
+  /** @type {Promise<TerminalRun>} */
   const exited = new Promise((resolve, reject) => {
+    answerQuestions(child, seen, {
+      reject,
+      stop: () => {
+        killGroup(child, "SIGKILL");
+      },
+    });
     child.once("error", reject);
     child.once("close", (code) => {
       child.stdin.end();
-      const output = plain(seen.output);
-      if (code === 0)
-        resolve({ output, questions: seen.questions, ran: tracesIn(output) });
-      else
-        reject(new Error(`'${line}' exited with ${String(code)}:\n${output}`));
+      const run = terminalRun(line, code, seen);
+      if (run instanceof Error) reject(run);
+      else resolve(run);
     });
   });
   return withinTime(exited, `'${line}'`, () => {
