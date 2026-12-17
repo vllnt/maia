@@ -8,8 +8,11 @@ import { pathToFileURL } from "node:url";
  * (`cases/<id>.mjs`), which `verifiers.test.mjs` finds by file name so a
  * story's cases edit no shared file. A cases module exports `world`, the
  * fake CLI's replies its verifier passes on; `failures`, each a pattern
- * the verifier's reason must match and the replies that must fail it;
- * and, when its verifier reads more, `environment({ cli })`.
+ * the verifier's reason must match, the replies that must fail it and,
+ * for a verifier that reads its runner's record, the record that must;
+ * when its verifier reads more, `environment({ cli })`; and, when it reads
+ * a runner's record (`MAIA_BENCH_EXPECTED`), `record`, the one it passes
+ * on.
  *
  * @typedef {{ body: object | string; status?: number }} Reply a reply's JSON, or the text a person reads or `curl` prints
  * @typedef {ReadonlyArray<readonly [string, Reply]>} World the fake CLI's replies by arguments joined with spaces
@@ -17,7 +20,8 @@ import { pathToFileURL } from "node:url";
  * @typedef {{ method: string; receiptId: string; target: Target }} Listed
  * @typedef {{ actorId?: string; target: Target }} Shown
  * @typedef {Record<string, unknown>} Result
- * @typedef {Readonly<{ environment?: (paths: Readonly<{ cli: string }>) => Readonly<Record<string, string>>; failures: ReadonlyArray<readonly [RegExp, World]>; id: string; world: World }>} StoryCases
+ * @typedef {Readonly<{ environment?: (paths: Readonly<{ cli: string }>) => Readonly<Record<string, string>>; failures: ReadonlyArray<Failure>; id: string; record?: unknown; world: World }>} StoryCases
+ * @typedef {readonly [RegExp, World, unknown?]} Failure a reason pattern, the replies and, in place of the story's record, the record that must fail the verifier with it
  */
 
 /** A deep copy of recorded JSON. @template T @param {T} value @returns {T} */
@@ -74,6 +78,7 @@ const casesProblem = ({ environment, failures, world }) => {
     !failures.every(
       (failure) =>
         Array.isArray(failure) &&
+        failure.length <= 3 &&
         failure[0] instanceof RegExp &&
         isWorld(failure[1]),
     )
