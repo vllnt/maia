@@ -456,13 +456,6 @@ flakes do not show here; compare the trees of the two commits by hand.
 
 ## Test shards
 
-The tooling tests (`pnpm test:tooling`) and the tests of the packages other
-than the Node and web run in two jobs, `Package tests (tooling)` and
-`Package tests (packages)`. In one job, a push to main that changed tooling
-tested every package after the tooling tests and took 7 to 8 of the job's 10
-minutes; hosted runners 1.4 and 1.85 times slower timed it out on 17
-December 2026.
-
 Status: Implemented. CI runs the Node package's tests in nine jobs
 (`--shard=1/9` to `9/9`), about 4 minutes of Vitest time each on a hosted
 runner. Seven jobs took 5.3 to 9.0 minutes each with the setup and the build
@@ -487,6 +480,14 @@ and never coverage: a file with no weight still runs in exactly one shard, and
 a weight for a deleted file does nothing. Refresh the weights when one shard
 job runs a minute longer than the others: two days of new tests left shard 4
 at 7 minutes of Vitest time while shard 5 took 4.
+
+The tooling tests (`pnpm test:tooling`) and the tests of the packages other
+than the Node and web run in two jobs, `Package tests (tooling)` and
+`Package tests (packages)`. In one job, a push to main that changed tooling
+tested every package after the tooling tests and took 7 to 8 of the job's 10
+minutes; hosted runners 1.4 and 1.85 times slower timed it out on 17
+December 2026. Split, each took about 5 minutes; both have 15 minutes,
+as the Node jobs do.
 
 ## Coverage
 
