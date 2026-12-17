@@ -304,7 +304,7 @@ const ownProfile = ({ lastCap, profile, profiles }) => {
     kept.held &&
       served.held &&
       [...kept.folders].every((folder) => served.folders.has(folder)),
-    "the two profiles keep no database and socket each in their own folder under runtime.root",
+    `the two profiles keep no database and socket each in their own folder under runtime.root: ${JSON.stringify({ databases, sockets })}`,
   );
 };
 
