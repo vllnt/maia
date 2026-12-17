@@ -89,10 +89,14 @@ const scannerOver = (path: string) =>
 const integrationOver = (
   fakes: VendorFakes,
   database: Database,
-  options: SetupOptions,
+  options: SetupOptions &
+    Pick<IntegrationAuthorizationApplication, "codexVersion">,
 ) =>
   Effect.gen(function* () {
     const application: IntegrationAuthorizationApplication = {
+      ...(options.codexVersion === undefined
+        ? {}
+        : { codexVersion: options.codexVersion }),
       ...(options.claude === false
         ? {}
         : {
@@ -120,18 +124,22 @@ const integrationOver = (
 export const openSetup = (fakes: VendorFakes, options: SetupOptions = {}) =>
   Effect.gen(function* () {
     const database = yield* openDatabase(fakes);
+    const vendorCli = yield* makeVendorCliService({
+      codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
+      environment: {
+        ["HOME"]: fakes.home,
+        ["PATH"]: options.path ?? fakes.bin,
+      },
+      maiaVersion: "0.1.0",
+      systemDirectories: [fakes.system],
+    }).pipe(Effect.provide(platform));
     const services: SystemSetupServices = {
       database,
-      integration: yield* integrationOver(fakes, database, options),
-      vendorCli: yield* makeVendorCliService({
-        codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
-        environment: {
-          ["HOME"]: fakes.home,
-          ["PATH"]: options.path ?? fakes.bin,
-        },
-        maiaVersion: "0.1.0",
-        systemDirectories: [fakes.system],
-      }).pipe(Effect.provide(platform)),
+      integration: yield* integrationOver(fakes, database, {
+        ...options,
+        codexVersion: vendorCli.version,
+      }),
+      vendorCli,
     };
     return services;
   });
