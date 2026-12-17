@@ -523,6 +523,8 @@ const treesOf = (name, disk = {}) => {
   };
 };
 
+/** The setup digest the person confirmed in a session-worktrees run. */
+const SETUP_CONFIRMED = "5e7a".repeat(16);
 /**
  * The record of a session-worktrees run on `trees`, with `patch` over the
  * healthy one: the Node refused the first create until a person confirmed
@@ -537,6 +539,7 @@ const treesRecord = (name, { checkout, home }, patch = {}) => {
       a: "sw_a",
       b: "sw_b",
       checkout,
+      confirmed: SETUP_CONFIRMED,
       home,
       pending: { marker: false, setup: "pending", worktree: true },
       refusal:
@@ -563,8 +566,27 @@ const launchedAt = (at) =>
   ok("session events list", {
     items: [{ eventType: "session.runtime.started", recordedAt: at }],
   });
+/** The `maia events read` call the verifier makes for the worktree outcomes. */
+const OUTCOMES_KEY =
+  "events read --kind session.setup.completed,session.teardown.completed --limit 100";
+/** One setup outcome as the public event read serves it. @param {string} id @param {object} [payload] @param {object} [subject] */
+const setupEvent = (id, payload = {}, subject = {}) => ({
+  kind: "session.setup.completed",
+  payload: {
+    sessionId: id,
+    setupDigest: SETUP_CONFIRMED,
+    state: "succeeded",
+    ...payload,
+  },
+  subject: { id, seq: "1", type: "session-worktree-setup", ...subject },
+  v: 1,
+});
+/** A page of the public event read. @param {ReadonlyArray<object>} events @param {string} [status] @returns {Reply} */
+const outcomes = (events, status = "ok") =>
+  ok("events.read", { events, method: "events.read", status });
 /** The replies of a Node where the session-worktrees story's outcome holds. @type {World} */
 const treesReplies = [
+  [OUTCOMES_KEY, outcomes([setupEvent("sw_a"), setupEvent("sw_b")])],
   [
     "session show sw_a",
     coder(
@@ -2988,6 +3010,131 @@ const TREES_FAILURES = [
     /the first coding Session was not archived: worktree active/u,
     { replies: [["session show sw_a", coder("sw_a", { branch: "maia/a" })]] },
   ],
+  [
+    /the run recorded no confirmed setup digest: undefined/u,
+    { record: { confirmed: undefined } },
+  ],
+  [
+    /the run recorded no confirmed setup digest: 5e7a/u,
+    { record: { confirmed: "5e7a" } },
+  ],
+  [
+    /the event read answered cursor_reset_required, not a page of events/u,
+    { replies: [[OUTCOMES_KEY, outcomes([], "cursor_reset_required")]] },
+  ],
+  [
+    /the event read holds 0 setup outcomes of the second coding Session, not 1/u,
+    { replies: [[OUTCOMES_KEY, outcomes([setupEvent("sw_a")])]] },
+  ],
+  [
+    /the event read holds 2 setup outcomes of the first coding Session, not 1/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_a"),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the first coding Session's setup outcome is failed with digest 5e7a/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a", { state: "failed" }),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the second coding Session's setup outcome is succeeded with digest 0{64}, not succeeded with the confirmed 5e7a/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_b", { setupDigest: "0".repeat(64) }),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the first coding Session's setup outcome holds reason,sessionId,setupDigest,state, not only sessionId,setupDigest,state/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a", { reason: "fake-planted-value" }),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the second coding Session's setup outcome names the subject session:sw_b/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_b", {}, { type: "session" }),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the first coding Session's setup outcome names the subject session-worktree-setup:sw_b/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a", {}, { id: "sw_b" }),
+            setupEvent("sw_b"),
+          ]),
+        ],
+      ],
+    },
+  ],
+  [
+    /the event read holds 1 teardown outcomes before any worktree was pruned/u,
+    {
+      replies: [
+        [
+          OUTCOMES_KEY,
+          outcomes([
+            setupEvent("sw_a"),
+            setupEvent("sw_b"),
+            {
+              kind: "session.teardown.completed",
+              payload: { sessionId: "sw_a", state: "succeeded" },
+              subject: {
+                id: "sw_a",
+                seq: "1",
+                type: "session-worktree-teardown",
+              },
+              v: 2,
+            },
+          ]),
+        ],
+      ],
+    },
+  ],
 ];
 
 /** The session-worktrees failures the verifier misses: each a reason with what it said instead. */
@@ -3006,7 +3153,7 @@ const treesMissed = () =>
     },
   );
 
-void test("the session-worktrees story passes on two coding Sessions in their own set-up worktrees with the archived work on its own branch, and fails on a shared worktree, leaked work, a setup not run or run unconfirmed, or work not archived to its branch", () => {
+void test("the session-worktrees story passes on two coding Sessions in their own set-up worktrees with the archived work on its own branch and each setup's outcome in the public event read, and fails on a shared worktree, leaked work, a setup not run or run unconfirmed, work not archived to its branch, or an outcome missing, repeated, unconfirmed, wordy, misfiled or torn down early", () => {
   const { reason, status } = verify("session-worktrees");
   assert.equal(status, 0, reason);
   assert.deepEqual(treesMissed(), []);
