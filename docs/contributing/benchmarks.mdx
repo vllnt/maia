@@ -902,14 +902,35 @@ record does not count. An answer is a completed assistant message
   stand-in echoes each message (`Heard: <words>`), so this check and the
   resume stories' queued-answer check prove that a message went through
   and its answer came back, not what a model would answer.
-- `resume-after-restart` and `resume-after-kill`: a Session runs a turn (the
-  stand-in's 20-second `Wait:`) with a second message queued behind it, and
-  the Node gets SIGTERM, which it must answer by draining and exiting within
-  a minute, or SIGKILL to it and every descendant, the agent included.
-  `maia node start` brings it back. After a kill, the killed turn must
-  finish by itself; after either, the queued message must get its answer.
-  The clock starts as `maia node start` runs and stops at that answer
-  (`back-to-work`); `node-ready` runs until `maia node start` returns.
+- `resume-after-restart` and `resume-after-kill`: two Sessions answer once
+  and take turns at work. Each run, one runs a turn (the stand-in's
+  20-second `Wait:`) while the other stays idle; the runner records what
+  the Node holds (each Project's ID and name, each Session, and both
+  transcripts), queues a second message behind the turn, and the Node
+  gets SIGTERM, on which it must exit within a minute, or SIGKILL to it
+  and every descendant, the agent included. `maia node start` brings it
+  back. After a kill, the killed turn must finish by itself; after
+  either, the queued message must get its answer. The runner and the
+  verifier read each transcript whole, page by page. The verifier then
+  checks, for every run, that each recorded Project, Session and
+  transcript is still there, unchanged and in order, and that the record
+  holds every listed Session's transcript; that the cut turn went on as
+  itself, with one `Maia Node restarted, turn resumed` note under its ID
+  after the recorded transcript, its own input, one answer with text
+  after the note and no new turn that redid that input; and that the
+  queued message came once, after that answer, in a turn of its own with
+  one answer with text after it. Taking turns keeps each Session within
+  the 3 automatic resumes per hour of a default Node
+  (`auto_resume_limit`), so a story runs at most 6 times; the canary runs
+  each 5 times, so one Session resumes its third cut turn. The record
+  holds only messages written seconds before each stop, so event
+  retention cannot prune what the checks read. The stories do not prove
+  output a turn streamed before the stop (the stand-in streams none), the
+  end of the agent's process alone with the Node still running, or a
+  SIGKILL on a host where the Node cannot prove its process tree ended,
+  where the agent's approval is fenced instead. The clock starts as
+  `maia node start` runs and stops at that answer (`back-to-work`);
+  `node-ready` runs until `maia node start` returns.
 - `self-setup`: each run is a fresh root whose Node was never configured.
   `maia node start`, `maia setup --yes`, `maia doctor` and
   `maia project list` run with standard input closed and no terminal, and

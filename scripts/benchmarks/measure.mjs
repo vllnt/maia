@@ -23,6 +23,7 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 import { auditTrail } from "./audit-trail.mjs";
 import { confirmBeforeChange } from "./confirm-before-change.mjs";
 import { fork } from "./fork-story.mjs";
+import { wholeHistory } from "./history-pages.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -250,21 +251,81 @@ const queueMessage = (fixture, session, text) =>
     text,
   );
 
+/** The rows of a list the CLI printed. @param {unknown} reply @returns {ReadonlyArray<Record<string, unknown>>} */
+const itemsOf = (reply) => /** @type {never} */ (at(reply, ["items"]) ?? []);
+
 /**
- * One restart of the Node under a Session at work, the story's fault: a
- * turn runs (the stand-in's 20-second `Wait:`), a second message waits in
- * the queue behind it, and the Node gets SIGTERM (a restart, which it must
- * answer by draining) or SIGKILL with every descendant (a crash, the agent
- * included). `maia node start` brings it back. After a crash the running
- * turn must finish by itself; after either, the queued message must get
- * its answer. Every step of that fails the story when it goes wrong.
- * Resolves with the time from `maia node start` to the Node's ready answer
- * and to the queued message's answer.
- * @param {{ node?: RunningNode }} state @param {Readonly<{ fixture: Guarded; session: string; signal: "SIGKILL" | "SIGTERM" }>} target @param {number} index
- * @returns {Promise<{ back: number; ready: number }>}
+ * A Session's whole transcript (`wholeHistory`), as roles and texts.
+ * @param {Guarded} fixture @param {string} id
  */
-const restartOnce = async (state, { fixture, session, signal }, index) => {
-  const pending = await queueBehindWork(fixture, session, String(index + 1));
+const saidIn = async (fixture, id) => {
+  const messages =
+    await /** @type {Promise<ReadonlyArray<Record<string, unknown>>>} */ (
+      wholeHistory(id, (arguments_) => cli(fixture, [...arguments_]))
+    );
+  return messages.map(({ role, text }) => ({ role, text }));
+};
+
+/**
+ * What a restart must keep, read right before the stop: each Project's ID
+ * and name, each Session's ID, and each Session's whole transcript, as
+ * roles and texts.
+ * @param {Guarded} fixture
+ */
+const heldBefore = async (fixture) => {
+  const [projects, listed] = await Promise.all([
+    cli(fixture, ["project", "list"]),
+    cli(fixture, ["session", "list", "--all", "--limit", "100"]),
+  ]);
+  const sessions = itemsOf(listed).map(({ id }) => String(id));
+  const histories = await Promise.all(
+    sessions.map((id) => saidIn(fixture, id)),
+  );
+  return {
+    histories: Object.fromEntries(
+      sessions.map((id, index) => [id, histories[index]]),
+    ),
+    projects: itemsOf(projects).map(({ id, name }) => ({ id, name })),
+    sessions,
+  };
+};
+
+/**
+ * The work a stop cuts: a turn (the stand-in's 20-second `Wait:`) in one
+ * of the two Sessions, the other idle; once the turn has its first record,
+ * what the Node holds (`heldBefore`), then a message queued behind the
+ * turn. Resolves with the run's record.
+ * @param {Guarded} fixture @param {readonly [string, string]} pair @param {number} index
+ */
+const workToCut = async (fixture, pair, index) => {
+  const session = index % 2 === 0 ? pair[0] : pair[1];
+  const run = String(index + 1);
+  const cut = `Wait: keep working, run ${run}.`;
+  const working = await sendTurn(fixture, session, { text: cut });
+  await recordTime(
+    fixture,
+    session,
+    (record) => at(record, ["turnId"]) === working,
+  );
+  const before = await heldBefore(fixture);
+  const queued = `Reply with the word kumquat, run ${run}.`;
+  await storyStep("queueing a message", queueMessage(fixture, session, queued));
+  return { before, cut, queued, session, working };
+};
+
+/**
+ * One restart of the Node under a Session at work, the story's fault: the
+ * work `workToCut` leaves, then SIGTERM to the Node (a restart) or SIGKILL
+ * to it and every descendant (a crash, the agent included). `maia node
+ * start` brings it back. After a crash the running turn must finish by
+ * itself; after either, the queued message must get its answer. Every step
+ * of that fails the story when it goes wrong. Resolves with the time from
+ * `maia node start` to the Node's ready answer and to the queued message's
+ * answer, and the run's record.
+ * @param {{ node?: RunningNode }} state @param {Readonly<{ fixture: Guarded; pair: readonly [string, string]; signal: "SIGKILL" | "SIGTERM" }>} target @param {number} index
+ */
+const restartOnce = async (state, { fixture, pair, signal }, index) => {
+  const record = await workToCut(fixture, pair, index);
   const { node } = state;
   if (node !== undefined) {
     await storyStep(`stopping on ${signal}`, signalNode(node, signal));
@@ -277,28 +338,15 @@ const restartOnce = async (state, { fixture, session, signal }, index) => {
   );
   state.node = restarted;
   const ready = Date.now() - restarted.spawnedAt;
-  const answered = await backToWork(fixture, session, { ...pending, signal });
-  return { back: Math.max(answered - restarted.spawnedAt, ready), ready };
-};
-
-/**
- * Starts a working turn (the stand-in's 20-second `Wait:`) and, once it has
- * its first record, queues a message behind it.
- * @param {Guarded} fixture @param {string} session @param {string} run
- * @returns {Promise<{ queued: string; working: string }>}
- */
-const queueBehindWork = async (fixture, session, run) => {
-  const working = await sendTurn(fixture, session, {
-    text: `Wait: keep working, run ${run}.`,
+  const answered = await backToWork(fixture, record.session, {
+    ...record,
+    signal,
   });
-  await recordTime(
-    fixture,
-    session,
-    (record) => at(record, ["turnId"]) === working,
-  );
-  const queued = `Reply with the word kumquat, run ${run}.`;
-  await storyStep("queueing a message", queueMessage(fixture, session, queued));
-  return { queued, working };
+  return {
+    back: Math.max(answered - restarted.spawnedAt, ready),
+    ready,
+    record,
+  };
 };
 
 /**
@@ -342,8 +390,42 @@ const FAULT_OF_SIGNAL = {
 /** The note for how the Node stops. @param {"SIGKILL" | "SIGTERM"} signal */
 const stopNote = (signal) =>
   signal === "SIGKILL"
-    ? "the Node and every descendant, the agent included, get SIGKILL in the middle of a turn, with a message queued behind it; maia node start brings it back"
-    : "the Node gets SIGTERM in the middle of a turn, with a message queued behind it, and drains; maia node start brings it back";
+    ? "the Node and every descendant, the agent included, get SIGKILL in the middle of a turn, with a message queued behind it; maia node start brings it back; two Sessions take turns at work"
+    : "the Node gets SIGTERM in the middle of a turn, with a message queued behind it, and exits; maia node start brings it back; two Sessions take turns at work";
+
+/**
+ * The most runs of a resume story: two Sessions take turns at work, and a
+ * default Node resumes 3 cut turns per Session in an hour
+ * (`auto_resume_limit`).
+ */
+const MOST_RESTARTS = 6;
+
+/**
+ * The two Sessions that take turns at work, each answered once, once the
+ * run count fits `MOST_RESTARTS`.
+ * @param {Ready} ready @param {number} runs @returns {Promise<readonly [string, string]>}
+ */
+const restartPair = async (ready, runs) => {
+  if (runs > MOST_RESTARTS)
+    throw new StoryFailure(
+      `a default Node resumes 3 cut turns per Session an hour and lets the stand-in hold 2 Sessions, so this story runs at most ${String(MOST_RESTARTS)} times`,
+    );
+  return [await answeredSession(ready), await answeredSession(ready)];
+};
+
+/**
+ * Writes the runs' records to the fixture's root and runs the story's
+ * verifier on them, with the fault that fired.
+ * @param {Guarded} fixture @param {"SIGKILL" | "SIGTERM"} signal @param {ReadonlyArray<object>} runs
+ */
+const judgeRestarts = async (fixture, signal, runs) => {
+  const record = join(fixture.root, "restart-run.json");
+  await writeFile(record, JSON.stringify({ runs }));
+  await runVerifier(fixture, STORY_OF_SIGNAL[signal], {
+    ["MAIA_BENCH_EXPECTED"]: record,
+    ["MAIA_BENCH_FAULTS"]: FAULT_OF_SIGNAL[signal],
+  });
+};
 
 /**
  * KPI 3: back to work after the Node restarts (SIGTERM) or crashes (SIGKILL
@@ -362,15 +444,13 @@ const resumeAfter =
     const state = { node: ready.node };
     const loads = /** @type {number[]} */ ([]);
     try {
-      const session = await answeredSession(ready);
-      const target = { fixture: ready.fixture, session, signal };
+      const pair = await restartPair(ready, runs);
+      const target = { fixture: ready.fixture, pair, signal };
       const samples = await repeat(runs, (index) => {
         loads.push(load1());
         return restartOnce(state, target, index);
       });
-      await runVerifier(ready.fixture, STORY_OF_SIGNAL[signal], {
-        ["MAIA_BENCH_FAULTS"]: FAULT_OF_SIGNAL[signal],
-      });
+      await judgeRestarts(ready.fixture, signal, pick(samples, "record"));
       return {
         executor: STAND_IN,
         loads,
