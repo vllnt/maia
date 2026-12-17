@@ -122,6 +122,7 @@ describe("a delegation's goal draft", () => {
       try {
         const dod = dodFor("a".repeat(MAX_BOARD_MESSAGE_BYTES - 16));
         expect(dod).toEqual([{ text: "a".repeat(MAX_GOAL_LINE_BYTES) }]);
+        expect(encode.mock.calls.length).toBeGreaterThan(0);
         expect(encode.mock.calls.length).toBeLessThanOrEqual(
           MAX_GOAL_LINE_BYTES + 1,
         );

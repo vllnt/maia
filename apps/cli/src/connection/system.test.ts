@@ -1176,6 +1176,53 @@ void test("connection install --confirm-stdin confirms a piped --dry-run plan wi
   assert.equal(declined.requests.length, 1);
 });
 
+void test("connection update confirms the exact preview as an update, with --yes or piped", async () => {
+  const update = ["connection", "update", "codex-cli"];
+  const answers = {
+    ["harness.update.confirm"]: {
+      ...installed,
+      commandId: "command_update",
+      method: "harness.update.confirm",
+      receipt: receipt("harness.update.confirm", {
+        id: "codex-cli",
+        type: "harness",
+      }),
+    },
+    ["harness.update.preview"]: {
+      ...installPreview,
+      commandId: "command_update",
+      method: "harness.update.preview",
+    },
+  };
+  const confirm = {
+    method: "harness.update.confirm",
+    parameters: { ...installConfirm.parameters, commandId: "command_update" },
+  };
+  const yes = fixture(answers);
+  assert.equal(
+    await yes.run([...update, "--command-id", "command_update", "--yes"]),
+    0,
+  );
+  assert.deepEqual(yes.requests.at(-1), confirm);
+  const dry = fixture(answers);
+  assert.equal(
+    await dry.run([
+      "--json",
+      ...update,
+      "--command-id",
+      "command_update",
+      "--dry-run",
+    ]),
+    0,
+  );
+  const piped = fixture(answers, { stdin: dry.out.join("") });
+  assert.equal(
+    await piped.run(["--json", "connection", "update", "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(piped.requests, [confirm]);
+});
+
 const blockedUpdate = (reason: string, hint?: string) =>
   fixture({
     ["harness.update.preview"]: {
