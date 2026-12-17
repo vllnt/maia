@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   writeFile,
@@ -10,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parse } from "yaml";
 
@@ -31,6 +32,8 @@ import {
   judge,
   KPI_SCHEMA,
   load1,
+  MS,
+  p95Of,
   seriesOf,
   writeKpiResult,
 } from "./kpi-result.mjs";
@@ -80,7 +83,6 @@ import {
   restoreSourceStopped,
 } from "./self-host.mjs";
 import { sessionWorktrees } from "./session-worktrees-story.mjs";
-import { teamRoles } from "./team-roles.mjs";
 import { runVerifier, verifying } from "./verified-story.mjs";
 
 /**
@@ -106,6 +108,7 @@ import { runVerifier, verifying } from "./verified-story.mjs";
  * @typedef {import("./kpi-result.mjs").Harness} Harness
  * @typedef {{ blocked?: string; executor: string; failed?: string; harnesses?: Harness[]; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
+ * @typedef {Readonly<{ canary?: ReadonlyArray<string>; id: string; kpi: Kpi }>} StoryKpi a story's own KPI module: its ID, its KPI and any default canary arguments
  * @typedef {Readonly<{ id: string; kpi: Kpi; options: Options; out: string | undefined }>} Parsed a command line's KPI and options
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
@@ -1159,19 +1162,8 @@ export const firstRunFromPack = async ({ from, runs }, drive = driveFlow) => {
   }
 };
 
-/** A p95 rule. @param {string} story @param {string} budget @param {Readonly<{ series: string; toUnit: number }>} target @returns {BudgetRule} */
-const p95Of = (story, budget, { series, toUnit }) => ({
-  budget,
-  series,
-  statistic: "p95",
-  story,
-  toUnit,
-});
-
-const MS = 1000;
-
-/** The KPIs, by ID, with the story budgets that judge each. @type {Readonly<Record<string, Kpi>>} */
-export const KPIS = {
+/** The KPIs this file holds, by ID. @type {Readonly<Record<string, Kpi>>} */
+const BUILT_IN_KPIS = {
   ["audit-trail"]: {
     budgets: [
       p95Of("audit-trail", "wallSeconds", { series: "audit", toUnit: MS }),
@@ -1375,18 +1367,83 @@ export const KPIS = {
     runs: 20,
     warmup: 3,
   },
-  ["team-roles"]: {
-    budgets: [
-      p95Of("team-roles", "wallSeconds", {
-        series: "team",
-        toUnit: MS,
-      }),
-    ],
-    measure: teamRoles,
-    runs: 3,
-    warmup: 0,
-  },
 };
+
+/**
+ * Whether a value has a KPI's shape. @param {unknown} value
+ * @returns {value is Kpi}
+ */
+const isKpi = (value) => {
+  const kpi = /** @type {Partial<Record<keyof Kpi, unknown>>} */ (value ?? {});
+  return (
+    Array.isArray(kpi.budgets) &&
+    typeof kpi.measure === "function" &&
+    Number.isInteger(kpi.runs) &&
+    Number.isInteger(kpi.warmup)
+  );
+};
+
+/**
+ * The KPIs that stories own, one module per story in `directory`: the
+ * module's file name is the story ID, and it exports `kpi` and, when a
+ * canary run proves the story by default, `canary` (its KPI arguments).
+ * A module that exports no KPI throws, naming its file.
+ * @param {string} directory
+ * @returns {Promise<ReadonlyArray<StoryKpi>>}
+ */
+export const discoverKpis = async (directory) => {
+  const names = await readdir(directory);
+  const files = names
+    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
+    .toSorted();
+  return Promise.all(
+    files.map(async (file) => {
+      const module = /** @type {Record<string, unknown>} */ (
+        await import(pathToFileURL(join(directory, file)).href)
+      );
+      const { canary, kpi } = module;
+      if (!isKpi(kpi))
+        throw new Error(
+          `${file}: exports no kpi with budgets, measure, runs and warmup`,
+        );
+      const id = file.slice(0, -".mjs".length);
+      if (canary === undefined) return { id, kpi };
+      if (
+        !Array.isArray(canary) ||
+        !canary.every((value) => typeof value === "string")
+      )
+        throw new Error(`${file}: canary must list KPI arguments`);
+      return { canary: /** @type {ReadonlyArray<string>} */ (canary), id, kpi };
+    }),
+  );
+};
+
+/**
+ * `registry` with each story's entry added; a story ID it already holds
+ * throws, so no story's entry replaces another.
+ * @template T
+ * @param {Readonly<Record<string, T>>} registry @param {ReadonlyArray<readonly [string, T]>} entries
+ * @returns {Readonly<Record<string, T>>}
+ */
+export const withStories = (registry, entries) => {
+  const taken = entries.find(([id]) => Object.hasOwn(registry, id));
+  if (taken !== undefined)
+    throw new Error(
+      `story ${taken[0]} has two entries: one built in, one in stories/kpis`,
+    );
+  return { ...registry, ...Object.fromEntries(entries) };
+};
+
+/** The KPIs the stories own, from `stories/kpis/<id>.mjs`. */
+export const STORY_KPIS = await discoverKpis(
+  join(dirname(fileURLToPath(import.meta.url)), "stories", "kpis"),
+);
+
+/** The KPIs, by ID, with the story budgets that judge each. */
+export const KPIS = withStories(
+  BUILT_IN_KPIS,
+  STORY_KPIS.map(({ id, kpi }) => /** @type {const} */ ([id, kpi])),
+);
 
 /**
  * The command line without `--out` and its folder: a result names no path.

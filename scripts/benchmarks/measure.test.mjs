@@ -20,6 +20,7 @@ import { parse } from "yaml";
 import { seriesOf } from "./kpi-result.mjs";
 import {
   commandOf,
+  discoverKpis,
   installEnvironments,
   KPIS,
   parseArguments,
@@ -29,6 +30,7 @@ import {
   settled,
   verdictsOf,
   versionIn,
+  withStories,
 } from "./measure.mjs";
 import {
   answerOf,
@@ -606,4 +608,62 @@ void test("a fixture for published packages runs their programs, with every fold
     await tearDown(fixture);
   }
   assert.ok(!existsSync(fixture.root));
+});
+
+const storyKpi =
+  "export const kpi = { budgets: [], measure: () => Promise.resolve({}), runs: 2, warmup: 0 };\n";
+
+/**
+ * The KPIs discovered in a folder of story KPI modules, each entry a file
+ * name and its source; the folder goes once discovery ends.
+ * @param {ReadonlyArray<readonly [string, string]>} files
+ */
+const discovered = async (files) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-story-kpis-"));
+  try {
+    files.forEach(([name, source]) => {
+      writeFileSync(join(directory, name), source);
+    });
+    return await discoverKpis(directory);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+void test("a story's own KPI module joins by its file name, with any canary arguments, and its tests stay out", async () => {
+  const stories = await discovered([
+    ["demo.mjs", `${storyKpi}export const canary = ["--runs", "1"];\n`],
+    ["plain.mjs", storyKpi],
+    ["demo.test.mjs", "throw new Error('a test is no KPI');\n"],
+  ]);
+  assert.deepEqual(
+    stories.map(({ canary, id, kpi }) => [id, kpi.runs, canary]),
+    [
+      ["demo", 2, ["--runs", "1"]],
+      ["plain", 2, undefined],
+    ],
+  );
+});
+
+void test("a story KPI module without a whole KPI, or with canary arguments that are not strings, throws naming its file", async () => {
+  await assert.rejects(
+    discovered([["broken.mjs", "export const kpi = { runs: 1 };\n"]]),
+    /^Error: broken\.mjs: exports no kpi with budgets, measure, runs and warmup$/u,
+  );
+  await assert.rejects(
+    discovered([["odd.mjs", `${storyKpi}export const canary = [1];\n`]]),
+    /^Error: odd\.mjs: canary must list KPI arguments$/u,
+  );
+});
+
+void test("a story with an entry built in and one of its own throws, and the shipped KPIs take each story's module", () => {
+  assert.throws(
+    () => withStories({ steer: 1 }, [["steer", 2]]),
+    /^Error: story steer has two entries: one built in, one in stories\/kpis$/u,
+  );
+  assert.deepEqual(withStories({ steer: 1 }, [["demo", 2]]), {
+    demo: 2,
+    steer: 1,
+  });
+  assert.equal(KPIS["team-roles"]?.runs, 3);
 });

@@ -14,7 +14,9 @@ import {
   parseArguments,
   redact,
   SPEC,
+  STORY_KPIS,
   valueAt,
+  withStories,
 } from "./measure.mjs";
 import { messageOf } from "./measure-node.mjs";
 import { at, REPOSITORY_ROOT } from "./onboarding-drive.mjs";
@@ -61,32 +63,37 @@ export const COVERAGE_SCHEMA = /** @type {const} */ ("maia.bench.coverage/v1");
 
 /**
  * The stories a canary run proves by default, each with the KPI arguments
- * that keep the whole run under a CI job's half hour. A story with a KPI
- * joins with `--stories` and the KPI's own defaults.
+ * that keep the whole run under a CI job's half hour: these, and each
+ * story whose KPI module exports `canary`. A story with a KPI joins with
+ * `--stories` and the KPI's own defaults.
  * @type {Readonly<Record<string, ReadonlyArray<string>>>}
  */
-export const CANARY_PLAN = {
-  ["audit-trail"]: ["--runs", "1"],
-  ["backup-and-restore"]: ["--runs", "1"],
-  ["confirm-before-change"]: ["--runs", "1"],
-  ["first-run"]: ["--runs", "1"],
-  fork: ["--runs", "1"],
-  ["node-settings"]: ["--runs", "1"],
-  ["parallel-sessions"]: ["--runs", "1"],
-  ["provider-connect"]: ["--runs", "2"],
-  ["release-channels"]: ["--runs", "1"],
-  ["remote-node"]: ["--runs", "1"],
-  ["restore-source-stopped"]: ["--runs", "1"],
-  ["resume-after-kill"]: ["--runs", "5"],
-  ["resume-after-restart"]: ["--runs", "5"],
-  sandbox: ["--runs", "1"],
-  secrets: ["--runs", "1"],
-  ["self-setup"]: ["--runs", "2"],
-  ["session-worktrees"]: ["--runs", "1"],
-  ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
-  steer: ["--runs", "5", "--warmup", "1"],
-  ["team-roles"]: ["--runs", "1"],
-};
+export const CANARY_PLAN = withStories(
+  {
+    ["audit-trail"]: ["--runs", "1"],
+    ["backup-and-restore"]: ["--runs", "1"],
+    ["confirm-before-change"]: ["--runs", "1"],
+    ["first-run"]: ["--runs", "1"],
+    fork: ["--runs", "1"],
+    ["node-settings"]: ["--runs", "1"],
+    ["parallel-sessions"]: ["--runs", "1"],
+    ["provider-connect"]: ["--runs", "2"],
+    ["release-channels"]: ["--runs", "1"],
+    ["remote-node"]: ["--runs", "1"],
+    ["restore-source-stopped"]: ["--runs", "1"],
+    ["resume-after-kill"]: ["--runs", "5"],
+    ["resume-after-restart"]: ["--runs", "5"],
+    sandbox: ["--runs", "1"],
+    secrets: ["--runs", "1"],
+    ["self-setup"]: ["--runs", "2"],
+    ["session-worktrees"]: ["--runs", "1"],
+    ["start-and-send"]: ["--runs", "5", "--warmup", "1"],
+    steer: ["--runs", "5", "--warmup", "1"],
+  },
+  STORY_KPIS.flatMap(({ canary, id }) =>
+    canary === undefined ? [] : [/** @type {const} */ ([id, canary])],
+  ),
+);
 
 const FLAGS = new Set(["--from", "--out", "--runs", "--stories"]);
 

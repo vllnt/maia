@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { KPIS } from "./measure.mjs";
 import { StoryFailure } from "./onboarding-drive.mjs";
-import { verdictOf, verifierOf } from "./verified-story.mjs";
+import { verdictOf, verifierOf, verifyingStory } from "./verified-story.mjs";
 
 void test("a verifier's pass passes the story", () => {
   assert.doesNotThrow(() => {
@@ -80,17 +80,13 @@ void test("a verifier that cannot judge, or crashes, blocks the story", () => {
 });
 
 void test("each verified story's KPI runs its own verifier", () => {
-  [
-    "audit-trail",
-    "confirm-before-change",
-    "fork",
-    "parallel-sessions",
-    "sandbox",
-    "secrets",
-    "session-worktrees",
-    "team-roles",
-  ].forEach((story) => {
-    assert.ok(KPIS[story] !== undefined, story);
-    assert.ok(existsSync(verifierOf(story)), story);
+  const verified = Object.entries(KPIS).flatMap(([id, { measure }]) => {
+    const story = verifyingStory(measure);
+    return story === undefined ? [] : [/** @type {const} */ ([id, story])];
+  });
+  assert.ok(verified.length >= 20, "the verified KPIs");
+  verified.forEach(([id, story]) => {
+    assert.equal(story, id);
+    assert.ok(existsSync(verifierOf(id)), id);
   });
 });
