@@ -3,32 +3,44 @@ import { join } from "node:path";
 
 import { cli, execShim, sandboxFixture, tearDown } from "./measure-node.mjs";
 import { at, storyStep } from "./onboarding-drive.mjs";
-import { hostPnpm, maiaNode, releaseBefore } from "./release-channels.mjs";
+import { hostPnpm, releaseBefore } from "./release-channels.mjs";
+import {
+  failedUpdate,
+  inUse,
+  pinnedRuntime,
+  PROFILE,
+  ranStep,
+  restoredPoint,
+} from "./update-keeps-two-home.mjs";
 import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 
 /**
  * The update-keeps-two story's runner: the published `maia-node` under test
  * installs the two canaries before its own version into a fresh Maia home,
  * selects the oldest, installs the middle one, then updates the profile to
- * its own version (`release update`), as the macOS updater does. It records
- * each command and what it answered; the story's verifier then judges that
- * record (`MAIA_BENCH_EXPECTED`) and reads the home's `versions/` itself.
+ * its own version (`release update`), as the macOS updater does. Then it
+ * puts the home in each state another keep rule covers, with the middle
+ * release installed again (`update-keeps-two-home.mjs`): a runtime pinned
+ * in its tree, a running process that uses it, a failed update, the restore
+ * point of an interrupted switch to it, that restore point as a link, and a
+ * removal's leftover. It records each command and what it answered; the
+ * story's verifier then judges that record (`MAIA_BENCH_EXPECTED`) and
+ * reads the home's `versions/` itself.
  *
  * @typedef {import("./measure.mjs").Options} Options
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
- * @typedef {Readonly<{ arguments: ReadonlyArray<string>; result: Readonly<Record<string, unknown>> }>} Step one `maia-node` command and its JSON result
+ * @typedef {import("./update-keeps-two-home.mjs").Step} Step
  * @typedef {Readonly<{ releases: Readonly<{ middle: string; oldest: string; target: string }>; steps: ReadonlyArray<Step> }>} Run
  */
 
 const STORY = "update-keeps-two";
-const PROFILE = "default";
 
 /**
- * The commands, in order: install the oldest release and select it, install
- * the middle one, update to the target, then read the status.
+ * The first commands, in order: install the oldest release and select it,
+ * install the middle one, update to the target, then read the status.
  * @param {Run["releases"]} releases @returns {ReadonlyArray<ReadonlyArray<string>>}
  */
-export const commandsFor = ({ middle, oldest, target }) => [
+const updated = ({ middle, oldest, target }) => [
   ["release", "install", oldest],
   ["release", "use", oldest, "--profile", PROFILE, "--yes"],
   ["release", "install", middle],
@@ -49,14 +61,20 @@ const ran = async (fixture) => {
     oldest: await releaseBefore(fixture, middle),
     target,
   };
-  const steps = await commandsFor(releases).reduce(
+  const first = await updated(releases).reduce(
     async (/** @type {Promise<Step[]>} */ previous, arguments_) => [
       ...(await previous),
-      { arguments: arguments_, result: await maiaNode(fixture, arguments_) },
+      await ranStep(fixture, arguments_),
     ],
     Promise.resolve([]),
   );
-  return { releases, steps };
+  const later = [
+    ...(await pinnedRuntime(fixture, releases)),
+    ...(await inUse(fixture, releases)),
+    ...(await failedUpdate(fixture, releases)),
+    ...(await restoredPoint(fixture, releases)),
+  ];
+  return { releases, steps: [...first, ...later] };
 };
 
 /**
@@ -89,7 +107,7 @@ const once = async (product) => {
 /** The update-keeps-two story's measure: each run its commands and its verifier. */
 export const updateKeepsTwo = verifiedRuns(
   {
-    note: "the published maia-node installs the two canaries before its own version, selects the oldest, installs the middle one and updates to its own version; the verifier checks the update removed the middle one alone and the home keeps exactly the selected and the previous version",
+    note: "the published maia-node installs the two canaries before its own version, selects the oldest, installs the middle one and updates to its own version; the verifier checks the update removed the middle one alone. Then, with the middle one installed again each time, the home keeps it while the selected Node.js runs from its tree, while a running process names it and while the restore point of an interrupted switch names it; a failed update still removes it; a restore point that is a symbolic link removes nothing; and the last clean-up removes it and a removal's leftover, so the home keeps exactly the selected and the previous version",
     series: STORY,
     story: STORY,
   },
