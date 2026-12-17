@@ -60,7 +60,8 @@ void test("stops the owned process group", async () => {
  * The shell closes its input and keeps running, so a write meets a broken
  * pipe. Node reports that as an `error` event on stdin; without a listener
  * the error goes uncaught in the agent process and fails this test. With
- * one, the error lands in the process's output for the agent to read.
+ * one, the error lands in the process's output for the agent to read, and
+ * the manager refuses a later write instead of dropping it.
  */
 void test("keeps running when a write meets a closed input pipe", async () => {
   const manager = new SessionProcessManager();
@@ -77,6 +78,24 @@ void test("keeps running when a write meets a closed input pipe", async () => {
       output.includes("EPIPE"),
     );
     assert.equal(manager.get(started.id).status, "running");
+    assert.throws(
+      () => manager.write(started.id, "never delivered\n", false),
+      /no longer accepts input/u,
+    );
+  } finally {
+    await manager.shutdown();
+  }
+});
+
+void test("refuses a write after the input was ended", async () => {
+  const manager = new SessionProcessManager();
+  try {
+    const started = manager.start({ command: "sleep 30", cwd: process.cwd() });
+    manager.write(started.id, "last line\n", true);
+    assert.throws(
+      () => manager.write(started.id, "never delivered\n", false),
+      /no longer accepts input/u,
+    );
   } finally {
     await manager.shutdown();
   }
