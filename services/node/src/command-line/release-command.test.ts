@@ -13,6 +13,7 @@ import {
   fakeSource,
   NIGHTLY_1,
   NIGHTLY_2,
+  NIGHTLY_3,
   platformLayer,
   type ReleaseWorld,
   releaseWorld,
@@ -446,7 +447,7 @@ describe("parsing release commands", () => {
 });
 
 const releases = new Map(
-  [NIGHTLY_1, NIGHTLY_2, CANARY_2].map(
+  [NIGHTLY_1, NIGHTLY_2, NIGHTLY_3, CANARY_2].map(
     (version) => [version, fakeAssets(version)] as const,
   ),
 );
@@ -1052,6 +1053,67 @@ layer(platformLayer)("maia-node release", (it) => {
         expect(selected.exitCode).toBe(0);
       }),
   );
+});
+
+layer(platformLayer)("reporting removed versions", (it) => {
+  it.effect("an install reports the version it removed, in JSON and text", () =>
+    Effect.gen(function* () {
+      const world = yield* releaseWorld();
+      yield* cli(world, ["release", "install", NIGHTLY_1]);
+      yield* cli(world, [
+        "release",
+        "use",
+        NIGHTLY_1,
+        "--yes",
+        "--profile",
+        "default",
+      ]);
+      yield* cli(world, ["release", "install", NIGHTLY_2]);
+
+      const json = yield* cli(world, [
+        "release",
+        "install",
+        NIGHTLY_3,
+        "--json",
+      ]);
+      yield* cli(world, ["release", "install", NIGHTLY_2]);
+      const text = yield* cli(world, ["release", "install", NIGHTLY_3]);
+
+      expect(yield* jsonOf(json.stdout)).toMatchObject({
+        result: {
+          pruned: { failed: [], removed: [NIGHTLY_2] },
+          version: NIGHTLY_3,
+        },
+      });
+      expect(text.stdout).toBe(
+        `${NIGHTLY_3} is already installed.\nRemoved installed versions: ${NIGHTLY_2}.\n`,
+      );
+    }),
+  );
+});
+
+describe("the text of a clean-up", () => {
+  const install = {
+    alreadyInstalled: true,
+    command: "release.install",
+    schema: "maia.release/v1",
+    version: NIGHTLY_1,
+  } as const;
+
+  it("names each failed removal and why nothing was removed", () => {
+    const text = formatRelease({
+      ...install,
+      pruned: {
+        failed: [{ error: "Operation not permitted", version: NIGHTLY_2 }],
+        kept: [],
+        removed: [],
+        skipped: "The restore point is incomplete. Nothing was removed.",
+      },
+    });
+    expect(text).toBe(
+      `${NIGHTLY_1} is already installed; nothing was changed.\nCould not remove ${NIGHTLY_2}: Operation not permitted\nThe restore point is incomplete. Nothing was removed.\n`,
+    );
+  });
 });
 
 describe("the text of a switch back that restores a backup", () => {

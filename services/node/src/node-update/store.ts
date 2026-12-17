@@ -198,6 +198,7 @@ export const findPolicyReceipt = (
     throw makeNodeRuntimeError(
       "storage_conflict",
       "The update policy changed after this revision was read; read it again.",
+      true,
     );
   return prior;
 };
