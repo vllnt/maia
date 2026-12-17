@@ -540,3 +540,29 @@ it.effect("plans a Codex at the oldest supported version", () =>
     expect(plan.target.executableIdentity.sizeBytes).toBe("64");
   }),
 );
+
+it.effect(
+  "refuses to plan a Codex whose bytes change while its version is read",
+  () =>
+    Effect.gen(function* () {
+      const { application, root } = yield* openApplication;
+      const codex = yield* withCodex(application, root, Option.some("0.153.0"));
+      const path =
+        (yield* codex.installedHarnesses.resolveCodexForAuthorization())
+          .executable.path;
+      const swapped = Buffer.concat([
+        nativeAgyBytes().subarray(0, 63),
+        Buffer.from("x"),
+      ]);
+      const refused = yield* Effect.flip(
+        planCodex({
+          ...codex,
+          codexVersion: () =>
+            Effect.promise(() => writeFile(path, swapped)).pipe(
+              Effect.as(Option.some("0.153.0")),
+            ),
+        }),
+      );
+      expect(refused.code).toBe("resource_not_found");
+    }),
+);
