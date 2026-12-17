@@ -46,7 +46,7 @@ import { changeGrowth, failLines } from "./growth.mjs";
  * It runs the generated-file checks, requires a full `pnpm check:changed`
  * pass on HEAD's tree (its stamp, gate-stamp.mjs), which tested every
  * package the change affects, or without one every check `main` requires
- * green on HEAD's exact commit in CI (two `gh api` calls), and notes how
+ * green on HEAD's exact commit in CI (`gh api --paginate`), and notes how
  * canary verification proves each story the change touches. It builds and
  * measures nothing.
  */
@@ -253,33 +253,52 @@ const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
 };
 
 /**
- * @typedef {Readonly<{ conclusion?: string | null; id: number; name: string; status: string }>} CheckRun
- * @typedef {Readonly<{ error: string } | { required: ReadonlyArray<string>; runs: ReadonlyArray<CheckRun> }>} CiState
+ * @typedef {Readonly<{ appId?: number | null; conclusion?: string | null; id: number; name: string; status: string }>} CheckRun
+ * @typedef {Readonly<{ context: string; integrationId?: number | null }>} RequiredCheck
+ * @typedef {Readonly<{ error: string } | { required: ReadonlyArray<RequiredCheck>; runs: ReadonlyArray<CheckRun>; total: number }>} CiState
  * @typedef {Readonly<{ green: true } | { green: false; reason: string }>} CiProof
  */
 
 /**
+ * The newest run of a required check on HEAD, from the app the rule names
+ * when it names one. @param {ReadonlyArray<CheckRun>} runs @param {RequiredCheck} check
+ */
+const latestRun = (runs, { context, integrationId }) =>
+  runs
+    .filter(
+      (run) =>
+        run.name === context &&
+        (typeof integrationId !== "number" || run.appId === integrationId),
+    )
+    .toSorted((first, second) => second.id - first.id)
+    .at(0);
+
+/**
  * Whether CI proves HEAD in place of the full gate's stamp: the latest run
- * of every check the base branch requires succeeded on HEAD's exact commit.
- * A pending, failed or missing check is no proof, and neither is CI that
- * `gh` failed to read.
+ * of every check the base branch requires, from the app the rule names,
+ * succeeded on HEAD's exact commit. A pending, failed or missing check is
+ * no proof, and neither is CI that `gh` failed to read in full.
  * @param {CiState} ci
  * @returns {CiProof}
  */
 export const ciProof = (ci) => {
   if ("error" in ci)
     return { green: false, reason: `CI could not be read (${ci.error})` };
+  if (ci.runs.length < ci.total)
+    return {
+      green: false,
+      reason: `GitHub lists ${String(ci.total)} check runs on HEAD and returned ${String(ci.runs.length)}`,
+    };
   if (ci.required.length === 0)
     return { green: false, reason: "the base branch requires no check" };
-  const open = ci.required.flatMap((name) => {
-    const [latest] = ci.runs
-      .filter((run) => run.name === name)
-      .toSorted((first, second) => second.id - first.id);
-    if (latest === undefined) return [`"${name}" is missing`];
-    if (latest.status !== "completed") return [`"${name}" is ${latest.status}`];
+  const open = ci.required.flatMap((check) => {
+    const latest = latestRun(ci.runs, check);
+    const name = `"${check.context}"`;
+    if (latest === undefined) return [`${name} is missing`];
+    if (latest.status !== "completed") return [`${name} is ${latest.status}`];
     return latest.conclusion === "success"
       ? []
-      : [`"${name}" is ${latest.conclusion ?? "unfinished"}`];
+      : [`${name} is ${latest.conclusion ?? "unfinished"}`];
   });
   return open.length === 0
     ? { green: true }
@@ -340,40 +359,52 @@ export const gateVerdict = ({ ci, dirty, head, scope, stamp }) => {
   );
 };
 
+/** @typedef {(arguments_: ReadonlyArray<string>) => Readonly<{ status: number | null; stderr: string; stdout: string }>} GhRunner */
+
 /**
- * A GitHub API read through `gh`; its `--jq` result as JSON.
- * @param {string} root @param {string} path @param {string} query
+ * Every page of a GitHub API read through `gh --paginate`, as the JSON
+ * values its `--jq` query prints, one per line.
+ * @param {GhRunner} gh @param {string} path @param {string} query
+ * @returns {ReadonlyArray<Record<string, unknown>>}
  */
-const githubJson = (root, path, query) => {
-  const result = runCommand({
-    arguments: ["api", path, "--jq", query],
-    command: "gh",
-    cwd: root,
-  });
+const githubValues = (gh, path, query) => {
+  const result = gh(["api", "--paginate", path, "--jq", query]);
   if (result.status !== 0)
     throw new Error(result.stderr.trim() || `gh api ${path} failed`);
-  return /** @type {unknown} */ (JSON.parse(result.stdout));
+  const values = result.stdout
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => /** @type {unknown} */ (JSON.parse(line)));
+  return /** @type {ReadonlyArray<Record<string, unknown>>} */ (values);
 };
 
 /**
- * The checks `main` requires and the check runs on `head`, in two calls.
- * @param {string} root @param {string} head @returns {CiState}
+ * The checks `main` requires and every check run on `head`, with the count
+ * GitHub gives for them; one `gh` call per list unless it spans pages.
+ * @param {GhRunner} gh @param {string} head @returns {CiState}
  */
-const ciState = (root, head) => {
+export const ciState = (gh, head) => {
   try {
-    const required = githubJson(
-      root,
-      "repos/{owner}/{repo}/rules/branches/main",
-      '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]',
+    const required = githubValues(
+      gh,
+      "repos/{owner}/{repo}/rules/branches/main?per_page=100",
+      '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | {context, integrationId: .integration_id}',
     );
-    const runs = githubJson(
-      root,
+    const listed = githubValues(
+      gh,
       `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`,
-      "[.check_runs[] | {conclusion, id, name, status}]",
+      "{total: .total_count}, (.check_runs[] | {appId: .app.id, conclusion, id, name, status})",
     );
+    const totals = listed.flatMap(({ total }) =>
+      typeof total === "number" ? [total] : [],
+    );
+    if (totals.length === 0) throw new Error("no check run count");
     return {
-      required: /** @type {ReadonlyArray<string>} */ (required),
-      runs: /** @type {ReadonlyArray<CheckRun>} */ (runs),
+      required: /** @type {ReadonlyArray<RequiredCheck>} */ (required),
+      runs: /** @type {ReadonlyArray<CheckRun>} */ (
+        /** @type {unknown} */ (listed.filter((value) => !("total" in value)))
+      ),
+      total: Math.max(...totals),
     };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
@@ -383,7 +414,17 @@ const ciState = (root, head) => {
 /** @param {Readonly<{ base: string; head: string; root: string }>} input */
 const gateFindings = ({ base, head, root }) =>
   gateVerdict({
-    ci: () => ciState(root, head),
+    ci: () =>
+      ciState(
+        (arguments_) =>
+          runCommand({
+            arguments: [...arguments_],
+            command: "gh",
+            cwd: root,
+            timeoutMilliseconds: 60_000,
+          }),
+        head,
+      ),
     dirty: git(root, ["status", "--porcelain"]).trim() !== "",
     head,
     scope: describeScope(
