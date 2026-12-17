@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 /**
  * Whether a Turborepo run did every task it planned. turbo 2 exits 0 when a
@@ -33,19 +34,26 @@ const missingScript = "<NONEXISTENT>";
 const isCount = (value) => Number.isInteger(value) && Number(value) >= 0;
 
 /**
- * The summary path the run printed, when it lies in the root's
- * `.turbo/runs`: the one file this run owns.
+ * The summary path the run printed last, when it names a regular file
+ * whose real path lies directly in the root's real `.turbo/runs`: the one
+ * file this run owns. turbo colors the line under `FORCE_COLOR` or
+ * `--color` and prints real paths, so a symlinked checkout still matches.
  * @param {string} output @param {string} root
  */
 const reportedSummary = (output, root) => {
-  const reported = [...output.matchAll(/^\s*Summary:\s+(\S.*\.json)\s*$/gmu)]
+  const lines = stripVTControlCharacters(output);
+  const reported = [...lines.matchAll(/^\s*Summary:\s+(\S.*\.json)\s*$/gmu)]
     .map(([, path = ""]) => resolve(root, path))
     .at(-1);
   if (reported === undefined) return;
-  const inRuns = relative(join(root, ".turbo", "runs"), reported);
-  return inRuns === "" || inRuns.startsWith("..") || inRuns.includes(sep)
-    ? undefined
-    : reported;
+  try {
+    const runs = realpathSync(join(root, ".turbo", "runs"));
+    const owned =
+      lstatSync(reported).isFile() && dirname(realpathSync(reported)) === runs;
+    return owned ? reported : undefined;
+  } catch {
+    return;
+  }
 };
 
 /**

@@ -8,6 +8,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -24,15 +25,18 @@ import { planGate, runSteps } from "./check-changed.mjs";
  * lists a script a package lacks as `<NONEXISTENT>`, which the run never
  * counts. With `--summarize` it writes its run summary to `.turbo/runs` and
  * prints the path on stdout, also when a SIGTERM stops it, and it then exits
- * 0. The summary counts cache hits apart from `success`.
+ * 0. The summary counts cache hits apart from `success`. Under `FORCE_COLOR`
+ * it prints the line in bold, and it prints the real path of its directory.
  */
 const fakeTurbo = `#!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 const mode = process.env.FAKE_TURBO_MODE ?? "";
 const task = (taskId, command) => ({ command, package: taskId.split("#")[0], task: taskId.split("#")[1], taskId });
-if (process.argv.includes("--dry=json")) {
+const dry = process.argv.indexOf("--dry=json");
+const marker = process.argv.indexOf("--");
+if (dry !== -1 && (marker === -1 || dry < marker)) {
   if (mode === "unplanned") process.exit(1);
   const tasks = [task("a#lint", "eslint ."), task("a#test", "node --test"), task("b#build", "tsc -b"), task("c#build", "<NONEXISTENT>")];
   process.stdout.write(JSON.stringify({ id: "dry", tasks, turboVersion: "2.11.13" }));
@@ -40,19 +44,31 @@ if (process.argv.includes("--dry=json")) {
 }
 const executions = {
   between: { attempted: 2, cached: 0, failed: 0, success: 2 },
+  colored: { attempted: 3, cached: 2, failed: 0, success: 1 },
   complete: { attempted: 3, cached: 2, failed: 0, success: 1 },
+  decoy: { attempted: 3, cached: 0, failed: 0, success: 2 },
   elsewhere: { attempted: 3, cached: 0, failed: 0, success: 3 },
-  failed: { attempted: 3, cached: 0, failed: 1, success: 2 },
+  exited: { attempted: 3, cached: 0, failed: 0, success: 3 },
+  failed: { attempted: 3, cached: 1, failed: 1, success: 2 },
   signal: { attempted: 3, cached: 0, failed: 0, success: 2 },
   silent: { attempted: 3, cached: 0, failed: 0, success: 3 },
+  symlink: { attempted: 3, cached: 0, failed: 0, success: 3 },
   unplanned: { attempted: 3, cached: 0, failed: 0, success: 3 },
 };
+const esc = String.fromCharCode(27);
 const summarize = () => {
   if (!process.argv.includes("--summarize")) return;
-  const path = mode === "elsewhere" ? resolve("outside.json") : resolve(".turbo/runs/" + String(process.pid) + ".json");
+  const outside = mode === "elsewhere" || mode === "symlink";
+  const written = outside ? resolve("outside.json") : resolve(".turbo/runs/" + String(process.pid) + ".json");
   mkdirSync(".turbo/runs", { recursive: true });
-  writeFileSync(path, JSON.stringify({ execution: { ...executions[mode], exitCode: 0 } }));
-  if (mode !== "silent") console.log("  Summary:    " + path);
+  writeFileSync(written, JSON.stringify({ execution: { ...executions[mode], exitCode: 0 } }));
+  const path = mode === "symlink" ? resolve(".turbo/runs/sym.json") : written;
+  if (mode === "symlink") symlinkSync(written, path);
+  if (mode === "decoy") console.log("Summary:    " + resolve(".turbo/runs/other.json"));
+  const line = "  Summary:    " + path;
+  if (mode === "colored" || mode === "decoy") console.log(esc + "[1m" + line.trim() + esc + "[0m");
+  else if (mode !== "silent") console.log(line);
+  if (mode === "exited") process.exit(1);
 };
 if (mode === "signal" || mode === "between") {
   process.on("SIGTERM", () => {
@@ -97,11 +113,15 @@ const scratchTurbo = (context) => {
 
 /**
  * A scratch root with the fake turbo, and the gate's packages step pointed
- * at it in `mode`; `errors` reads what the gate printed as errors.
+ * at it in `mode`, run from a symlink to the root when `linked`, with
+ * `extra` arguments; `errors` reads what the gate printed as errors.
  * @param {import("node:test").TestContext} context @param {string} mode
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; linked?: boolean }>} [options]
  */
-const packagesRun = (context, mode) => {
+const packagesRun = (context, mode, { extra = [], linked = false } = {}) => {
   const { root, turbo } = scratchTurbo(context);
+  const from = linked ? join(root, "link") : root;
+  if (linked) symlinkSync(root, from);
   const step = packagesStep({
     kind: "packages",
     names: ["@maiaos/cli"],
@@ -114,7 +134,18 @@ const packagesRun = (context, mode) => {
     errors: () =>
       errors.mock.calls.map(({ arguments: [line] }) => String(line)),
     root,
-    run: () => runSteps([{ ...step, command: turbo, environment }], root),
+    run: () =>
+      runSteps(
+        [
+          {
+            ...step,
+            arguments: [...step.arguments, ...extra],
+            command: turbo,
+            environment,
+          },
+        ],
+        from,
+      ),
   };
 };
 
@@ -171,11 +202,53 @@ void test("fails a run that reports no summary in .turbo/runs, or a failed task"
   assert.ok(existsSync(join(elsewhere.root, "outside.json")), "kept");
   const failed = packagesRun(context, "failed");
   assert.equal(failed.run(), 1);
-  assert.match(failed.errors()[0] ?? "", /2 of 3 planned task\(s\), 1 failed/u);
+  assert.match(failed.errors()[0] ?? "", /3 of 3 planned task\(s\), 1 failed/u);
+  const exited = packagesRun(context, "exited");
+  assert.equal(exited.run(), 1, "turbo exited 1");
+  assert.deepEqual(readdirSync(join(exited.root, ".turbo", "runs")), []);
 });
 
 void test("fails a run whose tasks turbo cannot plan", (context) => {
   const unplanned = packagesRun(context, "unplanned");
   assert.equal(unplanned.run(), 1);
   assert.match(unplanned.errors()[0] ?? "", /could not list the tasks/u);
+});
+
+void test("reads a summary line that FORCE_COLOR wraps in escapes", (context) => {
+  const colored = packagesRun(context, "colored");
+  assert.equal(colored.run(), 0);
+  assert.deepEqual(readdirSync(join(colored.root, ".turbo", "runs")), []);
+});
+
+void test("passes a run from a symlinked checkout, as turbo prints real paths", (context) => {
+  const linked = packagesRun(context, "complete", { linked: true });
+  assert.equal(linked.run(), 0);
+  assert.deepEqual(readdirSync(join(linked.root, ".turbo", "runs")), []);
+});
+
+void test("lists the plan with --dry=json before turbo's -- marker", (context) => {
+  const passed = packagesRun(context, "complete", { extra: ["--", "-x"] });
+  assert.equal(passed.run(), 0);
+});
+
+void test("judges turbo's own summary line, not an earlier line a task printed", (context) => {
+  const decoy = packagesRun(context, "decoy");
+  const runs = join(decoy.root, ".turbo", "runs");
+  mkdirSync(runs, { recursive: true });
+  writeFileSync(
+    join(runs, "other.json"),
+    JSON.stringify({
+      execution: { attempted: 3, cached: 0, failed: 0, success: 3 },
+    }),
+  );
+  assert.equal(decoy.run(), 1);
+  assert.match(decoy.errors()[0] ?? "", /finished 2 of 3 planned task/u);
+  assert.deepEqual(readdirSync(runs), ["other.json"]);
+});
+
+void test("refuses a summary in .turbo/runs that links outside it", (context) => {
+  const linked = packagesRun(context, "symlink");
+  assert.equal(linked.run(), 1);
+  assert.match(linked.errors()[0] ?? "", /no readable run summary/u);
+  assert.ok(existsSync(join(linked.root, "outside.json")), "kept");
 });
