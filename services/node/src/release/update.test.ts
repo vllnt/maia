@@ -19,6 +19,8 @@ import {
   names,
   NIGHTLY_1,
   NIGHTLY_2,
+  NIGHTLY_3,
+  NIGHTLY_4,
   platformLayer,
   PROFILE,
   type ReleaseWorld,
@@ -31,8 +33,9 @@ import {
 
 import { FreeSpace } from "./disk/index.js";
 import { encodeSelection } from "./layout.js";
+import { pruneVersions, REMOVING_PREFIX } from "./prune.js";
 import type { ReleaseSource } from "./source.js";
-import { STAGING_PREFIX, withInstallLock } from "./store.js";
+import { homeFacts, STAGING_PREFIX, withInstallLock } from "./store.js";
 import {
   COMMIT_BYTES,
   INSTALL_PEAK_BYTES,
@@ -263,6 +266,142 @@ const binOnItsOwnDevice = Layer.mergeAll(
 );
 
 layer(platformLayer)("maia-node release update", (it) => {
+  it.effect(
+    "each applied update keeps the selected and the previous version alone",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([]);
+        const update = updateOn(world);
+        yield* update(NIGHTLY_1, yes);
+        yield* update(NIGHTLY_2, yes);
+
+        const third = yield* update(NIGHTLY_3, yes);
+
+        expect(third.pruned?.removed).toEqual([NIGHTLY_1]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_2,
+          NIGHTLY_3,
+        ]);
+        expect(yield* selectionOf(world)).toMatchObject({
+          current: NIGHTLY_3,
+          previous: NIGHTLY_2,
+        });
+      }),
+  );
+
+  it.effect(
+    "a refused update still removes what the home no longer keeps",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2, NIGHTLY_3]);
+        yield* setVerdict(world, "diverged");
+
+        yield* refusalOf(updateOn(world)(NIGHTLY_4, yes));
+
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_4,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a preview and an unfinished apply keep a target that is not the newest; an unreadable expiry keeps everything",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_4]);
+        yield* updateOn(world)(NIGHTLY_2, none);
+        const record = yield* soleRecord(world);
+        const pruneWith = (changes: Partial<typeof record>) =>
+          writeUpdate(world.layout, { ...record, ...changes }).pipe(
+            Effect.andThen(
+              pruneVersions(world.layout, {
+                command: [],
+                facts: homeFacts(world.layout, listUpdates),
+              }),
+            ),
+            Effect.provide(platformLayer),
+          );
+        const kept = {
+          reason: "an unfinished update targets it",
+          version: NIGHTLY_2,
+        };
+
+        expect((yield* pruneWith({})).kept).toContainEqual(kept);
+        expect(
+          (yield* pruneWith({
+            expiresAt: "1969-12-31T00:00:00.000Z",
+            phase: "applying",
+          })).kept,
+        ).toContainEqual(kept);
+        const unreadable = yield* pruneWith({ expiresAt: "not a time" });
+
+        expect(unreadable.skipped).toBe(
+          "An update record has an unreadable expiry. Nothing was removed.",
+        );
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
+          NIGHTLY_4,
+        ]);
+      }),
+  );
+
+  it.effect("an expired preview no longer keeps its target", () =>
+    Effect.gen(function* () {
+      const world = yield* selectedAt([NIGHTLY_1]);
+      yield* updateOn(world)(NIGHTLY_2, none);
+      yield* updateOn(world)(NIGHTLY_3, none);
+      yield* Effect.forEach(
+        yield* recordsOf(world),
+        (record) =>
+          writeUpdate(world.layout, {
+            ...record,
+            expiresAt: "1969-12-31T00:00:00.000Z",
+          }),
+        { discard: true },
+      ).pipe(Effect.provide(platformLayer));
+
+      const applied = yield* updateOn(world)(NIGHTLY_4, yes);
+
+      expect(applied.pruned?.removed).toEqual([NIGHTLY_2, NIGHTLY_3]);
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([
+        NIGHTLY_1,
+        NIGHTLY_4,
+      ]);
+    }),
+  );
+
+  it.effect("a version it cannot remove does not fail the update", () =>
+    Effect.gen(function* () {
+      const world = yield* seeded([]);
+      const update = updateOn(world);
+      yield* update(NIGHTLY_1, yes);
+      yield* update(NIGHTLY_2, yes);
+
+      const third = yield* update(NIGHTLY_3, yes, {
+        files: fullDisk(new RegExp(`/\\${REMOVING_PREFIX}`, "u")),
+      });
+
+      expect(third).toMatchObject({
+        applied: true,
+        state: "selected_pending_restart",
+      });
+      expect(third.pruned?.failed).toContainEqual({
+        error: expect.stringContaining("No space left"),
+        version: NIGHTLY_1,
+      });
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([
+        NIGHTLY_1,
+        NIGHTLY_2,
+        NIGHTLY_3,
+      ]);
+      expect(
+        (yield* recordsOf(world)).find(({ to }) => to === NIGHTLY_3)?.phase,
+      ).toBe("selected");
+    }),
+  );
+
   it.effect(
     "a preview installs the target, records the plan and selects nothing",
     () =>

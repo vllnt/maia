@@ -23,6 +23,7 @@ import {
   versionDirectory,
 } from "./layout.js";
 import { requireNoLivePnpm, runPnpmInstall } from "./pnpm.js";
+import { prunedAfter, type PruneReport } from "./prune.js";
 import {
   decodeInstallRecord,
   decodeJournal,
@@ -41,6 +42,7 @@ import { ReleaseSource } from "./source.js";
 import {
   ensureHome,
   failedTo,
+  homeFacts,
   INSTALL_RECORD_FILE,
   isSymlink,
   isTemporaryOf,
@@ -51,6 +53,7 @@ import {
   STAGING_PREFIX,
   syncDirectory,
   syncTree,
+  type UpdateLister,
   withInstallLock,
 } from "./store.js";
 
@@ -62,8 +65,30 @@ const UNPACK_DEADLINE = "5 minutes";
 
 export type InstallResult = {
   readonly alreadyInstalled: boolean;
+  /** The installs the command removed afterwards and why each other one stays. */
+  readonly pruned?: PruneReport;
   readonly record: InstallRecord;
 };
+
+/**
+ * Under the install lock, after an install whatever its outcome: the
+ * clean-up, which keeps the version the command installed. It needs the
+ * update records, which the caller lists (`list`); without them the install
+ * removes nothing.
+ */
+const thenPrune =
+  (layout: ReleaseLayout, list: undefined | UpdateLister) =>
+  <TError, TServices>(
+    install: Effect.Effect<InstallResult, TError, TServices>,
+  ) =>
+    list === undefined
+      ? install
+      : install.pipe(
+          prunedAfter(layout, {
+            command: (result: InstallResult) => [result.record.version],
+            facts: homeFacts(layout, list),
+          }),
+        );
 
 export const resolveRequest = (request: string) =>
   request === "nightly" || request === "canary"
@@ -451,6 +476,8 @@ export const resolveHome = (layout: ReleaseLayout) =>
  */
 export const installRelease = (input: {
   readonly layout: ReleaseLayout;
+  /** Lists the update records, so the clean-up after the install keeps their targets; without it the install removes nothing. */
+  readonly listUpdates?: UpdateLister;
   readonly platform: string;
   readonly request: string;
 }) =>
@@ -462,6 +489,7 @@ export const installRelease = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(installLocked(layout, version)),
+        thenPrune(layout, input.listUpdates),
       ),
     );
   });
@@ -571,6 +599,8 @@ const populateFromArchive = (
 export const installReleaseFromArchive = (input: {
   readonly archive: string;
   readonly layout: ReleaseLayout;
+  /** As for `installRelease`. */
+  readonly listUpdates?: UpdateLister;
   readonly platform: string;
   readonly version: string;
 }) =>
@@ -590,6 +620,7 @@ export const installReleaseFromArchive = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(unlessInstalled(layout, version, install)),
+        thenPrune(layout, input.listUpdates),
       ),
     );
   });

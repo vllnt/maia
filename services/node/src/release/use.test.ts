@@ -627,6 +627,8 @@ layer(platformLayer)("maia-node release use", (it) => {
     () =>
       Effect.gen(function* () {
         const world = yield* seeded();
+        // NIGHTLY_1 first: as the previous version, it stays installed after the switch to CANARY_2.
+        yield* use(world, NIGHTLY_1);
         yield* use(world, CANARY_2);
 
         const exits = yield* Effect.all(

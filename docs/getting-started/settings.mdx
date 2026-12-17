@@ -56,7 +56,7 @@ A call that fails because the server's certificate is not signed by a trusted au
 
 `log.level` is `error`, `warn`, `info` or `debug`: the least severe record that the Node and the CLI write. It has no variable.
 
-`maia-node` applies it to every command except `help` and `version`, which never read the file. The `maia` command applies it to the commands that talk to a Node, and not to `help`, `version` or the local commands.
+`maia-node` applies it to every command except `help`, `version` and a command group's `--help` (such as `maia-node release --help`), which never read the file, wherever `--json` stands. The `maia` command applies it to the commands that talk to a Node, and not to `help`, `version` or the local commands.
 
 ## Telemetry
 

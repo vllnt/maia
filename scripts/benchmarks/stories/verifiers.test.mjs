@@ -65,6 +65,23 @@ test.after(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
 const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
+
+/**
+ * A cases module's runner record, written for the verifier to read: the
+ * story's own, or one a failure gives in its place.
+ * @param {string} id @param {unknown} record @param {string} name
+ */
+const caseRecord = (id, record, name) => {
+  const path = join(scratch, `${id}-${name}.json`);
+  writeFileSync(path, JSON.stringify(record));
+  return path;
+};
+
+/** The record a cases module gives its verifier, if any. @param {string} id */
+const casesExpected = (id) => {
+  const record = CASES.get(id)?.record;
+  return record === undefined ? undefined : caseRecord(id, record, "record");
+};
 /** What a published canary's CLI answered the audit-trail verifier, recorded after the story's changes. @type {World} */
 const auditTrail = /** @type {World} */ (
   JSON.parse(
@@ -711,6 +728,18 @@ const reachProc = writeProc(
   nodeReach.proc.foreign,
 );
 
+/** What the setup-file runner recorded and the replies its Node gave the verifier, as a `canary-verify` run with `record` on kept them from the published packages (`setup-file.test.mjs` plants its mistakes). */
+const setupFile = /** @type {{ record: unknown; world: World }} */ (
+  JSON.parse(
+    readFileSync(
+      join(stories, "../../fixtures/bench-stories/setup-file.json"),
+      "utf8",
+    ),
+  )
+);
+const setupFileRun = join(scratch, "setup-file-run.json");
+writeFileSync(setupFileRun, JSON.stringify(setupFile.record));
+
 /** What a published canary did and answered in the provider-connect story: the run's record and the control Node's replies to the verifier's reads. */
 const providerConnect = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
@@ -783,6 +812,7 @@ const worldOf = (id) =>
     ["restore-source-stopped", restoredWorld],
     ["resume-after-kill", restartWorld],
     ["resume-after-restart", restartWorld],
+    ["setup-file", setupFile.world],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
   ]).get(id) ??
   healthyWorld(worldSize(id));
@@ -976,7 +1006,7 @@ const MORE_REFUSALS = [
   [
     "node.max_active_sessions",
     "fake-planted-value",
-    "the value must be a number",
+    'the value must be a "double-quoted string", a number, true or false',
   ],
   ["node.auto_resume_limit", "98765", "Expected a value between 0 and 100"],
   ["node.compile_cache", FAKE_QUOTED, "Expected boolean"],
@@ -985,11 +1015,15 @@ const MORE_REFUSALS = [
     "98765",
     "Expected a value between 1 and 64",
   ],
-  ["node.editor_arguments", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.editor_arguments",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^\P{Cc}*\{path\}\P{Cc}*$`,
+  ],
   [
     "node.editor_command",
     '"fake-planted-value editor"',
-    "Expected a string matching",
+    String.raw`Expected a string matching the RegExp ^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$`,
   ],
   ["node.headless_approvals", FAKE_QUOTED, 'Expected "on" | "off"'],
   ["node.headroom_enabled", FAKE_QUOTED, "Expected boolean"],
@@ -1005,16 +1039,24 @@ const MORE_REFUSALS = [
   [
     "node.panel_origin",
     '"http://fake-planted-value.example.com"',
-    "Expected one https origin",
+    "Expected one https origin, as `https://host` or `https://host:port`, with no user, path, query or fragment",
   ],
-  ["node.port_range", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.port_range",
+    FAKE_QUOTED,
+    "Expected a string matching the RegExp ^[0-9]{4,5}-[0-9]{4,5}$",
+  ],
   ["node.secret_store", FAKE_QUOTED, 'Expected "local" | "managed"'],
   [
     "node.turn_attachment_max_bytes",
     "987650",
     "Expected a value between 1 and 524288",
   ],
-  ["node.turn_attachment_types", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "node.turn_attachment_types",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^ *(?:image\/(?:gif|jpeg|png|svg\+xml|webp)|text\/html)(?: *, *(?:image\/(?:gif|jpeg|png|svg\+xml|webp)|text\/html))* *$`,
+  ],
   [
     "node.warn_memory_available_percent",
     "98765",
@@ -1026,8 +1068,16 @@ const MORE_REFUSALS = [
     `"${"fake-planted-value".repeat(250)}"`,
     "Expected a value with a length between 1 and 4096",
   ],
-  ["network.https_proxy", FAKE_QUOTED, "Expected a string matching"],
-  ["runtime.root", FAKE_QUOTED, "Expected a string matching"],
+  [
+    "network.https_proxy",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^https?:\/\/\S+$`,
+  ],
+  [
+    "runtime.root",
+    FAKE_QUOTED,
+    String.raw`Expected a string matching the RegExp ^(?:\/|[A-Za-z]:[\\/]|\\\\)`,
+  ],
   ["telemetry.enabled", FAKE_QUOTED, "Expected boolean"],
 ].map(([key = "", value = "", message = ""]) => refusalOf(key, value, message));
 /** The node-settings runner's record of a Node that kept its promise. @type {SettingsRun} */
@@ -1057,7 +1107,7 @@ const SETTINGS_RUN = {
     rootTooLong: {
       code: 70,
       output:
-        "runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\n",
+        "maia-node: runtime.root in config.toml is too long for a Unix-domain socket: the socket path must stay within 100 bytes.\nRun 'maia-node --help' for usage.\n",
       timedOut: false,
     },
     running: 0,
@@ -1096,9 +1146,9 @@ const SETTINGS_RUN = {
   },
   setup: {
     afterTamper: { connections: 0, projects: 0 },
-    appliedDigest: "sha256:51f0",
-    digest: "sha256:9a2c",
-    previewed: "sha256:51f0",
+    appliedDigest: `sha256:${"51f0".repeat(16)}`,
+    digest: `sha256:${"9a2c".repeat(16)}`,
+    previewed: `sha256:${"51f0".repeat(16)}`,
     project: "repository",
     slots: 3,
     tampered: {
@@ -1131,10 +1181,12 @@ const codexAccount = (maxConcurrentSessions, connectionId = "conn_codex") =>
   ok("connection list", {
     items: [
       {
+        configRoot: { kind: "system-default" },
         connectionId,
         executor: "codex-cli",
         maxConcurrentSessions,
         name: "codex",
+        state: "enabled",
       },
     ],
   });
@@ -1360,6 +1412,7 @@ const RECORDS = {
   sandbox: sandboxRun,
   secrets: secretsRun,
   ["session-worktrees"]: treesRun,
+  ["setup-file"]: setupFileRun,
 };
 
 /**
@@ -1371,7 +1424,7 @@ const RECORDS = {
 const verify = (id, overrides = {}) => {
   const options = {
     cli,
-    expected: RECORDS[id],
+    expected: RECORDS[id] ?? casesExpected(id),
     faults: FAULTS.join(","),
     fixture: passing,
     sandbox: SANDBOX_WORLD,
@@ -2014,6 +2067,7 @@ const MUTATIONS = [
     ],
   ],
   ["node-settings", [["node status", nodeStatus(8)]]],
+  ["setup-file", [["connection list", ok("connection.list", { items: [] })]]],
   ["long-task", [[LIST, list(stuck)]]],
   ["multi-repository", [[LIST, list(stuck)]]],
   [
@@ -2115,12 +2169,20 @@ void test("without a CLI only the uninstall story passes", () => {
   });
 });
 
-/** The built-in mutations, then each cases module's first failure. @type {ReadonlyArray<readonly [string, World]>} */
+/**
+ * The verifier's record for a failure that gives one in place of the
+ * story's. @param {string} id @param {unknown} record
+ */
+const recordOf = (id, record) =>
+  record === undefined ? {} : { expected: caseRecord(id, record, "failure") };
+
+/** The built-in mutations, then each cases module's first failure, each with the record its verifier reads in place of the story's. @type {ReadonlyArray<readonly [string, World, Readonly<{ expected?: string }>]>} */
 const EVERY_MUTATION = [
-  ...MUTATIONS,
-  ...discovered.map(
-    ({ failures, id }) => /** @type {const} */ ([id, failures[0]?.[1] ?? []]),
-  ),
+  ...MUTATIONS.map(([id, replies]) => /** @type {const} */ ([id, replies, {}])),
+  ...discovered.map(({ failures, id }) => {
+    const [, replies = [], record] = failures[0] ?? [];
+    return /** @type {const} */ ([id, replies, recordOf(id, record)]);
+  }),
 ];
 
 void test("every story fails when its own outcome is missing", () => {
@@ -2133,9 +2195,9 @@ void test("every story fails when its own outcome is missing", () => {
     [],
     "a story needs an entry in MUTATIONS or a cases module with failures",
   );
-  EVERY_MUTATION.forEach(([id, replies]) => {
+  EVERY_MUTATION.forEach(([id, replies, record]) => {
     const world = patched(worldOf(id), replies);
-    const { reason, status } = verify(id, { world });
+    const { reason, status } = verify(id, { world, ...record });
     assert.equal(status, 1, `${id} still passes: ${reason ?? "no reason"}`);
   });
   settled.forEach((id) => {
@@ -2552,9 +2614,10 @@ void test("each story's own cases pass on their world and fail each planted chan
   CASES.forEach(({ failures, world }, id) => {
     const { reason, status } = verify(id, { world });
     assert.equal(status, 0, `${id}: ${reason ?? "no reason"}`);
-    const missed = failures.flatMap(([expected, replies]) => {
+    const missed = failures.flatMap(([expected, replies, record]) => {
       const { reason: said = "", status: code } = verify(id, {
         world: patched(world, replies),
+        ...recordOf(id, record),
       });
       return code === 1 && expected.test(said)
         ? []
@@ -4057,7 +4120,14 @@ const SETTINGS_FAILURES = [
       [
         "connection list",
         ok("connection list", {
-          items: [{ executor: "codex-cli", maxConcurrentSessions: 3 }],
+          items: [
+            {
+              configRoot: { kind: "system-default" },
+              executor: "codex-cli",
+              maxConcurrentSessions: 3,
+              state: "enabled",
+            },
+          ],
         }),
       ],
       [

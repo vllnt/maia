@@ -21,6 +21,7 @@ export {
   RELEASE_MANIFEST,
   type ReleaseLayout,
 } from "./layout.js";
+export { type PruneReport } from "./prune.js";
 export { sha256Hex } from "./records.js";
 export {
   publicBytesFetcher,
