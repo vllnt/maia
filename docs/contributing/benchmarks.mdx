@@ -1791,8 +1791,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   (`maia node update apply default --dry-run`); sets `notify` over that
   file; pauses updates with a reason, reads `maia node update show`,
   previews an install now again, and resumes. It records each command's
-  exit code, its error's code and message, or the fields of its answer
-  the verifier reads (`MAIA_BENCH_EXPECTED`). The verifier
+  exit code, and its error's code and message or its answer
+  (`MAIA_BENCH_EXPECTED`). The verifier
   (`stories/verifiers/update-policy.mjs`) checks that each planned step
   ran once and in order; that the policy reads `automatic` until the
   set, which answers `notify` at a later revision the next read
