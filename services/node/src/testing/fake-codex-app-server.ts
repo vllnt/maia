@@ -11,10 +11,18 @@ export const FAKE_CODEX_HANG_MARKER = "FAKE-CODEX-HANG";
  * which reports a command's end after its turn ended, as Codex does for a
  * command its model left running. In `deaf-interrupt`, a turn whose input
  * names {@link FAKE_CODEX_HANG_MARKER} never ends, whatever Maia asks.
+ * `--version` prints the version it reports at `initialize` (0.147.0 in
+ * `old`, else 0.153.4) and exits before it logs a launch, as a Node runs it
+ * before it plans the fake's approval.
  */
 export const FAKE_CODEX_APP_SERVER_SOURCE = `
 import { appendFileSync, writeFileSync } from "node:fs";
 const [log, mode, ...argv] = process.argv.slice(2);
+const version = mode === "old" ? "0.147.0" : "0.153.4";
+if (argv[0] === "--version") {
+  process.stdout.write("codex-cli " + version + "\\n");
+  process.exit(0);
+}
 writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null, ...(process.env.MAIA_PORTS === undefined ? {} : { MAIA_PORTS: process.env.MAIA_PORTS }), ...(process.env.PORT === undefined ? {} : { PORT: process.env.PORT }) } }));
 appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null, pid: process.pid }) + "\\n");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
@@ -43,7 +51,6 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "initialize" && mode === "exit-at-start") {
       process.exit(3);
     } else if (message.method === "initialize") {
-      const version = mode === "old" ? "0.147.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });

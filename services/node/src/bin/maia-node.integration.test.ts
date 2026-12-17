@@ -39,6 +39,7 @@ import {
   builtNodeHomeEnvironment,
   uncachedNodeHome,
 } from "../testing/built-node-environment.js";
+import { installDetectFakes } from "../testing/detect-fakes.js";
 
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,
@@ -54,7 +55,6 @@ import {
   summarizeSamples,
   writeStartupBenchmarkEvidence,
 } from "./testing/benchmark-evidence.js";
-import { installDetectFakes } from "./testing/detect-fakes.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),

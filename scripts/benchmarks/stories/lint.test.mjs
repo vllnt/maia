@@ -39,6 +39,7 @@ const lint = (files, verifiers = ["install"]) => {
   try {
     mkdirSync(join(root, "verifiers"));
     mkdirSync(join(root, "kpis"));
+    mkdirSync(join(root, "cases"));
     verifiers.forEach((id) => {
       writeFileSync(join(root, "verifiers", `${id}.mjs`), "");
     });
@@ -207,5 +208,32 @@ void test("a story's KPI module never imports measure.mjs, which loads it", () =
       ["kpis/install.mjs", 'import { KPIS } from "../../measure.mjs";\n'],
     ]).findings,
     ["kpis/install.mjs: kpi: imports measure.mjs, which loads this module"],
+  );
+});
+
+void test("a story's cases module needs the story's YAML and verifier, and never imports the tests that load it", () => {
+  const cases = "export const world = [];\n";
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["cases/install.mjs", cases],
+    ]).findings,
+    [],
+  );
+  assert.deepEqual(
+    lint(
+      [
+        ["install.yaml", story()],
+        ["other.yaml", story({ id: "other", verifier: "verifiers/other.mjs" })],
+        ["cases/other.mjs", cases],
+        ["cases/gone.mjs", 'import "../verifiers.test.mjs";\n'],
+      ],
+      ["install", "other"],
+    ).findings,
+    [
+      "cases/gone.mjs: cases: no story gone.yaml",
+      "cases/gone.mjs: cases: no verifier verifiers/gone.mjs",
+      "cases/gone.mjs: cases: imports verifiers.test.mjs, which loads this module",
+    ],
   );
 });

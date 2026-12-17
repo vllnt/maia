@@ -52,13 +52,28 @@ const comparePrerelease = (
   return differing ?? order(left.length, right.length);
 };
 
-/** Whether `candidate` outranks `installed` by semantic version precedence; an unreadable version is never newer. */
-export const isNewer = (candidate: string, installed: string): boolean => {
-  const next = parsed(candidate);
-  const current = parsed(installed);
-  if (next === undefined || current === undefined) return false;
+/** Whether `version` is a whole SemVer 2.0.0 version. */
+export const isVersion = (version: string): boolean =>
+  parsed(version) !== undefined;
+
+/**
+ * 1 when `left` outranks `right` by semantic version precedence, -1 when it
+ * ranks lower, 0 when they rank equal (build metadata aside); undefined when
+ * either is not a whole SemVer 2.0.0 version.
+ */
+export const compareVersions = (
+  left: string,
+  right: string,
+): number | undefined => {
+  const next = parsed(left);
+  const current = parsed(right);
+  if (next === undefined || current === undefined) return undefined;
   const core = next.core
     .map((part, index) => compareDigits(part, current.core[index] ?? "0"))
     .find((result) => result !== 0);
-  return (core ?? comparePrerelease(next.prerelease, current.prerelease)) > 0;
+  return core ?? comparePrerelease(next.prerelease, current.prerelease);
 };
+
+/** Whether `candidate` outranks `installed` by semantic version precedence; an unreadable version is never newer. */
+export const isNewer = (candidate: string, installed: string): boolean =>
+  (compareVersions(candidate, installed) ?? 0) > 0;
