@@ -17,7 +17,10 @@ import {
 } from "../secret/index.js";
 import { triggerChangedSchema } from "../trigger/index.js";
 
-import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
+import {
+  MAX_EVENT_PAYLOAD_BYTES,
+  SESSION_TEARDOWN_EVENT_VERSION,
+} from "./format.js";
 import {
   admissionRefusedSchema,
   nodeMemoryChangedSchema,
@@ -39,6 +42,10 @@ import {
   approvalResolvedSchema,
   interactionChangedSchema,
 } from "./waiting/index.js";
+import {
+  sessionSetupCompletedSchema,
+  sessionTeardownCompletedSchema,
+} from "./worktree-outcome/index.js";
 
 /** Who may read a kind through the event reads: a `public` kind streams, an `internal` one does not. */
 export type EventExposure = "internal" | "public";
@@ -390,11 +397,14 @@ const KNOWLEDGE_PAYLOAD_BYTES = 512;
 const TRIGGER_PAYLOAD_BYTES = 1024;
 /** Ids and a revision: a Page, its Project and up to 32 block ids. */
 const PAGE_PAYLOAD_BYTES = 3072;
+/** A Session ID, a state, a reason code and a script digest. */
+const WORKTREE_OUTCOME_PAYLOAD_BYTES = 512;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
   string,
-  Pick<EventKindRegistration, "maxPayloadBytes" | "payloadSchema">
+  Pick<EventKindRegistration, "maxPayloadBytes" | "payloadSchema"> &
+    Partial<Pick<EventKindRegistration, "version">>
 > = new Map([
   [
     "admission.refused",
@@ -556,10 +566,25 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "session.setup.completed",
+    {
+      maxPayloadBytes: WORKTREE_OUTCOME_PAYLOAD_BYTES,
+      payloadSchema: sessionSetupCompletedSchema,
+    },
+  ],
+  [
     "session.status.changed",
     {
       maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
       payloadSchema: sessionStatusChangedSchema,
+    },
+  ],
+  [
+    "session.teardown.completed",
+    {
+      maxPayloadBytes: WORKTREE_OUTCOME_PAYLOAD_BYTES,
+      payloadSchema: sessionTeardownCompletedSchema,
+      version: SESSION_TEARDOWN_EVENT_VERSION,
     },
   ],
   [
@@ -617,7 +642,7 @@ const OWN_PAYLOADS: ReadonlyMap<
   ],
 ]);
 
-/** Kinds a reader and a webhook both see: IDs, class codes and time. */
+/** Kinds an event read may return: IDs, class codes and time. Webhooks deliver their own fixed list. */
 const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "admission.refused",
   "approval.requested",
@@ -632,7 +657,9 @@ const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "node.started",
   "node.stopping",
   "session.activity.changed",
+  "session.setup.completed",
   "session.status.changed",
+  "session.teardown.completed",
   "trigger.cancelled",
   "trigger.created",
   "trigger.expired",

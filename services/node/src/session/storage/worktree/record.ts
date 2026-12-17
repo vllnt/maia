@@ -1,5 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import {
+  SESSION_SETUP_SUBJECT_TYPE,
+  SESSION_TEARDOWN_EVENT_VERSION,
+  SESSION_TEARDOWN_SUBJECT_TYPE,
+  type SessionTeardownReasonCode,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
@@ -217,7 +223,7 @@ type SetupResult = {
 const journalSetupResult = (database: DatabaseSync, input: SetupResult) => {
   appendDerivedEvent(database, {
     aggregateId: input.sessionId,
-    aggregateType: "session-worktree-setup",
+    aggregateType: SESSION_SETUP_SUBJECT_TYPE,
     kind: "session.setup.completed",
     payloadJson: JSON.stringify({
       sessionId: input.sessionId,
@@ -257,17 +263,17 @@ export const recordSessionWorktreeSetup = (
   });
 };
 
-const TEARDOWN_AGGREGATE_TYPE = "session-worktree-teardown";
+const TEARDOWN_AGGREGATE_TYPE = SESSION_TEARDOWN_SUBJECT_TYPE;
 
 /**
  * How a Session's teardown ended before the Node removed its worktree: it
  * ran and succeeded or failed, or the Node skipped it (an unconfirmed or
  * unreadable script). The digest names the confirmed scripts once the
- * teardown process started; the reason says why it failed or why the Node
- * skipped it.
+ * teardown process started; the reason code says why it failed or why the
+ * Node skipped it, and its words go to the log alone.
  */
 export type SessionWorktreeTeardown = {
-  readonly reason?: string;
+  readonly reasonCode?: SessionTeardownReasonCode;
   readonly sessionId: string;
   readonly state: "failed" | "skipped" | "succeeded";
   readonly teardownDigest?: string;
@@ -298,7 +304,9 @@ export const recordSessionWorktreeTeardown = (
       aggregateType: TEARDOWN_AGGREGATE_TYPE,
       kind: "session.teardown.completed",
       payloadJson: JSON.stringify({
-        ...(input.reason === undefined ? {} : { reason: input.reason }),
+        ...(input.reasonCode === undefined
+          ? {}
+          : { reasonCode: input.reasonCode }),
         sessionId: input.sessionId,
         state: input.state,
         ...(input.teardownDigest === undefined
@@ -306,6 +314,7 @@ export const recordSessionWorktreeTeardown = (
           : { teardownDigest: input.teardownDigest }),
       }),
       recordedAt: input.recordedAt,
+      version: SESSION_TEARDOWN_EVENT_VERSION,
     });
   });
 };

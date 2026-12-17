@@ -441,7 +441,7 @@ void test("every fleet kind is a public journal kind and fits one filter", () =>
   assert.ok(FLEET_EVENT_KINDS.length <= MAX_EVENTS_READ_KINDS);
 });
 
-/** The journal sources the fleet stream covers: Session status and activity, inbox items, goal drift and Node health. */
+/** The journal sources the fleet stream covers: Session status, activity and worktree outcomes, inbox items, goal drift and Node health. */
 const FLEET_SOURCES = new Set([
   "approval",
   "drift",
