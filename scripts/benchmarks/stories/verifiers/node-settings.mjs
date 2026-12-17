@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import {
+  activeGrant,
   environment,
   expect,
   read,
@@ -160,16 +161,8 @@ const refusedTamper = ({
  */
 const granted = (connection, { id, name }) => {
   expect(isText(connection), "the codex-cli account has no connection ID");
-  /** @type {ReadonlyArray<{ connectionId?: unknown; scope?: { id?: unknown; kind?: unknown }; state?: unknown }>} */
-  const grants = as(read("connection", "grant", "list", "--project", id).items);
   expect(
-    grants.some(
-      ({ connectionId, scope, state }) =>
-        connectionId === connection &&
-        scope?.kind === "project" &&
-        scope.id === id &&
-        state === "active",
-    ),
+    activeGrant(connection, id),
     `the codex-cli account holds no active grant to the Project ${String(name)}`,
   );
 };
