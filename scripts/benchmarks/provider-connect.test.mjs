@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
+
+import { runCommand } from "../lib/process.mjs";
 
 import { decodeKpiResult, environmentOf, KPI_SCHEMA } from "./kpi-result.mjs";
 import { REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
@@ -12,6 +21,8 @@ import {
   requireControl,
   seriesOfTimes,
   setupStepsOf,
+  SIGNED_OUT,
+  signedOutSource,
   summarize,
   verdictOf,
 } from "./provider-connect.mjs";
@@ -75,6 +86,88 @@ void test("a clean machine keeps every folder under its root and takes no Maia, 
       (value) => !String(value).includes("/home/person"),
     ),
   );
+});
+
+void test("a clean machine's PATH has no empty folder, which would make the Node search none", () => {
+  [
+    {},
+    { ["PATH"]: "" },
+    { ["PATH"]: "/usr/bin:" },
+    { ["PATH"]: ":/usr/bin" },
+  ].forEach((caller) => {
+    const folders = String(connectEnvironment("/r", "/b", caller).PATH).split(
+      ":",
+    );
+    assert.ok(!folders.includes(""), JSON.stringify(caller));
+    assert.equal(folders.at(-1), "/r/signed-out");
+  });
+});
+
+/**
+ * What a stand-in CLI at `program` answers `command`, with `home` as its
+ * HOME or no HOME at all: its exit status, what it wrote on `stream` and
+ * on the other stream.
+ * @param {string} program @param {"stderr" | "stdout"} stream
+ * @param {Readonly<{ command: string; home?: string }>} call
+ */
+const standInSaid = (program, stream, { command, home }) => {
+  const { status, stderr, stdout } = runCommand({
+    arguments: command.split(" "),
+    command: program,
+    cwd: dirname(program),
+    environment: { ["HOME"]: home },
+    timeoutMilliseconds: 10_000,
+  });
+  return {
+    other: stream === "stdout" ? stderr : stdout,
+    status,
+    text: stream === "stdout" ? stdout : stderr,
+  };
+};
+
+/**
+ * One stand-in written under `root`: signed out with no HOME or an empty
+ * one, signed in once its sign-in file lies under HOME.
+ * @param {string} root @param {import("./provider-connect.mjs").SignedOut} cli
+ */
+const standInAnswers = (root, { name, ...cli }) => {
+  const program = join(root, name);
+  writeFileSync(program, signedOutSource(cli), { mode: 0o700 });
+  const home = join(root, `${name}-home`);
+  mkdirSync(home);
+  /** @param {Readonly<{ command?: string; home?: string }>} call */
+  const said = ({ command = cli.probe, ...rest }) =>
+    standInSaid(program, cli.stream, { command, ...rest });
+  assert.equal(said({ command: "--version", home }).status, 0);
+  const signedOut = { other: "", status: 1, text: `${cli.signedOut}\n` };
+  assert.deepEqual(said({ home }), signedOut, name);
+  assert.deepEqual(said({}), signedOut, name);
+  mkdirSync(dirname(join(home, cli.credential)), { recursive: true });
+  writeFileSync(join(home, cli.credential), "{}");
+  assert.deepEqual(
+    said({ home }),
+    { other: "", status: 0, text: `${cli.signedIn}\n` },
+    name,
+  );
+  assert.equal(said({ command: "exec", home }).status, 2);
+};
+
+void test("the stand-in CLIs answer the sign-in probe on the real CLI's stream, signed in only with a sign-in file under HOME", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-signed-out-"));
+  try {
+    SIGNED_OUT.forEach((cli) => {
+      standInAnswers(root, cli);
+    });
+    const [claude, codex] = SIGNED_OUT;
+    assert.equal(codex?.stream, "stderr");
+    assert.deepEqual(JSON.parse(String(claude?.signedOut)), {
+      apiProvider: "firstParty",
+      authMethod: "none",
+      loggedIn: false,
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 const DETECT = {

@@ -9,9 +9,9 @@
           "standIn": false,
           "personSteps": [
             "signed out; sign in with the CLI itself first; run 'claude auth login'",
-            "No claude-code account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login claude --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'."
+            "No claude-code account is granted to Project project_d9af9a1b61cf4409805121521187b334, its Workspace or its pool: sign one in with 'maia login claude --name <name>' if none exists, then run 'maia connection grant set <name> --project project_d9af9a1b61cf4409805121521187b334'."
           ],
-          "reason": "No claude-code account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login claude --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'.",
+          "reason": "No claude-code account is granted to Project project_d9af9a1b61cf4409805121521187b334, its Workspace or its pool: sign one in with 'maia login claude --name <name>' if none exists, then run 'maia connection grant set <name> --project project_d9af9a1b61cf4409805121521187b334'.",
           "verified": "needs-sign-in"
         },
         {
@@ -21,9 +21,9 @@
           "standIn": false,
           "personSteps": [
             "signed out; sign in with the CLI itself first; run 'codex login'",
-            "No codex-cli account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login codex --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'."
+            "No codex-cli account is granted to Project project_d9af9a1b61cf4409805121521187b334, its Workspace or its pool: sign one in with 'maia login codex --name <name>' if none exists, then run 'maia connection grant set <name> --project project_d9af9a1b61cf4409805121521187b334'."
           ],
-          "reason": "No codex-cli account is granted to Project project_4decb3160c56419c975d47d7fb5b7a46, its Workspace or its pool: sign one in with 'maia login codex --name <name>' if none exists, then run 'maia connection grant set <name> --project project_4decb3160c56419c975d47d7fb5b7a46'.",
+          "reason": "No codex-cli account is granted to Project project_d9af9a1b61cf4409805121521187b334, its Workspace or its pool: sign one in with 'maia login codex --name <name>' if none exists, then run 'maia connection grant set <name> --project project_d9af9a1b61cf4409805121521187b334'.",
           "verified": "needs-sign-in"
         },
         {
@@ -71,6 +71,10 @@
           "verified": "needs-sign-in"
         }
       ],
+      "found": {
+        "claude-code": "/opt/node-v24.22.1-linux-x64/bin/claude",
+        "codex-cli": "/opt/node-v24.22.1-linux-x64/bin/codex"
+      },
       "items": [
         {
           "auth": "none",
@@ -83,6 +87,7 @@
           "reason": "signed-out"
         }
       ],
+      "standIns": "/run/user/1000/maia-provider-connect-RAUAd2/signed-out",
       "steps": [
         {
           "command": "claude auth login",
@@ -111,7 +116,7 @@
           "verified": "yes"
         }
       ],
-      "executable": "/run/user/1001/maia-onboarding-H69TQe/bin/codex"
+      "executable": "/run/user/1000/maia-onboarding-oYzsjF/bin/codex"
     }
   },
   "world": [
@@ -145,12 +150,12 @@
                   "binary": {
                     "found": true,
                     "onNodePath": true,
-                    "path": "/run/user/1001/maia-onboarding-H69TQe/bin/codex",
+                    "path": "/run/user/1000/maia-onboarding-oYzsjF/bin/codex",
                     "version": "0.153.4",
                     "pathScope": "node-local"
                   },
                   "connection": {
-                    "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
+                    "connectionId": "connection_fdd7d56a2a6f4d41b5ae6499dd46a1a2",
                     "name": "codex",
                     "state": "enabled"
                   },
@@ -185,8 +190,8 @@
                   "configRoot": {
                     "kind": "system-default"
                   },
-                  "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
-                  "createdAt": "2026-12-16T23:25:23.774Z",
+                  "connectionId": "connection_fdd7d56a2a6f4d41b5ae6499dd46a1a2",
+                  "createdAt": "2026-12-17T00:34:54.372Z",
                   "executor": "codex-cli",
                   "limitedUntil": null,
                   "maxConcurrentSessions": 2,
@@ -194,7 +199,7 @@
                   "revision": "1",
                   "schemaVersion": "maia.connection/v1",
                   "state": "enabled",
-                  "updatedAt": "2026-12-16T23:25:23.774Z"
+                  "updatedAt": "2026-12-17T00:34:54.372Z"
                 }
               ],
               "method": "connection.list"
@@ -221,8 +226,8 @@
                     "adapterVersion": "codex-app-server-v1",
                     "executableSha256": "2af13421aa678906feef4c59a4d0140a3d1db4448f356853c0b39909a86e12d0",
                     "ownerKinds": ["codex-probe", "codex-session"],
-                    "planDigest": "67b3dd27155cef30ce628dd417d43d18f0a93ecd04baa4aa5e3c3a86d2217f73",
-                    "planId": "plan_codex_02c8a9931f25247251bda74b8a4bca4224e43c2d517ce676",
+                    "planDigest": "66f31873c245f84d3d0b091caed636f6c08b0da86b746baf4761b594158135eb",
+                    "planId": "plan_codex_738ab30572006b0a98667c3341a160470d2c32c7c8037c23",
                     "revision": "1",
                     "sandboxPolicyRevision": "adr-009-codex-sandbox-v1",
                     "vouchPolicyRevision": "adr-009-codex-vouch-v1",
@@ -284,7 +289,7 @@
               },
               {
                 "code": "session-cli",
-                "detail": "/tmp/maia-onboarding-bin-HoUksO/maia",
+                "detail": "/tmp/maia-onboarding-bin-fp39vL/maia",
                 "ok": true,
                 "scope": "node"
               },
@@ -303,84 +308,228 @@
       }
     ],
     [
-      "setup --dry-run",
+      "connection grant list",
       {
         "body": {
           "ok": true,
           "result": {
-            "command": "connection.system.preview",
+            "command": "connection.grant.list",
             "result": {
-              "actorId": "actor_local_user",
-              "commandId": "command_934331fbe2fc49cc8fe47260f45daee9",
-              "expiresAt": "2026-12-16T23:26:37.498Z",
-              "inputDigest": "sha256:b1966c2e31389bdc98cc95f2ccd4b93c08b85b32048ce7ac1e7215dc9884cf6d",
-              "issuedAt": "2026-12-16T23:25:37.498Z",
               "items": [
                 {
-                  "auth": "none",
-                  "executor": "claude-code",
-                  "reason": "signed-out"
-                },
-                {
-                  "auth": "vendor-login",
-                  "connection": {
-                    "action": "existing",
-                    "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
-                    "maxConcurrentSessions": 2,
-                    "name": "codex"
+                  "connectionId": "connection_fdd7d56a2a6f4d41b5ae6499dd46a1a2",
+                  "createdAt": "2026-12-17T00:34:54.786Z",
+                  "grantId": "grant_081401f81067eda12998c7557e6cd820",
+                  "revision": "1",
+                  "schemaVersion": "maia.connection/v1",
+                  "scope": {
+                    "id": "project_8f21cbdafc0b4e8d941bf9112c829366",
+                    "kind": "project"
                   },
-                  "executable": {
-                    "action": "existing",
-                    "path": "/run/user/1001/maia-onboarding-H69TQe/bin/codex",
-                    "version": "0.153.4",
-                    "pathScope": "node-local"
-                  },
-                  "executor": "codex-cli"
+                  "state": "active",
+                  "updatedAt": "2026-12-17T00:34:54.786Z"
                 }
               ],
-              "method": "connection.system.preview",
-              "proof": "BA7Z1AEdeEln8FZXFH4C2kX1p7rI8SVTzXAj7yodysk",
-              "plan": {
-                "project": {
-                  "name": "repository",
-                  "path": "/run/user/1001/maia-onboarding-H69TQe/repository",
-                  "pathScope": "node-local",
-                  "projectId": "project_06f001f006174201b934b1b232af6778"
-                },
-                "steps": [
+              "method": "connection.grant.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "receipt list --limit 32",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "receipt.list",
+            "count": 9,
+            "items": [
+              {
+                "commandId": "command_16c39023c8b948f6ac978b3b1cd8aeab",
+                "createdAt": "2026-12-17T00:34:59.087Z",
+                "method": "session.archive",
+                "receiptId": "receipt_566e6a01f6014bf69c7628656d62f824",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_5fbe64e724774be6ae635f41ee4f2606",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "command_archive_stop_f467d0c609a0c2a5cea8f951d14603a0987f4856",
+                "createdAt": "2026-12-17T00:34:58.949Z",
+                "method": "session.stop",
+                "receiptId": "receipt_c0afa56ea7004202bc4a0700564dc4de",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_5fbe64e724774be6ae635f41ee4f2606",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "command_b85319a3544d42a09852b1012fa6bc65",
+                "createdAt": "2026-12-17T00:34:58.712Z",
+                "method": "turn.send",
+                "receiptId": "receipt_1a676e7d29f643b181f9c40952ddf89c",
+                "state": "succeeded",
+                "target": {
+                  "id": "turn_d26d82cb11af417f97feb073ac74d2cf",
+                  "type": "turn"
+                }
+              },
+              {
+                "commandId": "command_ab7333e965754fc5917f2b4805af0329",
+                "createdAt": "2026-12-17T00:34:57.852Z",
+                "method": "session.start",
+                "receiptId": "receipt_5efea409dcd84a4a9a1578ab96c1e062",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_5fbe64e724774be6ae635f41ee4f2606",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "command_2f7a5151688c4e8fa5b4f672992d680b",
+                "createdAt": "2026-12-17T00:34:57.807Z",
+                "method": "session.create",
+                "receiptId": "receipt_c0b86520a49141048bf29e35a7d261d4",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_5fbe64e724774be6ae635f41ee4f2606",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "setup_2fce4ca59539f7e35a852260b4d49ee117ec6a52",
+                "createdAt": "2026-12-17T00:34:54.786Z",
+                "method": "connection.grant.set.confirm",
+                "receiptId": "receipt_8fcbc612df084e6cb210bd72a6db7a67",
+                "state": "succeeded",
+                "target": {
+                  "id": "grant_081401f81067eda12998c7557e6cd820",
+                  "type": "connection_grant"
+                }
+              },
+              {
+                "commandId": "setup_08dee274fc46e3bb43aff448a83ccaabd9980d10",
+                "createdAt": "2026-12-17T00:34:54.663Z",
+                "method": "project.register",
+                "receiptId": "receipt_1803567c90da48d3b1f35ab0c060e38f",
+                "state": "succeeded",
+                "target": {
+                  "id": "project_8f21cbdafc0b4e8d941bf9112c829366",
+                  "type": "project"
+                }
+              },
+              {
+                "commandId": "setup_a00b834430a52896ea783b2b062d943045aef593",
+                "createdAt": "2026-12-17T00:34:54.372Z",
+                "method": "connection.create",
+                "receiptId": "receipt_b1f58641ef224f84ab898f21639cc235",
+                "state": "succeeded",
+                "target": {
+                  "id": "connection_fdd7d56a2a6f4d41b5ae6499dd46a1a2",
+                  "type": "connection"
+                }
+              },
+              {
+                "commandId": "setup_d0bc217a6c7ed4749aba767ecd5b9adad61c47ae",
+                "createdAt": "2026-12-17T00:34:54.360Z",
+                "method": "integration.apply.codex",
+                "receiptId": "receipt_ddeae89cbce240c895c50427b5651972",
+                "state": "succeeded",
+                "target": {
+                  "id": "codex",
+                  "type": "integration-authorization"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    [
+      "setup --yes",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "setup",
+            "result": {
+              "preview": {
+                "actorId": "actor_local_user",
+                "commandId": "command_a12e7810237a44b58dd60cf95dbaad70",
+                "expiresAt": "2026-12-17T00:36:13.483Z",
+                "inputDigest": "sha256:f746d60dec63677c4829c1372c9e6affb578bd2992469715dbb855a1113b6223",
+                "issuedAt": "2026-12-17T00:35:13.483Z",
+                "items": [
                   {
-                    "command": "claude auth login",
+                    "auth": "none",
                     "executor": "claude-code",
-                    "state": "skipped",
-                    "step": "use",
-                    "text": "signed out; sign in with the CLI itself first"
+                    "reason": "signed-out"
                   },
                   {
-                    "executor": "codex-cli",
-                    "state": "done",
-                    "step": "executable",
-                    "text": "approve the installed build 0.153.4"
-                  },
-                  {
-                    "executor": "codex-cli",
-                    "state": "done",
-                    "step": "account",
-                    "text": "use account codex (system default, 2 Sessions)"
-                  },
-                  {
-                    "state": "done",
-                    "step": "project",
-                    "text": "use Project repository (project_06f001f006174201b934b1b232af6778)"
-                  },
-                  {
-                    "executor": "codex-cli",
-                    "state": "done",
-                    "step": "grant",
-                    "text": "grant account codex to Project repository"
+                    "auth": "vendor-login",
+                    "connection": {
+                      "action": "existing",
+                      "connectionId": "connection_fdd7d56a2a6f4d41b5ae6499dd46a1a2",
+                      "maxConcurrentSessions": 2,
+                      "name": "codex"
+                    },
+                    "executable": {
+                      "action": "existing",
+                      "path": "/run/user/1000/maia-onboarding-oYzsjF/bin/codex",
+                      "version": "0.153.4",
+                      "pathScope": "node-local"
+                    },
+                    "executor": "codex-cli"
                   }
                 ],
-                "digest": "sha256:4b21a8321b9746d58a8fbd8140fc843ad51ff33e30af3366095451e0efba6e9d",
-                "resume": "maia setup --non-interactive --yes"
+                "method": "connection.system.preview",
+                "proof": "proof-from-the-recording",
+                "plan": {
+                  "project": {
+                    "name": "repository",
+                    "path": "/run/user/1000/maia-onboarding-oYzsjF/repository",
+                    "pathScope": "node-local",
+                    "projectId": "project_8f21cbdafc0b4e8d941bf9112c829366"
+                  },
+                  "steps": [
+                    {
+                      "command": "claude auth login",
+                      "executor": "claude-code",
+                      "state": "skipped",
+                      "step": "use",
+                      "text": "signed out; sign in with the CLI itself first"
+                    },
+                    {
+                      "executor": "codex-cli",
+                      "state": "done",
+                      "step": "executable",
+                      "text": "approve the installed build 0.153.4"
+                    },
+                    {
+                      "executor": "codex-cli",
+                      "state": "done",
+                      "step": "account",
+                      "text": "use account codex (system default, 2 Sessions)"
+                    },
+                    {
+                      "state": "done",
+                      "step": "project",
+                      "text": "use Project repository (project_8f21cbdafc0b4e8d941bf9112c829366)"
+                    },
+                    {
+                      "executor": "codex-cli",
+                      "state": "done",
+                      "step": "grant",
+                      "text": "grant account codex to Project repository"
+                    }
+                  ],
+                  "digest": "sha256:c8e8f7099402a88a73a339d82060e0685a8cd9807c8c23435867909e36b6e12c",
+                  "resume": "maia setup --non-interactive --yes"
+                }
               }
             }
           }
@@ -395,7 +544,7 @@
           "resolved": [
             {
               "argument": "--project",
-              "id": "project_06f001f006174201b934b1b232af6778",
+              "id": "project_8f21cbdafc0b4e8d941bf9112c829366",
               "kind": "project",
               "label": "repository",
               "match": "path"
@@ -407,23 +556,23 @@
               "attention": [],
               "items": [
                 {
-                  "createdAt": "2026-12-16T23:25:26.957Z",
-                  "id": "session_7322e108717d460cb5420ebeefa36e30",
-                  "projectId": "project_06f001f006174201b934b1b232af6778",
+                  "createdAt": "2026-12-17T00:34:57.807Z",
+                  "id": "session_5fbe64e724774be6ae635f41ee4f2606",
+                  "projectId": "project_8f21cbdafc0b4e8d941bf9112c829366",
                   "revision": "9",
                   "state": "stopped",
-                  "updatedAt": "2026-12-16T23:25:28.232Z",
-                  "workspaceId": "workspace_a83eedc8b43f420ca4682f32acc64efc",
+                  "updatedAt": "2026-12-17T00:34:59.087Z",
+                  "workspaceId": "workspace_262ccea478994d85bc089d0adafb17e4",
                   "workspaceRevision": "1",
                   "activity": "stopped",
-                  "archivedAt": "2026-12-16T23:25:28.232Z",
+                  "archivedAt": "2026-12-17T00:34:59.087Z",
                   "executor": {
-                    "connectionId": "connection_e7ba2bea83444e3db4c8d4f903f0861d",
+                    "connectionId": "connection_fdd7d56a2a6f4d41b5ae6499dd46a1a2",
                     "kind": "codex-cli"
                   },
                   "heldTaskCount": 0,
                   "heldTasks": [],
-                  "latestTurnId": "turn_fa44c1abec724977b7040346f3612686",
+                  "latestTurnId": "turn_d26d82cb11af417f97feb073ac74d2cf",
                   "latestTurnState": "completed",
                   "schemaVersion": 4,
                   "status": "ended",

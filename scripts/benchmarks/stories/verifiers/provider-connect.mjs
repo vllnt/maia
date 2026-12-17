@@ -1,17 +1,30 @@
 import { readFileSync } from "node:fs";
 
 import { EXECUTOR_IDS } from "../../../../packages/protocol/src/executor/policy.ts";
-import { environment, expect, read, unsupported, verify } from "../verify.mjs";
+import { VERDICTS } from "../../kpi-result.mjs";
+import {
+  allReceipts,
+  environment,
+  expect,
+  read,
+  run,
+  unsupported,
+  verify,
+} from "../verify.mjs";
 
 /**
  * What the runner saw, from the record it writes (`MAIA_BENCH_EXPECTED`, a
- * JSON file): the clean machine's rows, what `maia setup` said of each CLI
- * there and the steps it planned, and the stand-in control's rows with the
- * stand-in Codex its Node must have approved.
+ * JSON file). The clean machine's Node has stopped by the time the verifier
+ * runs, so its checks judge this record: its rows, the executable detect found for
+ * each executor, the folder of the signed-out stand-ins, what `maia setup`
+ * said of each CLI and the steps it planned. The stand-in control's rows
+ * and the stand-in Codex its Node must have approved come with it, and the
+ * verifier reads the control's Node itself.
  * @typedef {Readonly<{ connected: boolean; detected: boolean; harness: string; personSteps: ReadonlyArray<string>; standIn: boolean; verified: string }>} Row
  * @typedef {Readonly<{ auth?: unknown; executor?: unknown; reason?: unknown }>} Item
  * @typedef {Readonly<{ command?: unknown; executor?: unknown; state?: unknown; step?: unknown; text?: unknown }>} Step
- * @typedef {Readonly<{ clean: Readonly<{ entries: ReadonlyArray<Row>; items: ReadonlyArray<Item>; steps: ReadonlyArray<Step> }>; control: Readonly<{ entries: ReadonlyArray<Row>; executable: string }> }>} Run
+ * @typedef {Readonly<{ entries: ReadonlyArray<Row>; found: Readonly<Record<string, string>>; items: ReadonlyArray<Item>; standIns: string; steps: ReadonlyArray<Step> }>} Clean
+ * @typedef {Readonly<{ clean: Clean; control: Readonly<{ entries: ReadonlyArray<Row>; executable: string }> }>} Run
  */
 
 /** The command `maia setup` names to sign each vendor CLI in. */
@@ -34,48 +47,79 @@ const recorded = () => {
 };
 
 /**
- * One row per executor the protocol registers, each once, and its fields
- * agree: connected when detected, verified when connected, and a step for
- * a person whenever short of verified.
- * @param {ReadonlyArray<Row>} entries @param {string} machine
+ * The clean machine has one row per executor the protocol registers, each
+ * once, none from the stand-in control, and each row's fields agree:
+ * connected when detected, a verdict the runner knows, short of a smoke
+ * that answered (it holds no credential), and a step for a person.
+ * @param {ReadonlyArray<Row>} entries
  */
-const everyExecutor = (entries, machine) => {
+const everyExecutor = (entries) => {
   const ids = Object.values(EXECUTOR_IDS).toSorted();
   const rows = entries.map(({ harness }) => harness).toSorted();
   expect(
     rows.join(", ") === ids.join(", "),
-    `the ${machine} has rows for ${rows.join(", ")}, not one for each of ${ids.join(", ")}`,
+    `the clean machine has rows for ${rows.join(", ")}, not one for each of ${ids.join(", ")}`,
   );
-  entries.forEach(({ connected, detected, harness, personSteps, verified }) => {
-    const what = `on the ${machine}, ${harness}`;
-    expect(!connected || detected, `${what} is connected but not detected`);
-    expect(
-      verified !== "yes" || connected,
-      `${what} is verified but not connected`,
-    );
-    expect(
-      verified === "yes" || personSteps.some(named),
-      `${what} is ${verified} with no step for a person`,
-    );
-  });
+  entries.forEach(
+    ({ connected, detected, harness, personSteps, standIn, verified }) => {
+      const what = `on the clean machine, ${harness}`;
+      expect(!standIn, `${what} is a stand-in control row`);
+      expect(!connected || detected, `${what} is connected but not detected`);
+      expect(
+        /** @type {ReadonlyArray<string>} */ (VERDICTS).includes(verified),
+        `${what} is ${verified}, a verdict the runner does not give`,
+      );
+      expect(
+        verified !== "yes",
+        `${what} answered a smoke with no sign-in: a credential reached the sandbox`,
+      );
+      expect(
+        personSteps.some(named),
+        `${what} is ${verified} with no step for a person`,
+      );
+    },
+  );
+};
+
+/**
+ * A signed-out CLI's row gets as far as a signed-out CLI gets: Maia
+ * approves it and it waits for a sign-in, except for the stand-in Claude
+ * Code, a script the Node refuses as a Claude Code executable, which stops
+ * at detection.
+ * @param {Row} row
+ * @param {Readonly<{ executor: string; path: string; standIns: string }>} where the executor, where detect found it, and the stand-ins' folder
+ */
+const reached = (row, { executor, path, standIns }) => {
+  const script =
+    executor === EXECUTOR_IDS.claudeCode && path.startsWith(`${standIns}/`);
+  const [connected, verified] = script
+    ? [false, "no"]
+    : [true, "needs-sign-in"];
+  expect(
+    row.connected === connected && row.verified === verified,
+    `on the clean machine, ${executor} at ${path} is connected ${String(row.connected)}, ${row.verified}, not connected ${String(connected)}, ${verified}`,
+  );
 };
 
 /**
  * A vendor CLI signed out on the clean machine: Maia finds it, setup reads
- * it as signed out and names its own sign-in, and its row leaves a person
- * that sign-in.
- * @param {Run["clean"]} clean @param {readonly [string, string]} cli the executor and its sign-in
+ * it as signed out and names its own sign-in, its row leaves a person that
+ * sign-in, and it gets as far as a signed-out CLI gets (`reached`).
+ * @param {Clean} clean @param {readonly [string, string]} cli the executor and its sign-in
  */
-const signedOut = ({ entries, items, steps }, [executor, command]) => {
+const signedOut = (clean, [executor, command]) => {
+  const { entries, found, items, standIns, steps } = clean;
   const row = entries.find(({ harness }) => harness === executor);
   const item = items.find((each) => each.executor === executor);
   const step = steps.find(
     (each) => each.executor === executor && each.step === "use",
   );
+  const path = found[executor];
   expect(
-    row?.detected === true,
-    `on the clean machine, ${executor} was not detected, though a signed-out ${executor} is on its PATH`,
+    named(path) && row?.detected === true,
+    `on the clean machine, ${executor} was not detected (found at ${String(path)}), though a signed-out ${executor} is on its PATH`,
   );
+  reached(row, { executor, path: String(path), standIns });
   expect(
     item?.auth === "none" && item.reason === "signed-out",
     `maia setup read ${executor} as ${String(item?.auth)} (${String(item?.reason)}), not signed out`,
@@ -94,16 +138,14 @@ const signedOut = ({ entries, items, steps }, [executor, command]) => {
 /**
  * The clean machine holds no credential, so no harness answers a smoke,
  * and signed-out Claude Code and Codex leave a person their own sign-in.
- * @param {Run["clean"]} clean
+ * @param {Clean} clean
  */
 const cleanHeld = (clean) => {
-  everyExecutor(clean.entries, "clean machine");
-  clean.entries.forEach(({ harness, verified }) => {
-    expect(
-      verified !== "yes",
-      `on the clean machine, ${harness} answered a smoke with no sign-in: a credential reached the sandbox`,
-    );
-  });
+  expect(
+    named(clean.standIns),
+    "the record names no folder for the signed-out stand-ins",
+  );
+  everyExecutor(clean.entries);
   SIGN_IN.forEach((cli) => {
     signedOut(clean, cli);
   });
@@ -141,6 +183,7 @@ const foundOn = (executable) => {
   );
   expect(
     found?.binary?.found === true &&
+      named(executable) &&
       found.binary.path === executable &&
       found.executableApproved === true &&
       found.auth === "vendor-login",
@@ -203,9 +246,100 @@ const smokedOn = (account) => {
   );
 };
 
+/** The steps a settled `maia setup` finds done for the stand-in Codex. */
+const SETTLED = /** @type {const} */ ([
+  [EXECUTOR_IDS.codex, "executable"],
+  [EXECUTOR_IDS.codex, "account"],
+  [undefined, "project"],
+  [EXECUTOR_IDS.codex, "grant"],
+]);
+
 /**
- * The control's Node checks out, a second `maia setup` would change
- * nothing, and the smoke ran on the account. @param {string} account
+ * What a second `maia setup` must not change, each by ID and revision:
+ * every account, grant and integration approval, and every receipt.
+ */
+const held = () => {
+  const accounts =
+    /** @type {{ items: ReadonlyArray<{ connectionId?: unknown; revision?: unknown }> }} */ (
+      /** @type {unknown} */ (read("connection", "list"))
+    );
+  const grants =
+    /** @type {{ items: ReadonlyArray<{ grantId?: unknown; revision?: unknown }> }} */ (
+      /** @type {unknown} */ (read("connection", "grant", "list"))
+    );
+  const approvals =
+    /** @type {{ items: ReadonlyArray<{ authorization?: { planId?: unknown; revision?: unknown } }> }} */ (
+      /** @type {unknown} */ (read("integration", "status", "codex"))
+    );
+  return [
+    ...accounts.items.map(
+      ({ connectionId, revision }) =>
+        `account ${String(connectionId)}@${String(revision)}`,
+    ),
+    ...grants.items.map(
+      ({ grantId, revision }) => `grant ${String(grantId)}@${String(revision)}`,
+    ),
+    ...approvals.items.map(
+      ({ authorization }) =>
+        `approval ${String(authorization?.planId)}@${String(authorization?.revision)}`,
+    ),
+    ...allReceipts().map(({ receiptId }) => `receipt ${receiptId}`),
+  ].join(", ");
+};
+
+/**
+ * The steps a second `maia setup` found: the stand-in Codex's executable,
+ * account and grant and the Project, each there and done, and no other
+ * step of Codex or the Project left to do. @param {ReadonlyArray<Step>} steps
+ */
+const settled = (steps) => {
+  const missing = SETTLED.filter(
+    ([executor, name]) =>
+      !steps.some(
+        (step) =>
+          step.executor === executor &&
+          step.step === name &&
+          step.state === "done",
+      ),
+  );
+  const left = steps.filter(
+    ({ executor, state, step }) =>
+      (executor === EXECUTOR_IDS.codex || step === "project") &&
+      state !== "done",
+  );
+  expect(
+    missing.length === 0 && left.length === 0,
+    `a second maia setup found ${missing.map(([, name]) => name).join(", ") || "every step"} not done and would still ${left.map(({ text }) => String(text)).join("; ") || "do nothing"}`,
+  );
+};
+
+/**
+ * A second `maia setup --yes` on the control's Node succeeds, finds every
+ * step of the stand-in Codex and the Project there and done, and writes
+ * nothing: no account, grant, approval or receipt is new or a revision on.
+ */
+const setUpAgain = () => {
+  const before = held();
+  const { body, status } = run(["setup", "--yes"]);
+  expect(
+    status === 0 && body?.ok === true,
+    `a second maia setup --yes exited ${String(status)}: ${String(body?.error?.message)}`,
+  );
+  const { preview } =
+    /** @type {{ preview?: { plan?: { steps?: ReadonlyArray<Step> } } }} */ (
+      /** @type {unknown} */ (body.result.result ?? body.result)
+    );
+  settled(preview?.plan?.steps ?? []);
+  const after = held();
+  expect(
+    after === before,
+    `a second maia setup changed the Node: before ${before}; after ${after}`,
+  );
+};
+
+/**
+ * The control's Node checks out, a second `maia setup` changes nothing,
+ * and the smoke ran on the account. @param {string} account
  */
 const settledOn = (account) => {
   const doctor =
@@ -220,27 +354,16 @@ const settledOn = (account) => {
     doctor.ok === true && failing.length === 0,
     `maia doctor fails ${failing.join(", ") || "a check"}`,
   );
-  const { plan } = /** @type {{ plan: { steps: ReadonlyArray<Step> } }} */ (
-    /** @type {unknown} */ (read("setup", "--dry-run"))
-  );
-  const left = plan.steps.filter(
-    ({ executor, state, step }) =>
-      (executor === EXECUTOR_IDS.codex || step === "project") &&
-      state !== "done",
-  );
-  expect(
-    left.length === 0,
-    `a second maia setup would still ${left.map(({ text }) => String(text)).join("; ")}`,
-  );
+  setUpAgain();
   smokedOn(account);
 };
 
 /**
  * Run against the stand-in control's Node of the provider-connect story:
- * every executor has a row on each machine; on the clean machine nothing
- * answers without a sign-in and signed-out Claude Code and Codex leave a
- * person their own sign-in; on the control, Maia detected, approved,
- * connected and verified the stand-in Codex, and a second setup changes
+ * the clean machine has a row for every executor, nothing there answers
+ * without a sign-in, and signed-out Claude Code and Codex leave a person
+ * their own sign-in; on the control, Maia detected, approved, connected and
+ * verified the stand-in Codex, and a second `maia setup --yes` changes
  * nothing.
  */
 verify(import.meta.url, () => {

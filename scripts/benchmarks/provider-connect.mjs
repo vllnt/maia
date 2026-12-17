@@ -61,7 +61,7 @@ import { runVerifier } from "./verified-story.mjs";
  * @typedef {Readonly<{ body: unknown; code: number | null; ms: number }>} Ran one CLI call: its exit status, its JSON body and its wall time
  * @typedef {Readonly<{ entries: Harness[]; settings: ReadonlyArray<string>; times: Map<string, number> }>} Run the rows, the settings a user's default Node does not have, and the phase times of one run
  * @typedef {Readonly<{ preview: unknown; project: string; setUp: boolean }>} Setup what `maia setup` planned, the Project the run works in, and whether setup confirmed its plan
- * @typedef {Pick<Run, "entries" | "times"> & Readonly<{ preview: unknown }>} Connected one machine's rows and phase times, and what `maia setup` planned there
+ * @typedef {Pick<Run, "entries" | "times"> & Readonly<{ found: Readonly<Record<string, string>>; preview: unknown }>} Connected one machine's rows and phase times, the executable `maia connection detect` found for each executor, and what `maia setup` planned there
  */
 
 /** Every executor the Node registers, as `packages/protocol/src/executor/policy.ts` names it. @type {ReadonlyArray<Spec>} */
@@ -91,40 +91,68 @@ const FOLDERS = [
 
 /**
  * Stand-ins for Claude Code and Codex that answer the probes `maia setup`
- * makes of them as a signed-out CLI does: the version, and the status probe
- * with a non-zero exit (`services/node/src/connection/system/parse.ts`).
- * They sit last on a clean machine's PATH, so a CLI the host has comes
- * first, and a host with neither still takes the signed-out path.
+ * makes of them as the real CLI does, on the stream it uses
+ * (`services/node/src/connection/testing/vendor-fakes.ts`): the version,
+ * and the status probe, signed in with exit 0 when their sign-in file
+ * lies under `HOME`, and otherwise signed out with exit 1. They sit last on
+ * a clean machine's PATH, so a CLI the host has comes first, and a host
+ * with neither still takes the signed-out path. They are scripts, which
+ * the Node refuses as a Claude Code executable, so a stand-in Claude Code
+ * stops at detection.
+ * @typedef {Readonly<{ credential: string; name: string; probe: string; signedIn: string; signedOut: string; stream: "stderr" | "stdout"; version: string }>} SignedOut
+ * @type {ReadonlyArray<SignedOut>}
  */
-const SIGNED_OUT = [
+export const SIGNED_OUT = [
   {
+    credential: ".claude/.credentials.json",
     name: "claude",
     probe: "auth status --json",
-    said: '{"loggedIn":false}',
+    signedIn:
+      '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}',
+    signedOut:
+      '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}',
+    stream: "stdout",
     version: "2.1.0 (Claude Code)",
   },
   {
+    credential: ".codex/auth.json",
     name: "codex",
     probe: "login status",
-    said: "Not logged in",
+    signedIn: "Logged in using ChatGPT",
+    signedOut: "Not logged in",
+    stream: "stderr",
     version: "codex-cli 0.170.0",
   },
 ];
 
 /**
- * A signed-out stand-in's program: any other command exits 2 at once.
- * @param {Readonly<{ probe: string; said: string; version: string }>} cli
+ * A stand-in's program: any other command exits 2 at once.
+ * @param {Omit<SignedOut, "name">} cli
  */
-export const signedOutSource = ({ probe, said, version }) =>
+export const signedOutSource = ({
+  credential,
+  probe,
+  signedIn,
+  signedOut,
+  stream,
+  version,
+}) =>
   `#!${process.execPath}
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
 const cli = process.argv.slice(2).join(" ");
 if (cli === "--version") {
   process.stdout.write(${JSON.stringify(`${version}\n`)});
   process.exit(0);
 }
 if (cli === ${JSON.stringify(probe)}) {
-  process.stdout.write(${JSON.stringify(`${said}\n`)});
-  process.exit(1);
+  const home = process.env.HOME;
+  const signedIn =
+    home !== undefined && existsSync(join(home, ${JSON.stringify(credential)}));
+  process.${stream}.write(
+    signedIn ? ${JSON.stringify(`${signedIn}\n`)} : ${JSON.stringify(`${signedOut}\n`)},
+  );
+  process.exit(signedIn ? 0 : 1);
 }
 process.stderr.write("The stand-in has no command " + cli + "\\n");
 process.exit(2);
@@ -151,9 +179,11 @@ export const connectEnvironment = (root, bin, caller) => ({
   ["PATH"]: [
     bin,
     dirname(process.execPath),
-    caller.PATH ?? "",
+    ...(caller.PATH ?? "").split(":"),
     join(root, "signed-out"),
-  ].join(":"),
+  ]
+    .filter((folder) => folder !== "")
+    .join(":"),
   ["TMPDIR"]: root,
   ["XDG_CACHE_HOME"]: join(root, "cache"),
   ["XDG_CONFIG_HOME"]: join(root, "config"),
@@ -325,6 +355,20 @@ export const codeOf = (ran) => {
   const code = at(ran?.body, ["error", "code"]);
   return typeof code === "string" ? code : undefined;
 };
+
+/**
+ * The executable `maia connection detect` found for each executor.
+ * @param {unknown} detect @returns {Readonly<Record<string, string>>}
+ */
+export const foundOf = (detect) =>
+  Object.fromEntries(
+    listAt(at(payloadOf(detect), ["executors"])).flatMap((each) => {
+      const path = at(each, ["binary", "path"]);
+      return typeof path === "string"
+        ? [[String(at(each, ["executor"])), path]]
+        : [];
+    }),
+  );
 
 /** The code the Node gives a plan whose executable it found but will not approve, a forwarding shim say. */
 const FOUND_BUT_REFUSED = "configuration_invalid";
@@ -596,7 +640,12 @@ const connectRun = async (fixture, specs, standIn) => {
     }),
   );
   times.set(`${prefix}flow`, Date.now() - began);
-  return { entries, preview: setup.preview, times };
+  return {
+    entries,
+    found: foundOf(detect.body),
+    preview: setup.preview,
+    times,
+  };
 };
 
 /**
@@ -664,23 +713,39 @@ const RECORD = "provider-connect-run.json";
 
 /**
  * What the verifier checks besides the control's Node: each machine's
- * rows, what `maia setup` said of each CLI on the clean machine and the
- * steps it planned there, and the stand-in Codex the control's Node must
- * have approved.
- * @param {Connected} clean @param {Connected} control @param {string} executable
+ * rows; on the clean machine, the executables detect found, the folder of
+ * the signed-out stand-ins, what `maia setup` said of each CLI and the
+ * steps it planned; and the stand-in Codex the control's Node must have
+ * approved.
+ * @param {Connected} clean @param {Connected} control
+ * @param {Readonly<{ executable: string; standIns: string }>} paths
  */
-export const recordOf = (clean, control, executable) => ({
+export const recordOf = (clean, control, { executable, standIns }) => ({
   clean: {
     entries: clean.entries,
+    found: clean.found,
     items: listAt(at(clean.preview, ["items"])).map((item) => ({
       auth: at(item, ["auth"]),
       executor: at(item, ["executor"]),
       reason: at(item, ["reason"]),
     })),
+    standIns,
     steps: listAt(at(clean.preview, ["plan", "steps"])),
   },
   control: { entries: control.entries, executable },
 });
+
+/**
+ * Runs the story's verifier on the stand-in control's Node with the run's
+ * record. @param {Guarded} control @param {unknown} record
+ */
+const verifyOn = async (control, record) => {
+  const path = join(control.root, RECORD);
+  await writeFile(path, JSON.stringify(record), { mode: 0o600 });
+  await runVerifier(control, "provider-connect", {
+    ["MAIA_BENCH_EXPECTED"]: path,
+  });
+};
 
 /**
  * One run: the clean machine, then the stand-in control, which must be
@@ -698,15 +763,13 @@ const connectOnce = async (product) => {
   const standIn = await onNode(control, async () => {
     const run = await connectRun(control, CODEX, true);
     requireControl(run.entries, product !== undefined);
-    const record = join(control.root, RECORD);
-    await writeFile(
-      record,
-      JSON.stringify(recordOf(clean, run, join(control.root, "bin", "codex"))),
-      { mode: 0o600 },
+    await verifyOn(
+      control,
+      recordOf(clean, run, {
+        executable: join(control.root, "bin", "codex"),
+        standIns: join(real.root, "signed-out"),
+      }),
     );
-    await runVerifier(control, "provider-connect", {
-      ["MAIA_BENCH_EXPECTED"]: record,
-    });
     return run;
   });
   return {
@@ -765,6 +828,7 @@ export const seriesOfTimes = (times) =>
 export const NOTES = [
   "each run starts a fresh Node on a fresh root with a fresh HOME and XDG folders, so no CLI is signed in and no credential is read",
   "the agent CLIs come from the caller's PATH; the Node gets no MAIA_*, desktop bus or credential variable",
+  "last on that PATH come stand-in claude and codex programs that report themselves signed out, so a host without those CLIs still takes the signed-out path; the Node refuses a script as Claude Code, so a stand-in Claude Code stops at detection",
   "detect is one clock for every harness: maia connection detect; another harness counts as detected when its integration plan succeeds or the Node found its executable and refused it",
   "setup is maia setup --dry-run, then --yes when it has work; project is maia project register when setup registered none",
   "connect-<harness> is maia integration plan and apply; a harness maia setup approved has none",
