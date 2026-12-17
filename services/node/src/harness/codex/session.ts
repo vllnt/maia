@@ -5,6 +5,8 @@ import {
   type Connection,
   type FailureDetail,
   parseSessionCommandLine,
+  TURN_STOP_TEARDOWN_MS,
+  TURN_STOP_WINDOW_MS,
 } from "@maiaos/protocol";
 import {
   Clock,
@@ -374,7 +376,7 @@ const RETRY_WINDOW = Duration.seconds(30);
  * a turn Maia failed keeps an unknown outcome, and a turn a person stopped
  * ends with its worker.
  */
-const STOP_WINDOW = Duration.seconds(10);
+const STOP_WINDOW = Duration.millis(TURN_STOP_WINDOW_MS);
 
 const FORCED_STOP =
   "Codex did not stop the turn within the stop window; Maia stopped its worker.";
@@ -700,6 +702,8 @@ type PromptContext = OpenThread & {
   readonly sink?: OpenInput["items"];
   /** The ended turns Maia asked Codex to stop; their commands' late ends wake nothing. */
   readonly stoppedTurns: Set<string>;
+  /** Ends the worker's process tree and waits, at most the teardown bound, for it to end. */
+  readonly stopWorker: Effect.Effect<void>;
   readonly usage: CodexTurnUsage;
   readonly wakes?: ConversationWakeSink;
 };
@@ -1125,9 +1129,13 @@ const stopExpired = (
   state: TurnState,
   error: NodeRuntimeError,
 ) =>
-  Effect.sync(() => {
-    if (Deferred.isDoneUnsafe(state.stopped)) context.channel.end(error);
-  }).pipe(Effect.andThen(Effect.fail(error)));
+  Effect.suspend(() =>
+    Deferred.isDoneUnsafe(state.stopped)
+      ? Effect.sync(() => {
+          context.channel.end(error);
+        }).pipe(Effect.andThen(context.stopWorker), Effect.uninterruptible)
+      : Effect.void,
+  ).pipe(Effect.andThen(Effect.fail(error)));
 
 /** Codex's own end of the turn within the rest of the stop window, if it comes. */
 const settledInWindow = (turn: ReturnType<typeof startTurn>) =>
@@ -1758,35 +1766,37 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
 });
 
 const promptContext = ({
-  channel,
-  gateway,
   input: { items, ...input },
-  requests,
   thread,
-}: {
-  readonly channel: CodexSessionChannel;
-  readonly gateway: boolean;
+  ...given
+}: Pick<PromptContext, "channel" | "gateway" | "requests" | "stopWorker"> & {
   readonly input: OpenInput;
-  readonly requests: PromptContext["requests"];
   readonly thread: OpenThread;
 }): PromptContext => {
   const usage = new CodexTurnUsage();
   return {
     ...input,
     ...thread,
-    channel,
+    ...given,
     commands: new CodexBackgroundCommands(input.background),
     endedTurns: new Set(),
     files: new CodexFileChanges(),
-    gateway,
     ...(items === undefined
       ? {}
       : { items: new CodexItemStream(items, usage), sink: items }),
-    requests,
     stoppedTurns: new Set(),
     usage,
   };
 };
+
+/** Ends the worker's process tree, waiting at most the teardown bound; its scope's release reports an unknown cleanup. */
+const stopWorkerOf = (
+  owned: Effect.Success<ReturnType<typeof launchCodexProcess>>["owned"],
+) =>
+  owned.process.terminate.pipe(
+    Effect.timeoutOption(Duration.millis(TURN_STOP_TEARDOWN_MS)),
+    Effect.ignore,
+  );
 
 /** Request waits live in the conversation's scope, so a stop interrupts them. */
 const requestWaits = Effect.fn("CodexSession.requestWaits")(function* () {
@@ -1827,11 +1837,10 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
     gateway: gateway !== undefined,
     input,
     requests: yield* requestWaits(),
+    stopWorker: stopWorkerOf(owned),
     thread,
   });
-  channel.observeIdle((record) => {
-    reportBackgroundEnd(context, record);
-  });
+  channel.observeIdle(reportBackgroundEnd.bind(undefined, context));
   const { openedModel, threadId } = thread;
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },

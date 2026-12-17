@@ -7,6 +7,7 @@ import {
   sessionEventsListResultSchema,
   sessionListResultSchema,
   sessionShowResultSchema,
+  TURN_INTERRUPT_DEADLINE_MS,
   turnWaitResultSchema,
   workspaceListResultSchema,
 } from "@maiaos/protocol";
@@ -502,8 +503,24 @@ const running = (pid: number) =>
     }),
   ).pipe(Effect.map(Exit.isSuccess));
 
+/** The stand-in Codex workers the Node launched for a Session, in launch order. */
+const workerLaunches = (fs: FileSystem.FileSystem, root: string) =>
+  fs.readFileString(join(root, "codex.log.launches")).pipe(
+    Effect.map((text) =>
+      text
+        .trim()
+        .split("\n")
+        .map((line) => Schema.decodeUnknownSync(launchSchema)(JSON.parse(line)))
+        .filter((launch) =>
+          launch.argv.some((argument) =>
+            argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
+          ),
+        ),
+    ),
+  );
+
 it.live.skipIf(!nativeHost)(
-  "a person's interrupt Codex ignores settles within the stop window, ends the worker, and the Session's next turn runs",
+  "a person's interrupt Codex ignores answers once its worker is gone, and the turn queued behind it runs",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -524,6 +541,8 @@ it.live.skipIf(!nativeHost)(
         }),
         Effect.timeout("10 seconds"),
       );
+      const [first] = yield* workerLaunches(fs, root);
+      const next = yield* sendTurn(root, sessionId, "Say done.");
       const shown = sessionShowResultSchema.parse(
         yield* cli(root, ["session", "show", sessionId]),
       );
@@ -539,9 +558,11 @@ it.live.skipIf(!nativeHost)(
         ]),
       );
       expect(interrupted.state).toBe("interrupted");
-      expect((yield* Clock.currentTimeMillis) - asked).toBeLessThan(15_000);
+      expect((yield* Clock.currentTimeMillis) - asked).toBeLessThan(
+        TURN_INTERRUPT_DEADLINE_MS,
+      );
+      expect(yield* running(first?.pid ?? 0)).toBe(false);
 
-      const next = yield* sendTurn(root, sessionId, "Say done.");
       const waited = turnWaitResultSchema.parse(
         yield* slowCli(root, [
           "session",
@@ -555,19 +576,7 @@ it.live.skipIf(!nativeHost)(
       expect(waited.turns.map((turn) => turn.state)).toEqual(["completed"]);
       expect(yield* turnState(root, hung)).toBe("interrupted");
 
-      const workers = (yield* fs.readFileString(
-        join(root, "codex.log.launches"),
-      ))
-        .trim()
-        .split("\n")
-        .map((line) => Schema.decodeUnknownSync(launchSchema)(JSON.parse(line)))
-        .filter((launch) =>
-          launch.argv.some((argument) =>
-            argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
-          ),
-        );
-      expect(workers).toHaveLength(2);
-      expect(yield* running(workers[0]?.pid ?? 0)).toBe(false);
+      expect(yield* workerLaunches(fs, root)).toHaveLength(2);
 
       const events = sessionEventsListResultSchema.parse(
         yield* cli(root, [

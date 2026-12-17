@@ -13,10 +13,16 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import type { Connection, Turn } from "@maiaos/protocol";
+import {
+  type Connection,
+  type Turn,
+  TURN_STOP_WINDOW_MS,
+} from "@maiaos/protocol";
 import {
   Deferred,
+  Duration,
   Effect,
+  Exit,
   Fiber,
   FileSystem,
   Layer,
@@ -904,9 +910,25 @@ describe("host-authority Codex launch", () => {
 
 useSessionFixture();
 
+/** Whether a process with `pid` still exists. */
+const running = (pid: number) =>
+  Effect.exit(
+    Effect.try(() => {
+      process.kill(pid, 0);
+    }),
+  ).pipe(Effect.map(Exit.isSuccess));
+
+/** The process id of the newest stand-in Codex the log records. */
+const newestWorker = (log: string) =>
+  Effect.promise(() => readFile(`${log}.launches`, "utf8")).pipe(
+    Effect.map((text) =>
+      Number(/"pid":(\d+)\}\s*$/u.exec(text)?.[1] ?? Number.NaN),
+    ),
+  );
+
 describe("a person's interrupt Codex ignores", () => {
   effectIt.effect(
-    "stops the worker by force when Codex ignores a person's interrupt for the stop window",
+    "stops the worker by force when Codex ignores a person's interrupt for the stop window, and settles the turn only once the worker is gone",
     () =>
       Effect.gen(function* () {
         const { dependencies, harness } = yield* Effect.promise(() =>
@@ -921,15 +943,18 @@ describe("a person's interrupt Codex ignores", () => {
           requestId: "codex.turn.deaf-interrupt",
           turnId: "turn_01",
         });
+        const worker = yield* newestWorker(harness.log);
+        expect(yield* running(worker)).toBe(true);
         const settled = yield* Effect.forkChild(failureOf(run));
         const runtime = yield* Effect.forkChild(
           Effect.flip(conversation.failure),
         );
         yield* run.interrupt ?? Effect.void;
         yield* untilReceived(harness.log, "turn/interrupt");
-        yield* TestClock.adjust("10 seconds");
+        yield* TestClock.adjust(Duration.millis(TURN_STOP_WINDOW_MS));
 
         const forced = yield* Fiber.join(settled);
+        expect(yield* running(worker)).toBe(false);
         expect(forced.code).toBe("deadline_exceeded");
         expect((yield* Fiber.join(runtime)).code).toBe("deadline_exceeded");
       }).pipe(Effect.scoped),
