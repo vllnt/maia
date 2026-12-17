@@ -13,6 +13,7 @@ import {
   strayProcesses,
   textAt,
 } from "./measure-node.mjs";
+import { groupHelp } from "./node-settings-help.mjs";
 import { at, sandboxRuns, StoryFailure } from "./onboarding-drive.mjs";
 import {
   created,
@@ -32,7 +33,9 @@ import { verifiedRuns } from "./verified-story.mjs";
  * CLI and the Node itself naming its key and never its value; a valid cap
  * takes effect at start, not while the Node runs, and the next start reads
  * the file again over an old variable; a second profile's Node reads the
- * same file and keeps its own folder; and the Node holds its cap. The
+ * same file and keeps its own folder; the Node holds its cap; and
+ * `maia-node` answers each command group's `--help` and a leading
+ * `--json` without reading a broken file. The
  * story's verifier then reads the Node and the record of the run
  * (`MAIA_BENCH_EXPECTED`).
  *
@@ -524,7 +527,8 @@ const SET = {
 
 /**
  * The steps of one run: the first start (`firstStart`), the bad settings,
- * then the cap's starts (`capSteps`). Resolves with the record the
+ * `maia-node`'s own help (`groupHelp`), then the cap's starts
+ * (`capSteps`). Resolves with the record the
  * verifier reads and the settings the cap step used, keeping the running
  * Node in `state` so a failure can stop it.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state
@@ -535,12 +539,16 @@ const settingsSteps = async (fixture, state) => {
   const { sandbox, ...first } = await firstStart(fixture, state);
   const refused = await refusals(fixture, file);
   const nodeOnly = await nodeOnlyRefusals(fixture, file);
+  const help = await groupHelp(fixture, {
+    ...file,
+    broken: `${file.base}[${PLANTED}\n`,
+  });
   const { applied, ...caps } = await capSteps(fixture, state, {
     ...file,
     sandbox,
   });
   const record = join(fixture.root, "node-settings-run.json");
-  const run = { ...SET, ...first, ...caps, config, nodeOnly, refused };
+  const run = { ...SET, ...first, ...caps, config, help, nodeOnly, refused };
   await writeFile(record, JSON.stringify(run));
   return { record, settings: applied };
 };
@@ -558,7 +566,7 @@ const settingsOnce = (product) => onFreshRoot(STORY, product, settingsSteps);
 /** The node-settings KPI: `runs` runs, each on its own fresh root (`settingsOnce`). */
 export const nodeSettings = verifiedRuns(
   {
-    note: "each run is a fresh root whose Node was never set up; maia setup --config applies a file by its plan's digest after a changed digest is refused; a bad value of each documented key stops maia node start, maia status and maia-node itself; a cap takes effect at start, not while the Node runs, and wins over the old variable at the next start; a second profile's Node reads the same file; one Session fills a cap of one; the clock runs from the first maia node start to the verifier's pass",
+    note: "each run is a fresh root whose Node was never set up; maia setup --config applies a file by its plan's digest after a changed digest is refused; a bad value of each documented key stops maia node start, maia status and maia-node itself; a cap takes effect at start, not while the Node runs, and wins over the old variable at the next start; a second profile's Node reads the same file; one Session fills a cap of one; maia-node answers a command group's --help and a leading --json, and a group's --help never reads a broken config.toml; the clock runs from the first maia node start to the verifier's pass",
     series: "settings",
     story: STORY,
   },
