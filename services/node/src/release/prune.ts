@@ -1,11 +1,8 @@
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import { Effect, Exit, FileSystem, Option, Random } from "effect";
 
-import {
-  makeNodeRuntimeError,
-  type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
   commandLineOf,
@@ -15,9 +12,9 @@ import {
 import {
   channelOfVersion,
   compareVersions,
-  refuse,
   type ReleaseLayout,
   type Selection,
+  versionDirectory,
 } from "./layout.js";
 
 /**
@@ -55,8 +52,6 @@ export type PruneReport = {
  * this module stays out of the store's import cycle.
  */
 export type HomeFacts = {
-  /** The device and inode of the home (""), `versions/` and each install and leftover under it, by the path under the home. */
-  readonly identities: ReadonlyMap<string, string | undefined>;
   readonly installed: readonly string[];
   readonly leftovers: readonly string[];
   readonly restorePoint: readonly string[];
@@ -113,13 +108,7 @@ export const keepersOf = (input: KeeperInput): ReadonlyMap<string, string> => {
 };
 
 /**
- * What may follow `/versions/<version>` where a command line names that
- * tree: a `/`, a space, a quote, a `:` (a `PATH` list) or the end.
- */
-const TREE_END = `[/ "':]`;
-
-/**
- * For each mention of `marker` (followed by `TREE_END` or the end), the
+ * For each mention of `marker` (followed by `/`, a space or the end), the
  * paths before it that could start a path: from the start of `text` or after
  * a space, a quote, `=` or `:`. So a home whose path holds spaces counts,
  * and so does one in a quoted argument, a `NAME=<path>` or a `PATH` list.
@@ -130,7 +119,7 @@ const pathsBefore = (text: string, marker: string) => {
     ...Array.from(text.matchAll(/[\s"':=]/gu), ({ index }) => index + 1),
   ];
   return Array.from(
-    text.matchAll(new RegExp(`${literally(marker)}(?=${TREE_END}|$)`, "gu")),
+    text.matchAll(new RegExp(`${literally(marker)}(?=/| |$)`, "gu")),
     ({ index: end }) =>
       starts
         .filter((start) => start < end && text[start] === "/")
@@ -163,12 +152,7 @@ const namesTreeOf = (home: string, version: string) => (text: string) =>
     return found.includes(true);
   });
 
-/**
- * The installed versions whose tree holds the selected Node.js, as written
- * or through its links. A selected Node.js it cannot resolve, a missing one
- * included, fails: a dangling alias, a `..` or an unmounted volume can still
- * lead into a version, so nothing proves which one it needs.
- */
+/** The installed versions whose tree holds the selected Node.js, as written or through its links. */
 const holdingInterpreter = (
   home: string,
   installed: readonly string[],
@@ -176,17 +160,8 @@ const holdingInterpreter = (
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const real = yield* fileSystem
-      .realPath(interpreter)
-      .pipe(
-        Effect.mapError((error) =>
-          makeNodeRuntimeError(
-            "release_failed",
-            `Could not resolve the selected Node.js ${interpreter}: ${error.message}`,
-          ),
-        ),
-      );
-    const spellings = [interpreter, real];
+    const real = yield* Effect.option(fileSystem.realPath(interpreter));
+    const spellings = [interpreter, ...Option.toArray(real)];
     return yield* Effect.filter(installed, (version) =>
       Effect.map(
         Effect.forEach(spellings, namesTreeOf(home, version)),
@@ -200,7 +175,7 @@ const holdingInterpreter = (
  * command line, the path the launcher execs, under any spelling of the home.
  */
 const runningFrom = (home: string, version: string) =>
-  matchingProcesses(`${literally(`/versions/${version}`)}(${TREE_END}|$)`).pipe(
+  matchingProcesses(`${literally(`/versions/${version}`)}(/| |$)`).pipe(
     Effect.flatMap((ids) => Effect.forEach(ids, commandLineOf)),
     Effect.flatMap((lines) =>
       Effect.forEach(lines, namesTreeOf(home, version)),
@@ -208,98 +183,16 @@ const runningFrom = (home: string, version: string) =>
     Effect.map((found) => found.includes(true)),
   );
 
-/** A folder's device and inode, or nothing when the system does not report the inode. */
-const identityOf = (info: FileSystem.File.Info) =>
-  Option.isSome(info.ino)
-    ? `${String(info.dev)}:${String(info.ino.value)}`
-    : undefined;
-
-/**
- * The home a clean-up acts on: its real path, read before its facts; the
- * path the command named it by; and the identity of the home, `versions/`
- * and each entry in it when it read the facts, keyed by the path under
- * the home ("" for the home itself).
- */
-type Pinned = {
-  readonly home: string;
-  readonly identities: ReadonlyMap<string, string | undefined>;
-  readonly named: string;
-};
-
-const changed = () =>
-  Effect.fail(
-    refuse(
-      "The Maia home, its versions/ or a version in it is a link, is not a folder or changed since its facts were read; Maia does not follow links in its home.",
-    ),
-  );
-
-/**
- * The device and inode of the folder at `path`, which must be a folder
- * itself, not a link. The one check of an entry in the home, both when the
- * clean-up reads its facts and right before it acts: a matching device and
- * inode is the same folder, whatever path leads to it. Anything else, or an
- * entry it cannot read, fails.
- */
-export const verifiedEntry = (path: string) =>
-  FileSystem.FileSystem.use((fileSystem) => fileSystem.lstat(path)).pipe(
-    Effect.mapError((error) =>
-      makeNodeRuntimeError(
-        "release_failed",
-        `Could not inspect ${basename(path)}: ${error.message}`,
-      ),
-    ),
-    Effect.flatMap((info) => {
-      const identity = identityOf(info);
-      return info.type === "Directory" && identity !== undefined
-        ? Effect.succeed(identity)
-        : changed();
-    }),
-  );
-
-/** Fails unless `verifiedEntry` passes and finds the device and inode the facts read. */
-const requireEntry = (path: string, identity: string | undefined) =>
-  verifiedEntry(path).pipe(
-    Effect.filterOrElse((now) => now === identity, changed),
-  );
-
-/**
- * Fails unless the home as the command named it, the home, `versions/` and
- * the entry at `key` are each still the folder it read the facts from: a
- * folder itself with the same device and inode. Right before a rename or
- * removal, so a home, `versions/` or entry swapped during the process
- * checks moves nothing outside the home. An entry it cannot read fails
- * too, and an interruption stops the clean-up.
- */
-const requireInHome = (pinned: Pinned, key: string) =>
-  Effect.forEach(
-    [
-      [pinned.named, ""],
-      [pinned.home, ""],
-      [join(pinned.home, "versions"), "versions"],
-      [join(pinned.home, key), key],
-    ] as const,
-    ([path, entryKey]) => requireEntry(path, pinned.identities.get(entryKey)),
-    { discard: true },
-  );
-
-/**
- * Moves the version out of the listing in one rename, then removes its
- * files, both by the home's real path. Before the removal the moved folder
- * must still be the version's.
- */
-const removeVersion = (pinned: Pinned, version: string) =>
+/** Moves the version out of the listing in one rename, then removes its files. */
+const removeVersion = (layout: ReleaseLayout, version: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const key = join("versions", version);
-    yield* requireInHome(pinned, key);
     const suffix = (yield* Random.nextIntBetween(0, NONCE_LIMIT)).toString(16);
     const aside = join(
-      pinned.home,
-      "versions",
+      layout.versionsDirectory,
       `${REMOVING_PREFIX}${version}-${suffix}`,
     );
-    yield* fileSystem.rename(join(pinned.home, key), aside);
-    yield* requireEntry(aside, pinned.identities.get(key));
+    yield* fileSystem.rename(versionDirectory(layout, version), aside);
     yield* fileSystem.remove(aside, { recursive: true });
   });
 
@@ -309,17 +202,18 @@ type Settled =
   | { readonly reason: string; readonly version: string };
 
 const settleIn =
-  (pinned: Pinned) => (version: string, keep: string | undefined) =>
+  (layout: ReleaseLayout, home: string) =>
+  (version: string, keep: string | undefined) =>
     Effect.gen(function* () {
       if (keep !== undefined) return { reason: keep, version };
-      const running = yield* Effect.result(runningFrom(pinned.home, version));
+      const running = yield* Effect.result(runningFrom(home, version));
       if (running._tag === "Failure") {
         return { reason: `not removed: ${running.failure.message}`, version };
       }
       if (running.success) {
         return { reason: "a running process uses it", version };
       }
-      return yield* removeVersion(pinned, version).pipe(
+      return yield* removeVersion(layout, version).pipe(
         Effect.as<Settled>(version),
         Effect.catch((error) =>
           Effect.succeed({ error: error.message, version }),
@@ -327,16 +221,13 @@ const settleIn =
       );
     });
 
-/** Removes what an earlier clean-up moved aside and could not finish, by the home's real path; the report names a failure, and the next clean-up tries again. */
-const sweepLeftover = (pinned: Pinned) => (name: string) =>
-  requireInHome(pinned, join("versions", name)).pipe(
-    Effect.andThen(
-      FileSystem.FileSystem.use((fileSystem) =>
-        fileSystem.remove(join(pinned.home, "versions", name), {
-          recursive: true,
-        }),
-      ),
-    ),
+/** Removes what an earlier clean-up moved aside and could not finish; the report names a failure, and the next clean-up tries again. */
+const sweepLeftover = (layout: ReleaseLayout) => (name: string) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.remove(join(layout.versionsDirectory, name), {
+      recursive: true,
+    }),
+  ).pipe(
     Effect.as<Settled>(name),
     Effect.catch((error) =>
       Effect.succeed({ error: error.message, version: name }),
@@ -399,8 +290,6 @@ export type PruneInput = {
     NodeRuntimeError,
     FileSystem.FileSystem
   >;
-  /** The home as the command named it, when that differs from `layout`; once that name leads elsewhere, each removal fails. */
-  readonly named?: ReleaseLayout;
 };
 
 /**
@@ -408,34 +297,30 @@ export type PruneInput = {
  * no running process uses, then the leftovers of earlier removals. It reads
  * everything first: when it cannot read the facts (the restore point among
  * them) or the real path of the home, or the home selects no version, it
- * removes nothing, and a version whose process check fails stays. The
- * caller holds the install lock. It never fails; it reports what it
- * removed, what it failed to remove and why each other version stays.
+ * removes nothing,
+ * and a version whose process check fails stays. The caller holds the
+ * install lock. It never fails; it reports what it removed, what it failed
+ * to remove and why each other version stays.
  */
 export const pruneVersions = (layout: ReleaseLayout, input: PruneInput) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const home = yield* fileSystem.realPath(layout.root);
     const facts = yield* input.facts;
-    const { identities, installed, leftovers, selection } = facts;
+    const { installed, leftovers, selection } = facts;
     if (selection === undefined) return skipped("No version is selected.");
+    const home = yield* fileSystem.realPath(layout.root);
     const keepers = yield* keepersIn({
       ...facts,
       command: input.command,
       home,
       selection,
     });
-    const pinned: Pinned = {
-      home,
-      identities,
-      named: (input.named ?? layout).root,
-    };
-    const settle = settleIn(pinned);
+    const settle = settleIn(layout, home);
     const settled = [
       ...(yield* Effect.forEach(installed, (version) =>
         settle(version, keepers.get(version)),
       )),
-      ...(yield* Effect.forEach(leftovers, sweepLeftover(pinned))),
+      ...(yield* Effect.forEach(leftovers, sweepLeftover(layout))),
     ];
     return reportOf(installed, settled);
   }).pipe(Effect.catch((error) => Effect.succeed(skipped(error.message))));
@@ -452,7 +337,6 @@ export const prunedAfter =
     input: {
       readonly command: (result: TResult) => readonly string[];
       readonly facts: PruneInput["facts"];
-      readonly named?: ReleaseLayout;
     },
   ) =>
   <TError, TServices>(attempt: Effect.Effect<TResult, TError, TServices>) =>
@@ -460,18 +344,13 @@ export const prunedAfter =
       Effect.onExit((exit) =>
         Exit.isSuccess(exit)
           ? Effect.void
-          : pruneVersions(layout, {
-              command: [],
-              facts: input.facts,
-              named: input.named,
-            }),
+          : pruneVersions(layout, { command: [], facts: input.facts }),
       ),
       Effect.flatMap((result) =>
         Effect.map(
           pruneVersions(layout, {
             command: input.command(result),
             facts: input.facts,
-            named: input.named,
           }),
           (pruned) => ({ ...result, pruned }),
         ),

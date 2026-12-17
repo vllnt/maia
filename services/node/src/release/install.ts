@@ -16,6 +16,7 @@ import {
   CHECKSUMS_ASSET,
   HELPER_PREFIX,
   installableVersion,
+  layoutOf,
   PROJECT_ASSET,
   refuse,
   type ReleaseLayout,
@@ -39,6 +40,7 @@ import {
 } from "./records.js";
 import { ReleaseSource } from "./source.js";
 import {
+  ensureHome,
   failedTo,
   homeFacts,
   INSTALL_RECORD_FILE,
@@ -48,7 +50,6 @@ import {
   nonce,
   readInstalled,
   replaceAtomically,
-  resolveHome,
   STAGING_PREFIX,
   syncDirectory,
   syncTree,
@@ -73,14 +74,10 @@ export type InstallResult = {
  * Under the install lock, after an install whatever its outcome: the
  * clean-up, which keeps the version the command installed. It needs the
  * update records, which the caller lists (`list`); without them the install
- * removes nothing. `named` is the home as the command named it.
+ * removes nothing.
  */
 const thenPrune =
-  (
-    layout: ReleaseLayout,
-    list: undefined | UpdateLister,
-    named: ReleaseLayout,
-  ) =>
+  (layout: ReleaseLayout, list: undefined | UpdateLister) =>
   <TError, TServices>(
     install: Effect.Effect<InstallResult, TError, TServices>,
   ) =>
@@ -90,7 +87,6 @@ const thenPrune =
           prunedAfter(layout, {
             command: (result: InstallResult) => [result.record.version],
             facts: homeFacts(layout, list),
-            named,
           }),
         );
 
@@ -459,6 +455,20 @@ export const requireSupportedPlatform = (platform: string) =>
       );
 
 /**
+ * Makes the home usable and names it by its real path, so the checks of
+ * recovery and what it removes name the same directory.
+ */
+export const resolveHome = (layout: ReleaseLayout) =>
+  ensureHome(layout).pipe(
+    Effect.andThen(
+      FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.realPath(layout.root),
+      ).pipe(Effect.mapError(failedTo("resolve the Maia home"))),
+    ),
+    Effect.map(layoutOf),
+  );
+
+/**
  * Installs one exact nightly or canary beside the others. A channel name
  * resolves to the exact version its dist-tag names now. Stable and next are
  * refused (D-202). An installed version is never changed again. The home is
@@ -479,7 +489,7 @@ export const installRelease = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(installLocked(layout, version)),
-        thenPrune(layout, input.listUpdates, input.layout),
+        thenPrune(layout, input.listUpdates),
       ),
     );
   });
@@ -610,7 +620,7 @@ export const installReleaseFromArchive = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(unlessInstalled(layout, version, install)),
-        thenPrune(layout, input.listUpdates, input.layout),
+        thenPrune(layout, input.listUpdates),
       ),
     );
   });
