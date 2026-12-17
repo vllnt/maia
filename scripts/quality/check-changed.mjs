@@ -22,6 +22,7 @@ import { assertPrivateInstall } from "./gate-install.mjs";
 import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
 import { plannedRelatedTestFiles } from "./related-tests.mjs";
+import { summarizeFlag, turboRunVerdict } from "./turbo-run.mjs";
 
 export { ownChangedPaths } from "./change-scope.mjs";
 
@@ -75,13 +76,15 @@ export { ownChangedPaths } from "./change-scope.mjs";
 
 /**
  * `atStart`, when present, gives the step to run in this one's place as it
- * starts, for a step that reads the host's state then.
+ * starts, for a step that reads the host's state then. `turboRun` marks a
+ * Turborepo run, which passes on its run summary as well as its exit code.
  * @typedef {Readonly<{
  *   arguments: ReadonlyArray<string>;
  *   atStart?: () => GateStep;
  *   command: string;
  *   environment?: Readonly<NodeJS.ProcessEnv>;
  *   name: string;
+ *   turboRun?: true;
  * }>} GateStep
  */
 
@@ -346,6 +349,7 @@ const packageStep = (root, scope, environment) => ({
       ...(environment.MAIA_GATE_CONCURRENCY === undefined
         ? []
         : [`--concurrency=${environment.MAIA_GATE_CONCURRENCY}`]),
+      summarizeFlag,
       "--output-logs=errors-only",
     ],
     selectPackages(scope, { allNames: [], exclude: [], include: [] }),
@@ -353,6 +357,7 @@ const packageStep = (root, scope, environment) => ({
   command: binary(root, "turbo"),
   environment,
   name: "packages: lint, typecheck, build, test",
+  turboRun: true,
 });
 
 /** Whether the change touches the scripts, so their lint and typecheck run. @param {ChangeScope} scope */
@@ -478,18 +483,45 @@ export const planGate = (input) => {
   ];
 };
 
+/**
+ * Runs a step's command. A turbo run's stdout passes through a pipe, so the
+ * gate reads the summary path turbo prints, and is then echoed.
+ * @param {GateStep} step @param {string} root @param {NodeJS.ProcessEnv} environment
+ */
+const spawnStep = (step, root, environment) => {
+  const turbo = step.turboRun === true;
+  const result = spawnSync(step.command, step.arguments, {
+    cwd: root,
+    encoding: "utf8",
+    env: environment,
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ["inherit", turbo ? "pipe" : "inherit", "inherit"],
+  });
+  if (result.error) throw result.error;
+  if (turbo) process.stdout.write(result.stdout);
+  return result;
+};
+
 /** @param {GateStep} planned @param {string} root */
 const runStep = (planned, root) => {
   const step = planned.atStart?.() ?? planned;
   const started = Date.now();
-  const result = spawnSync(step.command, step.arguments, {
-    cwd: root,
-    env: { ...process.env, ...step.environment },
-    stdio: "inherit",
-  });
-  if (result.error) throw result.error;
+  const environment = { ...process.env, ...step.environment };
+  const { status, stdout } = spawnStep(step, root, environment);
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
-  const passed = result.status === 0;
+  const verdict =
+    step.turboRun === true
+      ? turboRunVerdict({
+          arguments_: step.arguments,
+          command: step.command,
+          environment,
+          output: stdout,
+          root,
+          status,
+        })
+      : { passed: status === 0 };
+  if (verdict.reason !== undefined) console.error(verdict.reason);
+  const { passed } = verdict;
   console.info(`${passed ? "PASS" : "FAIL"} ${step.name} (${seconds}s)`);
   return passed;
 };
@@ -527,8 +559,11 @@ const packageEnvironment = (home) => ({
   ["VITEST_MAX_WORKERS"]: process.env.VITEST_MAX_WORKERS ?? "2",
 });
 
-/** @param {ReadonlyArray<GateStep>} steps @param {string} root */
-const runSteps = (steps, root) => {
+/**
+ * Runs the steps in order and stops at the first that fails: 0 when all pass.
+ * @param {ReadonlyArray<GateStep>} steps @param {string} root
+ */
+export const runSteps = (steps, root) => {
   const failed = steps.find((step) => !runStep(step, root));
   if (failed === undefined) return 0;
   console.error(
