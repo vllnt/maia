@@ -483,28 +483,43 @@ export const planGate = (input) => {
   ];
 };
 
+/**
+ * Runs a step's command. A turbo run's stdout passes through a pipe, so the
+ * gate reads the summary path turbo prints, and is then echoed.
+ * @param {GateStep} step @param {string} root @param {NodeJS.ProcessEnv} environment
+ */
+const spawnStep = (step, root, environment) => {
+  const turbo = step.turboRun === true;
+  const result = spawnSync(step.command, step.arguments, {
+    cwd: root,
+    encoding: "utf8",
+    env: environment,
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ["inherit", turbo ? "pipe" : "inherit", "inherit"],
+  });
+  if (result.error) throw result.error;
+  if (turbo) process.stdout.write(result.stdout);
+  return result;
+};
+
 /** @param {GateStep} planned @param {string} root */
 const runStep = (planned, root) => {
   const step = planned.atStart?.() ?? planned;
   const started = Date.now();
   const environment = { ...process.env, ...step.environment };
-  const result = spawnSync(step.command, step.arguments, {
-    cwd: root,
-    env: environment,
-    stdio: "inherit",
-  });
-  if (result.error) throw result.error;
+  const { status, stdout } = spawnStep(step, root, environment);
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const verdict =
-    result.status === 0 && step.turboRun === true
+    step.turboRun === true
       ? turboRunVerdict({
           arguments_: step.arguments,
           command: step.command,
           environment,
+          output: stdout,
           root,
-          started,
+          status,
         })
-      : { passed: result.status === 0 };
+      : { passed: status === 0 };
   if (verdict.reason !== undefined) console.error(verdict.reason);
   const { passed } = verdict;
   console.info(`${passed ? "PASS" : "FAIL"} ${step.name} (${seconds}s)`);

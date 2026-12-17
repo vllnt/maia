@@ -1,20 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 
 /**
  * Whether a Turborepo run did every task it planned. turbo 2 exits 0 when a
  * signal stops it, with the tasks it never finished left out, so its exit
- * code alone passes a killed run. Its `--summarize` file counts the tasks it
- * ran (`success`), its cache hits (`cached`, apart from `success`) and its
- * failures; `--dry=json` lists the tasks the same arguments plan.
+ * code alone passes a killed run. With `--summarize` it writes a run summary
+ * and prints its path on stdout (`Summary: <path>`), also when a signal
+ * stopped it; the summary counts the tasks it ran (`success`), its cache
+ * hits (`cached`, apart from `success`) and its failures. `--dry=json` lists
+ * the tasks the same arguments plan, a script a package lacks as a
+ * `<NONEXISTENT>` command that the run neither starts nor counts.
  */
 
 /** @typedef {Readonly<{ passed: boolean; reason?: string }>} RunVerdict */
 
 /**
  * @typedef {Readonly<{
- *   attempted: number;
  *   cached: number;
  *   failed: number;
  *   success: number;
@@ -24,26 +26,26 @@ import { join } from "node:path";
 /** The flag that makes turbo write a run summary. */
 export const summarizeFlag = "--summarize";
 
+/** The command `--dry=json` gives a task whose package has no such script. */
+const missingScript = "<NONEXISTENT>";
+
 /** @param {unknown} value @returns {value is number} */
 const isCount = (value) => Number.isInteger(value) && Number(value) >= 0;
 
 /**
- * The run summaries written at or after `started`, newest first.
- * @param {string} root @param {number} started
+ * The summary path the run printed, when it lies in the root's
+ * `.turbo/runs`: the one file this run owns.
+ * @param {string} output @param {string} root
  */
-const freshSummaries = (root, started) => {
-  const directory = join(root, ".turbo", "runs");
-  try {
-    return readdirSync(directory)
-      .filter((name) => name.endsWith(".json"))
-      .map((name) => join(directory, name))
-      .filter((path) => statSync(path).mtimeMs >= started)
-      .toSorted(
-        (left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs,
-      );
-  } catch {
-    return [];
-  }
+const reportedSummary = (output, root) => {
+  const reported = [...output.matchAll(/^\s*Summary:\s+(\S.*\.json)\s*$/gmu)]
+    .map(([, path = ""]) => resolve(root, path))
+    .at(-1);
+  if (reported === undefined) return;
+  const inRuns = relative(join(root, ".turbo", "runs"), reported);
+  return inRuns === "" || inRuns.startsWith("..") || inRuns.includes(sep)
+    ? undefined
+    : reported;
 };
 
 /**
@@ -56,76 +58,74 @@ const readExecution = (path) => {
       JSON.parse(readFileSync(path, "utf8"))
     );
     const execution = summary.execution ?? {};
-    const counts = ["attempted", "cached", "failed", "success"].map(
-      (key) => execution[key],
-    );
+    const counts = ["cached", "failed", "success"].map((key) => execution[key]);
     if (!counts.every(isCount)) return;
-    const [attempted = 0, cached = 0, failed = 0, success = 0] = counts;
-    return { attempted, cached, failed, success };
+    const [cached = 0, failed = 0, success = 0] = counts;
+    return { cached, failed, success };
   } catch {
     return;
   }
 };
 
 /**
- * The newest fresh summary's counts; this removes every fresh summary.
- * @param {string} root @param {number} started
+ * The arguments that list the run's plan: no summary and no logs, and
+ * `--dry=json` before turbo's own `--` pass-through marker.
+ * @param {ReadonlyArray<string>} arguments_
  */
-const freshExecution = (root, started) => {
-  const fresh = freshSummaries(root, started);
-  const execution =
-    fresh[0] === undefined ? undefined : readExecution(fresh[0]);
-  fresh.forEach((path) => {
-    rmSync(path, { force: true });
-  });
-  return execution;
+const dryArguments = (arguments_) => {
+  const kept = arguments_.filter(
+    (argument) =>
+      argument !== summarizeFlag && !argument.startsWith("--output-logs"),
+  );
+  const marker = kept.indexOf("--");
+  return marker === -1
+    ? [...kept, "--dry=json"]
+    : [...kept.slice(0, marker), "--dry=json", ...kept.slice(marker)];
 };
 
 /**
- * The number of tasks the run's arguments plan, or undefined when turbo cannot say.
+ * The number of tasks the run's arguments plan that a package has a script
+ * for, or undefined when turbo cannot say.
  * @param {Readonly<{ arguments_: ReadonlyArray<string>; command: string; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} run
  */
 const plannedTasks = ({ arguments_, command, environment, root }) => {
-  const dry = spawnSync(
-    command,
-    [
-      ...arguments_.filter(
-        (argument) =>
-          argument !== summarizeFlag && !argument.startsWith("--output-logs"),
-      ),
-      "--dry=json",
-    ],
-    {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...environment },
-      maxBuffer: 256 * 1024 * 1024,
-    },
-  );
+  const dry = spawnSync(command, dryArguments(arguments_), {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...environment },
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (dry.status !== 0) return;
   try {
     const { tasks } = /** @type {{ tasks?: unknown }} */ (
       JSON.parse(dry.stdout)
     );
-    return Array.isArray(tasks) ? tasks.length : undefined;
+    if (!Array.isArray(tasks)) return;
+    const listed = /** @type {ReadonlyArray<{ command?: unknown }>} */ (tasks);
+    return listed.filter(({ command }) => command !== missingScript).length;
   } catch {
     return;
   }
 };
 
 /**
- * The verdict on a turbo run that exited 0 after `started`: it passed when
- * its fresh summary shows every planned task run or cached and none failed.
- * @param {Readonly<{ arguments_: ReadonlyArray<string>; command: string; environment: Readonly<NodeJS.ProcessEnv>; root: string; started: number }>} run
+ * The verdict on a turbo run from its exit status and stdout. It passed
+ * when turbo exited 0 and the summary it reported shows every planned task
+ * run or cached and none failed. It removes the reported summary, whatever
+ * the outcome, and leaves other runs' summaries.
+ * @param {Readonly<{ arguments_: ReadonlyArray<string>; command: string; environment: Readonly<NodeJS.ProcessEnv>; output: string; root: string; status: number | null }>} run
  * @returns {RunVerdict}
  */
-export const turboRunVerdict = ({ started, ...run }) => {
-  const execution = freshExecution(run.root, started);
+export const turboRunVerdict = ({ output, status, ...run }) => {
+  const path = reportedSummary(output, run.root);
+  const execution = path === undefined ? undefined : readExecution(path);
+  if (path !== undefined) rmSync(path, { force: true });
+  if (status !== 0) return { passed: false };
   if (execution === undefined) {
     return {
       passed: false,
       reason:
-        "turbo wrote no readable run summary, so its tasks may not have finished.",
+        "turbo reported no readable run summary in .turbo/runs, so its tasks may not have finished.",
     };
   }
   const planned = plannedTasks(run);
@@ -135,11 +135,9 @@ export const turboRunVerdict = ({ started, ...run }) => {
       reason: "turbo could not list the tasks the run plans (--dry=json).",
     };
   }
-  const { attempted, cached, failed, success } = execution;
+  const { cached, failed, success } = execution;
   const done = success + cached;
-  if (failed === 0 && attempted === planned && done === planned) {
-    return { passed: true };
-  }
+  if (failed === 0 && done === planned) return { passed: true };
   return {
     passed: false,
     reason: `turbo exited 0 but finished ${String(done)} of ${String(planned)} planned task(s)${failed === 0 ? "" : `, ${String(failed)} failed`}: a signal may have stopped it.`,
