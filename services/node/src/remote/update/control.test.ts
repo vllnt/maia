@@ -191,6 +191,27 @@ describe("updater overview", () => {
     expect(nodes[0]?.name).toBe("node-00");
   });
 
+  it.each([
+    [
+      "a check time",
+      { available: { ...AVAILABLE, checkedAt: 1e20 }, nodes: {} },
+    ],
+    [
+      "a reached time",
+      { nodes: { [KEY_A]: { reachedAt: 1e20, version: VERSION } } },
+    ],
+  ])(
+    "refuses %s no date can hold as an invalid state file",
+    async (_name, state) => {
+      await seed(state);
+      for (const read of [readOverview(files), readCheck(files, "default")]) {
+        const failure = await refusal(read);
+        expect(failure?.message).toContain("state file");
+        expect(failure?.message).toContain("is invalid");
+      }
+    },
+  );
+
   it("refuses a state file it cannot read, without naming its path", async () => {
     await seed("not the state shape");
     const failure = await refusal(readOverview(files));

@@ -15,6 +15,11 @@ import { requireTrustedPath } from "./lock.js";
 const MAX_STATE_BYTES = 64 * 1024;
 const STATE_MODE = 0o600;
 
+/** Epoch milliseconds a date can hold (±8.64e15), so a time read back never fails to convert. */
+const epochMillisSchema = Schema.Number.check(
+  Schema.isBetween({ maximum: 8.64e15, minimum: -8.64e15 }),
+);
+
 /**
  * What the updater remembers per Node: the version it last saw or put there,
  * when that became true and the process that ran it (a new process means a
@@ -32,7 +37,7 @@ const nodeStateSchema = Schema.Struct({
    * when the Node reaches the release, the target changes or the Node rolls back.
    */
   busy: Schema.optionalKey(
-    Schema.Struct({ since: Schema.Number, version: Schema.String }),
+    Schema.Struct({ since: epochMillisSchema, version: Schema.String }),
   ),
   failed: Schema.optionalKey(Schema.String),
   /**
@@ -44,7 +49,7 @@ const nodeStateSchema = Schema.Struct({
     Schema.Struct({ reason: Schema.String, version: Schema.String }),
   ),
   instanceId: Schema.optionalKey(Schema.String),
-  reachedAt: Schema.optionalKey(Schema.Number),
+  reachedAt: Schema.optionalKey(epochMillisSchema),
   repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
   /**
    * The release a person asked to install now and when, in epoch
@@ -54,7 +59,7 @@ const nodeStateSchema = Schema.Struct({
    * release, or a day has passed.
    */
   requested: Schema.optionalKey(
-    Schema.Struct({ at: Schema.Number, version: Schema.String }),
+    Schema.Struct({ at: epochMillisSchema, version: Schema.String }),
   ),
   rollback: Schema.optionalKey(Schema.Struct({ from: Schema.String })),
   version: Schema.optionalKey(Schema.String),
@@ -74,14 +79,14 @@ const nodeStateSchema = Schema.Struct({
 const webStateSchema = Schema.Struct({
   failure: Schema.optionalKey(
     Schema.Struct({
-      at: Schema.Number,
+      at: epochMillisSchema,
       attempts: Schema.Number,
       text: Schema.String,
       version: Schema.String,
     }),
   ),
   live: Schema.optionalKey(
-    Schema.Struct({ at: Schema.Number, version: Schema.String }),
+    Schema.Struct({ at: epochMillisSchema, version: Schema.String }),
   ),
   none: Schema.optionalKey(Schema.String),
 });
@@ -101,7 +106,7 @@ export const updaterStateSchema = Schema.Struct({
   available: Schema.optionalKey(
     Schema.Struct({
       channel: Schema.String,
-      checkedAt: Schema.Number,
+      checkedAt: epochMillisSchema,
       version: Schema.String,
     }),
   ),
