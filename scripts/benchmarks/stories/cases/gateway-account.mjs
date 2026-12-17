@@ -537,6 +537,12 @@ const bearerFailures = [
   ],
 ];
 
+/** The command ID the CLI gave a recorded state change. @param {Step} key */
+const commandIdOf = (key) => {
+  const body = /** @type {Body} */ (JSON.parse(String(healthy[key].stdout)));
+  return String(body.result.result.commandId);
+};
+
 const DISABLED = "maia connection disable gw --expected-revision 1";
 const ENABLED = "maia connection enable gw --expected-revision 2";
 
@@ -551,7 +557,7 @@ const stateFailures = [
     }),
   ],
   ...receiptFailures("disabled", {
-    commandId: "command_000000000000000000000000000000d4",
+    commandId: commandIdOf("disabled"),
     fixed: false,
     method: "connection.state.set",
     revision: "2",
@@ -566,7 +572,7 @@ const stateFailures = [
     }),
   ],
   ...receiptFailures("enabled", {
-    commandId: "command_000000000000000000000000000000e5",
+    commandId: commandIdOf("enabled"),
     fixed: false,
     method: "connection.state.set",
     revision: "3",
