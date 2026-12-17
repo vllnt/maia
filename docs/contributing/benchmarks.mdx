@@ -1387,7 +1387,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   leaves the row partial: Session, coordinator and Invocation
   credentials refused on the listener, the `/mcp` endpoint there, the
   bearer file's mode and its change at each restart, pairing between
-  two real machines and an HTTPS front stay unproven. The clock
+  two real machines, an HTTPS front and `--confirm-stdin` stay
+  unproven. The clock
   (`reach`) runs from the first `maia node start` to the verifier's
   pass.
 
@@ -1397,12 +1398,21 @@ missing `curl`, blocks it.
 
 When `MAIA_BENCH_RECORDS` names a folder, each verifier's CLI runs
 through `record-cli.mjs`, which answers as the real CLI and logs each
-call. `<story>-<n>.json` then holds the runner's record
-(`MAIA_BENCH_EXPECTED`) and every reply the verifier read, keyed as the
-stand-in CLI (`fixtures/bench-stories/fake-maia.sh`) reads them, so a
-run on a published canary becomes the verifier's test fixture. A
-`canary-verify` dispatch with `record` sets it to `records` inside the
-uploaded artifact.
+call in a private temporary folder. `<story>-<n>.json` then holds the
+runner's record (`MAIA_BENCH_EXPECTED`) and every reply the verifier
+read, keyed as the stand-in CLI (`fixtures/bench-stories/fake-maia.sh`)
+reads them, so a run on a published canary becomes the verifier's test
+fixture; the folder holds nothing else. Before it writes, the recorder
+replaces the value of any key naming a token, secret, credential,
+password, proof, cookie, API key, authorization or bearer with
+`<redacted>`, as it does any bearer value and any run of 32 or more
+letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` and this
+host's name with `<host>`, the home folder with `$HOME` and a run's
+`maia-` scratch tree in the temporary folder with `<root>`. A call that
+prints over 1 MiB, or would take the recording over 4 MiB, fails with
+exit 1 and a message, and nothing of it is recorded. A `canary-verify`
+dispatch with `record` sets the folder to `records` inside the uploaded
+artifact.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each

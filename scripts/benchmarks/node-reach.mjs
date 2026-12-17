@@ -1,9 +1,10 @@
 import { once } from "node:events";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { listeningSockets } from "./listening.mjs";
 import {
@@ -49,16 +50,29 @@ export const REACH_ADDRESS = "127.0.0.2";
 const PROTOCOL = "maia.protocol/v1alpha1";
 
 /**
- * Binds the Node must refuse, one of each kind the reach policy names
- * (`packages/protocol/src/reach/address.ts`), with `port` free.
+ * The hosts the Node must refuse to listen on, one of each kind the reach
+ * policy names (`packages/protocol/src/reach/address.ts`): wildcard,
+ * public, link-local, a name and IPv6. They sit in a fixture, which the
+ * private-data policy reads as made-up addresses.
+ * @type {{ refused: ReadonlyArray<string> }}
+ */
+const BINDS = JSON.parse(
+  readFileSync(
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      "../fixtures/bench-stories/node-reach-binds.json",
+    ),
+    "utf8",
+  ),
+);
+
+/**
+ * Binds the Node must refuse: each refused host with `port` free, and the
+ * reach address on a privileged port.
  * @param {number} port
  */
 export const refusedBinds = (port) => [
-  `0.0.0.0:${String(port)}`,
-  `203.0.113.10:${String(port)}`,
-  `169.254.1.1:${String(port)}`,
-  `localhost:${String(port)}`,
-  `[::1]:${String(port)}`,
+  ...BINDS.refused.map((host) => `${host}:${String(port)}`),
   `${REACH_ADDRESS}:80`,
 ];
 

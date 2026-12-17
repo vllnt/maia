@@ -161,12 +161,11 @@ const answered = (what, status) => ({
 /** A change that keeps `count` of the Node's reach confirmations. @param {number} count @returns {Change} */
 const confirmations = (count) => ({
   world: (world) => {
-    const { result } = replyOf(world, "receipt list --limit 32").body;
-    const listed = result.result ?? result;
-    const items = /** @type {Array<{ method: string }>} */ (listed?.items);
+    const listed = replyOf(world, "receipt list --limit 32").body.result;
+    const items = /** @type {Array<{ method: string }>} */ (listed.items);
     const other = items.filter(({ method }) => method !== "node.reach.confirm");
     const reach = items.find(({ method }) => method === "node.reach.confirm");
-    assert.ok(listed !== undefined && reach !== undefined);
+    assert.ok(reach !== undefined);
     listed.items = [...other, ...Array.from({ length: count }, () => reach)];
   },
 });
@@ -323,7 +322,7 @@ const STAGE_MISTAKES = [
     {
       run: (run) => {
         Object.assign(stageOf(run, "restarted").reach, {
-          code: "bind_failed",
+          code: "transport_failed",
           state: "failed",
         });
       },
@@ -660,7 +659,7 @@ const CHANGE_MISTAKES = [
     {
       run: (run) => {
         run.busy.confirmed.result = {
-          applied: { code: "bind_failed", state: "listening" },
+          applied: { code: "transport_failed", state: "listening" },
         };
       },
     },
