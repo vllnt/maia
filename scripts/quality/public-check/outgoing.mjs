@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { findSecrets } from "../../hooks/staged-guard.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import { runGenericity } from "../genericity.mjs";
 import { planningMaterialFindings } from "../planning-material.mjs";
@@ -75,7 +76,8 @@ export const outgoingObjects = (root, { records, tips }) => [
 const locationMatches = privateDataMatcher();
 
 /**
- * A message's user-home paths and private addresses, by line and class.
+ * A message's user-home paths, private addresses and hostnames, by line and
+ * class.
  * @param {string} label @param {string} message
  */
 const locationProblems = (label, message) =>
@@ -118,7 +120,8 @@ export const outgoingProblems = (root, objects) =>
 
 /**
  * A draft's problems, and the term scan's note without a term list. The
- * genericity scan applies the whole shared policy to the draft.
+ * genericity scan applies the whole shared policy to the draft, and the
+ * staged guard's patterns name each credential-shaped line by its kind.
  * @param {string} text
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; root: string }>} context
  * @returns {Readonly<{ notes: ReadonlyArray<string>; problems: ReadonlyArray<string> }>}
@@ -132,6 +135,13 @@ export const draftProblems = (text, context) => {
     notes: terms.status === "unverified" ? terms.lines : [],
     problems: [
       ...objectIdentityProblems("draft", `\n\n${text}`),
+      ...findSecrets(
+        text.split("\n").map((line, index) => ({
+          line: index + 1,
+          path: "draft",
+          text: line,
+        })),
+      ),
       ...(terms.status === "failed" ? terms.lines : []),
     ],
   };

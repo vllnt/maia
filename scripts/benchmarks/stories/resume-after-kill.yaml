@@ -1,6 +1,6 @@
 id: resume-after-kill
 title: Resume after a kill
-intent: "Work keeps going when the agent's process is killed in the middle of a task: the task resumes by itself, finishes, and nothing sent to it is lost."
+intent: "Work keeps going when the Node and its agent are killed in the middle of a task: the task resumes by itself, finishes, and nothing sent to it is lost."
 setup:
   - login: an existing sign-in to a supported coding agent on the host
   - node: running, with a project registered for the fixture

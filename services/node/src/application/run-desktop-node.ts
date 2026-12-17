@@ -38,7 +38,11 @@ import {
   type SkillsListService,
 } from "../agents/index.js";
 import { coordinatorAnswers } from "../approval/index.js";
-import { type BrowserService, nodeBrowserInput } from "../browser/index.js";
+import {
+  type BrowserService,
+  deferredPreviewServers,
+  nodeBrowserInput,
+} from "../browser/index.js";
 import { defaultAdmissionCaps } from "../configuration/index.js";
 import {
   connectionAccountsDirectory,
@@ -125,10 +129,8 @@ import {
 } from "../lifecycle/index.js";
 import { pairedClientServices } from "../pairing/index.js";
 import {
-  makePortLeaseService,
-  parsePortLeaseRange,
+  makeNodePortLeaseService,
   type PortLeaseService,
-  systemPortProbe,
 } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
@@ -211,7 +213,9 @@ import {
 } from "../session/host-authority/index.js";
 import {
   bubblewrapReady,
+  type ContainedServer,
   makeBubblewrapScriptRunner,
+  makeBubblewrapServer,
   makeSessionWorktreeService,
   readFileInside,
   type SessionWorktreeService,
@@ -232,7 +236,6 @@ import {
   makeSessionCredentials,
   type SessionCredentials,
 } from "../session-credential/index.js";
-import { CurrentNodeSettings } from "../settings/index.js";
 import {
   acquireSkillsSync,
   type SkillsSyncService,
@@ -916,34 +919,24 @@ const acquireMonitor = Effect.fn("DesktopNode.acquireMonitor")(
     }),
 );
 
-/** Advisory port leases; an invalid range disables leasing, never the Node. */
-const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
-  input: RuntimeInput,
-  database: NodeDatabaseResource,
-) {
-  const range = parsePortLeaseRange((yield* CurrentNodeSettings).portRange);
-  if (range === undefined)
-    yield* Effect.logWarning("maia.node.port_lease_range_invalid");
-  return yield* makePortLeaseService({
-    probe: systemPortProbe,
-    ...(range === undefined ? {} : { range }),
-    store: database.makePortLeaseStore(input.context.instanceId),
-  });
-});
-
-/** What an ended Session gives back: its port leases, then its browser. */
+/** What an ended Session gives back: its port leases, then its browser and preview. */
 const acquireSessionReleases = Effect.fn("DesktopNode.acquireSessionReleases")(
   function* (input: RuntimeInput, database: NodeDatabaseResource) {
-    const portLeases = yield* acquirePortLeases(input, database);
-    const browser = yield* database.makeBrowserService(
-      yield* nodeBrowserInput(input.paths.stateDirectory),
+    const portLeases = yield* makeNodePortLeaseService(
+      database.makePortLeaseStore(input.context.instanceId),
     );
+    const sessionWorktreesReady =
+      yield* Deferred.make<SessionWorktreeService>();
+    const browser = yield* database.makeBrowserService({
+      ...(yield* nodeBrowserInput(input.paths.stateDirectory)),
+      previewServers: deferredPreviewServers(sessionWorktreesReady),
+    });
     const release = (sessionId: string) =>
       Effect.andThen(
         portLeases.releaseEndedSession(sessionId),
         browser.releaseEndedSession(sessionId),
       );
-    return { browser, portLeases, release };
+    return { browser, portLeases, release, sessionWorktreesReady };
   },
 );
 
@@ -1120,6 +1113,7 @@ const acquireExecutionCandidates = Effect.fn(
   const scripts = yield* acquireContainedScripts(input, base);
   const sessionWorktrees = yield* acquireSessionWorktrees(input, base, {
     executionWorktree,
+    serve: scripts.serve,
     setup: scripts.setup,
   });
   return {
@@ -1142,12 +1136,13 @@ const acquireContainedScripts = Effect.fn(
   const fileSystem = yield* FileSystem.FileSystem.pipe(
     Effect.provide(NodeFileSystem.layer),
   );
-  const run = makeBubblewrapScriptRunner({
+  const runner = {
     environment: executorBase(input, base).environment,
     fileSystem,
     manager: base.processResources.manager,
     nodePaths: input.paths,
-  });
+  };
+  const run = makeBubblewrapScriptRunner(runner);
   return {
     routinePrecheck: makeRoutinePrecheck({
       fileSystem,
@@ -1156,6 +1151,7 @@ const acquireContainedScripts = Effect.fn(
       scratchRoot: input.paths.stateDirectory,
       workspace: base.storage.database.readPrecheckWorkspace,
     }),
+    serve: makeBubblewrapServer(runner),
     setup: setupRunnerOver(run),
   };
 });
@@ -1168,6 +1164,7 @@ const acquireSessionWorktrees = Effect.fn(
   base: LocalPrerequisites,
   options: {
     readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
+    readonly serve: ContainedServer;
     readonly setup: SessionWorktreeSetupRunner;
   },
 ) {
@@ -1180,10 +1177,12 @@ const acquireSessionWorktrees = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
     nodePrivateRoot: input.paths.stateDirectory,
+    serve: options.serve,
     setup: options.setup,
     worktrees: options.executionWorktree,
   });
   yield* Effect.forkScoped(service.runPruning);
+  yield* Deferred.succeed(base.sessionWorktreesReady, service);
   return service;
 });
 

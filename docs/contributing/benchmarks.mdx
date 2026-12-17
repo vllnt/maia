@@ -760,10 +760,10 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 37 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 41 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
-`pnpm bench:measure` measures the KPIs of nineteen stories unattended
+`pnpm bench:measure` measures, unattended, the KPIs of each story that has them
 ([Measured KPIs](#measured-kpis)).
 
 A story is one user outcome, written as data: `scripts/benchmarks/stories/<id>.yaml`
@@ -807,6 +807,14 @@ A verifier may pipe input to a command (`run(arguments, input)`). The fake
 CLI answers the nth call of a command from `<arguments>#<n>` when the test
 gives one, so a command can answer differently each time it runs.
 
+Where no CLI answer can stand in for the operating system's own record, a
+verifier may read it directly. The `node-reach` verifier reads where the
+Node listens from `/proc` (`listening.mjs`: the socket inodes the Node's
+process tree holds, joined with the listening rows of `/proc/<pid>/net/tcp`
+and `tcp6`). Only Linux has `/proc`, so that verifier is `unsupported` on
+any other system unless `MAIA_BENCH_PROC` names a stand-in tree, as its
+tests do.
+
 ### Measured KPIs
 
 `scripts/benchmarks/measure.mjs` measures one story KPI without a person and
@@ -822,11 +830,14 @@ pnpm bench:measure first-run [--runs 5]
 pnpm bench:measure start-and-send [--runs 20] [--warmup 3]
 pnpm bench:measure resume-after-restart [--runs 5]
 pnpm bench:measure resume-after-kill [--runs 5]
+pnpm bench:measure client-gone [--runs 3]
 pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seconds 60]
 pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
 pnpm bench:measure provider-connect [--runs 5]
 pnpm bench:measure self-setup [--runs 3]
+pnpm bench:measure node-reach [--runs 3]
+pnpm bench:measure node-settings [--runs 3]
 pnpm bench:measure audit-trail [--runs 3]
 pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
@@ -846,6 +857,17 @@ pnpm bench:measure <kpi> --from <dist-tag or version>    # the published package
 warm-up and refuse it. The file name holds the time to the millisecond, and
 the runner never replaces an existing result: a second write of the same
 name fails.
+
+A story owns its KPI in `scripts/benchmarks/stories/kpis/<id>.mjs`, named
+for the story, so adding one edits no shared file. The module exports
+`kpi` (`budgets`, `measure`, `runs` and `warmup`, with `p95Of` and `MS`
+from `kpi-result.mjs`) and, when canary verification proves the story by
+default, `canary`, its KPI arguments there. `measure.mjs` loads each
+module beside its built-in KPIs, and a story with both throws. `pnpm
+bench:lint` requires the story's YAML for each module, and refuses a
+module that imports `measure.mjs`, which loads it. `team-roles` is the
+first; the other stories keep their built-in entries until a change
+moves them.
 
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
@@ -884,24 +906,78 @@ record does not count. An answer is a completed assistant message
   alone, so no other agent CLI is found. The stand-in sends its answer
   whole, so the first token arrives with it. A Node built before a change
   to the agent package's `README.md` or `package.json` refuses that agent,
-  so the build counts as stale then.
+  so the build counts as stale then. The drive types the quick start's
+  `--harness claude-code` as `--harness codex-cli`, the stand-in's
+  executor, and says so in the run's notes. After the first answer, before
+  the drive stops the Node, the verifier waits up to a minute for each
+  Session to go idle, then checks that the Node is settled, as after a
+  fault, and that every Session answered with text, belongs to a Project
+  the Node lists and runs `codex-cli` on an enabled `codex-cli` account
+  holding an active grant to that Project, which is what `maia setup`
+  makes. It does
+  not prove the installers or their signing, the Desktop start, a real
+  agent sign-in, the answer's content or setup's refusals.
 - `start-and-send`: `maia session create` with a first message, then a
   second message asking for the single word kumquat, whose reply must name
   it. The clock starts at `maia session create` and stops at the first
   answer (`first-answer`) and at the kumquat reply (`kumquat-reply`, which
   the story's budget judges). Each run opens a new Session on the same Node
-  and stops it once it has its reply; warm-up Sessions do not count. The
+  and stops it once it has its reply, except the last, which stays idle
+  until the story's verifier has counted it; warm-up Sessions do not count. The
   stand-in echoes each message (`Heard: <words>`), so this check and the
   resume stories' queued-answer check prove that a message went through
   and its answer came back, not what a model would answer.
-- `resume-after-restart` and `resume-after-kill`: a Session runs a turn (the
-  stand-in's 20-second `Wait:`) with a second message queued behind it, and
-  the Node gets SIGTERM, which it must answer by draining and exiting within
-  a minute, or SIGKILL to it and every descendant, the agent included.
-  `maia node start` brings it back. After a kill, the killed turn must
-  finish by itself; after either, the queued message must get its answer.
-  The clock starts as `maia node start` runs and stops at that answer
-  (`back-to-work`); `node-ready` runs until `maia node start` returns.
+- `resume-after-restart` and `resume-after-kill`: two Sessions answer once
+  and take turns at work. Each run, one runs a turn (the stand-in's
+  20-second `Wait:`) while the other stays idle; the runner records what
+  the Node holds (each Project's ID and name, each Session, and both
+  transcripts), queues a second message behind the turn, and the Node
+  gets SIGTERM, on which it must exit within a minute, or SIGKILL to it
+  and every descendant, the agent included. `maia node start` brings it
+  back. After a kill, the killed turn must finish by itself; after
+  either, the queued message must get its answer. The runner and the
+  verifier read each transcript whole, page by page. The verifier then
+  checks, for every run, that each recorded Project, Session and
+  transcript is still there, unchanged and in order, and that the record
+  holds every listed Session's transcript; that the cut turn went on as
+  itself, with one `Maia Node restarted, turn resumed` note under its ID
+  after the recorded transcript, its own input, one answer with text
+  after the note and no new turn that redid that input; and that the
+  queued message came once, after that answer, in a turn of its own with
+  one answer with text after it. Taking turns keeps each Session within
+  the 3 automatic resumes per hour of a default Node
+  (`auto_resume_limit`), so a story runs at most 6 times; the canary runs
+  each 5 times, so one Session resumes its third cut turn. The record
+  holds only messages written seconds before each stop, so event
+  retention cannot prune what the checks read. The stories do not prove
+  output a turn streamed before the stop (the stand-in streams none), the
+  end of the agent's process alone with the Node still running, or a
+  SIGKILL on a host where the Node cannot prove its process tree ended,
+  where the agent's approval is fenced instead. The clock starts as
+  `maia node start` runs and stops at that answer (`back-to-work`);
+  `node-ready` runs until `maia node start` returns.
+- `client-gone`: two Sessions answer once and take turns. Each run, the
+  runner records what the Node holds, as the resume stories do, and the
+  Node's PID; a client then sends the stand-in's 20-second `Wait:` turn
+  with `maia session turn send --wait` and, once the Session's stream
+  shows that turn, gets SIGINT, as Ctrl-C sends it. The runner reads the
+  turn's state right after, then, with no client attached, pauses a
+  second before each `maia session turn show` until the turn no longer
+  runs; only then does a later client run `maia session turn wait` on it
+  and read its answer. The verifier checks, for every run, that the
+  client ended by SIGINT while its turn ran; that each recorded Project,
+  Session and transcript is still there, unchanged and in order; that
+  the Node is the process that ran the turn; that the turn completed
+  while no client was attached, with its own input; that after the
+  recorded transcript, up to a later run's turn in the same Session, the
+  history holds that turn alone, its input first, no other message from
+  the person and one message from the agent, last, with text, so the
+  turn was neither cut, resumed nor redone; and that the later client
+  read it completed, with that answer. It does not prove a
+  client whose connection drops without ending its process, a Desktop or
+  mobile client, or output streamed to the client before it left (the
+  stand-in streams none). The clock (`client-gone`) runs from the record
+  before the send to the later client's answer.
 - `self-setup`: each run is a fresh root whose Node was never configured.
   `maia node start`, `maia setup --yes`, `maia doctor` and
   `maia project list` run with standard input closed and no terminal, and
@@ -934,7 +1010,8 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   `turn.completed`, and its transcript, with the agent's answer; Node A's
   Session returns the same events in the same order, the working turn
   among them, and the same input and answer in its turn and transcript.
-  Without a record the verifier checks the first part only. The Session
+  Without a record the verifier answers `unsupported`, so a Node that
+  merely settled never passes. The Session
   must then answer a new message naming kumquat. Each check is judged on
   its own, so a failed run names every broken one. The clock (`restore`)
   runs from the snapshot to the verifier's verdict.
@@ -1047,6 +1124,40 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   the older turn, and no other Session appears. A host that cannot run
   the sandbox blocks the story with the reason. The clock (`fork`) runs
   from the source's create to the verifier's verdict.
+- `release-channels`: before the Node first starts, the published
+  `maia-node` reads the `canary` and `latest` dist-tags of every public
+  package, installs the canary at once and then the canary before it
+  (`release install`), and selects the older one (`release use`). A
+  release published between reading the tags and installing still sets
+  them apart and fails the story, since npm moves each package's tags
+  one after another; installing first shrinks that window from the
+  length of an install to about a second. `pnpm` is on the
+  `PATH`, as the [install page](../getting-started/install.mdx) asks.
+  `maia` and `maia-node` then run the Maia home's launchers. The
+  runner sets the Node up on the older release and a Session answers.
+  It then stops the Node, runs `release use canary`, starts it, and the
+  same Session answers a new turn; then the same with `release use
+previous`. Each Session message asks for its own word. The verifier,
+  given the run's record (`MAIA_BENCH_EXPECTED`), checks that every
+  package's `canary` and `latest` name the canary `release install
+canary` installed; that each switch applied and `release status`
+  selects the release asked for, with `previous` naming the release
+  each switch left; that the CLI runs that release and the Node that
+  answered runs the CLI's build, the same Node before and after the
+  turn, a new one after each switch, and the first stage's build again
+  after `previous`; that every build, release and Session it compares
+  is named and every PID is a positive integer; and that the Session
+  keeps every earlier message and answers each with its own word. At
+  the end it reads the CLI, the Node and the Session's history itself,
+  and the Node must be the one that answered last. The
+  updater's rollback (`maia node update rollback`) is not part of the
+  story: on Linux the updater acts only on a Node that
+  `maia-node remote install --local` installed as a systemd user
+  service, which needs the machine's own user manager with lingering,
+  and each run keeps to a scratch home with none. A checkout's build
+  blocks the story: it installs published releases. The clock
+  (`release-channels`) runs from the first Session's create to the
+  verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1076,6 +1187,15 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   skipped.
 - `steer`: a Session holds its turn running, and a message goes to it with
   `session turn send --now`. The clock stops at the agent's answer to it.
+  As with `start-and-send`, the last Session stays idle until the verifier
+  has counted it. The stand-in edits no repository, so the story's fixture
+  (`stories/fixtures/steer/check.mjs`, given to the verifier as
+  `MAIA_BENCH_FIXTURE`) reads the Node instead: every Session's last answer
+  must take the second fix, the steer's direction. The verifier then needs
+  a Session whose completed turn took the steer: the send's receipt names
+  that running turn (`sourceTurnId`) on the `native` path, as the Session
+  messages page documents for a `--now` send, so a message that waited
+  behind the turn never counts.
 - `install`: the quick start's install lines put the published canary into
   an empty pnpm home with an empty store, then its first-run path runs to a
   first answer from a coding-agent CLI already signed in on the machine.
@@ -1098,7 +1218,14 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   supports. Each run starts this checkout's Node on a fresh root whose HOME
   and XDG folders are empty, so no CLI is signed in and no credential is
   read; the CLIs come from the caller's `PATH`, and the Node gets no
-  `MAIA_*`, desktop bus or key variable of the caller. The run takes the
+  `MAIA_*`, desktop bus or key variable of the caller. Last on that `PATH`
+  come stand-in `claude` and `codex` programs that answer the Node's
+  sign-in probes as the real CLIs do, on the same stream: signed in only
+  when their sign-in file lies under `HOME`, so on the clean machine signed
+  out. A host without those CLIs still runs the signed-out path, and a
+  host that has them runs its own first. The stand-ins are scripts, which
+  the Node refuses as a Claude Code executable, so a stand-in Claude Code
+  stops at detection. The run takes the
   documented path: `maia connection detect` (series `detect`),
   `maia setup --dry-run` and `--yes` when it has work
   (`setup`), `maia project register` when setup registered no Project
@@ -1124,9 +1251,26 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   between runs gets a note naming the runs. Its root follows
   `nodeRootFolder`, out of /tmp on Linux, because Codex's sandbox refuses a
   Node whose runtime folder lies there. The runner stops where the story's
-  one intervention, the sign-in, begins: it does not run the story's
-  verifier, which checks the signed-in end state, and does not count
-  interventions. Each smoke may wait 45 s, so a run whose smokes time out
+  one intervention, the sign-in, begins, and does not count interventions.
+  It writes a record of the run (`MAIA_BENCH_EXPECTED`): both machines'
+  rows; on the clean machine, the executable detect found for each
+  executor, the stand-ins' folder, what `maia setup` said of each CLI and
+  the steps it planned; and the stand-in Codex's path. It then runs the
+  story's verifier on the stand-in control's Node, where a failure fails
+  the run. The clean machine's Node is gone by then, so the clean-machine
+  checks judge the record. They check that the clean machine has one row
+  per executor the protocol registers, none from the control, whose fields
+  agree; that no row there answered a smoke; and that signed-out Claude
+  Code and Codex are detected, read as signed out, left a person
+  `claude auth login` and `codex login`, and got as far as a signed-out CLI
+  gets: approved and waiting for a sign-in, or for the stand-in Claude Code
+  not approved. Reading the control's Node itself, the verifier checks that
+  it found the stand-in at that path, approved and signed in, holds one
+  enabled system-default codex-cli account with an active approval, passes
+  `maia doctor`, and ran and archived the smoke's Session on that account.
+  It then runs a second `maia setup --yes` there, which must succeed, find
+  the stand-in Codex's executable, account and grant and the Project done,
+  and leave every account, grant, approval and receipt as it was. Each smoke may wait 45 s, so a run whose smokes time out
   exceeds `wallSeconds` and fails its budget. The clean machine runs a
   default Node outside test mode and raises its load limit only on a
   crowded host; the stand-in control runs in test mode on this checkout's
@@ -1237,10 +1381,136 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `maia session resume` and answers a new message with its new word. The
   clock (`parallel`) runs from the first Session's create to the
   verifier's pass.
+- `node-settings` (row setup.config): each run is a fresh root whose
+  Node starts on its default settings and was never set up. The runner
+  reads the Node's active-Session cap with `maia node status`, counts
+  the Node ports under the root that accept a connection (each
+  `loopback-port` file names the port a Node of the root serves on, and
+  a restarted Node serves on it again) and the processes whose command
+  line or environment names the root, and reads whether the agent
+  sandbox runs on the host. It writes a setup file that asks
+  for 3 Session slots for the stand-in's `codex-cli` and previews it with
+  `maia --json setup --config <file> --dry-run`. It pipes that plan back
+  with `--confirm-stdin` twice: first with one digit of its digest
+  changed, which the CLI must refuse with exit 64 before any account or
+  Project exists, then unchanged, which applies it. The Node's
+  confirmation must name the input digest of that preview, which covers
+  the actor, the command, the requested cap and the CLIs the Node found;
+  the plan's digest, executors, Project, steps and grants stay in the
+  CLI, so the story does not prove a Node-side check of them. It stops
+  the Node and tries one bad value of each key that
+  [Node settings](../getting-started/node-settings.mdx) and
+  [the proxy and certificate settings](../getting-started/settings.mdx)
+  document, the 19 `[node]` keys, `network.https_proxy`,
+  `network.ca_file`, `log.level`, `telemetry.enabled` and
+  `runtime.root`, plus a bare word that is no TOML value and an unknown
+  key, each holding a plainly fake value or a number out of range. For
+  each in turn it runs `maia node start`, `maia status` and the Node's
+  own program as a start runs it, which gets 20 seconds, then counts the
+  Node ports and the root's processes again. Each program must exit 70
+  before its deadline, naming the key with its line as
+  `config.toml:<line>: <table.key>:` and, the config file's path aside,
+  never the value; the root must still name a Node port, none may accept
+  a connection, and no process of the root may run. A bare connection
+  cannot tell a Node from another program that took its port, so such a
+  program fails the run rather than passing it. The Node's own program
+  must also exit 70, naming the key and never the value, for three values
+  the schema takes: a `runtime.root` inside the run's root but too long
+  for its socket, where the launcher can still make its compile cache, a
+  `network.ca_file` it cannot read, and one it reads that holds the
+  planted text and no certificate. The runner then sets
+  `max_active_sessions = 5`, starts the Node and reads the cap, writes
+  `max_active_sessions = 1` while the Node runs and reads it again, then
+  restarts the Node with the old `MAIA_NODE_MAX_ACTIVE_SESSIONS=7` and
+  `NODE_EXTRA_CA_CERTS` in its environment, the unreadable
+  `network.ca_file` in the file, and records both. Where the host is
+  crowded the load limit goes off, and where the sandbox does not run
+  host authority goes on; the run then names each as a setting beyond a
+  user's default, so it counts as passed with settings, not proven on a
+  default Node. It starts a second profile's
+  Node beside it with `maia --profile dev2 node start`, reads its PID and
+  cap and where each profile keeps `maia.sqlite` and `loopback-port`
+  under `runtime.root`, and stops it. Last, it creates one Session, waits
+  for it to go idle, and reads `maia session placement show` for a
+  second. The verifier (`stories/verifiers/node-settings.mjs`) reads the
+  runner's record and the Node: the Node first had the documented
+  defaults, a cap of 8 and 2 account slots; the cap was 5 at start and
+  stayed 5 after the change while it ran; after the restart it is 1, not
+  the variable's 7, and the Node started with the unreadable file named
+  in `config.toml` and `NODE_EXTRA_CA_CERTS` in its environment, as the
+  variable wins; every documented key was tried; the second
+  profile reached its own Node, which read the same cap, and each
+  profile keeps its database and port file in its own folder right under
+  `runtime.root`; placement refuses the second Session as `saturated`
+  with no `saturation`, 1 active of 1; and the Node holds one
+  `codex-cli` account with the file's 3 slots, not the default, the
+  plan's Project, the account's active grant to it, and one receipt each
+  for the account's and the Project's creation. The clock (`settings`)
+  runs from the first `maia node start` to the verifier's pass.
+- `node-reach` (row plat.selfhost): each run is a fresh root whose Node
+  starts on its default settings. At each stage the runner reads where
+  the Node's process tree listens from the kernel's socket table
+  (`/proc/<pid>/fd` and `/proc/<pid>/net/tcp` and `tcp6`, in
+  `listening.mjs`), with the Node's PID, its loopback API port and
+  `maia node reach show`. It asks
+  `maia node reach enable <bind> --yes` for six binds the policy refuses:
+  `0.0.0.0`, the public `203.0.113.10`, one in the link-local
+  `169.254.0.0/16`, `localhost`, `[::1]` and port 80. It previews
+  `127.0.0.2:<port>` with `--dry-run`, then confirms it with `--yes`. It
+  sends eight requests:
+  `node.status` to the confirmed listener with no bearer, a wrong bearer
+  and the operator's, with a browser `Origin` and with the loopback API's
+  `Host`; `GET /panel/` there; and the loopback-only
+  `node.principal.show` there and on loopback. It restarts the Node,
+  enables reach on a port another program holds, and disables reach.
+  The verifier (`stories/verifiers/node-reach.mjs`) checks that, before
+  the confirmation, after the dry-run, on the busy port and after
+  disable, the Node listens on `127.0.0.1` and `[::1]` alone, its API
+  among them, with reach off, or failed with a code on the busy port.
+  After the confirmation and the restart it must listen on exactly one
+  more socket, the confirmed bind, with reach listening on it. A restart
+  between them must change the PID once. Each refused bind of each kind
+  must exit 64 or 70 with an error code and no result; the dry-run must
+  name `cleartext-http`. The bearer and loopback-only reads must be
+  refused with 401 or 403 and 403, the browser `Origin`, other `Host`
+  and panel with a client error, and the operator's read and the
+  loopback-only read on loopback must answer 200. Reading the Node
+  itself, the verifier checks that it runs as the run's last PID,
+  listens where the run last saw it on loopback alone, shows reach off
+  and holds exactly three `node.reach.confirm` receipts, so neither a
+  refused bind nor the dry-run wrote one. The verifier reads `/proc`, so
+  it runs on Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests)
+  and is unsupported elsewhere; macOS stays unproven. The listener runs
+  on `127.0.0.2` as in `remote-node`, so the run proves one host. It
+  leaves the row partial: Session, coordinator and Invocation
+  credentials refused on the listener, the `/mcp` endpoint there, the
+  bearer file's mode and its change at each restart, pairing between
+  two real machines, an HTTPS front and `--confirm-stdin` stay
+  unproven. The clock
+  (`reach`) runs from the first `maia node start` to the verifier's
+  pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
 missing `curl`, blocks it.
+
+When `MAIA_BENCH_RECORDS` names a folder, each verifier's CLI runs
+through `record-cli.mjs`, which answers as the real CLI and logs each
+call in a private temporary folder. `<story>-<n>.json` then holds the
+runner's record (`MAIA_BENCH_EXPECTED`) and every reply the verifier
+read, keyed as the stand-in CLI (`fixtures/bench-stories/fake-maia.sh`)
+reads them, so a run on a published canary becomes the verifier's test
+fixture; the folder holds nothing else. Before it writes, the recorder
+replaces the value of any key naming a token, secret, credential,
+password, proof, cookie, API key, authorization or bearer with
+`<redacted>`, as it does any bearer value and any run of 32 or more
+letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` and this
+host's name with `<host>`, the home folder with `$HOME` and a run's
+`maia-` scratch tree in the temporary folder with `<root>`. A call that
+prints over 1 MiB, or would take the recording over 4 MiB, fails with
+exit 1 and a message, and nothing of it is recorded. A `canary-verify`
+dispatch with `record` sets the folder to `records` inside the uploaded
+artifact.
 
 Every Node starts with `maia node start`, as the quick start does, apart
 from `provider-connect`'s, which the runner spawns as `maia-node`. Each
@@ -1359,8 +1629,41 @@ a wait that left out a turn, returned a held turn completed or a queued
 one cancelled, or was not satisfied; a queued turn read back still
 queued; an archived Session that took a message; one that came back
 running; and one that did not resume.
+`release-channels.test.mjs` runs the release-channels verifier on what
+the published canary 0.1.0-canary.408 did and answered, recorded in
+`scripts/fixtures/bench-stories/release-channels.json` with the Node's
+status kept to the fields the verifier reads. It passes on them and
+fails, for its own reason, on a switch that lost the Session or its
+earlier turns, replayed a message or answered a turn twice; an answer
+from the older release's Node after selecting the canary, or from
+another Node than the one read before the turn; a CLI left on the older
+release; a rollback to the wrong release or naming the wrong previous
+one; a switch to the canary naming the wrong previous one, or asking
+for it by its version; a rollback to a third build; a switch that
+applied nothing, kept the running Node or started the same build again;
+another build answering than the one read before the turn; a package
+whose `canary` or `latest` tag differs; an older release installed as
+another, under another name, as the canary, or the two installed in the
+other order; a canary installed by its version, not by the channel; a
+Node whose PID is 0; a run that stopped
+after two releases; an answer holding another turn's word; a record
+with a build or PID missing or only spaces, empty tags, no older
+release or an empty Session; and, read at the end, a Node on another
+release or build than the CLI, the CLI and the Node on a third build,
+another Node than the last one, or a Session missing a turn. Removing
+any one check from the verifier fails a case. The story's own
+`scripts/benchmarks/release-channels.test.mjs` proves that it installs
+the canary right after reading the tags and then the canary before it,
+past a nightly published between them, against a registry that
+publishes the next canary as soon as anything installs.
+`measure-node.test.mjs` proves that `tearDown` stops each Node the
+fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
 story on a verifier failure and blocks it on any other verifier exit.
+Every story in the canary's default plan runs its own verifier on the
+Node it measured: a measure that returns a result without running it
+fails the story with "the `<id>` verifier never ran".
+`canary-verify.test.mjs` checks this for each story of the plan.
 
 `provider-connect.test.mjs` proves that the story covers every executor
 the protocol registers, that its clean machine keeps every folder under its
@@ -1369,6 +1672,22 @@ from the Node's error codes, a smoke's verdict and setup's person steps,
 that a stand-in control Maia did not detect, connect and verify blocks the
 run, or fails it on an installed Node, and that a
 harness row with an unknown verdict or field fails to decode.
+`stories/provider-connect.test.mjs` runs that verifier on a run recorded
+from a published canary and plants one mistake per case: a row missing,
+twice, unknown, from the control or with an unknown verdict; a field that
+contradicts another; a clean-machine smoke that answered; a signed-out
+CLI not detected, read as unknown or signed in, left without its own
+sign-in or further along than a signed-out CLI gets; a control row that
+is not one verified stand-in Codex; a stand-in found elsewhere or at no
+path, not approved or signed out; no, two or the wrong account; a revoked
+approval; a failing doctor check; a second setup that fails, plans no or
+too few steps, would still change one, or writes a receipt, an account,
+grant or approval revision, or a second grant; and a smoke on another
+account or Session, unfinished or not archived. A stand-in Claude Code
+that stops at detection passes. Removing any one check from the verifier
+fails a case. `provider-connect.test.mjs` also proves that the stand-ins
+answer on the real CLI's stream, signed in only with a sign-in file under
+`HOME`, and that the clean machine's `PATH` holds no empty folder.
 
 ### Canary verification
 
@@ -1397,9 +1716,11 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`,
-`confirm-before-change`, `first-run`, `fork`, `parallel-sessions`,
-`provider-connect`, `remote-node`, `restore-source-stopped`, `sandbox`,
+By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
+`confirm-before-change`, `first-run`, `fork`, `node-reach`,
+`node-settings`,
+`parallel-sessions`, `provider-connect`, `release-channels`,
+`remote-node`, `restore-source-stopped`, `sandbox`,
 `secrets`, `self-setup`, `session-worktrees`, `start-and-send`, `steer`,
 `team-roles`, `resume-after-restart` and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under

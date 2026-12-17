@@ -6,6 +6,7 @@ export {
 export { type BrowserNetwork } from "./gate.js";
 export { type BrowserMemory, systemBrowserMemory } from "./memory.js";
 export { type BrowserLimits, DEFAULT_BROWSER_LIMITS } from "./policy.js";
+export { deferredPreviewServers } from "./preview.js";
 export {
   type BrowserRequest,
   type BrowserService,

@@ -13,11 +13,18 @@ import {
   storyOutcome,
   summaryOf,
 } from "./canary-verify.mjs";
-import { KPIS, parseArguments } from "./measure.mjs";
+import { judgedSamples, KPIS, parseArguments } from "./measure.mjs";
+import { StoryFailure } from "./onboarding-drive.mjs";
+import {
+  recordVerifierRun,
+  verifying,
+  verifyingStory,
+} from "./verified-story.mjs";
 
 /**
  * @typedef {import("./kpi-result.mjs").KpiResult} KpiResult
  * @typedef {import("./canary-verify.mjs").StoryRun} StoryRun
+ * @typedef {import("./measure.mjs").Measured} Measured
  */
 
 const PRODUCT = {
@@ -106,14 +113,17 @@ void test("every canary story is a KPI whose arguments parse, with the exact ver
   ]);
 });
 
-void test("the default run proves at least the hosted stories, backup-and-restore, restore-source-stopped, remote-node, provider-connect, sandbox, secrets, self-setup, session-worktrees, team-roles, fork and parallel-sessions among them", () => {
+void test("the default run proves at least the hosted stories, backup-and-restore, client-gone, restore-source-stopped, remote-node, provider-connect, sandbox, secrets, self-setup, node-reach, node-settings, session-worktrees, team-roles, fork and parallel-sessions among them", () => {
   const options = parseVerifyArguments([]);
   assert.equal(options.from, "canary");
   assert.equal(options.out, undefined);
   [
     "backup-and-restore",
+    "client-gone",
     "first-run",
     "fork",
+    "node-reach",
+    "node-settings",
     "parallel-sessions",
     "provider-connect",
     "remote-node",
@@ -329,4 +339,75 @@ void test("the coverage and the summary say when a provider configuration change
   ]);
   assert.equal(changed.providerConfig, "changed");
   assert.match(summaryOf(changed, []), /configuration under the real home/u);
+});
+
+void test("every story a canary proves by default runs its own verifier, so none counts as proof on the runner's word alone", () => {
+  const unchecked = Object.keys(CANARY_PLAN).filter(
+    (id) => verifyingStory(KPIS[id]?.measure) !== id,
+  );
+  assert.deepEqual(unchecked, []);
+});
+
+/** A measured run of a fake story, `patch` over it. @param {object} [patch] @returns {Measured} */
+const measuredRun = (patch = {}) => ({
+  executor: "fake-executor",
+  loads: [],
+  notes: [],
+  series: [],
+  settings: [],
+  ...patch,
+});
+const { options: OPTIONS } = parseArguments(["steer"]);
+
+void test("a measure that never runs its story's verifier fails the story, and one that does, or that blocked or failed first, keeps its own result", async () => {
+  const measured = measuredRun();
+  const skipped = verifying("fake-story", () => Promise.resolve(measured));
+  await assert.rejects(
+    skipped(OPTIONS),
+    (error) =>
+      error instanceof StoryFailure &&
+      error.message === "the fake-story verifier never ran",
+  );
+  const checked = verifying("fake-story", () => {
+    recordVerifierRun("fake-story");
+    return Promise.resolve(measured);
+  });
+  assert.equal(await checked(OPTIONS), measured);
+  const blocked = measuredRun({ blocked: "fake-reason" });
+  assert.equal(
+    await verifying("fake-story", () => Promise.resolve(blocked))(OPTIONS),
+    blocked,
+  );
+  const failed = measuredRun({ failed: "fake-reason" });
+  assert.equal(
+    await verifying("fake-story", () => Promise.resolve(failed))(OPTIONS),
+    failed,
+  );
+  const other = verifying("fake-other", () => {
+    recordVerifierRun("fake-story");
+    return Promise.resolve(measured);
+  });
+  await assert.rejects(other(OPTIONS), /the fake-other verifier never ran/u);
+});
+
+void test("a sampled story's verifier counts its last Session idle after its turn, every other Session stopped, and that Session stops after the count", async () => {
+  /** @type {string[]} */
+  const stopped = [];
+  const seen = { stopped: /** @type {string[]} */ ([]) };
+  const values = await judgedSamples({
+    count: 3,
+    judge: () => {
+      seen.stopped = [...stopped];
+      return Promise.resolve();
+    },
+    sample: (index) =>
+      Promise.resolve({ session: `fake-s${String(index)}`, value: index }),
+    stop: (session) => {
+      stopped.push(session);
+      return Promise.resolve();
+    },
+  });
+  assert.deepEqual(values, [0, 1, 2]);
+  assert.deepEqual(seen.stopped, ["fake-s0", "fake-s1"]);
+  assert.deepEqual(stopped, ["fake-s0", "fake-s1", "fake-s2"]);
 });

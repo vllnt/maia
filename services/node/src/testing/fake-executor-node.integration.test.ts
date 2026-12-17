@@ -4,11 +4,13 @@ import { it } from "@effect/vitest";
 import {
   type Connection,
   projectListResultSchema,
+  sessionEventsListResultSchema,
   sessionListResultSchema,
+  sessionShowResultSchema,
   turnWaitResultSchema,
   workspaceListResultSchema,
 } from "@maiaos/protocol";
-import { Clock, Effect, FileSystem } from "effect";
+import { Clock, Effect, Exit, FileSystem, Schedule, Schema } from "effect";
 import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
@@ -20,8 +22,12 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
+  runInteractionTestCliWith,
 } from "./built-interaction.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
+import {
+  FAKE_CODEX_APP_SERVER_SOURCE,
+  FAKE_CODEX_HANG_MARKER,
+} from "./fake-codex-app-server.js";
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
 import {
   FAKE_EXECUTOR_SLOW_MARKER,
@@ -242,21 +248,24 @@ const connection = (connectionId: string, root: string): Connection => ({
 });
 
 /**
- * The Node's Codex runtime over the fake app-server, with `path` as the
- * PATH the Node inherited; Claude Code stays the fake executor.
+ * The Node's Codex runtime over the fake app-server in `mode`, with `path`
+ * as the PATH the Node inherited; Claude Code stays the fake executor.
  */
 const codexOnPath =
   (
     root: string,
     path: string,
-    fileSystem: FileSystem.FileSystem,
+    fake: {
+      readonly fileSystem: FileSystem.FileSystem;
+      readonly mode: string;
+    },
   ): MakeExecutorRuntimes =>
   (admission, services) =>
     Effect.gen(function* () {
       const codex = yield* makeCodexExecutorRuntime(
         {
           environment: { ...process.env, ["PATH"]: path },
-          fileSystem,
+          fileSystem: fake.fileSystem,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
           readConnection: (connectionId) =>
@@ -268,7 +277,7 @@ const codexOnPath =
               prefixArguments: [
                 join(root, "codex.mjs"),
                 join(root, "codex.log"),
-                "mcp-worker",
+                fake.mode,
               ],
             }),
           sessionCredential: () =>
@@ -289,14 +298,17 @@ const codexOnPath =
     });
 
 /** Starts a coding Session on the real Codex runtime over the fake app-server, on a Node whose PATH is `path`. */
-const startCodexSession = (root: string, path: string) =>
+const startCodexSession = (root: string, path: string, mode = "mcp-worker") =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     yield* fs.writeFileString(
       join(root, "codex.mjs"),
       FAKE_CODEX_APP_SERVER_SOURCE,
     );
-    yield* startFakeExecutorNode(root, codexOnPath(root, path, fs));
+    yield* startFakeExecutorNode(
+      root,
+      codexOnPath(root, path, { fileSystem: fs, mode }),
+    );
     yield* setUpAsPerson(root);
     const { workspaceId } = yield* projectAndWorkspace(root);
     const created = (yield* cli(root, [
@@ -434,6 +446,155 @@ it.live.skipIf(!nativeHost)(
       ).toEqual([
         expect.objectContaining({ trigger: "manual", turnId: sent.turn.id }),
       ]);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  90_000,
+);
+
+/**
+ * The fake app-server's record of one launch: its arguments, which name the
+ * worker MCP for a Session's worker and not for MCP discovery, and its process.
+ */
+const launchSchema = Schema.Struct({
+  argv: Schema.Array(Schema.String),
+  pid: Schema.Number,
+});
+/** The CLI's summary of a turn it sent or interrupted. */
+const turnMutationSchema = Schema.Struct({
+  state: Schema.String,
+  turnId: Schema.String,
+});
+const turnShownSchema = Schema.Struct({
+  turn: Schema.Struct({ state: Schema.String }),
+});
+
+/** A CLI call that may wait out the Node's 10 s stop window. */
+const slowCli = (root: string, argv: readonly string[]) =>
+  Effect.map(
+    runInteractionTestCliWith(root, { argv, deadlineMs: 20_000 }),
+    interactionCliResult,
+  );
+
+/** The state of one turn, read through the built CLI. */
+const turnState = (root: string, turnId: string) =>
+  Effect.map(
+    cli(root, ["session", "turn", "show", turnId]),
+    (shown) => Schema.decodeUnknownSync(turnShownSchema)(shown).turn.state,
+  );
+
+/** Sends `text` as the Session's next turn through the built CLI. */
+const sendTurn = (root: string, sessionId: string, text: string) =>
+  Effect.map(
+    runInteractionTestCli(
+      root,
+      ["session", "turn", "send", "--session", sessionId, "--prompt-stdin"],
+      text,
+    ),
+    (output) =>
+      Schema.decodeUnknownSync(turnMutationSchema)(interactionCliResult(output))
+        .turnId,
+  );
+
+/** Whether the process `pid` still runs. */
+const running = (pid: number) =>
+  Effect.exit(
+    Effect.try(() => {
+      process.kill(pid, 0);
+    }),
+  ).pipe(Effect.map(Exit.isSuccess));
+
+/** The stand-in Codex workers the Node launched for a Session, in launch order. */
+const workerLaunches = (fs: FileSystem.FileSystem, root: string) =>
+  fs.readFileString(join(root, "codex.log.launches")).pipe(
+    Effect.map((text) =>
+      text
+        .trim()
+        .split("\n")
+        .map((line) => Schema.decodeUnknownSync(launchSchema)(JSON.parse(line)))
+        .filter((launch) =>
+          launch.argv.some((argument) =>
+            argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
+          ),
+        ),
+    ),
+  );
+
+it.live.skipIf(!nativeHost)(
+  "a person's interrupt Codex ignores answers once its worker is gone, and the turn queued behind it runs",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-deaf-",
+      });
+      const sessionId = yield* startCodexSession(
+        root,
+        process.env.PATH ?? "",
+        "deaf-interrupt",
+      );
+      const hung = yield* sendTurn(root, sessionId, FAKE_CODEX_HANG_MARKER);
+      yield* turnState(root, hung).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("200 millis"),
+          until: (state) => state === "running",
+        }),
+        Effect.timeout("10 seconds"),
+      );
+      const [first] = yield* workerLaunches(fs, root);
+      const next = yield* sendTurn(root, sessionId, "Say done.");
+      const shown = sessionShowResultSchema.parse(
+        yield* cli(root, ["session", "show", sessionId]),
+      );
+      const asked = yield* Clock.currentTimeMillis;
+      const interrupted = Schema.decodeUnknownSync(turnMutationSchema)(
+        yield* slowCli(root, [
+          "session",
+          "turn",
+          "interrupt",
+          hung,
+          "--expected-session-revision",
+          shown.session.revision,
+        ]),
+      );
+      expect(interrupted.state).toBe("interrupted");
+      expect((yield* Clock.currentTimeMillis) - asked).toBeLessThan(15_000);
+      expect(yield* running(first?.pid ?? 0)).toBe(false);
+
+      const waited = turnWaitResultSchema.parse(
+        yield* slowCli(root, [
+          "session",
+          "turn",
+          "wait",
+          next,
+          "--timeout",
+          "15s",
+        ]),
+      );
+      expect(waited.turns.map((turn) => turn.state)).toEqual(["completed"]);
+      expect(yield* turnState(root, hung)).toBe("interrupted");
+
+      expect(yield* workerLaunches(fs, root)).toHaveLength(2);
+
+      const events = sessionEventsListResultSchema.parse(
+        yield* cli(root, [
+          "session",
+          "events",
+          "list",
+          "--session",
+          sessionId,
+          "--limit",
+          "32",
+        ]),
+      );
+      expect(
+        events.items
+          .map((event) => event.eventType)
+          .filter(
+            (type) =>
+              type === "turn.interrupted" ||
+              type === "session.runtime.recovery.requested",
+          ),
+      ).toEqual(["turn.interrupted", "session.runtime.recovery.requested"]);
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,
 );

@@ -253,6 +253,7 @@ const UNUSED_WORKTREE_OPERATIONS = {
   reviewSetup: unused,
   ship: { commit: unused, push: unused, read: unused },
   snapshot: unused,
+  startPreviewServer: unused,
 } as const;
 
 /** A worktree service that records the actor of each create and each discard; it yields mid-create, or waits on the command's `holds` entry, so concurrent requests interleave. */

@@ -8,6 +8,7 @@ import type { LocalNodeClient } from "@maiaos/sdk";
 import {
   Clock,
   Deferred,
+  Duration,
   Effect,
   Fiber,
   FileSystem,
@@ -113,9 +114,13 @@ export const stopInteractionTestNode = (
     );
   });
 
-/** One CLI call: its arguments, piped input and extra variables such as a Session credential. */
+/**
+ * One CLI call: its arguments, piped input, extra variables such as a Session
+ * credential, and its deadline in milliseconds (8 s unless it says).
+ */
 type CliCall = {
   readonly argv: readonly string[];
+  readonly deadlineMs?: number;
   readonly environment?: Readonly<Record<string, string>>;
   readonly input?: unknown;
 };
@@ -168,9 +173,13 @@ type CliOutput = {
   readonly stderr: string;
   readonly stdout: string;
 };
-const measureCli = (command: string, started: number, output: CliOutput) =>
+const measureCli = (
+  command: string,
+  run: { readonly deadlineMs: number; readonly started: number },
+  output: CliOutput,
+) =>
   Effect.gen(function* () {
-    const elapsedMs = (yield* Clock.currentTimeMillis) - started;
+    const elapsedMs = (yield* Clock.currentTimeMillis) - run.started;
     const measurement = {
       code: output.code,
       command,
@@ -181,11 +190,12 @@ const measureCli = (command: string, started: number, output: CliOutput) =>
     yield* Effect.logInfo("built-interaction-cli", measurement);
     expect(measurement.stderrBytes).toBeLessThanOrEqual(768);
     expect(measurement.stdoutBytes).toBeLessThanOrEqual(66_000);
-    expect(elapsedMs).toBeLessThan(8000);
+    expect(elapsedMs).toBeLessThan(run.deadlineMs);
     return output;
   });
-export const runInteractionTestCliWith = (root: string, call: CliCall) =>
-  Effect.gen(function* () {
+export const runInteractionTestCliWith = (root: string, call: CliCall) => {
+  const { argv, deadlineMs = 8000 } = call;
+  return Effect.gen(function* () {
     const started = yield* Clock.currentTimeMillis;
     const handle = yield* cliProcess(root, call);
     const [stdout, stderr, code] = yield* Effect.all(
@@ -196,12 +206,13 @@ export const runInteractionTestCliWith = (root: string, call: CliCall) =>
       ],
       { concurrency: "unbounded" },
     );
-    return yield* measureCli(call.argv.slice(0, 2).join(" "), started, {
-      code: Number(code),
-      stderr,
-      stdout,
-    });
-  }).pipe(Effect.scoped, Effect.timeout("8 seconds"));
+    return yield* measureCli(
+      argv.slice(0, 2).join(" "),
+      { deadlineMs, started },
+      { code: Number(code), stderr, stdout },
+    );
+  }).pipe(Effect.scoped, Effect.timeout(Duration.millis(deadlineMs)));
+};
 export const runInteractionTestCli = (
   root: string,
   argv: readonly string[],

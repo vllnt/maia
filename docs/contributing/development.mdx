@@ -75,6 +75,11 @@ and create a Session with a first message.
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
+A Vitest package with more than 500 test files (today `@maiaos/node`, 983)
+runs its whole suite in CI alone: the gate lints, typechecks and builds it,
+then runs the [related tests](#git-hooks) of the change in place of its
+`test` task. That suite would hold the host lock past the 20 minutes a gate
+may take on a shared host, and CI splits it across nine runners.
 Documentation changes run format and policy checks. A change under
 `scripts/` runs the tooling lint, typecheck and tests, plus the packages whose
 tasks reach the script ([CI](#ci)); a script that no package task reaches runs
@@ -95,6 +100,12 @@ after a later commit (the growth budget still measures the whole change), and
 lint read the changed files that differ from the commit of the base that the
 branch last merged: files that a merge of the base brought in are the base's,
 and its own run checked them. Package tests get a throwaway `MAIA_HOME`.
+The package tasks pass only when the run summary that Turborepo reports on
+stdout (`--summarize`, under `.turbo/runs`) shows every task the run plans
+(`--dry=json`, without the `<NONEXISTENT>` scripts a package lacks) run or
+cached and none failed: turbo exits 0 when a signal stops it, so its exit
+code alone would pass a run that someone killed. The gate removes only the
+summary its own run reported.
 
 `pnpm check:changed --quick` runs the checks that build no package:
 Prettier on the changed files, ESLint on the changed scripts, the policy
@@ -1046,7 +1057,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   (`scripts/quality/public-check/outgoing.mjs`). It refuses an author,
   committer, tagger, `Co-authored-by` or `Signed-off-by` address that is not
   a noreply or bot address, another address outside placeholder domains in
-  a message, a user-home path or a private address in a message (the
+  a message, a user-home path, a private address or a private hostname in
+  a message (the
   [shared private-data policy](#private-data-policy), also when `%2F`,
   `\u002F` or a fullwidth slash spells it), and a planning path (`ROADMAP.md`, `roadmap/`,
   `.mission/`, `.maia/` and the other names of
@@ -1161,8 +1173,8 @@ is private for every scanner: the [genericity check](#genericity-check)
 (tracked files, generated files given with `--paths`, commits, pull request
 text and drafts), the pre-push public-data rules, the npm tarball check of
 the packed Markdown, and `pnpm public:check`, which applies the term class
-to the whole history (published history cannot change, so the other two
-classes apply from the tree on). It has three classes, each found per line:
+to the whole history (published history cannot change, so the other
+classes apply from the tree on). It has four classes, each found per line:
 
 - a user-home path: `/home/<name>`, `/Users/<name>` or `C:\Users\<name>`.
   `$HOME`, `~`, a template (`/home/<user>/`, `/Users/$USER/`,
@@ -1177,16 +1189,63 @@ classes apply from the tree on). It has three classes, each found per line:
   (`10.0.0.0/8`). An address a URL path follows (`<host>/v1`), a host
   prefix (`/32`, `/128`) or a host address with a mask (`<host>/24`)
   still counts;
+- a private hostname, a name read with JSON's escaped `\/` (and nested
+  JSON's `\\/`) as `/`, its labels in any script:
+  - a name in a private-network zone (`<host>.home.arpa`,
+    `<service>.cluster.local`), anywhere;
+  - a name of three or more labels under `.lan`, `.corp`, `.intranet` or
+    `.localdomain` (`<host>.<site>.lan`), anywhere but a path segment
+    (after `/`). A config value such as `host: <host>.<site>.lan` counts;
+  - in a host's place (after `://`, after a user's `@`, or before a port
+    of two or more digits, a root `.` allowed, as in
+    `https://<host>.internal/` or `<host>.lan:8080`), a name under those
+    suffixes, `.internal` or `.local`, or with an `internal` label two or
+    more labels deep (`internal.<domain>.<tld>`). Outside a host's place
+    an `.internal`, `internal.` or `.local` name is not checked, as code
+    reads `app.config.internal`, `internal.state.count` and
+    `reading.value.local` and files are named `internal.bundle.js`: a
+    config value such as `host: <host>.internal` counts only in a URL or
+    before a port. A package scope (`@<scope>.internal/`) and userinfo
+    (`https://<user>@`, `https://<user>:<password>@`) are no host.
+
+  A template, a name ending in `example.<private suffix>`
+  (`panel.example.internal`), an RFC 2606 `example` domain and
+  `localhost.localdomain` pass. A public organization's domain
+  (`corp.<company>.com`) is out of reach of any syntax: only the term
+  list can name one.
+
+  The class does not check these yet, so a reviewer still reads for
+  them:
+  - an `.internal` or `.local` host value, or a two-label one under
+    another private suffix, outside a URL or a port: a YAML, TOML,
+    `.env` or JSON host key (`host: <host>.internal`,
+    `{"host":"<host>.local"}`), an SSH `HostName <host>.internal` line
+    and a query parameter (`?host=<host>.internal`);
+  - URL userinfo with an empty password, or with a password that ends
+    in `=` or `!`, before the host;
+  - a label with a combining mark (a Devanagari, Thai or Arabic vowel
+    sign);
+  - a protocol-relative link (`//<host>.internal/`);
+  - a URL percent-encoded twice (`%252F`);
+  - the ideographic full stop (U+3002) between labels.
+
+  It still refuses a few lines that name no host: `<name>.internal:` or
+  `<name>.local:` followed by a date, a duration or a six-digit number,
+  and a URL whose user name ends in a private suffix and whose password
+  starts with two digits and goes on with letters;
+
 - a private term from the term list the genericity check reads.
 
-Test and fixture files hold made-up home paths and addresses, so the first
-two classes skip them: a test file by its name (`*.test.ts`, `*.spec.mjs`
+Test and fixture files hold made-up home paths and addresses, so those two
+classes skip them: a test file by its name (`*.test.ts`, `*.spec.mjs`
 and the other JavaScript and TypeScript extensions) and a test folder by a
 whole path segment (`test/`, `tests/`, `testing/`, `__tests__/`,
 `fixtures/`, `__fixtures__/`, `e2e/`). A few source files the policy lists
-as reviewed skip the one class they need, each with its reason. The term
-class applies to every file. A term list that cannot be read skips the term
-class alone: the other two still run, and with no match the scan reports
+as reviewed skip the one class they need, each with its reason. The
+hostname and term classes apply to every file: a test builds a private
+hostname from plainly fake parts, and a recorded fixture could hold a real
+one. A term list that cannot be read skips the term
+class alone: the other three still run, and with no match the scan reports
 unverified. A finding names the file or text, the line and the class, never
 what matched (a term's class goes unsaid).
 
@@ -1194,7 +1253,8 @@ what matched (a term's class goes unsaid).
 
 Maia code stays free of identifiers that belong to one deployment: private
 hosts, organizations, people and the like. `node scripts/quality/genericity.mjs`
-fails on them, and on the user-home paths and private addresses of the
+fails on them, and on the user-home paths, private addresses and private
+hostnames of the
 [private-data policy](#private-data-policy), which need no term list. The
 terms are not in the repository. The GitHub Actions secret
 `MAIA_GEN_DENYLIST` holds them, one per line; blank lines and lines that start
@@ -1253,8 +1313,11 @@ Check a pull request title, description or comment before you post it:
 draft rules of pre-push: an attribution trailer whose address is not a
 noreply one, another address outside placeholder domains, and the
 [private-data policy](#private-data-policy): a user-home path, a private
-address, and the terms when a term list is set (without one, a note when
-nothing else matched, and the other rules still run). Exit 0: the draft may be published; exit 1: a finding,
+address, a private hostname, and the terms when a term list is set
+(without one, a note when nothing else matched, and the other rules still
+run). It also refuses a credential-shaped value, with the pre-commit
+secret patterns, named by its line and kind. Exit 0: the draft may be
+published; exit 1: a finding,
 named by its line, never by its text; exit 2: no draft given.
 
 ```bash
@@ -1444,6 +1507,25 @@ lint, typecheck, build and tests on your machine when you want them before
 CI. CI runs only the jobs the change can affect ([CI](#ci)). Pull requests merge by
 squash, the only method the repository allows
 ([D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
+
+Before you ask for a review, run this with the description you will
+squash with:
+
+```sh
+node scripts/quality/pre-critic.mjs <description-file>
+```
+
+It lists every finding at once: a missing row or proof, an acceptance
+trailer outside the trailer-only last paragraph, each acceptance the
+squash still needs (commit trailers, growth, failing metrics), a stale
+generated file, and no full `pnpm check:changed` pass on HEAD, with the
+packages that gate would test. Without that pass, every check `main`
+requires green in CI on HEAD's exact commit, from the app its rule names,
+stands in for it. pre-critic reads every page with `gh api --paginate`; a
+pending, failed or missing check, fewer runs read than GitHub counts, or
+CI it cannot read does not, and the output names the proof it used. For each canary story the change touches,
+it notes whether canary verification runs the story's own verifier and
+whether the verifier tests plant a mistake it must catch.
 
 ### Guardrail map
 

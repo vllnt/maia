@@ -180,6 +180,23 @@ void test("refuses a home path in a commit or tag message and keeps templates", 
   assert.deepEqual(problems(templates, base), []);
 });
 
+void test("refuses a private hostname in a commit message or a draft", (context) => {
+  const { commit, problems } = fixture(context);
+  const base = commit({ add: { "a.txt": "a\n" } });
+  const name = ["db", "internal"].join(".");
+  const leaked = commit({
+    message: `fix: x\n\nIt failed on https://${name}/v1.\nconfig.internal stays.`,
+    parent: base,
+  });
+  assert.deepEqual(problems(leaked, base), [
+    `${short(leaked)} message line 3 holds a private hostname`,
+  ]);
+  const draft = draftProblems(`Seen at https://${name}/v1.`, withTerms("zeta"));
+  assert.deepEqual(draft.problems.slice(0, 1), [
+    "draft: line 1 holds a private hostname",
+  ]);
+});
+
 void test("refuses a planning path that only an intermediate commit holds", (context) => {
   const { commit, problems } = fixture(context);
   const base = commit({ add: { "a.txt": "a\n" } });
@@ -323,6 +340,36 @@ void test("refuses a home path or address in a draft when the term list cannot b
   ]);
 });
 
+/** Credential-shaped values, built at runtime from plainly fake parts. */
+const fakeSecrets = {
+  aws: `AKIA${"FAKE".repeat(4)}`,
+  github: `ghp_${"fake".repeat(9)}`,
+  privateKey: ["-----BEGIN", "OPENSSH PRIVATE", "KEY-----"].join(" "),
+};
+
+void test("refuses a credential-shaped value in a draft by line and kind, never the value", () => {
+  const draft = [
+    "fix: a",
+    "",
+    `Reproduce with GITHUB_TOKEN=${fakeSecrets.github} set.`,
+    fakeSecrets.privateKey,
+    `The key was ${fakeSecrets.aws}.`,
+    "The ghp_ prefix alone is fine.",
+  ].join("\n");
+  const { notes, problems } = draftProblems(draft, withTerms("zeta"));
+  assert.deepEqual(notes, []);
+  assert.deepEqual(problems, [
+    "draft:3 adds what looks like a GitHub token",
+    "draft:4 adds what looks like a private key",
+    "draft:5 adds what looks like an AWS access key",
+  ]);
+  assert.ok(
+    problems.every((line) =>
+      Object.values(fakeSecrets).every((value) => !line.includes(value)),
+    ),
+  );
+});
+
 void test("pnpm public:check-text reads a draft from standard input and exits 1 on a finding", () => {
   const script = fileURLToPath(new URL("outgoing.mjs", import.meta.url));
   /** @param {string} input @param {string} terms */
@@ -340,6 +387,10 @@ void test("pnpm public:check-text reads a draft from standard input and exits 1 
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /draft: line 1/u);
   assert.doesNotMatch(refused.stderr + refused.stdout, /example\.com/u);
+  const secret = run(`token ${fakeSecrets.github}`, "zeta-private-term");
+  assert.equal(secret.status, 1);
+  assert.match(secret.stderr, /draft:1 adds what looks like a GitHub token/u);
+  assert.doesNotMatch(secret.stderr + secret.stdout, /ghp_fake/u);
   const passed = run("Hello example.com", "zeta-private-term");
   assert.equal(passed.status, 0);
   assert.match(passed.stdout, /the draft may be published/u);

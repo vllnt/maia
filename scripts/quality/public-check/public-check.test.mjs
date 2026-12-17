@@ -257,7 +257,7 @@ void test("an address passes or fails by domain kind and path class", async (con
     extra: ["--author", `Jane <${personal}>`],
     files: {
       ["docs/contact.md"]: `Mail ${madeUp("sales")}\n`,
-      ["docs/hosts.md"]: "Point it at x@db.internal.\n",
+      ["docs/hosts.md"]: `Point it at x@${["db", "internal"].join(".")}.\n`,
       ["src/mail.test.mjs"]: `const from = "${madeUp("a")}";\nconst author = "${personal}";\n`,
     },
   });
@@ -268,7 +268,12 @@ void test("an address passes or fails by domain kind and path class", async (con
       .toSorted((left, right) => left.localeCompare(right)),
     ["blob (docs/contact.md) line 1", "blob (src/mail.test.mjs) line 2"],
   );
-  ["y@nas.local", "z@router.lan", "w@box.home.arpa"].forEach((address) => {
+  [
+    ["y", "nas", "local"],
+    ["z", "router", "lan"],
+    ["w", "box", "home", "arpa"],
+  ].forEach(([user, ...labels]) => {
+    const address = `${String(user)}@${labels.join(".")}`;
     assert.equal(isPlaceholderAddress(address), true, address);
   });
 });

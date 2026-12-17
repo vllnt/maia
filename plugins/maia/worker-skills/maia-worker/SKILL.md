@@ -28,7 +28,7 @@ Tools below load by group.
 - `session_message_send`
 - `session_inbox_check`
 - `session_inbox_ack`
-- `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
+- `board_task_create`
 - `board_task_list`
 - `board_task_show`
 - `board_task_claim`: hold `taskId`, or the oldest ready task under
@@ -73,6 +73,8 @@ Tools below load by group.
 - `browser_snapshot`
 - `browser_act`
 - `browser_screenshot`
+- `browser_preview_start`
+- `browser_preview_stop`
 - `browser_close`
 - `turn_show`: a child's turn.
 

@@ -112,7 +112,14 @@ const acquireServer = (options: ResponseCase) =>
     return `http://127.0.0.1:${String(address.port)}`;
   });
 
-const requestFailure = (options: ResponseCase) =>
+type Client = ReturnType<typeof createNodeApiClient>;
+const shutdown = (client: Client, signal: AbortSignal) =>
+  client.shutdown({ messageId, signal });
+
+const requestFailure = (
+  options: ResponseCase,
+  call: (client: Client, signal: AbortSignal) => Promise<unknown> = shutdown,
+) =>
   Effect.gen(function* () {
     const origin = yield* acquireServer(options);
     const client = createNodeApiClient({
@@ -142,7 +149,7 @@ const requestFailure = (options: ResponseCase) =>
     });
     const failure = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: (signal) => client.shutdown({ messageId, signal }),
+      try: (signal) => call(client, signal),
     }).pipe(Effect.flip);
     assert.ok(failure instanceof MaiaClientError);
     return failure;
@@ -257,6 +264,16 @@ const correlationCases = [
     body: rejection(undefined, "saturated"),
     name: "different error code",
     status: 401,
+  },
+  {
+    body: rejection("another_request", "frame_too_large"),
+    name: "body-limit refusal for another request",
+    status: 413,
+  },
+  {
+    body: rejection(undefined, "protocol_incompatible"),
+    name: "protocol refusal on a different HTTP status",
+    status: 400,
   },
   { body: rejection(), name: "HTTP success with an error body", status: 200 },
   { body: rejection(), name: "different HTTP rejection status", status: 403 },
@@ -389,6 +406,89 @@ unknownCases.forEach(({ name, ...options }) => {
         const error = yield* requestFailure(options);
         assert.equal(error.code, "outcome_unknown");
         assert.equal(error.remoteError, undefined);
+      }).pipe(Effect.scoped),
+    ));
+});
+
+const readFailure = (options: ResponseCase) =>
+  requestFailure(options, (client, signal) =>
+    client.status({ messageId, signal }),
+  );
+
+const statusResult = {
+  accepted: true,
+  method: "node.shutdown",
+  unexpectedFutureField: 123,
+};
+
+// A read that fails to decode ran nothing the client must reconcile: its
+// answer is invalid, not unknown. A mutation's stays unknown above.
+const invalidReadCases: readonly (ResponseCase & { readonly name: string })[] =
+  [
+    {
+      body: JSON.stringify({
+        ...rejection(messageId, "protocol_incompatible"),
+        protocolVersion: "maia.protocol/v2",
+      }),
+      name: "a refusal in another protocol version",
+      status: 426,
+    },
+    {
+      body: "Internal Server Error",
+      contentType: "text/plain",
+      name: "a plain-text server error",
+      status: 500,
+    },
+    { body: "{", name: "malformed JSON", status: 200 },
+    {
+      body: JSON.stringify({
+        ...success(messageId),
+        payload: { ok: true, result: statusResult },
+      }),
+      name: "a result with a field the contract does not hold",
+      status: 200,
+    },
+  ];
+invalidReadCases.forEach(({ name, ...options }) => {
+  void test(`reports ${name} on a read as an invalid response, not an unknown outcome`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const error = yield* readFailure(options);
+        assert.equal(error.code, "invalid_response");
+        assert.equal(error.remoteError, undefined);
+      }).pipe(Effect.scoped),
+    ));
+});
+
+const uncorrelatedRefusals = [
+  {
+    code: "frame_too_large",
+    message: "The Node API request exceeds its body limit.",
+    status: 413,
+  },
+  {
+    code: "protocol_incompatible",
+    message:
+      "This client speaks protocol maia.protocol/v1alpha1 but this Node serves maia.protocol/v2.",
+    status: 426,
+  },
+] as const;
+uncorrelatedRefusals.forEach(({ code, message, status }) => {
+  void test(`keeps the Node's ${code} on an uncorrelated HTTP ${String(status)}, and a mutation refused, not unknown`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const error = yield* requestFailure({
+          body: JSON.stringify(
+            refusal(undefined, { code, message, retryable: false }),
+          ),
+          status,
+        });
+        assert.equal(error.code, "remote_error");
+        assert.equal(error.remoteError?.code, code);
+        assert.notEqual(
+          classifyClientError(error, { mutation: true }).kind,
+          "outcome_unknown",
+        );
       }).pipe(Effect.scoped),
     ));
 });
