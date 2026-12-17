@@ -375,9 +375,66 @@ const MISTAKES = [
     {
       run: (run) => {
         run.older = "";
+        const [first] = run.installs;
+        if (first !== undefined)
+          Object.assign(first, { asked: "", version: "" });
+        [0, 2].forEach((index) => {
+          const stage = stageOf(run, index);
+          stage.use.selected.version = "";
+          stage.cli.version = "";
+        });
+        stageOf(run, 0).use.asked = "";
+        stageOf(run, 1).use.selected.previous = "";
+      },
+      world: (world) => {
+        replyOf(world, "version").body.result.version = "";
       },
     },
     /no release before it: 0\.1\.0-canary\.\d+, $/u,
+  ],
+  [
+    "a Node whose PID is 0",
+    {
+      run: (run) => {
+        const stage = stageOf(run, 1);
+        stage.node.pid = 0;
+        stage.after.pid = 0;
+      },
+    },
+    /after release use canary the CLI names no build or the Node no PID/u,
+  ],
+  [
+    "a canary installed by its version, not by the channel",
+    {
+      run: (run) => {
+        const [, canary] = run.installs;
+        if (canary !== undefined) canary.asked = canary.version;
+      },
+    },
+    /the runner installed \S+, 0\.1\.0-canary\.\d+, not/u,
+  ],
+  [
+    "an older release installed under another name",
+    {
+      run: (run) => {
+        const [first] = run.installs;
+        if (first !== undefined) first.asked = "0.1.0-canary.1";
+      },
+    },
+    /the runner installed 0\.1\.0-canary\.1, canary, not/u,
+  ],
+  [
+    "an older release that is the canary",
+    {
+      run: (run) => {
+        const newer = newerOf(run);
+        const [first] = run.installs;
+        if (first !== undefined)
+          Object.assign(first, { asked: newer, version: newer });
+        run.older = newer;
+      },
+    },
+    /release install (\S+) installed \1, beside the canary \1/u,
   ],
   [
     "a runner that installed the canary first under the older release's name",

@@ -69,6 +69,15 @@ const seriesSchema = Schema.Struct({
   unit: Schema.Literals(["bytes", "ms", "s"]),
 });
 
+/** How far a harness got, from a smoke that answered to none. */
+export const VERDICTS = /** @type {const} */ ([
+  "needs-sign-in",
+  "no",
+  "refused",
+  "unsupported",
+  "yes",
+]);
+
 const harnessSchema = Schema.Struct({
   connected: Schema.Boolean,
   detected: Schema.Boolean,
@@ -76,13 +85,7 @@ const harnessSchema = Schema.Struct({
   personSteps: Schema.Array(text),
   reason: Schema.optionalKey(text),
   standIn: Schema.Boolean,
-  verified: Schema.Literals([
-    "needs-sign-in",
-    "no",
-    "refused",
-    "unsupported",
-    "yes",
-  ]),
+  verified: Schema.Literals(VERDICTS),
 });
 
 const resultSchema = Schema.Struct({
