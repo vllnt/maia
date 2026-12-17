@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   checkPathReferences,
+  isRewritten,
   isScanned,
   referencesIn,
 } from "./path-references.mjs";
@@ -101,4 +102,50 @@ void test("a workspace-relative path resolves from its workspace only", () => {
     ["services/node/src/a.test.ts"],
   );
   assert.deepEqual(referencesIn("turbo.json", '"src/a.ts"'), []);
+});
+
+void test("a path relative to the file's folder, a scripts path and a YAML list item are read", () => {
+  assert.deepEqual(
+    referencesIn(
+      "apps/cli/scripts/tsconfig.json",
+      '"../src/local-node/build.d.ts", "../../../scripts/lib/*.mjs"',
+    ).map(({ path }) => path),
+    ["apps/cli/src/local-node/build.d.ts", "scripts/lib/*.mjs"],
+  );
+  assert.deepEqual(
+    referencesIn(
+      ".github/workflows/ci.yml",
+      "paths: [services/node/src/a.ts, ./scripts/fixtures/b]",
+    ).map(({ path }) => path),
+    ["services/node/src/a.ts", "scripts/fixtures/b"],
+  );
+  assert.deepEqual(
+    referencesIn(
+      ".github/workflows/ci.yml",
+      "paths: ['services/node/src/{a,b}.ts']",
+    ).map(({ path }) => path),
+    ["services/node/src/{a,b}.ts"],
+  );
+});
+
+void test("a planted moved path fails in a subfolder's tsconfig and in a guardrail test", () => {
+  assert.deepEqual(
+    check({
+      "apps/web/scripts/one-ui.test.ts":
+        'const SEAM = ["src/MOVED-connection/"];\n',
+      "services/node/scripts/tsconfig.json":
+        '{ "include": ["../src/MOVED-release/build.d.ts"] }\n',
+    }),
+    [
+      'apps/web/scripts/one-ui.test.ts:1: "src/MOVED-connection/" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.',
+      'services/node/scripts/tsconfig.json:1: "../src/MOVED-release/build.d.ts" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.',
+    ],
+  );
+});
+
+void test("a workspace's own tooling tests are rewritten by a move, and only guardrail tests are checked", () => {
+  assert.ok(isScanned("apps/web/scripts/one-ui.test.ts"));
+  assert.ok(!isScanned("apps/web/scripts/spec-boundary.test.ts"));
+  assert.ok(isRewritten("apps/web/scripts/spec-boundary.test.ts"));
+  assert.ok(!isRewritten("scripts/quality/path-references.test.mjs"));
 });

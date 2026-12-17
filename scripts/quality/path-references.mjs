@@ -1,6 +1,6 @@
 import console from "node:console";
 import { readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { join, matchesGlob, posix } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
@@ -15,17 +15,19 @@ import { runGit } from "./change-scope.mjs";
  * check reads every such string that names a workspace source path and fails
  * when it matches no tracked file or folder.
  *
- * It reads two shapes: a repository path (`services/node/src/x.ts`, also
- * after `$TURBO_ROOT$/`) anywhere in a scanned file, and, in a file inside a
- * workspace, a path relative to that workspace (`src/x.ts`, `./src/x.ts`).
- * Globs must match at least one tracked file or folder. Comment lines are
- * skipped: a stale comment misleads but changes no behaviour.
+ * It reads three shapes: a repository path (`services/node/src/x.ts`,
+ * `scripts/lib/x.mjs`, also after `./` or `$TURBO_ROOT$/`) anywhere in a
+ * scanned file; a path relative to the file's folder (`../src/x.ts`,
+ * `../../scripts/lib/x.mjs`); and, in a file inside a workspace, a path
+ * relative to that workspace (`src/x.ts`, `./src/x.ts`). Globs must match at
+ * least one tracked file or folder. The check skips comment lines: a stale
+ * comment misleads but changes no behaviour.
  */
 
-/** Files whose strings the check reads: configuration, CI and tooling, not product sources or tests. @param {string} path */
-export const isScanned = (path) =>
+/** Configuration, CI and tooling files, not product sources. @param {string} path */
+const isTooling = (path) =>
   !/(?:^|\/)(?:src|testing|fixtures|third-party|docs)\//u.test(path) &&
-  !/\.test\.[cm]?[jt]sx?$|\.mdx?$|(?:^|\/)pnpm-lock\.yaml$/u.test(path) &&
+  !/\.mdx?$|(?:^|\/)pnpm-lock\.yaml$/u.test(path) &&
   // The secret scan's allow-list names files that exist in the history
   // alone, on purpose, and a moved fixture fails that scan anyway.
   path !== ".gitleaks.toml" &&
@@ -34,16 +36,50 @@ export const isScanned = (path) =>
     /(?:^|\/)scripts\//u.test(path) ||
     /(?:^|\/)[^/]*\.config\.(?:[cm]?[jt]s)$/u.test(path));
 
+const testFile = /\.test\.[cm]?[jt]sx?$/u;
+
+// Tests whose lists of source paths are guardrails that pass in silence
+// once a path goes stale. Other tests name made-up paths as fixtures.
+const guardrailTests = new Set([
+  "apps/web/scripts/list-rows.test.ts",
+  "apps/web/scripts/one-ui.test.ts",
+]);
+
+/**
+ * Files whose strings the check reads: configuration, CI and tooling, and
+ * the guardrail tests.
+ * @param {string} path
+ */
+export const isScanned = (path) =>
+  isTooling(path) && (!testFile.test(path) || guardrailTests.has(path));
+
+/**
+ * Files whose workspace-relative paths the restructure codemod rewrites:
+ * the scanned files and every test of a workspace's own tooling, so a
+ * fixture path that names a moved source moves with it.
+ * @param {string} path
+ */
+export const isRewritten = (path) =>
+  isTooling(path) &&
+  (!testFile.test(path) ||
+    /^(?:apps|packages|services)\/[\w.-]+\/scripts\//u.test(path));
+
 const workspacePattern = /^((?:apps|packages|services)\/[\w.-]+)\//u;
 const pathCharacters = String.raw`[\w.@\-/*?{},\[\]]`;
+const rootedPath = String.raw`(?:(?:apps|packages|services)/[\w.-]+/src|scripts/(?:lib|fixtures))(?:/${pathCharacters}*|(?![\w.-]))`;
 const repositoryPath = new RegExp(
-  String.raw`(?<![\w./-])((?:apps|packages|services)/[\w.-]+/src(?:/${pathCharacters}*|(?![\w.-])))`,
+  String.raw`(?<![\w./-])(?:\./)?(${rootedPath})`,
+  "gu",
+);
+const relativePath = new RegExp(
+  String.raw`(?<![\w./-])((?:\.\./)+[\w.@-]+(?:/${pathCharacters}*)?)`,
   "gu",
 );
 const workspacePath = new RegExp(
   String.raw`(?<![\w./-])(?:\./)?(src(?:/${pathCharacters}*|(?![\w.-])))`,
   "gu",
 );
+const rooted = new RegExp(String.raw`^${rootedPath}$`, "u");
 const commentLine = /^\s*(?:\/\/|\/\*|\*|#)/u;
 
 /** @typedef {Readonly<{ line: number; path: string; reference: string }>} Reference */
@@ -59,25 +95,44 @@ export const referencesIn = (file, text) => {
     // A turbo input names a repository path after `$TURBO_ROOT$/`.
     const content = raw.replaceAll("$TURBO_ROOT$/", " ");
     const line = index + 1;
-    const rooted = [...content.matchAll(repositoryPath)].map((match) => ({
-      line,
-      path: trim(match[1] ?? ""),
-      reference: match[1] ?? "",
-    }));
-    const relative =
-      workspace === undefined
+    /** @param {RegExp} pattern @param {(path: string) => string} resolve */
+    const found = (pattern, resolve) =>
+      [...content.matchAll(pattern)].map((match) => ({
+        line,
+        path: resolve(trim(match[1] ?? "")),
+        reference: match[1] ?? "",
+      }));
+    return [
+      ...found(repositoryPath, (path) => path),
+      ...found(relativePath, (path) =>
+        posix.normalize(posix.join(posix.dirname(file), path)),
+      ).filter(({ path }) => rooted.test(path)),
+      ...(workspace === undefined
         ? []
-        : [...content.matchAll(workspacePath)].map((match) => ({
-            line,
-            path: `${workspace}/${trim(match[1] ?? "")}`,
-            reference: match[1] ?? "",
-          }));
-    return [...rooted, ...relative];
+        : found(workspacePath, (path) => `${workspace}/${path}`)),
+    ];
   });
 };
 
-/** Drops a trailing separator or sentence mark. @param {string} path */
-const trim = (path) => path.replace(/[/.,]+$/u, "");
+const openers = new Map([
+  ["]", "["],
+  ["}", "{"],
+]);
+
+/**
+ * Drops a trailing separator or sentence mark, and a closing bracket, brace
+ * or comma no glob group opened: `[a.ts, b.ts]` in YAML names `b.ts`.
+ * @param {string} path @returns {string}
+ */
+const trim = (path) => {
+  const next = path.replace(/[/.,]+$/u, "");
+  const closer = next.at(-1) ?? "";
+  const opener = openers.get(closer);
+  return opener !== undefined &&
+    next.split(closer).length > next.split(opener).length
+    ? trim(next.slice(0, -1))
+    : next;
+};
 
 /**
  * Whether a path, or a glob, names at least one tracked file or folder.

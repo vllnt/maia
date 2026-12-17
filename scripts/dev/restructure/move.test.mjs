@@ -20,6 +20,7 @@ import { checkPathReferences } from "../../quality/path-references.mjs";
 import {
   applyRestructure,
   restructure,
+  runMove,
   textReader,
   trackedFiles,
 } from "./move.mjs";
@@ -40,16 +41,22 @@ const fixtureRepository = (tree) => {
   return root;
 };
 
-const entries = [
-  { from: "services/node/src/pairing", to: "services/node/src/nodes/pairing" },
-  {
-    from: "services/node/src/pairing/pairing-store.ts",
-    to: "services/node/src/nodes/pairing/records.ts",
-  },
-];
+const plan = {
+  moves: [
+    {
+      from: "services/node/src/pairing",
+      to: "services/node/src/nodes/pairing",
+    },
+    {
+      from: "services/node/src/pairing/pairing-store.ts",
+      to: "services/node/src/nodes/pairing/records.ts",
+    },
+  ],
+};
 
 const fixture = {
   ".github/workflows/ci.yml": "paths: ['services/node/src/pairing/**']\n",
+  ".gitleaks.toml": "paths = ['''^services/node/src/pairing/store\\.ts$''']\n",
   "CHANGELOG.md": "- Moved services/node/src/pairing/store.ts.\n",
   "scripts/quality/dependency-graph.baseline.json":
     '["services/node/src/pairing/pairing-store.ts"]\n',
@@ -72,8 +79,8 @@ const afterMove = (check) => {
   const root = fixtureRepository(fixture);
   try {
     const result = restructure({
-      entries,
       files: trackedFiles(root),
+      plan,
       read: textReader(root),
     });
     assert.deepEqual([...result.errors, ...result.unresolved], []);
@@ -107,6 +114,10 @@ void test("a move rewrites imports, configuration and baselines, and keeps the c
       '["services/node/src/nodes/pairing/records.ts"]\n',
     );
     assert.equal(read("CHANGELOG.md"), fixture["CHANGELOG.md"]);
+    assert.equal(
+      read(".gitleaks.toml"),
+      "paths = ['''^services/node/src/pairing/store\\.ts$''', '''^services/node/src/nodes/pairing/store\\.ts$''']\n",
+    );
   });
 });
 
@@ -124,24 +135,131 @@ void test("a move stages renames, removes the emptied folder and leaves every pa
   });
 });
 
-void test("a conflicting plan writes nothing", () => {
-  const root = fixtureRepository({
-    "services/node/src/a.ts": "",
-    "services/node/src/b.ts": "",
-  });
+/**
+ * Runs `check` on a fixture repository and removes it afterwards.
+ * @param {Readonly<Record<string, string>>} tree @param {(root: string) => void} check
+ */
+const inFixture = (tree, check) => {
+  const root = fixtureRepository(tree);
   try {
-    const result = restructure({
-      entries: [
-        { from: "services/node/src/a.ts", to: "services/node/src/b.ts" },
-      ],
-      files: trackedFiles(root),
-      read: textReader(root),
-    });
-    assert.deepEqual(result.errors, [
-      "services/node/src/a.ts would overwrite services/node/src/b.ts, which stays",
-    ]);
-    assert.equal(result.edits.size, 0);
+    check(root);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+};
+
+/** @param {string} root @param {import("./plan.mjs").Plan} movePlan */
+const moveIn = (root, movePlan) => {
+  const result = restructure({
+    files: trackedFiles(root),
+    plan: movePlan,
+    read: textReader(root),
+  });
+  assert.deepEqual([...result.errors, ...result.unresolved], []);
+  applyRestructure(root, result);
+};
+
+void test("a conflicting plan writes nothing", () => {
+  inFixture(
+    { "services/node/src/a.ts": "", "services/node/src/b.ts": "" },
+    (root) => {
+      const result = restructure({
+        files: trackedFiles(root),
+        plan: {
+          moves: [
+            { from: "services/node/src/a.ts", to: "services/node/src/b.ts" },
+          ],
+        },
+        read: textReader(root),
+      });
+      assert.deepEqual(result.errors, [
+        "services/node/src/a.ts would overwrite services/node/src/b.ts, which stays",
+      ]);
+      assert.equal(result.edits.size, 0);
+    },
+  );
+});
+
+void test("a swap and a chain of moves lose no file", () => {
+  inFixture(
+    { "src/a.ts": "a\n", "src/b.ts": "b\n", "src/c.ts": "c\n" },
+    (root) => {
+      moveIn(root, {
+        moves: [
+          { from: "src/a.ts", to: "src/b.ts" },
+          { from: "src/b.ts", to: "src/a.ts" },
+          { from: "src/c.ts", to: "src/d.ts" },
+        ],
+      });
+      /** @param {string} file */
+      const read = (file) => readFileSync(join(root, file), "utf8");
+      assert.deepEqual(
+        [read("src/a.ts"), read("src/b.ts"), read("src/d.ts")],
+        ["b\n", "a\n", "c\n"],
+      );
+      assert.ok(!existsSync(join(root, ".restructure-staging")));
+    },
+  );
+});
+
+void test("an untracked file where a file moves to stops the move before it starts", () => {
+  inFixture({ "src/a.ts": "a\n" }, (root) => {
+    writeFileSync(join(root, "src/b.ts"), "untracked\n");
+    const result = restructure({
+      files: trackedFiles(root),
+      plan: { moves: [{ from: "src/a.ts", to: "src/b.ts" }] },
+      read: textReader(root),
+    });
+    assert.throws(() => {
+      applyRestructure(root, result);
+    }, /Nothing moved: src\/b\.ts/u);
+    assert.equal(readFileSync(join(root, "src/a.ts"), "utf8"), "a\n");
+  });
+});
+
+void test("the path map is written only when nothing stops the move", () => {
+  inFixture(
+    {
+      "services/node/src/a.ts": 'import "./gone.js";\n',
+      "services/node/src/b.ts": "",
+    },
+    (root) => {
+      const planFile = join(root, "plan.json");
+      const mapFile = join(root, "map.json");
+      /** @param {string} file */
+      const planOf = (file) =>
+        JSON.stringify({
+          moves: [
+            {
+              from: `services/node/src/${file}`,
+              to: `services/node/src/x/${file}`,
+            },
+          ],
+        });
+      writeFileSync(planFile, planOf("a.ts"));
+      assert.equal(runMove({ map: mapFile, planFile, root }), false);
+      assert.ok(!existsSync(mapFile));
+      writeFileSync(planFile, planOf("b.ts"));
+      assert.equal(runMove({ map: mapFile, planFile, root }), true);
+      assert.deepEqual(JSON.parse(readFileSync(mapFile, "utf8")), [
+        ["services/node/src/b.ts", "services/node/src/x/b.ts"],
+      ]);
+    },
+  );
+});
+
+void test("a move and its inverse restore every file byte for byte, but the allow-list keeps both paths", () => {
+  inFixture(fixture, (root) => {
+    moveIn(root, plan);
+    moveIn(root, {
+      moves: plan.moves.map(({ from, to }) => ({ from: to, to: from })),
+    });
+    const files = trackedFiles(root);
+    assert.deepEqual(files.toSorted(), Object.keys(fixture).toSorted());
+    Object.entries(fixture)
+      .filter(([file]) => file !== ".gitleaks.toml")
+      .forEach(([file, text]) => {
+        assert.equal(readFileSync(join(root, file), "utf8"), text, file);
+      });
+  });
 });

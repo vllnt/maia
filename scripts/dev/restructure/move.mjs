@@ -17,7 +17,7 @@ import { foldersOf } from "../../quality/path-references.mjs";
 import { isDirectRun, repositoryRoot } from "../environment.mjs";
 
 import { rewriteImports } from "./imports.mjs";
-import { pathRewriter } from "./paths.mjs";
+import { extendAllowList, pathRewriter } from "./paths.mjs";
 import { parsePlan, planMoves } from "./plan.mjs";
 
 /**
@@ -30,55 +30,102 @@ import { parsePlan, planMoves } from "./plan.mjs";
  *   node scripts/dev/restructure/move.mjs <plan.json> [--write] [--map <file>]
  *
  * `--map` writes every moved file as `[from, to]`, the path map a reviewer
- * reads instead of the diff.
+ * reads instead of the diff and the public surface proof reads. A dry run
+ * writes it too, when nothing stops the move.
  */
 
 const sourceFile = /\.[cm]?[jt]sx?$/u;
 // Release notes and the lockfile record history and resolved packages, not paths.
 const keptAsWritten = /(?:^|\/)(?:CHANGELOG\.md|pnpm-lock\.yaml)$/u;
+// The secret scan's allow-list gains paths and never loses one: see
+// `extendAllowList`.
+const allowList = ".gitleaks.toml";
+const staging = ".restructure-staging";
 
 /**
  * @typedef {Readonly<{
  *   edits: ReadonlyMap<string, string>;
  *   errors: ReadonlyArray<string>;
  *   map: ReadonlyMap<string, string>;
+ *   notices: ReadonlyArray<string>;
  *   unresolved: ReadonlyArray<string>;
  * }>} Restructure
  */
 
 /**
+ * A plan's moves over the tracked files, and every reason it cannot run.
+ * @param {import("./plan.mjs").Plan} plan @param {ReadonlyArray<string>} files
+ * @returns {Readonly<{ errors: ReadonlyArray<string>; move: import("./imports.mjs").Move }>}
+ */
+export const planMove = (plan, files) => {
+  const { errors, map } = planMoves(plan, files);
+  return {
+    errors,
+    move: {
+      map,
+      plan,
+      remaining: foldersOf(files.map((file) => map.get(file) ?? file)),
+      tree: { files: new Set(files), folders: foldersOf(files) },
+    },
+  };
+};
+
+/**
  * Pure: the new path of every moved file, and the new text of every file
- * whose text changes, keyed by its current path.
+ * whose text changes, keyed by its current path. `notices` lists what a
+ * person checks after the move; `errors` and `unresolved` stop it.
  * @param {Readonly<{
- *   entries: ReadonlyArray<import("./plan.mjs").MoveEntry>;
  *   files: ReadonlyArray<string>;
+ *   plan: import("./plan.mjs").Plan;
  *   read: (file: string) => string | undefined;
  * }>} input `read` returns undefined for a binary file
  * @returns {Restructure}
  */
-export const restructure = ({ entries, files, read }) => {
-  const { errors, map } = planMoves(entries, files);
+export const restructure = ({ files, plan, read }) => {
+  const { errors, move } = planMove(plan, files);
+  const { map } = move;
   if (errors.length > 0)
-    return { edits: new Map(), errors, map, unresolved: [] };
-  const tree = { files: new Set(files), folders: foldersOf(files) };
-  const rewritePaths = pathRewriter(entries);
+    return { edits: new Map(), errors, map, notices: [], unresolved: [] };
+  const rewritePaths = pathRewriter(move);
   /** @type {Map<string, string>} */
   const edits = new Map();
   /** @type {Array<string>} */
   const unresolved = [];
+  /** @type {Array<string>} */
+  const notices = [];
   files
     .filter((file) => !keptAsWritten.test(file))
     .forEach((file) => {
       const text = read(file);
       if (text === undefined) return;
-      const imported = sourceFile.test(file)
-        ? rewriteImports({ file, map, text, tree })
-        : undefined;
-      unresolved.push(...(imported?.unresolved ?? []));
-      const next = rewritePaths(file, imported?.text ?? text);
+      const next = rewriteText(
+        { file, move, notices, text, unresolved },
+        rewritePaths,
+      );
       if (next !== text) edits.set(file, next);
     });
-  return { edits, errors, map, unresolved };
+  return { edits, errors, map, notices, unresolved };
+};
+
+/**
+ * One file's new text, with what it reports added to the lists.
+ * @param {Readonly<{ file: string; move: import("./imports.mjs").Move; notices: Array<string>; text: string; unresolved: Array<string> }>} input
+ * @param {(file: string, text: string) => string} rewritePaths
+ */
+const rewriteText = (
+  { file, move, notices, text, unresolved },
+  rewritePaths,
+) => {
+  if (file === allowList) {
+    const extended = extendAllowList(text, move);
+    notices.push(...extended.notices);
+    return extended.text;
+  }
+  if (!sourceFile.test(file)) return rewritePaths(file, text);
+  const imported = rewriteImports({ file, move, text });
+  unresolved.push(...imported.unresolved);
+  notices.push(...imported.notices);
+  return rewritePaths(file, imported.text);
 };
 
 /**
@@ -109,25 +156,53 @@ export const textReader = (root) => (/** @type {string} */ file) => {
 };
 
 /**
- * Applies a restructure in `root`: writes the new texts, moves the files,
- * removes the folders they left empty and stages every change, so Git
- * records each move as a rename.
- * @param {string} root @param {Restructure} result
+ * Moves every file to a staging folder, then to its target, so a chain or a
+ * swap loses no file, and removes the folders the move left empty.
+ * @param {string} root @param {ReadonlyMap<string, string>} map
  */
-export const applyRestructure = (root, { edits, map }) => {
-  edits.forEach((text, file) => {
-    writeFileSync(join(root, file), text);
+const moveThroughStaging = (root, map) => {
+  const moves = [...map].map(([from, to], index) => ({
+    from,
+    held: join(staging, String(index)),
+    to,
+  }));
+  mkdirSync(join(root, staging));
+  moves.forEach(({ from, held }) => {
+    renameSync(join(root, from), join(root, held));
   });
-  map.forEach((to, from) => {
+  moves.forEach(({ held, to }) => {
     mkdirSync(dirname(join(root, to)), { recursive: true });
-    renameSync(join(root, from), join(root, to));
+    renameSync(join(root, held), join(root, to));
   });
+  rmdirSync(join(root, staging));
   [...foldersOf([...map.keys()])]
     .toSorted((left, right) => right.length - left.length)
     .forEach((folder) => {
       const path = join(root, folder);
       if (existsSync(path) && readdirSync(path).length === 0) rmdirSync(path);
     });
+};
+
+/**
+ * Applies a restructure in `root`: writes the new texts, moves the files in
+ * two steps through a staging folder (so a chain or a swap of moves loses
+ * no file), removes the folders they left empty and stages every change, so
+ * Git records each move as a rename. It refuses to start when an untracked
+ * file sits where a file moves to.
+ * @param {string} root @param {Restructure} result
+ */
+export const applyRestructure = (root, { edits, map }) => {
+  const blocked = [...map.values()].filter(
+    (to) => !map.has(to) && existsSync(join(root, to)),
+  );
+  if (blocked.length > 0 || existsSync(join(root, staging)))
+    throw new Error(
+      `Nothing moved: ${[...blocked, staging].join(", ")} already exists; move it aside first.`,
+    );
+  edits.forEach((text, file) => {
+    writeFileSync(join(root, file), text);
+  });
+  moveThroughStaging(root, map);
   const staged = [
     ...new Set([...edits.keys(), ...map.keys(), ...map.values()]),
   ];
@@ -138,6 +213,42 @@ export const applyRestructure = (root, { edits, map }) => {
   );
 };
 
+/**
+ * The command: reads the plan, reports, and with `write` applies it. It
+ * writes the path map when nothing stops the move, and never otherwise.
+ * @param {Readonly<{ map?: string | undefined; planFile: string; root: string; write?: boolean | undefined }>} options
+ * @returns {boolean} whether the move can run
+ */
+export const runMove = ({ map: mapFile, planFile, root, write }) => {
+  const result = restructure({
+    files: trackedFiles(root),
+    plan: parsePlan(readFileSync(planFile, "utf8")),
+    read: textReader(root),
+  });
+  const problems = [...result.errors, ...result.unresolved];
+  result.notices.forEach((notice) => {
+    console.warn(notice);
+  });
+  problems.forEach((problem) => {
+    console.error(problem);
+  });
+  console.info(
+    `${String(result.map.size)} files move, ${String(result.edits.size)} files change.`,
+  );
+  if (problems.length > 0) {
+    console.error("Nothing written: fix the plan or the imports above first.");
+    return false;
+  }
+  if (mapFile !== undefined)
+    writeFileSync(
+      mapFile,
+      `${JSON.stringify([...result.map].toSorted(), undefined, 2)}\n`,
+    );
+  if (write === true) applyRestructure(root, result);
+  else console.info("Dry run: pass --write to apply.");
+  return true;
+};
+
 if (isDirectRun(import.meta.url)) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -146,26 +257,6 @@ if (isDirectRun(import.meta.url)) {
   const [planFile] = positionals;
   if (planFile === undefined)
     throw new TypeError("Usage: move.mjs <plan.json> [--write] [--map <file>]");
-  const result = restructure({
-    entries: parsePlan(readFileSync(planFile, "utf8")),
-    files: trackedFiles(repositoryRoot),
-    read: textReader(repositoryRoot),
-  });
-  const problems = [...result.errors, ...result.unresolved];
-  problems.forEach((problem) => {
-    console.error(problem);
-  });
-  if (values.map !== undefined)
-    writeFileSync(
-      values.map,
-      `${JSON.stringify([...result.map].toSorted(), undefined, 2)}\n`,
-    );
-  console.info(
-    `${String(result.map.size)} files move, ${String(result.edits.size)} files change.`,
-  );
-  if (problems.length > 0) {
-    console.error("Nothing written: fix the plan or the imports above first.");
+  if (!runMove({ ...values, planFile, root: repositoryRoot }))
     process.exitCode = 1;
-  } else if (values.write === true) applyRestructure(repositoryRoot, result);
-  else console.info("Dry run: pass --write to apply.");
 }
