@@ -102,6 +102,8 @@ export type Previews = {
     sessionId: string,
     ended: PreviewEnding,
   ) => Effect.Effect<void>;
+  /** Each port a start holds, across Sessions, with that start's `ended`; it leaves once the start's server stopped. */
+  readonly ports: Map<number, Deferred.Deferred<true>>;
   readonly previewServers?: PreviewServers;
   readonly probe: PortProbe;
   readonly readLeases: (sessionId: string) => readonly LeasedPorts[];
@@ -197,6 +199,27 @@ const requireFreePort = (
       : Effect.void,
   );
 
+/**
+ * Holds `port` for this start, in one step, until its server stopped, so no
+ * other Session's start launches on it or admits its server.
+ */
+const claimPort = (
+  previews: Previews,
+  port: number,
+  lifetime: Lifetime,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.suspend(() => {
+    const owner = previews.ports.get(port);
+    if (owner !== undefined && owner !== lifetime.ended)
+      return Effect.fail(
+        previewFailed(
+          `Another Session's preview holds port ${String(port)}: stop it, or lease another port.`,
+        ),
+      );
+    previews.ports.set(port, lifetime.ended);
+    return Effect.void;
+  });
+
 const stoppedBeforeListening = () =>
   previewFailed(
     "The preview stopped before its dev server listened, and the Node stopped the server.",
@@ -204,7 +227,7 @@ const stoppedBeforeListening = () =>
 
 /**
  * Stops the slot's server once, whoever asks first: it stops admitting the
- * port, closes the scope, takes the slot out and then completes `ended`.
+ * port, closes the scope, frees the port and the slot, then completes `ended`.
  * Answers whether this call stopped it; a later call waits for `ended`.
  */
 const closeSlot = (
@@ -220,6 +243,10 @@ const closeSlot = (
       }
       yield* previews.host.allowPreview(sessionId);
       yield* Scope.close(lifetime.scope, Exit.void);
+      const held = [...previews.ports].find(
+        ([, owner]) => owner === lifetime.ended,
+      );
+      if (held !== undefined) previews.ports.delete(held[0]);
       if (previews.slots.get(sessionId)?.ended === lifetime.ended)
         previews.slots.delete(sessionId);
       yield* Deferred.succeed(lifetime.ended, true);
@@ -227,13 +254,18 @@ const closeSlot = (
     }),
   );
 
-/** When the server ends by itself, the Node closes the preview and records how it ended. */
+/** Once the preview runs, when its server ends by itself, the Node closes the preview and records how it ended. */
 const watchExit = (
   previews: Previews,
   sessionId: string,
-  input: { readonly lifetime: Lifetime; readonly server: PreviewServer },
+  input: {
+    readonly lifetime: Lifetime;
+    readonly server: PreviewServer;
+    readonly started: Deferred.Deferred<true>;
+  },
 ) =>
-  input.server.exit.pipe(
+  Deferred.await(input.started).pipe(
+    Effect.andThen(input.server.exit),
     Effect.exit,
     Effect.flatMap((ended) =>
       Effect.uninterruptible(
@@ -306,29 +338,45 @@ const launch = (
     return server;
   });
 
-/** In one step, records the start's slot as running unless a stop came or another start took its place. */
+/**
+ * In one step, records the start's slot as running and lets its watcher
+ * on, unless a stop came, a close began or another start took its place.
+ */
 const claimRunning = (
   previews: Previews,
   sessionId: string,
   running: {
     readonly slot: Lifetime & { readonly kind: "starting" };
+    readonly started: Deferred.Deferred<true>;
     readonly watcher: Fiber.Fiber<void>;
   },
 ): Effect.Effect<boolean> =>
   Effect.sync(() => {
-    const { slot, watcher } = running;
+    const { slot, started, watcher } = running;
     if (
       previews.slots.get(sessionId) !== slot ||
-      Deferred.isDoneUnsafe(slot.cancelled)
+      Deferred.isDoneUnsafe(slot.cancelled) ||
+      Deferred.isDoneUnsafe(slot.closing)
     )
       return false;
     previews.slots.set(sessionId, { ...slot, kind: "running", watcher });
+    Deferred.doneUnsafe(started, Effect.succeed(true));
     return true;
   });
+
+const logReady = (sessionId: string, port: number) =>
+  Effect.logInfo(
+    "maia.node.browser.preview_ready",
+    new Map<string, unknown>([
+      ["port", port],
+      ["sessionId", sessionId],
+    ]),
+  );
 
 /**
  * Makes the listening server the Session's running preview: its port is
  * admitted first, then one step checks that no stop came and records it.
+ * Its watcher waits for that step, so an exit never closes a start.
  */
 const admitRunning = (
   previews: Previews,
@@ -342,26 +390,26 @@ const admitRunning = (
   Effect.uninterruptible(
     Effect.gen(function* () {
       const { port, server, slot } = started;
+      const watch = {
+        lifetime: slot,
+        server,
+        started: yield* Deferred.make<true>(),
+      };
       const watcher = yield* Effect.forkIn(
-        watchExit(previews, sessionId, { lifetime: slot, server }),
+        watchExit(previews, sessionId, watch),
         previews.scope,
       );
       yield* previews.host.allowPreview(sessionId, port);
-      if (!(yield* claimRunning(previews, sessionId, { slot, watcher }))) {
+      const claim = { slot, started: watch.started, watcher };
+      if (!(yield* claimRunning(previews, sessionId, claim))) {
         yield* Fiber.interrupt(watcher);
         return yield* Effect.fail(stoppedBeforeListening());
       }
-      yield* Effect.logInfo(
-        "maia.node.browser.preview_ready",
-        new Map<string, unknown>([
-          ["port", port],
-          ["sessionId", sessionId],
-        ]),
-      );
+      yield* logReady(sessionId, port);
     }),
   );
 
-/** A start's steps: the leased port, a free port, the server, then its admission. */
+/** A start's steps: the leased port, held across Sessions and free, the server, then its admission. */
 const startSteps = (
   previews: Previews,
   sessionId: string,
@@ -374,6 +422,7 @@ const startSteps = (
     const { leaseId, slot } = input;
     const servers = yield* serversOf(previews);
     const port = yield* leasedPort(previews, sessionId, leaseId);
+    yield* claimPort(previews, port, slot);
     yield* requireFreePort(previews, port);
     const server = yield* launch(previews, servers, { port, sessionId, slot });
     yield* admitRunning(previews, sessionId, { port, server, slot });

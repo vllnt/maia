@@ -683,6 +683,7 @@ const makePreviews = (
       ...(previewServers === undefined ? {} : { previewServers }),
       host,
       onEnded: recordPreviewEnding({ database, semaphore }),
+      ports: new Map(),
       probe: systemPortProbe,
       readLeases: (sessionId) => listSessionPortLeases(database, sessionId),
       scope: yield* Effect.scope,
