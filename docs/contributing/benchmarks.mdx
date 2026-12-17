@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 47 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 48 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1266,6 +1266,31 @@ canary` installed; that each switch applied and `release status`
   nothing else, with no removal's leftover. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
+- `board-lifecycle` (row coord.board): on a default Node, a person
+  creates three board tasks under one path: a `low` one, an `urgent` one
+  and one that `--needs` the urgent one, which reads `waiting`. The claim
+  of the next ready task (`maia board tasks claim --workspace --path
+--lease 30s`) takes the urgent one; a second claim is refused as
+  `board_state_conflict` and a change at revision 1 as
+  `board_revision_conflict`. A renew (`--lease 1m`) and a complete with
+  `--result` settle it, each with the claim token on standard input, and
+  the needing task reads `ready`. The story claims and releases that
+  task, and a complete with the released token is refused as
+  `claim_lost`; it claims the low task, waits out its 30-second lease
+  until the task reads `ready` at the same revision, and a complete with
+  the lapsed token is refused as `claim_lost`. It then reopens and
+  cancels the urgent task. The record never holds a claim token. The
+  verifier (`stories/verifiers/board-lifecycle.mjs`) reads the run's
+  record and the Workspace's tasks, as
+  [the board](../getting-started/board.mdx) promises: each step's exit
+  code, error code, state, revision and claim; a lease of 30 seconds
+  from the claim, moved on by the renew; and the Workspace holds the low
+  and the needing task `ready` at revisions 2 and 4 and the urgent one
+  `cancelled` at revision 6, and no other. It leaves unproven `fail`,
+  `assign`, `needs` replacement, `plan`, triage and review states,
+  labels, posts and replies, and a Session's claims. The clock
+  (`board-lifecycle`) runs from the Workspace's read to the verifier's
+  verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -2099,7 +2124,7 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
+By default it runs `audit-trail`, `backup-and-restore`, `board-lifecycle`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
 `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,

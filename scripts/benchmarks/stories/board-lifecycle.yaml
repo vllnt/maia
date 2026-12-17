@@ -1,0 +1,13 @@
+id: board-lifecycle
+title: Board tasks move through their claims
+intent: A person claims the most urgent ready task on a lease, renews it and completes it, and the task that waited on it becomes ready; a second claim, a stale change, a released claim and a lapsed lease are each refused, and a completed task can be reopened and cancelled.
+setup:
+  - node: installed, set up
+verifier: verifiers/board-lifecycle.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 20
+tags:
+  - board
+  - reliability
