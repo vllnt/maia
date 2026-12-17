@@ -2,6 +2,7 @@
   "before587": {
     "steps": [
       { "name": "show on a valid state", "outcome": { "exit": 0 } },
+      { "name": "check on a valid state", "outcome": { "exit": 0 } },
       {
         "name": "show with a check time past year 9999",
         "outcome": {
@@ -35,6 +36,7 @@
   "record": {
     "steps": [
       { "name": "show on a valid state", "outcome": { "exit": 0 } },
+      { "name": "check on a valid state", "outcome": { "exit": 0 } },
       {
         "name": "show with a check time past year 9999",
         "outcome": {

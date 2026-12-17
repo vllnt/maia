@@ -76,10 +76,21 @@ const STALE = "policy set at that revision, now stale";
 const INVALID =
   "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.";
 
+/** The Node's refusal of the corrupt state file, as the runner records it. */
+const REFUSAL = {
+  code: "storage_conflict",
+  exit: 70,
+  message: INVALID,
+  retryable: false,
+};
+
+/** The refusal with one part changed. @param {Record<string, unknown>} part */
+const refusalWith = (part) => ({ ...REFUSAL, ...part });
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   [
-    /show with a check time past year 9999: exit 76 outcome_unknown, not retryable, not refused as an invalid state file; check with a check time past year 9999: exit 76 outcome_unknown.*now stale: exit 70 storage_conflict, not retryable, not exit 75 storage_conflict, retryable/u,
+    /show with a check time past year 9999: exit 76 outcome_unknown, not retryable, not exit 70 storage_conflict, not retryable, as an invalid state file.*now stale: exit 70 storage_conflict, not retryable, not exit 75 storage_conflict, retryable/u,
     [],
     before587,
   ],
@@ -89,22 +100,40 @@ export const failures = [
     answered("show on a valid state", { code: "internal", exit: 1 }),
   ],
   [
-    /check with a check time past year 9999: exit 76 outcome_unknown, not retryable, not refused as an invalid state file/u,
+    /check on a valid state: exit 70 storage_conflict, not retryable, as an invalid state file, not exit 0/u,
     [],
-    answered(FAR_CHECK, {
-      code: "outcome_unknown",
-      exit: 76,
-      message: INVALID,
-    }),
+    answered("check on a valid state", REFUSAL),
   ],
   [
-    /show with a check time past year 9999: exit 1 blocked, not retryable, not refused as an invalid state file/u,
+    /check with a check time past year 9999: exit undefined storage_conflict, not retryable, as an invalid state file, not exit 70/u,
     [],
-    answered(FAR_SHOW, {
-      code: "blocked",
-      exit: 1,
-      message: "The updater state file cannot be read.",
-    }),
+    answered(FAR_CHECK, refusalWith({ exit: undefined })),
+  ],
+  [
+    /show with a check time past year 9999: exit 76 storage_conflict, not retryable, as an invalid state file, not exit 70/u,
+    [],
+    answered(FAR_SHOW, refusalWith({ exit: 76 })),
+  ],
+  [
+    /check with a check time past year 9999: exit 70 outcome_unknown, not retryable, as an invalid state file, not exit 70 storage_conflict/u,
+    [],
+    answered(FAR_CHECK, refusalWith({ code: "outcome_unknown" })),
+  ],
+  [
+    /show with a check time past year 9999: exit 70 storage_conflict, retryable, as an invalid state file, not exit 70 storage_conflict, not retryable/u,
+    [],
+    answered(FAR_SHOW, refusalWith({ retryable: true })),
+  ],
+  [
+    /check with a check time past year 9999: exit 70 storage_conflict, not retryable, not exit 70 storage_conflict, not retryable, as an invalid state file/u,
+    [],
+    answered(
+      FAR_CHECK,
+      refusalWith({
+        message:
+          "The updater state file (update-state.json in the Maia state directory) must be a real file that you own and no one else can write.",
+      }),
+    ),
   ],
   [
     /policy set at the revision read: exit 70 storage_conflict, not retryable, not exit 0/u,
@@ -139,6 +168,10 @@ export const failures = [
     policyReply("automatic", "0"),
   ],
   [
+    /the Node's policy is manual at revision 2, not manual at revision 1/u,
+    policyReply("manual", "2"),
+  ],
+  [
     /no step: check with a check time past year 9999/u,
     [],
     changed((run) => {
@@ -151,6 +184,16 @@ export const failures = [
     changed((run) => {
       const repeated = run.steps.find(({ name }) => name === FAR_SHOW);
       if (repeated !== undefined) run.steps.push(repeated);
+    }),
+  ],
+  [
+    /an unplanned or repeated step: status with a check time past year 9999/u,
+    [],
+    changed((run) => {
+      run.steps.push({
+        name: "status with a check time past year 9999",
+        outcome: REFUSAL,
+      });
     }),
   ],
 ];
