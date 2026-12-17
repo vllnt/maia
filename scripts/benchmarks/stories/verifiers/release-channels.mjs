@@ -22,8 +22,8 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 const WORDS = ["apricot", "basil", "cedar"];
 const ASKED = ["older", "canary", "previous"];
 
-/** A value the record names: a non-empty string. @param {unknown} value */
-const named = (value) => typeof value === "string" && value !== "";
+/** A value the record names: a string with more than spaces. @param {unknown} value */
+const named = (value) => typeof value === "string" && value.trim() !== "";
 /** A process the record names: a positive integer. @param {unknown} value */
 const running = (value) => Number.isInteger(value) && Number(value) > 0;
 

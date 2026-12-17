@@ -28,7 +28,7 @@ describe("OSC 7 / 133 streaming byte scanner", () => {
   test("splits OSC 7 and OSC 133 BEL/ST/UTF-8 messages at every single byte boundary", () => {
     const messages = [
       `${ESC}]7;file:///tmp/dir%20one/caf%C3%A9${BEL}`,
-      `${ESC}]7;file://host.local/tmp/caf\u00E9${ST}`,
+      `${ESC}]7;file://host.example.local/tmp/caf\u00E9${ST}`,
       `${ESC}]133;A${BEL}`,
       `${ESC}]133;B${ST}`,
       `${ESC}]133;C${BEL}`,
