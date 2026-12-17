@@ -246,6 +246,18 @@ const UNUSED_WORKTREE_OPERATIONS = {
   approveSetup: unused,
   branches: unused,
   checkpoint: unused,
+  checkpoints: {
+    exclusive: <TValue, TError, TContext>(
+      _sessionId: string,
+      effect: Effect.Effect<TValue, TError, TContext>,
+    ) => effect,
+    forget: () => Effect.void,
+    list: unused,
+    review: unused,
+    rewind: unused,
+    turn: () => Effect.void,
+    undo: unused,
+  },
   codeHost: unused,
   diff: unused,
   gitStatus: unused,

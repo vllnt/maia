@@ -21,6 +21,12 @@ import type {
 } from "../storage/index.js";
 
 import {
+  checkpointStorePath,
+  dropCheckpointStore,
+  makeSessionCheckpoints,
+  type SessionCheckpoints,
+} from "./checkpoint/index.js";
+import {
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
 } from "./context.js";
@@ -30,6 +36,7 @@ import {
   sessionCheckpoint,
 } from "./create.js";
 import {
+  checkpointAccess,
   diffSessionWorktree,
   listWorkspaceBranches,
   sessionGitStatus,
@@ -71,6 +78,8 @@ export type SessionWorktreeService = {
   readonly checkpoint: (
     sessionId: string,
   ) => Effect.Effect<string, NodeRuntimeError>;
+  /** The Session's file checkpoints, one per ended turn, and the rewind to one. */
+  readonly checkpoints: SessionCheckpoints;
   /**
    * Creates the worktree Workspace a coding Session will run in; its receipts
    * name `actorId`, the operator when absent.
@@ -127,10 +136,11 @@ export type SessionWorktreeService = {
   readonly runPruning: Effect.Effect<never>;
   /**
    * Publishing a Session's work: read what a ship would send, commit the
-   * previewed snapshot, push the branch to its code host.
+   * previewed snapshot under the Session's permit, push the branch to its
+   * code host.
    */
   readonly ship: SessionShipGit;
-  /** Commits a stopped coding Session's uncommitted work to its branch. */
+  /** Commits a stopped coding Session's uncommitted work to its branch, under its permit. */
   readonly snapshot: (
     record: SessionWorktreeRecord,
   ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
@@ -144,14 +154,43 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<ContainedProcess, NodeRuntimeError, Scope.Scope>;
 };
 
-/** The sweep that runs each Project's teardown, then removes the worktree. */
+/** Drops the Session's checkpoints with its worktree; a failure stays in the log. */
+const dropLogged = (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+): Effect.Effect<void> =>
+  dropCheckpointStore(
+    input.fileSystem,
+    checkpointStorePath(input.nodePrivateRoot, record.sessionId),
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.session_checkpoint_drop_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", record.sessionId],
+        ]),
+      ),
+    ),
+  );
+
+/** The sweep that runs each Project's teardown and drops its checkpoints, then removes the worktree. */
 const pruneDueWithTeardown = (
   input: SessionWorktreeServiceInput,
+  checkpoints: SessionCheckpoints,
 ): Effect.Effect<number> =>
-  pruneDue(input, (record) => teardownBeforeRemoval(input, record));
+  pruneDue(input, (record) =>
+    teardownBeforeRemoval(input, record).pipe(
+      Effect.andThen(dropLogged(input, record)),
+      Effect.andThen(checkpoints.forget(record.sessionId)),
+    ),
+  );
 
-const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
-  pruneDueWithTeardown(input).pipe(
+const runPruning = (
+  input: SessionWorktreeServiceInput,
+  checkpoints: SessionCheckpoints,
+): Effect.Effect<never> =>
+  pruneDueWithTeardown(input, checkpoints).pipe(
     Effect.repeat(
       Schedule.spaced(
         Duration.millis(
@@ -190,27 +229,50 @@ const livePath = (input: SessionWorktreeServiceInput, workspaceId: string) =>
     ),
   );
 
+/** Ship and archive commits under the Session's permit, so none lands during a checkpoint or a rewind. */
+const underPermit = (
+  input: SessionWorktreeServiceInput,
+  checkpoints: SessionCheckpoints,
+): Pick<SessionWorktreeService, "ship" | "snapshot"> => {
+  const ship = makeSessionShipGit(shipWorktreeAccess(input));
+  return {
+    ship: {
+      ...ship,
+      commit: (commit) =>
+        checkpoints.exclusive(commit.sessionId, ship.commit(commit)),
+    },
+    snapshot: (record) =>
+      checkpoints.exclusive(
+        record.sessionId,
+        snapshotSessionWorktree(input, record),
+      ),
+  };
+};
+
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
-): SessionWorktreeService => ({
-  approveSetup: (approval) => approveSessionSetup(input, approval),
-  branches: (parameters) => listWorkspaceBranches(input, parameters),
-  checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
-  codeHost: (parameters) => showWorkspaceCodeHost(input, parameters),
-  create: (parameters, actorId) =>
-    createSessionWorktree(input, parameters, actorId),
-  diff: (parameters) => diffSessionWorktree(input, parameters),
-  discard: (workspaceId) => discardLogged(input, workspaceId),
-  gitStatus: (parameters) => sessionGitStatus(input, parameters),
-  path: (workspaceId) => livePath(input, workspaceId),
-  prepare: (sessionId, syncedSkills) =>
-    prepareSessionWorktree(input, sessionId, syncedSkills),
-  pruneAfter: pruneAfter(input),
-  pruneDue: pruneDueWithTeardown(input),
-  reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
-  runPruning: runPruning(input),
-  ship: makeSessionShipGit(shipWorktreeAccess(input)),
-  snapshot: (record) => snapshotSessionWorktree(input, record),
-  startPreviewServer: (sessionId, port) =>
-    startSessionPreviewServer(input, sessionId, port),
-});
+): SessionWorktreeService => {
+  const checkpoints = makeSessionCheckpoints(checkpointAccess(input));
+  return {
+    approveSetup: (approval) => approveSessionSetup(input, approval),
+    branches: (parameters) => listWorkspaceBranches(input, parameters),
+    checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
+    checkpoints,
+    codeHost: (parameters) => showWorkspaceCodeHost(input, parameters),
+    create: (parameters, actorId) =>
+      createSessionWorktree(input, parameters, actorId),
+    diff: (parameters) => diffSessionWorktree(input, parameters),
+    discard: (workspaceId) => discardLogged(input, workspaceId),
+    gitStatus: (parameters) => sessionGitStatus(input, parameters),
+    path: (workspaceId) => livePath(input, workspaceId),
+    prepare: (sessionId, syncedSkills) =>
+      prepareSessionWorktree(input, sessionId, syncedSkills),
+    pruneAfter: pruneAfter(input),
+    pruneDue: pruneDueWithTeardown(input, checkpoints),
+    reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
+    runPruning: runPruning(input, checkpoints),
+    startPreviewServer: (sessionId, port) =>
+      startSessionPreviewServer(input, sessionId, port),
+    ...underPermit(input, checkpoints),
+  };
+};

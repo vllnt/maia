@@ -1,3 +1,4 @@
+export { type SessionCheckpoints } from "./checkpoint/index.js";
 export {
   derivedCommandId,
   type SessionWorktreeServiceInput,

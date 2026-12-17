@@ -13,7 +13,10 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect, Option } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
 import {
@@ -23,6 +26,13 @@ import {
   parseBranchReferences,
   parseRemoteUrls,
 } from "./checkout/index.js";
+import {
+  type CheckpointAccess,
+  checkpointStorePath,
+  checkpointStoreReady,
+  type CheckpointWorktree,
+  prepareCheckpointStore,
+} from "./checkpoint/index.js";
 import {
   checkoutOf,
   gitFor,
@@ -37,13 +47,20 @@ import {
   diffFiles,
   diffPatch,
   type DiffSource,
+  exitCode,
   listBranchReferences,
   remoteUrls,
+  requireGit,
   requireSessionBranch,
+  runGit,
   statusSnapshot,
 } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
-import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
+import {
+  readWorktreeTree,
+  type ShipWorktree,
+  type ShipWorktreeAccess,
+} from "./ship-git.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the
@@ -283,19 +300,21 @@ export const showWorkspaceCodeHost = Effect.fn("SessionWorktree.codeHost")(
   },
 );
 
-const archived = () =>
+/** The refusal for an archived Session, naming what it blocks. */
+const archived = (blocked: string) => () =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    "The Session's worktree is archived; restore the Session before shipping it.",
+    `The Session's worktree is archived; restore the Session before ${blocked}.`,
   );
 
 /** An active coding Session's live worktree, on its own branch, as a ship reads it. */
 const liveShipWorktree = Effect.fn("SessionShip.liveWorktree")(function* (
   input: SessionWorktreeServiceInput,
   sessionId: string,
+  refused: () => NodeRuntimeError = archived("shipping it"),
 ) {
   const record = yield* requireRecord(input, sessionId);
-  if (record.state !== "active") return yield* Effect.fail(archived());
+  if (record.state !== "active") return yield* Effect.fail(refused());
   const worktree = yield* requireLiveWorktree(input, record.workspaceId);
   const git = gitFor(
     input,
@@ -325,4 +344,111 @@ export const shipWorktreeAccess = (
       Effect.map((folder) => join(folder, "index")),
     ),
   live: (sessionId) => liveShipWorktree(input, sessionId),
+});
+
+/** Git's answer as checkpoints read it: its exit code and what it printed. */
+const answered = (result: Effect.Success<ReturnType<typeof runGit>>) => ({
+  exitCode: exitCode(result),
+  stdout: result.stdout,
+});
+
+/** The bytes of the files a checkpoint would write: changed and untracked, ignored ones aside. */
+const pendingBytes = (input: SessionWorktreeServiceInput, live: ShipWorktree) =>
+  runGit(live.git, {
+    args: ["ls-files", "-z", "--modified", "--others", "--exclude-standard"],
+    maximumOutputBytes: sessionWorktreePolicy.maximumPatchReadBytes,
+    rootPath: live.rootPath,
+  }).pipe(
+    Effect.flatMap((result) =>
+      Effect.forEach(
+        [...new Set(result.stdout.split("\0").filter((path) => path !== ""))],
+        (path) =>
+          input.fileSystem.stat(join(live.rootPath, path)).pipe(
+            Effect.map(({ size }) => Number(size)),
+            Effect.orElseSucceed(() => 0),
+          ),
+        { concurrency: 8 },
+      ),
+    ),
+    Effect.map((sizes) => sizes.reduce((total, size) => total + size, 0)),
+  );
+
+/** The folder of the Project's own objects, which a checkpoint store borrows. */
+const projectObjectsOf = (live: ShipWorktree) =>
+  requireGit(
+    live.git,
+    {
+      args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      rootPath: live.rootPath,
+    },
+    "Git could not find the Project's repository.",
+  ).pipe(Effect.map((common) => join(common.trim(), "objects")));
+
+/** The Session's checkpoint store: made once, borrowing the Project's objects, then Git in it, where the refs live. */
+const checkpointStore = (
+  input: SessionWorktreeServiceInput,
+  live: ShipWorktree,
+  sessionId: string,
+) => {
+  const store = checkpointStorePath(input.nodePrivateRoot, sessionId);
+  const plain = gitFor(input, { workspaceId: live.workspaceId });
+  return {
+    objects: join(store, "objects"),
+    prepare: prepareCheckpointStore(
+      input.fileSystem,
+      {
+        init: requireGit(
+          plain,
+          { args: ["init", "--bare", "--quiet", store], rootPath: store },
+          "Git could not make the Session's checkpoint store.",
+        ),
+        projectObjects: projectObjectsOf(live),
+      },
+      store,
+    ),
+    refs: (arguments_: readonly string[]) =>
+      runGit(
+        { ...plain, gitDirectory: store },
+        { args: arguments_, rootPath: store },
+      ).pipe(Effect.map(answered)),
+    stored: checkpointStoreReady(input.fileSystem, store),
+  };
+};
+
+/**
+ * Checkpoints' view of a Session worktree: Git there, whose new objects go to
+ * the Session's private store, the store itself, a private index and the tree
+ * a commit would hold.
+ */
+const checkpointWorktree = (
+  input: SessionWorktreeServiceInput,
+  live: ShipWorktree,
+  sessionId: string,
+): CheckpointWorktree => {
+  const access = shipWorktreeAccess(input);
+  const { objects, ...store } = checkpointStore(input, live, sessionId);
+  const stored = { ...live, git: { ...live.git, objectDirectory: objects } };
+  return {
+    ...store,
+    git: (arguments_, indexFile) =>
+      runGit(stored.git, {
+        args: arguments_,
+        ...(indexFile === undefined ? {} : { indexFile }),
+        rootPath: live.rootPath,
+      }).pipe(Effect.map(answered)),
+    index: access.index(),
+    pendingBytes: pendingBytes(input, live),
+    snapshot: readWorktreeTree(access, stored),
+  };
+};
+
+/** An active coding Session's worktree on its own branch, as checkpoints use it. */
+export const checkpointAccess = (
+  input: SessionWorktreeServiceInput,
+): CheckpointAccess => ({
+  live: (sessionId) =>
+    liveShipWorktree(input, sessionId, archived("using its checkpoints")).pipe(
+      Effect.map((live) => checkpointWorktree(input, live, sessionId)),
+    ),
+  maximumBytes: sessionWorktreePolicy.maximumCheckpointBytes,
 });

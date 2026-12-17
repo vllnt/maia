@@ -82,7 +82,11 @@ const frontApproval = (
   return typeof row?.approvalId === "string" ? row.approvalId : undefined;
 };
 
-const hasActiveTurn = (database: DatabaseSync, sessionId: string): boolean =>
+/** Whether the Session has a turn waiting, dispatching or running. */
+export const hasActiveTurn = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
   database
     .prepare(
       `SELECT 1 AS active FROM session_turns

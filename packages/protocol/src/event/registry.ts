@@ -277,6 +277,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "stopped",
       "archived",
       "unarchived",
+      "checkpoint.rewound",
       "start.requested",
       "resume.requested",
       "runtime.started",

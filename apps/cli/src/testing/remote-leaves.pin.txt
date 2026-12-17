@@ -247,6 +247,8 @@ session browser preview start
 session browser preview stop
 session browser screenshot
 session browser snapshot
+session checkpoint list
+session checkpoint restore
 session command list
 session command send
 session create

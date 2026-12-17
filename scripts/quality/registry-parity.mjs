@@ -54,6 +54,8 @@ const SOURCE_PATHS = {
     "packages/protocol/src/project-workspace/contract.ts",
   sessionBackgroundContract:
     "packages/protocol/src/session/background/contract.ts",
+  sessionCheckpointContract:
+    "packages/protocol/src/session/checkpoint/contract.ts",
   sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
   shipContract: "packages/protocol/src/session/ship/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
@@ -476,6 +478,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   projectLinksContract: RequiredSource;
  *   projectWorkspaceContract: RequiredSource;
  *   sessionBackgroundContract: RequiredSource;
+ *   sessionCheckpointContract: RequiredSource;
  *   sessionTriageContract: RequiredSource;
  *   shipContract: RequiredSource;
  *   methods: RequiredSource;
@@ -2823,6 +2826,7 @@ const loadRegistrySources = (root) => {
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
     projectWorkspaceContract: read(SOURCE_PATHS.projectWorkspaceContract),
     sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
+    sessionCheckpointContract: read(SOURCE_PATHS.sessionCheckpointContract),
     sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     shipContract: read(SOURCE_PATHS.shipContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
@@ -2973,6 +2977,7 @@ const parseContractSources = (required) =>
     required.projectWorkspaceContract,
     required.shipContract,
     required.sessionBackgroundContract,
+    required.sessionCheckpointContract,
     required.sessionTriageContract,
   ].flatMap((source) => parseContractMethods(requiredText(source)));
 

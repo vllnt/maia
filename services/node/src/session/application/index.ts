@@ -4,6 +4,10 @@ export {
   scheduleNewSessionActivation,
   type SessionActivationServices,
 } from "./activation.js";
+export {
+  executeCheckpointRequest,
+  isSessionCheckpointRequest,
+} from "./checkpoint/index.js";
 export { type ReadHeldTasks, showSessionHolding } from "./held.js";
 export {
   executeSessionMailboxRequest,

@@ -277,6 +277,7 @@ export const mutatingControlMethods = new Set<
   "session.archive",
   "session.background.cancel.confirm",
   "session.background.mark",
+  "session.checkpoint.rewind.confirm",
   "session.create",
   "session.fork.confirm",
   "session.inbox.ack",

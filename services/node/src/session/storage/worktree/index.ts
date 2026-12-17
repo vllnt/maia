@@ -27,6 +27,7 @@ export {
   type SessionWorktreeSetupState,
   type SessionWorktreeTeardown,
 } from "./record.js";
+export { type RewindInput } from "./rewind.js";
 export { type SetupApprovalInput } from "./setup-approval.js";
 export {
   readSessionWorktreeSource,

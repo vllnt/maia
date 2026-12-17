@@ -159,6 +159,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.archive",
   "session.background.cancel.confirm",
   "session.background.mark",
+  "session.checkpoint.rewind.confirm",
   "session.create",
   "session.detach.confirm",
   "session.git.ship.confirm",

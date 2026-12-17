@@ -115,8 +115,10 @@ import { executeSecretRequest } from "../secret/index.js";
 import {
   createSessionRequest,
   endStoppedSessionRuntime,
+  executeCheckpointRequest,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  isSessionCheckpointRequest,
   isSessionTriageRequest,
   launchStartDirectory,
   resumeSessionRequest,
@@ -356,6 +358,22 @@ const withWorktreePath = Effect.fn("LocalControl.sessionWorktreePath")(
   },
 );
 
+/** A checkpoint request as the local person, over the store and any coding Session's checkpoints. */
+const checkpointRequest = (
+  services: ControlServices,
+  request: Parameters<typeof executeCheckpointRequest>[1],
+) =>
+  executeCheckpointRequest(
+    {
+      actorId: "actor_local_user",
+      database: services.database,
+      ...(services.sessionWorktrees === undefined
+        ? {}
+        : { checkpoints: services.sessionWorktrees.checkpoints }),
+    },
+    request,
+  );
+
 export const executeSessionControlRequest = Effect.fn(
   "LocalControl.executeSession",
 )(function* (
@@ -375,6 +393,8 @@ export const executeSessionControlRequest = Effect.fn(
     );
   if (isSessionTriageRequest(request))
     return yield* triageSessionRequest(services.database, request);
+  if (isSessionCheckpointRequest(request))
+    return yield* checkpointRequest(services, request);
   if (request.method === "session.resume")
     yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;

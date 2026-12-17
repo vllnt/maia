@@ -83,6 +83,15 @@ export type SessionActivationRuntime = {
  * injected: `synced` lists the synced Skills it wrote and those it skipped.
  */
 export type SessionWorktreePreparation = {
+  /** A coding Session's file checkpoints: one after each turn ends, and the permit a turn's claim takes. */
+  readonly checkpoints?: {
+    readonly exclusive: <TValue, TError, TContext>(
+      sessionId: string,
+      effect: Effect.Effect<TValue, TError, TContext>,
+    ) => Effect.Effect<TValue, TError, TContext>;
+    /** Checkpoints the files after a turn ended; it never fails. */
+    readonly turn: (sessionId: string, turnId: string) => Effect.Effect<void>;
+  };
   readonly prepare: (
     sessionId: string,
     syncedSkills?: readonly SessionSkill[],
@@ -306,7 +315,44 @@ const turnSettingsOf = ({
         ...(useDefaultEffort === true ? { useDefaultEffort } : {}),
       };
 
-const makePiTurnOperations = (
+/**
+ * A coding Session's turns under its checkpoints: each turn claim holds the
+ * Session's permit, so none starts during a rewind, and each ending turn
+ * checkpoints the files before it settles, so a rewind waits for the
+ * checkpoint and a settled turn has one. A checkpoint never fails the turn.
+ */
+const checkpointingTurns = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  turns: PiManagedTurnOperations,
+): PiManagedTurnOperations => {
+  const checkpoints = services.worktrees?.checkpoints;
+  if (checkpoints === undefined) return turns;
+  const { sessionId } = activation;
+  const checkpoint = (turnId: string) => checkpoints.turn(sessionId, turnId);
+  return {
+    ...turns,
+    claimNext: (refuseWhen, adoptedTurnId) =>
+      checkpoints.exclusive(
+        sessionId,
+        turns.claimNext(refuseWhen, adoptedTurnId),
+      ),
+    onCompleted: (input) =>
+      checkpoint(input.turnId).pipe(
+        Effect.andThen(() => turns.onCompleted(input)),
+      ),
+    onFailed: (input) =>
+      checkpoint(input.turnId).pipe(
+        Effect.andThen(() => turns.onFailed(input)),
+      ),
+    onInterrupted: (turnId) =>
+      checkpoint(turnId).pipe(
+        Effect.andThen(() => turns.onInterrupted(turnId)),
+      ),
+  };
+};
+
+const makeSettledTurnOperations = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ): PiManagedTurnOperations => ({
@@ -333,6 +379,16 @@ const makePiTurnOperations = (
     .readSessionRuntimeSettings(activation.sessionId)
     .pipe(Effect.map(turnSettingsOf)),
 });
+
+const makePiTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): PiManagedTurnOperations =>
+  checkpointingTurns(
+    services,
+    activation,
+    makeSettledTurnOperations(services, activation),
+  );
 
 const activationCommand =
   (services: SessionActivationServices, activation: SessionRuntimeActivation) =>

@@ -67,7 +67,8 @@ export const requireMintedPreview = Effect.fn("Session.requireMintedPreview")(
       /** State the preview saw that the digest does not carry, which a change since voids. */
       readonly bound?: string;
       readonly digest: string;
-      readonly operation: "delegation" | "fork" | "setup" | "spawn" | "switch";
+      readonly operation:
+        "delegation" | "fork" | "rewind" | "setup" | "spawn" | "switch";
       readonly parameters: MintedPreview;
     },
   ) {
@@ -91,7 +92,7 @@ export const requireConfirmation = Effect.fn("Session.requireConfirmation")(
     input: {
       readonly bound?: string;
       readonly digest: string;
-      readonly operation: "fork" | "setup" | "switch";
+      readonly operation: "fork" | "rewind" | "setup" | "switch";
       readonly parameters: PreviewConfirmation;
     },
   ) {

@@ -545,6 +545,7 @@ import type {
   AgentPermissionPreviewParameters,
   AgentPermissionPreviewResult,
   SessionArchiveParameters,
+  SessionCheckpointRequestPayload,
   SessionCreateParameters,
   SessionDefaultsShowParameters,
   SessionDiffParameters,
@@ -1469,6 +1470,7 @@ export type LocalNodeRequestPayload =
   | ProjectLinksRequestPayload
   | ProjectMetadataChangeRequest
   | SessionBackgroundRequestPayload
+  | SessionCheckpointRequestPayload
   | SessionGitShipRequest
   | SessionTriageRequestPayload;
 

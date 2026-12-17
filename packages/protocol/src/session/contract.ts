@@ -12,6 +12,11 @@ import type {
   SessionBackgroundListResult,
   SessionBackgroundMarkResult,
 } from "./background/index.js";
+import type {
+  SessionCheckpointListResult,
+  SessionCheckpointRewindConfirmResult,
+  SessionCheckpointRewindPreviewResult,
+} from "./checkpoint/index.js";
 import type { SessionDefaultsShowResult } from "./defaults/index.js";
 import {
   sessionArchiveResultEffectSchema,
@@ -305,6 +310,9 @@ export type SessionResult =
   | SessionBackgroundCancelPreviewResult
   | SessionBackgroundListResult
   | SessionBackgroundMarkResult
+  | SessionCheckpointListResult
+  | SessionCheckpointRewindConfirmResult
+  | SessionCheckpointRewindPreviewResult
   | SessionCreateResult
   | SessionDefaultsShowResult
   | SessionDiffResult

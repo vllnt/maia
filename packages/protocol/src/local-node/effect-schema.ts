@@ -189,6 +189,10 @@ import {
   sessionBackgroundResultEffectSchema,
 } from "../session/background/effect-schema.js";
 import {
+  sessionCheckpointRequestEffectSchema,
+  sessionCheckpointResultEffectSchema,
+} from "../session/checkpoint/effect-schema.js";
+import {
   sessionDefaultsShowRequestEffectSchema,
   sessionDefaultsShowResultEffectSchema,
 } from "../session/defaults/effect-schema.js";
@@ -381,6 +385,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   sessionSearchRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
   sessionUnarchiveRequestEffectSchema,
+  sessionCheckpointRequestEffectSchema,
   sessionBackgroundRequestEffectSchema,
   sessionReadMarkRequestEffectSchema,
   sessionSnoozeSetRequestEffectSchema,
@@ -867,6 +872,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof sessionSearchResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
   typeof sessionUnarchiveResultEffectSchema,
+  typeof sessionCheckpointResultEffectSchema,
   typeof sessionBackgroundResultEffectSchema,
   typeof sessionReadMarkResultEffectSchema,
   typeof sessionSnoozeSetResultEffectSchema,
@@ -946,6 +952,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     sessionSearchResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,
     sessionUnarchiveResultEffectSchema,
+    sessionCheckpointResultEffectSchema,
     sessionBackgroundResultEffectSchema,
     sessionReadMarkResultEffectSchema,
     sessionSnoozeSetResultEffectSchema,

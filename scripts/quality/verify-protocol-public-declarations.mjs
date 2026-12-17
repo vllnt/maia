@@ -75,10 +75,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * beside it bring it to 2,488,475 B.
  * A Session's dev server preview (`browser.preview.start` and `.stop`, their
  * results, and the dev script a setup preview names) brings it to
- * 2,497,985 B.
+ * 2,497,985 B. A coding Session's file checkpoints and their rewind behind
+ * a person's confirmation (`session.checkpoint.list`, `.rewind.preview` and
+ * `.rewind.confirm`) bring it to 2,512,425 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_497_985 + 8 * 1024;
+const maximumGraphBytes = 2_512_425 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -223,17 +225,19 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * The tool rules scope (entry, contract and policy) adds three more to the
  * package entry, measured (292); its descriptor adds one more there and
  * four to the feature registry, measured (293 and 252).
+ * The Session checkpoint scope (entry and contract) adds two more to both,
+ * measured (295 and 254).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 293,
+      ["."]: 295,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 252,
+      ["./feature-registry"]: 254,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,
