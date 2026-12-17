@@ -7,11 +7,12 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_EXPECTED`, a
  * JSON file): the two coding Sessions, the Project checkout, the Node's home
- * folder, what the Node held when it refused the first Session's create, and
- * that refusal.
- * @typedef {Readonly<{ a: string; b: string; checkout: string; home: string; pending: Readonly<{ marker: boolean; setup?: string; worktree: boolean }>; refusal: string }>} Run
+ * folder, the setup digest the person confirmed, what the Node held when it
+ * refused the first Session's create, and that refusal.
+ * @typedef {Readonly<{ a: string; b: string; checkout: string; confirmed?: unknown; home: string; pending: Readonly<{ marker: boolean; setup?: string; worktree: boolean }>; refusal: string }>} Run
  * @typedef {Readonly<{ archivedAt?: string; failure?: unknown; revision?: string; worktree?: Readonly<{ baseRevision?: string; branch?: string; setup?: string; state?: string }> }>} Shown
  * @typedef {Readonly<{ branch: string; path: string }>} Tree a coding Session's worktree: its branch and folder
+ * @typedef {Readonly<{ kind?: unknown; payload?: Readonly<Record<string, unknown>>; subject?: Readonly<{ id?: unknown; type?: unknown }> }>} Outcome one event of the public read
  */
 
 /** The file the story writes as the first Session's work. */
@@ -20,6 +21,12 @@ const WORK_FILE = "work-of-a.txt";
 const MARKER = ".setup-ran";
 /** The file the setup script tries to write outside its worktree. */
 const ESCAPE = "setup-escape";
+/** The worktree outcome kinds, as the setup page reads them. */
+const OUTCOME_KINDS = "session.setup.completed,session.teardown.completed";
+/** A setup outcome's payload: identifiers, a state and a digest, never text. */
+const SETUP_FIELDS = "sessionId,setupDigest,state";
+/** A confirmed script digest. */
+const DIGEST = /^[a-f0-9]{64}$/u;
 
 /** @returns {Run} */
 const recorded = () => {
@@ -193,6 +200,69 @@ const workKept = (checkout, { a, b }, archived) => {
 };
 
 /**
+ * A Session's one setup outcome in the public event read: succeeded, with
+ * the digest the person confirmed, under the Session's setup subject, and
+ * no field but its identifiers, state and digest.
+ * @param {ReadonlyArray<Outcome>} events @param {string} what @param {Readonly<{ confirmed: string; id: string }>} expected
+ */
+const setupOutcome = (events, what, { confirmed, id }) => {
+  const setups = events.filter(
+    ({ kind, payload }) =>
+      kind === "session.setup.completed" && payload?.sessionId === id,
+  );
+  expect(
+    setups.length === 1,
+    `the event read holds ${String(setups.length)} setup outcomes of ${what}, not 1`,
+  );
+  const [{ payload = {}, subject } = {}] = setups;
+  expect(
+    payload.state === "succeeded" && payload.setupDigest === confirmed,
+    `${what}'s setup outcome is ${String(payload.state)} with digest ${String(payload.setupDigest)}, not succeeded with the confirmed ${confirmed}`,
+  );
+  const fields = Object.keys(payload).sort().join(",");
+  expect(
+    fields === SETUP_FIELDS,
+    `${what}'s setup outcome holds ${fields}, not only ${SETUP_FIELDS}`,
+  );
+  expect(
+    subject?.type === "session-worktree-setup" && subject.id === id,
+    `${what}'s setup outcome names the subject ${String(subject?.type)}:${String(subject?.id)}`,
+  );
+};
+
+/**
+ * The public event read of both worktree outcome kinds: each coding
+ * Session's setup outcome (`setupOutcome`), and no teardown outcome, since
+ * a teardown runs right before the prune, an hour after the archive,
+ * never on the archive itself.
+ * @param {Run} run
+ */
+const outcomesRead = ({ a, b, confirmed }) => {
+  expect(
+    typeof confirmed === "string" && DIGEST.test(confirmed),
+    `the run recorded no confirmed setup digest: ${String(confirmed)}`,
+  );
+  /** @type {{ events?: ReadonlyArray<Outcome>; status?: unknown }} */
+  const page = /** @type {never} */ (
+    read("events", "read", "--kind", OUTCOME_KINDS, "--limit", "100")
+  );
+  expect(
+    page.status === "ok" && Array.isArray(page.events),
+    `the event read answered ${String(page.status)}, not a page of events`,
+  );
+  const events = page.events ?? [];
+  setupOutcome(events, "the first coding Session", { confirmed, id: a });
+  setupOutcome(events, "the second coding Session", { confirmed, id: b });
+  const teardowns = events.filter(
+    ({ kind }) => kind === "session.teardown.completed",
+  );
+  expect(
+    teardowns.length === 0,
+    `the event read holds ${String(teardowns.length)} teardown outcomes before any worktree was pruned`,
+  );
+};
+
+/**
  * Each coding Session's own worktree: two worktrees on two branches,
  * neither of them the Project checkout.
  * @param {Run} run @param {Shown} a @param {Shown} b
@@ -218,8 +288,10 @@ const ownTrees = (run, a, b) => {
  * first coding Session until a person confirmed the setup script; each
  * coding Session has its own worktree and branch, set up contained before
  * its first launch; and the first Session's work stayed out of the other
- * worktree and the checkout and went to its own branch on archive. The
- * prune, an hour after the archive, is not checked.
+ * worktree and the checkout and went to its own branch on archive; the
+ * public event read serves each setup's outcome and no teardown's
+ * (`outcomesRead`). The prune and its teardown, an hour after the archive,
+ * are not checked.
  */
 verify(import.meta.url, () => {
   const run = recorded();
@@ -242,4 +314,5 @@ verify(import.meta.url, () => {
   });
   containedSetup(run);
   workKept(run.checkout, trees, a);
+  outcomesRead(run);
 });

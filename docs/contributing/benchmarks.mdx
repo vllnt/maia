@@ -1113,11 +1113,19 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   second Session never waited for a confirmation; the work is in neither
   the other worktree nor the checkout; and the archive committed it to
   the first Session's branch and to no other branch or the checkout's
-  `HEAD`, with its worktree still there. The story writes the work
-  itself, so it does not show that the agent works in its worktree.
-  A default Node prunes an archived worktree an hour after the archive,
-  longer than a canary job runs, so the story does not show the prune;
-  the canary's hand verification checks it. A host that cannot run the
+  `HEAD`, with its worktree still there. Through the public event read
+  (`maia events read --kind
+session.setup.completed,session.teardown.completed`), each Session has
+  exactly one `session.setup.completed` event under its
+  `session-worktree-setup` subject, `succeeded` with the digest the
+  person confirmed and no field but `sessionId`, `setupDigest` and
+  `state`; and no `session.teardown.completed` event exists yet, since a
+  teardown runs only right before the prune, never on archive. The story
+  writes the work itself, so it does not show that the agent works in
+  its worktree. A default Node prunes an archived worktree an hour after
+  the archive, longer than a canary job runs, so the story does not show
+  the prune or the teardown's outcome event; the canary's hand
+  verification checks the prune. A host that cannot run the
   sandbox blocks the story with the reason. The clock
   (`session-worktrees`) runs from the first Session's create to the
   verifier's verdict.
