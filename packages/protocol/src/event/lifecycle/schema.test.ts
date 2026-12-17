@@ -47,6 +47,51 @@ describe("lifecycle event kinds", () => {
       expect(payloadOf("node.memory.changed", payload)).toBe(false);
     });
   });
+  it("registers a re-adopted repository as an internal kind that names the inodes it verified", () => {
+    expect(findEventKind("node.repository.readopted")).toMatchObject({
+      exposure: "internal",
+      maxPayloadBytes: 512,
+      source: "node",
+    });
+    const worktree = {
+      fromDevice: "16777233",
+      gitCommonInode: "1038872633",
+      gitDirectoryInode: "1038872700",
+      previousState: "moved",
+      rootInode: "1038872650",
+      subject: "worktree",
+      subjectId: "checkout_01",
+      toDevice: "16777231",
+    };
+    const {
+      gitDirectoryInode: _git,
+      previousState: _moved,
+      ...repository
+    } = worktree;
+    expect(payloadOf("node.repository.readopted", worktree)).toBe(true);
+    expect(
+      payloadOf("node.repository.readopted", {
+        ...repository,
+        subject: "repository",
+      }),
+    ).toBe(true);
+    [
+      { ...worktree, toDevice: worktree.fromDevice },
+      { ...worktree, previousState: "missing" },
+      { ...worktree, rootInode: "-1" },
+      { ...worktree, fromDevice: "1".repeat(21) },
+      { ...worktree, subject: "project" },
+      { ...worktree, rootPath: "/srv/app" },
+      {
+        fromDevice: "1",
+        subject: "worktree",
+        subjectId: "checkout_01",
+        toDevice: "2",
+      },
+    ].forEach((payload) => {
+      expect(payloadOf("node.repository.readopted", payload)).toBe(false);
+    });
+  });
   it("rejects lifecycle payloads with unknown fields or free text", () => {
     expect(payloadOf("node.started", { previousShutdown: "crashed" })).toBe(
       false,
