@@ -168,6 +168,7 @@
     },
     "test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
@@ -200,6 +201,7 @@
         "MAIA_NODE_TEST_*",
         "MAIA_OBSERVATION_BENCHMARK",
         "MAIA_REAL_PI_RPC_EVIDENCE",
+        "MAIA_SENTINEL_PLANT",
         "PATH"
       ],
       "inputs": [

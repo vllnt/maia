@@ -372,6 +372,72 @@ Markdown table with the count of gaps and of candidates. The check reads what th
 the CLI's own tests prove that a leaf prints JSON under `--json` and never
 prompts.
 
+### Path references check
+
+Configuration names source paths as plain strings: CI path filters, turbo
+inputs, tsconfig excludes, package scripts, lint globs, baselines and shard
+weights. When a file moves, nothing fails; the filter or glob just stops
+matching. `pnpm check:static` (so CI too) and `pnpm check:changed` run
+`node scripts/quality/path-references.mjs`, which reads every such string in
+CI, JSON, YAML, `*.config.*` and `scripts/` files and fails when it matches
+no tracked file or folder. It reads repository paths
+(`services/node/src/x.ts`, `scripts/lib/x.mjs`), paths relative to the
+file's folder (`../src/x.ts`) and, inside a workspace, paths relative to it
+(`src/x.ts`). Product sources, documentation and comment lines are not read,
+nor are tests, which name made-up paths as fixtures, except the guardrail
+tests the check lists by name.
+
+### Moving source files
+
+`node scripts/dev/restructure/move.mjs <plan.json>` moves files and folders
+and rewrites everything that names them. The plan is
+`{ "moves": [{ "from": "<path>", "to": "<path>" }], "testSubfolder": "test" }`.
+A folder entry moves every tracked file under it, and a file entry inside a
+moved folder renames that file. With `testSubfolder`, every test an entry
+covers moves into that subfolder of the folder it lands in; an entry whose
+`to` is its `from` moves only its tests. The command rewrites:
+
+- relative imports, re-exports, `require`, `import()` types, Vitest module
+  mocks, `new URL(..., import.meta.url)` and `join` or `resolve` hops from
+  `import.meta.dirname`, keeping each one's form. It reads them from the
+  syntax tree, so a fixture string or a template literal is never changed;
+- a path into a workspace's `dist/` or `.test-dist/`, which follows its
+  source or keeps its target when the file moves deeper;
+- repository paths in any text file, also in GitHub links; paths relative
+  to the file's folder in configuration and documentation; and workspace
+  paths in that workspace's configuration and tooling tests;
+- the secret scan's allow-list, which keeps every old path, because a
+  whole-history scan reads the old files, and gains each new one.
+
+It refuses a plan that names nothing, moves a path twice, overwrites a file
+that stays, sends two files to one path or makes a file a folder, and it
+refuses an import it cannot resolve. It lists, without stopping, each `import.meta` use
+it cannot follow and each URL or hop to an untracked path; check those after
+the move. It writes nothing without `--write`; then it moves the files
+through a staging folder, so a chain or a swap of moves loses no file, and
+stages every change, so Git records the moves as renames. `--map <file>`
+writes each moved file as `[from, to]`, and only when nothing stops the
+move.
+
+A pure move keeps every published package's public surface:
+`node scripts/dev/restructure/public-surface.mjs --write <file>` before the
+move and `--compare <file> --map <map.json>` after it. It builds each
+published package in memory and compares every file the build emits, with
+each relative path written as the file it names before the move, and the
+source behind every `exports`, `bin`, `main` and `types` entry. It fails on
+a type error, so build the packages a published package depends on first; a
+full run takes a few minutes. Run the path references check after the move.
+
+A test moved into a `test/` subfolder must still run.
+`node scripts/dev/restructure/sentinel.mjs` proves that each runner a move
+touches finds a test there: the sentinel test in
+`services/node/src/testing/test/` (Vitest) and in
+`packages/client-core/src/testing/test/` (`node --test` from `.test-dist`).
+For each runner it checks that the workspace's test script reaches the
+sentinel, that the run passes and names it, and that with its failing twin
+planted (`MAIA_SENTINEL_PLANT=1`) the run fails. Run it before and after a
+move.
+
 ### Native gate
 
 Status: **Source candidate**. scriptc compiles TypeScript to native
@@ -1552,6 +1618,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Catalog lock: a breaking operation contract change ([catalog lock](./testing.mdx#catalog-lock))                | -            | yes                   | static checks                                                                      |
 | CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
 | Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
+| Path references ([check](#path-references-check))                                                              | -            | yes                   | static checks                                                                      |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
 | Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |

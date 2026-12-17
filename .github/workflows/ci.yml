@@ -506,13 +506,15 @@ jobs:
   # The tooling tests and the other packages' tests run in two jobs. In one
   # job a push to main, which tests every package after a tooling change,
   # took 7 to 8 of its 10 minutes, and a runner 1.4 to 1.85 times slower
-  # timed it out (17 December 2026, run 50148246384).
+  # timed it out (17 December 2026, run 50148246384). Split, each job took
+  # about 5 minutes; 15 minutes, as test-node, lint and quality have, leaves
+  # a slow runner room.
   test:
     name: Package tests (${{ matrix.shard }})
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.packages != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
