@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 46 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 47 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1131,6 +1131,36 @@ session.setup.completed,session.teardown.completed`), each Session has
   sandbox blocks the story with the reason. The clock
   (`session-worktrees`) runs from the first Session's create to the
   verifier's verdict.
+- `preview-stop` (row sess.browser, in part): on a default Node, the
+  Project commits a setup script and a dev command whose server never
+  listens: it starts a child and waits, and both carry a plainly fake
+  word, new for each run, in their environment. A first coding Session
+  (`--base`) is refused until a person confirms the setup, then resumes.
+  The confirmation goes through the CLI's own `@maiaos/sdk`
+  (`session.setup.confirm`), not `maia session setup apply`, which in
+  each of its modes refuses a preview whose Project names a dev
+  command: the story proves the Node's preview stop, not the CLI's
+  confirm. The story leases a port for the Session
+  (`maia port lease acquire --purpose dev-server --session`), starts its
+  preview (`maia session browser preview start --lease-id`) and, once
+  both processes of the server run, stops the Session with
+  `maia session stop` while the start still waits for the server to
+  listen. Once the stop and the start answered, it counts the marked
+  processes at once, with no grace: the start fails once the server
+  stopped. The verifier (`stories/verifiers/preview-stop.mjs`) reads the
+  run's record and the Node, as
+  [Preview the Project's dev server](../getting-started/session-browser.mdx#preview-the-projects-dev-server)
+  promises: both processes of the server ran while the start waited,
+  the start still waited when the stop went out, the stop exited 0, the start failed with `browser_preview_failed`, no
+  process of the server runs, and the Node holds the Session as
+  `stopped`. The story covers that one promise of the row. It leaves
+  unproven the CLI's setup confirm for a Project with a dev command, a
+  dev server that listens and the preview's address, `browser preview
+stop`, a start that replaces another, the Node's shutdown, the agent's
+  browser tools with their network gate and limits, and computer use. A
+  host that cannot run the sandbox blocks the story with the reason. The
+  clock (`preview-stop`) runs from the first Session's create to the
+  verifier's verdict.
 - `fork`: on a default Node, a reading Session takes three turns. The
   story forks it after its second turn (`session fork --turn`) and asks
   the fork a question, then forks it again to rerun that turn with
@@ -1206,8 +1236,16 @@ canary` installed; that each switch applied and `release status`
   published `maia-node` under test installs the two canaries published
   before its own version (`release install`), selects the oldest
   (`release use`), installs the middle one, and updates the profile to
-  its own version (`release update`), as the macOS updater does. `pnpm`
-  is on the `PATH`. The verifier, given the run's record
+  its own version (`release update`), as the macOS updater does. Then,
+  with the middle release installed again each time, it switches to the
+  oldest on a Node.js copied into the middle release's tree and back to
+  its own version; installs its own version while a process whose command
+  line names that tree runs; updates to a canary no registry publishes,
+  which fails; and installs its own version three times: while the restore
+  point names an interrupted switch to the middle release, while the
+  restore point is a symbolic link, and with the restore point back and a
+  removal's leftover folder in `versions/`. `pnpm` is on the `PATH`. The
+  verifier, given the run's record
   (`MAIA_BENCH_EXPECTED`), checks that the three releases are distinct
   canaries, oldest first, and the last is the version `maia version`
   reports; that the commands ran in that order, once each; that each
@@ -1216,8 +1254,16 @@ canary` installed; that each switch applied and `release status`
   removed the middle release alone, failed to remove nothing and skipped
   no clean-up; that `release status` then lists exactly the oldest and
   the target installed, with the target selected and the oldest before
-  it; and it reads the home's `versions/` itself, which must hold those
-  two and nothing else. A checkout's build blocks the story: it installs
+  it; that the clean-up kept the middle release, removing nothing, for
+  "the selected Node.js runs from it", "a running process uses it" and
+  "the restore point names it", and removed it alone on the switch back;
+  that the update to the unpublished canary failed and its clean-up still
+  removed the middle release, as the next `release status` shows; that
+  the clean-up with a linked restore point skipped, naming the symbolic
+  link, and removed nothing; that the last install removed the middle
+  release alone and the last `release status` reads as the first; and it
+  reads the home's `versions/` itself, which must hold those two and
+  nothing else, with no removal's leftover. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
@@ -1953,12 +1999,27 @@ finish; digests that ignore the command ID or are not `sha256:`; a
 Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
+`preview-stop.test.mjs` runs the preview-stop verifier on what the
+published 0.1.0-canary.440 did (run 50137116339), recorded in
+`scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
+the Node's answer to `maia session show`. It fails the verifier, for
+its own reason, on a dev server process left running, a start that
+answered as if the server listened, failed with another code or printed
+none, a failed stop, a Session the Node still runs, a run that recorded
+no Session, a server that never ran, a stop sent once one process of
+the server ran, not both, and a stop sent once the start had answered. The runner's own `preview-stop.test.mjs` runs
+it against a stand-in CLI
+(`scripts/fixtures/bench-stories/fake-preview-maia.sh`): a stop that
+ends the server before it answers passes the verifier, and one that
+answers first and ends the server 5 seconds later fails it, and so
+does a stop that goes out once the start failed on its own.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
-the published 0.1.0-canary.435 and 0.1.0-canary.436 did, recorded in
+the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
 kept to the fields the verifier reads, and a home whose `versions/`
-holds a folder for each release listed. It passes on 0.1.0-canary.436,
-the first with the clean-up, and fails on 0.1.0-canary.435, which
+holds a folder for each release the last status lists. It passes on
+0.1.0-canary.446, and fails on 0.1.0-canary.435, the last before the
+clean-up, which
 reported no clean-up and kept all three releases. It also fails, for its own
 reason, on an update that removed nothing, the previous release or both
 older ones, failed a removal or skipped the clean-up; an install of the
@@ -1966,7 +2027,15 @@ middle release that removed the selected one; a switch or an update that
 applied nothing, or an update to another release; an install of another
 release; a status that lists the middle release or selects another one;
 a home that still holds the middle release, a removal's leftover, lost
-the selected release or has no `versions/`; a target other than the
+the selected release, or lost the previous one, the rollback target,
+while the clean-up claimed it removed the middle release alone, or has
+no `versions/`; a clean-up that removed the middle release, or kept it
+for another reason, while the selected Node.js ran from its tree, while
+a process used it or while the restore point named it; a switch back or
+a last clean-up that removed nothing; an update to the unpublished
+canary that succeeded, or whose clean-up kept the middle release; a
+clean-up that trusted a linked restore point or skipped it for another
+reason; a last status that selects another release; a target other than the
 CLI's version; releases out of order or not canaries; a run that skipped
 or repeated a command; and a command with no result. Removing any one
 check from the verifier fails a case.
@@ -2033,7 +2102,7 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
 `node-reach`, `node-settings`,
-`parallel-sessions`, `provider-connect`, `release-channels`,
+`parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `setup-file`,
 `start-and-send`, `steer`,
