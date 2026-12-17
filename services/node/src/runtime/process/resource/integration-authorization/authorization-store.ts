@@ -183,7 +183,7 @@ const assertApplyPlanTiming = (recordedAtMs: number, plan: PlanRow): void => {
   if (recordedAtMs < plan.expiresAtMs) {
     return;
   }
-  throw planExpiredBeforeApply();
+  throw planExpiredBeforeApply(plan.expiresAtMs);
 };
 
 const assertApplyAuthorizationGate = (
@@ -334,7 +334,6 @@ const resolveApplyContext = (
     "The integration apply timestamp",
   );
   requireClockCaughtUp(database, recordedAtMs);
-  assertApplyPlanTiming(recordedAtMs, plan);
   requirePolicyMatch(policy, {
     adapterVersion: plan.adapterVersion,
     sandboxPolicyRevision: plan.sandboxPolicyRevision,
@@ -342,6 +341,7 @@ const resolveApplyContext = (
   });
   const latest = latestAuthorization(database, input.integration);
   assertApplyAuthorizationGate(database, latest);
+  assertApplyPlanTiming(recordedAtMs, plan);
   return {
     latest,
     nextRevision: nextAuthorizationRevision(database),

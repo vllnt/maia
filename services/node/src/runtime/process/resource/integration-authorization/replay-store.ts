@@ -1,10 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { Option, Schema } from "effect";
+import { Data, Option, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
-  NodeRuntimeError,
+  type NodeRuntimeError,
 } from "../../../errors/index.js";
 
 import type {
@@ -13,24 +13,29 @@ import type {
   ReplayResult,
   ReplayRow,
 } from "./contract.js";
-import { parseJson, requireCommandInput } from "./policy.js";
+import {
+  LATEST_COMMAND_TIME_MS,
+  parseJson,
+  requireCommandInput,
+} from "./policy.js";
 
 /*
  * One rule for a wall clock that steps back, for every command of this
  * store:
  *
  * - The store keeps the latest clock time any command brought, the
- *   high-water mark. A command raises it in its own transaction, so a
- *   command the store refuses, or a stop before it commits, leaves it as it
- *   was. An apply refused because its plan expired still raises it: that
- *   refusal proves the clock reached its time.
+ *   high-water mark, and `raiseStoreClock` alone writes it, inside the
+ *   command's own transaction. A command that commits new work raises it to
+ *   its time. An apply refused because its plan expired, once its policy
+ *   and gate passed, raises it to the plan's expiry and no further. Every
+ *   other refusal, a duplicate command and invalid input leave it unchanged.
  * - What already happened, a permit or a revocation settling, records the
  *   clock's time or the high-water mark, whichever is later, and the store
  *   never refuses it: recorded times never move backward.
- * - The store refuses new work, issuing, dispatching or starting a permit
- *   and applying a plan, retryably while the clock is behind the high-water
- *   mark. It then judges expiry at a time no earlier than any it saw, so an
- *   expired plan or permit never becomes valid again.
+ * - The store refuses new work, creating or applying a plan and issuing,
+ *   dispatching or starting a permit, retryably while the clock is behind
+ *   the high-water mark. It then judges expiry at a time no earlier than any
+ *   it saw, so an expired plan or permit never becomes valid again.
  */
 const RAISE_CLOCK_SQL = `UPDATE integration_authorization_clock
  SET high_water_ms = ?
@@ -77,14 +82,26 @@ const raiseStoreClock = (
   }
 };
 
-const PLAN_EXPIRED_MESSAGE = "The integration plan expired before apply.";
+/**
+ * A refusal that still raises the high-water mark, to `clockMs`: the
+ * command's transaction undoes its other writes and commits that raise
+ * alone.
+ */
+class ClockRaisingRefusal extends Data.TaggedError("ClockRaisingRefusal")<{
+  readonly clockMs: number;
+  readonly refusal: NodeRuntimeError;
+}> {}
 
-/** An apply refused because its plan expired at the command's time. */
-export const planExpiredBeforeApply = (): NodeRuntimeError =>
-  makeNodeRuntimeError("storage_conflict", PLAN_EXPIRED_MESSAGE, false);
-
-const provesClockTime = (error: unknown): boolean =>
-  error instanceof NodeRuntimeError && error.message === PLAN_EXPIRED_MESSAGE;
+/** An apply refused because its plan expired: the mark moves to the plan's expiry, never further. */
+export const planExpiredBeforeApply = (expiresAtMs: number): Error =>
+  new ClockRaisingRefusal({
+    clockMs: Math.min(expiresAtMs, LATEST_COMMAND_TIME_MS),
+    refusal: makeNodeRuntimeError(
+      "storage_conflict",
+      "The integration plan expired before apply.",
+      false,
+    ),
+  });
 
 /** The time a record of what already happened carries: never before `floorMs` or the high-water mark. */
 export const recordedTimeAfter = (
@@ -173,16 +190,34 @@ const replayDuplicate = <TResult extends Record<string, unknown>>(
   return { ...duplicate, delivery: "duplicate" };
 };
 
+/** Undoes a refused command's writes, commits its clock raise alone, and refuses. */
+const commitClockRaise = (
+  database: DatabaseSync,
+  refused: ClockRaisingRefusal,
+): never => {
+  database.exec("ROLLBACK TO replay_command");
+  try {
+    raiseStoreClock(database, refused.clockMs);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+  throw refused.refusal;
+};
+
 const runReplayTransaction = <TResult extends Record<string, unknown>>(
   database: DatabaseSync,
   run: () => ReplayResult<TResult>,
 ): ReplayResult<TResult> => {
-  database.exec("BEGIN IMMEDIATE");
+  database.exec("BEGIN IMMEDIATE; SAVEPOINT replay_command");
   try {
     const result = run();
     database.exec("COMMIT");
     return result;
   } catch (error) {
+    if (error instanceof ClockRaisingRefusal)
+      return commitClockRaise(database, error);
     database.exec("ROLLBACK");
     throw error;
   }
@@ -222,15 +257,10 @@ export const withReplay = <TResult extends Record<string, unknown>>(
   input: ReplayInput,
   operation: ReplayOperation<TResult>,
 ): ReplayResult<TResult> => {
-  requireCommandInput(input);
-  const recordedAtMs = Date.parse(input.recordedAt);
-  try {
-    return runReplayTransaction(database, () => {
-      raiseStoreClock(database, recordedAtMs);
-      return replayOrRun(database, input, operation);
-    });
-  } catch (error) {
-    if (provesClockTime(error)) raiseStoreClock(database, recordedAtMs);
-    throw error;
-  }
+  const recordedAtMs = requireCommandInput(input);
+  return runReplayTransaction(database, () => {
+    const result = replayOrRun(database, input, operation);
+    if (result.delivery === "new") raiseStoreClock(database, recordedAtMs);
+    return result;
+  });
 };

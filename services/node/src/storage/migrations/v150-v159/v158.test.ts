@@ -156,6 +156,24 @@ describe(`migration ${String(VERSION)} integration authorization clock`, () => {
 });
 
 describe(`migration ${String(VERSION)} with a time after the year 9999`, () => {
+  it("counts a v157 time before the year 0 as 0, not as the latest time", () => {
+    using database = upgradedFrom(VERSION - 1, (store) => {
+      const permitId = dispatchLaunch(store);
+      store
+        .prepare(
+          `INSERT INTO integration_authorization_command_replays(
+            command_id, method, request_digest, result_json, created_at
+          ) VALUES ('command_settle_year_minus_1', 'integration.permit.settle',
+            'digest-settle-year-minus-1', '{}', '-000001-01-01T00:00:00.000Z')`,
+        )
+        .run();
+      return permitId;
+    });
+    expect(highWater(database.store)).toEqual([
+      { highWaterMs: Date.parse("2026-08-16T14:21:02.100Z"), singleton: 1 },
+    ]);
+  });
+
   it("keeps an expiry a v157 store observed after the year 9999, at the latest time the store accepts", () => {
     using database = upgradedFrom(VERSION - 1, (store) => {
       const permitId = dispatchLaunch(store);

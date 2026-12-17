@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -21,6 +21,7 @@ import {
   showCodexIntegrationAuthorization,
   startCodexIntegrationPermit,
 } from "./index.js";
+import { planExpiredBeforeApply, withReplay } from "./replay-store.js";
 
 // The store under a wall clock that steps back (see replay-store.ts): what
 // already happened records the latest time, and new work waits for the clock.
@@ -284,25 +285,6 @@ describe("integration authorization storage under a wall clock that steps back",
     database.close();
   });
 
-  it("does not raise the high-water mark for a command the store refuses as malformed", () => {
-    const database = createDatabase();
-    expect(
-      refusal(() =>
-        createPlan(database, {
-          commandId: "",
-          planId: "plan_malformed_ahead",
-          recordedAt: "2099-01-01T00:00:00.000Z",
-          requestDigest: "digest-plan-malformed-ahead",
-        }),
-      ),
-    ).toMatchObject({
-      code: "storage_failed",
-      message: expect.stringMatching(/command identifier/u),
-    });
-    expect(() => dispatchAheadOfClock(database)).not.toThrow();
-    database.close();
-  });
-
   it("refuses to create a plan while the clock is behind the high-water mark", () => {
     const database = createDatabase();
     createPlan(database, {
@@ -367,54 +349,6 @@ describe("integration authorization storage under a wall clock that steps back",
     database.close();
   });
 
-  it("keeps the high-water mark where it was when the store refuses an invalid plan dated far ahead", () => {
-    const database = createDatabase();
-    expect(
-      refusal(() =>
-        createCodexIntegrationPlan(database, {
-          commandId: "command_plan_invalid_ahead",
-          planId: "plan_invalid_ahead",
-          recordedAt: "2099-01-01T00:00:00.000Z",
-          requestDigest: "digest-plan-invalid-ahead",
-          target: {
-            ...policyV1,
-            executableIdentity: {
-              device: "16777234",
-              inode: "123456789",
-              sizeBytes: "1048576",
-            },
-            executablePath: "/opt/maia/bin/codex",
-            executableSha256: "not-a-digest",
-            ownerKinds: ["codex-probe", "codex-session"],
-          },
-        }),
-      ),
-    ).toMatchObject({ code: "storage_failed" });
-    expect(highWaterMs(database)).toBe(0);
-    expect(() => dispatchAheadOfClock(database)).not.toThrow();
-    database.close();
-  });
-
-  it("refuses a command dated after the year 9999 before it moves the high-water mark", () => {
-    const database = createDatabase();
-    expect(
-      refusal(() =>
-        createPlan(database, {
-          commandId: "command_plan_year_10000",
-          planId: "plan_year_10000",
-          recordedAt: "+010000-01-01T00:00:00.000Z",
-          requestDigest: "digest-plan-year-10000",
-        }),
-      ),
-    ).toMatchObject({
-      code: "storage_failed",
-      message: expect.stringMatching(/9999-12-31T23:59:59\.999Z/u),
-    });
-    expect(highWaterMs(database)).toBe(0);
-    expect(() => dispatchAheadOfClock(database)).not.toThrow();
-    database.close();
-  });
-
   it("moves the high-water mark forward only, across two connections to one store", () => {
     const root = mkdtempSync(join(tmpdir(), "maia-store-clock-"));
     const path = join(root, "node.sqlite");
@@ -447,3 +381,285 @@ const highWaterMs = (database: DatabaseSync): unknown =>
       "SELECT high_water_ms AS value FROM integration_authorization_clock",
     )
     .get()?.value;
+
+const FAR_AHEAD = "2099-01-01T00:00:00.000Z";
+
+const codexTarget = (executableSha256: string) => ({
+  ...policyV1,
+  executableIdentity: {
+    device: "16777234",
+    inode: "123456789",
+    sizeBytes: "1048576",
+  },
+  executablePath: "/opt/maia/bin/codex",
+  executableSha256,
+  ownerKinds: ["codex-probe", "codex-session"] as const,
+});
+
+const planAt = (database: DatabaseSync, planId: string, recordedAt: string) =>
+  createPlan(database, {
+    commandId: `command_${planId}`,
+    planId,
+    recordedAt,
+    requestDigest: `digest-${planId}`,
+  });
+
+const applyFarAhead = (
+  database: DatabaseSync,
+  planId: string,
+  policy: {
+    readonly adapterVersion: string;
+    readonly sandboxPolicyRevision: string;
+    readonly vouchPolicyRevision: string;
+  } = policyV1,
+) =>
+  applyCodexIntegrationAuthorization(database, {
+    commandId: `command_apply_far_${planId}`,
+    planId,
+    policy,
+    recordedAt: FAR_AHEAD,
+    requestDigest: `digest-apply-far-${planId}`,
+  });
+
+const settleStarted = (database: DatabaseSync, permitId: string) =>
+  settleCodexIntegrationPermit(database, {
+    commandId: "command_settle_before_far",
+    permitId,
+    reason: "completed",
+    recordedAt: "2026-08-16T14:21:03.000Z",
+    requestDigest: "digest-settle-before-far",
+  });
+
+type FarAheadCase = {
+  /** The refusal's code; absent for a command that answers. */
+  readonly code?: string;
+  readonly command: (database: DatabaseSync) => unknown;
+  /** The mark afterwards; absent keeps the mark it had before. */
+  readonly highWater?: string;
+  readonly name: string;
+  readonly setup?: (database: DatabaseSync) => void;
+};
+
+/** Every way the store answers a command dated far ahead without running it. */
+const farAheadCases: readonly FarAheadCase[] = [
+  {
+    code: "storage_conflict",
+    command: (database) =>
+      applyFarAhead(database, "plan_stale", {
+        ...policyV1,
+        adapterVersion: "codex-stale",
+      }),
+    name: "an apply with a stale policy",
+    setup: (database) =>
+      planAt(database, "plan_stale", "2026-08-16T14:00:00.000Z"),
+  },
+  {
+    code: "storage_conflict",
+    command: (database) => applyFarAhead(database, "plan_while_revoking"),
+    name: "an apply while the approval is being removed",
+    setup: (database) => {
+      startAheadOfClock(database);
+      beginCodexIntegrationRevocation(database, {
+        commandId: "command_revoke_before_far",
+        recordedAt: "2026-08-16T14:21:03.000Z",
+        requestDigest: "digest-revoke-before-far",
+      });
+      planAt(database, "plan_while_revoking", "2026-08-16T14:21:04.000Z");
+    },
+  },
+  {
+    code: "storage_conflict",
+    command: (database) => applyFarAhead(database, "plan_while_unsettled"),
+    name: "an apply while a permit is unsettled",
+    setup: (database) => {
+      startAheadOfClock(database);
+      planAt(database, "plan_while_unsettled", "2026-08-16T14:21:04.000Z");
+    },
+  },
+  {
+    code: "storage_conflict",
+    command: (database) => applyFarAhead(database, "plan_clock_back"),
+    name: "an apply of a plan applied before, whose expiry the mark has passed",
+    setup: (database) => {
+      settleStarted(database, startAheadOfClock(database));
+    },
+  },
+  {
+    command: (database) =>
+      createCodexIntegrationPlan(database, {
+        commandId: "command_plan_once",
+        planId: "plan_once",
+        recordedAt: FAR_AHEAD,
+        requestDigest: "digest-plan_once",
+        target: codexTarget("not-a-digest"),
+      }),
+    name: "a duplicate command with an invalid payload",
+    setup: (database) =>
+      planAt(database, "plan_once", "2026-08-16T14:00:00.000Z"),
+  },
+  {
+    code: "storage_conflict",
+    command: (database) =>
+      createPlan(database, {
+        commandId: "command_plan_once",
+        planId: "plan_once",
+        recordedAt: FAR_AHEAD,
+        requestDigest: "digest-other-input",
+      }),
+    name: "a command identifier reused with other input",
+    setup: (database) =>
+      planAt(database, "plan_once", "2026-08-16T14:00:00.000Z"),
+  },
+  {
+    code: "storage_failed",
+    command: (database) =>
+      createCodexIntegrationPlan(database, {
+        commandId: "command_plan_invalid",
+        planId: "plan_invalid",
+        recordedAt: FAR_AHEAD,
+        requestDigest: "digest-plan-invalid",
+        target: codexTarget("not-a-digest"),
+      }),
+    name: "an invalid payload",
+  },
+  {
+    code: "storage_failed",
+    command: (database) =>
+      createPlan(database, {
+        commandId: "",
+        planId: "plan_no_command",
+        recordedAt: FAR_AHEAD,
+        requestDigest: "digest-plan-no-command",
+      }),
+    name: "an empty command identifier",
+  },
+  {
+    code: "storage_failed",
+    command: (database) =>
+      createPlan(database, {
+        commandId: "command_plan_bad_digest",
+        planId: "plan_bad_digest",
+        recordedAt: FAR_AHEAD,
+        requestDigest: "not a digest!",
+      }),
+    name: "a malformed request digest",
+  },
+  {
+    code: "storage_failed",
+    command: (database) =>
+      planAt(database, "plan_year_10000", "+010000-01-01T00:00:00.000Z"),
+    name: "a time after 9999-12-31T23:59:59.999Z",
+  },
+  {
+    code: "storage_conflict",
+    command: (database) => applyFarAhead(database, "plan_expired"),
+    highWater: "2026-08-16T14:05:00.000Z",
+    name: "an apply whose plan expired, which raises the mark to the plan's expiry",
+    setup: (database) =>
+      planAt(database, "plan_expired", "2026-08-16T14:00:00.000Z"),
+  },
+];
+
+describe("the high-water mark after a command dated far ahead that the store does not run", () => {
+  it.each(farAheadCases)("$name", ({ code, command, highWater, setup }) => {
+    const database = createDatabase();
+    setup?.(database);
+    const before = highWaterMs(database);
+    expect(refusal(() => command(database))).toMatchObject(
+      code === undefined ? {} : { code },
+    );
+    if (code === undefined)
+      expect(refusal(() => command(database))).toBeUndefined();
+    expect(highWaterMs(database)).toBe(
+      highWater === undefined ? before : Date.parse(highWater),
+    );
+    database.close();
+  });
+});
+
+const SOURCE_ROOT = join(import.meta.dirname, "../../../..");
+
+/** The Node's source files, without tests or migrations. */
+const nodeSources = (): readonly {
+  readonly path: string;
+  readonly text: string;
+}[] =>
+  readdirSync(SOURCE_ROOT, { recursive: true })
+    .map(String)
+    .filter(
+      (path) =>
+        path.endsWith(".ts") &&
+        !path.endsWith(".test.ts") &&
+        !path.startsWith("storage/migrations/"),
+    )
+    .map((path) => ({
+      path,
+      text: readFileSync(join(SOURCE_ROOT, path), "utf8"),
+    }));
+
+const CLOCK_WRITE =
+  /\b(?:UPDATE|INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)\s+integration_authorization_clock\b/giu;
+
+describe("the writer of the integration authorization high-water mark", () => {
+  it("is raiseStoreClock alone, called once for a command that commits and once for an expired plan's refusal", () => {
+    const sources = nodeSources();
+    const writers = sources.filter(({ text }) => text.match(CLOCK_WRITE));
+    expect(writers.map(({ path }) => path)).toEqual([
+      "runtime/process/resource/integration-authorization/replay-store.ts",
+    ]);
+    const store = writers[0]?.text ?? "";
+    expect(store.match(CLOCK_WRITE)).toHaveLength(1);
+    expect(store.match(/\bRAISE_CLOCK_SQL\b/gu)).toHaveLength(2);
+    expect(
+      sources
+        .filter(({ text }) => /\braiseStoreClock\b/u.test(text))
+        .map(({ path }) => path),
+    ).toEqual([
+      "runtime/process/resource/integration-authorization/replay-store.ts",
+    ]);
+    expect(store.match(/\braiseStoreClock\(/gu)).toHaveLength(2);
+    expect(store.match(/\braiseStoreClock = /gu)).toHaveLength(1);
+  });
+});
+
+describe("a refusal that raises the high-water mark", () => {
+  it("commits the raise alone, undoing the command's other writes", () => {
+    const database = createDatabase();
+    const expiresAtMs = Date.parse("2026-08-16T14:05:00.000Z");
+    const refused = refusal(() =>
+      withReplay(
+        database,
+        {
+          commandId: "command_apply_written",
+          method: "integration.apply.codex",
+          recordedAt: FAR_AHEAD,
+          requestDigest: "digest-apply-written",
+        },
+        () => {
+          database
+            .prepare(
+              `INSERT INTO integration_authorization_command_replays(
+                command_id, method, request_digest, result_json, created_at
+              ) VALUES ('command_written_before_refusal', 'integration.apply.codex',
+                'digest-written', '{}', ?)`,
+            )
+            .run(FAR_AHEAD);
+          throw planExpiredBeforeApply(expiresAtMs);
+        },
+      ),
+    );
+    expect(refused).toMatchObject({
+      code: "storage_conflict",
+      message: "The integration plan expired before apply.",
+    });
+    expect(highWaterMs(database)).toBe(expiresAtMs);
+    expect(
+      database
+        .prepare(
+          "SELECT count(*) AS count FROM integration_authorization_command_replays",
+        )
+        .get()?.count,
+    ).toBe(0);
+    database.close();
+  });
+});

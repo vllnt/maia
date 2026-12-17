@@ -257,7 +257,8 @@ export const parseOwnerKindsJson = <TIntegration extends VendorIntegration>(
  */
 export const LATEST_COMMAND_TIME_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 
-export const requireCommandInput = (input: CommandInput): void => {
+/** Checks a command's input and answers its time in milliseconds. */
+export const requireCommandInput = (input: CommandInput): number => {
   requireBoundedIdentifier(
     input.commandId,
     "The integration command identifier",
@@ -273,11 +274,12 @@ export const requireCommandInput = (input: CommandInput): void => {
       "The integration command timestamp must be no later than 9999-12-31T23:59:59.999Z.",
     );
   }
+  return recordedAtMs;
 };
 
 // recordedAt values are node-clock timestamps captured by the private node
 // application service boundary. This storage layer treats them as trusted node
-// clock input and rejects any backward lifecycle transitions.
+// clock input; replay-store.ts holds the rule for a clock that steps back.
 export const parseNodeClockRecordedAtMs = (
   value: string,
   label: string,

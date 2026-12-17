@@ -2,12 +2,13 @@
 const LATEST_TIME_MS = 253_402_300_799_999;
 
 /**
- * A stored text time in milliseconds: 0 when absent, and the latest
- * time the store accepts when SQLite cannot read it, as for a time after the
- * year 9999, so the seed keeps it rather than dropping it.
+ * A stored text time in milliseconds: 0 when absent or before the year 0
+ * (written with a leading minus sign), and the latest time the store accepts
+ * when SQLite cannot read it otherwise, as for a time after the year 9999,
+ * so the seed keeps it rather than dropping it.
  */
 const millisecondsOf = (column: string): string =>
-  `CASE WHEN ${column} IS NULL THEN 0 ELSE coalesce(CAST(round(unixepoch(${column}, 'subsec') * 1000) AS INTEGER), ${String(LATEST_TIME_MS)}) END`;
+  `CASE WHEN ${column} IS NULL OR ${column} LIKE '-%' THEN 0 ELSE coalesce(CAST(round(unixepoch(${column}, 'subsec') * 1000) AS INTEGER), ${String(LATEST_TIME_MS)}) END`;
 
 /**
  * The latest wall-clock time the integration authorization store has seen,
