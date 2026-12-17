@@ -18,8 +18,10 @@ import { verifiedKpi } from "./verified-story.mjs";
  *   the one that needed it reads `ready`.
  * - The story claims and releases that task; the Node refuses a complete
  *   with the released token.
- * - The story claims the low task and waits out its lease; the task reads
- *   `ready`, and the Node refuses a complete with the lapsed token.
+ * - The CLI refuses a claim of the low task on a 29-second lease. The
+ *   story claims it on the 30-second one, the shortest board.mdx allows,
+ *   and waits out its lease; the task reads `ready`, and the Node refuses
+ *   a complete with the lapsed token.
  * - The story reopens the completed task, then cancels it.
  *
  * The claim tokens stay in this process: the record never holds them.
@@ -34,9 +36,13 @@ import { verifiedKpi } from "./verified-story.mjs";
 /** The board path the story's tasks sit under. */
 const PATH = "proof/board";
 
-/** The lease of each claim the story makes, and of its renew. */
+/**
+ * The lease of each claim the story makes, the shortest board.mdx allows,
+ * and of its renew; a lease one second shorter, which the CLI refuses.
+ */
 const LEASE = "30s";
 const RENEWED = "1m";
+const TOO_SHORT = "29s";
 
 /** How long the story waits past a lease's end for the task to read `ready`. */
 const LAPSE_WAIT_MS = 45_000;
@@ -204,11 +210,16 @@ const releasedAndLost = async (fixture, task) => {
 };
 
 /**
- * The low task: a claim whose lease runs out, the task read once it
- * reads `ready`, and a complete with the lapsed token.
+ * The low task: a claim on a lease under the shortest one, then a claim
+ * whose lease runs out, the task read once it reads `ready`, and a
+ * complete with the lapsed token.
  * @param {Guarded} fixture @param {string} task
  */
 const lapsedAndLost = async (fixture, task) => {
+  const tooShort = await stepOf(
+    fixture,
+    tasks("claim", task, "--expected-revision", "1", "--lease", TOO_SHORT),
+  );
   const { step, token } = await claimed(fixture, [
     task,
     "--expected-revision",
@@ -220,7 +231,7 @@ const lapsedAndLost = async (fixture, task) => {
     revision: "2",
     token,
   });
-  return { claimed: step, lost, readied };
+  return { claimed: step, lost, readied, tooShort };
 };
 
 /**
@@ -279,7 +290,7 @@ export const boardLifecycle = verifiedKpi({
     await writeFile(path, JSON.stringify(await ran(ready)), { mode: 0o600 });
     return { ["MAIA_BENCH_EXPECTED"]: path };
   },
-  note: "three board tasks under one path, low, urgent and one that needs the urgent one: the next-ready claim takes the urgent one on a 30-second lease, the Node refuses a second claim and a stale change, a renew and a complete settle it and the needing task reads ready; the story claims and releases that task and the Node refuses a complete with the released token; the low task's lease runs out, it reads ready and the Node refuses a complete with the lapsed token; the story reopens and cancels the urgent one. The verifier checks each step and the Workspace's tasks",
+  note: "three board tasks under one path, low, urgent and one that needs the urgent one: the next-ready claim takes the urgent one on a 30-second lease, the Node refuses a second claim and a stale change, a renew and a complete settle it and the needing task reads ready; the story claims and releases that task and the Node refuses a complete with the released token; the CLI refuses a 29-second lease, the low task's 30-second lease runs out, it reads ready and the Node refuses a complete with the lapsed token; the story reopens and cancels the urgent one. The verifier checks each step and the Workspace's tasks",
   series: "board-lifecycle",
   story: "board-lifecycle",
 });

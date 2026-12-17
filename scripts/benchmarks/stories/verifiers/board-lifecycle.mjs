@@ -69,11 +69,20 @@ const checkMoved = (step, name, { id, revision, state }) => {
   return task;
 };
 
-/** A step the Node refused with `error`. @param {Step | undefined} step @param {string} name @param {string} error */
-const checkRefused = (step, name, error) => {
+/** The exit code of a refusal the CLI made before it sent the call. */
+const INVALID_EXIT = 64;
+
+/** A refusal the Node made, with `error`. @param {string} error */
+const byNode = (error) => ({ code: REFUSED_EXIT, error });
+
+/**
+ * A step refused with the exit code and the error `refusal` names.
+ * @param {Step | undefined} step @param {string} name @param {Readonly<{ code: number; error: string }>} refusal
+ */
+const checkRefused = (step, name, { code, error }) => {
   expect(
-    step?.code === REFUSED_EXIT && step.error === error,
-    `${name} exited ${shown(step?.code)} with ${shown(step?.error ?? step?.task)}, not ${String(REFUSED_EXIT)} with ${error}`,
+    step?.code === code && step.error === error,
+    `${name} exited ${shown(step?.code)} with ${shown(step?.error ?? step?.task)}, not ${String(code)} with ${error}`,
   );
 };
 
@@ -99,11 +108,11 @@ const checkClaimed = (steps, { urgent }) => {
     leaseOf(claimed.claim) === LEASE_MS,
     `the claim's lease runs ${shown(leaseOf(claimed.claim))} ms, not ${String(LEASE_MS)}`,
   );
-  checkRefused(steps?.again, "a second claim", "board_state_conflict");
+  checkRefused(steps?.again, "a second claim", byNode("board_state_conflict"));
   checkRefused(
     steps?.stale,
     "a change at a stale revision",
-    "board_revision_conflict",
+    byNode("board_revision_conflict"),
   );
   const renewed = checkMoved(steps?.renewed, "the renew", {
     id: urgent,
@@ -160,14 +169,23 @@ const checkNeeding = (steps, { needing }) => {
     revision: "4",
     state: "ready",
   });
-  checkRefused(steps?.lost, "a complete with the released token", "claim_lost");
+  checkRefused(
+    steps?.lost,
+    "a complete with the released token",
+    byNode("claim_lost"),
+  );
 };
 
 /**
- * The low task: claimed, ready at the same revision once its lease ran
- * out, and the lapsed token refused. @param {Steps | undefined} steps @param {Ids} ids
+ * The low task: the CLI refused a lease under 30 seconds; claimed on
+ * the 30-second one, ready at the same revision once its lease ran out,
+ * and the lapsed token refused. @param {Steps | undefined} steps @param {Ids} ids
  */
 const checkLow = (steps, { low }) => {
+  checkRefused(steps?.tooShort, "a claim on a 29-second lease", {
+    code: INVALID_EXIT,
+    error: "invalid_argument",
+  });
   checkMoved(steps?.claimed, "the claim of the low task", {
     id: low,
     revision: "2",
@@ -178,7 +196,11 @@ const checkLow = (steps, { low }) => {
     revision: "2",
     state: "ready",
   });
-  checkRefused(steps?.lost, "a complete with the lapsed token", "claim_lost");
+  checkRefused(
+    steps?.lost,
+    "a complete with the lapsed token",
+    byNode("claim_lost"),
+  );
 };
 
 /**
