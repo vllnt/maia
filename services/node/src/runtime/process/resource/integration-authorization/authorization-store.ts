@@ -32,6 +32,7 @@ import {
 } from "./policy.js";
 import { projectAuthorization } from "./projection.js";
 import {
+  planExpiredBeforeApply,
   recordedTimeAfter,
   requireClockCaughtUp,
   withReplay,
@@ -182,11 +183,7 @@ const assertApplyPlanTiming = (recordedAtMs: number, plan: PlanRow): void => {
   if (recordedAtMs < plan.expiresAtMs) {
     return;
   }
-  throw makeNodeRuntimeError(
-    "storage_conflict",
-    "The integration plan expired before apply.",
-    false,
-  );
+  throw planExpiredBeforeApply();
 };
 
 const assertApplyAuthorizationGate = (

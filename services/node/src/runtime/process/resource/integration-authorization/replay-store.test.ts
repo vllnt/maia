@@ -1,8 +1,14 @@
-import type { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { makeMigratedTestDatabase } from "../../../../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  makeMigratedTestDatabaseFile,
+} from "../../../../testing/database.js";
 
 import {
   applyCodexIntegrationAuthorization,
@@ -360,4 +366,84 @@ describe("integration authorization storage under a wall clock that steps back",
     expect(settled.permit.terminalAt).toBe("2026-08-16T14:21:03.000Z");
     database.close();
   });
+
+  it("keeps the high-water mark where it was when the store refuses an invalid plan dated far ahead", () => {
+    const database = createDatabase();
+    expect(
+      refusal(() =>
+        createCodexIntegrationPlan(database, {
+          commandId: "command_plan_invalid_ahead",
+          planId: "plan_invalid_ahead",
+          recordedAt: "2099-01-01T00:00:00.000Z",
+          requestDigest: "digest-plan-invalid-ahead",
+          target: {
+            ...policyV1,
+            executableIdentity: {
+              device: "16777234",
+              inode: "123456789",
+              sizeBytes: "1048576",
+            },
+            executablePath: "/opt/maia/bin/codex",
+            executableSha256: "not-a-digest",
+            ownerKinds: ["codex-probe", "codex-session"],
+          },
+        }),
+      ),
+    ).toMatchObject({ code: "storage_failed" });
+    expect(highWaterMs(database)).toBe(0);
+    expect(() => dispatchAheadOfClock(database)).not.toThrow();
+    database.close();
+  });
+
+  it("refuses a command dated after the year 9999 before it moves the high-water mark", () => {
+    const database = createDatabase();
+    expect(
+      refusal(() =>
+        createPlan(database, {
+          commandId: "command_plan_year_10000",
+          planId: "plan_year_10000",
+          recordedAt: "+010000-01-01T00:00:00.000Z",
+          requestDigest: "digest-plan-year-10000",
+        }),
+      ),
+    ).toMatchObject({
+      code: "storage_failed",
+      message: expect.stringMatching(/9999-12-31T23:59:59\.999Z/u),
+    });
+    expect(highWaterMs(database)).toBe(0);
+    expect(() => dispatchAheadOfClock(database)).not.toThrow();
+    database.close();
+  });
+
+  it("moves the high-water mark forward only, across two connections to one store", () => {
+    const root = mkdtempSync(join(tmpdir(), "maia-store-clock-"));
+    const path = join(root, "node.sqlite");
+    const first = makeMigratedTestDatabaseFile(
+      path,
+      "2026-08-16T00:00:00.000Z",
+    );
+    const second = new DatabaseSync(path);
+    dispatchAheadOfClock(first);
+    expect(
+      refusal(() =>
+        createPlan(second, {
+          commandId: "command_plan_second_behind",
+          planId: "plan_second_behind",
+          recordedAt: "2026-08-16T14:00:00.000Z",
+          requestDigest: "digest-plan-second-behind",
+        }),
+      ),
+    ).toMatchObject(clockBehind);
+    expect(highWaterMs(second)).toBe(Date.parse("2026-08-16T14:21:02.100Z"));
+    first.close();
+    second.close();
+    rmSync(root, { force: true, recursive: true });
+  });
 });
+
+const highWaterMs = (database: DatabaseSync): unknown =>
+  database
+    .prepare(
+      "SELECT high_water_ms AS value FROM integration_authorization_clock",
+    )
+    .get()?.value;

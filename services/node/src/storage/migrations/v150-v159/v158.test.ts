@@ -155,6 +155,33 @@ describe(`migration ${String(VERSION)} integration authorization clock`, () => {
   });
 });
 
+describe(`migration ${String(VERSION)} with a time after the year 9999`, () => {
+  it("keeps an expiry a v157 store observed after the year 9999, at the latest time the store accepts", () => {
+    using database = upgradedFrom(VERSION - 1, (store) => {
+      const permitId = dispatchLaunch(store);
+      store
+        .prepare(
+          `INSERT INTO integration_authorization_command_replays(
+            command_id, method, request_digest, result_json, created_at
+          ) VALUES ('command_start_year_10000', 'integration.permit.start',
+            'digest-start-year-10000', '{}', '+010000-01-01T00:00:00.000Z')`,
+        )
+        .run();
+      return permitId;
+    });
+    expect(highWater(database.store)).toEqual([
+      { highWaterMs: Date.parse("9999-12-31T23:59:59.999Z"), singleton: 1 },
+    ]);
+    expect(() =>
+      startPermit(
+        database.store,
+        database.permitId,
+        "2026-08-16T14:21:10.000Z",
+      ),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+  });
+});
+
 const policy = {
   adapterVersion: "codex-0.147.0",
   sandboxPolicyRevision: "sandbox-v1",

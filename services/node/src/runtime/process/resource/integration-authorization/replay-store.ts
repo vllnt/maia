@@ -2,7 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Option, Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../errors/index.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../../errors/index.js";
 
 import type {
   CommandInput,
@@ -17,9 +20,10 @@ import { parseJson, requireCommandInput } from "./policy.js";
  * store:
  *
  * - The store keeps the latest clock time any command brought, the
- *   high-water mark. A command whose input the store accepted raises it
- *   before its own transaction, so it holds even when the store then
- *   refuses that command.
+ *   high-water mark. A command raises it in its own transaction, so a
+ *   command the store refuses, or a stop before it commits, leaves it as it
+ *   was. An apply refused because its plan expired still raises it: that
+ *   refusal proves the clock reached its time.
  * - What already happened, a permit or a revocation settling, records the
  *   clock's time or the high-water mark, whichever is later, and the store
  *   never refuses it: recorded times never move backward.
@@ -53,9 +57,9 @@ const storeHighWaterMs = (database: DatabaseSync): number => {
 };
 
 /**
- * Raises the high-water mark to `recordedAtMs`, outside any transaction, for
- * a command whose input the store accepted. A time at or behind the mark,
- * including one before 1970, writes nothing.
+ * Raises the high-water mark to `recordedAtMs`. A time at or behind the
+ * mark, including one before 1970, writes nothing, and the update never
+ * lowers it, whichever connection wrote last.
  */
 const raiseStoreClock = (
   database: DatabaseSync,
@@ -72,6 +76,15 @@ const raiseStoreClock = (
     );
   }
 };
+
+const PLAN_EXPIRED_MESSAGE = "The integration plan expired before apply.";
+
+/** An apply refused because its plan expired at the command's time. */
+export const planExpiredBeforeApply = (): NodeRuntimeError =>
+  makeNodeRuntimeError("storage_conflict", PLAN_EXPIRED_MESSAGE, false);
+
+const provesClockTime = (error: unknown): boolean =>
+  error instanceof NodeRuntimeError && error.message === PLAN_EXPIRED_MESSAGE;
 
 /** The time a record of what already happened carries: never before `floorMs` or the high-water mark. */
 export const recordedTimeAfter = (
@@ -175,28 +188,49 @@ const runReplayTransaction = <TResult extends Record<string, unknown>>(
   }
 };
 
+type ReplayInput = CommandInput & {
+  readonly method: IntegrationReplayMethod;
+};
+
+type ReplayOperation<TResult> =
+  | (() => TResult)
+  | {
+      readonly onNewResult: (result: TResult) => void;
+      readonly run: () => TResult;
+    };
+
+/** Answers a replayed command from its record, or runs it and records it. */
+const replayOrRun = <TResult extends Record<string, unknown>>(
+  database: DatabaseSync,
+  input: ReplayInput,
+  operation: ReplayOperation<TResult>,
+): ReplayResult<TResult> => {
+  const existing = replayRow(database, input.commandId);
+  if (existing !== undefined) {
+    assertReplayMatchesInput(existing, input);
+    return replayDuplicate<TResult>(existing);
+  }
+  const run = typeof operation === "function" ? operation : operation.run;
+  const result = run();
+  if (typeof operation !== "function") operation.onNewResult(result);
+  persistReplay(database, input, result);
+  return { ...result, delivery: "new" };
+};
+
 export const withReplay = <TResult extends Record<string, unknown>>(
   database: DatabaseSync,
-  input: CommandInput & { readonly method: IntegrationReplayMethod },
-  operation:
-    | (() => TResult)
-    | {
-        readonly onNewResult: (result: TResult) => void;
-        readonly run: () => TResult;
-      },
+  input: ReplayInput,
+  operation: ReplayOperation<TResult>,
 ): ReplayResult<TResult> => {
   requireCommandInput(input);
-  raiseStoreClock(database, Date.parse(input.recordedAt));
-  return runReplayTransaction(database, () => {
-    const existing = replayRow(database, input.commandId);
-    if (existing !== undefined) {
-      assertReplayMatchesInput(existing, input);
-      return replayDuplicate<TResult>(existing);
-    }
-    const run = typeof operation === "function" ? operation : operation.run;
-    const result = run();
-    if (typeof operation !== "function") operation.onNewResult(result);
-    persistReplay(database, input, result);
-    return { ...result, delivery: "new" };
-  });
+  const recordedAtMs = Date.parse(input.recordedAt);
+  try {
+    return runReplayTransaction(database, () => {
+      raiseStoreClock(database, recordedAtMs);
+      return replayOrRun(database, input, operation);
+    });
+  } catch (error) {
+    if (provesClockTime(error)) raiseStoreClock(database, recordedAtMs);
+    throw error;
+  }
 };

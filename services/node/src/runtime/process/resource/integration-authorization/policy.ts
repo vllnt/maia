@@ -250,16 +250,29 @@ export const parseOwnerKindsJson = <TIntegration extends VendorIntegration>(
     { code: "storage_corrupt", integration },
   );
 
+/**
+ * The latest time a command may carry, 9999-12-31T23:59:59.999Z: SQLite's
+ * date functions, which migration v158 reads stored times with, read no
+ * later year.
+ */
+export const LATEST_COMMAND_TIME_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
 export const requireCommandInput = (input: CommandInput): void => {
   requireBoundedIdentifier(
     input.commandId,
     "The integration command identifier",
   );
   requireBoundedRequestDigest(input.requestDigest);
-  parseNodeClockRecordedAtMs(
+  const recordedAtMs = parseNodeClockRecordedAtMs(
     input.recordedAt,
     "The integration command timestamp",
   );
+  if (recordedAtMs > LATEST_COMMAND_TIME_MS) {
+    throw makeNodeRuntimeError(
+      "storage_failed",
+      "The integration command timestamp must be no later than 9999-12-31T23:59:59.999Z.",
+    );
+  }
 };
 
 // recordedAt values are node-clock timestamps captured by the private node
