@@ -95,6 +95,10 @@ after a later commit (the growth budget still measures the whole change), and
 lint read the changed files that differ from the commit of the base that the
 branch last merged: files that a merge of the base brought in are the base's,
 and its own run checked them. Package tests get a throwaway `MAIA_HOME`.
+The package tasks pass only when Turborepo's run summary (`--summarize`)
+shows every task the run plans (`--dry=json`) run or cached and none
+failed: turbo exits 0 when a signal stops it, so its exit code alone would
+pass a run that someone killed.
 
 `pnpm check:changed --quick` runs the checks that build no package:
 Prettier on the changed files, ESLint on the changed scripts, the policy
