@@ -24,7 +24,6 @@ import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 import { auditTrail } from "./audit-trail.mjs";
 import { confirmBeforeChange } from "./confirm-before-change.mjs";
 import { fork } from "./fork-story.mjs";
-import { wholeHistory } from "./history-pages.mjs";
 import {
   BUSY_LOAD,
   decodeKpiResult,
@@ -59,6 +58,15 @@ import {
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
+import {
+  answeredSession,
+  heldBefore,
+  KUMQUAT,
+  pick,
+  productOf,
+  repeat,
+  STAND_IN,
+} from "./measure-steps.mjs";
 import { nodeReach } from "./node-reach.mjs";
 import { nodeSettings } from "./node-settings.mjs";
 import {
@@ -114,17 +122,7 @@ import { runVerifier, verifying } from "./verified-story.mjs";
  * @typedef {Readonly<{ fixture: Guarded; install: NodeJS.ProcessEnv; pnpmHome: string }>} Where the folders and environments of one install run
  */
 
-const STAND_IN = "codex-cli (stand-in agent)";
-const KUMQUAT = "Reply with the single word kumquat.";
 const FIRST_MESSAGE = "Describe this repository in five lines.";
-
-/** Runs `count` steps in order. @template T @param {number} count @param {(index: number) => Promise<T>} step @returns {Promise<T[]>} */
-const repeat = (count, step) =>
-  Array.from({ length: count }).reduce(
-    (/** @type {Promise<T[]>} */ previous, _value, index) =>
-      previous.then(async (done) => [...done, await step(index)]),
-    Promise.resolve(/** @type {T[]} */ ([])),
-  );
 
 /**
  * Runs `count` samples in turn, each on a Session it opens, then `judge`,
@@ -157,21 +155,6 @@ const defined = (values) =>
 const seriesIfAny = (name, unit, samples) => {
   const present = defined(samples);
   return present.length === 0 ? [] : [seriesOf(name, unit, present)];
-};
-
-/**
- * One field of every sample.
- * @template T @template {keyof T} K
- * @param {ReadonlyArray<T>} samples @param {K} key
- * @returns {Array<T[K]>}
- */
-const pick = (samples, key) => samples.map((sample) => sample[key]);
-
-/** A Session with a first message, once it has answered. @param {Ready} ready */
-const answeredSession = async (ready) => {
-  const { session } = await createSession(ready, KUMQUAT);
-  await recordTime(ready.fixture, session, answerOf());
-  return session;
 };
 
 /** How a start-and-send run samples the Node. */
@@ -241,9 +224,6 @@ const startAndSend = async ({ product, runs, warmup }) => {
   }
 };
 
-/** The options of `readyNode` for an installed build. @param {Product | undefined} product */
-const productOf = (product) => (product === undefined ? {} : { product });
-
 /**
  * Sends a message to a Session whose turn still runs, so the Node queues it.
  * @param {Guarded} fixture @param {string} session @param {string} text
@@ -254,45 +234,6 @@ const queueMessage = (fixture, session, text) =>
     ["session", "turn", "send", "--session", session, "--prompt-stdin"],
     text,
   );
-
-/** The rows of a list the CLI printed. @param {unknown} reply @returns {ReadonlyArray<Record<string, unknown>>} */
-const itemsOf = (reply) => /** @type {never} */ (at(reply, ["items"]) ?? []);
-
-/**
- * A Session's whole transcript (`wholeHistory`), as roles and texts.
- * @param {Guarded} fixture @param {string} id
- */
-const saidIn = async (fixture, id) => {
-  const messages =
-    await /** @type {Promise<ReadonlyArray<Record<string, unknown>>>} */ (
-      wholeHistory(id, (arguments_) => cli(fixture, [...arguments_]))
-    );
-  return messages.map(({ role, text }) => ({ role, text }));
-};
-
-/**
- * What a restart must keep, read right before the stop: each Project's ID
- * and name, each Session's ID, and each Session's whole transcript, as
- * roles and texts.
- * @param {Guarded} fixture
- */
-const heldBefore = async (fixture) => {
-  const [projects, listed] = await Promise.all([
-    cli(fixture, ["project", "list"]),
-    cli(fixture, ["session", "list", "--all", "--limit", "100"]),
-  ]);
-  const sessions = itemsOf(listed).map(({ id }) => String(id));
-  const histories = await Promise.all(
-    sessions.map((id) => saidIn(fixture, id)),
-  );
-  return {
-    histories: Object.fromEntries(
-      sessions.map((id, index) => [id, histories[index]]),
-    ),
-    projects: itemsOf(projects).map(({ id, name }) => ({ id, name })),
-    sessions,
-  };
-};
 
 /**
  * The work a stop cuts: a turn (the stand-in's 20-second `Wait:`) in one

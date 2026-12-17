@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 40 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 41 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -830,6 +830,7 @@ pnpm bench:measure first-run [--runs 5]
 pnpm bench:measure start-and-send [--runs 20] [--warmup 3]
 pnpm bench:measure resume-after-restart [--runs 5]
 pnpm bench:measure resume-after-kill [--runs 5]
+pnpm bench:measure client-gone [--runs 3]
 pnpm bench:measure idle-footprint [--sessions 0,1,10,16] [--runs 3] [--idle-seconds 60]
 pnpm bench:measure steer [--runs 20] [--warmup 3]
 pnpm bench:measure install [--runs 1]
@@ -864,9 +865,10 @@ from `kpi-result.mjs`) and, when canary verification proves the story by
 default, `canary`, its KPI arguments there. `measure.mjs` loads each
 module beside its built-in KPIs, and a story with both throws. `pnpm
 bench:lint` requires the story's YAML for each module, and refuses a
-module that imports `measure.mjs`, which loads it. `team-roles` is the
-first; the other stories keep their built-in entries until a change
-moves them.
+module that imports `measure.mjs`, which loads it; the steps more than
+one KPI takes live in `measure-steps.mjs` for that reason. `team-roles`
+and `client-gone` have their own modules; the other stories keep their
+built-in entries until a change moves them.
 
 Every KPI but `install` runs this checkout's build against the stand-in
 agent of `apps/web/e2e/codex-driver.ts`, so the model's time is not in the
@@ -955,6 +957,28 @@ record does not count. An answer is a completed assistant message
   where the agent's approval is fenced instead. The clock starts as
   `maia node start` runs and stops at that answer (`back-to-work`);
   `node-ready` runs until `maia node start` returns.
+- `client-gone`: two Sessions answer once and take turns. Each run, the
+  runner records what the Node holds, as the resume stories do, and the
+  Node's PID; a client then sends the stand-in's 20-second `Wait:` turn
+  with `maia session turn send --wait` and, once the Session's stream
+  shows that turn, gets SIGINT, as Ctrl-C sends it. The runner reads the
+  turn's state right after, then, with no client attached, pauses a
+  second before each `maia session turn show` until the turn no longer
+  runs; only then does a later client run `maia session turn wait` on it
+  and read its answer. The verifier checks, for every run, that the
+  client ended by SIGINT while its turn ran; that each recorded Project,
+  Session and transcript is still there, unchanged and in order; that
+  the Node is the process that ran the turn; that the turn completed
+  while no client was attached, with its own input; that after the
+  recorded transcript, up to a later run's turn in the same Session, the
+  history holds that turn alone, its input first, no other message from
+  the person and one message from the agent, last, with text, so the
+  turn was neither cut, resumed nor redone; and that the later client
+  read it completed, with that answer. It does not prove a
+  client whose connection drops without ending its process, a Desktop or
+  mobile client, or output streamed to the client before it left (the
+  stand-in streams none). The clock (`client-gone`) runs from the record
+  before the send to the later client's answer.
 - `self-setup`: each run is a fresh root whose Node was never configured.
   `maia node start`, `maia setup --yes`, `maia doctor` and
   `maia project list` run with standard input closed and no terminal, and
@@ -1660,7 +1684,7 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`,
+By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `confirm-before-change`, `first-run`, `fork`, `node-reach`,
 `node-settings`,
 `parallel-sessions`, `provider-connect`, `release-channels`,

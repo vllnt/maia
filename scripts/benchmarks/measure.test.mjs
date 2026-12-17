@@ -208,6 +208,7 @@ void test("--warmup counts for a KPI that runs warm-up and fails for one that ru
   assert.equal(parseArguments(["steer", "--warmup", "2"]).options.warmup, 2);
   [
     "backup-and-restore",
+    "client-gone",
     "first-run",
     "fork",
     "install",
