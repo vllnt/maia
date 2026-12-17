@@ -253,6 +253,31 @@ describe("board task requests", () => {
     ).toBe(false);
   });
 
+  it("refuses a task text that is only whitespace, which no goal could take", () => {
+    const input = {
+      commandId: "command_01",
+      path: "dev",
+      text: "Fix the login.",
+      workspaceId: "workspace_01",
+    };
+    const update = {
+      commandId: "command_04",
+      expectedRevision: "2",
+      taskId: "task_01",
+    };
+    ["   ", "\n\n", "\t \n"].forEach((text) => {
+      expect(accepts(boardTaskCreateParametersSchema, { ...input, text })).toBe(
+        false,
+      );
+      expect(
+        accepts(boardTaskUpdateParametersSchema, { ...update, text }),
+      ).toBe(false);
+    });
+    expect(
+      accepts(boardTaskCreateParametersSchema, { ...input, text: "  x  " }),
+    ).toBe(true);
+  });
+
   it("files a task into triage with a priority", () => {
     const input = {
       commandId: "command_01",

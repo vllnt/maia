@@ -164,6 +164,12 @@ describe("board task plans", () => {
       true,
     );
     expect(accepts(boardTaskPlanParametersSchema, plan([]))).toBe(false);
+    expect(
+      accepts(
+        boardTaskPlanParametersSchema,
+        plan([{ ...planTask("a"), text: "   " }]),
+      ),
+    ).toBe(false);
     const many = Array.from({ length: 33 }, (_, index) =>
       planTask(`t${String(index)}`),
     );
