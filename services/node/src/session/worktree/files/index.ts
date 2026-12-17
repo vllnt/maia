@@ -1,6 +1,7 @@
 export {
   digestRegularFile,
   entrySize,
+  filePermissions,
   type InsideFile,
   isExecutableFile,
   isInside,

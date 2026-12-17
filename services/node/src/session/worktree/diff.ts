@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import {
   MAX_SESSION_DIFF_FILES,
@@ -31,7 +31,10 @@ import {
   checkpointStorePath,
   checkpointStoreReady,
   type CheckpointWorktree,
+  inBatches,
   prepareCheckpointStore,
+  promoteObjects,
+  type TreeFile,
 } from "./checkpoint/index.js";
 import {
   checkoutOf,
@@ -41,7 +44,12 @@ import {
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { excludedFromGit } from "./copies.js";
-import { entrySize, pathKind, sameEntry } from "./files/index.js";
+import {
+  entrySize,
+  filePermissions,
+  pathKind,
+  sameEntry,
+} from "./files/index.js";
 import {
   countAgainstBase,
   type DiffFile,
@@ -356,66 +364,143 @@ const answered = (result: Effect.Success<ReturnType<typeof runGit>>) => ({
   stdout: result.stdout,
 });
 
-/** Each path that differs from HEAD, staged or not, with no diff driver, text conversion or rename pairing. */
-const CHANGED_SINCE_HEAD = [
-  "diff",
-  "--name-only",
-  "-z",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--no-renames",
-  "HEAD",
-];
-
-/** Paths Git lists, NUL-separated; a non-zero exit fails. */
-const listedPaths = (
-  live: ShipWorktree,
-  arguments_: readonly string[],
-  message: string,
-) =>
-  requireGit(
-    live.git,
-    {
-      args: arguments_,
-      maximumOutputBytes: sessionWorktreePolicy.maximumPatchReadBytes,
-      rootPath: live.rootPath,
-    },
-    message,
-  ).pipe(
-    Effect.map((output) => output.split("\0").filter((path) => path !== "")),
-  );
-
-/**
- * The bytes of the files a checkpoint would write, counted up to past
- * the ceiling: each path that differs from HEAD, staged or not, and each
- * untracked file Git does not ignore, which lists each file inside a
- * folder that replaced a committed file. Any Git or read failure fails.
- */
-const pendingBytes = Effect.fn("SessionCheckpoint.pendingBytes")(function* (
-  live: ShipWorktree,
-) {
+/** The bytes of these worktree paths on disk, counted up to past the ceiling; any read failure fails. */
+const bytesOf = (rootPath: string, paths: readonly string[]) => {
   const ceiling = sessionWorktreePolicy.maximumCheckpointBytes;
-  const changed = yield* listedPaths(
-    live,
-    CHANGED_SINCE_HEAD,
-    "Git could not list the worktree's changed files.",
-  );
-  const untracked = yield* listedPaths(
-    live,
-    ["ls-files", "-z", "--others", "--exclude-standard"],
-    "Git could not list the worktree's untracked files.",
-  );
-  return yield* Effect.reduce(
-    new Set([...changed, ...untracked]),
+  return Effect.reduce(
+    new Set(paths),
     () => 0,
     (total, path) =>
       total > ceiling
         ? Effect.succeed(total)
-        : entrySize(join(live.rootPath, path)).pipe(
+        : entrySize(join(rootPath, path)).pipe(
             Effect.map((size) => total + size),
           ),
   );
-});
+};
+
+/** The most paths one Git command line names. */
+const BATCH = 500;
+
+/** The files whose raw bytes on disk, with no filter, are not their tree object. */
+const rehashed = (live: ShipWorktree, files: readonly TreeFile[]) =>
+  Effect.forEach(inBatches(files, BATCH), (batch) =>
+    requireGit(
+      live.git,
+      {
+        args: [
+          "hash-object",
+          "--no-filters",
+          "--",
+          ...batch.map(({ path }) => path),
+        ],
+        rootPath: live.rootPath,
+      },
+      "Git could not read the worktree's files.",
+    ).pipe(
+      Effect.map((output) => {
+        const objects = output.split("\n");
+        return batch.filter(({ oid }, at) => objects[at] !== oid);
+      }),
+    ),
+  ).pipe(Effect.map((batches) => batches.flat()));
+
+/**
+ * The permission bits of a new file made with every bit asked for, as Git
+ * makes an executable one it checks out: what the process's umask lets
+ * through. A probe file in a private scratch folder reads them.
+ */
+const newFilePermissions = (input: SessionWorktreeServiceInput) =>
+  privateIndexFolder(input, "mode-").pipe(
+    Effect.flatMap((folder) => {
+      const probe = join(folder, "probe");
+      return input.fileSystem
+        .writeFileString(probe, "", { mode: 0o777 })
+        .pipe(Effect.andThen(input.fileSystem.stat(probe)));
+    }),
+    Effect.map(({ mode }) => mode & 0o777),
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "path_invalid",
+        "The Node cannot read the permissions it gives new files.",
+      ),
+    ),
+  );
+
+/** The files whose permission bits on disk are not the ones Git gives a file of their tree mode, given those of a new executable file. */
+const otherPermissions = (
+  live: ShipWorktree,
+  files: readonly TreeFile[],
+  executable: number,
+) =>
+  Effect.forEach(files, ({ mode, path }) =>
+    filePermissions(join(live.rootPath, path)).pipe(
+      Effect.map((bits) =>
+        Option.getOrUndefined(bits) ===
+        (mode === "100755" ? executable : executable & 0o666)
+          ? []
+          : [path],
+      ),
+    ),
+  ).pipe(Effect.map((paths) => paths.flat()));
+
+/**
+ * The files whose bytes or permissions on disk differ from what checking out
+ * their tree entry writes back, so Git would not restore them as they are.
+ */
+const inexactFiles = Effect.fn("SessionCheckpoint.inexact")(function* (
+  input: SessionWorktreeServiceInput,
+  live: ShipWorktree,
+  files: readonly TreeFile[],
+) {
+  const executable = yield* newFilePermissions(input);
+  const unlike = new Set([
+    ...(yield* rehashed(live, files)).map(({ path }) => path),
+    ...(yield* otherPermissions(live, files, executable)),
+  ]);
+  return files.flatMap(({ path }) => (unlike.has(path) ? [path] : []));
+}, Effect.scoped);
+
+/** Whether the folder of a path lists its name with this spelling. */
+const listedAs = (input: SessionWorktreeServiceInput, path: string) =>
+  input.fileSystem.readDirectory(dirname(path)).pipe(
+    Effect.map((names) => names.includes(basename(path))),
+    Effect.orElseSucceed(() => false),
+  );
+
+/**
+ * Whether two paths are two spellings of one entry, as on a case-insensitive
+ * disk: they name one entry, and their folders do not list both names, as
+ * they do for two hard links.
+ */
+const sameSpelled = (
+  input: SessionWorktreeServiceInput,
+  left: string,
+  right: string,
+) =>
+  sameEntry(left, right).pipe(
+    Effect.flatMap((same) =>
+      same
+        ? Effect.all([listedAs(input, left), listedAs(input, right)]).pipe(
+            Effect.map(([one, two]) => !(one && two)),
+          )
+        : Effect.succeed(false),
+    ),
+  );
+
+/** What checkpoints read of a worktree's files on disk, and whether its folder is still the one the Node registered. */
+const diskView = (input: SessionWorktreeServiceInput, live: ShipWorktree) =>
+  ({
+    bytesOf: (paths) => bytesOf(live.rootPath, paths),
+    inexact: (files) => inexactFiles(input, live, files),
+    pathKind: (path) => pathKind(join(live.rootPath, path)),
+    sameEntry: (left, right) =>
+      sameSpelled(input, join(live.rootPath, left), join(live.rootPath, right)),
+    unmoved: requireLiveWorktree(input, live.workspaceId).pipe(Effect.asVoid),
+  }) satisfies Pick<
+    CheckpointWorktree,
+    "bytesOf" | "inexact" | "pathKind" | "sameEntry" | "unmoved"
+  >;
 
 /** The folder of the Project's own objects, which a checkpoint store borrows. */
 const projectObjectsOf = (live: ShipWorktree) =>
@@ -459,26 +544,39 @@ const checkpointStore = (
   };
 };
 
-/** A scratch object folder that borrows the store's objects, removed with its scope. */
-const scratchObjects = (input: SessionWorktreeServiceInput, objects: string) =>
-  privateIndexFolder(input, "objects-").pipe(
-    Effect.tap((folder) =>
-      input.fileSystem.makeDirectory(join(folder, "info")).pipe(
-        Effect.andThen(
-          input.fileSystem.writeFileString(
-            join(folder, "info", "alternates"),
-            `${objects}\n`,
-          ),
-        ),
-        Effect.mapError(() =>
-          makeNodeRuntimeError(
-            "path_invalid",
-            "The scratch object folder cannot be written.",
-          ),
-        ),
+/**
+ * A scratch object folder, removed with its scope, that borrows the
+ * Project's objects and, once the store exists, the store's.
+ */
+const scratchObjects = Effect.fn("SessionCheckpoint.scratchObjects")(function* (
+  input: SessionWorktreeServiceInput,
+  live: ShipWorktree,
+  objects: string,
+) {
+  const stored = yield* input.fileSystem
+    .exists(objects)
+    .pipe(Effect.orElseSucceed(() => false));
+  const borrowed = [
+    ...(stored ? [objects] : []),
+    yield* projectObjectsOf(live),
+  ];
+  const folder = yield* privateIndexFolder(input, "objects-");
+  yield* input.fileSystem.makeDirectory(join(folder, "info")).pipe(
+    Effect.andThen(
+      input.fileSystem.writeFileString(
+        join(folder, "info", "alternates"),
+        borrowed.map((path) => `${path}\n`).join(""),
+      ),
+    ),
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "path_invalid",
+        "The scratch object folder cannot be written.",
       ),
     ),
   );
+  return folder;
+});
 
 /** Git in the worktree, against a given index file; new objects go where `git` says. */
 const gitIn =
@@ -511,17 +609,18 @@ const checkpointWorktree = (
   const stored = { ...live, git: { ...live.git, objectDirectory: into } };
   return {
     ...store,
-    apart: scratchObjects(input, objects).pipe(
+    apart: scratchObjects(input, live, objects).pipe(
       Effect.map((scratch) =>
         checkpointWorktree(input, live, { ...place, scratch }),
       ),
     ),
+    ...diskView(input, live),
     git: gitIn(stored),
     index: access.index(),
-    pathKind: (path) => pathKind(join(live.rootPath, path)),
-    pendingBytes: pendingBytes(live),
-    sameEntry: (left, right) =>
-      sameEntry(join(live.rootPath, left), join(live.rootPath, right)),
+    keep:
+      place.scratch === undefined
+        ? Effect.void
+        : promoteObjects(input.fileSystem, place.scratch, objects),
     snapshot: readWorktreeTree(access, stored),
   };
 };

@@ -70,3 +70,54 @@ export const dropCheckpointStore = (
   fileSystem
     .remove(store, { force: true, recursive: true })
     .pipe(Effect.mapError(storeFailed));
+
+const notMoved = () =>
+  makeNodeRuntimeError(
+    "path_invalid",
+    "The checkpoint's objects cannot move into the Session's store.",
+  );
+
+/** Git's folders of loose objects, named by the first two digits of their names, and of packs. */
+const OBJECT_FOLDER = /^(?:[\da-f]{2}|pack)$/u;
+
+/** A pack's index goes last: Git finds a pack through its index, so the store never lists a pack it lacks. */
+const indexLast = (names: readonly string[]) =>
+  names.toSorted(
+    (left, right) =>
+      Number(left.endsWith(".idx")) - Number(right.endsWith(".idx")),
+  );
+
+/** Moves each file of one folder into another, which it makes first; a file there already holds the same object. */
+const moveFolder = (
+  fileSystem: FileSystem.FileSystem,
+  from: string,
+  to: string,
+) =>
+  fileSystem.readDirectory(from).pipe(
+    Effect.tap(() => fileSystem.makeDirectory(to, { recursive: true })),
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        indexLast(names),
+        (name) => fileSystem.rename(join(from, name), join(to, name)),
+        { discard: true },
+      ),
+    ),
+  );
+
+/** Moves the objects Git wrote to a scratch object folder into the store's object folder. */
+export const promoteObjects = (
+  fileSystem: FileSystem.FileSystem,
+  scratch: string,
+  objects: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  fileSystem.readDirectory(scratch).pipe(
+    Effect.flatMap((folders) =>
+      Effect.forEach(
+        folders.filter((folder) => OBJECT_FOLDER.test(folder)),
+        (folder) =>
+          moveFolder(fileSystem, join(scratch, folder), join(objects, folder)),
+        { discard: true },
+      ),
+    ),
+    Effect.mapError(notMoved),
+  );

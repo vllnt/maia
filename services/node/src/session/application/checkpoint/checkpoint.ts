@@ -72,7 +72,11 @@ export type SessionCheckpointPort = {
   ) => Result<string>;
   /** Drops the oldest checkpoints past the kept number, never `spare`; a failure stays in the log. */
   readonly trim: (sessionId: string, spare: string) => Effect.Effect<void>;
-  readonly undo: (sessionId: string, kept: string) => Result<void>;
+  /** Puts back the files of the rewind that kept checkpoint `kept`, which rewound to commit `target`. */
+  readonly undo: (
+    sessionId: string,
+    input: { readonly kept: string; readonly target: string },
+  ) => Result<void>;
 };
 
 /** The rewind receipts the store keeps. */
@@ -223,17 +227,26 @@ const undoFailed = (
 /** Puts back the files a rewind replaced when its receipt fails, then fails as it did, or names the kept checkpoint when the undo fails too. */
 const undoUnrecorded = <TValue>(
   checkpoints: SessionCheckpointPort,
-  input: { readonly kept: string; readonly sessionId: string },
+  {
+    kept,
+    parameters,
+  }: { readonly kept: string; readonly parameters: Confirmation },
   recorded: Result<TValue>,
 ): Result<TValue> =>
   recorded.pipe(
     Effect.catch((error) =>
-      checkpoints.undo(input.sessionId, input.kept).pipe(
-        Effect.matchEffect({
-          onFailure: (error) => undoFailed(error, input),
-          onSuccess: () => Effect.fail(error),
-        }),
-      ),
+      checkpoints
+        .undo(parameters.sessionId, {
+          kept,
+          target: parameters.checkpointRevision,
+        })
+        .pipe(
+          Effect.matchEffect({
+            onFailure: (error) =>
+              undoFailed(error, { kept, sessionId: parameters.sessionId }),
+            onSuccess: () => Effect.fail(error),
+          }),
+        ),
     ),
   );
 
@@ -255,7 +268,7 @@ const rewindRecorded = (
     Effect.flatMap((kept) =>
       undoUnrecorded(
         checkpoints,
-        { kept, sessionId: parameters.sessionId },
+        { kept, parameters },
         services.database.sessionWorktrees.recordRewind({
           actorId: services.actorId,
           checkpointId: parameters.checkpointId,

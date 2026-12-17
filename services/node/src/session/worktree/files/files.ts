@@ -66,7 +66,8 @@ const lstatOf = (path: string) =>
 
 /**
  * Whether two paths name one entry on disk, as two spellings do on a
- * case-insensitive disk. Links are never followed; any error answers no.
+ * case-insensitive disk, or two hard links. Links are never followed; any
+ * error answers no.
  */
 export const sameEntry = (
   left: string,
@@ -75,6 +76,19 @@ export const sameEntry = (
   Effect.all([lstatOf(left), lstatOf(right)]).pipe(
     Effect.map(([one, two]) => one.dev === two.dev && one.ino === two.ino),
     Effect.orElseSucceed(() => false),
+  );
+
+/** A regular file's permission bits, never following a link; none for any other entry or on an error. */
+export const filePermissions = (
+  path: string,
+): Effect.Effect<Option.Option<number>> =>
+  lstatOf(path).pipe(
+    Effect.map((metadata) =>
+      metadata.isFile()
+        ? Option.some(metadata.mode & 0o777)
+        : Option.none<number>(),
+    ),
+    Effect.orElseSucceed(() => Option.none<number>()),
   );
 
 const withHandle = <TValue>(
