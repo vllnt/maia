@@ -1,13 +1,13 @@
 id: update-keeps-two
 title: An update keeps two versions
-intent: A home that installed three releases keeps two after an update, the one selected and the one before it, and the release in between is gone from disk.
+intent: A home that installed three releases keeps two after an update, the one selected and the one before it, and the release in between is gone from disk. The release in between, installed again, stays while the selected Node.js runs from it, while a process uses it and while the restore point names it; a failed update and a later install remove it, and a restore point that is a symbolic link removes nothing.
 setup:
   - node: installed from npm with pnpm on the PATH, not yet started
 verifier: verifiers/update-keeps-two.mjs
 budgets:
   wallSeconds: 900
   interventions: 0
-  commands: 6
+  commands: 18
 tags:
   - updates
   - footprint
