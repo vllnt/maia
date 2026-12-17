@@ -21,7 +21,11 @@ import {
 import { assertPrivateInstall } from "./gate-install.mjs";
 import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
-import { plannedRelatedTestFiles } from "./related-tests.mjs";
+import {
+  plannedRelatedTestFiles,
+  testsOf,
+  vitestPackages,
+} from "./related-tests.mjs";
 import { summarizeFlag, turboRunVerdict } from "./turbo-run.mjs";
 
 export { ownChangedPaths } from "./change-scope.mjs";
@@ -53,6 +57,7 @@ export { ownChangedPaths } from "./change-scope.mjs";
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
+/** @typedef {import("./change-scope.mjs").PackageSelection} PackageSelection */
 
 /**
  * The inputs of a plan. `quick` plans the checks that build no package.
@@ -335,30 +340,115 @@ const growthStep = (root, base) => ({
 });
 
 /**
- * @param {string} root @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
+ * A Vitest package with more test files than this runs its related tests in
+ * the full gate and its whole suite in CI alone. A Node Vitest file takes
+ * 1.5 to 4 s on a loaded host (related-tests.mjs), so 500 take 6 to 17
+ * minutes on two workers: most of the 20 a gate may hold the host lock.
+ */
+export const ciSuiteFiles = 500;
+
+/**
+ * The workspace packages whose Vitest suite has more than `ciSuiteFiles`
+ * test files, so the full gate leaves their `test` task to CI.
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
+export const ciOnlySuites = (root) => {
+  const tracked = runGit(root, ["ls-files", "-z"])
+    .stdout.split("\0")
+    .filter(Boolean);
+  const tests = tracked
+    .filter((path) => /\.test\.[cm]?[jt]sx?$/u.test(path))
+    .map((path) => ({ builtCode: false, distance: 0, path }));
+  return vitestPackages(root, tracked)
+    .filter((suite) => testsOf(suite, tests).length > ciSuiteFiles)
+    .map(({ directory }) => {
+      const manifest = /** @type {{ name: string }} */ (
+        JSON.parse(readFileSync(join(root, directory, "package.json"), "utf8"))
+      );
+      return manifest.name;
+    });
+};
+
+/**
+ * A Turborepo run of `tasks` over the packages `filters` name, judged on its
+ * run summary as well as its exit code.
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; filters: ReadonlyArray<string>; name: string; root: string; tasks: ReadonlyArray<string> }>} run
  * @returns {GateStep}
  */
-const packageStep = (root, scope, environment) => ({
-  arguments: filteredTurboArguments(
-    [
-      "run",
-      "lint",
-      "typecheck",
-      "build",
-      "test",
-      ...(environment.MAIA_GATE_CONCURRENCY === undefined
-        ? []
-        : [`--concurrency=${environment.MAIA_GATE_CONCURRENCY}`]),
-      summarizeFlag,
-      "--output-logs=errors-only",
-    ],
-    selectPackages(scope, { allNames: [], exclude: [], include: [] }),
-  ),
+const turboStep = ({ environment, filters, name, root, tasks }) => ({
+  arguments: [
+    "run",
+    ...tasks,
+    ...(environment.MAIA_GATE_CONCURRENCY === undefined
+      ? []
+      : [`--concurrency=${environment.MAIA_GATE_CONCURRENCY}`]),
+    summarizeFlag,
+    "--output-logs=errors-only",
+    ...filters,
+  ],
   command: binary(root, "turbo"),
   environment,
-  name: "packages: lint, typecheck, build, test",
+  name,
   turboRun: true,
 });
+
+/**
+ * The package tasks: lint, typecheck and build for the selected packages,
+ * then the tests of those whose suite the full gate runs. A suite that
+ * `ciOnlySuites` names runs in CI, and the gate runs its related tests.
+ * @param {GateInput} input @param {ReadonlyArray<string>} ciOnly
+ * @returns {ReadonlyArray<GateStep>}
+ */
+const packageSteps = (input, ciOnly) => {
+  const selection = selectPackages(input.scope, {
+    allNames: [],
+    exclude: [],
+    include: [],
+  });
+  const left = selection.all
+    ? ciOnly
+    : ciOnly.filter((name) => selection.names.includes(name));
+  const run = {
+    environment: input.environment,
+    filters: filteredTurboArguments([], selection),
+    root: input.root,
+  };
+  if (left.length === 0) {
+    const tasks = ["lint", "typecheck", "build", "test"];
+    return [
+      turboStep({ ...run, name: `packages: ${tasks.join(", ")}`, tasks }),
+    ];
+  }
+  const tasks = ["lint", "typecheck", "build"];
+  return [
+    turboStep({ ...run, name: `packages: ${tasks.join(", ")}`, tasks }),
+    ...testedPackages(input, selection, left),
+    relatedTestStep(input),
+  ];
+};
+
+/**
+ * The `test` task of the selected packages but `left`, when any remain.
+ * @param {GateInput} input @param {PackageSelection} selection @param {ReadonlyArray<string>} left
+ * @returns {ReadonlyArray<GateStep>}
+ */
+const testedPackages = (input, selection, left) => {
+  const filters = selection.all
+    ? left.map((name) => `--filter=!${name}`)
+    : selection.names
+        .filter((name) => !left.includes(name))
+        .map((name) => `--filter=${name}`);
+  if (!selection.all && filters.length === 0) return [];
+  return [
+    turboStep({
+      environment: input.environment,
+      filters,
+      name: `packages: test (${left.join(", ")} in CI, related tests here)`,
+      root: input.root,
+      tasks: ["test"],
+    }),
+  ];
+};
 
 /** Whether the change touches the scripts, so their lint and typecheck run. @param {ChangeScope} scope */
 const touchesTooling = (scope) =>
@@ -433,15 +523,20 @@ export const toolingTestStep = (root, concurrency) => {
  * @param {GateInput} input
  * @returns {ReadonlyArray<GateStep>}
  */
-const testSteps = ({ environment, root, scope, toolingTestConcurrency }) => [
-  {
-    ...toolingTestStep(root, toolingConcurrency),
-    ...(toolingTestConcurrency === undefined
-      ? {}
-      : { atStart: () => toolingTestStep(root, toolingTestConcurrency()) }),
-  },
-  ...(scope.kind === "tooling" ? [] : [packageStep(root, scope, environment)]),
-];
+const testSteps = (input) => {
+  const { root, scope, toolingTestConcurrency } = input;
+  return [
+    {
+      ...toolingTestStep(root, toolingConcurrency),
+      ...(toolingTestConcurrency === undefined
+        ? {}
+        : { atStart: () => toolingTestStep(root, toolingTestConcurrency()) }),
+    },
+    ...(scope.kind === "tooling"
+      ? []
+      : packageSteps(input, ciOnlySuites(root))),
+  ];
+};
 
 /**
  * The quick checks' tests: those the change since `since` relates to, a
