@@ -1,6 +1,8 @@
 import { type DetectedExecutor, isEndpointBaseUrl } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
+import { isVersion } from "../version/index.js";
+
 /**
  * Pure readers for what an installed vendor CLI prints or configures. They
  * keep kinds, versions, a host and a safe gateway hint; they never keep an account identity, a
@@ -34,6 +36,20 @@ const BASE_URL_KEY = "ANTHROPIC_BASE_URL";
 /** `2.1.287 (Claude Code)` and `codex-cli 0.160.0` both read as the dotted version. */
 export const parseVersion = (output: string): string | undefined =>
   VERSION_PATTERN.exec(output)?.[1];
+
+/** The line Codex prints for its own version, as long as a version may be. */
+const CODEX_VERSION_LINE = /^codex-cli v?([0-9A-Za-z.+-]{1,64})$/u;
+
+/**
+ * The version on the line Codex prints for itself (`codex-cli 0.160.0`, or
+ * `codex-cli v0.160.0`), when a whole SemVer 2.0.0 version. Every
+ * other line, such as an update notice, is not Codex's version.
+ */
+export const parseCodexVersion = (output: string): string | undefined =>
+  output
+    .split("\n")
+    .map((line) => CODEX_VERSION_LINE.exec(line.trim())?.[1])
+    .find((version) => version !== undefined && isVersion(version));
 
 const kindOf = (value: string | undefined): string | undefined => {
   const kind = value?.toLowerCase();

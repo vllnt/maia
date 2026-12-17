@@ -13,11 +13,17 @@ export const installDetectFakes = async (root: string) => {
     join(skill, "SKILL.md"),
     "---\nname: alpha\ndescription: A test Skill.\n---\nBody\n",
   );
+  // Each prints its version as the real CLI does; Codex's own line is `codex-cli <version>`.
   await Promise.all(
-    ["claude", "codex"].map((name) =>
+    [
+      ["claude", "2.1.0"],
+      ["codex", "codex-cli 2.1.0"],
+    ].map(([name = "", version = ""]) =>
       writeFile(
         join(bin, name),
-        ["#!/bin/sh", `[ "$1" = "--version" ] && echo '2.1.0'`, ""].join("\n"),
+        ["#!/bin/sh", `[ "$1" = "--version" ] && echo '${version}'`, ""].join(
+          "\n",
+        ),
         { mode: 0o755 },
       ),
     ),
