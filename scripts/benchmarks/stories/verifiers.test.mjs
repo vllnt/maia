@@ -746,7 +746,7 @@ const patched = (world, patch) => [...new Map([...world, ...patch])];
 /** The first-run Session as `session list` gives it. @param {Record<string, unknown>} [change] */
 const firstRow = (change = {}) =>
   row("s1", {
-    executor: { connectionId: "conn_1" },
+    executor: { connectionId: "conn_1", kind: "codex-cli" },
     projectId: "project_1",
     ...change,
   });
@@ -774,8 +774,23 @@ const grantsOf = (change = {}) =>
  * other, and the first Session answered on them.
  * @type {World}
  */
+/** The stand-in's account as `connection list` gives it. @param {Record<string, unknown>} [change] @returns {Reply} */
+const accountsOf = (change = {}) =>
+  ok("connection list", {
+    items: [
+      {
+        connectionId: "conn_1",
+        executor: "codex-cli",
+        state: "enabled",
+        ...change,
+      },
+    ],
+  });
+const WAIT_KEY = "session wait s1 --activity idle --timeout 60s";
 const firstRunWorld = patched(healthyWorld(1), [
   ...firstListed([firstRow()]),
+  ["connection list", accountsOf()],
+  [WAIT_KEY, ok("session wait", { satisfied: true, session: firstRow() })],
   [
     "project list",
     ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
@@ -4211,23 +4226,28 @@ const FIRST_RUN_FAILURES = [
     firstListed([firstRow({ projectId: "project_2" })]),
   ],
   [
-    /s1 runs on no enabled account/u,
+    /s1 runs on no enabled codex-cli account/u,
     [["connection list", ok("connection list", { items: [] })]],
   ],
   [
-    /s1 runs on no enabled account/u,
-    [
-      [
-        "connection list",
-        ok("connection list", {
-          items: [{ connectionId: "conn_1", state: "disabled" }],
-        }),
-      ],
-    ],
+    /s1 runs on no enabled codex-cli account/u,
+    [["connection list", accountsOf({ state: "disabled" })]],
   ],
   [
-    /s1 runs on no enabled account/u,
-    firstListed([firstRow({ executor: { connectionId: "conn_2" } })]),
+    /s1 runs on no enabled codex-cli account/u,
+    firstListed([
+      firstRow({ executor: { connectionId: "conn_2", kind: "codex-cli" } }),
+    ]),
+  ],
+  [
+    /s1 runs on no enabled codex-cli account/u,
+    [["connection list", accountsOf({ executor: "claude-code" })]],
+  ],
+  [
+    /s1 runs claude-code, not codex-cli/u,
+    firstListed([
+      firstRow({ executor: { connectionId: "conn_1", kind: "claude-code" } }),
+    ]),
   ],
   [
     /s1's account holds no active grant to its Project/u,
@@ -4263,4 +4283,16 @@ void test("first-run fails when setup left no account, Project or grant, or the 
     );
     assert.match(failed.reason ?? "", reason, String(index));
   });
+});
+
+void test("first-run waits for the first Session to go idle before it judges the Node", () => {
+  const { reason, status } = verify("first-run", {
+    world: patched(firstRunWorld, [
+      [
+        `${LIST}#1`,
+        list([firstRow({ activity: "working", latestTurnState: "running" })]),
+      ],
+    ]),
+  });
+  assert.equal(status, 0, reason ?? "no reason");
 });

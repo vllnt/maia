@@ -18,7 +18,7 @@ import { wholeHistory } from "../history-pages.mjs";
  * folder holding a `check.mjs`) or a fault of the story did not fire
  * (`MAIA_BENCH_FAULTS`, comma-separated).
  *
- * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; projectId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string; kind?: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; projectId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
  * @typedef {Readonly<{ role: string; text: string }>} Message one message of a Session's transcript
@@ -243,8 +243,10 @@ export const accounts = () =>
     .map((item) => item.connectionId);
 
 /**
- * The account holds an active grant to the Project, and to it alone: the
- * grant `maia setup` adds when it registers a repository.
+ * The account holds an active grant scoped to the Project: the grant
+ * `maia setup` adds when it registers a repository. `--project` lists the
+ * Project's own grants alone, so a grant to the whole Workspace or to
+ * another Project neither counts nor shows.
  * @param {unknown} connection @param {string} projectId
  */
 export const activeGrant = (connection, projectId) =>
