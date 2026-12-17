@@ -1,0 +1,177 @@
+{
+  "provenance": "hand-written from the source of the CLI, protocol and Node at c3a671953; no canary run recorded it yet",
+  "record": {
+    "baseUrl": "http://127.0.0.1:40123",
+    "created": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000a1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:40123\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},\"delivery\":\"new\",\"keyCustody\":\"stored\",\"method\":\"connection.gateway.create\",\"receipt\":{\"actorId\":\"client_000000000000000000000000000000c3\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"eventCursor\":\"1\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_00000000000000000000000000000001\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_000000000000000000000000000000a1\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T12:00:00.000Z\"}}}}"
+    },
+    "disabled": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_000000000000000000000000000000a1\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.state.set\",\"result\":{\"commandId\":\"command_000000000000000000000000000000d4\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000a1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:40123\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"gw\",\"revision\":\"2\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"disabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},\"delivery\":\"new\",\"expectedRevision\":\"1\",\"method\":\"connection.state.set\",\"receipt\":{\"actorId\":\"client_000000000000000000000000000000c3\",\"aggregateRevision\":\"2\",\"commandId\":\"command_000000000000000000000000000000d4\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"eventCursor\":\"3\",\"method\":\"connection.state.set\",\"receiptId\":\"receipt_00000000000000000000000000000003\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_000000000000000000000000000000a1\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T12:00:00.000Z\"}}}}"
+    },
+    "enabled": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_000000000000000000000000000000a1\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.state.set\",\"result\":{\"commandId\":\"command_000000000000000000000000000000e5\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000a1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:40123\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"gw\",\"revision\":\"3\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},\"delivery\":\"new\",\"expectedRevision\":\"2\",\"method\":\"connection.state.set\",\"receipt\":{\"actorId\":\"client_000000000000000000000000000000c3\",\"aggregateRevision\":\"3\",\"commandId\":\"command_000000000000000000000000000000e5\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"eventCursor\":\"4\",\"method\":\"connection.state.set\",\"receiptId\":\"receipt_00000000000000000000000000000004\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_000000000000000000000000000000a1\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T12:00:00.000Z\"}}}}"
+    },
+    "gateway": {
+      "requests": [
+        {
+          "keyMatched": true,
+          "method": "GET",
+          "path": "/v1/models",
+          "scheme": "Bearer"
+        }
+      ],
+      "served": ["fake-model-a", "fake-model-b"]
+    },
+    "listed": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.list\",\"result\":{\"items\":[{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000a1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:40123\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000b2\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"https://gateway.example.com\",\"keyEnv\":\"MAIA_GATEWAY_API_KEY_TEAM_B\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"team-b\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"}],\"method\":\"connection.list\"}}}"
+    },
+    "models": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"--connection\",\"id\":\"connection_000000000000000000000000000000a1\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.models.list\",\"result\":{\"connectionId\":\"connection_000000000000000000000000000000a1\",\"format\":\"openai\",\"method\":\"connection.models.list\",\"models\":[{\"id\":\"fake-model-a\"},{\"id\":\"fake-model-b\"}],\"omitted\":0,\"truncated\":false}}}"
+    },
+    "planted": "fake-gateway-key-0123",
+    "referenced": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-3\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000b2\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"https://gateway.example.com\",\"keyEnv\":\"MAIA_GATEWAY_API_KEY_TEAM_B\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"team-b\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},\"delivery\":\"new\",\"keyCustody\":\"referenced\",\"method\":\"connection.gateway.create\",\"receipt\":{\"actorId\":\"client_000000000000000000000000000000c3\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-3\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"eventCursor\":\"2\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_00000000000000000000000000000002\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_000000000000000000000000000000b2\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T12:00:00.000Z\"}}}}"
+    },
+    "refusals": {
+      "bothSources": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Give the key with '--api-key-stdin' or '--api-key-env', not both.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "name": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters, or '--api-key-env' names MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "query": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters, or '--api-key-env' names MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "remoteHttp": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters, or '--api-key-env' names MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "shortKey": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters, or '--api-key-env' names MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "variable": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Invalid gateway: '--base-url' must be https, or http to a loopback host, without credentials, query, fragment, trailing slash or '/v1'; '--name' uses lower-case letters, digits and dashes; the key is one line of 8 to 4096 printable characters, or '--api-key-env' names MAIA_GATEWAY_API_KEY or a MAIA_GATEWAY_API_KEY_<SUFFIX> variable.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      },
+      "versionPath": {
+        "code": 64,
+        "keyShown": false,
+        "stderr": "{\"error\":{\"code\":\"invalid_argument\",\"message\":\"Leave '/v1' out of '--base-url'; Maia adds it for each request.\",\"retryable\":false},\"ok\":false}",
+        "stdout": ""
+      }
+    },
+    "replayed": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000a1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:40123\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},\"delivery\":\"duplicate\",\"keyCustody\":\"kept\",\"method\":\"connection.gateway.create\",\"receipt\":{\"actorId\":\"client_000000000000000000000000000000c3\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"eventCursor\":\"1\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_00000000000000000000000000000001\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_000000000000000000000000000000a1\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T12:00:00.000Z\"}}}}"
+    },
+    "shown": {
+      "code": 0,
+      "keyShown": false,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_000000000000000000000000000000a1\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.show\",\"result\":{\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_000000000000000000000000000000a1\",\"createdAt\":\"2026-12-17T12:00:00.000Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:40123\"},\"limitedUntil\":null,\"maxConcurrentSessions\":4,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T12:00:00.000Z\"},\"method\":\"connection.show\"}}}"
+    },
+    "stale": {
+      "code": 75,
+      "keyShown": false,
+      "stderr": "{\"error\":{\"code\":\"storage_conflict\",\"message\":\"The connection changed since the expected revision.\",\"retryable\":true},\"ok\":false}",
+      "stdout": ""
+    },
+    "taken": {
+      "code": 70,
+      "keyShown": false,
+      "stderr": "{\"error\":{\"code\":\"storage_conflict\",\"message\":\"A connection with this name, or a system-default connection for this executor, already exists.\",\"retryable\":false},\"ok\":false}",
+      "stdout": ""
+    }
+  },
+  "world": [
+    [
+      "connection list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.list",
+            "result": {
+              "items": [
+                {
+                  "configRoot": {
+                    "kind": "maia-managed"
+                  },
+                  "connectionId": "connection_000000000000000000000000000000a1",
+                  "createdAt": "2026-12-17T12:00:00.000Z",
+                  "executor": "gateway",
+                  "gateway": {
+                    "baseUrl": "http://127.0.0.1:40123"
+                  },
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 4,
+                  "name": "gw",
+                  "revision": "3",
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-17T12:00:00.000Z"
+                },
+                {
+                  "configRoot": {
+                    "kind": "maia-managed"
+                  },
+                  "connectionId": "connection_000000000000000000000000000000b2",
+                  "createdAt": "2026-12-17T12:00:00.000Z",
+                  "executor": "gateway",
+                  "gateway": {
+                    "baseUrl": "https://gateway.example.com",
+                    "keyEnv": "MAIA_GATEWAY_API_KEY_TEAM_B"
+                  },
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 4,
+                  "name": "team-b",
+                  "revision": "1",
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-17T12:00:00.000Z"
+                }
+              ],
+              "method": "connection.list"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}
