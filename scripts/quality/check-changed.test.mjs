@@ -28,6 +28,7 @@ import {
 
 import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
+  ciOnlySuites,
   defaultBase,
   isFormatCheckedPath,
   isHeavyRun,
@@ -108,7 +109,7 @@ void test("a change under docs/ selects no package and runs the documentation co
 void test("package changes add tooling tests and scoped Turborepo tasks", () => {
   const steps = plan({
     kind: "packages",
-    names: ["@maiaos/cli", "@maiaos/node"],
+    names: ["@maiaos/cli"],
     reason: "cli",
   });
   const packages = steps.at(-3);
@@ -118,16 +119,55 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     "exact metrics",
     "growth budget",
   ]);
-  assert.deepEqual(packages?.arguments.slice(-2), [
-    "--filter=@maiaos/cli",
-    "--filter=@maiaos/node",
-  ]);
+  assert.deepEqual(packages?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
   assert.equal(packages?.environment, environment);
   assert.ok(
     !packages?.arguments.some((argument) =>
       argument.startsWith("--concurrency"),
     ),
   );
+});
+
+void test("a suite over the CI-only size runs its related tests, and CI its whole suite", () => {
+  assert.deepEqual(ciOnlySuites(repositoryRoot), ["@maiaos/node"]);
+  const steps = plan({
+    kind: "packages",
+    names: ["@maiaos/cli", "@maiaos/node"],
+    reason: "cli",
+  });
+  assert.deepEqual(steps.map(({ name }) => name).slice(13), [
+    "tooling tests",
+    "packages: lint, typecheck, build",
+    "packages: test (@maiaos/node in CI, related tests here)",
+    "related tests",
+    "exact metrics",
+    "growth budget",
+  ]);
+  const [built, tested] = steps.filter(({ turboRun }) => turboRun === true);
+  assert.deepEqual(built?.arguments.slice(1, 4), [
+    "lint",
+    "typecheck",
+    "build",
+  ]);
+  assert.deepEqual(built?.arguments.slice(-2), [
+    "--filter=@maiaos/cli",
+    "--filter=@maiaos/node",
+  ]);
+  assert.deepEqual(tested?.arguments.slice(1, 2), ["test"]);
+  assert.deepEqual(tested?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
+});
+
+void test("a change to the large suite's package alone runs no turbo test task", () => {
+  const node = plan({
+    kind: "packages",
+    names: ["@maiaos/node"],
+    reason: "node",
+  });
+  assert.deepEqual(node.map(({ name }) => name).slice(13, 16), [
+    "tooling tests",
+    "packages: lint, typecheck, build",
+    "related tests",
+  ]);
 });
 
 const threeFiles = ["README.md", "turbo.json", "scripts/quality/growth.mjs"];
@@ -297,7 +337,7 @@ void test("a script a package task preloads still plans its packages", () => {
     root: repositoryRoot,
     scope,
   }).map((step) => step.name);
-  assert.ok(names.includes("packages: lint, typecheck, build, test"));
+  assert.ok(names.includes("packages: lint, typecheck, build"));
 });
 
 void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
@@ -308,8 +348,11 @@ void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
     root: repositoryRoot,
     scope: { kind: "all", reason: "turbo.json" },
   });
-  const turbo = steps.at(-3)?.arguments ?? [];
-  assert.ok(turbo.includes("--concurrency=2"));
+  const turbo = steps.filter(({ turboRun }) => turboRun === true);
+  assert.equal(turbo.length, 2);
+  assert.ok(
+    turbo.every(({ arguments: run }) => run.includes("--concurrency=2")),
+  );
 });
 
 void test("the tooling tests take concurrency 4 only under the host lock at a load under 8 (D-454)", () => {
@@ -394,13 +437,20 @@ void test("root changes run every check without package filters", () => {
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
-    "packages: lint, typecheck, build, test",
+    "packages: lint, typecheck, build",
+    "packages: test (@maiaos/node in CI, related tests here)",
+    "related tests",
     "exact metrics",
     "growth budget",
   ]);
+  const [built, tested] = steps.filter(({ turboRun }) => turboRun === true);
   assert.equal(
-    steps.at(-3)?.arguments.some((argument) => argument.startsWith("--filter")),
+    built?.arguments.some((argument) => argument.startsWith("--filter")),
     false,
+  );
+  assert.deepEqual(
+    tested?.arguments.filter((argument) => argument.startsWith("--filter")),
+    ["--filter=!@maiaos/node"],
   );
 });
 
