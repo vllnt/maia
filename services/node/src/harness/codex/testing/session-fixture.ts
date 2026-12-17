@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, Turn } from "@maiaos/protocol";
 import { Effect, FileSystem, Schedule } from "effect";
-import { afterAll, beforeAll } from "vitest";
+import { afterAll, beforeAll, expect } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
@@ -186,3 +186,17 @@ export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
   };
   return { dependencies, harness };
 };
+
+/** The error a turn failed with; a settled turn fails the test. */
+export const failureOf = (run: ConversationPromptRun) =>
+  Effect.flip(
+    run.settled.pipe(
+      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
+    ),
+  );
+
+/** Waits until the fake app-server received a request of `method`. */
+export const untilReceived = (log: string, method: string) =>
+  Effect.promise(() =>
+    expect.poll(() => receivedMethods(log)).toContain(method),
+  );

@@ -75,6 +75,11 @@ and create a Session with a first message.
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
+A Vitest package with more than 500 test files (today `@maiaos/node`, 983)
+runs its whole suite in CI alone: the gate lints, typechecks and builds it,
+then runs the [related tests](#git-hooks) of the change in place of its
+`test` task. That suite would hold the host lock past the 20 minutes a gate
+may take on a shared host, and CI splits it across nine runners.
 Documentation changes run format and policy checks. A change under
 `scripts/` runs the tooling lint, typecheck and tests, plus the packages whose
 tasks reach the script ([CI](#ci)); a script that no package task reaches runs
