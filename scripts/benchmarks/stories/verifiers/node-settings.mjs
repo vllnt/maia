@@ -21,10 +21,11 @@ import {
  * @typedef {Readonly<{ code: unknown; output: string; timedOut: unknown }>} Exit
  * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; ports: unknown; running: unknown; status: Exit; value: string }>} Refusal
  * @typedef {Readonly<{ afterTamper: Readonly<{ connections: unknown; projects: unknown }>; appliedDigest: unknown; digest: unknown; previewed: unknown; project: unknown; slots: unknown; tampered: Exit }>} Setup
- * @typedef {Readonly<{ caUnreadable: Exit; rootTooLong: Exit; running: unknown }>} NodeOnly
+ * @typedef {Readonly<{ caNotPem: Exit; caUnreadable: Exit; rootTooLong: Exit; running: unknown }>} NodeOnly
+ * @typedef {Readonly<{ caFile?: unknown; extraCaCerts?: unknown }>} LastStart
  * @typedef {Readonly<{ cap: unknown; databases: ReadonlyArray<string>; pid: unknown; ports: ReadonlyArray<string>; profilePid: unknown }>} Profiles
  * @typedef {Readonly<{ ready?: unknown; refusal?: Readonly<{ code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown }> }>} Placement
- * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated?: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
+ * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; lastStart?: LastStart; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated?: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
  */
 
 /**
@@ -93,7 +94,9 @@ const recorded = () => {
  * @param {string} output @param {string} key
  */
 const namesKeyAndLine = (output, key) =>
-  new RegExp(`:\\d+: ${key.replaceAll(".", "\\.")}:`, "u").test(output);
+  new RegExp(`config\\.toml:\\d+: ${key.replaceAll(".", "\\.")}:`, "u").test(
+    output,
+  );
 
 /**
  * One program's refusal of a bad setting: it ended before its deadline,
@@ -164,7 +167,7 @@ const nothingLeft = ({ listeningUp, runningUp }, refusal) => {
  * @param {Run} run
  */
 const refusedBadSettings = (run) => {
-  const { refused } = run;
+  const { planted, refused } = run;
   const pairs = new Set(refused.map(({ key, value }) => `${key}=${value}`));
   expect(pairs.size === refused.length, "the run tried a bad setting twice");
   const keys = new Set(refused.map(({ key }) => key));
@@ -173,6 +176,10 @@ const refusedBadSettings = (run) => {
   expect(
     [...keys].some((key) => !DOCUMENTED.includes(key)),
     "the run tried no unknown key",
+  );
+  expect(
+    refused.some(({ value }) => value === planted),
+    "the run tried no bare word that is no TOML value",
   );
   refused.forEach((refusal) => {
     refusedBy(run, refusal, "cli");
@@ -207,13 +214,13 @@ const refusedAtStart = ({ planted }, { exit, key, what }) => {
 };
 
 /**
- * A root too long for the socket and a certificate file the Node cannot
- * read each stopped the Node at start (`refusedAtStart`), and neither left
- * a process of the root running.
+ * A root too long for the socket, a certificate file the Node cannot read
+ * and one that holds no certificate each stopped the Node at start
+ * (`refusedAtStart`), and none left a process of the root running.
  * @param {Run} run
  */
 const refusedNodeOnly = (run) => {
-  const { caUnreadable, rootTooLong, running } = run.nodeOnly;
+  const { caNotPem, caUnreadable, rootTooLong, running } = run.nodeOnly;
   refusedAtStart(run, {
     exit: rootTooLong,
     key: "runtime.root",
@@ -223,6 +230,11 @@ const refusedNodeOnly = (run) => {
     exit: caUnreadable,
     key: "network.ca_file",
     what: "a certificate file it cannot read",
+  });
+  refusedAtStart(run, {
+    exit: caNotPem,
+    key: "network.ca_file",
+    what: "a certificate file that holds no certificate",
   });
   expect(
     running === 0,
@@ -258,12 +270,28 @@ const readAtStart = (run, caps) => {
     `the running Node took the cap of ${String(whileRunning)} written after its start, not the ${String(cap)} it read at start`,
   );
   expect(
-    isNumber(lastCap) && ![cap, DEFAULT_CAP, legacyCap].includes(lastCap),
+    isNumber(lastCap) &&
+      isNumber(legacyCap) &&
+      ![cap, DEFAULT_CAP, legacyCap].includes(lastCap),
     "the last start's cap is one the Node had or the variable asks for, so it proves nothing",
   );
   expect(
     caps.maximumActiveSessions === lastCap,
     `after a restart with MAIA_NODE_MAX_ACTIVE_SESSIONS=${String(legacyCap)}, the Node's cap is ${String(caps.maximumActiveSessions)}, not the ${String(lastCap)} its config.toml set`,
+  );
+};
+
+/**
+ * The last start ran with a `network.ca_file` the Node cannot read, a
+ * path under the planted folder, and `NODE_EXTRA_CA_CERTS` set: the Node
+ * started (`readAtStart` read its cap) as the variable wins.
+ * @param {Run} run
+ */
+const startedOverCaFile = ({ lastStart, planted }) => {
+  const { caFile, extraCaCerts } = lastStart ?? {};
+  expect(
+    isText(caFile) && caFile.includes(planted) && isText(extraCaCerts),
+    `the last start ran with network.ca_file ${String(caFile)} and NODE_EXTRA_CA_CERTS ${String(extraCaCerts)}, not a file it cannot read under the variable`,
   );
 };
 
@@ -276,7 +304,7 @@ const twoFolders = (paths) => {
   const folders = new Set(
     paths
       .map((path) => path.split("/"))
-      .filter((parts) => parts.length === 2)
+      .filter((parts) => parts.length === 2 && parts[0] !== "")
       .map(([folder]) => folder),
   );
   return { folders, held: paths.length === 2 && folders.size === 2 };
@@ -386,7 +414,7 @@ const appliedByDigest = (setup, defaultSlots) => {
   const { project, slots } = setup;
   expect(isText(project), "the run recorded no Project name of the plan");
   expect(
-    isNumber(slots) && isNumber(defaultSlots) && slots !== defaultSlots,
+    isNumber(slots) && slots !== defaultSlots,
     "the setup file asks for the default Session slots, so it proves nothing",
   );
   /** @type {ReadonlyArray<{ connectionId?: unknown; executor?: unknown; maxConcurrentSessions?: unknown }>} */
@@ -413,6 +441,7 @@ verify(import.meta.url, () => {
   const status = as(read("node", "status"));
   const caps = status.admissionCaps ?? {};
   readAtStart(run, caps);
+  startedOverCaFile(run);
   refusedBadSettings(run);
   refusedNodeOnly(run);
   ownProfile(run);

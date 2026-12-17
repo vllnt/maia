@@ -1380,16 +1380,20 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   a connection, and no process of the root may run. A bare connection
   cannot tell a Node from another program that took its port, so such a
   program fails the run rather than passing it. The Node's own program
-  must also exit 70, naming the key and never the value, for two values
+  must also exit 70, naming the key and never the value, for three values
   the schema takes: a `runtime.root` inside the run's root but too long
-  for its socket, where the launcher can still make its compile cache,
-  and a `network.ca_file` it cannot read. The runner then sets
+  for its socket, where the launcher can still make its compile cache, a
+  `network.ca_file` it cannot read, and one it reads that holds the
+  planted text and no certificate. The runner then sets
   `max_active_sessions = 5`, starts the Node and reads the cap, writes
   `max_active_sessions = 1` while the Node runs and reads it again, then
   restarts the Node with the old `MAIA_NODE_MAX_ACTIVE_SESSIONS=7` and
   `NODE_EXTRA_CA_CERTS` in its environment, the unreadable
-  `network.ca_file` in the file and the load limit off (host authority
-  on, too, where the sandbox does not run). It starts a second profile's
+  `network.ca_file` in the file, and records both. Where the host is
+  crowded the load limit goes off, and where the sandbox does not run
+  host authority goes on; the run then names each as a setting beyond a
+  user's default, so it counts as passed with settings, not proven on a
+  default Node. It starts a second profile's
   Node beside it with `maia --profile dev2 node start`, reads its PID and
   cap and where each profile keeps `maia.sqlite` and `loopback-port`
   under `runtime.root`, and stops it. Last, it creates one Session, waits
@@ -1398,8 +1402,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   runner's record and the Node: the Node first had the documented
   defaults, a cap of 8 and 2 account slots; the cap was 5 at start and
   stayed 5 after the change while it ran; after the restart it is 1, not
-  the variable's 7, and the Node started despite the unreadable file, as
-  `NODE_EXTRA_CA_CERTS` wins; every documented key was tried; the second
+  the variable's 7, and the Node started with the unreadable file named
+  in `config.toml` and `NODE_EXTRA_CA_CERTS` in its environment, as the
+  variable wins; every documented key was tried; the second
   profile reached its own Node, which read the same cap, and each
   profile keeps its database and port file in its own folder right under
   `runtime.root`; placement refuses the second Session as `saturated`

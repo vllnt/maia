@@ -931,7 +931,7 @@ const settingsRefusal = (key, message) =>
  * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
  * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
  * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
- * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: { caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
+ * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; lastStart?: { caFile?: unknown; extraCaCerts?: unknown }; legacyCap?: unknown; listeningUp: unknown; nodeOnly: { caNotPem: SettingsExit; caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
  */
 /** Each program's refusal of one bad setting. @param {string} key @param {string} value @param {string} message @returns {SettingsRefusal} */
 const refusalOf = (key, value, message) => {
@@ -1013,9 +1013,19 @@ const SETTINGS_RUN = {
   config: SETTINGS_CONFIG,
   defaultCap: 8,
   lastCap: 1,
+  lastStart: {
+    caFile: '"/fake-planted-value/ca.pem"',
+    extraCaCerts: "/etc/ssl/certs/ca-certificates.crt",
+  },
   legacyCap: 7,
   listeningUp: 1,
   nodeOnly: {
+    caNotPem: {
+      code: 70,
+      output:
+        "network.ca_file in config.toml holds no valid PEM certificate.\n",
+      timedOut: false,
+    },
     caUnreadable: {
       code: 70,
       output: "network.ca_file in config.toml could not be read.\n",
@@ -3653,6 +3663,75 @@ const SETTINGS_FAILURES = [
     [],
     (run) => {
       delete run.lastCap;
+    },
+  ],
+  [
+    /the last start's cap is one the Node had or the variable asks for/u,
+    [],
+    (run) => {
+      delete run.legacyCap;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file undefined and NODE_EXTRA_CA_CERTS undefined/u,
+    [],
+    (run) => {
+      delete run.lastStart;
+    },
+  ],
+  [
+    /the last start ran with network\.ca_file "\/etc\/ssl\/ca\.pem"/u,
+    [],
+    (run) => {
+      run.lastStart = { ...run.lastStart, caFile: '"/etc/ssl/ca.pem"' };
+    },
+  ],
+  [
+    /and NODE_EXTRA_CA_CERTS undefined, not a file it cannot read/u,
+    [],
+    (run) => {
+      run.lastStart = { caFile: run.lastStart?.caFile };
+    },
+  ],
+  [
+    /the run tried no bare word that is no TOML value/u,
+    [],
+    (run) => {
+      run.refused.splice(3, 1);
+    },
+  ],
+  [
+    /maia status's refusal of a bad node\.auto_resume_limit does not name the key and its line/u,
+    [],
+    (run) => {
+      const refusal = run.refused.find(
+        ({ key }) => key === "node.auto_resume_limit",
+      );
+      assert.ok(refusal !== undefined);
+      refusal.status.output = "x:2: node.auto_resume_limit: bad\n";
+    },
+  ],
+  [
+    /maia-node with a certificate file that holds no certificate exited 0, not 70/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem = { code: 0, output: "", timedOut: false };
+    },
+  ],
+  [
+    /maia-node's refusal of a certificate file that holds no certificate prints its value/u,
+    [],
+    (run) => {
+      run.nodeOnly.caNotPem.output =
+        "network.ca_file holds fake-planted-value, no certificate.\n";
+    },
+  ],
+  [
+    /the two profiles keep no database and port file each in their own folder/u,
+    [],
+    (run) => {
+      run.profiles.databases = ["/maia.sqlite", "c3d4/maia.sqlite"];
+      run.profiles.ports = ["c3d4/loopback-port", "/loopback-port"];
     },
   ],
   [

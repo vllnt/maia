@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   cli,
   configure,
+  crowdedHost,
   forget,
   HOST_AUTHORITY,
   LOAD_LIMIT_OFF,
@@ -91,6 +92,11 @@ const BAD = [
   ["telemetry", "enabled", quoted],
   ["runtime", "root", quoted],
 ];
+/** The load limit off, where `crowdedHost` says host load would refuse a Session. @type {Setting} */
+const LOAD_OFF = ["node", "max_load_per_cpu", "1000"];
+/** Host authority on, where the sandbox cannot run. @type {Setting} */
+const AUTHORITY_ON = ["node", "host_authority", '"enabled"'];
+
 /**
  * A value the schema takes and the Node itself refuses, at start: a
  * certificate file it cannot read.
@@ -344,8 +350,9 @@ const refusals = (fixture, { base, config }) =>
 
 /**
  * What the Node's own program does with each value it alone refuses
- * (`rootTooLong`, `CA_UNREADABLE`), and the root's processes still
- * running after both.
+ * (`rootTooLong`, `CA_UNREADABLE`, and a readable `network.ca_file` that
+ * holds the planted text, no certificate), and the root's processes still
+ * running after them.
  * @param {Guarded} fixture @param {Readonly<{ base: string; config: string }>} file
  */
 const nodeOnlyRefusals = async (fixture, { base, config }) => {
@@ -353,7 +360,16 @@ const nodeOnlyRefusals = async (fixture, { base, config }) => {
   const tooLong = exitOf(await nodeItself(fixture));
   await withSetting(config, base, CA_UNREADABLE);
   const caUnreadable = exitOf(await nodeItself(fixture));
+  const notPem = join(fixture.root, "not-a-certificate.pem");
+  await writeFile(notPem, `${PLANTED}\n`);
+  await withSetting(config, base, [
+    "network",
+    "ca_file",
+    JSON.stringify(notPem),
+  ]);
+  const caNotPem = exitOf(await nodeItself(fixture));
   return {
+    caNotPem,
     caUnreadable,
     rootTooLong: tooLong,
     running: rootProcesses(fixture),
@@ -403,6 +419,26 @@ const otherProfile = async (fixture) => {
 };
 
 /**
+ * Waits for `session` to go idle; a wait that fails stops the run.
+ * @param {Guarded} fixture @param {string} session
+ */
+const idleWithin = async (fixture, session) => {
+  const idle = ["--activity", "idle", "--timeout", "60s"];
+  const waited = await runProgram(fixture, [
+    "maia",
+    "--json",
+    "session",
+    "wait",
+    session,
+    ...idle,
+  ]);
+  if (waited.code !== 0)
+    throw new StoryFailure(
+      `maia session wait --activity idle exited ${String(waited.code)}: ${waited.stderr.slice(-400)}`,
+    );
+};
+
+/**
  * One Session in the Node's first Project, idle after its first answer.
  * @param {Guarded} fixture @param {ReadonlyArray<string>} placement
  */
@@ -420,18 +456,7 @@ const idleSession = async (fixture, placement) => {
     "--text",
     "Reply with one word.",
   ]);
-  const session = textAt(created, ["items", "0", "sessionId"]);
-  await runProgram(fixture, [
-    "maia",
-    "--json",
-    "session",
-    "wait",
-    session,
-    "--activity",
-    "idle",
-    "--timeout",
-    "60s",
-  ]);
+  await idleWithin(fixture, textAt(created, ["items", "0", "sessionId"]));
 };
 
 /**
@@ -451,16 +476,41 @@ const atCap = async (fixture, placement) => {
 };
 
 /**
+ * The settings beyond a user's default the cap step needs, so the cap
+ * alone refuses the Session `atCap` asks about: the load limit off on a
+ * crowded host, host authority where the sandbox cannot run. `written`
+ * goes into `config.toml`; `applied` names each for the run's record.
+ * @param {boolean} crowded @param {boolean} sandbox
+ */
+const beyondDefault = (crowded, sandbox) => ({
+  applied: [
+    ...(crowded ? [LOAD_LIMIT_OFF] : []),
+    ...(sandbox ? [] : [HOST_AUTHORITY]),
+  ],
+  written: [...(crowded ? [LOAD_OFF] : []), ...(sandbox ? [] : [AUTHORITY_ON])],
+});
+
+/**
+ * What the last start ran with: the `network.ca_file` line of
+ * `config.toml` and `NODE_EXTRA_CA_CERTS`.
+ * @param {string} config @param {Readonly<Record<string, string | undefined>>} environment
+ */
+const lastStartOf = async (config, environment) => ({
+  caFile: /^ca_file = (.*)$/mu.exec(await readFile(config, "utf8"))?.[1],
+  extraCaCerts: environment.NODE_EXTRA_CA_CERTS,
+});
+
+/**
  * The cap through three starts: set, then read at start; changed while
  * the Node runs, then read again; then read at the next start, which runs
  * with the old cap variable and `NODE_EXTRA_CA_CERTS` over a certificate
- * file the Node cannot read. Host authority goes on where the sandbox
- * cannot run, and the load limit off, so the cap alone refuses the
- * Session `atCap` asks about. Keeps the running Node in `state`.
+ * file the Node cannot read, with the settings `beyondDefault` needs;
+ * `applied` names them. Keeps the running Node in `state`.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state
  * @param {Readonly<{ base: string; config: string; sandbox: boolean }>} file
  */
 const capSteps = async (fixture, state, { base, config, sandbox }) => {
+  const { applied, written } = beyondDefault(crowdedHost(), sandbox);
   await withSetting(config, base, ["node", "max_active_sessions", String(CAP)]);
   const first = await startDocumented(fixture);
   state.node = first;
@@ -469,10 +519,7 @@ const capSteps = async (fixture, state, { base, config, sandbox }) => {
     config,
     base,
     ["node", "max_active_sessions", String(LAST_CAP)],
-    ["node", "max_load_per_cpu", "1000"],
-    ...(sandbox
-      ? []
-      : [/** @type {Setting} */ (["node", "host_authority", '"enabled"'])]),
+    ...written,
     CA_UNREADABLE,
   );
   const whileRunning = await capOf(fixture);
@@ -485,10 +532,11 @@ const capSteps = async (fixture, state, { base, config, sandbox }) => {
   };
   const withVariables = { ...fixture, environment };
   state.node = await startDocumented(withVariables);
+  const lastStart = await lastStartOf(config, environment);
   const profiles = await otherProfile(withVariables);
   const placement = sandbox ? ["--base", "HEAD"] : ["--host-authority"];
   const saturated = await atCap(fixture, placement);
-  return { profiles, saturated, started, whileRunning };
+  return { applied, lastStart, profiles, saturated, started, whileRunning };
 };
 
 /**
@@ -522,8 +570,8 @@ const SET = {
 /**
  * The steps of one run: the first start (`firstStart`), the bad settings,
  * then the cap's starts (`capSteps`). Resolves with the record the
- * verifier reads, keeping the running Node in `state` so a failure can
- * stop it.
+ * verifier reads and the settings the cap step used, keeping the running
+ * Node in `state` so a failure can stop it.
  * @param {Guarded} fixture @param {{ node?: RunningNode }} state
  */
 const settingsSteps = async (fixture, state) => {
@@ -532,18 +580,22 @@ const settingsSteps = async (fixture, state) => {
   const { sandbox, ...first } = await firstStart(fixture, state);
   const refused = await refusals(fixture, file);
   const nodeOnly = await nodeOnlyRefusals(fixture, file);
-  const caps = await capSteps(fixture, state, { ...file, sandbox });
+  const { applied, ...caps } = await capSteps(fixture, state, {
+    ...file,
+    sandbox,
+  });
   const record = join(fixture.root, "node-settings-run.json");
   const run = { ...SET, ...first, ...caps, config, nodeOnly, refused };
   await writeFile(record, JSON.stringify(run));
-  return record;
+  return { applied, record };
 };
 
 /**
  * One run on a fresh root whose Node was never set up (`settingsSteps`),
  * then the verifier. The published packages run a default Node, the
- * runtime folder aside; this checkout's build keeps the fixture's
- * settings, which leave the cap at its default. Resolves with the
+ * runtime folder aside, plus each setting the cap step had to use
+ * (`capSteps`); this checkout's build keeps the fixture's settings, which
+ * leave the cap at its default. Resolves with the
  * milliseconds from the first start to the verifier's pass.
  * @param {import("./measure.mjs").Options["product"]} product
  * @returns {Promise<{ ms: number; settings: ReadonlyArray<string> }>}
@@ -562,9 +614,12 @@ const settingsOnce = async (product) => {
             wide: false,
           });
     const began = Date.now();
-    const record = await settingsSteps(fixture, state);
+    const { applied, record } = await settingsSteps(fixture, state);
     await runVerifier(fixture, STORY, { ["MAIA_BENCH_EXPECTED"]: record });
-    return { ms: Date.now() - began, settings };
+    return {
+      ms: Date.now() - began,
+      settings: [...new Set([...settings, ...applied])],
+    };
   } finally {
     await tearDown(fixture, state.node);
   }
