@@ -1387,7 +1387,7 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `network.ca_file` in the file and the load limit off (host authority
   on, too, where the sandbox does not run). It starts a second profile's
   Node beside it with `maia --profile dev2 node start`, reads its PID and
-  cap and where each profile keeps `maia.sqlite` and `control.sock`
+  cap and where each profile keeps `maia.sqlite` and `loopback-port`
   under `runtime.root`, and stops it. Last, it creates one Session, waits
   for it to go idle, and reads `maia session placement show` for a
   second. The verifier (`stories/verifiers/node-settings.mjs`) reads the
@@ -1397,7 +1397,7 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   the variable's 7, and the Node started despite the unreadable file, as
   `NODE_EXTRA_CA_CERTS` wins; every documented key was tried; the second
   profile reached its own Node, which read the same cap, and each
-  profile keeps its database and socket in its own folder right under
+  profile keeps its database and port file in its own folder right under
   `runtime.root`; placement refuses the second Session as `saturated`
   with no `saturation`, 1 active of 1; and the Node holds one
   `codex-cli` account with the file's 3 slots, not the default, the

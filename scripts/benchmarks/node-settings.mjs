@@ -387,7 +387,8 @@ const filesNamed = (fixture, name) =>
 
 /**
  * Starts the second profile's Node beside the running one, reads its PID
- * and cap and where each profile keeps its database and socket, then
+ * and cap and where each profile keeps its database and the port file it
+ * serves on, then
  * stops it.
  * @param {Guarded} fixture
  */
@@ -396,9 +397,9 @@ const otherProfile = async (fixture) => {
   const pid = at(await cli(fixture, ["status"]), ["pid"]);
   const cap = await capOf(fixture, PROFILE);
   const databases = filesNamed(fixture, "maia.sqlite");
-  const sockets = filesNamed(fixture, "control.sock");
+  const ports = filesNamed(fixture, "loopback-port");
   await stopped(fixture, other);
-  return { cap, databases, pid, profilePid: other.pid, sockets };
+  return { cap, databases, pid, ports, profilePid: other.pid };
 };
 
 /**

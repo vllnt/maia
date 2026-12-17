@@ -22,7 +22,7 @@ import {
  * @typedef {Readonly<{ cli: Exit; key: string; listening: unknown; node: Exit; ports: unknown; running: unknown; status: Exit; value: string }>} Refusal
  * @typedef {Readonly<{ afterTamper: Readonly<{ connections: unknown; projects: unknown }>; appliedDigest: unknown; digest: unknown; previewed: unknown; project: unknown; slots: unknown; tampered: Exit }>} Setup
  * @typedef {Readonly<{ caUnreadable: Exit; rootTooLong: Exit; running: unknown }>} NodeOnly
- * @typedef {Readonly<{ cap: unknown; databases: ReadonlyArray<string>; pid: unknown; profilePid: unknown; sockets: ReadonlyArray<string> }>} Profiles
+ * @typedef {Readonly<{ cap: unknown; databases: ReadonlyArray<string>; pid: unknown; ports: ReadonlyArray<string>; profilePid: unknown }>} Profiles
  * @typedef {Readonly<{ ready?: unknown; refusal?: Readonly<{ code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown }> }>} Placement
  * @typedef {Readonly<{ cap: unknown; config: string; defaultCap: unknown; lastCap: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: NodeOnly; planted: string; profile: string; profiles: Profiles; refused: ReadonlyArray<Refusal>; runningUp: unknown; saturated: Placement; setup: Setup; started: unknown; whileRunning: unknown }>} Run
  */
@@ -284,12 +284,12 @@ const twoFolders = (paths) => {
 
 /**
  * The second profile's Node ran beside the default one, read the same
- * `config.toml`, and each profile kept its database and its socket in its
+ * `config.toml`, and each profile kept its database and its port file in its
  * own folder right under `runtime.root`.
  * @param {Run} run
  */
 const ownProfile = ({ lastCap, profile, profiles }) => {
-  const { cap, databases, pid, profilePid, sockets } = profiles;
+  const { cap, databases, pid, ports, profilePid } = profiles;
   expect(
     isNumber(pid) && isNumber(profilePid) && pid !== profilePid,
     `the ${profile} profile reached no Node of its own beside the default one`,
@@ -299,12 +299,12 @@ const ownProfile = ({ lastCap, profile, profiles }) => {
     `the ${profile} profile's Node has a cap of ${String(cap)}, not the ${String(lastCap)} the shared config.toml set`,
   );
   const kept = twoFolders(databases);
-  const served = twoFolders(sockets);
+  const served = twoFolders(ports);
   expect(
     kept.held &&
       served.held &&
       [...kept.folders].every((folder) => served.folders.has(folder)),
-    `the two profiles keep no database and socket each in their own folder under runtime.root: ${JSON.stringify({ databases, sockets })}`,
+    `the two profiles keep no database and port file each in their own folder under runtime.root: ${JSON.stringify({ databases, ports })}`,
   );
 };
 

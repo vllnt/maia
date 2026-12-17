@@ -914,7 +914,7 @@ const settingsRefusal = (key, message) =>
  * One run's record, as the node-settings runner writes it.
  * @typedef {{ code: unknown; output: string; timedOut: unknown }} SettingsExit
  * @typedef {{ cli: SettingsExit; key: string; listening: unknown; node: SettingsExit; ports: unknown; running: unknown; status: SettingsExit; value: string }} SettingsRefusal
- * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; profilePid?: unknown; sockets: string[] }} SettingsProfiles
+ * @typedef {{ cap?: unknown; databases: string[]; pid?: unknown; ports: string[]; profilePid?: unknown }} SettingsProfiles
  * @typedef {{ ready?: unknown; refusal?: { code?: unknown; measured?: unknown; required?: unknown; saturation?: unknown } }} SettingsPlacement
  * @typedef {{ cap?: unknown; config: string; defaultCap: unknown; lastCap?: unknown; legacyCap: unknown; listeningUp: unknown; nodeOnly: { caUnreadable: SettingsExit; rootTooLong: SettingsExit; running: unknown }; planted: string; profile: string; profiles: SettingsProfiles; refused: SettingsRefusal[]; runningUp: unknown; saturated: SettingsPlacement; setup: { afterTamper: { connections: number; projects: number }; appliedDigest?: string; digest?: string; previewed?: string; project?: string; slots?: unknown; tampered: SettingsExit }; started?: unknown; whileRunning?: unknown }} SettingsRun
  */
@@ -1020,8 +1020,8 @@ const SETTINGS_RUN = {
     cap: 1,
     databases: ["a1b2/maia.sqlite", "c3d4/maia.sqlite"],
     pid: 101,
+    ports: ["c3d4/loopback-port", "a1b2/loopback-port"],
     profilePid: 202,
-    sockets: ["c3d4/control.sock", "a1b2/control.sock"],
   },
   refused: [
     refusalOf(
@@ -3742,53 +3742,53 @@ const SETTINGS_FAILURES = [
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
       run.profiles.databases = ["a1b2/maia.sqlite"];
-      run.profiles.sockets = ["a1b2/control.sock"];
+      run.profiles.ports = ["a1b2/loopback-port"];
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
       run.profiles.databases = ["a1b2/state/maia.sqlite", "c3d4/maia.sqlite"];
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
       run.profiles.databases.push("c3d4/maia.sqlite");
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
-      run.profiles.sockets.push("c3d4/old/control.sock");
+      run.profiles.ports.push("c3d4/old/loopback-port");
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
       run.profiles.databases = ["a1b2/maia.sqlite", "home/c3d4/maia.sqlite"];
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
-      run.profiles.sockets = ["a1b2/control.sock", "e5f6/control.sock"];
+      run.profiles.ports = ["a1b2/loopback-port", "e5f6/loopback-port"];
     },
   ],
   [
-    /the two profiles keep no database and socket each in their own folder/u,
+    /the two profiles keep no database and port file each in their own folder/u,
     [],
     (run) => {
-      run.profiles.sockets = ["a1b2/control.sock"];
+      run.profiles.ports = ["a1b2/loopback-port"];
     },
   ],
   [
