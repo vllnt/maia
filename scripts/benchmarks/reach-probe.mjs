@@ -5,6 +5,7 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
+import { runProgram } from "./measure-node.mjs";
 import { at, StoryFailure } from "./onboarding-drive.mjs";
 
 /**
@@ -14,6 +15,8 @@ import { at, StoryFailure } from "./onboarding-drive.mjs";
  * @typedef {Readonly<{ body?: string; headers?: Readonly<Record<string, string>>; method?: string; path?: string }>} Sent one request: its body, the headers beyond the content type and Host, its method and its path
  * @typedef {Readonly<{ code?: unknown; status: number }>} Answer the HTTP status of one request, and the error code its body names, if any
  * @typedef {Pick<import("./measure-node.mjs").Guarded, "root">} Rooted a fixture, by its root folder
+ * @typedef {import("./measure-node.mjs").Guarded} Guarded
+ * @typedef {Readonly<{ argv: ReadonlyArray<string>; code: number | null; error?: unknown; result?: unknown }>} Ran a `maia --json node reach` call: its arguments after `node reach`, its exit code, the error code it printed and its result
  */
 
 /** The confirmed listener's address: a loopback-range private address, so the story runs on one host. */
@@ -123,3 +126,48 @@ export const operation = (method) =>
     payload: { method, parameters: {} },
     protocolVersion: PROTOCOL,
   });
+
+/** The JSON object on the last line of `text` that holds one, if any. @param {string} text @returns {unknown} */
+export const lastJson = (text) => {
+  const line = text
+    .trim()
+    .split("\n")
+    .findLast((each) => each.trim().startsWith("{"));
+  try {
+    return line === undefined ? undefined : JSON.parse(line);
+  } catch {
+    return;
+  }
+};
+
+/**
+ * One `maia --json node reach` call, with `input` on its standard input
+ * when given: what it did (`ran`), and what it printed, which a dry-run's
+ * confirmation reads.
+ * @param {Guarded} fixture @param {ReadonlyArray<string>} argv @param {string} [input]
+ * @returns {Promise<{ printed: string; ran: Ran }>}
+ */
+export const reachRun = async (fixture, argv, input) => {
+  const run = await runProgram(
+    fixture,
+    ["maia", "--json", "node", "reach", ...argv],
+    input === undefined ? {} : { input },
+  );
+  const error = at(lastJson(run.stderr), ["error", "code"]);
+  const result = at(lastJson(run.stdout), ["result", "result"]);
+  return {
+    printed: run.stdout,
+    ran: {
+      argv,
+      code: run.code,
+      ...(error === undefined ? {} : { error }),
+      ...(result === undefined ? {} : { result }),
+    },
+  };
+};
+
+/** What one `maia --json node reach` call did (`reachRun`). @param {Guarded} fixture @param {ReadonlyArray<string>} argv @param {string} [input] */
+export const reachCall = async (fixture, argv, input) => {
+  const { ran } = await reachRun(fixture, argv, input);
+  return ran;
+};

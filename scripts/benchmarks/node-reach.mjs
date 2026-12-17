@@ -26,10 +26,13 @@ import {
   answerOf,
   fileUnder,
   freePort,
+  lastJson,
   loopbackApi,
   operation,
   pathUnder,
   REACH_ADDRESS,
+  reachCall,
+  reachRun,
 } from "./reach-probe.mjs";
 import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 
@@ -53,8 +56,8 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
+ * @typedef {import("./reach-probe.mjs").Ran} Ran
  * @typedef {import("./reach-probe.mjs").Sent} Sent
- * @typedef {Readonly<{ argv: ReadonlyArray<string>; code: number | null; error?: unknown; result?: unknown }>} Ran a `maia --json node reach` call: its arguments after `node reach`, its exit code, the error code it printed and its result
  * @typedef {Readonly<{ api: string; name: string; pid: number; reach: unknown; sockets: ReadonlyArray<string> }>} Stage the Node's PID and loopback API at one point of the run, where it listened and what `maia node reach show` said
  * @typedef {Readonly<{ digest: string; mode: number }>} Bearer the bearer file's permission bits, and the first 16 hex digits of its token's SHA-256
  */
@@ -87,51 +90,6 @@ export const refusedBinds = (port) => [
   ...BINDS.refused.map((host) => `${host}:${String(port)}`),
   `${REACH_ADDRESS}:80`,
 ];
-
-/** The JSON object on the last line of `text` that holds one, if any. @param {string} text @returns {unknown} */
-const lastJson = (text) => {
-  const line = text
-    .trim()
-    .split("\n")
-    .findLast((each) => each.trim().startsWith("{"));
-  try {
-    return line === undefined ? undefined : JSON.parse(line);
-  } catch {
-    return;
-  }
-};
-
-/**
- * One `maia --json node reach` call, with `input` on its standard input
- * when given: what it did (`ran`), and what it printed, which a dry-run's
- * confirmation reads.
- * @param {Guarded} fixture @param {ReadonlyArray<string>} argv @param {string} [input]
- * @returns {Promise<{ printed: string; ran: Ran }>}
- */
-const reachRun = async (fixture, argv, input) => {
-  const run = await runProgram(
-    fixture,
-    ["maia", "--json", "node", "reach", ...argv],
-    input === undefined ? {} : { input },
-  );
-  const error = at(lastJson(run.stderr), ["error", "code"]);
-  const result = at(lastJson(run.stdout), ["result", "result"]);
-  return {
-    printed: run.stdout,
-    ran: {
-      argv,
-      code: run.code,
-      ...(error === undefined ? {} : { error }),
-      ...(result === undefined ? {} : { result }),
-    },
-  };
-};
-
-/** What one `maia --json node reach` call did (`reachRun`). @param {Guarded} fixture @param {ReadonlyArray<string>} argv @param {string} [input] */
-const reachCall = async (fixture, argv, input) => {
-  const { ran } = await reachRun(fixture, argv, input);
-  return ran;
-};
 
 /**
  * A dry-run's printed preview with the last digit of its input digest

@@ -5,7 +5,6 @@ import {
   processTree,
   readyNode,
   recordTime,
-  runProgram,
   tearDown,
 } from "./measure-node.mjs";
 import { at, StoryFailure, storyStep } from "./onboarding-drive.mjs";
@@ -15,6 +14,7 @@ import {
   loopbackApi,
   operation,
   REACH_ADDRESS,
+  reachCall,
 } from "./reach-probe.mjs";
 
 /**
@@ -59,18 +59,10 @@ const sessionCredentials = (pid) => [
  */
 const listenerOn = async (fixture) => {
   const bind = `${REACH_ADDRESS}:${String(await freePort(REACH_ADDRESS))}`;
-  const enabled = await runProgram(fixture, [
-    "maia",
-    "--json",
-    "node",
-    "reach",
-    "enable",
-    bind,
-    "--yes",
-  ]);
-  if (enabled.code !== 0)
+  const { code } = await reachCall(fixture, ["enable", bind, "--yes"]);
+  if (code !== 0)
     throw new StoryFailure(
-      `the Session part's reach on ${bind} exited ${String(enabled.code)}`,
+      `the Session part's reach on ${bind} exited ${String(code)}`,
     );
   return bind;
 };
