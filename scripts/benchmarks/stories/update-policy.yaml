@@ -1,0 +1,13 @@
+id: update-policy
+title: Update policy and pause hold an install
+intent: The update policy reads automatic until a person sets it; a set answers with a receipt of its own, and a repeated command ID replays its receipt and changes nothing; a policy file that names no policy reads as manual and holds an install now; a pause with a reason shows in the updater's state and holds an install now until a resume.
+setup:
+  - node: installed and started, with no updater run yet
+verifier: verifiers/update-policy.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+  commands: 14
+tags:
+  - updates
+  - reliability

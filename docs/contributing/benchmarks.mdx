@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 47 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 48 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1780,6 +1780,36 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   published canary with #587 gave and plant the same run through
   0.1.0-canary.433, published before #587, which fails it. The clock
   (`updater-state`) runs from `maia node start` to the verifier's pass.
+- `update-policy` (row upd.channels): the runner
+  (`update-policy.mjs`) starts a sandboxed Node of the build under test
+  with `maia node start` and follows
+  [Pause, resume and roll back updates](../getting-started/control-updates.mdx).
+  It reads the update policy, sets `notify` and reads it back; sets
+  `notify` again; sets `manual` twice with one `--command-id`; writes a
+  word that names no policy into the default profile's `update-policy`,
+  owner-only, reads the policy and previews an install now
+  (`maia node update apply default --dry-run`); sets `notify` over that
+  file; pauses updates with a reason, reads `maia node update show`,
+  previews an install now again, and resumes. It records each command's
+  exit code, its error's code and message, or the fields of its answer
+  the verifier reads (`MAIA_BENCH_EXPECTED`). The verifier
+  (`stories/verifiers/update-policy.mjs`) checks that each planned step
+  ran once and in order; that the policy reads `automatic` until the
+  set, which answers `notify` at a later revision the next read
+  repeats; that the same policy set again answers a receipt of its own;
+  that the repeated command ID answers the first receipt, marked
+  replayed, and moves no revision; that the file that names no policy
+  reads as `manual`, marked unreadable, and the preview is `blocked`
+  with "The update policy file cannot be read; set the policy again
+  first."; that the pause and the updater's state name its reason and
+  the preview is `blocked` with "Updates are paused; resume updates
+  first."; and that the resume answers not paused. It then asks the
+  live Node for `maia node update show`, which must read not paused,
+  and `maia node update policy show`, which must read `notify` at the
+  last set's revision. Its cases (`stories/cases/update-policy.mjs`)
+  replay a published canary's record and plant a mistake for each
+  check. The clock (`update-policy`) runs from `maia node start` to the
+  verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -2106,7 +2136,8 @@ By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `setup-file`,
 `start-and-send`, `steer`,
-`team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
+`team-roles`, `update-keeps-two`, `update-policy`, `updater-state`,
+`resume-after-restart`
 and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.

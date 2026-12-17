@@ -35,7 +35,7 @@ const LAST_CHECK_TIME = 253_402_300_799_999;
 const FAR_CHECK_TIME = 1e20;
 
 /** The updater state file of the fixture's default profile. @param {Guarded} fixture */
-const stateFileOf = (fixture) =>
+export const stateFileOf = (fixture) =>
   join(
     fixture.root,
     ".local",
