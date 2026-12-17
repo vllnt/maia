@@ -150,8 +150,11 @@ export const boundedPatch = (
   };
 };
 
-/** A Node-private folder for the diff index, removed with its scope. */
-const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
+/** A Node-private scratch folder, such as for the diff index, removed with its scope. */
+const privateIndexFolder = (
+  input: SessionWorktreeServiceInput,
+  prefix = "diff-",
+) => {
   const parent = join(input.nodePrivateRoot, "session-worktrees");
   return input.fileSystem
     .makeDirectory(parent, { mode: 0o700, recursive: true })
@@ -159,7 +162,7 @@ const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
       Effect.andThen(
         input.fileSystem.makeTempDirectoryScoped({
           directory: parent,
-          prefix: "diff-",
+          prefix,
         }),
       ),
       Effect.mapError(() =>
@@ -456,27 +459,64 @@ const checkpointStore = (
   };
 };
 
+/** A scratch object folder that borrows the store's objects, removed with its scope. */
+const scratchObjects = (input: SessionWorktreeServiceInput, objects: string) =>
+  privateIndexFolder(input, "objects-").pipe(
+    Effect.tap((folder) =>
+      input.fileSystem.makeDirectory(join(folder, "info")).pipe(
+        Effect.andThen(
+          input.fileSystem.writeFileString(
+            join(folder, "info", "alternates"),
+            `${objects}\n`,
+          ),
+        ),
+        Effect.mapError(() =>
+          makeNodeRuntimeError(
+            "path_invalid",
+            "The scratch object folder cannot be written.",
+          ),
+        ),
+      ),
+    ),
+  );
+
+/** Git in the worktree, against a given index file; new objects go where `git` says. */
+const gitIn =
+  (live: ShipWorktree) => (arguments_: readonly string[], indexFile?: string) =>
+    runGit(live.git, {
+      args: arguments_,
+      ...(indexFile === undefined ? {} : { indexFile }),
+      rootPath: live.rootPath,
+    }).pipe(Effect.map(answered));
+
+/** Which Session's checkpoints, and the scratch folder new objects go to instead of its store. */
+type CheckpointPlace = {
+  readonly scratch?: string;
+  readonly sessionId: string;
+};
+
 /**
  * Checkpoints' view of a Session worktree: Git there, whose new objects go to
- * the Session's private store, the store itself, a private index and the tree
- * a commit would hold.
+ * the Session's private store, or to the place's scratch folder, the store
+ * itself, a private index and the tree a commit would hold.
  */
 const checkpointWorktree = (
   input: SessionWorktreeServiceInput,
   live: ShipWorktree,
-  sessionId: string,
+  place: CheckpointPlace,
 ): CheckpointWorktree => {
   const access = shipWorktreeAccess(input);
-  const { objects, ...store } = checkpointStore(input, live, sessionId);
-  const stored = { ...live, git: { ...live.git, objectDirectory: objects } };
+  const { objects, ...store } = checkpointStore(input, live, place.sessionId);
+  const into = place.scratch ?? objects;
+  const stored = { ...live, git: { ...live.git, objectDirectory: into } };
   return {
     ...store,
-    git: (arguments_, indexFile) =>
-      runGit(stored.git, {
-        args: arguments_,
-        ...(indexFile === undefined ? {} : { indexFile }),
-        rootPath: live.rootPath,
-      }).pipe(Effect.map(answered)),
+    apart: scratchObjects(input, objects).pipe(
+      Effect.map((scratch) =>
+        checkpointWorktree(input, live, { ...place, scratch }),
+      ),
+    ),
+    git: gitIn(stored),
     index: access.index(),
     pathKind: (path) => pathKind(join(live.rootPath, path)),
     pendingBytes: pendingBytes(live),
@@ -492,7 +532,7 @@ export const checkpointAccess = (
 ): CheckpointAccess => ({
   live: (sessionId) =>
     liveShipWorktree(input, sessionId, archived("using its checkpoints")).pipe(
-      Effect.map((live) => checkpointWorktree(input, live, sessionId)),
+      Effect.map((live) => checkpointWorktree(input, live, { sessionId })),
     ),
   maximumBytes: sessionWorktreePolicy.maximumCheckpointBytes,
 });

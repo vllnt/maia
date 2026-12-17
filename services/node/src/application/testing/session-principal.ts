@@ -255,6 +255,7 @@ const UNUSED_WORKTREE_OPERATIONS = {
     list: unused,
     review: unused,
     rewind: unused,
+    trim: () => Effect.void,
     turn: () => Effect.void,
     undo: unused,
   },

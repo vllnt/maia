@@ -33,6 +33,8 @@ import {
   runGit,
 } from "../testing/fixture.js";
 
+import { type CheckpointAccess, makeSessionCheckpoints } from "./index.js";
+
 // Each test runs real Git processes in a fixture repository.
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -214,6 +216,118 @@ const missing = (path: string) =>
     () => true,
   );
 
+/** Records `count` turn checkpoints one after the other, each after `before` ran. */
+const turns = (
+  fixture: Fixture,
+  sessionId: string,
+  {
+    before = () => Promise.resolve(),
+    count,
+  }: {
+    readonly before?: (index: number) => Promise<void>;
+    readonly count: number;
+  },
+) =>
+  Array.from({ length: count }, (_, index) => index).reduce(
+    (previous, index) =>
+      previous.then(async () => {
+        await before(index);
+        await run(
+          fixture.service.checkpoints.turn(sessionId, `turn_${String(index)}`),
+        );
+      }),
+    Promise.resolve(),
+  );
+
+/** The store's loose objects, as Git counts them. */
+const looseObjects = async (store: string) => {
+  const counted = await runGit(store, ["count-objects"]);
+  return counted.split(" ")[0];
+};
+
+/** The objects of the store no checkpoint reaches, which a trim leaves none of. */
+const unreachable = async (store: string) => {
+  const listed = await runGit(store, ["prune", "--dry-run", "--expire=now"]);
+  return listed.trim();
+};
+
+/** The numbers of the Session's checkpoints, oldest first. */
+const idsOf = async (fixture: Fixture, sessionId: string) => {
+  const checkpoints = await list(fixture, sessionId);
+  return checkpoints.map(({ id }) => id);
+};
+
+/** A Git repository with one commit and an untracked file, as a person clones one into a worktree. */
+const nestedRepository = async (path: string) => {
+  await mkdir(path, { recursive: true });
+  await runGit(path, ["init", "--quiet"]);
+  await writeFile(join(path, "kept.txt"), "committed\n", "utf8");
+  await runGit(path, ["add", "kept.txt"]);
+  await runGit(path, [
+    "-c",
+    "user.name=Nested",
+    "-c",
+    "user.email=nested@example.invalid",
+    "commit",
+    "--quiet",
+    "-m",
+    "nested",
+  ]);
+  await writeFile(join(path, "unsaved.txt"), "unsaved\n", "utf8");
+};
+
+type GitAnswer = Effect.Effect<
+  { readonly exitCode?: number; readonly stdout: string },
+  NodeRuntimeError
+>;
+
+/** Git's answer to a rewrite it failed, or claims it failed. */
+const failedRewrite: GitAnswer = Effect.succeed({ exitCode: 128, stdout: "" });
+
+/**
+ * The fixture's checkpoint access, where `fault` answers each rewrite of the
+ * worktree's files in turn, given its number and the real rewrite: the first
+ * is the rewind's, the second the rollback's.
+ */
+const faultyRewrites = (
+  fixture: Fixture,
+  fault: (rewrite: number, real: GitAnswer) => GitAnswer,
+): CheckpointAccess => {
+  const access = fixture.checkpointAccess;
+  const counted = { rewrites: 0 };
+  return {
+    ...access,
+    live: (sessionId) =>
+      access.live(sessionId).pipe(
+        Effect.map((worktree) => ({
+          ...worktree,
+          git: (arguments_: readonly string[], indexFile?: string) =>
+            arguments_.includes("--reset")
+              ? Effect.suspend(() => {
+                  counted.rewrites += 1;
+                  return fault(
+                    counted.rewrites,
+                    worktree.git(arguments_, indexFile),
+                  );
+                })
+              : worktree.git(arguments_, indexFile),
+        })),
+      ),
+  };
+};
+
+/** Confirms the preview through checkpoints over `access`, and answers the refusal. */
+const rewindRefused = async (access: CheckpointAccess, minted: Preview) =>
+  refusal(
+    makeSessionCheckpoints(access).rewind({
+      checkpointId: "1",
+      checkpointRevision: minted.checkpointRevision,
+      commandId: minted.commandId,
+      sessionId: minted.sessionId,
+      worktreeTree: minted.worktreeTree,
+    }),
+  );
+
 /** Starts the Session and queues a turn, which a rewind waits for. */
 const queueTurn = async (fixture: Fixture, sessionId: string) => {
   const start = { commandId: "command_start", expectedRevision: "1" };
@@ -314,6 +428,7 @@ it("puts the files back and writes no receipt when a turn is queued during the r
     message: expect.stringContaining("put its files back") as unknown,
   });
   expect(await text(root, "README.md")).toBe("later\n");
+  expect(await kinds(fixture, session.id)).toEqual(["turn"]);
 });
 
 /** A turn that starts as an agent's claim does: under the Session's permit, then it edits a file. */
@@ -517,19 +632,12 @@ it("refuses a confirmation once the worktree changed since its preview", async (
 
 it(`keeps the newest ${String(SESSION_CHECKPOINTS_KEPT)} checkpoints in a Node-private store, none in the Project's repository, and drops them all with the worktree`, async () => {
   const fixture = await open();
-  const { session } = await codingSession(fixture);
-  await Array.from(
-    { length: SESSION_CHECKPOINTS_KEPT + 2 },
-    (_, index) => index,
-  ).reduce(
-    (previous, index) =>
-      previous.then(() =>
-        run(
-          fixture.service.checkpoints.turn(session.id, `turn_${String(index)}`),
-        ),
-      ),
-    Promise.resolve(),
-  );
+  const { root, session } = await codingSession(fixture);
+  await turns(fixture, session.id, {
+    before: (index) =>
+      writeFile(join(root, "turn.txt"), `turn ${String(index)}\n`, "utf8"),
+    count: SESSION_CHECKPOINTS_KEPT + 2,
+  });
 
   const kept = await list(fixture, session.id);
   expect(kept).toHaveLength(SESSION_CHECKPOINTS_KEPT);
@@ -541,6 +649,7 @@ it(`keeps the newest ${String(SESSION_CHECKPOINTS_KEPT)} checkpoints in a Node-p
   expect(await checkpointReferences(store)).toHaveLength(
     SESSION_CHECKPOINTS_KEPT,
   );
+  expect(await unreachable(store)).toBe("");
   expect(await checkpointReferences(fixture.repository)).toEqual([]);
   await expect(
     runGit(fixture.repository, ["cat-file", "-e", kept.at(-1)?.revision ?? ""]),
@@ -772,14 +881,13 @@ it.skipIf(process.getuid?.() === 0)(
 
     expect(refused).toMatchObject({
       code: "repository_invalid",
-      message: expect.stringContaining(
-        "checkpoint 2 keeps its files",
-      ) as unknown,
+      message: expect.stringContaining("put its files back") as unknown,
     });
     expect([
       await text(root, "a.txt"),
       await text(root, "z/locked.txt"),
     ]).toEqual(["two\n", "two\n"]);
+    expect(await kinds(fixture, session.id)).toEqual(["turn"]);
   },
 );
 
@@ -1173,4 +1281,149 @@ it("lets a rewind wait for an archive that holds the Session's lock, then refuse
   });
   expect(await text(root, "README.md")).toBe("later\n");
   expect(await run(fixture.service.pruneDue)).toBe(1);
+});
+
+it("refuses a rewind that would replace a nested repository with the checkpoint's file, and keeps the repository's files", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "sub"), "a file\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "sub"));
+  await nestedRepository(join(root, "sub"));
+
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("writes: sub;") as unknown,
+    },
+  );
+  expect(await text(root, "sub/unsaved.txt")).toBe("unsaved\n");
+});
+
+it("refuses a rewind that would replace a folder holding a nested repository with the checkpoint's file", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await writeFile(join(root, "dir"), "a file\n", "utf8");
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await rm(join(root, "dir"));
+  await nestedRepository(join(root, "dir", "sub"));
+
+  expect(await refusal(previewRequest(fixture, session.id, "1"))).toMatchObject(
+    {
+      code: "storage_conflict",
+      message: expect.stringContaining("writes: dir/sub;") as unknown,
+    },
+  );
+  expect(await text(root, "dir/sub/unsaved.txt")).toBe("unsaved\n");
+});
+
+it("previews a rewind without writing to the Session's checkpoint store", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+  await writeFile(join(root, "fresh.txt"), "fresh\n", "utf8");
+  const store = storeOf(fixture, session.id);
+  const before = await looseObjects(store);
+
+  await preview(fixture, session.id, "1");
+  await preview(fixture, session.id, "1");
+
+  expect(await looseObjects(store)).toBe(before);
+});
+
+it.skipIf(process.getuid?.() === 0)(
+  `rewinds to the oldest of ${String(SESSION_CHECKPOINTS_KEPT)} checkpoints without dropping it, and a failed rewind leaves them as they were`,
+  async () => {
+    const fixture = await open();
+    const { root, session } = await codingSession(fixture);
+    await writeFile(join(root, "a.txt"), "one\n", "utf8");
+    await mkdir(join(root, "z"));
+    await writeFile(join(root, "z", "locked.txt"), "one\n", "utf8");
+    await turns(fixture, session.id, { count: SESSION_CHECKPOINTS_KEPT });
+    await writeFile(join(root, "a.txt"), "two\n", "utf8");
+    await writeFile(join(root, "z", "locked.txt"), "two\n", "utf8");
+    const ids = await idsOf(fixture, session.id);
+    const minted = await preview(fixture, session.id, "1");
+
+    // Git can write `a.txt` but no file in `z`, so the rewind fails part way.
+    await chmod(join(root, "z"), 0o555);
+    await refusal(confirm(fixture, minted)).finally(() =>
+      chmod(join(root, "z"), 0o755),
+    );
+    expect(await idsOf(fixture, session.id)).toEqual(ids);
+
+    const again = await previewAs(fixture, {
+      checkpointId: "1",
+      commandId: "command_again",
+      sessionId: session.id,
+    });
+    const done = await confirmed(fixture, again);
+    const after = await idsOf(fixture, session.id);
+    expect(after).toHaveLength(SESSION_CHECKPOINTS_KEPT);
+    expect([after.at(0), after.at(-1)]).toEqual(["1", done.kept]);
+    expect(await text(root, "a.txt")).toBe("one\n");
+  },
+);
+
+it("names the checkpoint that keeps the files when Git fails a rewind and its rollback too", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+  const minted = await preview(fixture, session.id, "1");
+
+  const refused = await rewindRefused(
+    faultyRewrites(fixture, () => failedRewrite),
+    minted,
+  );
+
+  expect(refused).toMatchObject({
+    code: "repository_invalid",
+    message: expect.stringContaining(
+      "nor put all its files back; checkpoint 2 keeps",
+    ) as unknown,
+  });
+  expect(await kinds(fixture, session.id)).toEqual(["turn", "rewind"]);
+});
+
+it("keeps the checkpoint and names it when Git reports a rollback that left the files rewound", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "README.md"), "later\n", "utf8");
+  const minted = await preview(fixture, session.id, "1");
+  // The rewind writes the files yet reports a failure; the rollback writes nothing yet reports success.
+  const access = faultyRewrites(fixture, (rewrite, real) =>
+    rewrite === 1
+      ? real.pipe(Effect.andThen(failedRewrite))
+      : Effect.succeed({ exitCode: 0, stdout: "" }),
+  );
+
+  const refused = await rewindRefused(access, minted);
+
+  expect(refused).toMatchObject({
+    code: "repository_invalid",
+    message: expect.stringContaining("checkpoint 2 keeps") as unknown,
+  });
+  expect(await text(root, "README.md")).toBe("fixture\n");
+  expect(await kinds(fixture, session.id)).toEqual(["turn", "rewind"]);
+});
+
+it("refuses to undo a rewind onto an ignored file where the kept checkpoint writes, and keeps that file", async () => {
+  const fixture = await open();
+  const { root, session } = await codingSession(fixture);
+  await run(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  await writeFile(join(root, "fresh.txt"), "kept work\n", "utf8");
+  const done = await confirmed(
+    fixture,
+    await preview(fixture, session.id, "1"),
+  );
+  await writeFile(join(root, ".gitignore"), "fresh.txt\n", "utf8");
+  await writeFile(join(root, "fresh.txt"), "ignored work\n", "utf8");
+
+  expect(
+    await refusal(fixture.service.checkpoints.undo(session.id, done.kept)),
+  ).toMatchObject({ code: "storage_conflict" });
+  expect(await text(root, "fresh.txt")).toBe("ignored work\n");
 });

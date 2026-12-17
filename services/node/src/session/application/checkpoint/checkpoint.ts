@@ -38,10 +38,7 @@ type Result<TValue> = Effect.Effect<TValue, NodeRuntimeError>;
 
 type Checkpoint = SessionCheckpointListResult["checkpoints"][number];
 
-/**
- * What rewinding to a checkpoint would change, read without writing, and the
- * files outside any checkpoint it would replace.
- */
+/** What rewinding to a checkpoint would change, read without writing. */
 type RewindReview = Pick<
   SessionCheckpointRewindPreviewResult,
   "changes" | "checkpointRevision" | "totalChanges" | "unsaved" | "worktreeTree"
@@ -73,6 +70,8 @@ export type SessionCheckpointPort = {
       | "worktreeTree"
     >,
   ) => Result<string>;
+  /** Drops the oldest checkpoints past the kept number, never `spare`; a failure stays in the log. */
+  readonly trim: (sessionId: string, spare: string) => Effect.Effect<void>;
   readonly undo: (sessionId: string, kept: string) => Result<void>;
 };
 
@@ -239,9 +238,10 @@ const undoUnrecorded = <TValue>(
   );
 
 /**
- * The files, then the receipt, which puts the files back when it fails. It
- * runs to its end once it starts: an interruption between the files and the
- * receipt would leave them rewound with no receipt.
+ * The files, then the receipt, which puts the files back when it fails, then
+ * the trim of the oldest checkpoints, which never drops the one rewound to.
+ * It runs to its end once it starts: an interruption between the files and
+ * the receipt would leave them rewound with no receipt.
  */
 const rewindRecorded = (
   services: CheckpointServices,
@@ -266,6 +266,9 @@ const rewindRecorded = (
           sessionId: parameters.sessionId,
         }),
       ),
+    ),
+    Effect.tap(() =>
+      checkpoints.trim(parameters.sessionId, parameters.checkpointId),
     ),
     Effect.uninterruptible,
   );

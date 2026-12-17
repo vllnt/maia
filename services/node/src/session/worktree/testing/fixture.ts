@@ -22,6 +22,8 @@ import {
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
 import { grantConnectionToProject } from "../../../testing/connection-access.js";
+import type { SessionWorktreeServiceInput } from "../context.js";
+import { checkpointAccess } from "../diff.js";
 import {
   makeSessionWorktreeService,
   type SessionWorktreeService,
@@ -271,24 +273,24 @@ const runnerInput = (input: {
   manager: input.manager,
 });
 
-const makeService = (input: {
+/** What the fixture's worktree service runs on. */
+const serviceInputOf = (input: {
   readonly contain?: SetupContainment;
   readonly database: NodeDatabaseResource;
   readonly inspector: RepositoryInspector["Service"];
   readonly manager: ProcessResourceManagerService;
   readonly root: string;
-}) =>
-  makeSessionWorktreeService({
-    database: input.database,
-    fileSystem: fileSystemService,
-    inspector: input.inspector,
-    manager: input.manager,
-    nodePrivateRoot: join(input.root, "state"),
-    pruneDelayMilliseconds: 0,
-    serve: makeContainedServer(runnerInput(input)),
-    setup: makeSessionWorktreeSetupRunner(runnerInput(input)),
-    worktrees: makeExecutionWorktreeGitAdapter(input),
-  });
+}): SessionWorktreeServiceInput => ({
+  database: input.database,
+  fileSystem: fileSystemService,
+  inspector: input.inspector,
+  manager: input.manager,
+  nodePrivateRoot: join(input.root, "state"),
+  pruneDelayMilliseconds: 0,
+  serve: makeContainedServer(runnerInput(input)),
+  setup: makeSessionWorktreeSetupRunner(runnerInput(input)),
+  worktrees: makeExecutionWorktreeGitAdapter(input),
+});
 
 type CodingFixtureInput = {
   /** Admits, or fails, each process launch: a fault injected at a real boundary. */
@@ -322,8 +324,16 @@ export const makeCodingFixture = async (input: CodingFixtureInput) => {
     acquireDatabase(input.root),
   ]);
   const registered = await registerRepository(database, inspector, repository);
-  const service = makeService({ ...input, database, inspector, manager });
+  const serviceInput = serviceInputOf({
+    ...input,
+    database,
+    inspector,
+    manager,
+  });
+  const service = makeSessionWorktreeService(serviceInput);
   return {
+    /** The service's checkpoint access, which a test may wrap to inject a fault. */
+    checkpointAccess: checkpointAccess(serviceInput),
     connectionId: await createConnection(database, registered.project.id),
     database,
     head,

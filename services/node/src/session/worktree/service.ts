@@ -157,37 +157,23 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<ContainedProcess, NodeRuntimeError, Scope.Scope>;
 };
 
-/** Drops the Session's checkpoints with its worktree; a failure stays in the log. */
-const dropLogged = (
-  input: SessionWorktreeServiceInput,
-  record: SessionWorktreeRecord,
-): Effect.Effect<void> =>
-  dropCheckpointStore(
-    input.fileSystem,
-    checkpointStorePath(input.nodePrivateRoot, record.sessionId),
-  ).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning(
-        "maia.node.session_checkpoint_drop_failed",
-        new Map<string, unknown>([
-          ["code", error.code],
-          ["sessionId", record.sessionId],
-        ]),
-      ),
-    ),
-  );
-
-/** The sweep that runs each Project's teardown and drops its checkpoints, then removes the worktree. */
+/**
+ * The sweep that runs each Project's teardown, removes the worktree, then
+ * drops the Session's checkpoints; a failed drop leaves the removal
+ * unrecorded, so the next sweep drops them again.
+ */
 const pruneDueWithTeardown = (
   input: SessionWorktreeServiceInput,
   checkpoints: SessionCheckpoints,
 ): Effect.Effect<number> =>
-  pruneDue(input, (record) =>
-    teardownBeforeRemoval(input, record).pipe(
-      Effect.andThen(dropLogged(input, record)),
-      Effect.andThen(checkpoints.forget(record.sessionId)),
-    ),
-  );
+  pruneDue(input, {
+    afterRemoval: (record) =>
+      dropCheckpointStore(
+        input.fileSystem,
+        checkpointStorePath(input.nodePrivateRoot, record.sessionId),
+      ).pipe(Effect.andThen(checkpoints.forget(record.sessionId))),
+    teardown: (record) => teardownBeforeRemoval(input, record),
+  });
 
 const runPruning = (
   input: SessionWorktreeServiceInput,

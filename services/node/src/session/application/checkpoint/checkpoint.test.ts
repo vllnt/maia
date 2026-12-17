@@ -147,6 +147,7 @@ const minting = () => {
           state.rewinds += 1;
           return "2";
         }),
+      trim: () => Effect.void,
       undo: () =>
         Effect.fail(
           makeNodeRuntimeError(

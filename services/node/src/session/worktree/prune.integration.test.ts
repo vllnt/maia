@@ -2,7 +2,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
@@ -210,6 +210,26 @@ const archive = Effect.fn("archive")(function* (
 });
 
 const prune = (fixture: Fixture) => live(fixture.service.pruneDue);
+
+/** Where the Node keeps the Session's checkpoints. */
+const checkpointStore = (fixture: Fixture, sessionId: string) =>
+  join(
+    fixture.root,
+    "state",
+    "session-checkpoints",
+    hash(sessionId).slice(0, 40),
+  );
+
+/** Creates a Session with a confirmed setup and one turn's checkpoint; answers it and its store. */
+const checkpointed = Effect.fn("checkpointed")(function* (fixture: Fixture) {
+  const session = yield* create(fixture);
+  yield* confirm(fixture, session.id);
+  yield* live(fixture.service.prepare(session.id));
+  yield* live(fixture.service.checkpoints.turn(session.id, "turn_one"));
+  const store = checkpointStore(fixture, session.id);
+  expect(yield* present(store)).toBe(true);
+  return { session, store };
+});
 
 const present = (path: string) =>
   Effect.promise(() =>
@@ -544,5 +564,44 @@ it.effect(
         ),
       );
       expect(withDevelopment.setupDigest).not.toBe(without.setupDigest);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the Session's checkpoints when the worktree its teardown left cannot be removed",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* withTeardown(
+        () => "printf left > left-behind.txt\n",
+      );
+      const { session, store } = yield* checkpointed(fixture);
+
+      const { pruned, root } = yield* workArchiveAndPrune(fixture, session);
+
+      expect(pruned).toBe(0);
+      expect(yield* present(root)).toBe(true);
+      expect(yield* present(store)).toBe(true);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.skipIf(process.getuid?.() === 0)(
+  "drops the checkpoints of a worktree already removed on a later sweep when the first drop fails",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* withTeardown();
+      const { session, store } = yield* checkpointed(fixture);
+      const stores = join(fixture.root, "state", "session-checkpoints");
+      yield* Effect.promise(() => chmod(stores, 0o555));
+
+      const first = yield* workArchiveAndPrune(fixture, session).pipe(
+        Effect.ensuring(Effect.promise(() => chmod(stores, 0o755))),
+      );
+
+      expect(first.pruned).toBe(0);
+      expect(yield* present(first.root)).toBe(false);
+      expect(yield* present(store)).toBe(true);
+      expect(yield* prune(fixture)).toBe(1);
+      expect(yield* present(store)).toBe(false);
+      expect(yield* prune(fixture)).toBe(0);
     }).pipe(Effect.scoped),
 );
