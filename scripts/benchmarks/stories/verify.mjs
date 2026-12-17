@@ -17,7 +17,7 @@ import { runCommand } from "../../lib/process.mjs";
  * folder holding a `check.mjs`) or a fault of the story did not fire
  * (`MAIA_BENCH_FAULTS`, comma-separated).
  *
- * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
+ * @typedef {Readonly<{ activity?: string; connectionId: string; eventType: string; executor?: { connectionId: string }; id: string; latestTurnState?: string; node?: string; parentSessionId?: string; projectId?: string; commandId?: string; kind?: string; secretName?: string; payload?: { reason?: string; state?: string; turnId?: string }; sessionCursor?: string; state: string }>} Row a row of any list the CLI prints
  * @typedef {Readonly<{ input?: { text: string }; responseText?: string; tokenUsage?: { totalTokens: number } }>} Turn
  * @typedef {Readonly<{ outcome: string; triggerKind: string; turnState?: string }>} Fire
  * @typedef {Readonly<{ role: string; text: string }>} Message one message of a Session's transcript
@@ -240,6 +240,22 @@ export const accounts = () =>
   read("connection", "list")
     .items.filter((item) => item.state === "enabled")
     .map((item) => item.connectionId);
+
+/**
+ * The account holds an active grant to the Project, and to it alone: the
+ * grant `maia setup` adds when it registers a repository.
+ * @param {unknown} connection @param {string} projectId
+ */
+export const activeGrant = (connection, projectId) =>
+  /** @type {ReadonlyArray<{ connectionId?: unknown; scope?: { id?: unknown; kind?: unknown }; state?: unknown }>} */ (
+    read("connection", "grant", "list", "--project", projectId).items
+  ).some(
+    ({ connectionId, scope, state }) =>
+      connectionId === connection &&
+      scope?.kind === "project" &&
+      scope.id === projectId &&
+      state === "active",
+  );
 
 /** After a fault: the Node answers, every Session is healthy and finished, no turn waits and no stop cut one for good. */
 export const settledNode = () => {

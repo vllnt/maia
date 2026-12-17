@@ -727,6 +727,7 @@ const worldOf = (id) =>
   new Map([
     ["backup-and-restore", restoredWorld],
     ["confirm-before-change", confirmTrail],
+    ["first-run", firstRunWorld],
     ["fork", forkWorld],
     ["node-settings", settingsWorld],
     ["parallel-sessions", parallelTrail],
@@ -739,6 +740,46 @@ const worldOf = (id) =>
 
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
+
+/** The first-run Session as `session list` gives it. @param {Record<string, unknown>} [change] */
+const firstRow = (change = {}) =>
+  row("s1", {
+    executor: { connectionId: "conn_1" },
+    projectId: "project_1",
+    ...change,
+  });
+/** The first-run listing with these rows. @param {ReadonlyArray<object>} rows @returns {World} */
+const firstListed = (rows) => [
+  [LIST, list(rows)],
+  ["session list --all", ok("session list", { items: rows })],
+];
+const GRANTS_KEY = "connection grant list --project project_1";
+/** An account's grants as `connection grant list` gives them. @param {Record<string, unknown>} [change] @returns {Reply} */
+const grantsOf = (change = {}) =>
+  ok("connection grant list", {
+    items: [
+      {
+        connectionId: "conn_1",
+        scope: { id: "project_1", kind: "project" },
+        state: "active",
+        ...change,
+      },
+    ],
+  });
+/**
+ * A fresh Node after the quick start: `maia setup --yes` made the
+ * stand-in's account and the repository's Project, granted the one to the
+ * other, and the first Session answered on them.
+ * @type {World}
+ */
+const firstRunWorld = patched(healthyWorld(1), [
+  ...firstListed([firstRow()]),
+  [
+    "project list",
+    ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
+  ],
+  [GRANTS_KEY, grantsOf()],
+]);
 
 /** A folder of the fake CLI's replies to a world. @param {World} world */
 const repliesOf = (world) => {
@@ -3585,4 +3626,91 @@ void test("node-settings without a record of the run is unsupported", () => {
     expected: undefined,
   });
   assert.equal(status, 3, reason ?? "no reason");
+});
+
+/** What a first run that setup or the first Session broke looks like: the reason and the replies to swap in. @type {ReadonlyArray<readonly [RegExp, World]>} */
+const FIRST_RUN_FAILURES = [
+  [/no session survived/u, firstListed([])],
+  [
+    /s1 did not finish its turn/u,
+    firstListed([firstRow({ latestTurnState: "running" })]),
+  ],
+  [
+    /s1 did not finish its turn/u,
+    firstListed([firstRow({ activity: "waiting_approval" })]),
+  ],
+  [
+    /s1 did not finish its turn/u,
+    firstListed([firstRow({ latestTurnState: "failed" })]),
+  ],
+  [/s1 is failed/u, firstListed([firstRow({ state: "failed" })])],
+  [
+    /s1 has no answer with text/u,
+    [[turnKey("s1", true), turn("Describe this repository", "")]],
+  ],
+  [
+    /s1 has no answer with text/u,
+    [[turnKey("s1", true), turn("Describe this repository", " \n")]],
+  ],
+  [
+    /s1 belongs to no Project the Node lists/u,
+    [["project list", ok("project list", { items: [] })]],
+  ],
+  [
+    /s1 belongs to no Project the Node lists/u,
+    firstListed([firstRow({ projectId: "project_2" })]),
+  ],
+  [
+    /s1 runs on no enabled account/u,
+    [["connection list", ok("connection list", { items: [] })]],
+  ],
+  [
+    /s1 runs on no enabled account/u,
+    [
+      [
+        "connection list",
+        ok("connection list", {
+          items: [{ connectionId: "conn_1", state: "disabled" }],
+        }),
+      ],
+    ],
+  ],
+  [
+    /s1 runs on no enabled account/u,
+    firstListed([firstRow({ executor: { connectionId: "conn_2" } })]),
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, ok("connection grant list", { items: [] })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ connectionId: "conn_2" })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ scope: { id: "project_1", kind: "workspace" } })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ scope: { id: "project_2", kind: "project" } })]],
+  ],
+  [
+    /s1's account holds no active grant to its Project/u,
+    [[GRANTS_KEY, grantsOf({ state: "revoked" })]],
+  ],
+];
+
+void test("first-run fails when setup left no account, Project or grant, or the first Session did not answer", () => {
+  FIRST_RUN_FAILURES.forEach(([reason, replies], index) => {
+    const failed = verify("first-run", {
+      world: patched(firstRunWorld, replies),
+    });
+    assert.equal(
+      failed.status,
+      1,
+      `${String(index)}: ${failed.reason ?? "no reason"}`,
+    );
+    assert.match(failed.reason ?? "", reason, String(index));
+  });
 });
