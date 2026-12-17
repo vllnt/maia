@@ -78,6 +78,9 @@ const attach = (managed: ManagedProcess): void => {
   managed.child.stderr.on("data", (chunk: Buffer) => {
     managed.output = boundedOutput(managed.output, chunk);
   });
+  managed.child.stdin.on("error", (error) => {
+    managed.output = boundedOutput(managed.output, Buffer.from(String(error)));
+  });
   managed.child.once("error", (error) => {
     managed.output = boundedOutput(managed.output, Buffer.from(String(error)));
     settle(managed, 1);
@@ -148,8 +151,14 @@ export class SessionProcessManager {
 
   write(id: string, input: string, end: boolean): ProcessSnapshot {
     const managed = this.#requireRunning(id);
-    managed.child.stdin.write(input);
-    if (end) managed.child.stdin.end();
+    const { stdin } = managed.child;
+    if (!stdin.writable || stdin.destroyed) {
+      throw new Error(
+        "The managed process no longer accepts input: its input was ended or its pipe broke.",
+      );
+    }
+    stdin.write(input);
+    if (end) stdin.end();
     return snapshot(managed);
   }
 

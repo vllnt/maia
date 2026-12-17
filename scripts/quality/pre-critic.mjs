@@ -45,8 +45,10 @@ import { changeGrowth, failLines } from "./growth.mjs";
  *   change reaches a package.
  * It runs the generated-file checks, requires a full `pnpm check:changed`
  * pass on HEAD's tree (its stamp, gate-stamp.mjs), which tested every
- * package the change affects, and notes how canary verification proves
- * each story the change touches. It builds and measures nothing.
+ * package the change affects, or without one every check `main` requires
+ * green on HEAD's exact commit in CI (`gh api --paginate`), and notes how
+ * canary verification proves each story the change touches. It builds and
+ * measures nothing.
  */
 
 /** @typedef {Readonly<{ key: string; verdict: string }>} Row */
@@ -251,11 +253,91 @@ const acceptanceFindings = ({ base, description, head, mergeBase, root }) => {
 };
 
 /**
- * The full gate's pass on HEAD's tree, which tested every package the
- * change affects; the quick checks leave a stamp without a time.
- * @param {Readonly<{ dirty: boolean; head: string; scope: string; stamp: Readonly<{ at: string; seconds?: string }> | undefined }>} input
+ * @typedef {Readonly<{ appId?: number | null; conclusion?: string | null; id: number; name: string; status: string }>} CheckRun
+ * @typedef {Readonly<{ context: string; integrationId?: number | null }>} RequiredCheck
+ * @typedef {Readonly<{ error: string } | { required: ReadonlyArray<RequiredCheck>; runs: ReadonlyArray<CheckRun>; total: number }>} CiState
+ * @typedef {Readonly<{ green: true } | { green: false; reason: string }>} CiProof
  */
-export const gateVerdict = ({ dirty, head, scope, stamp }) => {
+
+/**
+ * The newest run of a required check on HEAD, from the app the rule names
+ * when it names one. @param {ReadonlyArray<CheckRun>} runs @param {RequiredCheck} check
+ */
+const latestRun = (runs, { context, integrationId }) =>
+  runs
+    .filter(
+      (run) =>
+        run.name === context &&
+        (typeof integrationId !== "number" || run.appId === integrationId),
+    )
+    .toSorted((first, second) => second.id - first.id)
+    .at(0);
+
+/**
+ * Whether CI proves HEAD in place of the full gate's stamp: the latest run
+ * of every check the base branch requires, from the app the rule names,
+ * succeeded on HEAD's exact commit. A pending, failed or missing check is
+ * no proof, and neither is CI that `gh` failed to read in full.
+ * @param {CiState} ci
+ * @returns {CiProof}
+ */
+export const ciProof = (ci) => {
+  if ("error" in ci)
+    return { green: false, reason: `CI could not be read (${ci.error})` };
+  if (ci.runs.length < ci.total)
+    return {
+      green: false,
+      reason: `GitHub lists ${String(ci.total)} check runs on HEAD and returned ${String(ci.runs.length)}`,
+    };
+  if (ci.required.length === 0)
+    return { green: false, reason: "the base branch requires no check" };
+  const open = ci.required.flatMap((check) => {
+    const latest = latestRun(ci.runs, check);
+    const name = `"${check.context}"`;
+    if (latest === undefined) return [`${name} is missing`];
+    if (latest.status !== "completed") return [`${name} is ${latest.status}`];
+    return latest.conclusion === "success"
+      ? []
+      : [`${name} is ${latest.conclusion ?? "unfinished"}`];
+  });
+  return open.length === 0
+    ? { green: true }
+    : { green: false, reason: open.join(", ") };
+};
+
+/**
+ * The verdict when the full gate left no pass on HEAD's tree: CI stands in
+ * when it proves HEAD, and the finding says why it cannot otherwise.
+ * @param {CiProof | undefined} proof
+ * @param {string} short @param {string} scope
+ */
+const unstampedVerdict = (proof, short, scope) => {
+  if (proof?.green === true)
+    return {
+      findings: [],
+      passed: [
+        `CI passed every required check on ${short}, in place of a full gate pass on its tree: ${scope}.`,
+      ],
+    };
+  const unproven =
+    proof === undefined ? "" : ` CI cannot stand in: ${proof.reason}.`;
+  return {
+    findings: [
+      `Run \`pnpm check:changed\` on ${short}: no full pass on its tree is recorded, and it lints, typechecks, builds and tests ${scope}.${unproven}`,
+    ],
+    passed: [],
+  };
+};
+
+/**
+ * The full gate's pass on HEAD's tree, which tested every package the
+ * change affects; the quick checks leave a stamp without a time. Without
+ * that pass, every required CI check green on HEAD's exact commit stands in
+ * for it (the verdict calls `ci` then and no sooner), and the verdict names
+ * the proof it used.
+ * @param {Readonly<{ ci?: () => CiState; dirty: boolean; head: string; scope: string; stamp: Readonly<{ at: string; seconds?: string }> | undefined }>} input
+ */
+export const gateVerdict = ({ ci, dirty, head, scope, stamp }) => {
   const short = head.slice(0, 9);
   if (dirty) {
     return {
@@ -265,22 +347,84 @@ export const gateVerdict = ({ dirty, head, scope, stamp }) => {
       passed: [],
     };
   }
-  return stamp?.seconds === undefined
-    ? {
-        findings: [
-          `Run \`pnpm check:changed\` on ${short}: no full pass on its tree is recorded, and it lints, typechecks, builds and tests ${scope}.`,
-        ],
-        passed: [],
-      }
-    : {
-        findings: [],
-        passed: [`The full gate passed on ${short} at ${stamp.at}: ${scope}.`],
-      };
+  if (stamp?.seconds !== undefined)
+    return {
+      findings: [],
+      passed: [`The full gate passed on ${short} at ${stamp.at}: ${scope}.`],
+    };
+  return unstampedVerdict(
+    ci === undefined ? undefined : ciProof(ci()),
+    short,
+    scope,
+  );
+};
+
+/** @typedef {(arguments_: ReadonlyArray<string>) => Readonly<{ status: number | null; stderr: string; stdout: string }>} GhRunner */
+
+/**
+ * Every page of a GitHub API read through `gh --paginate`, as the JSON
+ * values its `--jq` query prints, one per line.
+ * @param {GhRunner} gh @param {string} path @param {string} query
+ * @returns {ReadonlyArray<Record<string, unknown>>}
+ */
+const githubValues = (gh, path, query) => {
+  const result = gh(["api", "--paginate", path, "--jq", query]);
+  if (result.status !== 0)
+    throw new Error(result.stderr.trim() || `gh api ${path} failed`);
+  const values = result.stdout
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => /** @type {unknown} */ (JSON.parse(line)));
+  return /** @type {ReadonlyArray<Record<string, unknown>>} */ (values);
+};
+
+/**
+ * The checks `main` requires and every check run on `head`, with the count
+ * GitHub gives for them; one `gh` call per list unless it spans pages.
+ * @param {GhRunner} gh @param {string} head @returns {CiState}
+ */
+export const ciState = (gh, head) => {
+  try {
+    const required = githubValues(
+      gh,
+      "repos/{owner}/{repo}/rules/branches/main?per_page=100",
+      '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | {context, integrationId: .integration_id}',
+    );
+    const listed = githubValues(
+      gh,
+      `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`,
+      "{total: .total_count}, (.check_runs[] | {appId: .app.id, conclusion, id, name, status})",
+    );
+    const totals = listed.flatMap(({ total }) =>
+      typeof total === "number" ? [total] : [],
+    );
+    if (totals.length === 0) throw new Error("no check run count");
+    return {
+      required: /** @type {ReadonlyArray<RequiredCheck>} */ (required),
+      runs: /** @type {ReadonlyArray<CheckRun>} */ (
+        /** @type {unknown} */ (listed.filter((value) => !("total" in value)))
+      ),
+      total: Math.max(...totals),
+    };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
 };
 
 /** @param {Readonly<{ base: string; head: string; root: string }>} input */
 const gateFindings = ({ base, head, root }) =>
   gateVerdict({
+    ci: () =>
+      ciState(
+        (arguments_) =>
+          runCommand({
+            arguments: [...arguments_],
+            command: "gh",
+            cwd: root,
+            timeoutMilliseconds: 60_000,
+          }),
+        head,
+      ),
     dirty: git(root, ["status", "--porcelain"]).trim() !== "",
     head,
     scope: describeScope(
