@@ -161,7 +161,8 @@ const answered = (what, status) => ({
 /** A change that keeps `count` of the Node's reach confirmations. @param {number} count @returns {Change} */
 const confirmations = (count) => ({
   world: (world) => {
-    const listed = replyOf(world, "receipt list --limit 32").body.result.result;
+    const { result } = replyOf(world, "receipt list --limit 32").body;
+    const listed = result.result ?? result;
     const items = /** @type {Array<{ method: string }>} */ (listed?.items);
     const other = items.filter(({ method }) => method !== "node.reach.confirm");
     const reach = items.find(({ method }) => method === "node.reach.confirm");
@@ -170,8 +171,17 @@ const confirmations = (count) => ({
   },
 });
 
-const BIND = "127.0.0.2:41000";
-const API = "127.0.0.1:40200";
+/** `text` as a pattern that matches it as written. @param {string} text */
+const escaped = (text) =>
+  text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+/** A pattern that finds `text` as written. @param {string} text */
+const literally = (text) => new RegExp(escaped(text), "u");
+
+const { bind: BIND, stages: RECORDED } = recorded.record;
+/** The port of the confirmed bind, which each refused bind also asks for. */
+const PORT = BIND.slice(BIND.lastIndexOf(":") + 1);
+const [FIRST, LAST] = [RECORDED[0], RECORDED.at(-1)];
+assert.ok(FIRST !== undefined && LAST !== undefined);
 
 /** Where the Node listened, and what reach said, at each stage. @type {ReadonlyArray<readonly [string, Change, RegExp]>} */
 const STAGE_MISTAKES = [
@@ -199,7 +209,8 @@ const STAGE_MISTAKES = [
     "no listener after the confirmation",
     {
       run: (run) => {
-        stageOf(run, "listening").sockets = ["127.0.0.1:40100"];
+        const listening = stageOf(run, "listening");
+        listening.sockets = [listening.api];
       },
     },
     /at the listening stage the Node listens beyond loopback on \[\]/u,
@@ -208,10 +219,8 @@ const STAGE_MISTAKES = [
     "a listener on another port",
     {
       run: (run) => {
-        stageOf(run, "listening").sockets = [
-          "127.0.0.1:40100",
-          "127.0.0.2:41001",
-        ];
+        const listening = stageOf(run, "listening");
+        listening.sockets = [listening.api, "127.0.0.2:41001"];
       },
     },
     /at the listening stage the Node listens beyond loopback on \["127\.0\.0\.2:41001"\]/u,
@@ -225,7 +234,8 @@ const STAGE_MISTAKES = [
     "no listener after the restart",
     {
       run: (run) => {
-        stageOf(run, "restarted").sockets = [API];
+        const restarted = stageOf(run, "restarted");
+        restarted.sockets = [restarted.api];
       },
     },
     /at the restarted stage the Node listens beyond loopback on \[\]/u,
@@ -265,7 +275,9 @@ const STAGE_MISTAKES = [
         stageOf(run, "listening").api = BIND;
       },
     },
-    /at the listening stage the Node does not listen on its loopback API 127\.0\.0\.2:41000/u,
+    literally(
+      `at the listening stage the Node does not listen on its loopback API ${BIND}`,
+    ),
   ],
   [
     "a loopback API on another address",
@@ -316,7 +328,9 @@ const STAGE_MISTAKES = [
         });
       },
     },
-    /at the restarted stage reach is failed on 127\.0\.0\.2:41000, not listening/u,
+    literally(
+      `at the restarted stage reach is failed on ${BIND}, not listening`,
+    ),
   ],
   [
     "reach listening on another bind",
@@ -373,7 +387,7 @@ const STAGE_MISTAKES = [
     "no restart between the probes and the restarted stage",
     {
       run: (run) => {
-        stageOf(run, "restarted").pid = 4242;
+        stageOf(run, "restarted").pid = FIRST.pid;
       },
     },
     /show no single restart/u,
@@ -383,11 +397,11 @@ const STAGE_MISTAKES = [
     {
       run: (run) => {
         run.stages.forEach((stage) => {
-          stage.pid = 4242;
+          stage.pid = FIRST.pid;
         });
       },
       world: (world) => {
-        replyOf(world, "status").body.result.pid = 4242;
+        replyOf(world, "status").body.result.pid = FIRST.pid;
       },
     },
     /show no single restart/u,
@@ -406,7 +420,7 @@ const STAGE_MISTAKES = [
     {
       run: (run) => {
         run.stages.slice(0, 4).forEach((stage) => {
-          Object.assign(stage, { pid: "4242" });
+          Object.assign(stage, { pid: String(FIRST.pid) });
         });
       },
     },
@@ -481,7 +495,7 @@ const CHANGE_MISTAKES = [
         });
       },
     },
-    /reach on 0\.0\.0\.0:41000 exited 0/u,
+    literally(`reach on 0.0.0.0:${PORT} exited 0`),
   ],
   [
     "a public bind refused with no error code",
@@ -490,7 +504,7 @@ const CHANGE_MISTAKES = [
         delete refusalOf(run, "203.").error;
       },
     },
-    /reach on 203\.0\.113\.10:41000 exited 70 with undefined/u,
+    literally(`reach on 203.0.113.10:${PORT} exited 70 with undefined`),
   ],
   [
     "a named bind that crashed the CLI",
@@ -499,7 +513,7 @@ const CHANGE_MISTAKES = [
         refusalOf(run, "localhost").code = 1;
       },
     },
-    /reach on localhost:41000 exited 1/u,
+    literally(`reach on localhost:${PORT} exited 1`),
   ],
   [
     "a refusal that still applied something",
@@ -508,7 +522,9 @@ const CHANGE_MISTAKES = [
         refusalOf(run, "169.").result = { applied: { state: "listening" } };
       },
     },
-    /reach on 169\.254\.1\.1:41000 exited 70 with configuration_invalid, not a refusal/u,
+    literally(
+      `reach on 169.254.1.1:${PORT} exited 70 with configuration_invalid, not a refusal`,
+    ),
   ],
   [
     "no wildcard bind tried",
@@ -729,10 +745,12 @@ const LIVE_MISTAKES = [
     "another Node than the run's",
     {
       world: (world) => {
-        replyOf(world, "status").body.result.pid = 4242;
+        replyOf(world, "status").body.result.pid = FIRST.pid;
       },
     },
-    /the Node runs as 4242, not the run's 4300/u,
+    literally(
+      `the Node runs as ${String(FIRST.pid)}, not the run's ${String(LAST.pid)}`,
+    ),
   ],
   [
     "the Node listening on a wildcard now",
@@ -752,7 +770,10 @@ const LIVE_MISTAKES = [
         child.sockets.push(BIND);
       },
     },
-    /the Node listens on .*127\.0\.0\.2:41000.*, not loopback alone/u,
+    new RegExp(
+      `the Node listens on .*${escaped(BIND)}.*, not loopback alone`,
+      "u",
+    ),
   ],
   [
     "the Node listening nowhere",
@@ -770,7 +791,7 @@ const LIVE_MISTAKES = [
         nodeOf(proc).sockets.push("127.0.0.1:40300");
       },
     },
-    /not the \["127\.0\.0\.1:40200"\] the run last saw/u,
+    literally(`not the ${JSON.stringify(LAST.sockets)} the run last saw`),
   ],
   [
     "reach still listening now",

@@ -4,26 +4,34 @@
     "processes": [
       {
         "parent": 1,
-        "pid": 4300,
-        "sockets": ["127.0.0.1:40200"]
+        "pid": 2931,
+        "sockets": ["127.0.0.1:43739"]
       },
       {
-        "parent": 4300,
-        "pid": 4301,
+        "parent": 2931,
+        "pid": 2932,
         "sockets": []
       }
     ]
   },
   "record": {
-    "bind": "127.0.0.2:41000",
+    "bind": "127.0.0.2:45529",
     "busy": {
       "confirmed": {
         "code": 0,
         "result": {
           "applied": {
-            "code": "bind_failed",
+            "code": "transport_failed",
             "state": "failed"
-          }
+          },
+          "bind": {
+            "address": "127.0.0.2",
+            "port": 36707
+          },
+          "method": "node.reach.confirm",
+          "receiptId": "receipt_e71ca3e1e99b45698c064f3b4813565f",
+          "replayed": false,
+          "revision": "2"
         }
       },
       "loopback": 0
@@ -33,7 +41,15 @@
       "result": {
         "applied": {
           "state": "listening"
-        }
+        },
+        "bind": {
+          "address": "127.0.0.2",
+          "port": 45529
+        },
+        "method": "node.reach.confirm",
+        "receiptId": "receipt_7642e14a2af4423986d366f93dea5937",
+        "replayed": false,
+        "revision": "1"
       }
     },
     "disabled": {
@@ -41,12 +57,28 @@
       "result": {
         "applied": {
           "state": "off"
-        }
+        },
+        "method": "node.reach.confirm",
+        "receiptId": "receipt_67217bde32bf4003804fddf52319818d",
+        "replayed": false,
+        "revision": "3"
       }
     },
     "previewed": {
       "code": 0,
       "result": {
+        "change": {
+          "bind": {
+            "address": "127.0.0.2",
+            "port": 45529
+          }
+        },
+        "commandId": "command_687d0b950b77471bacff42122680b13e",
+        "inputDigest": "d441f0fe4b4d5c61493390f798ec12443637fdcc9127de516f4213d0418875dc",
+        "proof": "<proof>",
+        "revision": "0",
+        "validUntil": "2026-12-17T04:39:41.872Z",
+        "method": "node.reach.preview",
         "transport": "cleartext-http"
       }
     },
@@ -86,27 +118,27 @@
     ],
     "refused": [
       {
-        "bind": "0.0.0.0:41000",
+        "bind": "0.0.0.0:45529",
         "code": 70,
         "error": "configuration_invalid"
       },
       {
-        "bind": "203.0.113.10:41000",
+        "bind": "203.0.113.10:45529",
         "code": 70,
         "error": "configuration_invalid"
       },
       {
-        "bind": "169.254.1.1:41000",
+        "bind": "169.254.1.1:45529",
         "code": 70,
         "error": "configuration_invalid"
       },
       {
-        "bind": "localhost:41000",
+        "bind": "localhost:45529",
         "code": 64,
         "error": "invalid_argument"
       },
       {
-        "bind": "[::1]:41000",
+        "bind": "[::1]:45529",
         "code": 64,
         "error": "invalid_argument"
       },
@@ -118,80 +150,94 @@
     ],
     "stages": [
       {
-        "api": "127.0.0.1:40100",
+        "api": "127.0.0.1:43739",
         "name": "default",
-        "pid": 4242,
+        "pid": 2654,
         "reach": {
-          "state": "off"
+          "state": "off",
+          "method": "node.reach.show",
+          "revision": "0"
         },
-        "sockets": ["127.0.0.1:40100"]
+        "sockets": ["127.0.0.1:43739"]
       },
       {
-        "api": "127.0.0.1:40100",
+        "api": "127.0.0.1:43739",
         "name": "refused",
-        "pid": 4242,
+        "pid": 2654,
         "reach": {
-          "state": "off"
+          "state": "off",
+          "method": "node.reach.show",
+          "revision": "0"
         },
-        "sockets": ["127.0.0.1:40100"]
+        "sockets": ["127.0.0.1:43739"]
       },
       {
-        "api": "127.0.0.1:40100",
+        "api": "127.0.0.1:43739",
         "name": "previewed",
-        "pid": 4242,
+        "pid": 2654,
         "reach": {
-          "state": "off"
+          "state": "off",
+          "method": "node.reach.show",
+          "revision": "0"
         },
-        "sockets": ["127.0.0.1:40100"]
+        "sockets": ["127.0.0.1:43739"]
       },
       {
-        "api": "127.0.0.1:40100",
+        "api": "127.0.0.1:43739",
         "name": "listening",
-        "pid": 4242,
+        "pid": 2654,
         "reach": {
+          "state": "listening",
           "bind": {
             "address": "127.0.0.2",
-            "port": 41000
+            "port": 45529
           },
-          "state": "listening"
+          "method": "node.reach.show",
+          "revision": "1"
         },
-        "sockets": ["127.0.0.1:40100", "127.0.0.2:41000"]
+        "sockets": ["127.0.0.1:43739", "127.0.0.2:45529"]
       },
       {
-        "api": "127.0.0.1:40200",
+        "api": "127.0.0.1:43739",
         "name": "restarted",
-        "pid": 4300,
+        "pid": 2931,
         "reach": {
+          "state": "listening",
           "bind": {
             "address": "127.0.0.2",
-            "port": 41000
+            "port": 45529
           },
-          "state": "listening"
+          "method": "node.reach.show",
+          "revision": "1"
         },
-        "sockets": ["127.0.0.1:40200", "127.0.0.2:41000"]
+        "sockets": ["127.0.0.1:43739", "127.0.0.2:45529"]
       },
       {
-        "api": "127.0.0.1:40200",
+        "api": "127.0.0.1:43739",
         "name": "busy",
-        "pid": 4300,
+        "pid": 2931,
         "reach": {
+          "code": "transport_failed",
+          "state": "failed",
           "bind": {
             "address": "127.0.0.2",
-            "port": 41100
+            "port": 36707
           },
-          "code": "bind_failed",
-          "state": "failed"
+          "method": "node.reach.show",
+          "revision": "2"
         },
-        "sockets": ["127.0.0.1:40200"]
+        "sockets": ["127.0.0.1:43739"]
       },
       {
-        "api": "127.0.0.1:40200",
+        "api": "127.0.0.1:43739",
         "name": "disabled",
-        "pid": 4300,
+        "pid": 2931,
         "reach": {
-          "state": "off"
+          "state": "off",
+          "method": "node.reach.show",
+          "revision": "3"
         },
-        "sockets": ["127.0.0.1:40200"]
+        "sockets": ["127.0.0.1:43739"]
       }
     ]
   },
@@ -203,8 +249,68 @@
           "ok": true,
           "result": {
             "command": "status",
+            "commit": "9c005e4d72324197a519c99cbdbce43ce8178ce7",
+            "admissionCaps": {
+              "defaultAccountSessions": 2,
+              "maximumActiveSessions": 8
+            },
+            "executorHost": {
+              "bubblewrap": "found",
+              "procEnvironMitigation": {
+                "state": "gateway_only"
+              },
+              "readDenials": "outside_tmp",
+              "socat": "missing",
+              "userNamespaces": "no_nesting"
+            },
+            "hostAuthority": "disabled",
+            "hostHealth": {
+              "cpuCores": 4,
+              "cpuUsedPercent": 40.76305220883534,
+              "diskFreeGib": 83.15207290649414,
+              "diskFreePercent": 57.60484100370156,
+              "diskPressure": "ok",
+              "diskTotalGib": 144.34910583496094,
+              "loadPerCpu": 0.285,
+              "memoryAvailableGib": 13.916118621826172,
+              "memoryAvailablePercent": 89.15767153559754,
+              "memoryTotalGib": 15.608436584472656,
+              "observedAt": "2026-12-17T04:39:17.728Z",
+              "pressure": {
+                "level": "ok",
+                "resources": []
+              }
+            },
+            "hostName": "<host>",
+            "instanceId": "instance_661151be25814dd3a6ad9af2c1232c0e",
             "lifecycle": "ready",
-            "pid": 4300
+            "pid": 2931,
+            "processResources": {
+              "admission": {
+                "capacity": 128,
+                "state": "available",
+                "usedTrees": 0
+              },
+              "capability": {
+                "hardLimitEnforcement": "enforced",
+                "mode": "hard_containment",
+                "releaseQualified": false
+              },
+              "nextStep": "none",
+              "pressure": "healthy",
+              "warningTrees": 0
+            },
+            "profile": "default",
+            "storage": {
+              "events": {
+                "excessBytes": 0,
+                "oldestAgeMs": 9344
+              },
+              "integrity": "ok",
+              "journalMode": "wal",
+              "schemaVersion": 157
+            },
+            "version": "0.1.0-canary.419"
           }
         }
       }
@@ -215,9 +321,11 @@
         "body": {
           "ok": true,
           "result": {
-            "command": "node reach show",
+            "command": "node.reach.show",
             "result": {
-              "state": "off"
+              "state": "off",
+              "method": "node.reach.show",
+              "revision": "3"
             }
           }
         }
@@ -229,47 +337,43 @@
         "body": {
           "ok": true,
           "result": {
-            "command": "receipt list",
-            "result": {
-              "items": [
-                {
-                  "method": "node.reach.confirm",
-                  "receiptId": "receipt_1",
-                  "state": "succeeded",
-                  "target": {
-                    "id": "node",
-                    "type": "node.reach"
-                  }
-                },
-                {
-                  "method": "node.reach.confirm",
-                  "receiptId": "receipt_2",
-                  "state": "succeeded",
-                  "target": {
-                    "id": "node",
-                    "type": "node.reach"
-                  }
-                },
-                {
-                  "method": "node.reach.confirm",
-                  "receiptId": "receipt_3",
-                  "state": "succeeded",
-                  "target": {
-                    "id": "node",
-                    "type": "node.reach"
-                  }
-                },
-                {
-                  "method": "node.setup.apply",
-                  "receiptId": "receipt_4",
-                  "state": "succeeded",
-                  "target": {
-                    "id": "node",
-                    "type": "node.reach"
-                  }
+            "command": "receipt.list",
+            "count": 3,
+            "items": [
+              {
+                "commandId": "command_c413ff17f9af4954bef657b88477cc0a",
+                "createdAt": "2026-12-17T04:39:16.858Z",
+                "method": "node.reach.confirm",
+                "receiptId": "receipt_67217bde32bf4003804fddf52319818d",
+                "state": "succeeded",
+                "target": {
+                  "id": "reach",
+                  "type": "node"
                 }
-              ]
-            }
+              },
+              {
+                "commandId": "command_5d10c1f3ab124160afe5270f04cf9e47",
+                "createdAt": "2026-12-17T04:39:15.730Z",
+                "method": "node.reach.confirm",
+                "receiptId": "receipt_e71ca3e1e99b45698c064f3b4813565f",
+                "state": "succeeded",
+                "target": {
+                  "id": "reach",
+                  "type": "node"
+                }
+              },
+              {
+                "commandId": "command_a3d0df0b22304373875f1d77786afe5e",
+                "createdAt": "2026-12-17T04:39:12.589Z",
+                "method": "node.reach.confirm",
+                "receiptId": "receipt_7642e14a2af4423986d366f93dea5937",
+                "state": "succeeded",
+                "target": {
+                  "id": "reach",
+                  "type": "node"
+                }
+              }
+            ]
           }
         }
       }
