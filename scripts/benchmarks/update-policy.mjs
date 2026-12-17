@@ -15,7 +15,8 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  * the build under test, as control-updates.mdx describes, the runner
  *
  * - reads the default policy, sets `notify` and reads it back;
- * - sets `notify` again, then sets `manual` twice with one command ID;
+ * - sets `notify` again, then sets `manual` twice with one command ID,
+ *   at the revision that set left, as a retry repeats its first attempt;
  * - writes a word that names no policy into the policy file, reads the
  *   policy, and previews an install now;
  * - sets the policy again, pauses updates with a reason, reads the
@@ -95,7 +96,15 @@ const policySteps = async (fixture) => {
   const set = await update(fixture, "policy", "set", "notify");
   const shownSet = await update(fixture, "policy", "show");
   const same = await update(fixture, "policy", "set", "notify");
-  const once = ["policy", "set", "manual", "--command-id", REPEATED];
+  const once = [
+    "policy",
+    "set",
+    "manual",
+    "--command-id",
+    REPEATED,
+    "--expected-revision",
+    String(same.result?.revision),
+  ];
   const first = await update(fixture, ...once);
   const repeated = await update(fixture, ...once);
   const shownRepeated = await update(fixture, "policy", "show");

@@ -1785,7 +1785,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   with `maia node start` and follows
   [Pause, resume and roll back updates](../getting-started/control-updates.mdx).
   It reads the update policy, sets `notify` and reads it back; sets
-  `notify` again; sets `manual` twice with one `--command-id`; writes a
+  `notify` again; sets `manual` twice with one `--command-id` at the revision the last
+  set left, as a retry repeats its first attempt; writes a
   word that names no policy into the default profile's `update-policy`,
   owner-only, reads the policy and previews an install now
   (`maia node update apply default --dry-run`); sets `notify` over that
@@ -1799,10 +1800,10 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   repeats; that the same policy set again answers a receipt of its own;
   that the repeated command ID answers the first receipt, marked
   replayed, and moves no revision; that the file that names no policy
-  reads as `manual`, marked unreadable, and the preview is `blocked`
-  with "The update policy file cannot be read; set the policy again
+  reads as `manual`, marked unreadable, and the Node holds the preview, `storage_conflict` with exit 70,
+  and "The update policy file cannot be read; set the policy again
   first."; that the pause and the updater's state name its reason and
-  the preview is `blocked` with "Updates are paused; resume updates
+  the Node holds the preview the same way, with "Updates are paused; resume updates
   first."; and that the resume answers not paused. It then asks the
   live Node for `maia node update show`, which must read not paused,
   and `maia node update policy show`, which must read `notify` at the

@@ -37,6 +37,10 @@ const PLANNED = [
 /** The pause's reason the runner gave. */
 const REASON = "release freeze";
 
+/** The code and exit of the Node's hold on an install now. */
+const HELD = "storage_conflict";
+const HELD_EXIT = 70;
+
 /** What the Node says when it holds an install now, by cause (control.ts). */
 const UNREADABLE =
   "The update policy file cannot be read; set the policy again first.";
@@ -127,14 +131,14 @@ const checkReceipts = (answered) => {
 };
 
 /**
- * An install-now preview refused for `cause`, with the docs' sentence.
+ * An install-now preview the Node held, with the docs' sentence.
  * @param {ReadonlyMap<string, Outcome>} steps @param {string} name @param {string} message
  */
 const checkRefused = (steps, name, message) => {
   const outcome = steps.get(name);
   expect(
-    outcome?.exit !== 0 && outcome?.code === "blocked",
-    `${name} exited ${shown(outcome?.exit)} with ${shown(outcome?.code ?? "no error")}, not a blocked refusal`,
+    outcome?.exit === HELD_EXIT && outcome.code === HELD,
+    `${name} exited ${shown(outcome?.exit)} with ${shown(outcome?.code ?? "no error")}, not ${String(HELD_EXIT)} with ${HELD}`,
   );
   expect(
     outcome?.message === message,
