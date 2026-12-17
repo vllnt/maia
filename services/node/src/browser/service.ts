@@ -58,11 +58,11 @@ import {
 import { systemBrowserMemory } from "./memory.js";
 import { BROWSER_VIEWPORT, type BrowserClosure } from "./policy.js";
 import {
+  makePreviews,
   type PreviewEnding,
   type Previews,
   type PreviewServers,
   startPreview,
-  stopAllPreviews,
   stopEndedPreview,
   stopPreview,
 } from "./preview.js";
@@ -674,24 +674,18 @@ const releaseEndedSession =
     );
 
 /** The service's dev server previews, which its scope stops as it ends. */
-const makePreviews = (
+const previewsOf = (
   { database, previewServers, semaphore }: BrowserServiceInput,
   host: BrowserHostService,
 ): Effect.Effect<Previews, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const previews: Previews = {
-      ...(previewServers === undefined ? {} : { previewServers }),
-      host,
-      lock: yield* Semaphore.make(1),
-      onEnded: recordPreviewEnding({ database, semaphore }),
-      probe: systemPortProbe,
-      readLeases: (sessionId) => listSessionPortLeases(database, sessionId),
-      running: new Map(),
-      scope: yield* Effect.scope,
-    };
-    yield* Effect.addFinalizer(() => stopAllPreviews(previews));
-    return previews;
+  makePreviews({
+    ...(previewServers === undefined ? {} : { previewServers }),
+    host,
+    onEnded: recordPreviewEnding({ database, semaphore }),
+    probe: systemPortProbe,
+    readLeases: (sessionId) => listSessionPortLeases(database, sessionId),
   });
+
 /**
  * The browser service over a Node database: it owns the host for the life
  * of its scope and records a receipt for every browser mutation, on the
@@ -706,7 +700,7 @@ export const makeBrowserService = (
       ...hostInput,
       onClosed: recordClosure({ database, semaphore }),
     });
-    const previews = yield* makePreviews(input, host);
+    const previews = yield* previewsOf(input, host);
     const context: ServiceContext = {
       artifactDirectory,
       database,

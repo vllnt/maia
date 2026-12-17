@@ -1,1 +1,6 @@
-export { compareVersions, isNewer, isVersion } from "./semver.js";
+export {
+  compareVersions,
+  isBoundedVersion,
+  isNewer,
+  isVersion,
+} from "./semver.js";
