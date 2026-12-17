@@ -19,7 +19,7 @@ import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {Readonly<{ ms: number; settings: ReadonlyArray<string> }>} Sample one run's time and the settings its Node needed
- * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills and what one run does
+ * @typedef {Readonly<{ act: (ready: Ready) => Promise<Readonly<Record<string, string>> | void>; note: string; prepare?: (fixture: Guarded) => Promise<void>; series: string; story: string }>} VerifiedStory the story, its steps before the verifier (resolving with any environment the verifier needs beyond the fixture's), the series its clock fills, what one run does, and any step on the fixture before its Node first starts
  */
 
 /** A story's verifier. @param {string} story */
@@ -171,8 +171,8 @@ export const createProject = async (fixture, { commandId, name }) => {
  * @param {VerifiedStory} story @param {Options["product"]} product
  * @returns {Promise<Sample>}
  */
-const once = async ({ act, story }, product) => {
-  const ready = await readyNode(product === undefined ? {} : { product });
+const once = async ({ act, prepare, story }, product) => {
+  const ready = await readyNode({ prepare, product });
   try {
     const began = Date.now();
     const own = await act(ready);
@@ -184,20 +184,22 @@ const once = async ({ act, story }, product) => {
 };
 
 /**
- * The KPI of a verified story: `runs` runs, each on its own fresh root. It
- * names the story it verifies, so a check can tell which KPIs run their
- * story's own verifier.
- * @param {VerifiedStory} story
+ * The KPI of a story its verifier judges: `runs` runs in turn, each a
+ * `sample` on its own fresh root that runs the story's verifier. It names
+ * the story it verifies, so a check can tell which KPIs run their story's
+ * own verifier.
+ * @param {Readonly<{ note: string; series: string; story: string }>} story the story, what one run does and the series its clock fills
+ * @param {(product: Options["product"]) => Promise<Sample>} sample
  * @returns {((options: Options) => Promise<Measured>) & Readonly<{ verifies: string }>}
  */
-export const verifiedKpi = (story) =>
+export const verifiedRuns = (story, sample) =>
   verifying(story.story, async ({ product, runs }) => {
     const loads = /** @type {number[]} */ ([]);
     const samples = await Array.from({ length: runs }).reduce(
       (/** @type {Promise<Sample[]>} */ previous) =>
         previous.then(async (done) => {
           loads.push(load1());
-          return [...done, await once(story, product)];
+          return [...done, await sample(product)];
         }),
       Promise.resolve([]),
     );
@@ -215,3 +217,10 @@ export const verifiedKpi = (story) =>
       settings: [...new Set(samples.flatMap(({ settings }) => settings))],
     };
   });
+
+/**
+ * The KPI of a verified story: each run is a fresh, set-up Node (`once`).
+ * @param {VerifiedStory} story
+ */
+export const verifiedKpi = (story) =>
+  verifiedRuns(story, (product) => once(story, product));

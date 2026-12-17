@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -298,17 +298,21 @@ export const memoryOf = (pid, root, proc = "/proc") => {
 };
 
 /**
- * Stops the Node and anything left from it, removes the fixture, then
- * releases its guard.
+ * Stops the Node, every Node the fixture still tracks and anything left
+ * from them, removes the fixture, then releases its guard.
  * @param {Guarded} fixture @param {RunningNode} [node]
  */
 export const tearDown = async (fixture, node) => {
   try {
     if (node?.child !== undefined) await stop(node.child);
-    else if (node !== undefined) {
-      await stopNode(node.pid);
-      forget(fixture, node.pid);
-    }
+    // A Node the fixture forgot has stopped, and its PID may name another
+    // process by now; a Node it still tracks, such as one a story started
+    // after `node`, gets SIGTERM and time to exit before the SIGKILL below.
+    await [...fixture.nodes].reduce(async (previous, pid) => {
+      await previous;
+      await stopNode(pid);
+      forget(fixture, pid);
+    }, Promise.resolve());
   } finally {
     fixture.nodes.forEach((pid) => {
       try {
@@ -515,32 +519,89 @@ export const sandboxFixture = async (product) => {
 };
 
 /**
- * Runs one of the fixture's programs in its repository; resolves with the
- * exit code and the end of its output. A program still running after two
- * minutes gets SIGKILL.
- * @param {Guarded} fixture @param {string} program @param {ReadonlyArray<string>} arguments_
- * @returns {Promise<{ code: number | null; output: string }>}
+ * Sends SIGKILL to `child` if it still runs after `deadline` ms; `clear`
+ * cancels that, and `timedOut` tells whether it happened.
+ * @param {ChildProcess} child @param {number} deadline
  */
-const runProgram = (fixture, program, arguments_) => {
-  const child = spawn(join(fixture.bin, program), arguments_, {
-    cwd: fixture.repository,
-    env: fixture.environment,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const seen = { output: "" };
-  const collect = (/** @type {Buffer} */ chunk) => {
-    seen.output = (seen.output + chunk.toString("utf8")).slice(-4000);
-  };
-  child.stdout.on("data", collect);
-  child.stderr.on("data", collect);
-  const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
-  return new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (code) => {
+const killAt = (child, deadline) => {
+  const state = { timedOut: false };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    child.kill("SIGKILL");
+  }, deadline);
+  return {
+    clear: () => {
       clearTimeout(timer);
-      resolve({ code, output: seen.output });
+    },
+    timedOut: () => state.timedOut,
+  };
+};
+
+/**
+ * What a spawned program printed once it exits: its exit code, its whole
+ * standard output, the end of its standard error, and whether it still
+ * ran at its deadline (two minutes unless given), when it gets SIGKILL
+ * (`killAt`). A program that closes its standard input unread raises no
+ * error; any other failure to write the input does.
+ * @param {ChildProcess} child @param {number} [deadline]
+ * @returns {Promise<{ code: number | null; stderr: string; stdout: string; timedOut: boolean }>}
+ */
+const printedBy = (child, deadline = 120_000) => {
+  const failed = /** @type {{ error?: NodeJS.ErrnoException }} */ ({});
+  child.stdin?.on("error", (/** @type {NodeJS.ErrnoException} */ error) => {
+    if (error.code !== "EPIPE") failed.error = error;
+  });
+  const streams = [child.stdout, child.stderr].map((stream) =>
+    stream === null ? Promise.resolve([]) : stream.toArray(),
+  );
+  const kill = killAt(child, deadline);
+  return new Promise((resolve, reject) => {
+    child.once("error", (error) => {
+      kill.clear();
+      reject(error);
+    });
+    child.once("close", (code) => {
+      kill.clear();
+      Promise.all(streams)
+        .then(([out = [], error = []]) => {
+          if (failed.error !== undefined) throw failed.error;
+          resolve({
+            code,
+            stderr: Buffer.concat(error).toString("utf8").slice(-4000),
+            stdout: Buffer.concat(out).toString("utf8"),
+            timedOut: kill.timedOut(),
+          });
+        })
+        .catch(reject);
     });
   });
+};
+
+/**
+ * Runs a program in the fixture's repository with its environment
+ * (`printedBy`): `command` holds the program, one of the fixture's by name
+ * or any by absolute path, then its arguments; `input`, when given, goes
+ * to its standard input, and `deadline` bounds how long it may run.
+ * @param {Pick<Guarded, "bin" | "environment" | "repository">} fixture @param {readonly [string, ...string[]]} command
+ * @param {Readonly<{ deadline?: number; input?: string }>} [options]
+ */
+export const runProgram = (
+  fixture,
+  [program, ...arguments_],
+  { deadline, input } = {},
+) => {
+  const child = spawn(
+    isAbsolute(program) ? program : join(fixture.bin, program),
+    arguments_,
+    {
+      cwd: fixture.repository,
+      env: fixture.environment,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    },
+  );
+  const printed = printedBy(child, deadline);
+  child.stdin?.end(input);
+  return printed;
 };
 
 /**
@@ -551,10 +612,14 @@ const runProgram = (fixture, program, arguments_) => {
  */
 export const startDocumented = async (fixture) => {
   const spawnedAt = Date.now();
-  const { code, output } = await runProgram(fixture, "maia", ["node", "start"]);
+  const { code, stderr, stdout } = await runProgram(fixture, [
+    "maia",
+    "node",
+    "start",
+  ]);
   if (code !== 0)
     throw new StoryFailure(
-      `maia node start exited ${String(code)}: ${output.trim().slice(-400)}`,
+      `maia node start exited ${String(code)}: ${`${stderr}${stdout}`.trim().slice(-400)}`,
     );
   const pid = at(await cli(fixture, ["status"]), ["pid"]);
   if (typeof pid !== "number")
@@ -626,7 +691,7 @@ export const signalNode = async ({ pid }, signal) => {
  * @param {Guarded} fixture @param {boolean} published @param {Readonly<{ hostAuthority: boolean; loadLimitOff: boolean; wide: boolean }>} options
  * @returns {Promise<string[]>} the settings
  */
-const configure = async (
+export const configure = async (
   fixture,
   published,
   { hostAuthority, loadLimitOff, wide },
@@ -754,11 +819,13 @@ const setUpNode = async (fixture, state, { published, warm, wide }) => {
  * when the host cannot run the agent sandbox; for the published packages,
  * the Node then starts again with host authority allowed, and the settings
  * say so. `product` runs installed programs in place of this checkout's
- * build; `wide` lets 64 Sessions stay open.
- * @param {Readonly<{ product?: Product; warm?: boolean; wide?: boolean }>} [options]
+ * build; `wide` lets 64 Sessions stay open; `prepare` runs on the fixture
+ * before its Node first starts.
+ * @param {Readonly<{ prepare?: (fixture: Guarded) => Promise<void>; product?: Product; warm?: boolean; wide?: boolean }>} [options]
  * @returns {Promise<Ready>}
  */
 export const readyNode = async ({
+  prepare,
   product,
   warm = false,
   wide = false,
@@ -767,6 +834,7 @@ export const readyNode = async ({
   /** @type {{ node?: RunningNode }} */
   const state = {};
   try {
+    await prepare?.(fixture);
     return await setUpNode(fixture, state, {
       published: product !== undefined,
       warm,

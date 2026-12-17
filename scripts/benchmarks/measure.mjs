@@ -55,6 +55,7 @@ import {
   tearDown,
   TEST_MODE,
 } from "./measure-node.mjs";
+import { nodeSettings } from "./node-settings.mjs";
 import {
   at,
   cannotDrive,
@@ -68,6 +69,7 @@ import {
 import { packBuild } from "./packed-build.mjs";
 import { parallelSessions } from "./parallel-sessions.mjs";
 import { providerConnect } from "./provider-connect.mjs";
+import { releaseChannels } from "./release-channels.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
 import { sandbox } from "./sandbox-story.mjs";
 import { secrets } from "./secrets.mjs";
@@ -1154,6 +1156,17 @@ export const KPIS = {
     runs: 1,
     warmup: 0,
   },
+  ["node-settings"]: {
+    budgets: [
+      p95Of("node-settings", "wallSeconds", {
+        series: "settings",
+        toUnit: MS,
+      }),
+    ],
+    measure: nodeSettings,
+    runs: 3,
+    warmup: 0,
+  },
   ["parallel-sessions"]: {
     budgets: [
       p95Of("parallel-sessions", "wallSeconds", {
@@ -1171,6 +1184,17 @@ export const KPIS = {
     ],
     measure: verifying("provider-connect", providerConnect),
     runs: 5,
+    warmup: 0,
+  },
+  ["release-channels"]: {
+    budgets: [
+      p95Of("release-channels", "wallSeconds", {
+        series: "release-channels",
+        toUnit: MS,
+      }),
+    ],
+    measure: releaseChannels,
+    runs: 1,
     warmup: 0,
   },
   ["remote-node"]: {
