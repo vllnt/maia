@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Deferred, Duration, Effect, Exit, Fiber, Semaphore } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -35,85 +35,91 @@ const pass = (gate: Gate | undefined) =>
         Effect.andThen(Deferred.await(gate.release)),
       );
 
+type GateKey = "admit" | "close" | "probe" | "revoke" | "spawn";
+
 /**
- * Dev servers, port probes and a browser host the test drives: a server
- * listens on its Session's port once spawned, unless its Session is in
- * `silent`, and each gate holds one step of one Session's start.
+ * Dev servers, port probes and a browser host the test drives. Each spawn
+ * gets its own ID in `alive` until its close ends; a server listens on its
+ * Session's port once spawned, unless its Session is in `silent`. A gate
+ * holds one step of one Session once.
  */
 type World = {
-  readonly alive: Set<string>;
-  readonly gates: {
-    allow?: { readonly gate: Gate; readonly sessionId: string };
-    probe?: { readonly gate: Gate; readonly port: number };
-    spawn?: { readonly gate: Gate; readonly sessionId: string };
-  };
+  readonly admitted: Map<string, number>;
+  readonly alive: Set<number>;
+  readonly gates: Map<GateKey, { readonly gate: Gate; readonly key: string }>;
   readonly listening: Set<number>;
+  mostAlive: number;
   readonly silent: Set<string>;
   spawns: number;
 };
 
-const takeGate = <TKey extends keyof World["gates"]>(
-  world: World,
-  key: TKey,
-  matches: (entry: NonNullable<World["gates"][TKey]>) => boolean,
-): Gate | undefined => {
-  const entry = world.gates[key];
-  if (entry === undefined || !matches(entry)) return undefined;
-  world.gates[key] = undefined;
+const gateOf = (world: World, step: GateKey, key: string): Gate | undefined => {
+  const entry = world.gates.get(step);
+  if (entry?.key !== key) return undefined;
+  world.gates.delete(step);
   return entry.gate;
 };
 
+const spawn = (world: World, sessionId: string, port: number) =>
+  Effect.sync(() => {
+    world.spawns += 1;
+    const id = world.spawns;
+    world.alive.add(id);
+    world.mostAlive = Math.max(world.mostAlive, world.alive.size);
+    if (!world.silent.has(sessionId)) world.listening.add(port);
+    return id;
+  });
+
 const serversOf = (world: World): PreviewServers => ({
   start: (sessionId, port) =>
-    pass(
-      takeGate(world, "spawn", (entry) => entry.sessionId === sessionId),
-    ).pipe(
+    pass(gateOf(world, "spawn", sessionId)).pipe(
       Effect.andThen(
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            world.spawns += 1;
-            world.alive.add(sessionId);
-            if (!world.silent.has(sessionId)) world.listening.add(port);
-          }),
-          () =>
-            Effect.sync(() => {
-              world.alive.delete(sessionId);
-              world.listening.delete(port);
-            }),
+        Effect.acquireRelease(spawn(world, sessionId, port), (id) =>
+          pass(gateOf(world, "close", sessionId)).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                world.alive.delete(id);
+                world.listening.delete(port);
+              }),
+            ),
+          ),
         ),
       ),
       Effect.as({ exit: Effect.never }),
     ),
 });
 
+const hostOf = (world: World): Previews["host"] => ({
+  allowPreview: (sessionId, port) =>
+    port === undefined
+      ? pass(gateOf(world, "revoke", sessionId)).pipe(
+          Effect.andThen(Effect.sync(() => world.admitted.delete(sessionId))),
+        )
+      : pass(gateOf(world, "admit", sessionId)).pipe(
+          Effect.andThen(
+            Effect.sync(() => world.admitted.set(sessionId, port)),
+          ),
+        ),
+});
+
 const makePreviews = Effect.gen(function* () {
   const world: World = {
+    admitted: new Map(),
     alive: new Set(),
-    gates: {},
+    gates: new Map(),
     listening: new Set(),
+    mostAlive: 0,
     silent: new Set(),
     spawns: 0,
   };
   const previews: Previews = {
-    host: {
-      allowPreview: (sessionId, port) =>
-        port === undefined
-          ? pass(
-              takeGate(
-                world,
-                "allow",
-                (entry) => entry.sessionId === sessionId,
-              ),
-            )
-          : Effect.void,
-    },
-    lock: yield* Semaphore.make(1),
+    host: hostOf(world),
     onEnded: () => Effect.void,
     previewServers: serversOf(world),
     probe: {
       free: () => Effect.succeed(true),
       listening: (port) =>
-        pass(takeGate(world, "probe", (entry) => entry.port === port)).pipe(
+        pass(gateOf(world, "probe", String(port))).pipe(
           Effect.map(() => world.listening.has(port)),
         ),
     },
@@ -125,74 +131,71 @@ const makePreviews = Effect.gen(function* () {
         },
       },
     ],
-    running: new Map(),
     scope: yield* Effect.scope,
-    starting: new Map(),
+    slots: new Map(),
   };
   return { previews, world };
 });
 
+type Fixture = Effect.Success<typeof makePreviews>;
+
 const start = (previews: Previews, sessionId: string) =>
   startPreview(previews, sessionId, `lease_${sessionId}`);
 
+const holdAt = (fixture: Fixture, step: GateKey, key: string) =>
+  Effect.tap(makeGate, (gate) =>
+    Effect.sync(() => fixture.world.gates.set(step, { gate, key })),
+  );
+
 /** Forks a start whose server never listens and waits until it spawned. */
-const hungStart = (
-  { previews, world }: Effect.Success<typeof makePreviews>,
-  sessionId: string,
-) =>
+const hungStart = ({ previews, world }: Fixture, sessionId: string) =>
   Effect.gen(function* () {
     world.silent.add(sessionId);
+    const spawned = world.spawns + 1;
     const fiber = yield* Effect.forkChild(start(previews, sessionId));
     yield* Effect.yieldNow.pipe(
-      Effect.repeat({ until: () => world.alive.has(sessionId) }),
+      Effect.repeat({ until: () => world.alive.has(spawned) }),
     );
     return fiber;
   });
 
-const stopsBeforeSpawn = (
-  prepare: (
-    fixture: Effect.Success<typeof makePreviews>,
-    gate: Gate,
-  ) => Effect.Effect<void>,
-  spawnsBefore = 0,
-) =>
+/** Nothing runs or waits once every preview stopped. */
+const expectNoPreview = ({ previews, world }: Fixture) => {
+  expect(world.alive).toEqual(new Set());
+  expect(world.admitted).toEqual(new Map());
+  expect(previews.slots.size).toBe(0);
+};
+
+/** A stop while the start waits at `step` ends it before it spawns, without letting the step on. */
+const stopBeforeSpawn = (step: "probe" | "spawn", key: string) =>
   Effect.gen(function* () {
     const fixture = yield* makePreviews;
-    const gate = yield* makeGate;
-    yield* prepare(fixture, gate);
+    const gate = yield* holdAt(fixture, step, key);
     const fiber = yield* Effect.forkChild(start(fixture.previews, "session_b"));
     yield* Deferred.await(gate.entered);
-    const stop = yield* Effect.forkChild(
-      stopPreview(fixture.previews, "session_b"),
-    );
-    yield* Effect.yieldNow;
+    expect(yield* stopPreview(fixture.previews, "session_b")).toBe(true);
+    expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
     yield* Deferred.succeed(gate.release, true);
-    expect(yield* Fiber.join(stop)).toBe(true);
-    const exit = yield* Fiber.await(fiber);
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(fixture.world.spawns).toBe(spawnsBefore);
-    expect(fixture.world.alive).toEqual(new Set());
-    expect(fixture.previews.running.size).toBe(0);
-    expect(fixture.previews.starting.size).toBe(0);
+    expect(fixture.world.spawns).toBe(0);
+    expectNoPreview(fixture);
   }).pipe(Effect.scoped);
 
-describe("dev server previews", () => {
-  it.effect(
-    "an interrupted start stops its server and leaves no start behind",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makePreviews;
-        const fiber = yield* hungStart(fixture, "session_a");
-        yield* Fiber.interrupt(fiber);
-        expect(fixture.world.alive).toEqual(new Set());
-        expect(fixture.previews.starting.size).toBe(0);
+const isDone = <TValue, TError>(fiber: Fiber.Fiber<TValue, TError>) =>
+  Effect.sync(() => fiber.pollUnsafe() !== undefined);
 
-        const again = yield* hungStart(fixture, "session_a");
-        yield* stopAllPreviews(fixture.previews);
-        yield* Fiber.await(again);
-        expect(fixture.world.alive).toEqual(new Set());
-        expect(fixture.world.spawns).toBe(2);
-      }).pipe(Effect.scoped),
+describe("dev server previews", () => {
+  it.effect("an interrupted start stops its server and leaves no start", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makePreviews;
+      const fiber = yield* hungStart(fixture, "session_a");
+      yield* Fiber.interrupt(fiber);
+      expectNoPreview(fixture);
+      const again = yield* hungStart(fixture, "session_a");
+      yield* stopAllPreviews(fixture.previews);
+      yield* Fiber.await(again);
+      expectNoPreview(fixture);
+      expect(fixture.world.spawns).toBe(2);
+    }).pipe(Effect.scoped),
   );
 
   it.effect(
@@ -202,81 +205,175 @@ describe("dev server previews", () => {
         const fixture = yield* makePreviews;
         yield* start(fixture.previews, "session_a");
         const starting = yield* hungStart(fixture, "session_b");
-        const done = yield* Deferred.make<true>();
-        yield* Effect.forkChild(
-          stopAllPreviews(fixture.previews).pipe(
-            Effect.andThen(Deferred.succeed(done, true)),
-          ),
-        );
+        const stop = yield* Effect.forkChild(stopAllPreviews(fixture.previews));
         yield* TestClock.adjust(Duration.seconds(1));
-        expect(yield* Deferred.isDone(done)).toBe(true);
-        expect(fixture.world.alive).toEqual(new Set());
-        expect(fixture.previews.running.size).toBe(0);
+        expect(yield* isDone(stop)).toBe(true);
+        expectNoPreview(fixture);
         expect(Exit.isFailure(yield* Fiber.await(starting))).toBe(true);
       }).pipe(Effect.scoped),
   );
 
-  describe("a stop before the server spawns ends the start, and none spawns", () => {
-    it.effect("while it waits behind another Session's start", () =>
+  it.effect(
+    "a start of one Session never waits for another Session's start",
+    () =>
       Effect.gen(function* () {
         const fixture = yield* makePreviews;
         const other = yield* hungStart(fixture, "session_c");
-        const fiber = yield* Effect.forkChild(
-          start(fixture.previews, "session_b"),
-        );
-        yield* Effect.yieldNow;
+        const view = yield* start(fixture.previews, "session_b");
+        expect(view.port).toBe(PORTS.get("session_b"));
         expect(yield* stopPreview(fixture.previews, "session_b")).toBe(true);
-        const exit = yield* Fiber.await(fiber);
-        expect(Exit.isFailure(exit)).toBe(true);
-        expect(fixture.world.alive).toEqual(new Set(["session_c"]));
         yield* Fiber.interrupt(other);
+        expectNoPreview(fixture);
       }).pipe(Effect.scoped),
-    );
+  );
 
-    it.effect("while it stops the Session's earlier preview", () =>
-      stopsBeforeSpawn(
-        (fixture, gate) =>
-          start(fixture.previews, "session_b").pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                fixture.world.gates.allow = { gate, sessionId: "session_b" };
-              }),
-            ),
-            Effect.asVoid,
-            Effect.orDie,
-          ),
-        1,
-      ),
-    );
-
+  describe("a stop before the server spawns ends the start, and none spawns", () => {
     it.effect("while it checks that the port is free", () =>
-      stopsBeforeSpawn((fixture, gate) =>
-        Effect.sync(() => {
-          fixture.world.gates.probe = {
-            gate,
-            port: PORTS.get("session_b") ?? 0,
-          };
-        }),
-      ),
+      stopBeforeSpawn("probe", String(PORTS.get("session_b"))),
     );
 
     it.effect("while the Node prepares the server", () =>
-      stopsBeforeSpawn((fixture, gate) =>
-        Effect.sync(() => {
-          fixture.world.gates.spawn = { gate, sessionId: "session_b" };
-        }),
-      ),
+      stopBeforeSpawn("spawn", "session_b"),
     );
   });
+
+  it.effect(
+    "a stop while the start admits its port ends it and admits nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makePreviews;
+        const gate = yield* holdAt(fixture, "admit", "session_a");
+        const fiber = yield* Effect.forkChild(
+          start(fixture.previews, "session_a"),
+        );
+        yield* Deferred.await(gate.entered);
+        const stop = yield* Effect.forkChild(
+          stopPreview(fixture.previews, "session_a"),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate.release, true);
+        expect(yield* Fiber.join(stop)).toBe(true);
+        expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+        expectNoPreview(fixture);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "three starts while the first closes leave one server, which shutdown stops",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makePreviews;
+        const first = yield* hungStart(fixture, "session_a");
+        const gate = yield* holdAt(fixture, "close", "session_a");
+        const second = yield* Effect.forkChild(
+          start(fixture.previews, "session_a"),
+        );
+        yield* Deferred.await(gate.entered);
+        const third = yield* Effect.forkChild(
+          start(fixture.previews, "session_a"),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate.release, true);
+        const starts = [first, second, third];
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(fixture.world.alive.size).toBe(1);
+        yield* stopAllPreviews(fixture.previews);
+        expectNoPreview(fixture);
+        const exits = yield* Effect.forEach(starts, Fiber.await);
+        expect(exits.every(Exit.isFailure)).toBe(true);
+        expect(fixture.world.mostAlive).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  describe("while a server's close is under way", () => {
+    const closing = Effect.gen(function* () {
+      const fixture = yield* makePreviews;
+      yield* start(fixture.previews, "session_a");
+      const gate = yield* holdAt(fixture, "close", "session_a");
+      const first = yield* Effect.forkChild(
+        stopPreview(fixture.previews, "session_a"),
+      );
+      yield* Deferred.await(gate.entered);
+      return { first, fixture, gate };
+    });
+
+    it.effect("a second stop returns once the server stopped", () =>
+      Effect.gen(function* () {
+        const { first, fixture, gate } = yield* closing;
+        const second = yield* Effect.forkChild(
+          stopPreview(fixture.previews, "session_a"),
+        );
+        yield* Effect.yieldNow;
+        expect(yield* isDone(second)).toBe(false);
+        yield* Deferred.succeed(gate.release, true);
+        expect(yield* Fiber.join(second)).toBe(true);
+        expect(yield* Fiber.join(first)).toBe(true);
+        expectNoPreview(fixture);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("shutdown returns once the server stopped", () =>
+      Effect.gen(function* () {
+        const { fixture, gate } = yield* closing;
+        const stop = yield* Effect.forkChild(stopAllPreviews(fixture.previews));
+        yield* Effect.yieldNow;
+        expect(yield* isDone(stop)).toBe(false);
+        yield* Deferred.succeed(gate.release, true);
+        yield* Fiber.join(stop);
+        expectNoPreview(fixture);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("a new start waits for it, then takes the free port", () =>
+      Effect.gen(function* () {
+        const { fixture, gate } = yield* closing;
+        const again = yield* Effect.forkChild(
+          start(fixture.previews, "session_a"),
+        );
+        yield* Effect.yieldNow;
+        expect(fixture.world.spawns).toBe(1);
+        yield* Deferred.succeed(gate.release, true);
+        const view = yield* Fiber.join(again);
+        expect(view.port).toBe(PORTS.get("session_a"));
+        expect(fixture.world.mostAlive).toBe(1);
+        yield* stopPreview(fixture.previews, "session_a");
+        expectNoPreview(fixture);
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it.effect(
+    "a start after an interrupted one spawns once its server stopped",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makePreviews;
+        const first = yield* hungStart(fixture, "session_a");
+        const gate = yield* holdAt(fixture, "close", "session_a");
+        const interrupt = yield* Effect.forkChild(Fiber.interrupt(first));
+        yield* Deferred.await(gate.entered);
+        fixture.world.silent.delete("session_a");
+        const again = yield* Effect.forkChild(
+          start(fixture.previews, "session_a"),
+        );
+        yield* Effect.yieldNow;
+        expect(fixture.world.spawns).toBe(1);
+        yield* Deferred.succeed(gate.release, true);
+        yield* Fiber.join(interrupt);
+        yield* Fiber.join(again);
+        expect(fixture.world.mostAlive).toBe(1);
+        yield* stopPreview(fixture.previews, "session_a");
+        expectNoPreview(fixture);
+      }).pipe(Effect.scoped),
+  );
 
   it.effect("a stop after the server listens stops the running preview", () =>
     Effect.gen(function* () {
       const fixture = yield* makePreviews;
       const view = yield* start(fixture.previews, "session_a");
       expect(view.port).toBe(PORTS.get("session_a"));
-      expect(fixture.previews.starting.size).toBe(0);
+      expect(fixture.world.admitted.get("session_a")).toBe(view.port);
       expect(yield* stopPreview(fixture.previews, "session_a")).toBe(true);
-      expect(fixture.world.alive).toEqual(new Set());
+      expectNoPreview(fixture);
       expect(yield* stopPreview(fixture.previews, "session_a")).toBe(false);
     }).pipe(Effect.scoped),
   );

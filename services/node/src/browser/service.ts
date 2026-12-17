@@ -682,13 +682,11 @@ const makePreviews = (
     const previews: Previews = {
       ...(previewServers === undefined ? {} : { previewServers }),
       host,
-      lock: yield* Semaphore.make(1),
       onEnded: recordPreviewEnding({ database, semaphore }),
       probe: systemPortProbe,
       readLeases: (sessionId) => listSessionPortLeases(database, sessionId),
-      running: new Map(),
       scope: yield* Effect.scope,
-      starting: new Map(),
+      slots: new Map(),
     };
     yield* Effect.addFinalizer(() => stopAllPreviews(previews));
     return previews;
