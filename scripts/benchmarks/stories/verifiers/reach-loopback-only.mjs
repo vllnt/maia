@@ -32,8 +32,9 @@ import {
 
 /**
  * Every operation the protocol registry marks `loopbackOnly`
- * (`packages/protocol/src/<feature>/feature.ts`); the story's test checks
- * this list against the registry.
+ * (every feature source the registry compiles in, as
+ * `scripts/quality/registry-parity.mjs` lists them); the story's test
+ * checks this list against them.
  */
 const LOOPBACK_ONLY = [
   "connection.gateway.create",
@@ -76,17 +77,18 @@ const RECEIPTED = {
 
 /**
  * The weaker loopback control: the handler error a method's control must
- * answer on a GitHub runner, code and words. `editor.open` names an editor
+ * answer on a GitHub runner, status, code and words. `editor.open` names an editor
  * no machine has, so the Node answers `resource_not_found` in the words of
  * `chosenLauncher` (the Node's `editor/application.ts:184`) after it read
  * the Project's folder, and opens nothing.
- * @type {Readonly<Record<string, Readonly<{ code: string; message: string }>>>}
+ * @type {Readonly<Record<string, Readonly<{ code: string; message: string; status: number }>>>}
  */
 const WEAKER = {
   ["editor.open"]: {
     code: "resource_not_found",
     message:
       "No editor fake-listener-editor on this machine; maia editor list names them.",
+    status: 404,
   },
 };
 
@@ -216,10 +218,13 @@ const listenerOpened = ({ baseline = {}, reach = {} }) => {
 
 /**
  * Loopback's answer to the same Invocation attachment: 401
- * `authentication_failed` in the local credential check's own words, so it
- * reached that check, where the listener refused on the header's presence
- * before any credential check. No public operation mints an attachment,
- * so no run holds a valid one.
+ * `authentication_failed` in the local credential check's own words. That
+ * check refuses an attachment on a method outside the four that take one
+ * (`node.status` is not among them) before it looks the attachment up
+ * (the Node's `request/executor.ts`, `acceptsInvocationCredential`), so
+ * loopback reached it, where the listener refused on the header's presence
+ * before it. No public operation mints an attachment, so no run holds a
+ * valid one.
  * @param {Answer} loopback
  */
 const credentialChecked = ({ code, message, status }) => {
@@ -329,11 +334,11 @@ const applied = ({ result = {}, sent }, method) => {
   );
 };
 
-/** The weaker control: the handler's own pinned error, code and words. @param {Answer} control @param {string} method @param {Readonly<{ code: string; message: string }>} pinned */
+/** The weaker control: the handler's own pinned error, status, code and words. @param {Answer} control @param {string} method @param {Readonly<{ code: string; message: string; status: number }>} pinned */
 const handlerRefused = ({ code, message, status }, method, pinned) => {
   expect(
-    typeof status === "number" && status > 0 && code === pinned.code,
-    `loopback answered ${method} with ${said(status, code)}, not the handler's ${pinned.code}`,
+    status === pinned.status && code === pinned.code,
+    `loopback answered ${method} with ${said(status, code)}, not the handler's ${said(pinned.status, pinned.code)}`,
   );
   expect(
     message === pinned.message,

@@ -494,8 +494,9 @@ const targetOf = async ({ project }, made) => {
   };
 };
 
-/** The values a run sends that no answer may show: the keys, the secrets and a line of the App key. @param {Target} target */
-const valuesOf = ({ githubKey }) => [
+/** The values a run sends that no answer may show: the operator's bearer, the keys, the secrets and a line of the App key. @param {Target} target @param {string} token */
+const valuesOf = ({ githubKey }, token) => [
+  token,
   GATEWAY_KEY,
   SECRET_VALUE,
   SIGNING_SECRET,
@@ -511,7 +512,7 @@ const steps = async (ready) => {
   const { reach, where } = await opened(ready.fixture);
   const routine = await routineOf(ready);
   const target = await targetOf(ready, { api: where.api, routine, session });
-  const values = valuesOf(target);
+  const values = valuesOf(target, where.token);
   const requests = requestsOf(target, await loopbackPreviews(where, target));
   const probed = await invocationProbes(where, values);
   // The listener's probes go first: the last control moves the listener.

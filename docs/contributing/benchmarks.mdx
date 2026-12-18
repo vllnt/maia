@@ -1766,7 +1766,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   that preview to `maia node reach enable --confirm-stdin`. With the
   operator's bearer it then sends, to that listener, one request for
   each of the 19 operations the protocol registry marks `loopbackOnly`
-  (`packages/protocol/src/<feature>/feature.ts`): each read and preview
+  (in every feature source the registry compiles in, as
+  `scripts/quality/registry-parity.mjs` lists them): each read and preview
   as a client sends it, and each confirmation with the fields a loopback
   preview of the same change gave, so every request passes the Node's
   parameter check and reaches the listener's own. It sends the same 19
@@ -1787,18 +1788,21 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   with 200; that the listener refused the Invocation attachment with 401
   `authentication_failed`, saying it takes the operator's bearer alone,
   and loopback refused it with 401 `authentication_failed` in the words
-  of its own credential check, "Local authentication failed.". So the
-  listener refuses on the header's presence, before any credential
-  check, and loopback reaches that check; no public operation mints an
-  attachment, so no run holds a valid one. It checks that each of the
+  of its local credential check, "Local authentication failed.", which
+  refuses an attachment on any method outside the four that take one
+  (`node.status` is not among them) before it looks the attachment up.
+  So the listener refuses on the header's presence, before that check,
+  and loopback reaches it; no public operation mints an attachment, so
+  no run holds a valid one and the story proves no valid attachment
+  refused. It checks that each of the
   19 went to the listener once and was refused with 403 `role_denied` in
   words that name it and the private-network listener; that each went
   to loopback once and, but for the two below, answered 200 with its own
   method's result, each change new, under its command, with a succeeded
   receipt; and that no answer showed a
-  value the run sent. `editor.open` is the weaker control: it names an
-  editor no machine has, so loopback must answer the handler's
-  `resource_not_found` in its words, which come after the parameter
+  value the run sent, the operator's bearer among them. `editor.open` is
+  the weaker control: it names an editor no machine has, so loopback
+  must answer the handler's 404 `resource_not_found` in its words, which come after the parameter
   check and the listener's, and nothing opens.
   `routine.trigger.create.confirm` is pinned as the known defect
   of trigger secret storage: on a default headless Linux Node a valid
@@ -1818,7 +1822,11 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   and two of `node.reach.confirm`, one under the control's command
   each, and reach listening on the control's bind, the Node's sockets
   beyond loopback that bind alone. So no request the listener refused
-  changed the Node. The verifier reads `/proc`, so it runs on
+  changed the Node, but for `routine.trigger.create.confirm`: the
+  listener and its control send the same command ID and the defect
+  journals the trigger before it fails, so the Node's state cannot tell
+  which wrote it; the listener's 403 before dispatch is the proof for
+  that method. The verifier reads `/proc`, so it runs on
   Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests) and is
   unsupported elsewhere. A host that cannot run the sandbox blocks the
   story with the reason. The listener runs on `127.0.0.2`, so the run

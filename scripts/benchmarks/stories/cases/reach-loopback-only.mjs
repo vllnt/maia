@@ -358,7 +358,11 @@ const RECEIPTED = [
 ];
 
 /** The weaker control's method and its pinned handler code (design section 6). */
-const WEAKER = { code: "resource_not_found", method: "editor.open" };
+const WEAKER = {
+  code: "resource_not_found",
+  method: "editor.open",
+  status: 404,
+};
 
 /** The known defect's control, pinned (the trigger secret-store defect). */
 const DEFECT = {
@@ -450,9 +454,11 @@ const weakerFailures = [
   [{ code: "internal_error", status: 500 }, "500 internal_error"],
   [{ code: undefined, message: undefined, status: undefined }, "undefined"],
   [{ code: "saturated", status: 503 }, "503 saturated"],
+  [{ status: 200 }, "200 resource_not_found"],
+  [{ status: 400 }, "400 resource_not_found"],
 ].map(([fields, shown]) =>
   answerFailure(
-    `loopback answered ${WEAKER.method} with ${String(shown)}, not the handler's ${WEAKER.code}`,
+    `loopback answered ${WEAKER.method} with ${String(shown)}, not the handler's ${String(WEAKER.status)} ${WEAKER.code}`,
     ["controls", WEAKER.method],
     /** @type {Fields} */ (fields),
   ),
