@@ -1,4 +1,4 @@
-import { chmod, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
@@ -7,6 +7,7 @@ import {
   startDocumented,
   tearDown,
 } from "./measure-node.mjs";
+import { lastJson } from "./reach-probe.mjs";
 import { stateFileOf } from "./updater-state.mjs";
 import { runVerifier, verifiedRuns } from "./verified-story.mjs";
 
@@ -48,17 +49,6 @@ const REPEATED = "update-policy-repeated";
 /** The Node an install-now preview names; each refusal comes before its lookup. */
 const NODE = "default";
 
-/** A CLI body, or nothing when the text holds none. @param {string} text @returns {Record<string, unknown>} */
-const bodyOf = (text) => {
-  try {
-    /** @type {Record<string, unknown>} */
-    const body = JSON.parse(text);
-    return body;
-  } catch {
-    return {};
-  }
-};
-
 /**
  * `maia --json <arguments>` on the fixture: its exit code, and its error's
  * code and message or its answer.
@@ -71,7 +61,10 @@ const outcomeOf = async (fixture, arguments_) => {
     "--json",
     ...arguments_,
   ]);
-  const body = bodyOf(stdout.trim() === "" ? stderr : stdout);
+  const body =
+    /** @type {Record<string, unknown> | undefined} */ (
+      lastJson(stdout.trim() === "" ? stderr : stdout)
+    ) ?? {};
   const error = /** @type {Record<string, unknown> | undefined} */ (body.error);
   if (error !== undefined)
     return { code: error.code, exit: code, message: error.message };
@@ -83,11 +76,10 @@ const outcomeOf = async (fixture, arguments_) => {
 const update = (fixture, ...arguments_) =>
   outcomeOf(fixture, ["node", "update", ...arguments_]);
 
-/** Writes `word` into the policy file, private to its owner as the Node requires. @param {Guarded} fixture @param {string} word */
+/** Writes `word` into the policy file, which the Node made private to its owner. @param {Guarded} fixture @param {string} word */
 const writePolicy = async (fixture, word) => {
   const policy = join(dirname(stateFileOf(fixture)), "update-policy");
   await writeFile(policy, `${word}\n`, { mode: 0o600 });
-  await chmod(policy, 0o600);
 };
 
 /** The default policy, a set and a read, and two sets that answer with receipts. @param {Guarded} fixture @returns {Promise<ReadonlyArray<Step>>} */

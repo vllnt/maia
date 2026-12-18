@@ -57,12 +57,6 @@ const recorded = () => {
 /** A value as JSON text, for a reason. @param {unknown} value */
 const shown = (value) => JSON.stringify(value) ?? "nothing";
 
-/** A revision as a number, or nothing. @param {unknown} revision */
-const numberOf = (revision) =>
-  typeof revision === "string" && /^\d+$/u.test(revision)
-    ? Number(revision)
-    : Number.NaN;
-
 /**
  * Each planned step, once and in order; returns each step's outcome by
  * name. @param {Run} run @returns {ReadonlyMap<string, Outcome>}
@@ -97,7 +91,8 @@ const checkSet = (answered) => {
   );
   const set = answered("set notify");
   expect(
-    set.value === "notify" && numberOf(set.revision) > numberOf(first.revision),
+    set.value === "notify" &&
+      Number(set.revision) > Number(first.revision ?? Number.NaN),
     `set notify answered ${shown(set.value)} at revision ${shown(set.revision)}, not notify past ${shown(first.revision)}`,
   );
   const after = answered("policy after the set");
