@@ -2377,32 +2377,133 @@ static int scenario_vendor_scoped(driver *state, const char *target,
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+/* Whether the target's whole report line has arrived. */
+static bool limits_report_complete(const driver *state) {
+  const char *report = strstr(state->stdout_text, "raised:");
+  return report != NULL && strchr(report, '\n') != NULL;
+}
+
+/* Whether the run has ended, by any frame that ends it. */
+static bool run_ended(const driver *state) {
+  return state->failed || state->exited || state->cleaned;
+}
+
+static bool reported_limits(const driver *state) {
+  return limits_report_complete(state) || run_ended(state);
+}
+
 /*
- * The cost of the vendor-sandbox mode, pinned: Landlock no longer keeps the
- * target out of /sys, so it can raise its own limits; the once-a-second
- * containment check must then fail the run and remove the tree.
+ * Why the driver must not open the vendor-limits gate, or NULL when it may:
+ * the target raises its limits only after the gate, so a run that has
+ * already ended, even in the same read as the report, failed for another
+ * reason. A mask of 3 shows that both limit files took a write.
  */
-static int scenario_vendor_limits(driver *state, const char *target,
-                                  const char *work) {
-  const char *const arguments[] = {"raise-limits"};
-  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
-      start(state) != 0 ||
-      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
-    return fail("vendor-limits run");
+static const char *limits_gate_refusal(const driver *state) {
+  if (run_ended(state)) {
+    return "the run ended before the target raised its limits";
   }
   unsigned int raised = 0U;
   const char *found = strstr(state->stdout_text, "raised:");
-  if (found == NULL || sscanf(found, "raised:%u", &raised) != 1 ||
-      raised != 3U) {
+  if (!limits_report_complete(state) ||
+      sscanf(found, "raised:%u", &raised) != 1 || raised != 3U) {
     (void)fprintf(stderr, "raised mask %u (1 memory.max, 2 pids.max)\n",
                   raised);
-    return fail("the vendor-sandbox target could not write its limits");
+    return "the vendor-sandbox target could not write its limits";
+  }
+  return NULL;
+}
+
+static bool run_failed(const driver *state) {
+  return state->failed || state->cleaned;
+}
+
+/*
+ * The cost of the vendor-sandbox mode, pinned: Landlock no longer keeps the
+ * target out of /sys, so it can raise its own limits; the once-a-second
+ * containment check must then fail the run and remove the tree. The failure
+ * frame ends the output, so the target raises its limits only after the
+ * driver has read its whole report line and opened the gate. The helper
+ * reports a failed accounting read with the same code, so the run counts
+ * only when the target's marker shows both limits had changed by the time
+ * the failure arrived.
+ */
+static int scenario_vendor_limits(driver *state, const char *target,
+                                  const char *work) {
+  char gate[600];
+  char marker[600];
+  (void)snprintf(gate, sizeof(gate), "%s/gate.1", work);
+  (void)snprintf(marker, sizeof(marker), "%s/raised.1", work);
+  const char *const arguments[] = {"raise-limits", gate, marker};
+  if (send_launch(state, target, arguments, 3U, work, &roomy) != 0 ||
+      start(state) != 0 ||
+      pump(state, reported_limits, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("vendor-limits start");
+  }
+  const char *refusal = limits_gate_refusal(state);
+  if (refusal != NULL) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail(refusal);
+  }
+  if (open_gate(work, 1) != 0 ||
+      pump(state, run_failed, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("vendor-limits run");
+  }
+  const bool changed = access(marker, F_OK) == 0;
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("vendor-limits cleanup");
+  }
+  if (!changed) {
+    return fail("the run failed before the target changed a limit");
   }
   if (!state->failed || strcmp(state->failure, "containment_lost") != 0) {
     (void)fprintf(stderr, "failure=%s\n", state->failure);
     return fail("a raised limit did not fail the run");
   }
   return finish(state, 2);
+}
+
+/* Appends one helper event frame to the driver's read buffer. */
+static void queue_event(driver *state, uint16_t type, const uint8_t *payload,
+                        uint32_t length) {
+  uint8_t *frame = state->buffer + state->length;
+  memset(frame, 0, MAIA_FRAME_HEADER_BYTES);
+  maia_write_u16(frame + 10U, type);
+  maia_write_u32(frame + 12U, length);
+  memcpy(frame + MAIA_FRAME_HEADER_BYTES, payload, length);
+  state->length += MAIA_FRAME_HEADER_BYTES + length;
+}
+
+/*
+ * The vendor-limits gate on frames alone, with no helper: a report alone
+ * opens it, and the same report read in one piece with a containment
+ * failure and cleanup, which the helper may queue before the gate opens,
+ * does not. Each case starts from a fresh driver state.
+ */
+static int scenario_vendor_limits_ended_early(driver *state) {
+  static const char report[] = "raised:3\n";
+  static const char reason[] = "containment_lost";
+  uint8_t failure[6U + sizeof(reason)] = {0};
+  maia_write_u16(failure + 4U, (uint16_t)(sizeof(reason) - 1U));
+  memcpy(failure + 6U, reason, sizeof(reason) - 1U);
+  uint8_t cleanup[2] = {0};
+  maia_write_u16(cleanup, PROOF_LINUX_CGROUP_EMPTY);
+  queue_event(state, MAIA_MESSAGE_STDOUT_DATA, (const uint8_t *)report,
+              sizeof(report) - 1U);
+  consume_frames(state);
+  if (!reported_limits(state) || limits_gate_refusal(state) != NULL) {
+    return fail("a whole report alone did not open the gate");
+  }
+  memset(state, 0, sizeof(*state));
+  queue_event(state, MAIA_MESSAGE_STDOUT_DATA, (const uint8_t *)report,
+              sizeof(report) - 1U);
+  queue_event(state, MAIA_MESSAGE_FAILED, failure,
+              (uint32_t)(6U + sizeof(reason) - 1U));
+  queue_event(state, MAIA_MESSAGE_CLEANUP, cleanup, sizeof(cleanup));
+  consume_frames(state);
+  if (!reported_limits(state) || limits_gate_refusal(state) == NULL) {
+    return fail("a run that ended before the gate opened it");
+  }
+  return 0;
 }
 
 /* The files a read-denial run guards and the denials the Node would pass. */
@@ -3702,6 +3803,8 @@ int main(int argument_count, char **arguments) {
     result = scenario_group_writable(state, target, work, scenario + 15U);
   } else if (strcmp(scenario, "exec-failed") == 0) {
     result = scenario_exec_failed(state, work);
+  } else if (strcmp(scenario, "vendor-limits-ended-early") == 0) {
+    result = scenario_vendor_limits_ended_early(state);
   } else if (spawn_helper(state, helper, target) != 0) {
     result = fail("spawn helper");
   } else if (strcmp(scenario, "exit") == 0) {
