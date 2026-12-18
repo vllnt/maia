@@ -20,6 +20,7 @@ import {
   assertSnapshotMatchesName,
   cachedSuites,
   comparisonSchemaVersion,
+  keepMeasuredBase,
   reportComparison,
   selectRows,
   usage,
@@ -124,6 +125,22 @@ void test("records that the base ran under the candidate's Node", (context) => {
     readFileSync(summary, "utf8"),
     /Base: the base pins Node 0\.0\.1/u,
   );
+});
+
+void test("the base cache never keeps a base measured under another Node than it pins", () => {
+  /** @type {Array<string>} */
+  const kept = [];
+  /** @param {{ source: { revision: string } }} base */
+  const keep = (base) => {
+    kept.push(base.source.revision);
+    return true;
+  };
+  const measured = comparison("unchanged");
+  const baseRuntime = "the base pins Node 0.0.1 and ran under Node 24.24.0";
+  assert.equal(keepMeasuredBase({ ...measured, baseRuntime }, keep), false);
+  assert.deepEqual(kept, []);
+  assert.equal(keepMeasuredBase(measured, keep), true);
+  assert.deepEqual(kept, ["a".repeat(40)]);
 });
 
 /** @param {string} key @param {string} metric */

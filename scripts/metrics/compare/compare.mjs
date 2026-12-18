@@ -321,6 +321,15 @@ const baseCacheFor = (commit, suites) => {
 };
 
 /**
+ * Keeps a measured base in the base cache, unless it ran under another Node
+ * than it pins: a later run would reuse it without saying so.
+ * @param {Comparison} comparison @param {(base: Snapshot) => boolean} keep
+ * @returns {boolean} whether the cache kept it
+ */
+export const keepMeasuredBase = (comparison, keep) =>
+  comparison.baseRuntime === undefined && keep(comparison.base);
+
+/**
  * @param {Acceptance & Readonly<{ base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
@@ -352,7 +361,7 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
         : { ...measured, baseRuntime };
     },
   );
-  keep(comparison.base);
+  keepMeasuredBase(comparison, keep);
   return comparison;
 };
 

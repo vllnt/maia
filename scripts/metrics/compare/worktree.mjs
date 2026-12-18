@@ -102,7 +102,11 @@ const pnpm = (cwd, arguments_) => {
   return result.status === 0;
 };
 
-/** The Node the base checkout pins in `engines.node`, if any. @param {string} path */
+/**
+ * The exact Node release the base checkout pins in `engines.node`, as
+ * `24.22.1`, without a leading `v`. A range or a missing field gives
+ * none. @param {string} path
+ */
 const pinnedNode = (path) => {
   const file = join(path, "package.json");
   if (!existsSync(file)) return;
@@ -116,7 +120,8 @@ const pinnedNode = (path) => {
     typeof engines === "object" && engines !== null && "node" in engines
       ? engines.node
       : undefined;
-  return typeof node === "string" ? node : undefined;
+  if (typeof node !== "string") return;
+  return /^v?(\d+\.\d+\.\d+)$/u.exec(node.trim())?.[1];
 };
 
 /**
@@ -125,9 +130,12 @@ const pinnedNode = (path) => {
  * cache hits. Install and build run under umask 022 and the checkout loses
  * group and world write access before the build, which the Node build
  * requires of its managed Pi worker package whatever the caller's umask.
- * A base that pins another Node, as before a change that moves the pin,
- * installs with engine-strict off for that one install, so both trees run
- * on the candidate's Node and the comparison measures the code alone.
+ * A base that pins another exact Node, as before a change that moves the
+ * pin, installs with engine-strict off for that one install and builds on
+ * the candidate's Node, so its size and health measure the code alone; its
+ * own runtime checks, such as its CLI's startup, may refuse that Node and
+ * read as unavailable. A range or no pin keeps engine-strict on, so a base
+ * whose range excludes the running Node fails its install.
  * @param {string} path
  * @param {Readonly<{ build: boolean; cacheDirectory: string }>} options
  * @returns {string | undefined} the note that says so, for the report
