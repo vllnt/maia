@@ -1830,6 +1830,14 @@ const createProbeWorkspace = (log, failing = "") => {
       }),
     );
   });
+  // The probes need no dependency but Node's built-ins. Without this, each
+  // probe task Turbo starts in parallel runs pnpm's dependency check, whose
+  // installs race on the fixture's lockfile and fail a probe now and then.
+  put(
+    root,
+    "pnpm-workspace.yaml",
+    "packages:\n  - packages/*\nverifyDepsBeforeRun: false\n",
+  );
   commitAll(root, "probe");
   return root;
 };

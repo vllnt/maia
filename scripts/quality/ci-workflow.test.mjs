@@ -59,9 +59,10 @@ const sameRepository =
   "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
 const cancelOlderPullRequestRun = "${{ github.event_name == 'pull_request' }}";
 /**
- * The base a job that runs change-scope reads: the scope job's, or without
- * it a merge group's base commit from the event (the one the scope job
- * would have chosen); a push and a pull request then get none.
+ * The base a job that runs change-scope reads: the scope job's, else a merge
+ * group's base commit from the event. A job whose scope job did not succeed
+ * also gets MAIA_SCOPE_UNKNOWN=true, which takes precedence over the base:
+ * the job runs every package.
  */
 const pushBase =
   "${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}";
@@ -835,7 +836,9 @@ void test("an unknown scope picks a base per event that never narrows what runs"
       "c".repeat(40),
     );
   });
-  // A merge group: its base commit, the one the scope job would have chosen.
+  // A merge group: its base commit from the event. When the scope job did
+  // not succeed, MAIA_SCOPE_UNKNOWN takes precedence over this base and the
+  // job runs every package.
   assert.equal(
     evaluateEither(pushBase, context("merge_group", "")),
     mergeGroupBase,
@@ -1145,7 +1148,7 @@ const dispatchedCalls = (commands) => {
     });
     return commands.map((command) => {
       writeFileSync(`${bin}/calls`, "");
-      const result = spawnSync("bash", ["-c", command], {
+      const result = spawnSync("bash", ["-eo", "pipefail", "-c", command], {
         cwd: repositoryRoot,
         env: { ...env, ["PATH"]: `${bin}:${String(env.PATH)}` },
       });
@@ -1180,24 +1183,48 @@ void test("a scheduled Node shard builds and runs its Vitest shard, whatever a s
   });
 });
 
-/** The jobs that read the change again, each command with the environment it runs in. */
-const rescopedCommands = () => {
-  const quality = workflowStep(workflowJob("quality"), "Typecheck and build");
-  return [
-    ...["lint", "test", "test-web"].flatMap((name) =>
-      matrixEntries(name).map(({ command }) => ({
-        command: String(command),
-        name,
-        variables: requireRecord(workflowJob(name).env),
-      })),
-    ),
-    {
-      command: String(quality.run),
-      name: "quality",
-      variables: requireRecord(quality.env),
-    },
-  ].filter(({ command }) => command.includes("change-scope.mjs"));
+/**
+ * A command as the shell runs it: the root script's body when the command
+ * is `pnpm <script>` or `pnpm run <script>`, else the command itself.
+ * @param {string} command
+ */
+const expandedCommand = (command) => {
+  const script = /^pnpm (?:run )?([\w:-]+)$/u.exec(command.trim())?.[1];
+  return script === undefined
+    ? command
+    : (rootManifest.scripts[script] ?? command);
 };
+
+/**
+ * Every command of a job but the scope job that reads the change again,
+ * found by scanning every step of ci.yml, the matrix commands a step runs
+ * and the root scripts a step calls, each with the environment it runs in
+ * (the workflow's, the job's and the step's).
+ */
+const rescopedCommands = () =>
+  jobNames
+    .filter((name) => name !== "scope")
+    .flatMap((name) => {
+      const job = workflowJob(name);
+      return workflowSteps(job).flatMap((step) => {
+        const run = String(step.run ?? "");
+        const variables = {
+          ...requireRecord(workflow.env ?? {}),
+          ...requireRecord(job.env ?? {}),
+          ...requireRecord(step.env ?? {}),
+        };
+        return (
+          run.includes("matrix.command")
+            ? matrixEntries(name).map(({ command }) => String(command))
+            : [run]
+        ).map((command) => ({
+          command: expandedCommand(command),
+          name,
+          variables,
+        }));
+      });
+    })
+    .filter(({ command }) => command.includes("change-scope.mjs"));
 
 /**
  * A job's environment when the scope job left `result`, with a base whose
@@ -1308,7 +1335,7 @@ void test("after a failed scope job, every job that reads the change again runs 
   const jobs = rescopedCommands();
   assert.deepEqual(
     jobs.map(({ name }) => name),
-    ["lint", "lint", "test", "test-web", "quality"],
+    ["lint", "lint", "quality", "test", "test-web"],
   );
   const packages = handListedPackages();
   ["@maiaos/cli", "@maiaos/node", "@maiaos/web"].forEach((name) => {
@@ -1337,6 +1364,7 @@ void test("each such job reads the scope job's result: unknown unless it succeed
   const base = "c".repeat(40);
   rescopedCommands().forEach(({ command, variables }) => {
     const unknown = variables[unknownScopeVariable];
+    assert.equal(unknown, unknownScope, `${command}: ${unknownScopeVariable}`);
     [...unknownScopeResults, "skipped", "success"].forEach((result) => {
       assert.equal(
         evaluateCondition(unknown, { ["needs.scope.result"]: result }, false),
@@ -1357,21 +1385,29 @@ void test("each such job reads the scope job's result: unknown unless it succeed
 });
 
 void test("after a scope job that succeeded, a job selects what the scope job's plan selects for the same base", () => {
-  const parent = runGit(repositoryRoot, ["rev-parse", "HEAD~1"]);
-  if (parent.status !== 0) return;
-  const environment = {
-    [baseVariable]: parent.stdout.trim(),
-    ["GITHUB_EVENT_NAME"]: "merge_group",
-    [unknownScopeVariable]: "false",
-  };
-  assert.deepEqual(
-    jobScope({
-      changes: changedPathsFor({ environment, root: repositoryRoot }),
-      environment,
-      root: repositoryRoot,
-    }),
-    resolveChangeScope({ environment, root: repositoryRoot }),
-  );
+  // The commit checked out always exists. Its parent may be missing from a
+  // shallow checkout, which still compares the empty diff.
+  const bases = ["HEAD", "HEAD~1"]
+    .map((revision) => runGit(repositoryRoot, ["rev-parse", revision]))
+    .filter(({ status }) => status === 0)
+    .map(({ stdout }) => stdout.trim());
+  assert.ok(bases.length > 0, "the commit checked out resolves");
+  bases.forEach((base) => {
+    const environment = {
+      [baseVariable]: base,
+      ["GITHUB_EVENT_NAME"]: "merge_group",
+      [unknownScopeVariable]: "false",
+    };
+    assert.deepEqual(
+      jobScope({
+        changes: changedPathsFor({ environment, root: repositoryRoot }),
+        environment,
+        root: repositoryRoot,
+      }),
+      resolveChangeScope({ environment, root: repositoryRoot }),
+      base,
+    );
+  });
 });
 
 void test("a push to main saves a missed Session browser key from the quality job", () => {

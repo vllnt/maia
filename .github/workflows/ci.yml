@@ -206,11 +206,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The base the scope job found; every job that runs change-scope reads
-    # the same expression. Without it (the scope job did not succeed), a merge group
-    # reads its base commit from the event, the commit the scope job would
-    # have chosen. A push gets none, so change-scope runs every package: the
-    # commit before the push could miss what an earlier failed run left. A
-    # pull request diffs its merge commit and reads no base.
+    # the same expression. A pull request diffs its merge commit and reads no
+    # base. When the scope job did not succeed, MAIA_SCOPE_UNKNOWN is true and
+    # takes precedence over any base: change-scope runs every package.
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
       MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
