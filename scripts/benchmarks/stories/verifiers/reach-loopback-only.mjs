@@ -91,13 +91,13 @@ const WEAKER = {
 };
 
 /** The known defect that fails a signed-trigger create on a default Node. */
-const TRIGGER_DEFECT = "RED-TRIGGER-SECRET-STORE";
+const KNOWN_TRIGGER_SECRET_STORE_DEFECT = "the trigger secret-store defect";
 /** What the known defect leaves behind, as a failure names it. */
-const JOURNAL_FIRST = `the known defect ${TRIGGER_DEFECT}'s journal-first write (the Node's routine/application.ts:47-52)`;
+const JOURNAL_FIRST = `${KNOWN_TRIGGER_SECRET_STORE_DEFECT}'s journal-first write (the Node's routine/application.ts:47-52)`;
 
 /**
  * Known defects a control must answer as pinned, apart from the weaker
- * controls. RED-TRIGGER-SECRET-STORE: on a default headless Linux Node a
+ * controls. The trigger secret-store defect: on a default headless Linux Node a
  * valid signed-trigger create fails with 500 `storage_failed`, because no
  * store holds trigger secrets (the Node's
  * `connection/gateway/secret-file.ts:369`). The Node journals the trigger,
@@ -114,7 +114,7 @@ const JOURNAL_FIRST = `the known defect ${TRIGGER_DEFECT}'s journal-first write 
 const KNOWN_DEFECTS = {
   ["routine.trigger.create.confirm"]: {
     code: "storage_failed",
-    defect: TRIGGER_DEFECT,
+    defect: KNOWN_TRIGGER_SECRET_STORE_DEFECT,
     message:
       "The owner-only file store holds gateway keys and GitHub App keys only.",
     status: 500,
@@ -347,7 +347,7 @@ const handlerRefused = ({ code, message, status }, method, pinned) => {
  * @param {Answer} control @param {string} method @param {Defect} pinned
  */
 const defectPinned = ({ code, message, status }, method, pinned) => {
-  const known = `the known defect ${pinned.defect}`;
+  const known = pinned.defect;
   expect(
     status === pinned.status && code === pinned.code,
     `loopback answered ${method} with ${said(status, code)}, not ${known}'s ${said(pinned.status, pinned.code)}`,

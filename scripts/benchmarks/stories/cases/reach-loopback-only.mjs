@@ -360,10 +360,10 @@ const RECEIPTED = [
 /** The weaker control's method and its pinned handler code (design section 6). */
 const WEAKER = { code: "resource_not_found", method: "editor.open" };
 
-/** The known defect's control, pinned (RED-TRIGGER-SECRET-STORE). */
+/** The known defect's control, pinned (the trigger secret-store defect). */
 const DEFECT = {
   code: "storage_failed",
-  known: "the known defect RED-TRIGGER-SECRET-STORE",
+  known: "the trigger secret-store defect",
   message:
     "The owner-only file store holds gateway keys and GitHub App keys only.",
   method: "routine.trigger.create.confirm",

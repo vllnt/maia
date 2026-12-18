@@ -1801,7 +1801,7 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `resource_not_found` in its words, which come after the parameter
   check and the listener's, and nothing opens.
   `routine.trigger.create.confirm` is pinned as the known defect
-  RED-TRIGGER-SECRET-STORE: on a default headless Linux Node a valid
+  of trigger secret storage: on a default headless Linux Node a valid
   signed-trigger create fails with 500 `storage_failed`, "The owner-only
   file store holds gateway keys and GitHub App keys only.", because no
   store holds trigger secrets. The Node writes the trigger first: it
@@ -2287,7 +2287,7 @@ receipt of its command or no command; on `editor.open` refused by the
 listener's rule or the bearer's, with another code or none, or in other
 words; on `routine.trigger.create.confirm` refused by the listener's
 rule or the bearer's, with no code, an unknown code, another status or
-no answer, served as if RED-TRIGGER-SECRET-STORE were fixed, or failed
+no answer, served as if the trigger secret-store defect were fixed, or failed
 in other words; on an Invocation attachment the listener served or
 refused with another code or other words, and one loopback served,
 refused with another code, in other words or in the listener's; on an
