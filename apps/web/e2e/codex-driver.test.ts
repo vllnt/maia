@@ -323,6 +323,14 @@ describe("the Codex stand-in", () => {
             threadId: "thread_0001",
           },
         },
+        {
+          id: 5,
+          method: "turn/start",
+          params: {
+            input: text(plan("..notes.txt", ["true"])),
+            threadId: "thread_0001",
+          },
+        },
       ]).join("\n");
       expect(readFileSync(join(folder, "notes/out.txt"), "utf8")).toBe(
         "one\ntwo\n",
@@ -343,6 +351,9 @@ describe("the Codex stand-in", () => {
       );
       expect(lines).toContain('"text":"Edited: error: the plan needs a path');
       expect(lines).not.toContain('"path":"../outside.txt"');
+      expect(readFileSync(join(folder, "..notes.txt"), "utf8")).toBe(
+        "one\ntwo\n",
+      );
     } finally {
       rmSync(folder, { force: true, recursive: true });
     }

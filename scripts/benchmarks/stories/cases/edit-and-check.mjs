@@ -66,6 +66,33 @@ const recordWithout = (key) => ({
   [key]: undefined,
 });
 
+/** The recorded `session show` with its Session changed by `change`. @param {(session: Result) => void} change */
+const shownWith = (change) =>
+  changedIn(world, SHOW, (result) => {
+    change(/** @type {Result} */ (result.session));
+  });
+
+/** Another Session's ID, as the Node writes them. */
+const OTHER = "session_00000000000000000000000000000000";
+
+/** A second file's section, which adds the story's line. */
+const LATER_FILE = [
+  "diff --git a/zzz-other.txt b/zzz-other.txt",
+  "new file mode 100644",
+  "--- /dev/null",
+  "+++ b/zzz-other.txt",
+  "@@ -0,0 +1 @@",
+  "+edited by the stand-in",
+  "",
+].join("\n");
+
+/** A second run of the check, failed, before the answer. @param {Message[]} messages */
+const checkedAgainAndFailed = (messages) => {
+  const check = /** @type {Message} */ (messages.find(isCheck));
+  const again = { ...check, toolOutcome: "failed" };
+  return [...messages.slice(0, -1), again, ...messages.slice(-1)];
+};
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   [
@@ -147,11 +174,65 @@ export const failures = [
   ],
   [
     /the Session's newest turn is "turn_later", not the recorded/u,
-    changedIn(world, SHOW, (result) => {
-      /** @type {{ latestTurnId: string }} */ (result.session).latestTurnId =
-        "turn_later";
+    shownWith((session) => {
+      session.latestTurnId = "turn_later";
     }),
   ],
+  [
+    /maia session show answered for "session_0{32}", not session_/u,
+    shownWith((session) => {
+      session.id = OTHER;
+    }),
+  ],
+  [
+    /maia session diff answered for "session_0{32}", not session_/u,
+    diffWith((diff) => {
+      diff.sessionId = OTHER;
+    }),
+  ],
+  [
+    /the Session's diff is of branch "maia\/workspace_other", not its worktree's/u,
+    diffWith((diff) => {
+      diff.branch = "maia/workspace_other";
+    }),
+  ],
+  [
+    /the Session's diff is of baseRevision "0{40}", not its worktree's/u,
+    diffWith((diff) => {
+      diff.baseRevision = "0".repeat(40);
+    }),
+  ],
+  [
+    /the Session's patch of stand-in-edit\.txt lacks \["edited by the stand-in"\]/u,
+    diffWith((diff) => {
+      diff.files = [
+        .../** @type {Array<Result>} */ (diff.files),
+        { deletions: 0, insertions: 1, path: "zzz-other.txt", status: "added" },
+      ];
+      diff.patch =
+        String(diff.patch).replace("+edited by", "+wrong content, not") +
+        LATER_FILE;
+    }),
+  ],
+  [
+    /the Session's "test -s stand-in-edit\.txt" "failed", not succeeded/u,
+    historyWith(checkedAgainAndFailed),
+  ],
+  [
+    /the Session's turn does not end with "Edited stand-in-edit\.txt; test -s stand-in-edit\.txt exited 0"/u,
+    historyWith((messages) => [
+      ...messages,
+      { .../** @type {Message} */ (messages.find(isCheck)) },
+    ]),
+  ],
   [/the runner recorded no Session/u, world, recordWithout("session")],
+  [/the runner recorded no turn/u, world, recordWithout("turn")],
+  [
+    /the runner recorded no turn/u,
+    world,
+    { ...copied(recorded.record), turn: "" },
+  ],
+  [/the runner recorded no file to write/u, world, recordWithout("path")],
+  [/the runner recorded no content/u, world, recordWithout("content")],
   [/the runner recorded no check/u, world, recordWithout("check")],
 ];

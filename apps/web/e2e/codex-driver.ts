@@ -310,7 +310,7 @@ const planOf = (json, folder) => {
   if (plan.check.length === 0 || !plan.check.every((part) => typeof part === "string")) return undefined;
   const target = resolve(folder, plan.path);
   const inside = relative(folder, target);
-  return inside === "" || inside.startsWith("..") || isAbsolute(inside) ? undefined : { ...plan, target };
+  return inside === "" || inside === ".." || inside.startsWith("../") || isAbsolute(inside) ? undefined : { ...plan, target };
 };
 const diffLines = (text, sign) => text.split("\\n").filter((line) => line !== "").map((line) => sign + line);
 /** Writes the plan's file in the thread's folder, runs its check there, and reports both as Codex does. */

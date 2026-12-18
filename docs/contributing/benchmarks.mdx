@@ -1265,13 +1265,16 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   for `stand-in-edit.txt` with one line and the check
   `test -s stand-in-edit.txt`. The verifier
   (`stories/verifiers/edit-and-check.mjs`) reads the run's record
-  (`MAIA_BENCH_EXPECTED`) and the Node, not the stand-in's words alone:
-  the recorded turn is the Session's newest and completed; the
-  Session's diff (`maia session diff`) holds the file, added, with each
-  line of its content; and its history, in that turn and in order,
-  holds a succeeded file change, the check, which the Node marks
-  failed on a non-zero exit code, succeeded, and the answer naming the
-  file and exit code 0. A canary run installs the published CLI and
+  (`MAIA_BENCH_EXPECTED`), each of its fields required first, and the
+  Node, not the stand-in's words alone: `maia session show` answers for
+  the recorded Session, whose newest turn is the recorded one,
+  completed; the Session's diff (`maia session diff`) is that Session's,
+  of its worktree's branch and base, holds the file, added, and the
+  file's own section of the patch adds each line of its content; and
+  its history, in that turn and in order, holds a succeeded file
+  change, the check, which the Node marks failed on a non-zero exit
+  code and which never failed in the turn, and, last, the answer naming
+  the file and exit code 0. A canary run installs the published CLI and
   Node but runs this checkout's stand-in, so it proves the published
   Node's handling of an agent's edit and check, not a real agent's. A
   host that cannot run the sandbox blocks the story with the reason.
@@ -2310,11 +2313,14 @@ on the record and replies in
 published 0.1.0-canary.463 with this checkout's stand-in. The verifier
 passes on them and fails, for its own reason, on a stand-in that skips
 the edit (an empty diff), a file deleted rather than added, a patch
-without the content or without the file, no file change in the turn or
-one that failed or belongs to another turn, no check or one that
-failed, a check before the file change, an answer that names another
-exit code, a turn still running or not the newest, and a record with
-no Session or no check. A run on .463 whose stand-in skipped the write
+without the content or without the file, the content added only in a
+later file's section, no file change in the turn or one that failed or
+belongs to another turn, no check, one that failed or a second run of
+it that failed, a check before the file change, an answer that names
+another exit code or a message after the answer, a turn still running
+or not the newest, another Session's `session show` or diff, a diff of
+another branch or base, and a record with no Session, turn, file,
+content or check. A run on .463 whose stand-in skipped the write
 but still reported the file change failed the verifier the same way.
 `preview-stop.test.mjs` runs the preview-stop verifier on what the
 published 0.1.0-canary.440 did (run 50137116339), recorded in
