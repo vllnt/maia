@@ -99,8 +99,11 @@ const HOME_FILE_BYTES = 65_536;
  * The text of a record in the Maia home, or nothing when none is there. It
  * opens the file once, never through a link, judges the open file and reads
  * from it alone. It refuses a link, anything but a regular file, a file
- * another hard link names, one over 64 KiB and one that changes during its
- * read; it fails on a file the system will not open or read. Both name the
+ * another hard link names, one over 64 KiB, and one whose read returns
+ * another byte count than its size or whose size, link count or change
+ * time on the open file moved during the read; a change that keeps the
+ * length within one clock tick can go unseen. It fails on a file the
+ * system will not open or read. Both name the
  * file by `label`. It drops a leading UTF-8 signature, as a text read of
  * the file always did.
  */

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { BigIntStats } from "node:fs";
 import {
   type FileHandle,
   link,
@@ -104,16 +105,42 @@ const openRecord = Effect.gen(function* () {
   return { handle, path };
 });
 
+/** Where one read of a handle puts its bytes and where in the file it starts. */
+type ReadAt = {
+  readonly length: number;
+  readonly offset: number;
+  readonly position: number;
+};
+
+/** What the reader compares between its check and the end of its read. */
+type Compared = Pick<BigIntStats, "ctimeNs" | "nlink" | "size">;
+
+/**
+ * The handle, but each stat after its first reports the first's size, link
+ * count and change time with `moved` laid over them: metadata that moves,
+ * or holds, by what a test names and nothing else, whatever the clock does.
+ */
+const restated = (
+  handle: FileHandle,
+  moved: (first: Compared) => Partial<Compared>,
+) => {
+  const seen: BigIntStats[] = [];
+  return {
+    read: (buffer: Uint8Array, options: ReadAt) => handle.read(buffer, options),
+    stat: async (options: { readonly bigint: true }) => {
+      const now = await handle.stat(options);
+      const [first] = seen;
+      seen.push(now);
+      if (first === undefined) return now;
+      const { ctimeNs, nlink, size } = first;
+      return Object.assign(now, { ctimeNs, nlink, size }, moved(first));
+    },
+  };
+};
+
 /** The handle, but its first read stops after `bytes` and cuts the file there. */
 const cutWhileRead = (handle: FileHandle, path: string, bytes: number) => ({
-  read: async (
-    buffer: Uint8Array,
-    options: {
-      readonly length: number;
-      readonly offset: number;
-      readonly position: number;
-    },
-  ) => {
+  read: async (buffer: Uint8Array, options: ReadAt) => {
     const result = await handle.read(buffer, {
       ...options,
       length: Math.min(options.length, bytes),
@@ -206,15 +233,6 @@ describe("a regular file read without following a link", () => {
       change: (path: string) => Effect.promise(() => rm(path)),
       name: "its one name removed",
     },
-    {
-      change: (path: string) =>
-        Effect.sleep("50 millis").pipe(
-          Effect.andThen(
-            Effect.promise(() => writeFile(path, "w".repeat(100))),
-          ),
-        ),
-      name: "its bytes rewritten at the same size, a clock tick later",
-    },
   ])(
     "refuses a sole file with $name between its check and its read",
     ({ change }) =>
@@ -226,6 +244,49 @@ describe("a regular file read without following a link", () => {
           ),
         );
         expect(refused.message).toBe("The file changed while it was read.");
+      }),
+  );
+
+  it.live.each([
+    {
+      field: "change time",
+      moved: ({ ctimeNs }: Compared) => ({ ctimeNs: ctimeNs + 1n }),
+    },
+    { field: "size", moved: ({ size }: Compared) => ({ size: size + 1n }) },
+    {
+      field: "link count",
+      moved: ({ nlink }: Compared) => ({ nlink: nlink + 1n }),
+    },
+  ])(
+    "refuses a file whose $field alone moved by the end of its read",
+    ({ moved }) =>
+      Effect.gen(function* () {
+        const { handle } = yield* openRecord;
+        const refused = yield* Effect.flip(
+          readBoundedHandle(restated(handle, moved), 1024, () =>
+            Effect.succeed(true),
+          ),
+        );
+        expect(refused.message).toBe("The file changed while it was read.");
+      }),
+  );
+
+  it.live(
+    "reads a same-length rewrite whose size, link count and change time hold, as one clock tick allows",
+    () =>
+      Effect.gen(function* () {
+        const { handle, path } = yield* openRecord;
+        const read = yield* readBoundedHandle(
+          restated(handle, () => ({})),
+          1024,
+          () =>
+            Effect.promise(() => writeFile(path, "w".repeat(100))).pipe(
+              Effect.as(true),
+            ),
+        );
+        expect(
+          Option.map(read, (bytes) => Buffer.from(bytes).toString("utf8")),
+        ).toEqual(Option.some("w".repeat(100)));
       }),
   );
 

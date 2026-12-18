@@ -150,9 +150,10 @@ const statOf = (handle: ReadableHandle) =>
 
 /**
  * Fails unless the handle's file holds the size, link count and change time
- * it held at its check: a file renamed over, linked, unlinked or rewritten
- * during its read changes one of them. A change within one tick of the
- * file system's clock can keep the same change time.
+ * it held at its check. A file renamed over, linked or unlinked during its
+ * read moves its link count and change time; a rewrite moves its change
+ * time unless it falls within one tick of the file system's clock, and
+ * moves its size unless it keeps the length.
  */
 const unchangedSince = (handle: ReadableHandle, checked: BigIntStats) =>
   statOf(handle).pipe(
@@ -167,9 +168,12 @@ const unchangedSince = (handle: ReadableHandle, checked: BigIntStats) =>
 
 /**
  * Reads what the handle holds, judged by the handle and never by its path
- * again: a regular file within the bound that the caller accepts, unchanged
- * from its check to the end of its read. `accepts` runs between the check
- * and the read.
+ * again: a regular file within the bound that the caller accepts, whose
+ * read returns its checked size and no other count, and whose size, link
+ * count and change time on the open file match its check at the end of
+ * the read. A change that keeps the length within one clock tick can go
+ * unseen.
+ * `accepts` runs between the check and the read.
  */
 export const readBoundedHandle = (
   handle: ReadableHandle,
