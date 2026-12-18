@@ -168,6 +168,15 @@ const once = (state: State, parameters: Parameters, run: () => object) => {
   return { ...result, delivery: "new" };
 };
 
+/** The receipt of a committed command, with its result; an unknown command has none. */
+const receiptOf = (state: State, parameters: Parameters) => {
+  const result = state.commands.get(text(parameters, "commandId"));
+  const receipt: unknown =
+    result === undefined ? undefined : Reflect.get(result, "receipt");
+  if (receipt === undefined) throw new Refusal("resource_not_found");
+  return { method: "receipt.get", receipt, result };
+};
+
 const sessionAt = (state: State, parameters: Parameters): Session => {
   const session = state.sessions.get(text(parameters, "sessionId"));
   if (session === undefined) throw new Refusal("not_found");
@@ -664,6 +673,7 @@ const handlers = new Map<string, Handler>([
     }),
   ],
   ["container.index.list", listIndex],
+  ["receipt.get", receiptOf],
   ["session.archive", archive],
   ["session.create", create],
   ["session.diff", diff],
