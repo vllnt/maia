@@ -22,7 +22,7 @@ import {
 import { Effect, Option, Ref } from "effect";
 import { expect } from "vitest";
 
-import { ANTIGRAVITY_ACP_ENTRY } from "../harness/registry/index.js";
+import { ANTIGRAVITY_ACP_ENTRY } from "../executors/antigravity/index.js";
 import type { ResolvedProfilePaths } from "../runtime/index.js";
 import {
   processResourceManagerRevokeIntegrationAuthorization,
