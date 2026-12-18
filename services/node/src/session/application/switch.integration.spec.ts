@@ -198,6 +198,24 @@ const held = (fx: Fixture) =>
     return { calls: () => calls, entered, release, services };
   });
 
+/** Services that count the launch cancellations they run. */
+const counted = (fx: Fixture) => {
+  const { database } = fx.services;
+  let calls = 0;
+  const cancel = <TError>(
+    sessionId: string,
+    unwanted: Effect.Effect<boolean, TError>,
+  ) => {
+    calls += 1;
+    return database.launches.cancel(sessionId, unwanted);
+  };
+  const services = {
+    ...fx.services,
+    database: { ...database, launches: { ...database.launches, cancel } },
+  };
+  return { calls: () => calls, services };
+};
+
 /** A recovery launch that waits in its repository check until released. */
 const pausedRecovery = (fx: Fixture) =>
   Effect.gen(function* () {
@@ -299,16 +317,18 @@ describe("an in-place switch's fence", () => {
           : lifecycle(fx, { commandId: "cmd_stop", method: "session.stop" });
         const relaunch = yield* mint(fx, "cmd_a", codex(fx));
         const hold = yield* held(fx);
+        const resumer = counted(fx);
 
         const [relaunched, resumed] = yield* Effect.all(
           [
             submit(hold.services, relaunch),
             Deferred.await(hold.entered).pipe(
               Effect.andThen(
-                lifecycle(fx, {
-                  commandId: "cmd_resume",
-                  method: "session.resume",
-                }),
+                lifecycle(
+                  fx,
+                  { commandId: "cmd_resume", method: "session.resume" },
+                  resumer.services,
+                ),
               ),
               Effect.ensuring(Deferred.succeed(hold.release, true)),
             ),
@@ -317,6 +337,7 @@ describe("an in-place switch's fence", () => {
         );
 
         expect(conflictOf(resumed)).toMatchObject(retryableConflict);
+        expect(resumer.calls()).toBe(0);
         expect(Result.isSuccess(relaunched)).toBe(true);
         expect(pair(fx)).toEqual({ state: "running", status: "ready" });
         expect(receipts(fx, ["cmd_a", "cmd_resume"])).toBe(1);
@@ -895,5 +916,66 @@ describe("a resume's restore of the recovery it cancelled", () => {
         expect(fx.activations).toHaveLength(2);
         expect(pair(fx)).toEqual({ state: "running", status: "ready" });
       }),
+  );
+});
+
+describe("a resume that a relaunch's fence overtakes", () => {
+  it.effect(
+    "refuses the resume at its commit when the fence opened after its drain, and the relaunch ends running",
+    () =>
+      Effect.gen(function* () {
+        const fx = yield* makeInPlaceFixture();
+        yield* lifecycle(fx, { commandId: "cmd_stop", method: "session.stop" });
+        const relaunch = yield* mint(fx, "cmd_a", codex(fx));
+        const resumeHold = yield* held(fx);
+        const switchHold = yield* held(fx);
+
+        const resuming = yield* Effect.forkChild(
+          lifecycle(
+            fx,
+            { commandId: "cmd_resume", method: "session.resume" },
+            resumeHold.services,
+          ),
+        );
+        yield* Deferred.await(resumeHold.entered);
+        const relaunching = yield* Effect.forkChild(
+          submit(switchHold.services, relaunch),
+        );
+        yield* Deferred.await(switchHold.entered);
+        yield* Deferred.succeed(resumeHold.release, true);
+        const resumed = yield* Fiber.join(resuming);
+        yield* Deferred.succeed(switchHold.release, true);
+        const relaunched = yield* Fiber.join(relaunching);
+
+        expect(conflictOf(resumed)).toMatchObject(retryableConflict);
+        expect(Result.isSuccess(relaunched)).toBe(true);
+        expect(pair(fx)).toEqual({ state: "running", status: "ready" });
+        expect(receipts(fx, ["cmd_a", "cmd_resume"])).toBe(1);
+      }),
+  );
+
+  it.effect("restores nothing when the losing resume ended no launch", () =>
+    Effect.gen(function* () {
+      const fx = yield* makeInPlaceFixture();
+      yield* fx.database.claimReadySessionRecovery(fx.sessionId);
+      const hold = yield* held(fx);
+
+      const resuming = yield* Effect.forkChild(
+        lifecycle(
+          fx,
+          { commandId: "cmd_resume", method: "session.resume" },
+          hold.services,
+        ),
+      );
+      yield* Deferred.await(hold.entered);
+      yield* settingsEdit(fx, "cmd_edit");
+      yield* Deferred.succeed(hold.release, true);
+      const resumed = yield* Fiber.join(resuming);
+      yield* TestClock.adjust("60 seconds");
+
+      expect(conflictOf(resumed)).toMatchObject(retryableConflict);
+      expect(fx.activations).toHaveLength(1);
+      expect(pair(fx)).toEqual({ state: "recovering", status: "recovering" });
+    }),
   );
 });

@@ -388,6 +388,12 @@ export const previewInPlaceSwitch = Effect.fn("Session.previewInPlaceSwitch")(
   },
 );
 
+/**
+ * Fences the Session for this switch, drains its runtime while the switch
+ * still holds the fence, and commits. Any failure or interruption after the
+ * fence aborts: `Effect.onError` runs that abort uninterruptibly, and it
+ * stops the Session while this switch still holds the fence, never after.
+ */
 const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
   services: InPlaceSwitchServices,
   source: Session,
@@ -400,9 +406,7 @@ const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
     sessionId: source.id,
     stopRevision,
   };
-  const abort = Effect.uninterruptible(
-    inPlaceSwitch.markStopped(held).pipe(Effect.ignore),
-  );
+  const abort = inPlaceSwitch.markStopped(held).pipe(Effect.ignore);
   return yield* Effect.gen(function* () {
     yield* drainRuntimeUnder(
       services.database,

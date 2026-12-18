@@ -104,4 +104,30 @@ describe("the Session launch gate", () => {
       }),
     );
   });
+
+  it("credits a launch to the one cancel that ended it, when two cancels meet it", async () => {
+    const gate = makeSessionLaunchGate();
+    const counts = await Effect.runPromise(
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<true>();
+        const launch = yield* Effect.forkChild(
+          gate.run(
+            "session_a",
+            Deferred.succeed(entered, true).pipe(Effect.andThen(Effect.never)),
+          ),
+        );
+        yield* Deferred.await(entered);
+        const both = yield* Effect.all(
+          [
+            gate.cancel("session_a", Effect.succeed(true)),
+            gate.cancel("session_a", Effect.succeed(true)),
+          ],
+          { concurrency: 2 },
+        );
+        yield* Fiber.join(launch);
+        return both;
+      }),
+    );
+    expect(counts.toSorted()).toEqual([0, 1]);
+  });
 });
