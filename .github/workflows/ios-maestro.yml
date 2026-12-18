@@ -47,6 +47,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+      - name: Remove group and other write access from Node.js
+        uses: ./.github/actions/node-write-access
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build the Node with its macOS process host

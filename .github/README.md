@@ -1,9 +1,12 @@
 # GitHub Automation
 
 `.github/` owns repository-hosted GitHub configuration. Its executable surface
-is `workflows/*.yml` and one local action, `actions/install-pnpm`: it installs
-the pinned pnpm for every CI job and tries once more when the first attempt
-fails. A local action lives in a focused child with an `action.yml` and must
+is `workflows/*.yml` and the local actions in `actions/`:
+`actions/install-pnpm` installs the pinned pnpm for every CI job and tries once
+more when the first attempt fails, `actions/unknown-scope` says when the scope
+job did not succeed, and `actions/node-write-access` removes group and other
+write access from the Node.js installation right after every
+`actions/setup-node` step. A local action lives in a focused child with an `action.yml` and must
 not hide product policy or credentials.
 
 Workflows orchestrate repository commands instead of reimplementing their

@@ -54,6 +54,8 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Remove group and other write access from Node.js
+        uses: ./.github/actions/node-write-access
       # Every branch grows from the root commit .github/history-root names;
       # history from before the public recreate reaches another root. The
       # full checkout above lets the check read every root. A pull request's

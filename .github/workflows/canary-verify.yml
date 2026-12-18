@@ -72,6 +72,8 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Remove group and other write access from Node.js
+        uses: ./.github/actions/node-write-access
       # The stories need the root's own packages alone.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter .

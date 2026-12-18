@@ -2952,7 +2952,12 @@ on the workflow would not allow. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
-the first attempt fails, so one dropped connection does not fail the job. The
+the first attempt fails, so one dropped connection does not fail the job.
+Every step that sets up Node.js is followed by
+`.github/actions/node-write-access`, which removes group and other write access
+from the installation: a runner image can ship the pinned Node.js in its tool
+cache writable by group, and the Node service refuses a runtime another user
+could rewrite. The
 web E2E job (`web-e2e`) runs in four parts: three Playwright shards of the
 browser flows, split by test count, and the agent collaboration primitives,
 which need neither the browser nor the web build. Each browser shard installs

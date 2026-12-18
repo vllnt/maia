@@ -1,0 +1,17 @@
+name: Remove group and other write access from Node.js
+description: >-
+  Every job runs this right after actions/setup-node. A runner image can
+  ship the pinned Node.js in its tool cache with files that group or others
+  may write, as the ubuntu-26.04 image does for 24.24.0, and setup-node then
+  uses that copy as it is. The Node service refuses a runtime another user
+  could rewrite, so this removes group and other write access from the
+  installation that `node` resolves to, and never adds any.
+runs:
+  using: composite
+  steps:
+    - name: Remove group and other write access from Node.js
+      shell: bash
+      run: |
+        root=$(dirname "$(dirname "$(realpath "$(command -v node)")")")
+        chmod -R go-w "$root"
+        echo "Removed group and other write access under $root"

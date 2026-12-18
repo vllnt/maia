@@ -40,6 +40,8 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Remove group and other write access from Node.js
+        uses: ./.github/actions/node-write-access
       # The canary's own modules import Node's built-ins alone; pnpm installs
       # the scratch roots. A failure shows in the summary and as a failed step, and the job still
       # passes: the canary reports, the pinned build is the gate.

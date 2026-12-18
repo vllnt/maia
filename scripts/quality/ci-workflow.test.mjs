@@ -14,6 +14,7 @@ import { matchesGlob } from "node:path";
 import { env } from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { parse } from "yaml";
 
@@ -566,6 +567,67 @@ void test("every job of every workflow runs on a GitHub-hosted runner", () => {
     });
   });
   assert.equal(workflowJob("native-host-macos")["runs-on"], "macos-latest");
+});
+
+const nodeWriteAccessStep = {
+  name: "Remove group and other write access from Node.js",
+  uses: "./.github/actions/node-write-access",
+};
+
+/**
+ * Each job whose step after `actions/setup-node` is not the one that removes
+ * group and other write access from Node.js, as `file: job`.
+ * @param {ReadonlyArray<{ file: string; parsed: Record<string, unknown> }>} files
+ */
+const unprotectedNodeSetups = (files) =>
+  files.flatMap(({ file, parsed }) =>
+    Object.entries(requireRecord(parsed.jobs)).flatMap(([name, job]) => {
+      const { steps } = requireRecord(job);
+      if (!Array.isArray(steps)) return [];
+      return steps
+        .map(requireRecord)
+        .flatMap((step, index, all) =>
+          String(step.uses ?? "").startsWith("actions/setup-node@") &&
+          !isDeepStrictEqual(all[index + 1], nodeWriteAccessStep)
+            ? [`${file}: ${name}`]
+            : [],
+        );
+    }),
+  );
+
+// The ubuntu-26.04 image ships Node.js 24.24.0 in its tool cache with files
+// that group or others may write, setup-node uses that copy unchanged, and
+// the Node service refuses such a runtime.
+void test("every step that sets up Node.js is followed by the one that removes group and other write access", () => {
+  const files = workflowFiles();
+  assert.ok(
+    files.some(({ parsed }) =>
+      JSON.stringify(parsed).includes('"actions/setup-node@'),
+    ),
+  );
+  assert.deepEqual(unprotectedNodeSetups(files), []);
+});
+
+void test("a job that sets up Node.js without removing write access is reported", () => {
+  const setup = {
+    uses: "actions/setup-node@0",
+    with: { "node-version-file": ".node-version" },
+  };
+  const planted = {
+    file: "planted.yml",
+    parsed: {
+      jobs: {
+        bare: { steps: [setup, { run: "node --version" }] },
+        guarded: { steps: [setup, nodeWriteAccessStep] },
+        last: { steps: [setup] },
+        reusable: { uses: "./.github/workflows/other.yml" },
+      },
+    },
+  };
+  assert.deepEqual(unprotectedNodeSetups([planted]), [
+    "planted.yml: bare",
+    "planted.yml: last",
+  ]);
 });
 
 void test("a watcher runs one command that a fork's read-only token cannot fail", () => {
@@ -1638,6 +1700,7 @@ void test("the growth job also guards secrets and file sizes, from the base of e
     [
       "Check out source",
       "Install Node.js",
+      nodeWriteAccessStep.name,
       "Check the growth budget",
       trailersStepName,
       contentStepName,
@@ -2726,6 +2789,7 @@ void test("the metrics job runs with the full history, in a fixed step order", (
       "Say whether the scope is known",
       "Install pnpm",
       "Install Node.js",
+      nodeWriteAccessStep.name,
       "Restore Turborepo cache",
       "Install dependencies",
       "Build the measured packages",
