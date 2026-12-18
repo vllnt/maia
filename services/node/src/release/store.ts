@@ -16,6 +16,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import { acquireProcessOwnedLock } from "../runtime/index.js";
+import { readSoleRegularFile } from "../session/worktree/files/index.js";
 
 import {
   compareVersions,
@@ -86,6 +87,29 @@ const readsAsLink = (path: string) =>
 export const isSymlink = (path: string) =>
   readsAsLink(path).pipe(
     Effect.mapError(failedTo(`tell whether ${path} is a link`)),
+  );
+
+/** The most a record Maia reads in its home holds. */
+const HOME_FILE_BYTES = 65_536;
+
+/**
+ * The text of a record in the Maia home, or nothing when none is there. It
+ * opens the file once, never through a link, judges the open file and reads
+ * from it alone: a link, anything but a regular file, a file another hard
+ * link names or one over 64 KiB fails, named by `label`.
+ */
+export const homeFileText = (path: string, label: string) =>
+  readSoleRegularFile(path, HOME_FILE_BYTES).pipe(
+    Effect.mapError((error) =>
+      refuse(
+        `${label} cannot be read safely: ${error.message} Maia reads only a regular file with one name and never follows a link in its home.`,
+      ),
+    ),
+    Effect.map((bytes) =>
+      Option.getOrUndefined(
+        Option.map(bytes, (read) => Buffer.from(read).toString("utf8")),
+      ),
+    ),
   );
 
 const resolved = (
@@ -609,28 +633,37 @@ const leftoversIn = (layout: ReleaseLayout) =>
 const unreadableRestorePoint = (why: string) =>
   Effect.fail(refuse(`The restore point ${LOCAL_RESTORE_POINT} ${why}.`));
 
-/** The text of `.restore-point`, or nothing before the first switch. A link (dangling or not) or anything but a regular file fails. */
+/** The text of `.restore-point`, or nothing before the first switch, read as `homeFileText` reads. */
 const restorePointText = (path: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const inspect = Effect.mapError(failedTo("inspect the restore point"));
-    if (yield* isSymlink(path)) {
-      return yield* unreadableRestorePoint("is a symbolic link");
-    }
-    if (!(yield* inspect(fileSystem.exists(path)))) return;
-    if ((yield* inspect(fileSystem.stat(path))).type !== "File") {
-      return yield* unreadableRestorePoint("is not a regular file");
-    }
-    return yield* fileSystem
-      .readFileString(path)
-      .pipe(Effect.mapError(failedTo("read the restore point")));
-  });
+  homeFileText(path, `The restore point ${LOCAL_RESTORE_POINT}`);
+
+/**
+ * Why the `release=` and `to=` lines of a restore point are ambiguous: a
+ * key written in another case, with spaces or in letters that NFKC
+ * normalization turns into it, or a key given twice. The restore script
+ * reads the first `release=` line spelled as it writes it, and this reader
+ * takes the last of each. Nothing when each key appears once, as written.
+ */
+const keyProblemIn = (lines: readonly string[]) => {
+  const keyed = lines.filter((line) =>
+    /^\s*(?:release|to)\s*=/iu.test(line.normalize("NFKC")),
+  );
+  if (keyed.some((line) => !/^(?:release|to)=/u.test(line))) {
+    return "spells release= or to= another way";
+  }
+  return ["release=", "to="].some(
+    (key) => keyed.filter((line) => line.startsWith(key)).length > 1,
+  )
+    ? "names a release twice"
+    : undefined;
+};
 
 /**
  * The versions `.restore-point` names: the one switched from (none before
  * the first switch), which a switch back restores to, and the one switched
- * to. A file without its `end` line or a name that is not an installable
- * version fails, as `restorePointText` does.
+ * to. A file without its `end` line, with a key `keyProblemIn` finds
+ * ambiguous, or naming something that is not an installable version
+ * fails, as `restorePointText` does.
  */
 const restorePointIn = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
@@ -638,11 +671,14 @@ const restorePointIn = (layout: ReleaseLayout) =>
       join(layout.root, LOCAL_RESTORE_POINT),
     );
     if (text === undefined) return [];
+    const lines = text.split("\n");
     const values = keyValues(text);
     const release = values.get("release");
-    if (!text.split("\n").includes("end") || release === undefined) {
+    if (!lines.includes("end") || release === undefined) {
       return yield* unreadableRestorePoint("is incomplete");
     }
+    const problem = keyProblemIn(lines);
+    if (problem !== undefined) return yield* unreadableRestorePoint(problem);
     return yield* Effect.forEach(
       [...(release === "" ? [] : [release]), values.get("to") ?? ""],
       (version) =>
