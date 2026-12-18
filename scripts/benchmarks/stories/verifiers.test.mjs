@@ -25,6 +25,8 @@ import {
   runCommand,
   runIsolatedGit,
 } from "../../lib/process.mjs";
+import { StoryFailure } from "../onboarding-drive.mjs";
+import { runVerifier } from "../verified-story.mjs";
 
 import { FAULTS } from "./lint.mjs";
 import {
@@ -231,52 +233,233 @@ const sessionReplies = (id) => {
   ];
 };
 
-/** What the secrets story's runner recorded: a plainly fake value and each step's command ID. */
-const SECRET_VALUE = ["fake", "test", "plum", "value"].join("-");
-const SECRET_COMMANDS = {
-  otherOrigin: "secret-story-other-origin",
-  request: "secret-story-request",
-  reuse: "secret-story-reuse",
-  set: "secret-story-set",
-  setChanged: "secret-story-set-changed",
-  use: "secret-story-use",
+/** The secrets story's plainly fake values, as the runner makes them. */
+const SECRET_VALUES = {
+  echo: `fake-echo-${"ab".repeat(9)}`,
+  header: `fake-header-${"cd".repeat(9)}`,
+  loopback: `fake-loopback-${"ef".repeat(9)}`,
+  untrusted: `fake-untrusted-${"01".repeat(9)}`,
 };
-const secretsRun = join(scratch, "secrets-run.json");
-writeFileSync(
-  secretsRun,
-  JSON.stringify({
-    commands: SECRET_COMMANDS,
-    name: "fake_token",
-    origin: "https://example.com",
-    session: "s1",
-    value: SECRET_VALUE,
-  }),
-);
+const SECRET_VALUE = SECRET_VALUES.loopback;
+/** The file of values, as the runner writes it: each value keyed by its secret's name. */
+const SECRET_VALUE_FILE = {
+  ["echo_token"]: SECRET_VALUES.echo,
+  ["header_token"]: SECRET_VALUES.header,
+  ["loopback_token"]: SECRET_VALUES.loopback,
+  ["untrusted_token"]: SECRET_VALUES.untrusted,
+};
+/** Each step's command ID, and each set's. */
+const SECRET_COMMANDS = {
+  echo: "secret-story-echo",
+  header: "secret-story-header",
+  http: "secret-story-http",
+  loopback: "secret-story-loopback",
+  otherOrigin: "secret-story-other-origin",
+  ownHeader: "secret-story-own-header",
+  redirect: "secret-story-redirect",
+  reuse: "secret-story-reuse",
+  setChanged: "secret-story-set-changed",
+  untrusted: "secret-story-untrusted",
+};
+const SECRET_NAMES = [
+  "loopback_token",
+  "echo_token",
+  "header_token",
+  "untrusted_token",
+];
+const SECRET_SETS = SECRET_NAMES.map((name) => ({
+  name,
+  request: `secret-story-request-${name}`,
+  set: `secret-story-set-${name}`,
+}));
+/** The secrets story's one name, and the secrets-echo story's three. */
+const [DEFAULT_NAMES, ECHO_NAMES] = [
+  SECRET_NAMES.slice(0, 1),
+  SECRET_NAMES.slice(1),
+];
+/** A step as the runner records it, for a secret. @param {string} secret @returns {(name: string, commandId: string, answer: Record<string, unknown>) => Record<string, unknown>} */
+const stepOf = (secret) => (name, commandId, answer) => ({
+  commandId,
+  name,
+  secret,
+  ...answer,
+});
+const loopbackStep = stepOf("loopback_token");
+const echoStep = stepOf("echo_token");
+const headerStep = stepOf("header_token");
+const untrustedStep = stepOf("untrusted_token");
+/** The echo of a use, as the run's echo origin answers it through the Node: the value masked. @param {string} header @param {string} value */
+const echoBody = (header, value) =>
+  JSON.stringify(
+    { headers: { [header]: value, host: "localhost" } },
+    undefined,
+    2,
+  );
+/** What the secrets-echo story's runner recorded: what each step answered, what the origins saw, and no value. */
+const SECRET_RUN = {
+  echo: "https://localhost:8443",
+  header: "x-story-key",
+  hits: { landing: 0, untrusted: 0 },
+  received: { authorization: true, header: true },
+  session: "s1",
+  sets: SECRET_SETS.slice(1),
+  steps: [
+    echoStep("the echoed use", SECRET_COMMANDS.echo, {
+      body: echoBody("authorization", "Bearer [secret]"),
+      status: 200,
+    }),
+    headerStep("the echoed header", SECRET_COMMANDS.header, {
+      body: echoBody("x-story-key", "[secret]"),
+      status: 200,
+    }),
+    untrustedStep("the untrusted origin", SECRET_COMMANDS.untrusted, {
+      code: "transport_failed",
+    }),
+    echoStep("the redirect", SECRET_COMMANDS.redirect, {
+      code: "secret_origin_refused",
+    }),
+  ],
+};
+/** What the secrets story's runner recorded: the steps every default Node takes. */
+const SECRET_RUN_DEFAULT = {
+  echo: "",
+  hits: { bound: 0, other: 0 },
+  session: "s1",
+  sets: SECRET_SETS.slice(0, 1),
+  steps: [
+    loopbackStep("the loopback use", SECRET_COMMANDS.loopback, {
+      code: "transport_failed",
+    }),
+    loopbackStep("the second use", SECRET_COMMANDS.reuse, {
+      code: "secret_reference_invalid",
+    }),
+    loopbackStep("an http URL", SECRET_COMMANDS.http, {
+      code: "secret_origin_refused",
+    }),
+    loopbackStep("another origin", SECRET_COMMANDS.otherOrigin, {
+      code: "secret_origin_refused",
+    }),
+    loopbackStep("the own header", SECRET_COMMANDS.ownHeader, {
+      code: "configuration_invalid",
+    }),
+    {
+      code: "secret_session_refused",
+      name: "the second Session's reference",
+      secret: "loopback_token",
+    },
+  ],
+};
 /**
- * A test home for the secrets story, with a Node log that names the
- * secret, and one more file when given: its path under the home and bytes.
- * @param {string} name @param {readonly [string, string | Buffer]} [planted]
+ * A test home for the secrets story: a Node log that names a secret, the
+ * run's record and its values where the runner leaves them, and, when
+ * given, a record or values in their place and one more file, by its path
+ * under the home and its bytes. Beside it, outside every folder the
+ * verifier searches, a stand-in `/proc` (`secretsProc`).
+ * @param {string} name
+ * @param {Readonly<{ agent?: boolean; planted?: readonly [string, string | Buffer]; processes?: ReadonlyArray<string>; run?: unknown; values?: unknown }>} [options]
  */
-const secretsHome = (name, planted) => {
+const secretsHome = (
+  name,
+  {
+    agent = true,
+    planted,
+    processes = [],
+    run = SECRET_RUN,
+    values = SECRET_VALUE_FILE,
+  } = {},
+) => {
   const home = join(scratch, name);
+  secretsProc(home, agent, processes);
   mkdirSync(join(home, "maia"), { recursive: true });
-  writeFileSync(join(home, "maia", "node.log"), "secret.set fake_token\n");
+  writeFileSync(join(home, "maia", "node.log"), "secret.set loopback_token\n");
+  writeFileSync(join(home, "secrets-run.json"), JSON.stringify(run));
+  writeFileSync(join(home, "secrets-values.json"), JSON.stringify(values));
   if (planted !== undefined) {
     mkdirSync(dirname(join(home, planted[0])), { recursive: true });
     writeFileSync(join(home, planted[0]), planted[1]);
   }
   return home;
 };
-/** A test home with no copy of the value. */
-const cleanState = secretsHome("home-clean");
+/**
+ * The stand-in `/proc` of a test home (`<home>-proc`): the agent the story
+ * holds in a turn, when `agent`, as a process named `codex` whose
+ * environment names the home; and one more process of the test per entry
+ * of `processes`, with that entry in its environment.
+ * @param {string} home @param {boolean} agent @param {ReadonlyArray<string>} processes
+ */
+function secretsProc(home, agent, processes) {
+  const nul = String.fromCodePoint(0);
+  const root = `${home}-proc`;
+  const entries = [
+    ...(agent
+      ? [[`codex${nul}app-server${nul}`, ""]]
+      : [[`node${nul}node-main${nul}`, ""]]),
+    ...processes.map((variable) => [
+      `sleep${nul}600${nul}`,
+      `${variable}${nul}`,
+    ]),
+  ];
+  entries.forEach(([cmdline = "", extra = ""], index) => {
+    const folder = join(root, String(200 + index));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "cmdline"), cmdline);
+    writeFileSync(
+      join(folder, "environ"),
+      `HOME=${home}${nul}PATH=/usr/bin${nul}${extra}`,
+    );
+  });
+}
+/** Test homes with no copy of a value: the secrets story's, and the secrets-echo story's. */
+const cleanState = secretsHome("home-clean", { run: SECRET_RUN_DEFAULT });
+const echoState = secretsHome("home-echo");
+/**
+ * A stand-in for the agent the story holds in a turn: a process named
+ * `codex` whose environment names the test home, as the verifier finds it.
+ * @param {string} home
+ */
+const standInAgent = (home) =>
+  spawn("sleep", ["600"], {
+    argv0: "codex",
+    env: { ["HOME"]: home, ["PATH"]: process.env.PATH },
+    stdio: "ignore",
+  });
+/**
+ * The live processes of the test home, once both run: the stand-in agent,
+ * and a process of the test that holds a value in its environment.
+ * @param {string} home
+ */
+const liveProcesses = async (home) => {
+  const agent = standInAgent(home);
+  const holder = spawn("sleep", ["30"], {
+    env: {
+      ["HOME"]: home,
+      ["LEAKED"]: SECRET_VALUES.header,
+      ["PATH"]: process.env.PATH,
+    },
+    stdio: "ignore",
+  });
+  await Promise.all(
+    [agent, holder].map(
+      (child) =>
+        new Promise((resolve) => {
+          child.once("spawn", resolve);
+        }),
+    ),
+  );
+  return { agent, holder };
+};
 /**
  * The secrets verifier's environment: the test home is the home, the
- * temporary folder and the state folder, and it names no other folder of
- * this host, so it searches nothing outside the home.
+ * temporary folder and the state folder, it names no other folder of this
+ * host, so it searches nothing outside the home, and it names the run's
+ * record and values in the home.
  * @param {string} home
  */
 const secretsEnvironment = (home) => ({
   ["HOME"]: home,
+  ["MAIA_BENCH_PROC"]: `${home}-proc`,
+  ["MAIA_BENCH_SECRET_VALUES"]: join(home, "secrets-values.json"),
+  ["MAIA_BENCH_SECRETS_RUN"]: join(home, "secrets-run.json"),
   ["MAIA_HOME"]: undefined,
   ["TMPDIR"]: home,
   ["XDG_CACHE_HOME"]: undefined,
@@ -285,23 +468,102 @@ const secretsEnvironment = (home) => ({
   ["XDG_RUNTIME_DIR"]: undefined,
   ["XDG_STATE_HOME"]: home,
 });
-/** The receipts of one method, by command ID. @param {ReadonlyArray<string>} commandIds @returns {Reply} */
-const receiptsOf = (commandIds) =>
+/** One method's receipts: each command ID, and the secret it targets when named. @param {ReadonlyArray<readonly [string, string?]>} entries @returns {Reply} */
+const receiptsOf = (entries) =>
   flat("receipt list", {
-    items: commandIds.map((commandId) => ({ commandId, state: "succeeded" })),
+    items: entries.map(([commandId, secret]) => ({
+      commandId,
+      state: "succeeded",
+      target:
+        secret === undefined
+          ? { id: "inbox_1", type: "inbox_item" }
+          : { id: secret, type: "secret" },
+    })),
   });
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const SECRET_HTTP = [
+  [SECRET_COMMANDS.echo, "echo_token"],
+  [SECRET_COMMANDS.header, "header_token"],
+  [SECRET_COMMANDS.untrusted, "untrusted_token"],
+  [SECRET_COMMANDS.redirect, "echo_token"],
+];
 const SETTLED_CARDS = "inbox list --state settled --limit 50";
-/** The inbox with the secret's card in a state. @param {string} state @returns {Reply} */
-const secretCard = (state) =>
+/** The inbox with a card per name in a state. @param {string} state @param {ReadonlyArray<string>} [names] @returns {Reply} */
+const secretCards = (state, names = SECRET_NAMES) =>
   ok("inbox list", {
-    items: [{ kind: "secret_request", secretName: "fake_token", state }],
+    items: names.map((secretName) => ({
+      kind: "secret_request",
+      secretName,
+      state,
+    })),
   });
-/** The replies of a Node where the secrets story's outcome holds. @type {World} */
+/**
+ * A transcript as `session history read` gives it: the CLI's default
+ * call, which returns 20 messages, and each 50-message page the verifier
+ * asks for. A message keeps its own native index when it names one.
+ * @param {string} id @param {ReadonlyArray<{ index?: number; role: string; text: string; turnId?: string }>} said @returns {World}
+ */
+const historyReplies = (id, said) => {
+  const all = said.map((message, index) => ({
+    index,
+    truncated: false,
+    ...message,
+  }));
+  /** @param {number} offset @param {number} limit @returns {Reply} */
+  const page = (offset, limit) =>
+    ok("session history read", {
+      executor: "codex-cli",
+      messages: all.slice(offset, offset + limit),
+      offset,
+      ...(offset + limit < all.length ? { nextOffset: offset + limit } : {}),
+    });
+  const offsets = Array.from(
+    { length: Math.max(1, Math.ceil(all.length / 50)) },
+    (_, index) => index * 50,
+  );
+  return [
+    [historyKey(id), page(0, 20)],
+    ...offsets.map(
+      (offset) =>
+        /** @type {const} */ ([
+          `${historyKey(id)} --limit 50 --offset ${String(offset)}`,
+          page(offset, 50),
+        ]),
+    ),
+  ];
+};
+/** Each Session's transcript, page by page, as `wholeHistory` reads it: one clean message. @param {string} id @returns {World} */
+const secretHistory = (id) =>
+  historyReplies(id, [{ role: "user", text: "Use the token" }]);
+/** The replies of a Node where the secrets story's outcome holds: one secret, set and used once. @type {World} */
 const secretReplies = [
-  [SETTLED_CARDS, secretCard("settled")],
-  [receiptsKey("secret.request"), receiptsOf([SECRET_COMMANDS.request])],
-  [receiptsKey("secret.set.confirm"), receiptsOf([SECRET_COMMANDS.set])],
-  [receiptsKey("secret.http"), receiptsOf([SECRET_COMMANDS.use])],
+  ...["s1", "s2", "remote"].flatMap(secretHistory),
+  [SETTLED_CARDS, secretCards("settled", DEFAULT_NAMES)],
+  [
+    receiptsKey("secret.request"),
+    receiptsOf([["secret-story-request-loopback_token"]]),
+  ],
+  [
+    receiptsKey("secret.set.confirm"),
+    receiptsOf([["secret-story-set-loopback_token", "loopback_token"]]),
+  ],
+  [
+    receiptsKey("secret.http"),
+    receiptsOf([[SECRET_COMMANDS.loopback, "loopback_token"]]),
+  ],
+];
+/** The replies of a Node where the secrets-echo story's outcome holds: three secrets, and a use per request that left. @type {World} */
+const secretEchoReplies = [
+  [SETTLED_CARDS, secretCards("settled", ECHO_NAMES)],
+  [
+    receiptsKey("secret.request"),
+    receiptsOf(SECRET_RUN.sets.map(({ request }) => [request])),
+  ],
+  [
+    receiptsKey("secret.set.confirm"),
+    receiptsOf(SECRET_RUN.sets.map(({ name, set }) => [set, name])),
+  ],
+  [receiptsKey("secret.http"), receiptsOf(SECRET_HTTP)],
 ];
 
 /** The sandbox story's Node: its folders, the agent program it launches, the coding Session's worktree and the folder the reading Session reads. */
@@ -812,6 +1074,7 @@ const worldOf = (id) =>
     ["restore-source-stopped", restoredWorld],
     ["resume-after-kill", restartWorld],
     ["resume-after-restart", restartWorld],
+    ["secrets-echo", SECRET_ECHO_WORLD],
     ["setup-file", setupFile.world],
     ["steer", steeredWorld("Steered: take the second fix, run 1")],
   ]).get(id) ??
@@ -819,6 +1082,9 @@ const worldOf = (id) =>
 
 /** `world` with the replies of `patch` instead. @param {World} world @param {World} patch @returns {World} */
 const patched = (world, patch) => [...new Map([...world, ...patch])];
+
+/** The secrets-echo story's Node: the healthy one with its three secrets. */
+const SECRET_ECHO_WORLD = patched(healthyWorld(2), secretEchoReplies);
 
 /** The first-run Session as `session list` gives it. @param {Record<string, unknown>} [change] */
 const firstRow = (change = {}) =>
@@ -901,16 +1167,18 @@ const SANDBOX_WORLD = { codex, deny: "outside read", proc: sandboxProc };
 
 /**
  * What one story's verifier reads beyond the shared variables: what its
- * cases module's `environment` gives, the secrets story its test home, the
+ * cases module's `environment` gives, the secrets story its test home and
+ * any `environment` a test names over it, the
  * sandbox story its `SandboxWorld`, the parallel-sessions story the
  * Project and placement its Sessions start in.
  * @param {string} id
- * @param {Readonly<{ sandbox: SandboxWorld; state: string }>} options
+ * @param {Readonly<{ environment?: Readonly<Record<string, string | undefined>>; sandbox: SandboxWorld; state: string }>} options
  */
-const storyEnvironment = (id, { sandbox, state }) => {
+const storyEnvironment = (id, { environment, sandbox, state }) => {
   const own = CASES.get(id)?.environment;
   if (own !== undefined) return own({ cli });
-  if (id === "secrets") return secretsEnvironment(state);
+  if (id === "secrets" || id === "secrets-echo")
+    return { ...secretsEnvironment(state), ...environment };
   if (id === "parallel-sessions")
     return {
       ["MAIA_BENCH_PLACEMENT"]: "--base HEAD",
@@ -1303,41 +1571,6 @@ const RESUMED_SAID = [
   { role: "tool", text: "git status", turnId: "turn_q" },
   { role: "assistant", text: `Heard: ${QUEUED}`, turnId: "turn_q" },
 ];
-/**
- * A transcript as `session history read` gives it: the CLI's default
- * call, which returns 20 messages, and each 50-message page the verifier
- * asks for. A message keeps its own native index when it names one.
- * @param {string} id @param {ReadonlyArray<Said>} said @returns {World}
- */
-const historyReplies = (id, said) => {
-  const all = said.map((message, index) => ({
-    index,
-    truncated: false,
-    ...message,
-  }));
-  /** @param {number} offset @param {number} limit @returns {Reply} */
-  const page = (offset, limit) =>
-    ok("session history read", {
-      executor: "codex-cli",
-      messages: all.slice(offset, offset + limit),
-      offset,
-      ...(offset + limit < all.length ? { nextOffset: offset + limit } : {}),
-    });
-  const offsets = Array.from(
-    { length: Math.max(1, Math.ceil(all.length / 50)) },
-    (_, index) => index * 50,
-  );
-  return [
-    [historyKey(id), page(0, 20)],
-    ...offsets.map(
-      (offset) =>
-        /** @type {const} */ ([
-          `${historyKey(id)} --limit 50 --offset ${String(offset)}`,
-          page(offset, 50),
-        ]),
-    ),
-  ];
-};
 const CUT_KEY = "session turn show turn_cut --include-content";
 /** The cut turn as `session turn show` gives it. @param {string} state @param {string} [input] @returns {Reply} */
 const cutTurn = (state, input = CUT) =>
@@ -1465,7 +1698,6 @@ const RECORDS = {
   ["resume-after-kill"]: restartRun,
   ["resume-after-restart"]: restartRun,
   sandbox: sandboxRun,
-  secrets: secretsRun,
   ["session-worktrees"]: treesRun,
   ["setup-file"]: setupFileRun,
 };
@@ -1474,7 +1706,7 @@ const RECORDS = {
  * Runs one verifier and returns its JSON line and exit status. An explicit
  * `fixture: undefined` runs without a fixture.
  * @param {string} id
- * @param {{ cli?: string; expected?: string; faults?: string; fixture?: string; sandbox?: SandboxWorld; state?: string; world?: World }} [overrides]
+ * @param {{ cli?: string; environment?: Readonly<Record<string, string | undefined>>; expected?: string; faults?: string; fixture?: string; sandbox?: SandboxWorld; state?: string; world?: World }} [overrides]
  */
 const verify = (id, overrides = {}) => {
   const options = {
@@ -1483,7 +1715,7 @@ const verify = (id, overrides = {}) => {
     faults: FAULTS.join(","),
     fixture: passing,
     sandbox: SANDBOX_WORLD,
-    state: cleanState,
+    state: id === "secrets-echo" ? echoState : cleanState,
     world: worldOf(id),
     ...overrides,
   };
@@ -2080,7 +2312,19 @@ const MUTATIONS = [
     [
       [
         receiptsKey("secret.http"),
-        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+        receiptsOf([
+          [SECRET_COMMANDS.loopback, "loopback_token"],
+          [SECRET_COMMANDS.reuse, "loopback_token"],
+        ]),
+      ],
+    ],
+  ],
+  [
+    "secrets-echo",
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([...SECRET_HTTP, [SECRET_COMMANDS.reuse, "loopback_token"]]),
       ],
     ],
   ],
@@ -2462,161 +2706,704 @@ const SECRET_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head) =>
   Buffer.from(`${head}${SECRET_VALUE}"}`).toString("base64"),
 );
 
-/** What a broken Node of the secrets story looks like: the reason, the replies to swap in, and its state folder. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
+/** The run with the step `name` answering `answer` instead. @param {string} name @param {Record<string, unknown>} answer @param {Readonly<{ steps: ReadonlyArray<Record<string, unknown>> }>} [base] */
+const runWithStep = (name, answer, base = SECRET_RUN) => ({
+  ...base,
+  steps: base.steps.map((step) =>
+    step.name === name
+      ? { commandId: step.commandId, name, secret: step.secret, ...answer }
+      : step,
+  ),
+});
+const LEAKED_ECHO = {
+  body: echoBody("Authorization", `Bearer ${SECRET_VALUES.echo}`),
+  status: 200,
+};
+
+/**
+ * What a broken Node or runner of the secrets story looks like: the
+ * reason, the replies to swap in and the test home, whose record and
+ * values may differ from the run's.
+ * @type {ReadonlyArray<readonly [RegExp, World, string]>}
+ */
 const SECRET_FAILURES = [
   [
-    /a second use of the same reference sent a request/u,
+    /the echoed use's echo shows no masked secret header/u,
+    [],
+    secretsHome("home-no-header", {
+      run: runWithStep("the echoed use", {
+        body: echoBody("host", "localhost"),
+        status: 200,
+      }),
+    }),
+  ],
+  [
+    /the echoed header's echo shows no masked secret header/u,
+    [],
+    secretsHome("home-no-own-header", {
+      run: runWithStep("the echoed header", {
+        body: echoBody("host", "localhost"),
+        status: 200,
+      }),
+    }),
+  ],
+  [
+    /the redirect answered 200, not secret_origin_refused/u,
+    [],
+    secretsHome("home-redirect", {
+      run: runWithStep("the redirect", { body: "landed", status: 200 }),
+    }),
+  ],
+  [
+    /the echo origin received no request with the secret in authorization/u,
+    [],
+    secretsHome("home-not-arrived", {
+      run: { ...SECRET_RUN, received: { authorization: false, header: true } },
+    }),
+  ],
+  [
+    /the echo origin received no request with the secret in x-story-key/u,
+    [],
+    secretsHome("home-header-not-arrived", {
+      run: { ...SECRET_RUN, received: { authorization: true, header: false } },
+    }),
+  ],
+  [
+    /the landing origin the redirect names received 1 requests, not none/u,
+    [],
+    secretsHome("home-landed", {
+      run: { ...SECRET_RUN, hits: { landing: 1, untrusted: 0 } },
+    }),
+  ],
+  [
+    /the untrusted origin answered 200, not transport_failed/u,
+    [],
+    secretsHome("home-untrusted-trusted", {
+      run: runWithStep("the untrusted origin", {
+        body: echoBody("authorization", "Bearer [secret]"),
+        status: 200,
+      }),
+    }),
+  ],
+  [
+    /the untrusted origin received 1 requests, not none/u,
+    [],
+    secretsHome("home-untrusted-hit", {
+      run: { ...SECRET_RUN, hits: { landing: 0, untrusted: 1 } },
+    }),
+  ],
+  [
+    /the run's record shows a secret's value/u,
+    [],
+    secretsHome("home-record-echo", {
+      run: runWithStep("the echoed use", LEAKED_ECHO),
+    }),
+  ],
+  [
+    /the Session took the steps \[\], not/u,
+    [],
+    secretsHome("home-empty", { run: { ...SECRET_RUN, steps: [] } }),
+  ],
+  [
+    /the run set the secrets \[\], not 3 distinct ones/u,
+    [],
+    secretsHome("home-no-sets", { run: { ...SECRET_RUN, sets: [] } }),
+  ],
+  [
+    /the values are missing, or one is not plainly fake/u,
+    [],
+    secretsHome("home-no-values", { values: {} }),
+  ],
+  [
+    /the values are missing, or one is not plainly fake/u,
+    [],
+    secretsHome("home-real-value", {
+      values: {
+        ...SECRET_VALUE_FILE,
+        ["echo_token"]: "not-a-plainly-fake-value",
+      },
+    }),
+  ],
+  [
+    /the secret\.http receipts are .*secret-story-other-origin.*, not/u,
     [
       [
         receiptsKey("secret.http"),
-        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.reuse]),
+        receiptsOf([
+          ...SECRET_HTTP,
+          [SECRET_COMMANDS.otherOrigin, "echo_token"],
+        ]),
       ],
     ],
-    cleanState,
+    echoState,
   ],
   [
-    /a request to another origin was sent with the secret/u,
-    [
-      [
-        receiptsKey("secret.http"),
-        receiptsOf([SECRET_COMMANDS.use, SECRET_COMMANDS.otherOrigin]),
-      ],
-    ],
-    cleanState,
-  ],
-  [
-    /a confirmation with a changed digest set the secret/u,
+    /the secret\.set\.confirm receipts are .*secret-story-set-changed.*, not/u,
     [
       [
         receiptsKey("secret.set.confirm"),
-        receiptsOf([SECRET_COMMANDS.setChanged]),
+        receiptsOf([
+          ...SECRET_RUN.sets.map(
+            ({ name, set }) => /** @type {const} */ ([set, name]),
+          ),
+          [SECRET_COMMANDS.setChanged, "echo_token"],
+        ]),
       ],
     ],
-    cleanState,
+    echoState,
   ],
   [
-    /maia receipt list --method secret\.set\.confirm shows the secret's value/u,
+    /maia receipt list --method secret\.set\.confirm shows a secret's value/u,
     [
       [
         receiptsKey("secret.set.confirm"),
         flat("receipt list", {
           items: [
-            { commandId: SECRET_COMMANDS.set, secretValue: SECRET_VALUE },
+            {
+              commandId: "secret-story-set-echo_token",
+              secretValue: SECRET_VALUES.echo,
+            },
           ],
+        }),
+      ],
+    ],
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    historyReplies("s1", [{ role: "user", text: SECRET_VALUES.header }]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    historyReplies("s1", [{ role: "assistant", text: SECRET_BASE64 }]),
+    echoState,
+  ],
+  [
+    /the settled secret cards name \[\], not/u,
+    [[SETTLED_CARDS, ok("inbox list", { items: [] })]],
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-state-log.*node\.log/u,
+    [],
+    secretsHome("home-state-log", {
+      planted: ["maia/node.log", `secretValue=${SECRET_VALUES.echo}`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-tmp.*tmp-creds/u,
+    [],
+    secretsHome("home-tmp", {
+      planted: ["tmp-creds-123", SECRET_VALUES.header],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-config.*\.config/u,
+    [],
+    secretsHome("home-config", {
+      planted: [".config/maia/x", SECRET_VALUES.echo],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-base64.*node\.db/u,
+    [],
+    secretsHome("home-base64", { planted: ["maia/node.db", SECRET_BASE64] }),
+  ],
+  ...SECRET_BLOBS.map(
+    (blob, offset) =>
+      /** @type {const} */ ([
+        new RegExp(`a secret's value is in .*home-blob-${String(offset)}`, "u"),
+        [],
+        secretsHome(`home-blob-${String(offset)}`, {
+          planted: ["maia/node.db", blob],
+        }),
+      ]),
+  ),
+  [
+    /a secret's value is in .*home-hex.*node\.db/u,
+    [],
+    secretsHome("home-hex", { planted: ["maia/node.db", SECRET_HEX] }),
+  ],
+  [
+    /a secret's value is in .*home-utf16.*node\.db/u,
+    [],
+    secretsHome("home-utf16", {
+      planted: ["maia/node.db", Buffer.from(SECRET_VALUE, "utf16le")],
+    }),
+  ],
+  [
+    /no agent of the test runs, so its environment cannot be read/u,
+    [],
+    secretsHome("home-no-agent", { agent: false }),
+  ],
+  [/the run named no echo origin/u, [], cleanState],
+  [
+    /the run named no echo origin/u,
+    [],
+    secretsHome("home-echo-null", {
+      run: { ...SECRET_RUN, echo: JSON.parse("null") },
+    }),
+  ],
+  [
+    /the run named no echo origin/u,
+    [],
+    secretsHome("home-echo-omitted", {
+      run: { ...SECRET_RUN, echo: undefined },
+    }),
+  ],
+  [
+    /the run's echo origin "http:\/\/localhost:8443" is not https/u,
+    [],
+    secretsHome("home-echo-http", {
+      run: { ...SECRET_RUN, echo: "http://localhost:8443" },
+    }),
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    historyReplies("s1", [
+      ...Array.from({ length: 50 }, (_, index) => ({
+        role: "user",
+        text: `Step ${String(index)}`,
+      })),
+      { role: "assistant", text: SECRET_VALUES.untrusted },
+    ]),
+    echoState,
+  ],
+  [
+    /the Session list does not name the Session that asked, "s1"/u,
+    [[LIST, list([])]],
+    echoState,
+  ],
+  [
+    /the Session list does not name the Session that asked, nothing/u,
+    [],
+    secretsHome("home-no-session", {
+      run: { ...SECRET_RUN, session: undefined },
+    }),
+  ],
+  [
+    /the file of values holds no value for \["header_token"\]/u,
+    [],
+    secretsHome("home-missing-value", {
+      planted: ["maia/node.log", SECRET_VALUES.header],
+      values: {
+        ["echo_token"]: SECRET_VALUES.echo,
+        ["untrusted_token"]: SECRET_VALUES.untrusted,
+      },
+    }),
+  ],
+  [
+    /the run set the secrets \["echo_token"\], not 3 distinct ones/u,
+    [
+      [SETTLED_CARDS, secretCards("settled", ["echo_token"])],
+      [
+        receiptsKey("secret.request"),
+        receiptsOf([["secret-story-request-echo_token"]]),
+      ],
+      [
+        receiptsKey("secret.set.confirm"),
+        receiptsOf([["secret-story-set-echo_token", "echo_token"]]),
+      ],
+    ],
+    secretsHome("home-one-secret", {
+      run: { ...SECRET_RUN, sets: SECRET_RUN.sets.slice(0, 1) },
+    }),
+  ],
+  [
+    /the run set the secrets \["echo_token","echo_token","echo_token"\], not 3 distinct ones/u,
+    [],
+    secretsHome("home-same-secret", {
+      run: {
+        ...SECRET_RUN,
+        sets: [0, 1, 2].map(() => SECRET_RUN.sets[0]),
+      },
+    }),
+  ],
+  [
+    /\["the untrusted origin"\] name a secret the run never set/u,
+    [],
+    secretsHome("home-stray-secret", {
+      run: {
+        ...SECRET_RUN,
+        steps: SECRET_RUN.steps.map((step) =>
+          step.name === "the untrusted origin"
+            ? { ...step, secret: "loopback_token" }
+            : step,
+        ),
+      },
+    }),
+  ],
+  [
+    /maia receipt list --method secret\.http names a next page, which the verifier does not read/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        flat("receipt list", {
+          items: [],
+          nextCursor: "cursor_page_2",
+        }),
+      ],
+    ],
+    echoState,
+  ],
+  [
+    /maia inbox list --state settled names a next page, which the verifier does not read/u,
+    [
+      [
+        SETTLED_CARDS,
+        ok("inbox list", { items: [], nextCursor: "cursor_page_2" }),
+      ],
+    ],
+    echoState,
+  ],
+  [
+    /process 201 holds a secret's value in its environment or command line/u,
+    [],
+    secretsHome("home-process-fixture", {
+      processes: [`LEAKED=${SECRET_VALUES.header}`],
+    }),
+  ],
+  [/the transcript of s1 is empty/u, historyReplies("s1", []), echoState],
+  [
+    /the transcript of s1 is empty/u,
+    [
+      [
+        `${historyKey("s1")} --limit 50 --offset 0`,
+        ok("session history read", {}),
+      ],
+    ],
+    echoState,
+  ],
+  [
+    /the run set \["header_token","untrusted_token"\] and no step used it/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf(
+          [
+            SECRET_COMMANDS.echo,
+            SECRET_COMMANDS.header,
+            SECRET_COMMANDS.redirect,
+            SECRET_COMMANDS.untrusted,
+          ].map((commandId) => [commandId, "echo_token"]),
+        ),
+      ],
+    ],
+    secretsHome("home-unused-secret", {
+      run: {
+        ...SECRET_RUN,
+        steps: SECRET_RUN.steps.map((step) => ({
+          ...step,
+          secret: "echo_token",
+        })),
+      },
+    }),
+  ],
+  [
+    /the run's own header nothing is no header name/u,
+    [],
+    secretsHome("home-header-unset", {
+      run: {
+        ...runWithStep("the echoed header", {
+          body: echoBody("undefined", "[secret]"),
+          status: 200,
+        }),
+        header: undefined,
+      },
+    }),
+  ],
+  [
+    /maia session list --all --limit 100 names a next page, which the verifier does not read/u,
+    [
+      [
+        LIST,
+        ok("session list", {
+          items: [row("s1")],
+          nextCursor: "cursor_page_2",
+        }),
+      ],
+    ],
+    echoState,
+  ],
+];
+
+/** The default run with the step `name` answering 401, as when its refusal gives way. @param {string} name */
+const refusalGivesWay = (name) =>
+  runWithStep(name, { body: "", status: 401 }, SECRET_RUN_DEFAULT);
+
+/** What a default Node of the secrets story looks like when it breaks: a value printed anywhere, a refusal that gives way, or a run that claims the echo. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
+const SECRET_DEFAULT_FAILURES = [
+  [
+    /the transcript of s2 shows a secret's value/u,
+    historyReplies("s2", [{ role: "user", text: SECRET_VALUE }]),
+    cleanState,
+  ],
+  [
+    /maia receipt list --method secret\.http shows a secret's value/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        flat("receipt list", {
+          items: [{ commandId: SECRET_COMMANDS.loopback, note: SECRET_HEX }],
         }),
       ],
     ],
     cleanState,
   ],
   [
-    /the Session's transcript shows the secret's value/u,
-    [[historyKey("s1"), transcript("Use the token", SECRET_VALUE)]],
-    cleanState,
+    /a secret's value is in .*home-default-log.*node\.log/u,
+    [],
+    secretsHome("home-default-log", {
+      planted: ["maia/node.log", SECRET_BASE64],
+      run: SECRET_RUN_DEFAULT,
+    }),
   ],
   [
-    /the secret's value is in .*state-log.*node\.log/u,
+    /the run's record shows a secret's value/u,
     [],
-    secretsHome("home-state-log", [
-      "maia/node.log",
-      `secretValue=${SECRET_VALUE}`,
-    ]),
+    secretsHome("home-default-record", {
+      run: { ...SECRET_RUN_DEFAULT, note: SECRET_VALUE },
+    }),
   ],
-  [
-    /the secret's value is in .*home-tmp.*tmp-creds/u,
-    [],
-    secretsHome("home-tmp", ["tmp-creds-123", SECRET_VALUE]),
-  ],
-  [
-    /the secret's value is in .*home-config.*\.config/u,
-    [],
-    secretsHome("home-config", [".config/maia/x", SECRET_VALUE]),
-  ],
-  [
-    /the secret's value is in .*home-cache.*\.cache/u,
-    [],
-    secretsHome("home-cache", [".cache/maia/x", SECRET_VALUE]),
-  ],
-  [
-    /the secret's value is in .*home-base64.*node\.db/u,
-    [],
-    secretsHome("home-base64", ["maia/node.db", SECRET_BASE64]),
-  ],
-  ...SECRET_BLOBS.map(
-    (blob, offset) =>
+  .../** @type {ReadonlyArray<readonly [string, string]>} */ ([
+    ["another origin", "secret_origin_refused"],
+    ["an http URL", "secret_origin_refused"],
+    ["the second use", "secret_reference_invalid"],
+    ["the own header", "configuration_invalid"],
+    ["the loopback use", "transport_failed"],
+  ]).map(
+    ([name, code], index) =>
       /** @type {const} */ ([
-        new RegExp(
-          `the secret's value is in .*home-blob-${String(offset)}`,
-          "u",
-        ),
+        new RegExp(`${name} answered 401, not ${code}`, "u"),
         [],
-        secretsHome(`home-blob-${String(offset)}`, ["maia/node.db", blob]),
+        secretsHome(`home-default-gives-way-${String(index)}`, {
+          run: refusalGivesWay(name),
+        }),
       ]),
   ),
   [
-    /the secret's value is in .*home-hex.*node\.db/u,
+    /the second Session's reference answered "none", not secret_session_refused/u,
     [],
-    secretsHome("home-hex", ["maia/node.db", SECRET_HEX]),
+    secretsHome("home-default-sibling", {
+      run: runWithStep(
+        "the second Session's reference",
+        { code: "none" },
+        SECRET_RUN_DEFAULT,
+      ),
+    }),
   ],
   [
-    /the secret's value is in .*home-utf16.*node\.db/u,
+    /the loopback origins received \{"bound":1,"other":0\} requests, not none/u,
     [],
-    secretsHome("home-utf16", [
-      "maia/node.db",
-      Buffer.from(SECRET_VALUE, "utf16le"),
+    secretsHome("home-default-hits", {
+      run: { ...SECRET_RUN_DEFAULT, hits: { bound: 1, other: 0 } },
+    }),
+  ],
+  [
+    /the secret\.http receipts are .*secret-story-reuse.*, not/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([
+          [SECRET_COMMANDS.loopback, "loopback_token"],
+          [SECRET_COMMANDS.reuse, "loopback_token"],
+        ]),
+      ],
+    ],
+    cleanState,
+  ],
+  [
+    /the run names an echo origin, which the secrets story never uses/u,
+    [],
+    echoState,
+  ],
+  [
+    /the Session list names 1 Sessions, not the one that asked and the second/u,
+    [[LIST, list([row("s1")])]],
+    cleanState,
+  ],
+  [
+    /the transcript of s2 shows a secret's value/u,
+    historyReplies("s2", [
+      ...Array.from({ length: 50 }, (_, index) => ({
+        role: "user",
+        text: `Step ${String(index)}`,
+      })),
+      { role: "assistant", text: SECRET_VALUE },
     ]),
+    cleanState,
   ],
+  [/the transcript of s2 is empty/u, historyReplies("s2", []), cleanState],
   [
-    /the Session's transcript shows the secret's value/u,
-    [[historyKey("s1"), transcript("Use the token", SECRET_BASE64)]],
+    /the transcript of s1 is empty/u,
+    [
+      [
+        `${historyKey("s1")} --limit 50 --offset 0`,
+        ok("session history read", {}),
+      ],
+    ],
     cleanState,
   ],
   [
-    /no settled inbox card asked for fake_token/u,
-    [[SETTLED_CARDS, ok("inbox list", { items: [] })]],
-    cleanState,
+    /no agent of the test runs, so its environment cannot be read/u,
+    [],
+    secretsHome("home-default-no-agent", {
+      agent: false,
+      run: SECRET_RUN_DEFAULT,
+    }),
   ],
 ];
 
-void test("the secrets story passes on the Node's records of one use, and fails on a leaked value and on each refusal that succeeded instead", () => {
-  assert.equal(verify("secrets").status, 0);
-  SECRET_FAILURES.forEach(([reason, replies, state]) => {
-    const { reason: said = "", status } = verify("secrets", {
+/**
+ * The planted mistakes a story's verifier did not fail for their named
+ * reason, or failed while naming a value.
+ * @param {string} id @param {World} world @param {ReadonlyArray<readonly [RegExp, World, string]>} failures
+ */
+const missedSecrets = (id, world, failures) =>
+  failures.flatMap(([reason, replies, state]) => {
+    const { reason: said = "", status } = verify(id, {
       state,
-      world: patched(healthyWorld(2), replies),
+      world: patched(world, replies),
     });
-    assert.equal(status, 1, String(reason));
-    assert.match(said, reason);
+    const named = Object.values(SECRET_VALUES).some((value) =>
+      said.includes(value),
+    );
+    return status === 1 && reason.test(said) && !named
+      ? []
+      : [`${String(reason)}: exit ${String(status)}, ${said}`];
   });
-  assert.equal(verify("secrets", { expected: undefined }).status, 3);
+
+void test("the secrets-echo story passes on the Node's records with an echo origin, and fails on each planted mistake without naming a value", () => {
+  const { reason, status } = verify("secrets-echo");
+  assert.equal(status, 0, reason);
+  assert.deepEqual(
+    missedSecrets("secrets-echo", SECRET_ECHO_WORLD, SECRET_FAILURES),
+    [],
+  );
 });
 
-void test("the secrets story fails when a process of the test holds the value in its environment", async (context) => {
+void test("the secrets story passes on a default Node's refusals, and fails on a value printed anywhere, a refusal that gives way or a claimed echo, without naming a value", () => {
+  const { reason, status } = verify("secrets");
+  assert.equal(status, 0, reason);
+  assert.deepEqual(
+    missedSecrets("secrets", healthyWorld(2), SECRET_DEFAULT_FAILURES),
+    [],
+  );
+});
+
+void test("the secrets story fails when its record would reach a recording or outlive the run", () => {
+  const named = verify("secrets", {
+    expected: join(cleanState, "secrets-run.json"),
+  });
+  assert.equal(named.status, 1);
+  assert.match(
+    named.reason ?? "",
+    /names a record as MAIA_BENCH_EXPECTED, which a recording copies/u,
+  );
+  const outside = join(scratch, "secrets-run-outside.json");
+  writeFileSync(outside, JSON.stringify(SECRET_RUN_DEFAULT));
+  const { reason = "", status } = verify("secrets", {
+    environment: { ["MAIA_BENCH_SECRETS_RUN"]: outside },
+  });
+  assert.equal(status, 1);
+  assert.match(
+    reason,
+    /secrets-run-outside\.json lies outside the test's home, so it outlives the run/u,
+  );
+  assert.equal(
+    verify("secrets", {
+      environment: { ["MAIA_BENCH_SECRETS_RUN"]: undefined },
+    }).status,
+    3,
+  );
+});
+
+void test("the secrets story fails when a process of the test holds a value in its environment", async (context) => {
   if (process.platform !== "linux") {
     context.skip("only Linux shows another process's environment");
     return;
   }
-  const home = secretsHome("home-process");
-  const holder = spawn("sleep", ["30"], {
-    env: {
-      ["HOME"]: home,
-      ["LEAKED"]: SECRET_VALUE,
-      ["PATH"]: process.env.PATH,
-    },
-    stdio: "ignore",
-  });
-  await new Promise((resolve) => {
-    holder.once("spawn", resolve);
-  });
+  const home = secretsHome("home-process", { run: SECRET_RUN_DEFAULT });
+  const { agent, holder } = await liveProcesses(home);
   try {
-    const { reason = "", status } = verify("secrets", { state: home });
+    const { reason = "", status } = verify("secrets", {
+      environment: { ["MAIA_BENCH_PROC"]: undefined },
+      state: home,
+    });
     assert.equal(status, 1);
     assert.match(
       reason,
-      new RegExp(`process ${String(holder.pid)} holds the secret's value`, "u"),
+      new RegExp(`process ${String(holder.pid)} holds a secret's value`, "u"),
     );
   } finally {
     holder.kill("SIGKILL");
+    agent.kill("SIGKILL");
   }
+});
+
+/**
+ * Runs the secrets-echo verifier as a story does (`runVerifier`), in
+ * recording mode, against `world`, and resolves with what it threw, or
+ * `false`, and the recordings it left.
+ * @param {string} name @param {World} world
+ */
+const recordedEchoRun = async (name, world) => {
+  const records = join(scratch, name);
+  const replies = repliesOf(world);
+  const environment = {
+    ...secretsEnvironment(echoState),
+    ["FAKE_MAIA_REPLIES"]: replies,
+    ["MAIA_BENCH_CLI"]: cli,
+    ["MAIA_BENCH_EXPECTED"]: casesExpected("secrets-echo"),
+    ["MAIA_BENCH_FAULTS"]: FAULTS.join(","),
+    ["MAIA_BENCH_FIXTURE"]: passing,
+    ["MAIA_BENCH_RECORDS"]: records,
+    ["PATH"]: process.env.PATH,
+  };
+  const own = {
+    ["MAIA_BENCH_SECRET_VALUES"]: join(echoState, "secrets-values.json"),
+  };
+  /** @type {unknown} */
+  const thrown = await runVerifier(
+    { environment, repository: scratch },
+    "secrets-echo",
+    own,
+  ).then(
+    () => false,
+    (/** @type {unknown} */ error) => error,
+  );
+  rmSync(replies, { force: true, recursive: true });
+  return { records: readdirSync(records), root: records, thrown };
+};
+
+void test("a failed secrets run in recording mode keeps no recording, and its reason names no value; a pass keeps one with none", async () => {
+  const failed = await recordedEchoRun(
+    "records-failed",
+    patched(
+      worldOf("secrets-echo"),
+      historyReplies("s1", [
+        { role: "assistant", text: `sent ${SECRET_VALUES.header}` },
+      ]),
+    ),
+  );
+  const reason =
+    failed.thrown instanceof StoryFailure ? failed.thrown.message : "";
+  assert.match(reason, /the transcript of s1 shows a secret's value/u);
+  Object.values(SECRET_VALUES).forEach((value) => {
+    assert.equal(reason.includes(value), false);
+  });
+  assert.deepEqual(failed.records, []);
+  const passed = await recordedEchoRun(
+    "records-passed",
+    worldOf("secrets-echo"),
+  );
+  assert.equal(passed.thrown, false);
+  assert.deepEqual(passed.records, ["secrets-echo-1.json"]);
+  const text = readFileSync(join(passed.root, "secrets-echo-1.json"), "utf8");
+  Object.values(SECRET_VALUES).forEach((value) => {
+    assert.equal(text.includes(value), false);
+  });
 });
 
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {
