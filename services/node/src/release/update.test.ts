@@ -397,7 +397,7 @@ layer(platformLayer)("maia-node release update", (it) => {
       }).pipe(Effect.provide(platformLayer));
 
       expect(report.skipped).toBe(
-        "An update record cannot be read safely: The file is a link or cannot be opened safely. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed.",
+        "An update record cannot be read safely: The file is a symbolic link. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed.",
       );
       expect(report.removed).toEqual([]);
       expect(yield* names(world.layout.versionsDirectory)).toEqual(before);

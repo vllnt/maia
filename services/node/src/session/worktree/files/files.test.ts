@@ -101,6 +101,27 @@ describe("a regular file read without following a link", () => {
       expect(refused.code).toBe("path_invalid");
     }),
   );
+
+  it.live("refuses a link as a symbolic link", () =>
+    Effect.gen(function* () {
+      const { root } = yield* folders;
+      const link = join(root, "a-link");
+      yield* Effect.promise(() => symlink(join(root, "pipe"), link));
+      const refused = yield* Effect.flip(readRegularFile(link, 1024));
+      expect(refused.message).toBe("The file is a symbolic link.");
+    }),
+  );
+
+  it.live.skipIf(!onLinux)(
+    "refuses a file that holds more than its checked size",
+    () =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(
+          readRegularFile("/proc/self/status", 64 * 1024),
+        );
+        expect(refused.message).toBe("The file grew while it was read.");
+      }),
+  );
 });
 
 describe.each(STRATEGIES)("a file read inside a folder by %s", (strategy) => {

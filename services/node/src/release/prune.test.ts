@@ -286,6 +286,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         FileSystem.FileSystem.use((fileSystem) =>
           fileSystem.symlink(join(world.ambientHome, "missing"), path),
         ),
+      reason: "symbolic link",
     },
     {
       name: "a link to a readable restore point",
@@ -299,6 +300,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
             )
             .pipe(Effect.andThen(fileSystem.symlink(outside, path)));
         }),
+      reason: "symbolic link",
     },
     {
       name: "a file another hard link names",

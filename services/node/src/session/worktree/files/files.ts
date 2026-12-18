@@ -72,6 +72,37 @@ type Accepts = (opened: Opened) => Effect.Effect<boolean, NodeRuntimeError>;
 const anyRegularFile: Accepts = () => Effect.succeed(true);
 
 /**
+ * The handle's `size` bytes from the start, its checked size, never more
+ * than the bound that check allowed: it asks for one byte more, so a file
+ * that grew after its check fails, and Maia never reads past the bound.
+ */
+const readChecked = (
+  handle: FileHandle,
+  size: number,
+): Effect.Effect<Uint8Array, NodeRuntimeError> => {
+  const buffer = new Uint8Array(size + 1);
+  const from = (offset: number): Effect.Effect<number, NodeRuntimeError> =>
+    offset === buffer.length
+      ? Effect.succeed(offset)
+      : Effect.tryPromise({
+          catch: () => pathInvalid("The file cannot be read safely."),
+          try: () =>
+            handle.read(buffer, offset, buffer.length - offset, offset),
+        }).pipe(
+          Effect.flatMap(({ bytesRead }) =>
+            bytesRead === 0 ? Effect.succeed(offset) : from(offset + bytesRead),
+          ),
+        );
+  return from(0).pipe(
+    Effect.filterOrFail(
+      (read) => read <= size,
+      () => pathInvalid("The file grew while it was read."),
+    ),
+    Effect.map((read) => buffer.slice(0, read)),
+  );
+};
+
+/**
  * Reads what the handle holds, judged by the handle and never by its path
  * again: a regular file within the bound that the caller accepts.
  */
@@ -91,18 +122,16 @@ const readBoundedHandle = (
           `The file is not a regular file of up to ${String(maximumBytes)} bytes.`,
         ),
     ),
-    Effect.flatMap((metadata) => accepts({ handle, metadata })),
-    Effect.filterOrFail(
-      (accepted) => accepted,
-      () => pathInvalid("The file changed between its check and its read."),
+    Effect.flatMap((metadata) =>
+      accepts({ handle, metadata }).pipe(
+        Effect.filterOrFail(
+          (accepted) => accepted,
+          () => pathInvalid("The file changed between its check and its read."),
+        ),
+        Effect.andThen(readChecked(handle, Number(metadata.size))),
+      ),
     ),
-    Effect.andThen(
-      Effect.tryPromise({
-        catch: () => pathInvalid("The file cannot be read safely."),
-        try: () => handle.readFile(),
-      }),
-    ),
-    Effect.map((bytes) => Option.some(new Uint8Array(bytes))),
+    Effect.map(Option.some),
   );
 
 /**
@@ -114,6 +143,18 @@ const readBoundedHandle = (
 const READ_FLAGS =
   constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
+/** What a failed no-follow open means, by its error code. */
+const openRefusal = (code: string | undefined): NodeRuntimeError => {
+  if (code === "ENOENT") {
+    return makeNodeRuntimeError("resource_not_found", "The file is missing.");
+  }
+  return pathInvalid(
+    code === "ELOOP"
+      ? "The file is a symbolic link."
+      : "The file is a link or cannot be opened safely.",
+  );
+};
+
 const readOpened = (
   path: string,
   maximumBytes: number,
@@ -121,10 +162,7 @@ const readOpened = (
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
   withHandle(
     () => open(path, READ_FLAGS),
-    (code) =>
-      code === "ENOENT"
-        ? makeNodeRuntimeError("resource_not_found", "The file is missing.")
-        : pathInvalid("The file is a link or cannot be opened safely."),
+    openRefusal,
     (handle) => readBoundedHandle(handle, maximumBytes, accepts),
   ).pipe(
     Effect.catchIf(
@@ -151,11 +189,16 @@ export const readSoleRegularFile = (
   path: string,
   maximumBytes: number,
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
-  readOpened(path, maximumBytes, ({ metadata }) =>
-    metadata.nlink === 1n
-      ? Effect.succeed(true)
-      : Effect.fail(pathInvalid("Another hard link names the file.")),
-  );
+  readOpened(path, maximumBytes, ({ metadata }) => {
+    if (metadata.nlink === 1n) return Effect.succeed(true);
+    return Effect.fail(
+      pathInvalid(
+        metadata.nlink === 0n
+          ? "The file was removed while it was read."
+          : "Another hard link names the file.",
+      ),
+    );
+  });
 
 /**
  * Creates a new file with `bytes`; fails when anything, a symlink included,
