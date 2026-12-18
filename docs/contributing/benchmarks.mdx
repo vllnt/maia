@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 50 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 51 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1185,7 +1185,8 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   the second other than the first; each confirm exited 0 with nothing on
   standard error and is `session.setup.confirm` of its own Session with
   the digest its preview showed, delivery `new` and a succeeded receipt
-  of that method targeting the Session; each Session answered once
+  of that method targeting the Session; the piped confirm's receipt
+  names the command its preview showed; each Session answered once
   resumed; the public event read (`maia events read`) holds one
   succeeded `session.setup.completed` for each Session under the digest
   confirmed for it; and `maia session show`
@@ -1758,6 +1759,54 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   two real machines and an HTTPS front stay unproven. The clock
   (`reach`) runs from the first `maia node start` to the verifier's
   pass.
+- `reach-loopback-only` (row plat.selfhost): on a default Node, set up
+  as the Session stories set it up, a coding Session on the stand-in
+  agent answers once and the runner creates a paused routine. It
+  previews reach on `127.0.0.2:<port>` with `--json --dry-run` and pipes
+  that preview to `maia node reach enable --confirm-stdin`. With the
+  operator's bearer it then sends, to that listener, one request for
+  each of the 19 operations the protocol registry marks `loopbackOnly`
+  (`packages/protocol/src/<feature>/feature.ts`): each read and preview
+  as a client sends it, and each confirmation with the fields a loopback
+  preview of the same change gave, so every request passes the Node's
+  parameter check and reaches the listener's own. It sends the same 19
+  requests to loopback, the controls: they add a gateway and a GitHub
+  App Connection (with an RSA key the runner makes and never writes
+  down), an MCP server, a bot, a pairing, the Session's tools, a routine
+  trigger and a secret, and, last, confirm reach on `127.0.0.3:<port>`.
+  It also sends `node.status` to the listener with the operator's bearer
+  alone, and with an Invocation attachment
+  (`x-maia-invocation-credential`, plainly fake bytes) to the listener
+  and to loopback. The record keeps each answer's status, error code and
+  words, the result fields that name no value, the command ID sent and
+  whether the raw answer held a value the run sent, never the bearer, a
+  key, a secret, a pairing code or a bot's token. The verifier
+  (`stories/verifiers/reach-loopback-only.mjs`) checks that the piped
+  confirmation applied reach and the listener served the bearer alone
+  with 200; that the listener refused the Invocation attachment with 401
+  `authentication_failed`, saying it takes the operator's bearer alone,
+  and loopback authenticated it; that each of the 19 went to the
+  listener once and was refused with 403 `role_denied` in words that name
+  it and the private-network listener; that each went to loopback once
+  and answered 200 with its own method's result, each change new, under
+  its command, with a succeeded receipt; and that no answer showed a
+  value the run sent. `editor.open` is the weaker control: it names an
+  editor no machine has, so loopback must answer the handler's
+  `resource_not_found`, which comes after the parameter check and the
+  listener's, and nothing opens. Reading the Node, the verifier checks
+  one gateway and one GitHub App Connection under the controls' IDs, one
+  MCP server at revision 1, one bot, one pending pairing, the Session's
+  tools saved, one active trigger, exactly one receipt of each
+  receipted operation and two of `node.reach.confirm`, one under the
+  control's command each, and reach listening on the control's bind,
+  the Node's sockets beyond loopback that bind alone. So a refused
+  request changed nothing. The verifier reads `/proc`, so it runs on
+  Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests) and is
+  unsupported elsewhere. A host that cannot run the sandbox blocks the
+  story with the reason. The listener runs on `127.0.0.2`, so the run
+  proves one host; pairing between two machines and an HTTPS front stay
+  unproven. The clock (`reach-loopback-only`) runs from the first
+  Session's create to the verifier's verdict.
 - `sdk-decode` (no row; the proof of #596, a BREAK repair): no Node
   runs. The runner (`sdk-decode.mjs`) finds the CLI package a run
   drives, through the program the installed `maia` launcher runs, or
@@ -2193,13 +2242,41 @@ whole; on a confirm with another exit, with its error's code and words,
 no answer, words on standard error, another method, another or an empty
 Session, another digest, delivery `duplicate`, or a receipt missing,
 failed, of another method or targeting another Session or type; on the
+piped confirm's receipt naming another command than its preview, or a
+preview naming none; on the
 second preview showing the first's digest; on a resume that did not
 answer; on an event read with no setup outcome of a Session, two of the
 first, one `failed` or under another digest, or a page that is not
 `ok` or does not answer; on a `session show` with a setup `pending` or
 `failed`, no worktree, or no answer; and on a record missing a Session,
 a preview, a confirm or a resume, or naming one Session twice. Removing
-any one of the verifier's 29 checks fails a case.
+any one of the verifier's 30 checks fails a case.
+`cases/reach-loopback-only.mjs` holds the reach-loopback-only
+verifier's cases, on the record and replies in
+`scripts/fixtures/bench-stories/reach-loopback-only.json`, written by
+hand from the protocol's schemas and the Node's source until a
+`canary-verify` run with `record` on replaces them, and on a stand-in
+`/proc` it writes. The verifier passes on them and fails, for its own
+reason, on each of the 19 methods with no probe, a listener answer of
+200, 401 `authentication_failed` or another code, or words naming
+another method or the panel's origin; on a probe sent twice, one more
+method, a probe sent to loopback or a control sent to the listener; on
+each control missing, refused with `role_denied` or answering another
+method's result, and on each receipted control replayed, with no
+receipt of its command or no command; on `editor.open` served, refused
+by the listener's rule or the bearer's, or with another code or none;
+on an Invocation attachment the listener served, refused with another
+code or other words, or loopback did not authenticate; on an answer
+that showed a value; on a record missing a field, a bind on loopback's
+own address, a public address or a port below 1024, or the control's
+bind the listener's; on a second gateway, GitHub App, MCP server or
+bot, one under another ID or state, an extra or another pairing, tools
+from the Node's defaults, an extra or another trigger, a receipt extra
+or under another command, or more receipts than one page; on reach off
+or on another bind, and on the Node listening on a wildcard address,
+on the listener's first bind beside the control's or not on its API;
+and on each read that does not answer. Removing any one of the
+verifier's 35 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -2289,7 +2366,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
 `gateway-account`, `node-reach`, `node-settings`,
-`parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
+`parallel-sessions`, `preview-stop`, `provider-connect`, `reach-loopback-only`,
+`release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `setup-confirm-scripts`,
 `setup-file`,
