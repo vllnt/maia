@@ -305,6 +305,26 @@ const MOVE_WRITES = [
 const methodOnly = (method: string) =>
   envelope({ method, parameters: {} } as LocalNodeRequestPayload);
 
+const webhookSpec = (allowPrivate: boolean, url: string) => ({
+  allowPrivate,
+  events: ["session.idle"],
+  filters: [],
+  secretEnv: "MAIA_WEBHOOK_SECRET_BUILDS",
+  url,
+});
+const webhookChange = (kind: "remove" | "test") =>
+  envelope({
+    method: "webhooks.change.preview",
+    parameters: {
+      change: {
+        expectedRevision: "1",
+        kind,
+        webhookId: `hook_${"b".repeat(32)}`,
+      },
+      commandId: "command_hook",
+    },
+  });
+
 describe("pairing credential request executor", () => {
   it("lets an operator run every step of a Session move, a reader its reads alone, and neither record the seed note", async () => {
     const operatorRun = fixture(operator);
@@ -609,6 +629,64 @@ describe("pairing credential request executor", () => {
         );
       });
       expect(calls.delegate).toEqual([]);
+    });
+  });
+
+  describe("a webhook from a paired client", () => {
+    const confirmation = {
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      proof: "p".repeat(43),
+    };
+    const add = (allowPrivate: boolean, url: string) => [
+      envelope({
+        method: "webhooks.change.preview",
+        parameters: {
+          change: { kind: "add", spec: webhookSpec(allowPrivate, url) },
+          commandId: "command_hook",
+        },
+      } as LocalNodeRequestPayload),
+      envelope({
+        method: "webhooks.change.confirm",
+        parameters: {
+          change: { kind: "add", spec: webhookSpec(allowPrivate, url) },
+          commandId: "command_hook",
+          ...confirmation,
+        },
+      } as LocalNodeRequestPayload),
+    ];
+
+    it("refuses an operator's webhook that may reach the Node's loopback or private network, before any handler", async () => {
+      const { calls, refused } = fixture(operator);
+      const errors = await Promise.all(
+        [
+          ...add(true, "http://127.0.0.1:8080/hook"),
+          ...add(true, "https://receiver.example/hook"),
+        ].map(refused),
+      );
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+        expect(error.message).toBe(
+          "A paired client adds a webhook that reaches public addresses only. Add one that may reach the Node's loopback or private network on the Node's machine.",
+        );
+      });
+      expect(calls).toEqual({ delegate: [], redeem: [] });
+    });
+
+    it("delegates an operator's public webhook and its changes to an existing one", async () => {
+      const { calls, run } = fixture(operator);
+      await Promise.all(
+        [
+          ...add(false, "https://receiver.example/hook"),
+          webhookChange("remove"),
+          webhookChange("test"),
+        ].map(run),
+      );
+      expect(calls.delegate).toEqual([
+        "webhooks.change.preview",
+        "webhooks.change.confirm",
+        "webhooks.change.preview",
+        "webhooks.change.preview",
+      ]);
     });
   });
 

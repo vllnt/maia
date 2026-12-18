@@ -127,7 +127,8 @@ const addHook = (database: DatabaseSync, events: readonly string[] = KINDS) => {
     .run(
       hookId,
       JSON.stringify({
-        allowPrivate: false,
+        // The receiver listens on loopback, which a hook reaches when it allows private addresses.
+        allowPrivate: true,
         events,
         filters: [],
         secretEnv: `${WEBHOOK_SECRET_ENV_PREFIX}HOOK`,

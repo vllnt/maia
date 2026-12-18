@@ -17,6 +17,14 @@ maia webhooks add --url https://receiver.example/hook --secret-env MAIA_WEBHOOK_
 
 The Node refuses any other name as an invalid request, at the preview and at the confirmation. The refusal is the same whether or not the variable exists, and no command, receipt, event or log shows a value. A webhook can therefore never sign with one of the Node's own variables, such as a credential or a path.
 
+## Where a webhook may send
+
+A webhook sends to public addresses only. The Node resolves the address at each send and refuses one that lands on the Node's own loopback (`127.0.0.0/8`, `::1`), a private network, a link-local or metadata address, or another special range. A delivery refused this way is parked as `address_refused`.
+
+To reach a receiver on the Node's machine or its private network, add the webhook with `--allow-private`. Plain HTTP is accepted for a loopback receiver alone; every other address needs HTTPS. Link-local, metadata and special ranges stay refused either way.
+
+Only a person on the Node's machine adds a webhook with `--allow-private`. A paired client adds webhooks that reach public addresses only: the Node refuses its preview and its confirmation with `role_denied`, before anything is written. A paired operator may still list, test, redeliver and remove any webhook.
+
 ## Verify a delivery
 
 Each delivery carries these headers:

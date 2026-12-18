@@ -50,9 +50,8 @@ describe("classifyAddress", () => {
 
 describe("refusalOf", () => {
   const strict = { allowPrivate: false, secure: true };
-  it("allows public and loopback addresses over HTTPS", () => {
+  it("allows public addresses over HTTPS", () => {
     expect(refusalOf(["93.184.216.34"], strict)).toBeUndefined();
-    expect(refusalOf(["127.0.0.1"], strict)).toBeUndefined();
   });
   it("refuses private addresses unless the hook allows them", () => {
     expect(refusalOf(["10.0.0.1"], strict)).toBe("address_refused");
@@ -76,6 +75,16 @@ describe("refusalOf", () => {
   it("refuses an answer that mixes a refused address with a public one", () => {
     expect(refusalOf(["93.184.216.34", "10.0.0.1"], strict)).toBe(
       "address_refused",
+    );
+  });
+  it("refuses the Node's loopback unless the hook allows private addresses", () => {
+    ["127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1"].forEach(
+      (address) => {
+        expect(refusalOf([address], strict)).toBe("address_refused");
+        expect(
+          refusalOf([address], { allowPrivate: true, secure: true }),
+        ).toBeUndefined();
+      },
     );
   });
   it("refuses an empty answer", () => {

@@ -115,7 +115,12 @@ export type DestinationPolicy = {
   readonly secure: boolean;
 };
 
-/** The refusal code for a destination, or undefined when the policy permits it. */
+/**
+ * The refusal code for a destination, or undefined when the policy permits it.
+ * The Node's own loopback counts as private: a hook reaches it when it allows
+ * private addresses and never otherwise, whether its URL names an address or
+ * a name that resolves there.
+ */
 export const refusalOf = (
   addresses: readonly string[],
   policy: DestinationPolicy,
@@ -125,8 +130,7 @@ export const refusalOf = (
   const permitted = classes.every(
     (kind) =>
       kind === "public" ||
-      kind === "loopback" ||
-      (kind === "private" && policy.allowPrivate),
+      ((kind === "loopback" || kind === "private") && policy.allowPrivate),
   );
   if (!permitted) return "address_refused";
   return policy.secure || classes.every((kind) => kind === "loopback")

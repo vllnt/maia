@@ -133,6 +133,23 @@ const pairedGatewayRefused = [
     },
   },
 ] as const;
+/** A webhook that may reach the Node's own loopback and network; a paired client never adds one. */
+const privateWebhook = {
+  method: "webhooks.change.preview",
+  parameters: {
+    change: {
+      kind: "add",
+      spec: {
+        allowPrivate: true,
+        events: ["session.idle"],
+        filters: [],
+        secretEnv: "MAIA_WEBHOOK_SECRET_BUILDS",
+        url: "http://127.0.0.1:8080/hook",
+      },
+    },
+    commandId: "command_hook",
+  },
+} as const;
 
 type Payload =
   | (typeof pairedGatewayRefused)[number]
@@ -140,6 +157,7 @@ type Payload =
   | typeof confirmSecret
   | typeof previewPairing
   | typeof previewSecret
+  | typeof privateWebhook
   | typeof read
   | typeof showPairings
   | typeof write;
@@ -706,6 +724,38 @@ describe.skipIf(process.platform !== "linux")(
             expect(node.delegated).toEqual([]);
             expect(storedText(node.database)).toBe(before);
             expect(node.bodies.join("\n")).not.toContain("not-real");
+          }),
+        ),
+      ));
+
+    it("refuses a paired operator a webhook that may reach the Node's loopback, on either listener, before any handler", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const files = yield* FileSystem.FileSystem;
+            const directory = yield* temporaryDirectory;
+            const { code } = yield* node.mintCode("operator", "command_pair_1");
+            yield* redeemToFile(node, code, `${directory}/credential`);
+            const credential = (yield* files.readFileString(
+              `${directory}/credential`,
+            )).trim();
+            const before = storedText(node.database);
+            const sent = yield* Effect.forEach(
+              [node.reach, node.loopback],
+              (origin) =>
+                node.send(origin, pairing(credential), privateWebhook),
+            );
+            sent.forEach((answer) => {
+              expect(answer).toMatchObject({
+                error: { code: "role_denied" },
+                status: 403,
+              });
+              expect(answer.error?.message).toBe(
+                "A paired client adds a webhook that reaches public addresses only. Add one that may reach the Node's loopback or private network on the Node's machine.",
+              );
+            });
+            expect(node.delegated).toEqual([]);
+            expect(storedText(node.database)).toBe(before);
           }),
         ),
       ));

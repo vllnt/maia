@@ -64,7 +64,7 @@ describe("makePinnedFetch", () => {
     const seen: Seen[] = [];
     const port = await serve(204, seen);
     const fetcher = makePinnedFetch({
-      allowPrivate: false,
+      allowPrivate: true,
       resolve: () => Effect.succeed(["127.0.0.1"]),
     });
     const response = await fetcher(
@@ -90,7 +90,7 @@ describe("makePinnedFetch", () => {
     const port = await serve(302, seen, {
       location: "http://127.0.0.1:1/other",
     });
-    const fetcher = makePinnedFetch({ allowPrivate: false });
+    const fetcher = makePinnedFetch({ allowPrivate: true });
     const response = await fetcher(`http://127.0.0.1:${String(port)}/`, {
       method: "POST",
     });
@@ -113,6 +113,27 @@ describe("makePinnedFetch", () => {
     expect(await codeOf(metadata("https://169.254.169.254/"))).toBe(
       "address_refused",
     );
+    expect(seen).toHaveLength(0);
+  });
+
+  it("never sends to the Node's loopback for a hook that does not allow private addresses", async () => {
+    const seen: Seen[] = [];
+    const port = await serve(204, seen);
+    const named = makePinnedFetch({
+      allowPrivate: false,
+      resolve: () => Effect.succeed(["127.0.0.1"]),
+    });
+    const literal = makePinnedFetch({ allowPrivate: false });
+    expect(
+      await codeOf(
+        named(`http://rebound.example:${String(port)}/`, { method: "POST" }),
+      ),
+    ).toBe("address_refused");
+    expect(
+      await codeOf(
+        literal(`http://127.0.0.1:${String(port)}/`, { method: "POST" }),
+      ),
+    ).toBe("address_refused");
     expect(seen).toHaveLength(0);
   });
 
@@ -139,7 +160,7 @@ describe("makePinnedFetch", () => {
   });
 
   it("reports a refused connection as a network error", async () => {
-    const fetcher = makePinnedFetch({ allowPrivate: false });
+    const fetcher = makePinnedFetch({ allowPrivate: true });
     expect(await codeOf(fetcher("http://127.0.0.1:1/"))).toBe("network");
   });
 
@@ -149,7 +170,7 @@ describe("makePinnedFetch", () => {
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const port = (server.address() as AddressInfo).port;
     const fetcher = makePinnedFetch({
-      allowPrivate: false,
+      allowPrivate: true,
       deadlineMilliseconds: 150,
     });
     expect(await codeOf(fetcher(`http://127.0.0.1:${String(port)}/`))).toBe(
@@ -185,7 +206,7 @@ describe("makePinnedFetch", () => {
   it("completes only after the response socket closes", async () => {
     const seen: Seen[] = [];
     const port = await serve(204, seen);
-    const fetcher = makePinnedFetch({ allowPrivate: false });
+    const fetcher = makePinnedFetch({ allowPrivate: true });
     const response = await fetcher(`http://127.0.0.1:${String(port)}/`, {
       method: "POST",
     });
@@ -207,7 +228,7 @@ describe("makePinnedFetch", () => {
     servers.push(server);
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const { port } = server.address() as AddressInfo;
-    const fetcher = makePinnedFetch({ allowPrivate: false });
+    const fetcher = makePinnedFetch({ allowPrivate: true });
     expect(
       await codeOf(
         fetcher(`http://127.0.0.1:${String(port)}/`, { method: "POST" }),
