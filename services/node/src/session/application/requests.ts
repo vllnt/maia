@@ -97,7 +97,7 @@ import {
 } from "./settings/index.js";
 import { executeSetupRequest } from "./setup/index.js";
 import {
-  confirmInPlaceSwitch,
+  confirmInPlaceRequest,
   drainRuntimeUnder,
   isSameBinding,
   previewInPlaceSwitch,
@@ -1052,7 +1052,7 @@ const switchConfirmRequest = (
   request: { readonly parameters: SwitchConfirmInput },
 ) =>
   request.parameters.mode === "in-place"
-    ? confirmInPlaceSwitch(inPlaceSwitchServices(services), request.parameters)
+    ? confirmInPlaceRequest(inPlaceSwitchServices(services), request.parameters)
     : confirmSuccessorSwitch(services, request.parameters);
 
 /** What a fork will do, refused here when its turn, checkpoint or executor path is missing; nothing persists until the confirmation. */

@@ -157,6 +157,8 @@ const isStale = (parameters: unknown): boolean =>
 
 type Script = {
   readonly delivery?: "duplicate" | "new";
+  /** When the preview's deadline passes on the Node: before the confirmation, or while the person decides. */
+  readonly expires?: "before-confirm" | "while-prompting";
   readonly inPlaceState?: "failed" | "idle" | "starting";
   readonly input?: string;
   readonly prompt?: string;
@@ -164,7 +166,6 @@ type Script = {
   readonly proposal?: boolean;
   readonly receipt?: "none" | "sent";
   readonly refuse?: "confirm" | "preview";
-  readonly settingsUnsupported?: boolean;
   readonly state?: "failed" | "running";
 };
 
@@ -172,6 +173,7 @@ const run = async (argv: readonly string[], script: Script = {}) => {
   const log: (readonly [string, unknown])[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
+  const expired: true[] = script.expires === "before-confirm" ? [true] : [];
   const overrides: Partial<CliDependencies> = {
     ...NO_REMOTE_NODES,
     awaitSessionRunning: (input) =>
@@ -193,16 +195,7 @@ const run = async (argv: readonly string[], script: Script = {}) => {
       const method = String(field(payload, "method"));
       const parameters = field(payload, "parameters");
       log.push([method, parameters]);
-      if (method === "session.settings.set") {
-        if (script.settingsUnsupported)
-          return {
-            error: {
-              code: "command_not_implemented",
-              message: "Settings edit unsupported.",
-              retryable: false,
-            },
-            ok: false,
-          };
+      if (method === "session.settings.set")
         return {
           ok: true,
           result: {
@@ -225,8 +218,10 @@ const run = async (argv: readonly string[], script: Script = {}) => {
             },
           },
         };
-      }
-      if (method === "session.switch.confirm" && isStale(parameters))
+      if (
+        method === "session.switch.confirm" &&
+        (isStale(parameters) || expired.length > 0)
+      )
         return STALE;
       if (script.refuse === "preview" && method.endsWith("preview"))
         return REFUSAL;
@@ -302,7 +297,14 @@ const run = async (argv: readonly string[], script: Script = {}) => {
   )(argv, "0.0.0", {
     ...(script.prompt === undefined
       ? {}
-      : { interactive: true, prompt: () => Effect.succeed(script.prompt) }),
+      : {
+          interactive: true,
+          prompt: () =>
+            Effect.sync(() => {
+              if (script.expires === "while-prompting") expired.push(true);
+              return script.prompt;
+            }),
+        }),
     stderr: (text) => stderr.push(text),
     stdin: () => Effect.succeed(script.input ?? ""),
     stdout: (text) => stdout.push(text),
@@ -549,29 +551,35 @@ void test("session switch --new-session creates a successor Session and sends th
   });
 });
 
-void test("same-account --model routes through session.settings.set with zero restart, and falls back when unsupported", async () => {
-  const edited = await run([...SWITCH, "--model", "model-b"], { prompt: "y" });
-  assert.equal(edited.code, 0);
+void test("a same-account --model confirms through session.switch.confirm, which binds its preview, and sends no settings write", async () => {
+  const edited = await run([...SWITCH, "--model", "model-b"], {
+    inPlaceState: "idle",
+    prompt: "y",
+  });
+  assert.equal(edited.code, 0, edited.stderr);
   assert.match(edited.stderr, /^Model: +model-b$/mu);
   assert.deepEqual(methods(edited.log), [
     "session.switch.preview",
-    "session.settings.set",
-  ]);
-  const fallback = await run([...SWITCH, "--model", "model-b"], {
-    prompt: "y",
-    settingsUnsupported: true,
-  });
-  assert.equal(fallback.code, 0);
-  assert.deepEqual(methods(fallback.log), [
-    "session.switch.preview",
-    "session.settings.set",
     "session.switch.confirm",
-    "await",
   ]);
   const no = await run([...SWITCH, "--model", "model-b"], { prompt: "n" });
   assert.equal(no.code, 1);
   assert.deepEqual(methods(no.log), ["session.switch.preview"]);
   assert.match(no.stderr, /Cancelled; nothing changed\./u);
+});
+
+void test("a model-only preview that expires while the prompt waits, or before --yes confirms, changes nothing and exits 70", async () => {
+  const model = [...SWITCH, "--model", "model-b"];
+  const late = await run(model, { expires: "while-prompting", prompt: "y" });
+  const yes = await run([...model, "--yes"], { expires: "before-confirm" });
+  [late, yes].forEach(({ code, log, stderr }) => {
+    assert.equal(code, 70, stderr);
+    assert.match(stderr, /no longer matches its preview or has expired/u);
+    assert.deepEqual(methods(log), [
+      "session.switch.preview",
+      "session.switch.confirm",
+    ]);
+  });
 });
 
 void test("a refused switch names the executor and the capability it lacks, and starts nothing", async () => {

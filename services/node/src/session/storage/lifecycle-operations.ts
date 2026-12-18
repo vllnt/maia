@@ -38,6 +38,7 @@ import {
   type SessionRenameInput,
   type SessionSettingsSetInput,
   setSessionSettings,
+  switchSessionModel,
 } from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
@@ -73,6 +74,10 @@ export type SessionLifecycleDatabaseOperations = {
   readonly stopSessionByNode: (
     input: Omit<SessionLifecycleInput, "requestDigest">,
   ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
+  /** An in-place switch of the model alone whose preview the caller checked: see `switchSessionModel`. */
+  readonly switchSessionModel: (
+    input: SessionSettingsSetInput,
+  ) => Effect.Effect<ReturnType<typeof switchSessionModel>, NodeRuntimeError>;
 };
 
 const withWrite = <TValue>(
@@ -158,5 +163,6 @@ export const makeSessionLifecycleDatabaseOperations = (
     setSessionUsageLimit: write("usage limit change", setSessionUsageLimit),
     stopSession: write("stop", stopSession),
     stopSessionByNode: write("stop", stopSessionByNode),
+    switchSessionModel: write("model switch", switchSessionModel),
   };
 };

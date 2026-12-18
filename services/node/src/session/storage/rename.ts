@@ -12,6 +12,8 @@ import {
   type SessionSettingsSetParameters,
   type SessionSettingsSetResult,
   sessionSettingsSetResultSchema,
+  type SessionSwitchConfirmResult,
+  sessionSwitchConfirmResultSchema,
   type SessionToolsSetConfirmParameters,
   type SessionToolsSetConfirmResult,
   sessionToolsSetConfirmResultSchema,
@@ -90,6 +92,7 @@ type Edit<TResult> = {
     | "session.pin"
     | "session.rename"
     | "session.settings.set"
+    | "session.switch.confirm"
     | "session.tools.set.confirm";
   /** The edit's name in an error: "rename" or "pin". */
   readonly noun: string;
@@ -367,6 +370,39 @@ export const setSessionSettings = (
   editSession({
     database,
     edit: settingsEdit(input.parameters),
+    input,
+    recordedAt,
+  });
+
+/**
+ * An in-place switch of the model alone, on the same account, that a
+ * person confirmed: the
+ * settings edit of the Session's next turn, with no restart, under the
+ * switch's receipt; a retry under the same command ID replays it. The
+ * caller checks the switch's preview first.
+ */
+export const switchSessionModel = (
+  database: DatabaseSync,
+  input: SessionSettingsSetInput,
+  recordedAt: string,
+): SessionSwitchConfirmResult =>
+  editSession({
+    database,
+    edit: {
+      ...settingsEdit(input.parameters),
+      method: "session.switch.confirm",
+      noun: "model switch",
+      parse: (value) =>
+        sessionSwitchConfirmResultSchema.parse({
+          delivery: Reflect.get(new Object(value), "delivery"),
+          method: "session.switch.confirm",
+          mode: "in-place",
+          path: "context-handoff",
+          receipt: Reflect.get(new Object(value), "receipt"),
+          session: Reflect.get(new Object(value), "session"),
+          sourceSessionId: input.parameters.sessionId,
+        }),
+    },
     input,
     recordedAt,
   });

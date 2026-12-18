@@ -3,6 +3,7 @@ import {
   type LocalNodeRequestPayload,
   type Session,
   type SessionResult,
+  sessionSettingsChangeInPlace,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -21,6 +22,11 @@ import {
   requireHostAuthorityExecutor,
   requirePermissionForExecutor,
 } from "../host-authority/index.js";
+
+import {
+  confirmModelSwitch,
+  type SessionSettingsServices,
+} from "./settings/index.js";
 
 type Fx<T> = Effect.Effect<T, NodeRuntimeError>;
 type SwitchConfirmation = Extract<
@@ -440,5 +446,50 @@ export const confirmInPlaceSwitch = Effect.fn("Session.confirmInPlaceSwitch")(
       ...plan,
     });
     return yield* launchCommittedSwitch(services, out);
+  },
+);
+
+/** The model a switch names alone, on the same account, which the Session's executor takes with no restart. */
+const modelEditOf = (
+  source: Session,
+  { connectionId, executor, model }: SwitchConfirmation["target"],
+): string | undefined =>
+  connectionId === undefined &&
+  executor === undefined &&
+  source.executor !== undefined &&
+  sessionSettingsChangeInPlace(source.executor.kind)
+    ? model
+    : undefined;
+
+/**
+ * An in-place switch. One of the model alone, on the same account, checks
+ * its preview, then edits the Session's next turn with no restart; any
+ * other drains the Session and relaunches it on the new binding.
+ */
+export const confirmInPlaceRequest = Effect.fn("Session.confirmInPlaceRequest")(
+  function* (
+    services: InPlaceSwitchServices & SessionSettingsServices,
+    parameters: SwitchConfirmation,
+  ) {
+    const { session: source } = yield* services.database.showSession(
+      parameters.sessionId,
+    );
+    const model = modelEditOf(source, parameters.target);
+    if (model === undefined)
+      return yield* confirmInPlaceSwitch(services, parameters);
+    const requestDigest = switchDigest(services.actorId, parameters);
+    const { commandId, expectedRevision, sessionId } = parameters;
+    return yield* confirmModelSwitch(
+      services,
+      { commandId, expectedRevision, model, sessionId },
+      {
+        actorId: services.actorId,
+        requestDigest,
+        requirePreview: services.requireConfirmation(source, {
+          digest: requestDigest,
+          parameters,
+        }),
+      },
+    );
   },
 );

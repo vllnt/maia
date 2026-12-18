@@ -34,6 +34,7 @@ it.effect(
           findCommand: () => Effect.undefined,
           readSessionRuntimeSettings: () => Effect.succeed(session),
           setSessionSettings: () => Effect.die("Unexpected settings write"),
+          switchSessionModel: () => Effect.die("Unexpected model switch"),
         },
         verifyModelDefault: (connectionId, model) =>
           Effect.sync(() => {

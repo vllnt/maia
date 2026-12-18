@@ -419,6 +419,131 @@ it.effect(
     }),
 );
 
+/** The preview of an in-place switch of the model alone, as its confirmation takes it. */
+const modelPreview = Effect.fn("modelPreview")(function* ({
+  services,
+  source,
+}: Fixture) {
+  const result = yield* executeSessionRequest(services, {
+    method: "session.switch.preview",
+    parameters: {
+      commandId: "command_model",
+      mode: "in-place",
+      sessionId: source.id,
+      target: { model: "model-next" },
+    },
+  });
+  if (result.method !== "session.switch.preview")
+    return yield* Effect.die("A preview was expected.");
+  return { ...confirmation(result), mode: "in-place" as const };
+});
+
+/** The fixture whose runtimes record each Session they stop or activate: a restart does both. */
+const recordingRestarts = Effect.fn("recordingRestarts")(function* (
+  context: Fixture,
+) {
+  const restarts: string[] = [];
+  const record = (step: string) =>
+    Effect.sync(() => {
+      restarts.push(step);
+    });
+  const recording: ExecutorRuntimeService = {
+    ...runtime,
+    activateSession: () => record("activate"),
+    stopSession: () => record("stop").pipe(Effect.as(true)),
+  };
+  const executors = yield* makeExecutorRegistry([
+    testRegistration(EXECUTOR_IDS.codex, recording),
+    testRegistration(EXECUTOR_IDS.claudeCode, recording),
+    testRegistration(noTurns, recording, {}),
+  ]);
+  return {
+    context: { ...context, services: { ...context.services, executors } },
+    restarts,
+  };
+});
+
+const modelOf = ({ services, source }: Fixture) =>
+  services.database
+    .showSession(source.id)
+    .pipe(Effect.map(({ session }) => session));
+
+describe("a same-account, model-only in-place switch", () => {
+  it.effect(
+    "changes the next turn's model with no restart, under the switch's receipt",
+    () =>
+      Effect.gen(function* () {
+        const { context, restarts } = yield* recordingRestarts(yield* fixture);
+        const before = yield* modelOf(context);
+
+        const switched = yield* confirmed(
+          context,
+          yield* modelPreview(context),
+        );
+
+        expect(switched).toMatchObject({
+          delivery: "new",
+          mode: "in-place",
+          receipt: {
+            commandId: "command_model",
+            method: "session.switch.confirm",
+          },
+          session: {
+            executor: { connectionId: context.first, model: "model-next" },
+            id: context.source.id,
+            state: before.state,
+          },
+          sourceSessionId: context.source.id,
+        });
+        expect((yield* modelOf(context)).executor?.model).toBe("model-next");
+        expect(restarts).toEqual([]);
+        expect(yield* sessionCount(context)).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "refuses a preview that expired or whose proof changed, and keeps the model",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* fixture;
+        const before = yield* modelOf(context);
+        const parameters = yield* modelPreview(context);
+
+        const changed = yield* Effect.flip(
+          confirm(context, { ...parameters, proof: "q".repeat(43) }),
+        );
+        yield* TestClock.adjust("31 seconds");
+        const expired = yield* Effect.flip(confirm(context, parameters));
+
+        [changed, expired].forEach((refused) => {
+          expect(refused).toMatchObject({
+            code: "storage_conflict",
+            message:
+              "The switch confirmation no longer matches its preview or has expired.",
+          });
+        });
+        expect(yield* modelOf(context)).toEqual(before);
+      }),
+  );
+
+  it.effect("replays a model switch it made after its preview expires", () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const parameters = yield* modelPreview(context);
+      const first = yield* confirmed(context, parameters);
+      yield* TestClock.adjust("31 seconds");
+
+      const retried = yield* confirmed(context, parameters);
+
+      expect(retried).toMatchObject({
+        delivery: "duplicate",
+        receipt: { receiptId: first.receipt.receiptId },
+      });
+      expect((yield* modelOf(context)).revision).toBe(first.session.revision);
+    }),
+  );
+});
+
 it.effect("refuses an expired preview and creates nothing", () =>
   Effect.gen(function* () {
     const context = yield* fixture;

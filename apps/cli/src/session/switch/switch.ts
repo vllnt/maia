@@ -41,7 +41,6 @@ import {
   startAndHandOff,
   wireSuccessor,
 } from "../fork/index.js";
-import type { SessionMarks } from "../marks/index.js";
 
 type Preview = SessionSwitchPreviewResult;
 type Confirmed = SessionSwitchConfirmResult;
@@ -49,11 +48,10 @@ type Target = SessionSwitchPreviewParameters["target"];
 type SwitchOperations = Pick<
   SessionBranching,
   "confirmSessionSwitch" | "previewSessionSwitch"
-> &
-  Pick<SessionMarks, "setSessionSettings">;
+>;
 type Wired = ReturnType<typeof wireSuccessor> & SwitchOperations;
 
-/** What a switch needs of the CLI's context: a fork's, and the settings edit an in-place model change takes. */
+/** What a switch needs of the CLI's context: a fork's, and the switch's preview and confirmation. */
 type SwitchContext = ForkContext & {
   readonly dependencies: Partial<SwitchOperations>;
 };
@@ -125,46 +123,17 @@ const withBinding = (forked: Forked, c: Confirmed): Switched => ({
   ...(c.mode ? { mode: c.mode } : {}),
 });
 
-const inPlaceValue = (
-  r: Pick<Confirmed, "delivery" | "receipt" | "session"> & {
-    readonly goalCarried?: boolean;
-    readonly path?: "context-handoff";
-    readonly sourceSessionId?: string;
-  },
-): Switched => ({
+const inPlaceValue = (r: Confirmed): Switched => ({
   ...bindingFields(r.session.executor),
   ...(r.session.worktree ? { branch: r.session.worktree.branch } : {}),
   delivery: r.delivery,
   ...(r.goalCarried ? { goalCarried: true } : {}),
   mode: "in-place",
-  path: r.path ?? "context-handoff",
+  path: r.path,
   receiptId: r.receipt.receiptId,
   sessionId: r.session.id,
-  sourceSessionId: r.sourceSessionId ?? r.session.id,
+  sourceSessionId: r.sourceSessionId,
 });
-
-const trySettingsEdit = (
-  wired: Wired,
-  input: SessionSwitchConfirmParameters,
-): CliNodeEffect<Switched | undefined> => {
-  if (input.target.executor || input.target.connectionId || !input.target.model)
-    return Effect.succeed({ ok: true, value: undefined });
-  return wired
-    .setSessionSettings({
-      commandId: input.commandId,
-      expectedRevision: input.expectedRevision,
-      model: input.target.model,
-      sessionId: input.sessionId,
-    })
-    .pipe(
-      Effect.map((set) => {
-        if (set.ok) return { ok: true, value: inPlaceValue(set.value) };
-        return set.error.code === "command_not_implemented"
-          ? { ok: true, value: undefined }
-          : set;
-      }),
-    );
-};
 
 const launchFailedError = (
   sessionId: string,
@@ -206,31 +175,24 @@ const finishInPlace = (
 const confirmInPlace = (
   wired: Wired,
   input: SessionSwitchConfirmParameters,
-  previewedHere: boolean,
 ): CliNodeEffect<Switched> =>
   Effect.gen(function* () {
-    const edited = previewedHere
-      ? yield* trySettingsEdit(wired, input)
-      : { ok: true as const, value: undefined };
-    if (!edited.ok || edited.value !== undefined)
-      return edited as { readonly ok: true; readonly value: Switched };
     const switched = yield* wired.confirmSessionSwitch(input);
     return switched.ok ? yield* finishInPlace(wired, switched.value) : switched;
   });
 
 /**
- * Switches in place or creates a successor with `--new-session`. A
- * same-account model edit of a preview this run made goes through
- * `session.settings.set`; a piped preview goes through
- * `session.switch.confirm`, which checks its proof, digest and expiry.
+ * Switches in place or creates a successor with `--new-session`, each
+ * through `session.switch.confirm`, which checks the preview's proof,
+ * digest, deadline and revision. The Node changes a same-account model
+ * from the Session's next turn, with no restart.
  */
 const confirmSwitch = (
   dependencies: Wired,
   confirmation: SessionSwitchConfirmParameters,
-  previewedHere: boolean,
 ): CliNodeEffect<Switched> =>
   confirmation.mode === "in-place"
-    ? confirmInPlace(dependencies, confirmation, previewedHere)
+    ? confirmInPlace(dependencies, confirmation)
     : Effect.gen(function* () {
         const switched = yield* dependencies.confirmSessionSwitch(confirmation);
         if (!switched.ok) return switched;
@@ -295,30 +257,19 @@ const confirmed: NodeResultPresenter<
   toText: ({ result }) => switchedText(result),
 };
 
-/** What a switch runs on: a successor's dependencies, the switch and the settings edit, or the usage error that names the unavailable command. */
+/** What a switch runs on: a successor's dependencies and the switch, or the usage error that names the unavailable command. */
 const wireSwitch = (context: SwitchContext): Wired => {
   const successor = wireSuccessor(context.dependencies, "Session switch");
-  const { confirmSessionSwitch, previewSessionSwitch, setSessionSettings } =
-    context.dependencies;
-  if (
-    confirmSessionSwitch === undefined ||
-    previewSessionSwitch === undefined ||
-    setSessionSettings === undefined
-  )
+  const { confirmSessionSwitch, previewSessionSwitch } = context.dependencies;
+  if (confirmSessionSwitch === undefined || previewSessionSwitch === undefined)
     throw new CliArgumentError("Session switch is unavailable.");
-  return {
-    ...successor,
-    confirmSessionSwitch,
-    previewSessionSwitch,
-    setSessionSettings,
-  };
+  return { ...successor, confirmSessionSwitch, previewSessionSwitch };
 };
 
 /** Confirms a preview this run made, or one piped back, unless a bot proposed it. */
 const confirmPreview = (
   dependencies: Wired,
   preview: object,
-  previewedHere: boolean,
 ): Effect.Effect<
   CliNodeResult<Switched>,
   CliArgumentError,
@@ -332,17 +283,14 @@ const confirmPreview = (
         "proposal",
       ]),
     ),
-    Effect.flatMap((confirmation) =>
-      confirmSwitch(dependencies, confirmation, previewedHere),
-    ),
+    Effect.flatMap((confirmation) => confirmSwitch(dependencies, confirmation)),
   );
 
 /**
  * `maia session switch <session-id> [--harness <id>] [--connection <id>]
  * [--model <id>] [--new-session]`: switches the Session in place by default
- * (routing a same-account model edit it previews through
- * `session.settings.set`), or creates a successor Session with
- * `--new-session`.
+ * (a same-account model from its next turn, with no restart), or creates a
+ * successor Session with `--new-session`.
  */
 export const runSessionSwitch = (
   tokens: readonly string[],
@@ -354,8 +302,7 @@ export const runSessionSwitch = (
     requirePipedAlone(parsed, "Session, target and command ID");
   const dependencies = wireSwitch(context);
   return runTwoPhase({
-    confirm: (preview) =>
-      confirmPreview(dependencies, preview, mode !== "confirm-stdin"),
+    confirm: (preview) => confirmPreview(dependencies, preview),
     context,
     mode,
     preview: () => previewSwitch(dependencies, parsed),

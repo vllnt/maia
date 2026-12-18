@@ -3,6 +3,7 @@ import {
   type Session,
   type SessionSettingsSetParameters,
   type SessionSettingsSetResult,
+  type SessionSwitchConfirmResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -13,7 +14,13 @@ import {
 type SettingsCommand = {
   readonly actorId: string;
   readonly commandId: string;
-  readonly method: "session.settings.set";
+  readonly method: "session.settings.set" | "session.switch.confirm";
+  readonly requestDigest: string;
+};
+
+type SettingsInput = {
+  readonly actorId: string;
+  readonly parameters: SessionSettingsSetParameters;
   readonly requestDigest: string;
 };
 
@@ -31,10 +38,11 @@ export type SessionSettingsServices = {
       NodeRuntimeError
     >;
     readonly setSessionSettings: (
-      input: SettingsCommand & {
-        readonly parameters: SessionSettingsSetParameters;
-      },
+      input: SettingsInput,
     ) => Effect.Effect<SessionSettingsSetResult, NodeRuntimeError>;
+    readonly switchSessionModel: (
+      input: SettingsInput,
+    ) => Effect.Effect<SessionSwitchConfirmResult, NodeRuntimeError>;
   };
   readonly verifyModelDefault?: (
     connectionId: string,
@@ -93,5 +101,45 @@ export const setSessionSettingsRequest = Effect.fn("Session.setSettings")(
     )
       yield* verifyEffortClear(services, parameters);
     return yield* database.setSessionSettings({ ...command, parameters });
+  },
+);
+
+/**
+ * An in-place switch of the model alone, on the same account:
+ * `requirePreview` checks the
+ * switch's preview (its proof, deadline and revision), then the model
+ * changes from the Session's next turn with no restart. A retry of a switch
+ * already made replays it without the check, as a confirmation does.
+ */
+export const confirmModelSwitch = Effect.fn("Session.confirmModelSwitch")(
+  function* (
+    services: SessionSettingsServices,
+    parameters: SessionSettingsSetParameters,
+    {
+      actorId,
+      requestDigest,
+      requirePreview,
+    }: {
+      readonly actorId: string;
+      readonly requestDigest: string;
+      readonly requirePreview: Effect.Effect<void, NodeRuntimeError>;
+    },
+  ) {
+    const { database } = services;
+    const made = yield* database.findCommand({
+      actorId,
+      commandId: parameters.commandId,
+      method: "session.switch.confirm",
+      requestDigest,
+    });
+    if (made === undefined) {
+      yield* requirePreview;
+      yield* verifyEffortClear(services, parameters);
+    }
+    return yield* database.switchSessionModel({
+      actorId,
+      parameters,
+      requestDigest,
+    });
   },
 );
