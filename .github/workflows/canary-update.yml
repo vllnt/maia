@@ -59,7 +59,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        uses: ./.github/actions/node-write-access
+        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
       # The whole workspace, as the release build installs it: the command
       # builds the three public package trees and runs the Node's upgrade suite.
       - name: Install dependencies
@@ -265,7 +265,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        uses: ./.github/actions/node-write-access
+        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/node..." --filter "@maiaos/cli..."
       - name: Build the Node and the CLI

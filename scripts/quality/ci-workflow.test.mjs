@@ -569,9 +569,13 @@ void test("every job of every workflow runs on a GitHub-hosted runner", () => {
   assert.equal(workflowJob("native-host-macos")["runs-on"], "macos-latest");
 });
 
+/**
+ * Inline, so it runs no code from the checkout: publish checks out the
+ * release commit, and a local action from that tree would let it run.
+ */
 const nodeWriteAccessStep = {
   name: "Remove group and other write access from Node.js",
-  uses: "./.github/actions/node-write-access",
+  run: 'chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"',
 };
 
 /**
@@ -2521,7 +2525,9 @@ void test("the native canary reports only, on a hosted runner, with ci.yml's pin
   const steps = workflowSteps(job);
   assert.deepEqual(
     steps.flatMap((step) =>
-      step.run === undefined ? [] : [[step.run, step["continue-on-error"]]],
+      step.run === undefined || step.name === nodeWriteAccessStep.name
+        ? []
+        : [[step.run, step["continue-on-error"]]],
     ),
     [["node scripts/quality/native-canary.mjs", true]],
     "the one command reports and never fails the job",
