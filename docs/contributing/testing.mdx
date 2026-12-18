@@ -501,6 +501,12 @@ a run's pass-through arguments, such as `--shard=1/9`, into every task of the
 run, so a build in the sharded command never matched the cache. The Node package's test
 task has no cache (`turbo.json`), so every shard runs its tests, and the
 typecheck and build job, the one job that saves the cache, runs no test task.
+Neither step reads the change again: the shard job's condition decides
+whether it runs, and once it runs it builds and tests the Node package
+(`pnpm exec turbo run build --filter=@maiaos/node`, then
+`pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=1/9`). A
+scope job that fails starts every shard, and a second reading of the diff
+could select nothing and pass a shard that ran no test.
 The shards restore the Session browser too, keyed by the runner and the
 browser revisions `playwright-core` names; on a miss the install fetches it.
 A push to main skips the shards once its merge group tested the tree, so the
