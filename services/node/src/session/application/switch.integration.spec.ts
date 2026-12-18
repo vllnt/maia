@@ -457,6 +457,126 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
       }),
   );
 
+  const stopSession = (
+    fx: Effect.Success<ReturnType<typeof makeInPlaceFixture>>,
+    commandId: string,
+  ) =>
+    Effect.gen(function* () {
+      const { session } = yield* fx.database.showSession(fx.sessionId);
+      yield* executeSessionRequest(fx.services, {
+        method: "session.stop",
+        parameters: {
+          commandId,
+          expectedRevision: session.revision,
+          sessionId: fx.sessionId,
+        },
+      });
+    });
+
+  const activationOf = (
+    fx: Effect.Success<ReturnType<typeof makeInPlaceFixture>>,
+  ) =>
+    fx.rawDb
+      .prepare(
+        "SELECT status FROM session_runtime_activations WHERE session_id = ?",
+      )
+      .get(fx.sessionId);
+
+  it.effect(
+    "lets a model switch edit a running Session whose failed switches left its stop revision ahead",
+    () =>
+      Effect.gen(function* () {
+        let stopAllowed = true;
+        const fx = yield* makeInPlaceFixture({
+          stopResult: () => stopAllowed,
+        });
+        const switched = (commandId: string, target: Target) =>
+          Effect.result(
+            inPlaceSwitch(fx.services, {
+              commandId,
+              sessionId: fx.sessionId,
+              target,
+            }),
+          );
+        const codex = {
+          connectionId: fx.codexConn,
+          executor: EXECUTOR_IDS.codex,
+        };
+        yield* stopSession(fx, "cmd_stop");
+        stopAllowed = false;
+        const failed = [
+          yield* switched("cmd_sw_fail_1", codex),
+          yield* switched("cmd_sw_fail_2", codex),
+        ];
+        stopAllowed = true;
+        const relaunched = yield* switched("cmd_sw_codex", codex);
+
+        const edited = yield* switched("cmd_model", { model: "model-next" });
+
+        expect(failed.map(Result.isFailure)).toEqual([true, true]);
+        expect(Result.isSuccess(relaunched)).toBe(true);
+        expect(activationOf(fx)).toEqual({ status: "ready" });
+        expect(Result.isSuccess(edited)).toBe(true);
+        const { session } = yield* fx.database.showSession(fx.sessionId);
+        expect(session).toMatchObject({
+          executor: { model: "model-next" },
+          state: "running",
+        });
+      }),
+  );
+
+  it.effect(
+    "lets a model switch edit a starting Session that a switch relaunched after a stop",
+    () =>
+      Effect.gen(function* () {
+        const fx = yield* makeInPlaceFixture();
+        const claude = fx.services.executors.registrations.find(
+          ({ id }) => id === EXECUTOR_IDS.claudeCode,
+        );
+        if (claude === undefined)
+          return yield* Effect.die("Claude Code registration expected.");
+        const stalledCodex = testRegistration(
+          EXECUTOR_IDS.codex,
+          {
+            activateSession: () => Effect.void,
+            interruptRunningTurn: () =>
+              Effect.succeed({ acknowledged: true as const }),
+            observeSessions: Effect.succeed([]),
+            steerRunningTurn: steerUnsupported,
+            stopSession: () => Effect.succeed(true),
+            wakeSession: () => Effect.void,
+          },
+          { attachments: false, fork: false, turnStart: true },
+        );
+        const services = {
+          ...fx.services,
+          executors: yield* makeExecutorRegistry([claude, stalledCodex]),
+        };
+        yield* stopSession(fx, "cmd_stop");
+        yield* inPlaceSwitch(services, {
+          commandId: "cmd_sw_codex",
+          sessionId: fx.sessionId,
+          target: { connectionId: fx.codexConn, executor: EXECUTOR_IDS.codex },
+        });
+
+        const edited = yield* Effect.result(
+          inPlaceSwitch(services, {
+            commandId: "cmd_model",
+            sessionId: fx.sessionId,
+            target: { model: "model-next" },
+          }),
+        );
+
+        expect(activationOf(fx)).not.toEqual({ status: "stopped" });
+        expect(Result.isSuccess(edited)).toBe(true);
+        const { session } = yield* fx.database.showSession(fx.sessionId);
+        expect(session).toMatchObject({
+          executor: { model: "model-next" },
+          state: "starting",
+        });
+      }),
+  );
+
   it.effect(
     "round-trips Claude -> Codex -> Pi -> Claude on one Session with active Goal, DoD evidence, budget, queued turn, secret redaction and zero nesting",
     () =>

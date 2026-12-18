@@ -422,9 +422,11 @@ export const setSessionSettings = (
 
 /**
  * Refuses a live Session whose stop another switch has fenced and not yet
- * settled: the fence moves the stop revision up to the Session's revision
- * without changing it, and its owner then settles the Session, so an edit
- * now would report a running Session that the owner stops.
+ * settled: the fence stops the activation and leaves the Session live, and
+ * its owner then commits a new activation or stops the Session, so an edit
+ * now would report a running Session that the owner stops. No other write
+ * leaves a live Session with a stopped activation; the stop revision cannot
+ * say a fence is open, as nothing lowers it.
  */
 const refuseFencedStop = (
   database: DatabaseSync,
@@ -432,9 +434,12 @@ const refuseFencedStop = (
 ): void => {
   const fenced = database
     .prepare(
-      `SELECT 1 FROM sessions WHERE session_id = ?
-         AND state IN ('running', 'starting', 'recovering')
-         AND COALESCE(stop_revision, 0) >= revision`,
+      `SELECT 1 FROM sessions
+         JOIN session_runtime_activations AS activation
+           ON activation.session_id = sessions.session_id
+         WHERE sessions.session_id = ?
+           AND sessions.state IN ('running', 'starting', 'recovering')
+           AND activation.status = 'stopped'`,
     )
     .get(current.id);
   if (fenced !== undefined)
