@@ -409,6 +409,31 @@ const sessionFailures = [
   ],
 ];
 
+const COMMAND_A = String(resultOf("previewA").commandId);
+
+/**
+ * The piped confirm's receipt under another command than its preview's
+ * (#638 review): the record's `--yes` receipt names a command of its
+ * own, so the check holds the piped confirm alone.
+ * @type {ReadonlyArray<Failure>}
+ */
+const commandFailures = [
+  resultFailure(
+    "confirmedA",
+    `${PIPED}'s receipt names command command_other, not the piped preview's ${COMMAND_A}`,
+    (result) => {
+      result.receipt.commandId = "command_other";
+    },
+  ),
+  resultFailure(
+    "previewA",
+    `${PIPED}'s receipt names command ${String(resultOf("confirmedA").receipt.commandId)}, not the piped preview's undefined`,
+    (result) => {
+      Reflect.deleteProperty(result, "commandId");
+    },
+  ),
+];
+
 /** The world's event read with `change` applied to a copy of its events. @param {(events: Outcome[]) => Outcome[]} change @returns {World} */
 const eventsNow = (change) => {
   const [, reply] = world.find(([key]) => key === EVENTS_KEY) ?? [
@@ -581,6 +606,7 @@ export const failures = [
   ...confirmFailures("confirmedA", { digest: DIGEST_A, id: A, what: PIPED }),
   ...confirmFailures("confirmedB", { digest: DIGEST_B, id: B, what: YES }),
   ...sessionFailures,
+  ...commandFailures,
   ...eventFailures,
   ...shownFailures,
 ];

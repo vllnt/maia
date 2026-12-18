@@ -1,3 +1,4 @@
+import { type FileHandle, open, stat, truncate } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -186,6 +187,52 @@ describe("the versions a home keeps", () => {
   });
 });
 
+/** Whether `value` is an open file's handle, or what every handle inherits from. */
+const isHandle = (value: unknown): value is FileHandle =>
+  typeof value === "object" && value !== null && "stat" in value;
+
+/**
+ * Cuts the file at `path` to `bytes` once, right after the reader checks an
+ * open handle of it and before its read, until the scope closes: a writer
+ * racing the clean-up's read of the restore point.
+ */
+const cutAfterCheck = (path: string, bytes: number) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const { ino } = await stat(path);
+      const probe = await open(path, "r");
+      const prototype: unknown = Object.getPrototypeOf(probe);
+      await probe.close();
+      if (!isHandle(prototype)) throw new TypeError("No file handle.");
+      const check = prototype.stat;
+      const state = { cut: false };
+      return vi.spyOn(prototype, "stat").mockImplementation(async function (
+        this: FileHandle,
+        options,
+      ) {
+        const metadata = await check.call(this, options);
+        if (!state.cut && Number(metadata.ino) === ino) {
+          state.cut = true;
+          await truncate(path, bytes);
+        }
+        return metadata;
+      });
+    }),
+    (spy) =>
+      Effect.sync(() => {
+        spy.mockRestore();
+      }),
+  );
+
+/** How far past an ASCII letter its full-width form lies in Unicode. */
+const FULL_WIDTH_OFFSET = 65_248;
+
+/** `text` in the full-width forms of its ASCII letters, which NFKC folds back. */
+const fullWidth = (text: string) =>
+  text.replaceAll(/[a-z]/gu, (letter) =>
+    String.fromCodePoint((letter.codePointAt(0) ?? 0) + FULL_WIDTH_OFFSET),
+  );
+
 layer(platformLayer)("the clean-up of installed versions", (it) => {
   it.effect(
     "keeps only the selected and the previous version after each update",
@@ -277,6 +324,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         FileSystem.FileSystem.use((fileSystem) =>
           fileSystem.symlink(join(world.ambientHome, "missing"), path),
         ),
+      reason: "symbolic link",
     },
     {
       name: "a link to a readable restore point",
@@ -290,6 +338,21 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
             )
             .pipe(Effect.andThen(fileSystem.symlink(outside, path)));
         }),
+      reason: "symbolic link",
+    },
+    {
+      name: "a file another hard link names",
+      plant: (world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) => {
+          const outside = join(world.ambientHome, "restore-point");
+          return fileSystem
+            .writeFileString(
+              outside,
+              `release=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`,
+            )
+            .pipe(Effect.andThen(fileSystem.link(outside, path)));
+        }),
+      reason: "Another hard link names the file.",
     },
     {
       name: "a folder",
@@ -299,11 +362,109 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         ),
     },
     {
+      name: "a file with a key twice",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nrelease=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+      reason: "twice",
+    },
+    {
+      name: "a file spelling a key in capitals",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nRELEASE=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+      reason: "another way",
+    },
+    {
+      name: "a file spelling a key in full-width letters",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\n${fullWidth("release")}=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+      reason: "another way",
+    },
+    {
+      name: "a file one byte over 64 KiB",
+      plant: (_world: ReleaseWorld, path: string) => {
+        const text = `release=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`;
+        return FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `${text}${"\n".repeat(65_537 - text.length)}`,
+          ),
+        );
+      },
+      reason: "cannot be read safely",
+    },
+    {
       name: "a file cut short",
       plant: (_world: ReleaseWorld, path: string) =>
         FileSystem.FileSystem.use((fileSystem) =>
           fileSystem.writeFileString(path, "databases=1\n"),
         ),
+    },
+    {
+      name: "a file naming its target twice",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nto=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+      reason: "twice",
+    },
+    {
+      name: "a file ending before its target",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nend\nto=${NIGHTLY_1}\n`,
+          ),
+        ),
+      reason: "text after its end line",
+    },
+    {
+      name: "a file with two end lines",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\nend\n`,
+          ),
+        ),
+      reason: "more than one end line",
+    },
+    {
+      name: "a file with a line after its end line",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\nstate=/example\n`,
+          ),
+        ),
+      reason: "text after its end line",
+    },
+    {
+      name: "a file without its target",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(path, `release=${NIGHTLY_2}\nend\n`),
+        ),
+      reason: "not a version",
     },
     {
       name: "a file naming something that is not a version",
@@ -315,7 +476,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
           ),
         ),
     },
-  ])("removes nothing when the restore point is $name", ({ plant }) =>
+  ])("removes nothing when the restore point is $name", ({ plant, reason }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const world = yield* seeded([NIGHTLY_1, NIGHTLY_2]);
@@ -327,6 +488,7 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
       const installed = yield* installAt(world, NIGHTLY_3);
 
       expect(installed.pruned?.skipped).toContain("restore point");
+      expect(installed.pruned?.skipped).toContain(reason ?? "");
       expect(installed.pruned?.removed).toEqual([]);
       expect(yield* names(world.layout.versionsDirectory)).toEqual([
         NIGHTLY_1,
@@ -334,6 +496,35 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
         NIGHTLY_3,
       ]);
     }),
+  );
+
+  it.effect(
+    "removes nothing when the restore point is cut short between its check and its read",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded([NIGHTLY_1, NIGHTLY_2]);
+        yield* useAt(world, NIGHTLY_1);
+        const path = join(world.layout.root, ".restore-point");
+        const kept = `release=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`;
+        yield* fileSystem.writeFileString(
+          path,
+          `${kept}release=${NIGHTLY_2}\n`,
+        );
+        yield* cutAfterCheck(path, kept.length);
+
+        const installed = yield* installAt(world, NIGHTLY_3);
+
+        expect(installed.pruned?.skipped).toContain(
+          "The file was cut short while it was read.",
+        );
+        expect(installed.pruned?.removed).toEqual([]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([
+          NIGHTLY_1,
+          NIGHTLY_2,
+          NIGHTLY_3,
+        ]);
+      }),
   );
 
   it.effect("keeps a version the restore point names", () =>
