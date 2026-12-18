@@ -113,7 +113,7 @@ void test("a named profile without its own file reads the home's and names the f
   assert.deepEqual([exit.value.file, exit.value.missing], [FILE, OWN]);
   assert.equal(
     profileFallbackWarning(exit.value),
-    `${OWN} does not exist, so this profile reads ${FILE}; create ${OWN} to give it its own settings.`,
+    `${OWN} does not exist, so this profile reads ${FILE} for this canary only; create ${OWN} now, as a later canary stops a profile that has none.`,
   );
 });
 

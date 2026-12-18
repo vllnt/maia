@@ -226,8 +226,10 @@ port_range = "47200-47209"
 root = "/srv/maia-dev2"
 ```
 
-A profile with no file of its own reads `<home>/config.toml`; its Node warns
-once at start, naming the file to create. A file that exists but cannot be
+For this canary only, a profile with no file of its own reads
+`<home>/config.toml`, and its Node warns once at start, naming the file to
+create; a later canary removes the fallback and stops such a profile, so
+create the file now. A file that exists but cannot be
 read, or that the schema refuses, stops that profile's Node and commands at
 start with exit code 70 and a message that names the file; other profiles
 keep working. `maia-node` and `maia` choose the profile the same way, at

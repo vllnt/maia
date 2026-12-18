@@ -68,8 +68,8 @@ const readFile = (fileSystem: FileSystem.FileSystem, file: string) =>
 /**
  * The `config.toml` of `profile`, whole, with defaults filled in: the Maia
  * home's own file for `default`, else `profiles/<name>/config.toml` in the
- * home. Files never merge. A named profile whose file does not exist reads
- * the home's file instead and says so in `missing`; no file at all means the
+ * home. Files never merge. For one canary, a named profile whose file does
+ * not exist reads the home's file instead and says so in `missing`; no file at all means the
  * defaults. A file the process cannot open, one the schema refuses, or a
  * name that is no single path segment fails as `MaiaConfigError`.
  */
@@ -103,11 +103,14 @@ export const readProfileConfig = (
     };
   });
 
-/** The one warning a profile without its own file gets, or none. */
+/**
+ * The one warning a profile without its own file gets, or none. The
+ * fallback to the home's file lasts one canary; a later canary removes it.
+ */
 export const profileFallbackWarning = ({
   file,
   missing,
 }: ProfileConfig): string | undefined =>
   missing === undefined
     ? undefined
-    : `${missing} does not exist, so this profile reads ${file}; create ${missing} to give it its own settings.`;
+    : `${missing} does not exist, so this profile reads ${file} for this canary only; create ${missing} now, as a later canary stops a profile that has none.`;

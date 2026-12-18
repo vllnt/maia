@@ -153,7 +153,7 @@ describe("settings at start", () => {
     const fallback = await start(shared, false, { files: {}, name: "b" });
     expect(fallback.levels).toEqual(["Warn"]);
     expect(fallback.reported).toEqual([
-      `${OWN} does not exist, so this profile reads ${FILE}; create ${OWN} to give it its own settings.\n`,
+      `${OWN} does not exist, so this profile reads ${FILE} for this canary only; create ${OWN} now, as a later canary stops a profile that has none.\n`,
     ]);
   });
 
