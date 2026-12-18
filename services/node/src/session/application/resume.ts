@@ -1,15 +1,18 @@
+import type { Session } from "@maiaos/protocol";
 import { Effect, Ref } from "effect";
 
 import { readAutoResumeLimit } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   type AutoResumeOperation,
   type AutoResumeOutcome,
   type AutoResumeRequest,
   logAutoResumeOutcome,
 } from "../resume/index.js";
-import { sessionRuntimePolicy } from "../runtime/index.js";
+import {
+  type SessionLaunchGate,
+  sessionRuntimePolicy,
+} from "../runtime/index.js";
 
 /**
  * Reads the cap. Call it before the start settles any cut turn, so an invalid
@@ -69,10 +72,28 @@ export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
   },
 );
 
-type RecoveryDatabase = Pick<
-  NodeDatabaseResource,
-  "inPlaceSwitch" | "launches" | "listSessionActivations" | "showSession"
->;
+/** The Node database operations a resume's restore uses. */
+type RecoveryDatabase = {
+  readonly inPlaceSwitch: {
+    readonly refuseHeld: (
+      sessionId: string,
+    ) => Effect.Effect<void, NodeRuntimeError>;
+  };
+  readonly launches: SessionLaunchGate;
+  readonly listSessionActivations: (
+    status: "recovering",
+    limit: number,
+  ) => Effect.Effect<
+    readonly { readonly sessionId: string; readonly updatedAt: string }[],
+    NodeRuntimeError
+  >;
+  readonly showSession: (
+    sessionId: string,
+  ) => Effect.Effect<
+    { readonly session: Pick<Session, "state"> },
+    NodeRuntimeError
+  >;
+};
 
 /** What a resume's drain hands back: its launches, and its restore on failure. */
 export type ResumeRecovery = {
