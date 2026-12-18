@@ -2272,14 +2272,11 @@ any one of the verifier's 30 checks fails a case.
 `cases/reach-loopback-only.mjs` holds the reach-loopback-only
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
-stand-in `/proc` it writes. The record and the replies to the
-Connection, GitHub App, MCP server, bot, pairing, Session tools and
-trigger reads come from a `canary-verify` run with `record` on, on
-0.1.0-canary.458. That run stopped at the trigger check, so the replies
-to the receipt, reach and status reads and the stand-in `/proc` stay
-written by hand from the protocol's schemas and the Node's source, on
-the recorded IDs and binds, until a recording replaces them. The
-verifier passes on them and fails, for its own
+stand-in `/proc` it writes. The record and every reply the verifier
+read come from a `canary-verify` run with `record` on, on
+0.1.0-canary.458, with the status reply kept to the fields the verifier
+reads; the stand-in `/proc` is written by hand on the recorded binds.
+The verifier passes on them and fails, for its own
 reason, on each of the 19 methods with no probe, a listener answer of
 200, 401 `authentication_failed` or another code, or words naming
 another method or the panel's origin; on a probe sent twice, one more

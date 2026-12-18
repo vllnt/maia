@@ -9,16 +9,12 @@ import { copied } from "../verifier-cases.mjs";
 
 /**
  * The listener story's verifier cases. In the story's fixture
- * (`scripts/fixtures/bench-stories/`), the record and seven replies come
- * from a `canary-verify` run on 0.1.0-canary.458 with `record` on:
- * `connection list`, `connection github show`, `mcp server list`,
- * `principal list`, `node pair list`, `session tools show` and
- * `routine trigger list`. That run stopped at the trigger check, so the
- * replies to `receipt list`, `node reach show` and `status`, and the
- * stand-in `/proc`, stay hand-written from the protocol's schemas and the
- * Node's source, on the recorded IDs and binds, until a recording
- * replaces them. The stand-in `/proc` holds the
- * Node (PID 4242) and three other process trees a planted `status` names:
+ * (`scripts/fixtures/bench-stories/`), the record and every reply the
+ * verifier read come from a `canary-verify` run on 0.1.0-canary.458
+ * with `record` on, the reply to `status` kept to the fields the
+ * verifier reads. The stand-in `/proc` is hand-written on the recorded
+ * binds: it holds the recorded Node and three other process trees a
+ * planted `status` names:
  * one with an extra wildcard socket, one still on the first listener and
  * none at all. The failures change the fields the verifier reads and no
  * other, and take each method, ID and bind from the record.
@@ -550,9 +546,10 @@ const replyChanged = (key, change) => {
   const found = world.find(([recorded]) => recorded === key);
   if (found === undefined) throw new Error(`no reply to ${key}`);
   const reply = copied(found[1]);
-  change(
-    /** @type {{ result: { result: Fields } }} */ (reply.body).result.result,
+  const { result } = /** @type {{ result: Fields & { result?: Fields } }} */ (
+    reply.body
   );
+  change(result.result ?? result);
   return [[key, reply]];
 };
 
