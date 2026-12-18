@@ -6,7 +6,9 @@ name: Canary verify
 # stories against the stand-in agent
 # (docs/contributing/benchmarks.mdx#canary-verification). A story that misses
 # its budget or does not finish fails this run; the publish never waits for
-# it, and it is no required check.
+# it, and it is no required check. Three jobs run the stories at once, split
+# by their measured seconds, and one job merges what they wrote into the
+# coverage and summary a single job writes.
 on:
   workflow_run:
     workflows: [Publish]
@@ -48,13 +50,15 @@ env:
   OUT: ${{ github.workspace }}/.artifacts/canary-verify
 
 jobs:
-  verify:
-    name: Verify the canary against the user stories
+  plan:
+    name: Split the stories across the jobs
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       # The stories and runner come from the default branch's own commit,
       # never from a commit an event names: a workflow_run's head can come
@@ -75,6 +79,56 @@ jobs:
       # The stories need the root's own packages alone.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter .
+      # npm can serve a new version some minutes after the publish: both
+      # packages must answer at the version the tag names before a job
+      # installs them. A newer canary published while the jobs run makes
+      # them install different builds, which the merge refuses.
+      - name: Wait until the registry serves the version
+        timeout-minutes: 10
+        run: |
+          until version="$(npm view "@maiaos/cli@$FROM" version 2>/dev/null)" &&
+            [ -n "$version" ] &&
+            npm view "@maiaos/node@$version" version > /dev/null 2>&1; do
+            sleep 20
+          done
+          echo "The registry serves $version."
+      # Three jobs, each about a third of the stories' measured seconds
+      # (scripts/benchmarks/canary-story-weights.json); in one job the 29
+      # stories took 16 min 38 s of its 25 minutes (run 50190802916).
+      - id: plan
+        name: Split the stories
+        run: |
+          matrix="$(node scripts/benchmarks/canary-shards.mjs plan --count 3 \
+            ${STORIES:+--stories "$STORIES"})"
+          echo "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verify the canary (${{ matrix.shard }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHARD_STORIES: ${{ matrix.stories }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter .
       # The sandbox story replays a Session's live permission profile in the
       # agent's own sandbox (`codex sandbox`) to show its effect on disk. The
       # Codex CLI goes to a folder of its own, off PATH and out of every
@@ -87,17 +141,6 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/codex" --ignore-scripts \
             --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
           echo "MAIA_BENCH_CODEX=$RUNNER_TEMP/codex/node_modules/.bin/codex" >> "$GITHUB_ENV"
-      # npm can serve a new version some minutes after the publish: both
-      # packages must answer at the version the tag names.
-      - name: Wait until the registry serves the version
-        timeout-minutes: 10
-        run: |
-          until version="$(npm view "@maiaos/cli@$FROM" version 2>/dev/null)" &&
-            [ -n "$version" ] &&
-            npm view "@maiaos/node@$version" version > /dev/null 2>&1; do
-            sleep 20
-          done
-          echo "The registry serves $version."
       # The Node's process host puts each worker tree in its own cgroup beside
       # the Node's, and launches nothing unless that parent is a cgroup v2
       # subtree the Node's user owns, offering cpu, memory and pids. On a
@@ -120,6 +163,50 @@ jobs:
             "--setenv=MAIA_BENCH_CODEX=$MAIA_BENCH_CODEX" \
             ${RECORD:+"--setenv=MAIA_BENCH_RECORDS=$OUT/$RECORD"} \
             -- "$(command -v pnpm)" canary:verify --from "$FROM" --out "$OUT" \
+            --stories "$SHARD_STORIES"
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: ignore
+          name: canary-verify-${{ github.run_id }}-shard-${{ strategy.job-index }}
+          path: ${{ env.OUT }}
+          retention-days: 30
+
+  # The run's one coverage and summary, as one job would write them
+  # (scripts/benchmarks/canary-shards.mjs): a reader of the run finds both
+  # under this job's name and in the canary-verify-<run id> artifact. A job
+  # that wrote nothing leaves its stories blocked, so the run fails.
+  merge:
+    name: Verify the canary against the user stories
+    needs: [plan, verify]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter .
+      - name: Download the jobs' results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/shards
+          pattern: canary-verify-${{ github.run_id }}-shard-*
+      - name: Merge the jobs' results
+        run: |
+          node scripts/benchmarks/canary-shards.mjs merge \
+            --shards "$RUNNER_TEMP/shards" --out "$OUT" \
             ${STORIES:+--stories "$STORIES"}
       - name: Write the job summary
         if: ${{ !cancelled() }}

@@ -2276,14 +2276,38 @@ its job summary and uploads with the rest as an artifact. A story's `tags` in it
 its capabilities: covering a new feature means adding or extending a story
 with a KPI, never a new runner.
 
+The workflow runs the stories in three jobs at once. A first job waits until
+the registry serves the version, then
+`node scripts/benchmarks/canary-shards.mjs plan --count 3` splits the
+stories by their measured seconds (`scripts/benchmarks/canary-story-weights.json`,
+story ID to seconds, from a run's `coverage.json`; a story without a weight
+counts 0.5 s). Each job runs `canary:verify --stories` with its share and
+uploads what it wrote. A last job, which keeps the single job's name
+"Verify the canary against the user stories", runs
+`canary-shards.mjs merge`: it rebuilds each story's run from the jobs'
+`coverage.json` and result files and writes the `coverage.json` and
+`summary.md` one job would write for the same stories, byte for byte, into
+the `canary-verify-<run id>` artifact and the job summary. It refuses jobs
+that installed different builds (a newer canary published while they ran)
+or ran different scripts' commits, naming both, and counts a story no job
+reported as blocked, so the run fails. In one job the 29 stories took
+16 min 38 s of its 25 minutes (run 50190802916); three jobs hold about
+312 s of stories each. A change to a coding agent's configuration ends its
+own job's run; the other jobs run on other runners and continue.
+Refresh the weights from a new run's `coverage.json` with
+`jq '[.stories[] | {(.id): .seconds}] | add'` when the jobs drift a minute
+apart.
+
 `canary-verify.test.mjs`, `sandbox.test.mjs` and `ci-workflow.test.mjs`
 prove the arguments, the verdicts (a failed step fails a story), the
 catalogue counts, settings, coverage and summary, that the
 sandbox refuses a folder outside its root, a missing HOME and a link that
 leads out, that the digest notices a changed file, and that the workflow
 follows the publish, checks out no commit an event names, holds no secret,
-runs one hosted job under 30 minutes, runs the stories in that delegated
-unit with no test setting and uses the pinned actions of `ci.yml`.
+plans, runs and merges in hosted jobs under 30 minutes, runs the stories in
+that delegated unit with no test setting and uses the pinned actions of
+`ci.yml`. `canary-shards.test.mjs` proves the split and that three jobs
+merge into the single job's summary byte for byte.
 
 ### Adapter
 

@@ -2235,37 +2235,85 @@ void test("canary verification follows each publish, holds no secret, and blocks
   );
 });
 
-void test("canary verification is one lean hosted job that runs the shared command and keeps its results", () => {
-  assert.deepEqual(Object.keys(requireRecord(canaryVerify.jobs)), ["verify"]);
-  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
-  assert.equal(job["runs-on"], hosted);
-  assert.ok(Number(job["timeout-minutes"]) < 30);
-  const steps = workflowSteps(job);
+/** A job of the canary verification. @param {string} name */
+const canaryJob = (name) =>
+  requireRecord(requireRecord(canaryVerify.jobs)[name]);
+
+void test("canary verification plans three hosted jobs: a plan, the shard jobs and a merge", () => {
+  assert.deepEqual(Object.keys(requireRecord(canaryVerify.jobs)), [
+    "plan",
+    "verify",
+    "merge",
+  ]);
+  ["plan", "verify", "merge"].forEach((name) => {
+    const job = canaryJob(name);
+    assert.equal(job["runs-on"], hosted);
+    assert.ok(Number(job["timeout-minutes"]) < 30);
+    assert.ok(
+      workflowSteps(job).every(({ run }) => !String(run ?? "").includes("${{")),
+      "a run step reads an input only through the job's environment",
+    );
+  });
+  assert.match(
+    String(workflowStep(canaryJob("plan"), "Split the stories").run),
+    /canary-shards\.mjs plan --count 3 \\\n\s*\$\{STORIES:\+--stories "\$STORIES"\}\)"/u,
+  );
+});
+
+void test("each shard job runs its planned stories with the shared command and uploads them apart", () => {
+  const verify = canaryJob("verify");
+  assert.deepEqual(verify.needs, "plan");
+  assert.deepEqual(requireRecord(verify.strategy), {
+    "fail-fast": false,
+    matrix: { include: "${{ fromJSON(needs.plan.outputs.matrix) }}" },
+  });
+  assert.match(
+    String(
+      workflowStep(verify, "Run the stories against the published packages")
+        .run,
+    ),
+    /canary:verify --from "\$FROM" --out "\$OUT" \\\n\s*--stories "\$SHARD_STORIES"$/mu,
+  );
+  assert.equal(
+    requireRecord(workflowStep(verify, "Upload the results").with).name,
+    "canary-verify-${{ github.run_id }}-shard-${{ strategy.job-index }}",
+  );
+});
+
+void test("the merge job keeps the single job's name, summary and artifact, and runs whenever the plan did", () => {
+  const merge = canaryJob("merge");
+  assert.equal(merge.name, "Verify the canary against the user stories");
+  assert.deepEqual(merge.needs, ["plan", "verify"]);
+  assert.equal(
+    merge.if,
+    "${{ !cancelled() && needs.plan.result == 'success' }}",
+  );
+  assert.equal(
+    requireRecord(workflowStep(merge, "Download the jobs' results").with)
+      .pattern,
+    "canary-verify-${{ github.run_id }}-shard-*",
+  );
+  assert.match(
+    String(workflowStep(merge, "Merge the jobs' results").run),
+    /canary-shards\.mjs merge \\\n\s*--shards "\$RUNNER_TEMP\/shards" --out "\$OUT" \\\n\s*\$\{STORIES:\+--stories "\$STORIES"\}$/mu,
+  );
   assert.ok(
-    steps.some(({ run }) =>
-      /canary:verify --from "\$FROM" --out "\$OUT" \\\n\s*\$\{STORIES:\+--stories "\$STORIES"\}$/mu.test(
-        String(run),
-      ),
+    String(workflowStep(merge, "Write the job summary").run).includes(
+      "GITHUB_STEP_SUMMARY",
     ),
   );
-  assert.ok(
-    steps.every(({ run }) => !String(run ?? "").includes("${{")),
-    "a run step reads an input only through the job's environment",
-  );
-  assert.ok(
-    steps.some(({ run }) => String(run).includes("GITHUB_STEP_SUMMARY")),
-  );
-  assert.ok(
-    steps.some(({ uses }) =>
-      String(uses).startsWith("actions/upload-artifact@"),
-    ),
+  assert.equal(
+    requireRecord(workflowStep(merge, "Upload the results").with).name,
+    "canary-verify-${{ github.run_id }}",
   );
 });
 
 void test("canary verification runs the stories in a cgroup delegated to the job's user, as a user's Node unit does, with no test setting", () => {
-  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
   const run = String(
-    workflowStep(job, "Run the stories against the published packages").run,
+    workflowStep(
+      canaryJob("verify"),
+      "Run the stories against the published packages",
+    ).run,
   );
   assert.match(run, /^sudo systemd-run /u);
   assert.match(run, /"--uid=\$\(id -u\)" "--gid=\$\(id -g\)"/u);
@@ -2278,10 +2326,13 @@ void test("canary verification runs the stories in a cgroup delegated to the job
 });
 
 void test("canary verification runs the default branch's own stories, never a commit an event names", () => {
-  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
-  const checkout = requireRecord(workflowStep(job, "Check out source").with);
-  assert.equal(checkout.ref, undefined);
-  assert.equal(checkout["persist-credentials"], false);
+  ["plan", "verify", "merge"].forEach((name) => {
+    const checkout = requireRecord(
+      workflowStep(canaryJob(name), "Check out source").with,
+    );
+    assert.equal(checkout.ref, undefined);
+    assert.equal(checkout["persist-credentials"], false);
+  });
   assert.doesNotMatch(
     JSON.stringify(canaryVerify),
     /workflow_run\.head_|github\.head_ref|pull_request\.head/u,
@@ -2289,7 +2340,6 @@ void test("canary verification runs the default branch's own stories, never a co
 });
 
 void test("canary verification uses ci.yml's pinned actions", () => {
-  const job = requireRecord(requireRecord(canaryVerify.jobs).verify);
   const pinned = new Set(
     jobNames.flatMap((name) =>
       workflowJob(name).steps === undefined
@@ -2297,11 +2347,13 @@ void test("canary verification uses ci.yml's pinned actions", () => {
         : workflowSteps(workflowJob(name)).map((step) => step.uses),
     ),
   );
-  workflowSteps(job).forEach(({ uses }) => {
-    assert.ok(
-      uses === undefined || pinned.has(uses),
-      `${String(uses)} as in ci.yml`,
-    );
+  ["plan", "verify", "merge"].forEach((name) => {
+    workflowSteps(canaryJob(name)).forEach(({ uses }) => {
+      assert.ok(
+        uses === undefined || pinned.has(uses),
+        `${String(uses)} as in ci.yml`,
+      );
+    });
   });
 });
 

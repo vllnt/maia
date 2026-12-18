@@ -222,7 +222,7 @@ const tagsOf = (story) => {
 };
 
 /** A story's title and tags. @param {string} id */
-const storyOf = (id) => {
+export const storyOf = (id) => {
   const story = storyYaml(id);
   return { tags: tagsOf(story), title: String(at(story, ["title"])) };
 };
