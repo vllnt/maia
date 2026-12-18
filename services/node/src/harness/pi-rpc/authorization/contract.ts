@@ -1,4 +1,4 @@
-import type { PiRpcStoredInterpreterVersion } from "@maiaos/protocol";
+import type { PiRpcIntegrationAuthorization } from "@maiaos/protocol";
 
 export const PI_RPC_INTEGRATION = "pi-rpc";
 export const PI_RPC_OWNER_KINDS = ["pi-rpc-probe", "pi-rpc-session"] as const;
@@ -43,7 +43,12 @@ export type PiRpcArtifactManifest = {
   readonly totalBytes: number;
 };
 
-export type { PiRpcStoredInterpreterVersion } from "@maiaos/protocol";
+/**
+ * Every Node release a stored Pi RPC plan may name, as the protocol's
+ * authorization reports it.
+ */
+export type PiRpcStoredInterpreterVersion =
+  PiRpcIntegrationAuthorization["interpreterVersion"];
 
 export type PiRpcIntegrationPlanTarget = {
   readonly adapterVersion: string;

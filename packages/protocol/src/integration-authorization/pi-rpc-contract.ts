@@ -18,8 +18,6 @@ import {
 } from "./effect-schema.js";
 import type { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
-export type { PiRpcStoredInterpreterVersion } from "./version.js";
-
 export const piRpcIntegrationAuthorizationSchema = makeEffectRuntimeSchema(
   piRpcIntegrationAuthorizationEffectSchema,
 );

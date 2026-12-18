@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -685,7 +686,8 @@ const writeAccessRunner = (root) => {
 };
 
 void test("the write-access step fails, and changes nothing, when it finds no Node.js in the tool cache", (context) => {
-  const root = mkdtempSync(`${tmpdir()}/node-write-access-`);
+  // Its real path: realpath resolves a temporary folder that is a link.
+  const root = realpathSync(mkdtempSync(`${tmpdir()}/node-write-access-`));
   context.after(() => {
     rmSync(root, { force: true, recursive: true });
   });
@@ -705,7 +707,8 @@ void test("the write-access step fails, and changes nothing, when it finds no No
 });
 
 void test("the write-access step removes group and other write access from the Node.js in the tool cache", (context) => {
-  const root = mkdtempSync(`${tmpdir()}/node-write-access-`);
+  // Its real path: realpath resolves a temporary folder that is a link.
+  const root = realpathSync(mkdtempSync(`${tmpdir()}/node-write-access-`));
   context.after(() => {
     rmSync(root, { force: true, recursive: true });
   });
