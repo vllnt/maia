@@ -95,6 +95,7 @@ jobs:
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       # npm publishing cannot be undone, so a missing or empty denylist stops
       # the release here (exit 2, unverified) instead of passing it. The scan
       # covers the release commit's files and message; the pull request that
@@ -134,6 +135,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       # The build step pins the same revision; a helper from another commit
       # fails there.
       - name: Compile the helper
@@ -172,6 +174,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       # The build step pins the same revision; a helper from another commit
       # fails there.
       - name: Compile the helper
@@ -238,6 +241,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Download the Linux process host
@@ -418,6 +422,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       # A runner image may keep setup-node's tool cache world-writable (the
       # hosted image does: actions/runner-images configure-environment.sh runs
       # chmod -R 777 $AGENT_TOOLSDIRECTORY, and dry run 41106310641 used that
@@ -491,13 +496,14 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           set-safe-directory: false
       - name: Install Node.js
-        timeout-minutes: 2
+        timeout-minutes: 1
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Install npm with OIDC dist-tag support
         timeout-minutes: 2
         run: npm install --global --ignore-scripts npm@11.21.0
@@ -554,6 +560,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Download the tarballs
         timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -613,6 +620,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Download the tarballs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -753,6 +761,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Install npm with OIDC dist-tag support
         run: npm install --global --ignore-scripts npm@11.21.0
       - name: Move canary
@@ -807,6 +816,7 @@ jobs:
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The app carries this checkout's installer, built like the npm

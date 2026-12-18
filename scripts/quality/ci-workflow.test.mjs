@@ -576,6 +576,7 @@ void test("every job of every workflow runs on a GitHub-hosted runner", () => {
 const nodeWriteAccessStep = {
   name: "Remove group and other write access from Node.js",
   run: 'chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"',
+  "timeout-minutes": 1,
 };
 
 /**

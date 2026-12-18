@@ -56,6 +56,9 @@ const releasePermissions = { contents: "write", ["pull-requests"]: "read" };
 const hosted = "ubuntu-latest";
 // The one install a job that writes to npm may run: npm itself, pinned, with
 // no lifecycle script of the package or of what it carries.
+/** Runs right after every setup-node step (ci-workflow.test.mjs requires it). */
+const NODE_WRITE_ACCESS =
+  'chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"';
 const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(".")}`;
 // The digest list a job downloaded must be the one the build job reported.
 const LIST_CHECK =
@@ -701,6 +704,7 @@ void test("moves canary, then latest, only after the release is recorded, then c
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
   assert.doesNotMatch(String(job.if), /vars\./u);
   assert.deepEqual(commandsOf("latest"), [
+    NODE_WRITE_ACCESS,
     PINNED_NPM,
     'node scripts/release/publish-npm.mjs canary --version "$VERSION"',
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
@@ -817,6 +821,7 @@ void test("waits for npm, then installs the release, with no token and no id-tok
     "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'",
   );
   assert.deepEqual(commandsOf("verify"), [
+    NODE_WRITE_ACCESS,
     LIST_CHECK,
     FILE_CHECK,
     'node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',
@@ -1016,6 +1021,7 @@ void test("the OIDC job check fails on an install step, a wider permission, anot
 
 void test("runs the publish steps in order: npm, digests, publish", () => {
   assert.deepEqual(commandsOf("publish"), [
+    NODE_WRITE_ACCESS,
     PINNED_NPM,
     LIST_CHECK,
     FILE_CHECK,

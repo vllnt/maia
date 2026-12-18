@@ -60,6 +60,7 @@ jobs:
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       # The whole workspace, as the release build installs it: the command
       # builds the three public package trees and runs the Node's upgrade suite.
       - name: Install dependencies
@@ -266,6 +267,7 @@ jobs:
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
         run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/node..." --filter "@maiaos/cli..."
       - name: Build the Node and the CLI
