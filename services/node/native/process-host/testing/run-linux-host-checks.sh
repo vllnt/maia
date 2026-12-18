@@ -96,7 +96,8 @@ if ((abi >= 6)); then
     read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
     input-closed input-burst threads no-delegation bubblewrap-refused
     vendor-sandbox
-    vendor-scoped vendor-limits vendor-limits-ended-early vendor-invalid
+    vendor-scoped vendor-limits vendor-limits-ended-early
+    vendor-limits-files vendor-invalid
     vendor-denials
     group-writable-binary group-writable-script group-writable-world
     burst-held burst-held-stderr burst-flood terminate-blocked

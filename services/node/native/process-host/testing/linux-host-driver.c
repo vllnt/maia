@@ -1228,7 +1228,10 @@ static int await_bytes(driver *state, size_t bytes) {
 /* `gate.<n>` lets the gated target print its next line. */
 static int open_gate(const char *work, int index) {
   char path[600];
-  (void)snprintf(path, sizeof(path), "%s/gate.%d", work, index);
+  const int length = snprintf(path, sizeof(path), "%s/gate.%d", work, index);
+  if (length < 0 || (size_t)length >= sizeof(path)) {
+    return -1;
+  }
   const int descriptor = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (descriptor < 0) {
     return -1;
@@ -2413,6 +2416,31 @@ static const char *limits_gate_refusal(const driver *state) {
   return NULL;
 }
 
+/* Writes `<work>/<name>` into `path`; -1 when it does not fit whole. */
+static int work_file(char path[600], const char *work, const char *name) {
+  const int length = snprintf(path, 600U, "%s/%s", work, name);
+  return length < 0 || length >= 600 ? -1 : 0;
+}
+
+/*
+ * The vendor-limits gate and marker paths, or why the scenario must not
+ * start: a path cut short could name the same file for both, so opening
+ * the gate would create the marker, and a file left by an earlier run
+ * would stand in for one this run has not made.
+ */
+static const char *vendor_limits_files(const char *work, char gate[600],
+                                       char marker[600]) {
+  struct stat metadata;
+  if (work_file(gate, work, "gate.1") != 0 ||
+      work_file(marker, work, "raised.1") != 0) {
+    return "the vendor-limits work path is too long";
+  }
+  if (lstat(gate, &metadata) == 0 || lstat(marker, &metadata) == 0) {
+    return "a vendor-limits gate or marker already exists";
+  }
+  return NULL;
+}
+
 static bool run_failed(const driver *state) {
   return state->failed || state->cleaned;
 }
@@ -2431,8 +2459,10 @@ static int scenario_vendor_limits(driver *state, const char *target,
                                   const char *work) {
   char gate[600];
   char marker[600];
-  (void)snprintf(gate, sizeof(gate), "%s/gate.1", work);
-  (void)snprintf(marker, sizeof(marker), "%s/raised.1", work);
+  const char *unusable = vendor_limits_files(work, gate, marker);
+  if (unusable != NULL) {
+    return fail(unusable);
+  }
   const char *const arguments[] = {"raise-limits", gate, marker};
   if (send_launch(state, target, arguments, 3U, work, &roomy) != 0 ||
       start(state) != 0 ||
@@ -2502,6 +2532,36 @@ static int scenario_vendor_limits_ended_early(driver *state) {
   consume_frames(state);
   if (!reported_limits(state) || limits_gate_refusal(state) == NULL) {
     return fail("a run that ended before the gate opened it");
+  }
+  return 0;
+}
+
+/*
+ * The vendor-limits paths with no helper: a work path one byte too long
+ * for the gate is refused, and so is a marker an earlier run left; the
+ * fresh work directory itself is accepted.
+ */
+static int scenario_vendor_limits_files(const char *work) {
+  char gate[600];
+  char marker[600];
+  char long_work[601];
+  memset(long_work, 'w', sizeof(long_work) - 1U);
+  long_work[0] = '/';
+  long_work[sizeof(long_work) - 1U] = '\0';
+  if (vendor_limits_files(long_work, gate, marker) == NULL) {
+    return fail("a work path too long for the gate was accepted");
+  }
+  if (vendor_limits_files(work, gate, marker) != NULL) {
+    return fail("a fresh work directory was refused");
+  }
+  const int descriptor =
+      open(marker, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (descriptor < 0) {
+    return fail("create a stale marker");
+  }
+  (void)close(descriptor);
+  if (vendor_limits_files(work, gate, marker) == NULL) {
+    return fail("a marker left by an earlier run was accepted");
   }
   return 0;
 }
@@ -3805,6 +3865,8 @@ int main(int argument_count, char **arguments) {
     result = scenario_exec_failed(state, work);
   } else if (strcmp(scenario, "vendor-limits-ended-early") == 0) {
     result = scenario_vendor_limits_ended_early(state);
+  } else if (strcmp(scenario, "vendor-limits-files") == 0) {
+    result = scenario_vendor_limits_files(work);
   } else if (spawn_helper(state, helper, target) != 0) {
     result = fail("spawn helper");
   } else if (strcmp(scenario, "exit") == 0) {
