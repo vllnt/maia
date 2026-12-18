@@ -96,6 +96,24 @@ const classifyV6 = (hextets: readonly number[]): AddressClass => {
   return globalUnicast && !special ? "public" : "reserved";
 };
 
+/**
+ * One spelling per address: dotted IPv4, or eight hex groups for IPv6, with
+ * an IPv4-mapped IPv6 address written as its IPv4. Undefined when unparsable.
+ */
+export const canonicalAddress = (address: string): string | undefined => {
+  const family = isIP(address);
+  if (family === 4) return parseV4(address)?.join(".");
+  if (family !== 6) return undefined;
+  const hextets = parseV6(address);
+  if (hextets === undefined) return undefined;
+  const [h0, h1, h2, h3, h4, h5 = 0, h6 = 0, h7 = 0] = hextets;
+  const mapped =
+    [h0, h1, h2, h3, h4].every((part) => part === 0) && h5 === 65_535;
+  return mapped
+    ? [h6 >> 8, h6 & 255, h7 >> 8, h7 & 255].join(".")
+    : hextets.map((part) => part.toString(16)).join(":");
+};
+
 /** Classifies an IP literal; anything unparsable is `reserved`, so it fails closed. */
 export const classifyAddress = (address: string): AddressClass => {
   const family = isIP(address);
@@ -112,21 +130,35 @@ export const classifyAddress = (address: string): AddressClass => {
 
 export type DestinationPolicy = {
   readonly allowPrivate: boolean;
+  /** The Node's own interface addresses, in `canonicalAddress` form; a public one counts as private. */
+  readonly own?: ReadonlySet<string>;
   readonly secure: boolean;
 };
 
-/** The refusal code for a destination, or undefined when the policy permits it. */
+/**
+ * The refusal code for a destination, or undefined when the policy permits it.
+ * The Node's own loopback counts as private: a hook reaches it when it allows
+ * private addresses and never otherwise, whether its URL names an address or
+ * a name that resolves there. A public address of one of the Node's own
+ * interfaces counts as private, since the host routes it to itself; every
+ * other class keeps its place. Plain HTTP goes to true loopback alone.
+ */
 export const refusalOf = (
   addresses: readonly string[],
   policy: DestinationPolicy,
 ): "address_refused" | "insecure_destination" | undefined => {
   if (addresses.length === 0) return "address_refused";
-  const classes = addresses.map(classifyAddress);
+  const classes = addresses.map((address) => {
+    const kind = classifyAddress(address);
+    return kind === "public" &&
+      policy.own?.has(canonicalAddress(address) ?? "") === true
+      ? "private"
+      : kind;
+  });
   const permitted = classes.every(
     (kind) =>
       kind === "public" ||
-      kind === "loopback" ||
-      (kind === "private" && policy.allowPrivate),
+      ((kind === "loopback" || kind === "private") && policy.allowPrivate),
   );
   if (!permitted) return "address_refused";
   return policy.secure || classes.every((kind) => kind === "loopback")

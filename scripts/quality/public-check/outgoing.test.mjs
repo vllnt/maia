@@ -400,3 +400,27 @@ void test("pnpm public:check-text reads a draft from standard input and exits 1 
     "no source",
   );
 });
+
+void test("pnpm public:check-text exits 2 and never passes a draft it checked without a term list", () => {
+  const script = fileURLToPath(new URL("outgoing.mjs", import.meta.url));
+  /** @param {Readonly<Record<string, string>>} list */
+  const run = (list) =>
+    spawnSync(process.execPath, [script, "-"], {
+      encoding: "utf8",
+      env: { ...process.env, ...list },
+      input: "Hello example.com",
+    });
+  [
+    { ["MAIA_GEN_DENYLIST"]: "", ["MAIA_GEN_DENYLIST_FILE"]: "" },
+    {
+      ["MAIA_GEN_DENYLIST"]: "",
+      ["MAIA_GEN_DENYLIST_FILE"]: join(tmpdir(), "maia-no-such-term-list.txt"),
+    },
+  ].forEach((list) => {
+    const unverified = run(list);
+    assert.equal(unverified.status, 2, unverified.stderr);
+    assert.match(unverified.stderr, /GEN unverified/u);
+    assert.match(unverified.stderr, /MAIA_GEN_DENYLIST_FILE/u);
+    assert.doesNotMatch(unverified.stdout, /may be published/u);
+  });
+});

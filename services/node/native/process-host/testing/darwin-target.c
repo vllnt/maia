@@ -649,26 +649,78 @@ static int breakout(const char *socket_name) {
   }
   return wait_for_stop();
 }
+
+/* Reads a limit file's value, newline included, into `value`. */
+static int read_limit(const char *path, char value[64]) {
+  const int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+  const ssize_t length = descriptor < 0 ? -1 : read(descriptor, value, 63U);
+  if (descriptor >= 0) {
+    (void)close(descriptor);
+  }
+  if (length <= 0) {
+    return -1;
+  }
+  value[length] = '\0';
+  return 0;
+}
+
+/* Writes a limit file's own value back: the write lands, the limit holds. */
+static int rewrite_quietly(const char *path) {
+  char value[64];
+  return read_limit(path, value) != 0 ? -1 : write_quietly(path, value);
+}
+
+/* Changes a finite limit to max and reads the change back. */
+static int raise_to_max(const char *path) {
+  char value[64];
+  if (read_limit(path, value) != 0 || strcmp(value, "max\n") == 0 ||
+      write_quietly(path, "max") != 0 || read_limit(path, value) != 0) {
+    return -1;
+  }
+  return strcmp(value, "max\n") == 0 ? 0 : -1;
+}
+
 /*
  * A target with its own filesystem sandbox can write its limits; the helper
- * must notice within a second and fail the run. Prints which writes landed.
+ * must notice within a second and fail the run. A failure frame ends the
+ * output the Node reads, so the target proves the writes land without
+ * changing a limit, prints which landed, and raises both only once `gate`
+ * shows the driver has read that line. It creates `marker` only once both
+ * limits read back as max, so the driver can tell a raised limit from a
+ * run that failed for another reason.
  */
-static int raise_limits(void) {
+static int raise_limits(const char *gate, const char *marker) {
   char tree[4300];
   char parent[4300];
-  char path[4500];
+  char memory[4500];
+  char pids[4500];
   if (tree_and_parent(tree, parent) != 0) {
     return 40;
   }
+  (void)snprintf(memory, sizeof(memory), "%s/memory.max", tree);
+  (void)snprintf(pids, sizeof(pids), "%s/pids.max", tree);
   unsigned int raised = 0U;
-  (void)snprintf(path, sizeof(path), "%s/memory.max", tree);
-  raised |= write_quietly(path, "max") == 0 ? 1U : 0U;
-  (void)snprintf(path, sizeof(path), "%s/pids.max", tree);
-  raised |= write_quietly(path, "max") == 0 ? 2U : 0U;
+  raised |= rewrite_quietly(memory) == 0 ? 1U : 0U;
+  raised |= rewrite_quietly(pids) == 0 ? 2U : 0U;
   char output[64];
   const int size = snprintf(output, sizeof(output), "raised:%u\n", raised);
   if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
     return 42;
+  }
+  struct stat metadata;
+  while (stat(gate, &metadata) != 0) {
+    if (stopping) {
+      return 0;
+    }
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  if (raise_to_max(memory) == 0 && raise_to_max(pids) == 0) {
+    const int descriptor =
+        open(marker, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (descriptor >= 0) {
+      (void)close(descriptor);
+    }
   }
   return wait_for_stop();
 }
@@ -926,8 +978,8 @@ int main(int argument_count, char **arguments) {
   if (strcmp(arguments[1], "scoped") == 0 && argument_count == 3) {
     return scoped(arguments[2]);
   }
-  if (strcmp(arguments[1], "raise-limits") == 0) {
-    return raise_limits();
+  if (strcmp(arguments[1], "raise-limits") == 0 && argument_count == 4) {
+    return raise_limits(arguments[2], arguments[3]);
   }
   if (strcmp(arguments[1], "read-denial") == 0 && argument_count == 7) {
     return read_denial(arguments[2], arguments[3], arguments[4], arguments[5],

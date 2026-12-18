@@ -175,6 +175,27 @@ turns on. The projects that predate a check are listed in
 `scripts/quality/lint-policy-baseline.json`, and that list only shrinks;
 `pnpm lint:policy` fails on a new one.
 
+### Baselines never grow
+
+A legacy baseline lists the code that predates a rule. The rule's own check
+holds the code to the baseline, and `node scripts/quality/shrink-only.mjs`
+holds the baseline to its version at the merge base, so a change cannot add
+a violation and raise the baseline to match. It reads
+`lint-policy-baseline.json` (its findings and rule ledgers),
+`dependency-graph-baseline.json`, `reachable-files-baseline.json` and
+`native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
+count above the base's, fails with the file and the entry: fix the code,
+never the baseline. A new baseline file passes. When the scriptc version
+in `tools/native/package.json` changed since the merge base, the native
+program and package counts re-seed, as `pnpm native:gate --write` allows;
+a scriptc version written in the baseline alone changes nothing, and the
+accepted blockers stay checked. `pnpm check:static` and the quick checks
+run it, with the base the known host failures use. The known host failures
+and the instruction budgets keep their own base checks. The gap lists of
+the headless surface, the add-harness check and the protocol's surface gaps
+are not covered: they grow by design when an executor or an operation
+lands.
+
 ### Lean-development check
 
 `pnpm check:static` (so CI too) runs `node scripts/quality/lean-development.mjs`.
@@ -371,6 +392,72 @@ and missing flag, and the list only shrinks:
 Markdown table with the count of gaps and of candidates. The check reads what the tree states:
 the CLI's own tests prove that a leaf prints JSON under `--json` and never
 prompts.
+
+### Path references check
+
+Configuration names source paths as plain strings: CI path filters, turbo
+inputs, tsconfig excludes, package scripts, lint globs, baselines and shard
+weights. When a file moves, nothing fails; the filter or glob just stops
+matching. `pnpm check:static` (so CI too) and `pnpm check:changed` run
+`node scripts/quality/path-references.mjs`, which reads every such string in
+CI, JSON, YAML, `*.config.*` and `scripts/` files and fails when it matches
+no tracked file or folder. It reads repository paths
+(`services/node/src/x.ts`, `scripts/lib/x.mjs`), paths relative to the
+file's folder (`../src/x.ts`) and, inside a workspace, paths relative to it
+(`src/x.ts`). Product sources, documentation and comment lines are not read,
+nor are tests, which name made-up paths as fixtures, except the guardrail
+tests the check lists by name.
+
+### Moving source files
+
+`node scripts/dev/restructure/move.mjs <plan.json>` moves files and folders
+and rewrites everything that names them. The plan is
+`{ "moves": [{ "from": "<path>", "to": "<path>" }], "testSubfolder": "test" }`.
+A folder entry moves every tracked file under it, and a file entry inside a
+moved folder renames that file. With `testSubfolder`, every test an entry
+covers moves into that subfolder of the folder it lands in; an entry whose
+`to` is its `from` moves only its tests. The command rewrites:
+
+- relative imports, re-exports, `require`, `import()` types, Vitest module
+  mocks, `new URL(..., import.meta.url)` and `join` or `resolve` hops from
+  `import.meta.dirname`, keeping each one's form. It reads them from the
+  syntax tree, so a fixture string or a template literal is never changed;
+- a path into a workspace's `dist/` or `.test-dist/`, which follows its
+  source or keeps its target when the file moves deeper;
+- repository paths in any text file, also in GitHub links; paths relative
+  to the file's folder in configuration and documentation; and workspace
+  paths in that workspace's configuration and tooling tests;
+- the secret scan's allow-list, which keeps every old path, because a
+  whole-history scan reads the old files, and gains each new one.
+
+It refuses a plan that names nothing, moves a path twice, overwrites a file
+that stays, sends two files to one path or makes a file a folder, and it
+refuses an import it cannot resolve. It lists, without stopping, each `import.meta` use
+it cannot follow and each URL or hop to an untracked path; check those after
+the move. It writes nothing without `--write`; then it moves the files
+through a staging folder, so a chain or a swap of moves loses no file, and
+stages every change, so Git records the moves as renames. `--map <file>`
+writes each moved file as `[from, to]`, and only when nothing stops the
+move.
+
+A pure move keeps every published package's public surface:
+`node scripts/dev/restructure/public-surface.mjs --write <file>` before the
+move and `--compare <file> --map <map.json>` after it. It builds each
+published package in memory and compares every file the build emits, with
+each relative path written as the file it names before the move, and the
+source behind every `exports`, `bin`, `main` and `types` entry. It fails on
+a type error, so build the packages a published package depends on first; a
+full run takes a few minutes. Run the path references check after the move.
+
+A test moved into a `test/` subfolder must still run.
+`node scripts/dev/restructure/sentinel.mjs` proves that each runner a move
+touches finds a test there: the sentinel test in
+`services/node/src/testing/test/` (Vitest) and in
+`packages/client-core/src/testing/test/` (`node --test` from `.test-dist`).
+For each runner it checks that the workspace's test script reaches the
+sentinel, that the run passes and names it, and that with its failing twin
+planted (`MAIA_SENTINEL_PLANT=1`) the run fails. Run it before and after a
+move.
 
 ### Native gate
 
@@ -1131,6 +1218,18 @@ paragraph of its description, which it reads from the GitHub API on each
 run. The pre-push hook has no description to read, so a branch over the
 budget still needs the trailer in a commit to push.
 
+A branch can name its pull request draft:
+`git config branch.<name>.pullRequestBodyFile <file>`, and
+`branch.<name>.pullRequestTitle <title>` for its title. Before the quick
+checks, pre-push then runs
+`node scripts/quality/pre-critic.mjs <file> --text` on the draft and
+refuses the push on what CI's checks of a pull request's text would fail: the title as the subject that lands on main,
+the public-data rules, an acceptance paragraph Git reads differently and
+an acceptance trailer of the commits that the last paragraph lacks. A
+branch that names no draft pushes as before. Editing a description runs
+no Git hook, so run the same command before `gh pr create` or
+`gh pr edit --body-file`.
+
 Bytes have one gate of their own: the CI Metrics job budgets the growth of
 the CLI executable and of each package's pack per change, and a
 `Metrics-Accepted` line accepts a larger one, in a commit or in the last
@@ -1313,12 +1412,14 @@ Check a pull request title, description or comment before you post it:
 draft rules of pre-push: an attribution trailer whose address is not a
 noreply one, another address outside placeholder domains, and the
 [private-data policy](#private-data-policy): a user-home path, a private
-address, a private hostname, and the terms when a term list is set
-(without one, a note when nothing else matched, and the other rules still
-run). It also refuses a credential-shaped value, with the pre-commit
-secret patterns, named by its line and kind. Exit 0: the draft may be
+address, a private hostname, and the terms when a term list is set. It
+also refuses a credential-shaped value, with the pre-commit secret
+patterns, named by its line and kind. Exit 0: the draft may be
 published; exit 1: a finding,
-named by its line, never by its text; exit 2: no draft given.
+named by its line, never by its text; exit 2: no draft given, or no term
+list set or readable, so the terms went unchecked: the other rules still
+run and report, and the draft is never called publishable. Export
+`MAIA_GEN_DENYLIST_FILE` before you run it.
 
 ```bash
 MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs
@@ -1550,8 +1651,10 @@ gains a check that no CI job runs, or when this table lacks one.
 | Catalog lock: a breaking operation contract change ([catalog lock](./testing.mdx#catalog-lock))                | -            | yes                   | static checks                                                                      |
 | CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
 | Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
+| Path references ([check](#path-references-check))                                                              | -            | yes                   | static checks                                                                      |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
 | Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
+| Shrink-only baselines ([baselines never grow](#baselines-never-grow))                                          | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
 | Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
@@ -2756,9 +2859,12 @@ the change cannot affect it. The change is the diff from a base:
 - **Merge group:** the group's base commit, so the diff is everything the
   group adds to its base. The checkout holds the last 100 commits, which
   covers a base that is the tip of main; a base outside them runs everything.
-- **Unknown scope:** a merge group reads its base commit from the event, the
-  base the scope job would have chosen; a push runs every package; a pull
-  request needs no base.
+- **Unknown scope:** a job that reads the change again (the lint shards, the
+  typecheck and build, and the package and web tests) gets
+  `MAIA_SCOPE_UNKNOWN=true`, and change-scope selects every package its
+  `--include` and `--exclude` options allow, never none: a diff read again
+  could select nothing and pass a job that ran no task. The Node test shards
+  read no change and always build and test the Node package.
 
 A new push to a pull request cancels that pull request's older run, in this
 workflow and in the genericity workflow; a tooling test fails when a workflow
@@ -2864,7 +2970,7 @@ browser flows, split by test count, and the agent collaboration primitives,
 which need neither the browser nor the web build. Each browser shard installs
 the browser while the web app, the Node and the CLI build; the install ends
 first, so caching it would not shorten the job. The tooling and package tests
-stay within their 10 minutes, and the
+stay within their 15 minutes, and the
 Node tests (`test-node`) run in nine shards with two Vitest workers each, split
 by measured file time ([test shards](./testing.mdx#test-shards)). The
 web suite has a job of its own (`test-web`), which a change that cannot affect

@@ -4,11 +4,14 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect, FileSystem, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+
 import type { ReleaseLayout } from "./layout.js";
 import { decoder } from "./records.js";
 import {
   ensureDirectory,
   failedTo,
+  homeFileText,
   replaceAtomically,
   sweepTemporaries,
 } from "./store.js";
@@ -72,20 +75,38 @@ const namesIn = (directory: string) =>
     Effect.mapError(failedTo("list update records")),
   );
 
+/**
+ * One record's text, read as `homeFileText` reads; a record gone since its
+ * listing fails too. Every failure is `release_failed`, as a failed read of
+ * a record always was.
+ */
+const recordText = (path: string) =>
+  homeFileText(path, "An update record").pipe(
+    Effect.mapError((error) =>
+      makeNodeRuntimeError("release_failed", error.message),
+    ),
+    Effect.flatMap((text) =>
+      text === undefined
+        ? Effect.fail(
+            makeNodeRuntimeError(
+              "release_failed",
+              "An update record went missing after its listing.",
+            ),
+          )
+        : Effect.succeed(text),
+    ),
+  );
+
 /** Every update record, oldest expiry first. A missing folder holds none. */
 export const listUpdates = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
     const names = (yield* namesIn(layout.updatesDirectory)).filter((name) =>
       RECORD_FILE.test(name),
     );
     const records = yield* Effect.forEach(names, (name) =>
-      fileSystem
-        .readFileString(join(layout.updatesDirectory, name))
-        .pipe(
-          Effect.mapError(failedTo("read an update record")),
-          Effect.flatMap(decodeRecord),
-        ),
+      recordText(join(layout.updatesDirectory, name)).pipe(
+        Effect.flatMap(decodeRecord),
+      ),
     );
     return records.toSorted(
       (left, right) =>

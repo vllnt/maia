@@ -38,6 +38,8 @@ import {
 } from "../verdict/index.mjs";
 
 import {
+  baseRuntimeNote,
+  commitOtherNodePin,
   defaultBase,
   prepareBaseWorktree,
   resolveCommit,
@@ -66,7 +68,8 @@ import {
 /** @typedef {import("../verdict/verdict.mjs").ComparisonRow} ComparisonRow */
 /** @typedef {import("../verdict/verdict.mjs").ComparisonMode} ComparisonMode */
 /**
- * @typedef {Readonly<{ base: Snapshot; head: Snapshot; mode: ComparisonMode; rows: ReadonlyArray<ComparisonRow> }>} Comparison
+ * `baseRuntime` says when the base ran under another Node than it pins.
+ * @typedef {Readonly<{ base: Snapshot; baseRuntime?: string; head: Snapshot; mode: ComparisonMode; rows: ReadonlyArray<ComparisonRow> }>} Comparison
  */
 
 export const comparisonSchemaVersion = "maia.metrics-comparison/v1";
@@ -142,12 +145,15 @@ export const selectRows = (rows, selection, option = "--metrics") => {
 };
 
 /** @param {Comparison} comparison @param {string} root */
-const writeComparison = ({ base, head, mode, rows }, root) => {
+const writeComparison = ({ base, baseRuntime, head, mode, rows }, root) => {
   const name = `compare-${base.source.revision.slice(0, 12)}-${head.source.revision.slice(0, 12)}.json`;
   const path = join(root, metricsDirectory, name);
   mkdirSync(join(root, metricsDirectory), { recursive: true });
   const document = {
-    base: { revision: base.source.revision },
+    base: {
+      revision: base.source.revision,
+      ...(baseRuntime === undefined ? {} : { runtime: baseRuntime }),
+    },
     head: { dirty: head.source.dirty, revision: head.source.revision },
     mode,
     rows,
@@ -161,7 +167,10 @@ const writeComparison = ({ base, head, mode, rows }, root) => {
  * The job summary and annotations GitHub Actions shows for a comparison.
  * @param {Comparison} comparison @param {Readonly<NodeJS.ProcessEnv>} environment
  */
-const reportToGitHub = ({ base, head, mode, rows }, environment) => {
+const reportToGitHub = (
+  { base, baseRuntime, head, mode, rows },
+  environment,
+) => {
   const summary = environment.GITHUB_STEP_SUMMARY ?? "";
   if (summary !== "") {
     const context = {
@@ -170,6 +179,8 @@ const reportToGitHub = ({ base, head, mode, rows }, environment) => {
       mode,
     };
     appendFileSync(summary, renderComparisonMarkdown(rows, context));
+    if (baseRuntime !== undefined)
+      appendFileSync(summary, `\nBase: ${baseRuntime}.\n`);
   }
   if (environment.GITHUB_ACTIONS === "true") {
     workflowAnnotations(rows).forEach((line) => {
@@ -187,6 +198,8 @@ const reportToGitHub = ({ base, head, mode, rows }, environment) => {
 export const reportComparison = (comparison, { environment, root }) => {
   const path = writeComparison(comparison, root);
   console.info(renderComparisonTable(comparison.rows));
+  if (comparison.baseRuntime !== undefined)
+    console.info(`\nBase: ${comparison.baseRuntime}.`);
   reportToGitHub(comparison, environment);
   const note = loadNote();
   if (note !== "") console.info(`\n${note}`);
@@ -290,16 +303,42 @@ const measureBoth = ({ baseCommit, runs, suites, worktree, ...acceptance }) => {
 };
 
 /**
+ * Prepares the base worktree when a suite needs it built, measures both
+ * trees, and notes a base that pins another Node.
+ * @param {Acceptance & Readonly<{ baseCommit: string; otherNode: string | undefined; runs?: number; suites: ReadonlyArray<Suite>; worktree: string }>} input
+ * @returns {Comparison}
+ */
+const measureBaseWorktree = ({ otherNode, ...input }) => {
+  const { baseCommit, suites, worktree } = input;
+  console.info(`Base ${baseCommit.slice(0, 12)} in ${worktree}`);
+  // Health reads files alone, so its base is never installed.
+  const installed = suites.some((suite) => suite !== "health");
+  if (installed) {
+    const build = suites.some((suite) => builtSuites.has(suite));
+    const cacheDirectory = join(repositoryRoot, ".cache/turbo");
+    prepareBaseWorktree(worktree, { build, cacheDirectory });
+  }
+  const measured = measureBoth(input);
+  return otherNode === undefined
+    ? measured
+    : { ...measured, baseRuntime: baseRuntimeNote(otherNode, installed) };
+};
+
+/**
  * The base cache's snapshot of this base and a way to keep a new one: size
- * and health alone, in a clone whose `scripts/` match HEAD.
+ * and health alone, in a clone whose `scripts/` match HEAD. A base that pins
+ * another Node (`otherNode`) never comes from the cache or goes into it: a
+ * later run would reuse it without the report's note.
  * @param {string} commit @param {ReadonlyArray<Suite>} suites
+ * @param {string | undefined} otherNode
  * @returns {Readonly<{ cached?: Snapshot; keep: (base: Snapshot) => boolean }>}
  */
-const baseCacheFor = (commit, suites) => {
+const baseCacheFor = (commit, suites, otherNode) => {
   const directory = baseCacheDirectory(repositoryRoot);
-  const key = suites.every((suite) => cachedSuites.has(suite))
-    ? baseCacheKey(repositoryRoot, commit, suites)
-    : undefined;
+  const key =
+    otherNode === undefined && suites.every((suite) => cachedSuites.has(suite))
+      ? baseCacheKey(repositoryRoot, commit, suites)
+      : undefined;
   if (directory === undefined || key === undefined)
     return { keep: () => false };
   const cached = readCachedBase(directory, key);
@@ -321,7 +360,8 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
       : resolveCommit(repositoryRoot, base);
   const build = suites.some((suite) => builtSuites.has(suite));
   if (build) buildCheckout(repositoryRoot);
-  const { cached, keep } = baseCacheFor(baseCommit, suites);
+  const otherNode = commitOtherNodePin(repositoryRoot, baseCommit);
+  const { cached, keep } = baseCacheFor(baseCommit, suites, otherNode);
   // --keep-worktree asks for the base checkout, so it measures the base.
   if (cached !== undefined && !keepWorktree) {
     console.info(`Base ${baseCommit.slice(0, 12)} from the base cache`);
@@ -329,14 +369,8 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
   }
   const comparison = withBaseWorktree(
     { commit: baseCommit, keep: keepWorktree, root: repositoryRoot },
-    (worktree) => {
-      console.info(`Base ${baseCommit.slice(0, 12)} in ${worktree}`);
-      if (suites.some((suite) => suite !== "health")) {
-        const cacheDirectory = join(repositoryRoot, ".cache/turbo");
-        prepareBaseWorktree(worktree, { build, cacheDirectory });
-      }
-      return measureBoth({ ...measurement, baseCommit, worktree });
-    },
+    (worktree) =>
+      measureBaseWorktree({ ...measurement, baseCommit, otherNode, worktree }),
   );
   keep(comparison.base);
   return comparison;

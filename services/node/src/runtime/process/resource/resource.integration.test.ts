@@ -910,8 +910,14 @@ describeDarwin("darwin-arm64 native process host", () => {
     expect(result.active).toBe(0);
   }, 20_000);
 
-  it("delivers HUP through the PTY after resetting inherited child signals", async () => {
+  it("delivers HUP through the PTY to the target a login shell exec'd", async () => {
     const terminalId = "terminal_native_hangup";
+    // zsh resets every signal and catches SIGHUP, so the hangup waits for
+    // its exec'd target's pid file. The adapter test proves the helper's reset.
+    const gate = join(fixture.root, "terminal-native-hangup");
+    const command = Buffer.from(
+      `exec ${shellSingleQuote(fixture.target.executablePath)} gated ${shellSingleQuote(gate)} 1\n`,
+    );
     const result = await Effect.runPromise(
       Effect.scoped(
         ProcessResourceManager.use((manager) =>
@@ -924,9 +930,19 @@ describeDarwin("darwin-arm64 native process host", () => {
                 "The interactive Terminal control was not exposed.",
               );
             }
+            yield* process_.terminalControl.write({
+              bytes: command,
+              generation: 1,
+              inputId: "input_terminal_hangup",
+              inputSequence: 1,
+              nativeOperationSequence: 2,
+              sha256: sha256Hex(command),
+              terminalId,
+            });
+            yield* waitFor(() => fileExists(`${gate}.pid`));
             const signal = yield* process_.terminalControl.signal({
               generation: 1,
-              nativeOperationSequence: 2,
+              nativeOperationSequence: 3,
               signal: "hangup",
               terminalId,
             });
@@ -946,7 +962,7 @@ describeDarwin("darwin-arm64 native process host", () => {
     );
     expect(result.signal).toEqual({
       generation: 1,
-      nativeOperationSequence: 2,
+      nativeOperationSequence: 3,
       operation: "signal",
       signal: "hangup",
       terminalId,

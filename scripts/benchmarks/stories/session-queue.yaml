@@ -1,0 +1,14 @@
+id: session-queue
+title: Session queue
+intent: Queue messages behind a running turn, list, edit, cancel and promote them, send a message with a file now, and send to a stopped and an idle Session, each as the docs promise, with every retry answered by its first receipt.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, with a project registered
+verifier: verifiers/session-queue.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+  commands: 18
+tags:
+  - sessions
+  - control

@@ -126,10 +126,12 @@
     },
     "@maiaos/web#test": {
       "dependsOn": ["^build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/**"]
     },
     "@maiaos/client#test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/web/src/html-preview/policy.ts",
@@ -168,6 +170,7 @@
     },
     "test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
@@ -176,7 +179,7 @@
     },
     "@maiaos/cli#test": {
       "dependsOn": ["build"],
-      "env": ["MAIA_CLI_TEST_*", "MAIA_TEST_MODE"],
+      "env": ["MAIA_CLI_TEST_*", "MAIA_SENTINEL_PLANT", "MAIA_TEST_MODE"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**",
@@ -200,6 +203,7 @@
         "MAIA_NODE_TEST_*",
         "MAIA_OBSERVATION_BENCHMARK",
         "MAIA_REAL_PI_RPC_EVIDENCE",
+        "MAIA_SENTINEL_PLANT",
         "PATH"
       ],
       "inputs": [
@@ -210,6 +214,7 @@
     },
     "@maiaos/desktop#test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/web/app/**",
@@ -223,6 +228,7 @@
     },
     "@maiaos/protocol#test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli/guidance/**"]
     },
     "typecheck": {

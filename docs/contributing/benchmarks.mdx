@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 47 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 53 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -843,6 +843,7 @@ pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
 pnpm bench:measure sandbox [--runs 3]
 pnpm bench:measure secrets [--runs 3]
+pnpm bench:measure secrets-echo [--runs 3]
 pnpm bench:measure session-worktrees [--runs 3]
 pnpm bench:measure fork [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
@@ -1064,34 +1065,67 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   that cannot run the agent's sandbox (no bubblewrap, or restricted user
   namespaces) blocks the story with the reason. The clock (`sandbox`)
   runs from the first Session's start to the verifier's verdict.
-- `secrets`: on a set-up Node, the Session asks for a secret by name with
-  its own worker tools, as the
+- `secrets` and `secrets-echo`: two stories with plainly fake values
+  alone. `secrets` proves the refusals and that a value leaks nowhere; it
+  does not prove that a use reaches its origin, which is
+  `secrets-echo`'s part. In both, the Session asks for secrets by name
+  with its own worker tools, as the
   [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
-  `secret_request`, `secret_reference` and `secret_http`). A person
-  previews it for `https://example.com` with `maia secret set --dry-run`
-  and confirms it with a plainly fake value on standard input. Three
-  refusals each have their own check, and each must give the one code
-  that check produces: a confirmation whose digest differs from the
-  preview's goes before the real one, so the digest check alone can
-  refuse it; the second use of a reference that worked once must be
-  refused with `secret_reference_invalid`; and a fresh reference sent to
-  `https://example.org` with `secret_origin_refused`. The story's
-  verifier, given the run's record (`MAIA_BENCH_EXPECTED`), then reads
-  the inbox card (settled), the receipts (one request, one confirmation,
-  the previewed one, one use) and the transcript. It searches every file
-  under the test's home and temporary folders, `MAIA_HOME` and each XDG
-  folder, and the environment and command line of each process of the
-  test, for the value as it is and in base64, hex and UTF-16; a copy
-  anywhere fails it. The story is blocked only for a cause it confirms
-  on its own: the Node's refusal of the request names a missing secret
-  store, or the first use reaches no origin and the runner's own request
-  to `https://example.com` fails too. Any other outcome fails it. A
-  status from `https://example.com` does not prove the Node put the value
-  in the request; the Node's unit test "a request with a secret"
-  (`services/node/src/secret/use.test.ts`) proves that it sends the
-  value in the bound header and masks it in the body it returns. The
-  clock (`secrets`) runs from the Session's start to the verifier's
-  verdict.
+  `secret_request`, `secret_reference` and `secret_http`), and a person
+  previews and confirms each with `maia secret set`.
+  - `secrets` runs on any default Node, in the default canary plan.
+    After the Session's request and the person's preview, a
+    confirmation whose digest differs from the preview's must be
+    refused, and only then does the preview's own digest set the
+    secret, so the digest check alone can refuse it. The secret is
+    bound to a
+    loopback origin the runner serves with a certificate no default Node
+    trusts: its use must fail before it leaves (`transport_failed`) with
+    the origin receiving nothing, and the Node must refuse the spent
+    reference (`secret_reference_invalid`), an `http` URL and another
+    origin (`secret_origin_refused`), the secret's own header in
+    `headers` (`configuration_invalid`) and a second Session in its own
+    Workspace (`secret_session_refused`).
+  - `secrets-echo` proves the use. Its Node differs from a default one
+    in a single process variable, for this run alone, and in no Maia
+    setting: before the Node starts, the runner makes a test
+    certificate authority with `openssl` in the test's home and names
+    it in `NODE_EXTRA_CA_CERTS`. It never changes `network.ca_file`,
+    the Node's config file or TLS verification, and the story's result
+    names that variable. The runner serves a loopback https echo and a
+    landing origin with a certificate that authority signs, and sets
+    two secrets for the echo. A secret in `authorization` and one in a
+    header of its own (set with `--header`) must arrive at the echo
+    with the value and come back masked as `[secret]`, and the Node
+    must refuse a redirect to the landing origin, which must receive
+    nothing. As a negative control, a third secret is set for a
+    loopback origin with a self-signed certificate the authority did
+    not sign: its use must fail before it leaves (`transport_failed`),
+    with that origin receiving nothing. The runner compares what the
+    echo received with the values in memory and records whether each
+    arrived, never the value. The run's end removes the authority with
+    the test's home. No step leaves the host, so the story is in the
+    default canary plan too.
+
+  Each verifier reads the settled cards, the receipts (one request and
+  one confirmation per name, one use per request that left the Node)
+  and every page of each Session's transcript, which must hold
+  messages; the Session list must name the Session that asked (and,
+  for `secrets`, the second), and a list, receipts or cards that name
+  a next page fail it. A step must use each secret the run set, and
+  `secrets-echo` must name its own header. The use's own `secret.used`
+  event is internal,
+  so no public read returns it; its receipt is the public record. Each
+  verifier searches every file under the test's home and temporary
+  folders, `MAIA_HOME` and each XDG folder, and the environment and
+  command line of each process of the test, the held agent among them,
+  for each value as it is and in base64, hex and UTF-16; a copy
+  anywhere fails it. The run's record (`MAIA_BENCH_SECRETS_RUN`) holds
+  no value, the values have their own file (`MAIA_BENCH_SECRET_VALUES`),
+  and both stay in the test's home, so neither reaches a recording or
+  the job's output. Each clock (`secrets`, `secrets-echo`) runs from the
+  Session's start to the verifier's verdict.
+
 - `session-worktrees`: on a default Node, the Project commits a setup
   script in `.maia/worktree.json`, as the
   [worktrees page](../getting-started/session-worktrees.mdx) describes.
@@ -1160,6 +1194,42 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   browser tools with their network gate and limits, and computer use. A
   host that cannot run the sandbox blocks the story with the reason. The
   clock (`preview-stop`) runs from the first Session's create to the
+  verifier's verdict.
+- `setup-confirm-scripts` (row id.confirm, the proof of #620): on a
+  default Node, the Project commits `.maia/worktree.json` naming a setup
+  script, which marks the worktree it runs in, and a dev and a teardown
+  script, plainly fake, that never run here. A first coding Session
+  (`--base`) is refused until a person confirms the setup; the story
+  pipes `maia --json session setup apply <session> --dry-run` to
+  `maia session setup apply --confirm-stdin`, then resumes the Session.
+  It then commits a changed setup script, so the Project's confirmation
+  no longer covers the digest, and a second coding Session is refused
+  again until `maia session setup apply <session> --yes` confirms it,
+  then resumes. Before #620 both confirms exited 64 with "The piped
+  preview is invalid": the CLI sent the preview's `dev` and `teardown`
+  to the strict `session.setup.confirm`. The runner records what each
+  preview and confirm printed, scrubbed, and how each resume ended,
+  caught so a refusal still reaches the verifier. The verifier
+  (`stories/verifiers/setup-confirm-scripts.mjs`) reads the run's record
+  and the Node, as
+  [Confirm the script](../getting-started/session-worktrees.mdx#confirm-the-script)
+  promises: each preview exited 0, is `session.setup.preview` of its own
+  Session, unconfirmed, with a setup, a dev and a teardown command each
+  naming its script and listing its digest, and a digest of the whole,
+  the second other than the first; each confirm exited 0 with nothing on
+  standard error and is `session.setup.confirm` of its own Session with
+  the digest its preview showed, delivery `new` and a succeeded receipt
+  of that method targeting the Session; the piped confirm's receipt
+  names the command its preview showed; each Session answered once
+  resumed; the public event read (`maia events read`) holds one
+  succeeded `session.setup.completed` for each Session under the digest
+  confirmed for it; and `maia session show`
+  holds each setup `succeeded`. It proves the CLI confirm the
+  preview-stop story steps around. Not proven here, left to #620's unit
+  tests: `session fork` and `session switch` refusing a bot's proposal,
+  and `connection update` confirming against its own schema. A host that
+  cannot run the sandbox blocks the story with the reason. The clock
+  (`setup-confirm-scripts`) runs from the first Session's create to the
   verifier's verdict.
 - `fork`: on a default Node, a reading Session takes three turns. The
   story forks it after its second turn (`session fork --turn`) and asks
@@ -1266,6 +1336,36 @@ canary` installed; that each switch applied and `release status`
   nothing else, with no removal's leftover. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
+- `board-task-text`: on a default Node, a person creates, updates and
+  plans a board task with a text of whitespace alone
+  (`maia board tasks create`, `update` and `plan`); the CLI refuses each as
+  `invalid_argument` with exit 64, before it sends it. The story sends one
+  more create of that text past the CLI, to the Node's
+  `/api/v1/operations` with the operator's bearer, as the SDK's HTTP
+  transport sends it. A post of spaces, turned into a task
+  (`maia board tasks create <thread-id>`), and a task whose checklist holds a
+  right-to-left override, a line of a zero-width space alone, a line that
+  ends in CRLF, a line with a joiner and a non-joiner, a line with a line
+  and a paragraph separator, a line of 1,200 bytes of two-byte text and a
+  line whose 4-byte character crosses the 1,024-byte bound each delegate
+  in a dry run
+  (`maia board tasks delegate --harness codex-cli --dry-run`), so no
+  Session starts. The verifier
+  (`stories/verifiers/board-task-text.mjs`) reads the run's record and
+  asks the Node for the rest, as
+  [Delegate a task to a new Session](../getting-started/board.mdx#delegate-a-task-to-a-new-session)
+  promises: each blank text through the CLI was refused as the CLI or
+  the Node refuses it, and the Node refused the one past the CLI as
+  `frame_invalid` with status 400; the titled task kept its title, ready
+  at revision 1; each preview, asked again, names its task and
+  `codex-cli`; the blank task's goal reads `Work on board task <id>.`
+  with the default definition of done; the checklist task's goal is its
+  text, and its definition of done holds six whole, clean lines with the
+  joiners kept, the long lines cut to the whole characters within 1,024
+  bytes, and no blank one; the Workspace's one page of tasks holds the
+  story's three, each ready, and no other; and the Node holds no
+  Session. The clock (`board-task-text`) runs from the Workspace's read
+  to the verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -1304,6 +1404,42 @@ canary` installed; that each switch applied and `release status`
   that running turn (`sourceTurnId`) on the `native` path, as the Session
   messages page documents for a `--now` send, so a message that waited
   behind the turn never counts.
+- `session-queue` (row sess.steer, a partial proof: it proves the queue
+  and the delivery of a steer, by promote and by `--now`, but not the
+  two-phase steer, `turn.steer.preview` and `turn.steer.confirm`, which
+  stays unproven until its confirm checks the Session's revision): on a
+  default Node with the stand-in,
+  the runner (`session-queue.mjs`) holds a Session's turn running
+  (`Hold:`), sends one message with no mode and one with `--queue`, lists
+  the queue, edits the second at its revision and again at the old one,
+  cancels the first, and promotes the second, which the held turn takes.
+  It then promotes, cancels and edits that message again, holds a new
+  turn and sends a message with a drawing `--now`, stops the Session,
+  sends to it twice with one command ID and once at the revision read
+  before the stop, and sends `--now` to the idle Session. It records each
+  command's exit, and its error's code and message or its answer
+  (`MAIA_BENCH_EXPECTED`). The verifier
+  (`stories/verifiers/session-queue.mjs`) checks each step against the
+  Session messages page: the queue order and positions, the edit's
+  revision one above a positive one, the refusals (`storage_conflict` for
+  a stale revision, `turn_not_queued` for an edit that comes too late),
+  `already_dispatched` for the promoted message, the `native` and
+  `interrupt-restart` paths and the turns they name, the repeated send's
+  first receipt, which must be a receipt ID, and no path for the idle
+  send. It then asks the Node for the held turn's answer, the promoted
+  message's text, the cancelled message's failure, the second held
+  turn's interruption, and each later turn's text and answer, with the
+  drawing on the message that sent it and no file on the others; one
+  `turn.steered` event of the promoted message into the held turn; the
+  seven queued turns, in the story's order, by their turn IDs; one
+  succeeded resume of the story's Session under the send's command ID;
+  an empty queue; and the story's Session alone.
+  Its cases (`stories/cases/session-queue.mjs`) replay a published
+  canary's record and plant a mistake for each check, and the Node's
+  `storage_corrupt` answer to a read of the Session's events after a
+  promote that steers, as it gave before #550. The clock
+  (`session-queue`) runs from the Session's create to the verifier's
+  pass.
 - `install`: the quick start's install lines put the published canary into
   an empty pnpm home with an empty store, then its first-run path runs to a
   first answer from a coding-agent CLI already signed in on the machine.
@@ -1693,6 +1829,81 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   two real machines and an HTTPS front stay unproven. The clock
   (`reach`) runs from the first `maia node start` to the verifier's
   pass.
+- `reach-loopback-only` (row plat.selfhost): on a default Node, set up
+  as the Session stories set it up, a coding Session on the stand-in
+  agent answers once and the runner creates a paused routine. It
+  previews reach on `127.0.0.2:<port>` with `--json --dry-run` and pipes
+  that preview to `maia node reach enable --confirm-stdin`. With the
+  operator's bearer it then sends, to that listener, one request for
+  each of the 19 operations the protocol registry marks `loopbackOnly`
+  (in every source the registry compiles an operation from, its feature
+  sources and its one-file-per-operation sources, as
+  `scripts/quality/registry-parity.mjs` lists them): each read and preview
+  as a client sends it, and each confirmation with the fields a loopback
+  preview of the same change gave, so every request passes the Node's
+  parameter check and reaches the listener's own. It sends the same 19
+  requests to loopback, the controls: they add a gateway and a GitHub
+  App Connection (with an RSA key the runner makes and never writes
+  down), an MCP server, a bot, a pairing, the Session's tools and a
+  secret, try to add a signed routine trigger, and, last, confirm reach
+  on `127.0.0.3:<port>`.
+  It also sends `node.status` to the listener with the operator's bearer
+  alone, and with an Invocation attachment
+  (`x-maia-invocation-credential`, plainly fake bytes) to the listener
+  and to loopback. The record keeps each answer's status, error code and
+  words, the result fields that name no value, the command ID sent and
+  whether the raw answer held a value the run sent, never the bearer, a
+  key, a secret, a pairing code or a bot's token. The verifier
+  (`stories/verifiers/reach-loopback-only.mjs`) checks that the piped
+  confirmation applied reach and the listener served the bearer alone
+  with 200; that the listener refused the Invocation attachment with 401
+  `authentication_failed`, saying it takes the operator's bearer alone,
+  and loopback refused it with 401 `authentication_failed` in the words
+  of its local credential check, "Local authentication failed.", which
+  refuses an attachment on any method outside the four that take one
+  (`node.status` is not among them) before it looks the attachment up.
+  So the listener refuses on the header's presence, before that check,
+  and loopback reaches it; no public operation mints an attachment, so
+  no run holds a valid one and the story proves no valid attachment
+  refused. It checks that each of the
+  19 went to the listener once and was refused with 403 `role_denied` in
+  words that name it and the private-network listener; that each went
+  to loopback once and, but for the two below, answered 200 with its own
+  method's result, each change new, under its command, with a succeeded
+  receipt; and that no answer showed a
+  value the run sent, the operator's bearer among them. `editor.open` is
+  the weaker control: it names an editor no machine has, so loopback
+  must answer the handler's 404 `resource_not_found` in its words, which come after the parameter
+  check and the listener's, and nothing opens.
+  `routine.trigger.create.confirm` is pinned as the known defect
+  of trigger secret storage: on a default headless Linux Node a valid
+  signed-trigger create fails with 500 `storage_failed`, "The owner-only
+  file store holds gateway keys and GitHub App keys only.", because no
+  store holds trigger secrets. The Node writes the trigger first: it
+  journals the trigger, its event and its receipt in one transaction,
+  then the secret put fails (`routine/application.ts`), so the control
+  leaves one active trigger that fails closed, with no secret, and one
+  receipt. When the fix lands, the pin fails and the control moves to
+  served; until then it is no evidence that loopback serves trigger
+  creation. Reading the Node, the verifier checks one gateway and one
+  GitHub App Connection under the controls' IDs, one MCP server at
+  revision 1, one bot, one pending pairing, the Session's tools saved,
+  exactly one trigger, active on the run's routine, exactly one receipt
+  of each receipted operation and of `routine.trigger.create.confirm`
+  and two of `node.reach.confirm`, one under the control's command
+  each, and reach listening on the control's bind, the Node's sockets
+  beyond loopback that bind alone. So no request the listener refused
+  changed the Node, but for `routine.trigger.create.confirm`: the
+  listener and its control send the same command ID and the defect
+  journals the trigger before it fails, so the Node's state cannot tell
+  which wrote it; the listener's 403 before dispatch is the proof for
+  that method. The verifier reads `/proc`, so it runs on
+  Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests) and is
+  unsupported elsewhere. A host that cannot run the sandbox blocks the
+  story with the reason. The listener runs on `127.0.0.2`, so the run
+  proves one host; pairing between two machines and an HTTPS front stay
+  unproven. The clock (`reach-loopback-only`) runs from the first
+  Session's create to the verifier's verdict.
 - `sdk-decode` (no row; the proof of #596, a BREAK repair): no Node
   runs. The runner (`sdk-decode.mjs`) finds the CLI package a run
   drives, through the program the installed `maia` launcher runs, or
@@ -1758,6 +1969,55 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `0.153.0-alpha.1`, which sorts below 0.153.0, and a symlink swapped
   in between the Node's resolution and the plan. The clock
   (`codex-version`) runs from the Node's start to the verifier's pass.
+- `gateway-account` (row setup.providers, a partial proof): a person
+  adds a custom gateway with an API key and checks it is ready. On a
+  default Node, the runner (`gateway-account.mjs`) starts a stand-in
+  gateway on `127.0.0.1` that answers `GET /v1/models` with two fake
+  models when the request carries the planted key as a bearer token,
+  and 401 otherwise; it records each request's method, path, the
+  Authorization header's scheme and whether the header matched, never
+  its value. `maia login gateway` must refuse seven inputs, each with
+  exit 64 and `invalid_argument` on standard error and nothing on
+  standard output: a base URL ending in `/v1` ("Leave '/v1' out of
+  '--base-url'"), both key sources ("not both"), and, in the words that
+  start "Invalid gateway", a base URL with a query, http to a host off
+  the loopback, a key variable outside `MAIA_GATEWAY_API_KEY`, a key of
+  seven characters and a name with an upper-case letter. Each but the
+  one off the loopback names the stand-in, so a request sent before the
+  refusal would reach its log. Then it creates `gw` with a plainly fake
+  key on standard input and a fixed command ID: exit 0, delivery `new`,
+  executor `gateway`, enabled at revision 1, key custody `stored` and a
+  succeeded receipt that names the command, `connection.gateway.create`,
+  the Connection and revision 1. The same command ID again, sent with
+  another fake key, replays it: the same Connection at revision 1,
+  delivery `duplicate`, custody `kept` and the same receipt. `gw` under
+  another command ID is refused with exit 70, `storage_conflict` and "A
+  connection with this name". A second account, `team-b`, names
+  `MAIA_GATEWAY_API_KEY_TEAM_B`, which the Node does not read to create
+  it, and answers with that name, custody `referenced` and its own
+  receipt. `maia connection list` holds one `gw`, the Connection
+  created, with the stand-in's base URL, and `team-b` with its variable;
+  `maia connection show gw` shows the same Connection and base URL.
+  `maia connection models list --connection gw` lists the stand-in's
+  models for that Connection, and the stand-in saw exactly one request,
+  `GET /v1/models` with the first key as a bearer token: no refusal or
+  creation reached it, and the replay did not replace the key. A
+  disable of `gw` at revision 1 leaves it disabled at revision 2, the
+  same at revision 1 again is refused with exit 75, `storage_conflict`
+  and "changed since the expected revision", and an enable at revision
+  2 leaves it enabled at revision 3, each change under its own command
+  ID with a succeeded receipt for the same Connection. Neither key may
+  appear in any stream of any command: the runner records each stream
+  scrubbed and, because a scrub hides a value under a credential's name,
+  whether either stream held a fake key before it. The verifier
+  (`stories/verifiers/gateway-account.mjs`) judges the record and reads
+  `connection list` again at the end: the `gw` created, enabled at
+  revision 3, and no key. Not proven here: a Session that runs through
+  the account's model proxy, a key read from the Node's environment at
+  launch, the web app's and the Desktop's forms, the private-network
+  listener's refusal, and a gateway over https. The clock
+  (`gateway-account`) runs from the stand-in's start to the verifier's
+  pass.
 - `updater-state` (no row; the proof of #587, a BREAK repair): the
   runner (`updater-state.mjs`) starts a sandboxed Node of the build
   under test with `maia node start`. It writes the default profile's
@@ -1796,8 +2056,12 @@ replaces the value of any key naming a token, secret, credential,
 password, proof, cookie, API key, authorization or bearer with
 `<redacted>`, as it does any bearer value and any run of 32 or more
 letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` and this
-host's name with `<host>`, the home folder with `$HOME` and a run's
-`maia-` scratch tree in the temporary folder with `<root>`. A call that
+host's name with `<host>`, the home folder with `$HOME`, a run's
+`maia-` scratch tree in the temporary folder with `<root>` and a
+plainly fake secret value (`fake-<kind>-<18 hex>`) with `[secret]`, as
+a run's reasons do. A run that sent secret values keeps its recording
+only when its verifier passes, since a failure may have read a value
+in another form. A call that
 prints over 1 MiB, or would take the recording over 4 MiB, fails with
 exit 1 and a message, and nothing of it is recorded. A `canary-verify`
 dispatch with `record` sets the folder to `records` inside the uploaded
@@ -1986,6 +2250,32 @@ that the swapped one appends its line to its own file, that each answers
 `login status` as the original does, and that the silent one names its
 process, prints no version and ends on SIGTERM while it waits; and that a
 recorded stream that is no JSON loses a bearer value and the home folder.
+`cases/gateway-account.mjs` holds the gateway-account verifier's cases,
+on the record and replies in
+`scripts/fixtures/bench-stories/gateway-account.json`, which a
+`canary-verify` run with `record` on took from 0.1.0-canary.451. The
+verifier passes on them and fails, for its own reason, on each refusal
+that exited with another code, recorded no standard output or printed
+there, printed no refusal, refused with another code or without its
+words, or printed either key; a step that answered a Connection with no
+ID or an empty one, another Connection, another name or executor; a
+creation of another base URL, state, delivery or key custody; a
+receipt missing, not succeeded, or naming another or an empty command,
+another method, target or revision; a replay of another delivery or
+custody; a second account of another base URL or no key variable; a
+list with no `gw` or two, another `gw`, another base URL or no variable
+for `team-b`; a show of another base URL; a models read of another
+Connection, models other than the stand-in's or without IDs, or none it
+served; a stand-in that saw no request, more than the models read, or
+one that was not `GET /v1/models` with the key as a bearer token; a
+state change to the wrong state; a stale disable with another exit,
+code or words; a final list without an enabled `gw`, with another
+Connection or revision, with either key, or that does not answer; and a
+record missing a run, a key check, either key or the stand-in's base
+URL. `gateway-account.test.mjs` proves the stand-in answers the Node's
+path to the planted bearer, records whether the header matched without
+its value, refuses a wrong key, no key or another scheme with 401, and
+that a recorded command says it printed a key a scrub would hide.
 `stories/setup-file.test.mjs` runs the setup-file verifier on the
 runner's record and the replies its Node gave, recorded in
 `scripts/fixtures/bench-stories/setup-file.json` by a `canary-verify`
@@ -1999,6 +2289,31 @@ finish; digests that ignore the command ID or are not `sha256:`; a
 Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
+`board-task-text.test.mjs` runs the board-task-text verifier on what
+the published 0.1.0-canary.444 and 0.1.0-canary.449 did (runs
+50177958389 and 50177977779), recorded in
+`scripts/fixtures/bench-stories/board-task-text.json` with each answer
+kept to the fields the verifier reads, and the Node's answers the
+verifier asked for. It passes on 0.1.0-canary.449, and on a blank text
+the Node refused rather than the CLI, and fails on 0.1.0-canary.444,
+the last before the fix, whose CLI took each blank text and whose Node
+took the one past the CLI. It also fails, for its own reason, on a CLI
+refusal with another exit code or another error, or none recorded; a
+create past the CLI that the Node took, refused for another reason or
+with another status; a run that recorded no task, an empty task ID or
+one task twice; a titled task that took the blank text, moved on a
+revision or left `ready`; a dry run the Node refused, a preview of
+another task or on another harness; a blank task's goal of its own
+blank text or naming another task, or with no definition of done; a
+checklist task's goal that is not its text, or both left out; a
+checklist line that keeps the override, its carriage return or a line
+separator, or dropped its joiner, a blank line kept, a long line cut
+one character past or short of the bound, a line that kept the
+character across the bound or cut one before it, and a dropped line; a
+Workspace whose tasks run past one page, that kept a blank task, lost
+one of the story's, holds one no longer ready or was not recorded; and
+a dry run that started a Session. Removing any one of the verifier's 22
+checks fails a case.
 `preview-stop.test.mjs` runs the preview-stop verifier on what the
 published 0.1.0-canary.440 did (run 50137116339), recorded in
 `scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
@@ -2013,6 +2328,65 @@ it against a stand-in CLI
 ends the server before it answers passes the verifier, and one that
 answers first and ends the server 5 seconds later fails it, and so
 does a stop that goes out once the start failed on its own.
+`cases/setup-confirm-scripts.mjs` holds the setup-confirm-scripts
+verifier's cases, on the record and replies in
+`scripts/fixtures/bench-stories/setup-confirm-scripts.json`, which a
+`canary-verify` run with `record` on took from 0.1.0-canary.453. The
+verifier passes on them and fails, for its own reason, on a run
+before #620: each confirm exited 64 with "The piped preview is
+invalid", each resume refused, each setup `pending` and
+no setup outcome; on the `--yes` confirm alone refused that way; on a
+preview with another exit, no answer, another method or Session, the
+setup approved already, no setup, dev or teardown command, one naming
+another file or listing no digest of its script, or no digest of the
+whole; on a confirm with another exit, with its error's code and words,
+no answer, words on standard error, another method, another or an empty
+Session, another digest, delivery `duplicate`, or a receipt missing,
+failed, of another method or targeting another Session or type; on the
+piped confirm's receipt naming another command than its preview, or a
+preview naming none; on the
+second preview showing the first's digest; on a resume that did not
+answer; on an event read with no setup outcome of a Session, two of the
+first, one `failed` or under another digest, or a page that is not
+`ok` or does not answer; on a `session show` with a setup `pending` or
+`failed`, no worktree, or no answer; and on a record missing a Session,
+a preview, a confirm or a resume, or naming one Session twice. Removing
+any one of the verifier's 30 checks fails a case.
+`cases/reach-loopback-only.mjs` holds the reach-loopback-only
+verifier's cases, on the record and replies in
+`scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
+stand-in `/proc` it writes. The record and every reply the verifier
+read come from a `canary-verify` run with `record` on, on
+0.1.0-canary.458, with the status reply kept to the fields the verifier
+reads; the stand-in `/proc` is written by hand on the recorded binds.
+The verifier passes on them and fails, for its own
+reason, on each of the 19 methods with no probe, a listener answer of
+200, 401 `authentication_failed` or another code, or words naming
+another method or the panel's origin; on a probe sent twice, one more
+method, a probe sent to loopback or a control sent to the listener; on
+each control missing, refused with `role_denied` or answering another
+method's result, and on each receipted control replayed, with no
+receipt of its command or no command; on `editor.open` refused by the
+listener's rule or the bearer's, with another code or none, or in other
+words; on `routine.trigger.create.confirm` refused by the listener's
+rule or the bearer's, with no code, an unknown code, another status or
+no answer, served as if the trigger secret-store defect were fixed, or failed
+in other words; on an Invocation attachment the listener served or
+refused with another code or other words, and one loopback served,
+refused with another code, in other words or in the listener's; on an
+answer that showed a value; on a record missing a field, a bind on
+loopback's own address, a public address or a port below 1024, or the
+control's bind the listener's; on a second gateway, GitHub App, MCP
+server or
+bot, one under another ID or state, an extra or another pairing, tools
+from the Node's defaults, no trigger, two, one on another routine or
+one not active, a receipt extra or under another command, no
+`routine.trigger.create.confirm` receipt, two or one under another
+command, or more receipts than one page; on reach off or on another
+bind, and on the Node listening on a wildcard address,
+on the listener's first bind beside the control's or not on its API;
+and on each read that does not answer. Removing any one of the
+verifier's 43 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -2099,12 +2473,14 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
+By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
-`node-reach`, `node-settings`,
-`parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
+`gateway-account`, `node-reach`, `node-settings`,
+`parallel-sessions`, `preview-stop`, `provider-connect`, `reach-loopback-only`,
+`release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
-`secrets`, `self-setup`, `session-worktrees`, `setup-file`,
+`secrets`, `secrets-echo`, `self-setup`, `session-queue`,
+`session-worktrees`, `setup-confirm-scripts`, `setup-file`,
 `start-and-send`, `steer`,
 `team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
 and `resume-after-kill`, with fewer
@@ -2283,11 +2659,22 @@ A new field or meaning needs `maia.metrics/v2`.
   lacks a value other than the client bundles the gate never builds; the cache
   never keeps such a base either. A cache that cannot be written is skipped.
   `--keep-worktree` always measures the base, so the worktree is there to
-  inspect. A base worktree is installed and built under umask 022, with group
-  and world write access removed after the install, whatever the caller's
-  umask. A run with any other suite never uses it: wall time compares
-  on one machine in one run only, and coverage runs tests, whose outcome can
-  depend on the host. Deleting the directory loses nothing.
+  inspect. A base worktree is installed and built under umask 022, with
+  group and world write access removed after the install, whatever the
+  caller's umask. Before the base worktree and the cache, the comparison
+  reads the base commit's root `package.json` from Git, and a failed read
+  fails the run. Its `engines.node`, trimmed, pins another exact Node when
+  it is three safe-integer parts with no leading zero and at most one
+  leading `v` (such as `24.22.1`) that differ from the running Node; the
+  root field alone decides. Such a base is measured under this checkout's
+  Node: its install, when a suite needs one, runs with engine-strict off
+  for that one install, which relaxes every engine check of that base
+  install, the report and its comparison file say so, and the cache
+  neither reads nor keeps that base. A range or any other spelling keeps
+  engine-strict on. A run with any other suite never uses the cache: wall
+  time compares on one machine in one run only, and coverage runs tests,
+  whose outcome can depend on the host. Deleting the directory loses
+  nothing.
 - **In CI:** each passing `metrics` job of a push to main uploads its
   snapshot as the `maia-metrics-baseline` artifact (kept 90 days); a pull
   request and a merge group upload none. A push asks the Actions API for the

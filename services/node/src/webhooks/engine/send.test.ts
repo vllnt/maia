@@ -118,7 +118,11 @@ const openDatabase = () => {
   return openMigrated(path);
 };
 
-const addHook = (database: DatabaseSync, events: readonly string[] = KINDS) => {
+const addHook = (
+  database: DatabaseSync,
+  events: readonly string[] = KINDS,
+  allowPrivate = true,
+) => {
   database
     .prepare(
       `INSERT INTO webhooks(webhook_id, actor_id, spec_json, state, revision, cursor, created_at, updated_at)
@@ -127,7 +131,8 @@ const addHook = (database: DatabaseSync, events: readonly string[] = KINDS) => {
     .run(
       hookId,
       JSON.stringify({
-        allowPrivate: false,
+        // The receiver listens on loopback, which a hook reaches when it allows private addresses.
+        allowPrivate,
         events,
         filters: [],
         secretEnv: `${WEBHOOK_SECRET_ENV_PREFIX}HOOK`,
@@ -360,6 +365,19 @@ describe("delivery to a real receiver", () => {
     await drain(database, engineInput(database));
     expect(seen).toHaveLength(1);
     expect(states(database)).toEqual(["dead:http_401"]);
+    database.close();
+  });
+
+  it("parks after one attempt, never reaching the receiver, a delivery to the Node's loopback from a hook that does not allow private addresses", async () => {
+    const database = openDatabase();
+    addHook(database, KINDS, false);
+    append(database, ["session.runtime.started", "session"], {});
+    await drain(database, engineInput(database));
+    expect(seen).toHaveLength(0);
+    expect(states(database)).toEqual(["dead:address_refused"]);
+    expect(
+      database.prepare("SELECT attempts FROM webhook_deliveries").get(),
+    ).toEqual({ attempts: 1 });
     database.close();
   });
 
