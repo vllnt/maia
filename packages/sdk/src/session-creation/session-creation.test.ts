@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { receiptGetResultSchema } from "@maiaos/protocol";
 import { Cause, type Duration, Effect, Exit, Fiber, Ref } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { TestClock } from "effect/testing";
@@ -75,12 +76,14 @@ const lost = () =>
 
 /**
  * A Node in memory with the idempotency the real one has: a command ID it
- * already committed returns its first result as a duplicate. A Session runs
- * after two reads, or fails when its ID is in `failing`.
+ * already committed returns its first result as a duplicate when the input
+ * is the same, and refuses a different input with `storage_conflict`. A
+ * Session runs after two reads, or fails when its ID is in `failing`.
  */
 const makeNode = (fault?: Fault) => {
   const sessions = new Map<string, Session>();
   const committed = new Map<string, unknown>();
+  const inputs = new Map<string, string>();
   const turns: string[] = [];
   const calls: string[] = [];
   const reads = new Map<string, number>();
@@ -89,9 +92,10 @@ const makeNode = (fault?: Fault) => {
   let peak = 0;
   const once = async <TResult>(
     method: string,
-    commandId: string | undefined,
+    request: undefined | { readonly commandId: string },
     commit: () => TResult,
   ): Promise<TResult> => {
+    const commandId = request?.commandId;
     calls.push(`${method}:${commandId ?? ""}`);
     inFlight += 1;
     peak = Math.max(peak, inFlight);
@@ -104,6 +108,17 @@ const makeNode = (fault?: Fault) => {
     if (injected === "before") throw lost();
     const prior =
       commandId === undefined ? undefined : committed.get(commandId);
+    const input = JSON.stringify(request);
+    if (prior !== undefined && inputs.get(commandId ?? "") !== input)
+      throw new MaiaClientError("remote_error", "Different input.", {
+        remoteError: {
+          code: "storage_conflict",
+          message:
+            "The command identifier was already used for different input.",
+          retryable: false,
+        },
+      });
+    if (commandId !== undefined) inputs.set(commandId, input);
     const result = (prior ?? commit()) as TResult;
     if (commandId !== undefined) committed.set(commandId, result);
     if (injected === "after") throw lost();
@@ -135,7 +150,7 @@ const makeNode = (fault?: Fault) => {
   };
   const client: SessionCreationClient = {
     createSession: (parameters) =>
-      once("session.create", parameters.commandId, () => {
+      once("session.create", parameters, () => {
         const id = `session_${String(sessions.size + 1)}`;
         const session = {
           createdAt: at,
@@ -156,6 +171,25 @@ const makeNode = (fault?: Fault) => {
           session,
         });
       }),
+    getReceipt: async ({ commandId }) => {
+      calls.push(`receipt.get:${commandId}`);
+      await Promise.resolve();
+      const result = committed.get(commandId) as
+        undefined | { readonly receipt?: unknown };
+      if (result?.receipt === undefined)
+        throw new MaiaClientError("remote_error", "No receipt.", {
+          remoteError: {
+            code: "resource_not_found",
+            message: "No receipt.",
+            retryable: false,
+          },
+        });
+      return receiptGetResultSchema.parse({
+        method: "receipt.get",
+        receipt: result.receipt,
+        result,
+      });
+    },
     listWorkspaces: (parameters) =>
       once("workspace.list", undefined, () =>
         workspaceListResultSchema.parse({
@@ -168,7 +202,7 @@ const makeNode = (fault?: Fault) => {
         }),
       ),
     sendTurn: (parameters) =>
-      once("turn.send", parameters.commandId, () => {
+      once("turn.send", parameters, () => {
         const session = requireSession(parameters.sessionId);
         if (session.revision !== parameters.expectedRevision)
           throw new MaiaClientError("remote_error", "Stale.", {
@@ -213,7 +247,7 @@ const makeNode = (fault?: Fault) => {
         });
       }),
     startSession: (parameters) =>
-      once("session.start", parameters.commandId, () => {
+      once("session.start", parameters, () => {
         const session = requireSession(parameters.sessionId);
         return sessionStartResultSchema.parse({
           delivery: "new",
@@ -430,6 +464,77 @@ void test("a retry replays only unsettled items with the same IDs and never send
   );
   assert.equal(retried[2]?.receipts.create?.commandId, third.commands.create);
 });
+
+void test("a fresh retry of the same plan, with no previous outcome, returns the first result after the Session moved on", async () => {
+  const node = makeNode();
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "whole",
+      text: "write the file",
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  const first = await createSessions(node.client, plan, { newId });
+  assert.deepEqual(stages(first), ["sent"]);
+  assert.deepEqual(
+    node.calls.filter((call) => call.startsWith("receipt.get")),
+    [],
+    "a create the Node did not replay asks for no receipt",
+  );
+
+  const retried = await createSessions(node.client, plan, { newId });
+
+  assert.strictEqual(retried[0]?.error, first[0]?.error);
+  assert.deepEqual(stages(retried), ["sent"]);
+  assert.equal(retried[0]?.sessionId, first[0]?.sessionId);
+  assert.equal(retried[0]?.turnId, first[0]?.turnId);
+  assert.deepEqual(retried[0]?.receipts.send, first[0]?.receipts.send);
+  assert.equal(node.turns.length, 1);
+});
+
+/** A fresh retry after the first run's send failed `fault`: the task goes to the Node once. */
+const retriesAfterLostSend = async (fault: "after" | "before") => {
+  let armed = true;
+  const node = makeNode((call) => {
+    if (!armed || call.method !== "turn.send") return;
+    armed = false;
+    return fault;
+  });
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "whole",
+      text: "write the file",
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  const first = await createSessions(node.client, plan, { newId });
+  assert.deepEqual(stages(first), ["unknown"], fault);
+
+  const retried = await createSessions(node.client, plan, { newId });
+
+  assert.deepEqual(stages(retried), ["sent"], fault);
+  assert.equal(node.turns.length, 1, fault);
+  assert.equal(
+    node.calls.filter((call) => call.startsWith("turn.send")).length,
+    fault === "before" ? 2 : 1,
+    fault,
+  );
+  assert.equal(retried[0]?.turnId, "turn_1", fault);
+};
+
+void test("a fresh retry sends the task once when the first send never landed", () =>
+  retriesAfterLostSend("before"));
+
+void test("a fresh retry sends the task once when the first send's answer was lost", () =>
+  retriesAfterLostSend("after"));
 
 void test("each item carries the receipt of every step it committed, or its failed command", async () => {
   const node = makeNode((call) =>

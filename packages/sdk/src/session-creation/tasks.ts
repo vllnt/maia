@@ -120,6 +120,7 @@ export type SessionCreationOutcome = {
 export type SessionCreationClient = Pick<
   LocalNodeClient,
   | "createSession"
+  | "getReceipt"
   | "listWorkspaces"
   | "sendTurn"
   | "showSession"

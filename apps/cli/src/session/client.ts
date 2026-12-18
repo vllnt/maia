@@ -160,6 +160,7 @@ const keepingWords = (
   return {
     createSession: (parameters, options) =>
       keep(parameters.commandId, client.createSession(parameters, options)),
+    getReceipt: (parameters, options) => client.getReceipt(parameters, options),
     listWorkspaces: (parameters, options) =>
       client.listWorkspaces(parameters, options),
     sendTurn: (parameters, options) =>

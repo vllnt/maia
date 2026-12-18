@@ -399,7 +399,7 @@ const createStep = <TError>(
       sessionId: result.session.id,
       stage: "created",
     }));
-    return result.session;
+    return result;
   });
 
 const startStep = <TError>(
@@ -478,6 +478,39 @@ const sendStep = <TError>(
     }));
   });
 
+/**
+ * Whether an earlier run committed the item's task, though this run holds no
+ * record of its send: the Node's receipt of the send's command settles the
+ * item, so a retry returns the first turn and never sends the task again
+ * with a newer revision, which the Node refuses as other input under a used
+ * command ID. On a receipt of another method the item sends as before, and
+ * the Node refuses that send.
+ */
+const sentEarlier = <TError>(
+  context: ItemContext<TError>,
+  item: SessionCreationItem,
+): Effect.Effect<boolean, StepFailure> =>
+  receiptOrNone(
+    withMessageId(
+      context.nextId,
+      context.client.getReceipt,
+    )({ commandId: item.commands.send }),
+  ).pipe(
+    Effect.mapError(
+      (cause) => new StepFailure({ cause, operation: "turn.send" }),
+    ),
+    Effect.flatMap((receipt) =>
+      receipt?.method === "turn.send"
+        ? update(context, (outcome) => ({
+            ...outcome,
+            receipts: { ...outcome.receipts, send: receipt },
+            stage: "sent",
+            turnId: receipt.target.id,
+          })).pipe(Effect.as(true))
+        : Effect.succeed(false),
+    ),
+  );
+
 /** The command ID a failed mutation step sent. */
 const failedCommand = (
   sent: Outcome["sent"],
@@ -532,12 +565,15 @@ const runItem = <TError>(
   item: SessionCreationItem,
 ) =>
   Effect.gen(function* () {
-    const created = yield* createStep(context, item);
+    const { delivery, session: created } = yield* createStep(context, item);
     if (context.until === "created") return;
     yield* startStep(context, item, created);
     const { task } = item;
     if (task === undefined) return;
     const replay = (yield* sentBefore(context)).send !== undefined;
+    // A new create follows no earlier send: the Node replayed every create an earlier run sent.
+    if (!replay && delivery !== "new" && (yield* sentEarlier(context, item)))
+      return;
     const running = replay ? created : yield* runningStep(context, created.id);
     yield* sendStep(context, { ...item, task }, running);
   }).pipe(

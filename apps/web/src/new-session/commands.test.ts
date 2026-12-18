@@ -93,8 +93,9 @@ const session = (id: string, revision: string, state: string) =>
 /**
  * A Node in memory behind the page's fetch. It keeps the idempotency of the
  * real one: a `session.create` command it already answered returns the same
- * Session. A started Session runs at its first `session.show`, or fails under
- * `failing`. Each method refuses once per entry queued in `refusals`.
+ * Session, and `receipt.get` finds the receipt of each turn it took. A started
+ * Session runs at its first `session.show`, or fails under `failing`. Each
+ * method refuses once per entry queued in `refusals`.
  */
 const makeNode = (
   workspaces: readonly object[] = [
@@ -108,6 +109,20 @@ const makeNode = (
   const refusals = new Map<string, Refusal[]>();
   const settings = { failing: false };
   const answers: Record<string, (sent: Sent) => Response> = {
+    ["receipt.get"]: (sent) => {
+      const { commandId } = parametersOf(sent);
+      return turns.has(String(commandId))
+        ? succeeded(sent, {
+            method: "receipt.get",
+            receipt: receipt(commandId, "turn.send", "turn_one"),
+            result: {},
+          })
+        : failedWith(
+            sent,
+            { code: "resource_not_found", message: "No receipt." },
+            404,
+          );
+    },
     ["session.create"]: (sent) => {
       const { commandId } = parametersOf(sent);
       const known = sessions.get(String(commandId));
