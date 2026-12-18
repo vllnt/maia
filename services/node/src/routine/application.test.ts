@@ -405,6 +405,7 @@ it.effect(
 
       if (created.method !== "routine.trigger.create.confirm")
         throw new Error("c");
+      expect(JSON.stringify(created)).not.toContain(signingSecret);
       expect(
         Redacted.value(
           yield* secrets.get(triggerSecretRef(created.trigger.id)),
@@ -417,9 +418,15 @@ it.effect(
         "signing-secret",
       );
       const modes = yield* Effect.promise(() =>
-        Promise.all([stat(dirname(file)), stat(file)]),
+        Promise.all([
+          stat(dirname(dirname(file))),
+          stat(dirname(file)),
+          stat(file),
+        ]),
       );
-      expect(modes.map(({ mode }) => mode & 0o777)).toEqual([0o700, 0o600]);
+      expect(modes.map(({ mode }) => mode & 0o777)).toEqual([
+        0o700, 0o700, 0o600,
+      ]);
     }).pipe(Effect.scoped),
 );
 

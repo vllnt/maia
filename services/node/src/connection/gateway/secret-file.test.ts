@@ -45,6 +45,7 @@ import {
   type SecretStoreService,
   triggerSecretRef,
 } from "../../secret-store/index.js";
+import { withHandleMethods } from "../../testing/file-handle.js";
 import {
   CONTRACT_CONNECTIONS,
   describeSecretStoreContract,
@@ -544,7 +545,8 @@ describe("trigger signing secrets in files", () => {
 
   it("fails closed on a trigger root others can read, naming the trigger's secret", async () => {
     const files = await withTriggers();
-    await mkdir(join(triggers(), "trigger_open"), { recursive: true });
+    await mkdir(triggers(), { mode: 0o700 });
+    await mkdir(join(triggers(), "trigger_open"));
     await chmod(join(triggers(), "trigger_open"), 0o755);
 
     const put = await Effect.runPromise(
@@ -596,8 +598,112 @@ describe("trigger signing secrets in files", () => {
       "storage_failed",
       "storage_failed",
     ]);
+    expect(errors.map(({ message }) => message).join("\n")).not.toContain(
+      SIGNING,
+    );
     expect(existsSync(triggers())).toBe(false);
-    expect(await readdir(root)).toEqual([]);
+    expect(await readdir(directory)).toEqual(["connection_gw"]);
+  });
+
+  /** A trigger's secret placed by hand under `parent`, as a store would leave it. */
+  const placeSecret = async (parent: string, id: string) => {
+    await mkdir(join(parent, id), { mode: 0o700 });
+    await writeFile(join(parent, id, "signing-secret"), `${SIGNING}\n`, {
+      mode: 0o600,
+    });
+  };
+
+  /** An attempt's error code, "served" when it succeeded, or "leaked" when its message holds the secret. */
+  const outcome = (
+    attempt: Effect.Effect<unknown, { code: string; message: string }>,
+  ) =>
+    Effect.runPromise(
+      Effect.match(attempt, {
+        onFailure: ({ code, message }) =>
+          message.includes(SIGNING) ? "leaked" : code,
+        onSuccess: () => "served",
+      }),
+    );
+
+  /** What a put of a new trigger and a get of a placed one answer. */
+  const putAndGet = async (files: SecretStoreService) => ({
+    get: await outcome(files.get(triggerSecretRef("trigger_a"))),
+    put: await outcome(
+      files.put(triggerSecretRef("trigger_b"), Redacted.make(SIGNING)),
+    ),
+  });
+
+  it("refuses a trigger-secrets directory that is a link out of the profile, on put and get", async () => {
+    const outside = join(directory, "outside");
+    await mkdir(outside, { mode: 0o700 });
+    await placeSecret(outside, "trigger_a");
+    await symlink(outside, triggers());
+
+    expect(await putAndGet(await withTriggers())).toEqual({
+      get: "configuration_invalid",
+      put: "storage_failed",
+    });
+    expect(await readdir(outside)).toEqual(["trigger_a"]);
+  });
+
+  it("refuses a trigger-secrets directory others can read, on put and get", async () => {
+    await mkdir(triggers(), { mode: 0o700 });
+    await placeSecret(triggers(), "trigger_a");
+    await chmod(triggers(), 0o755);
+
+    expect(await putAndGet(await withTriggers())).toEqual({
+      get: "configuration_invalid",
+      put: "storage_failed",
+    });
+    expect(await readdir(triggers())).toEqual(["trigger_a"]);
+  });
+
+  it("syncs each new trigger directory's parent, so its entry outlives a power loss", async () => {
+    const synced: string[] = [];
+    const recording = Layer.effect(
+      FileSystem.FileSystem,
+      FileSystem.FileSystem.use((real) =>
+        Effect.succeed<FileSystem.FileSystem>({
+          ...real,
+          open: (path, options) =>
+            real.open(path, options).pipe(
+              Effect.map((file) =>
+                withHandleMethods(file, {
+                  sync: Effect.sync(() => synced.push(path)).pipe(
+                    Effect.andThen(file.sync),
+                  ),
+                }),
+              ),
+            ),
+        }),
+      ),
+    );
+    const files = await Effect.runPromise(
+      makeGatewayFileSecretStore(directory, triggers()).pipe(
+        Effect.provide(Layer.provideMerge(recording, platform)),
+      ),
+    );
+    const put = (id: string) =>
+      Effect.runPromise(
+        files.put(triggerSecretRef(id), Redacted.make(SIGNING)),
+      );
+
+    await put("trigger_a");
+    const first = [...synced];
+    synced.length = 0;
+    await put("trigger_b");
+
+    expect(first).toEqual(
+      expect.arrayContaining([
+        directory,
+        triggers(),
+        join(triggers(), "trigger_a"),
+      ]),
+    );
+    expect(synced).toEqual(
+      expect.arrayContaining([triggers(), join(triggers(), "trigger_b")]),
+    );
+    expect(synced).not.toContain(directory);
   });
 });
 
