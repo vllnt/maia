@@ -2623,11 +2623,22 @@ A new field or meaning needs `maia.metrics/v2`.
   lacks a value other than the client bundles the gate never builds; the cache
   never keeps such a base either. A cache that cannot be written is skipped.
   `--keep-worktree` always measures the base, so the worktree is there to
-  inspect. A base worktree is installed and built under umask 022, with group
-  and world write access removed after the install, whatever the caller's
-  umask. A run with any other suite never uses it: wall time compares
-  on one machine in one run only, and coverage runs tests, whose outcome can
-  depend on the host. Deleting the directory loses nothing.
+  inspect. A base worktree is installed and built under umask 022, with
+  group and world write access removed after the install, whatever the
+  caller's umask. Before the base worktree and the cache, the comparison
+  reads the base commit's root `package.json` from Git, and a failed read
+  fails the run. Its `engines.node`, trimmed, pins another exact Node when
+  it is three safe-integer parts with no leading zero and at most one
+  leading `v` (such as `24.22.1`) that differ from the running Node; the
+  root field alone decides. Such a base is measured under this checkout's
+  Node: its install, when a suite needs one, runs with engine-strict off
+  for that one install, which relaxes every engine check of that base
+  install, the report and its comparison file say so, and the cache
+  neither reads nor keeps that base. A range or any other spelling keeps
+  engine-strict on. A run with any other suite never uses the cache: wall
+  time compares on one machine in one run only, and coverage runs tests,
+  whose outcome can depend on the host. Deleting the directory loses
+  nothing.
 - **In CI:** each passing `metrics` job of a push to main uploads its
   snapshot as the `maia-metrics-baseline` artifact (kept 90 days); a pull
   request and a merge group upload none. A push asks the Actions API for the
