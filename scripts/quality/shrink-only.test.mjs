@@ -292,3 +292,104 @@ void test("the check reads each baseline at the merge base and the file in the t
     rmSync(root, { force: true, recursive: true });
   }
 });
+
+/**
+ * A fixture repository on the branch `base`: its lint baseline holds
+ * `base`, and its rule sources name `defined`. Returns the root and a
+ * writer for the tree's baseline.
+ * @param {unknown} base @param {ReadonlyArray<string>} defined
+ */
+const lintFixture = (base, defined) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-shrink-only-"));
+  /** @param {string} path @param {string} text */
+  const put = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  /** @param {unknown} document */
+  const write = (document) => {
+    put(lintPolicy.path, JSON.stringify(document));
+  };
+  initializeFixtureRepository(root);
+  write(base);
+  put(
+    "scripts/eslint/rules.mjs",
+    `export const names = ${JSON.stringify(defined)};\n`,
+  );
+  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  runIsolatedGit({ arguments: ["commit", "--quiet", "-m", "base"], cwd: root });
+  runIsolatedGit({ arguments: ["branch", "base"], cwd: root });
+  return { root, write };
+};
+
+const kept = { "maia-effect/kept": { "a.ts": 1 } };
+const seeded = { ...kept, "maia-effect/fresh": { "b.ts": 2 } };
+
+void test("a lint rule the base neither lists nor defines seeds its first counts", () => {
+  const { root, write } = lintFixture(
+    { effectBoundaries: kept, schemaVersion: 1 },
+    ["kept"],
+  );
+  try {
+    write({
+      effectBoundaries: seeded,
+      schemaVersion: 1,
+      testQuality: { "maia-test/fresh-too": { "c.test.ts": 1 } },
+    });
+    assert.deepEqual(checkShrinkOnly(root, "base"), []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** @param {string} entry */
+const lintEntry = (entry) =>
+  `${lintPolicy.path}: "effectBoundaries › ${entry}"`;
+
+/**
+ * The mistake class this guard holds: a new lint rule cannot land with a
+ * legacy baseline, so a seed opens nothing beyond a rule the base lacks.
+ * Each case is the tree's rules and the findings it must give.
+ * @type {ReadonlyArray<readonly [string, Record<string, unknown>, ReadonlyArray<string>]>}
+ */
+const plantedGrowth = [
+  [
+    "a rule the base already has, with a raised count",
+    { ...seeded, "maia-effect/kept": { "a.ts": 2 } },
+    [`${lintEntry("maia-effect/kept › a.ts")} grew from 1 to 2; ${fix}`],
+  ],
+  [
+    "an existing rule with a new file",
+    { ...seeded, "maia-effect/kept": { "a.ts": 1, "d.ts": 1 } },
+    [`${lintEntry("maia-effect/kept › d.ts")} is new since the base; ${fix}`],
+  ],
+  [
+    "a seed for a rule the base defines with no entry",
+    { ...seeded, "maia-effect/clean": { "e.ts": 1 } },
+    [`${lintEntry("maia-effect/clean › e.ts")} is new since the base; ${fix}`],
+  ],
+  [
+    "a second seed for a new rule once its first has landed",
+    { ...kept, "maia-effect/fresh": { "b.ts": 3, "f.ts": 1 } },
+    [
+      `${lintEntry("maia-effect/fresh › b.ts")} grew from 2 to 3; ${fix}`,
+      `${lintEntry("maia-effect/fresh › f.ts")} is new since the base; ${fix}`,
+    ],
+  ],
+];
+
+void test("a seed opens nothing else: every other baseline growth still fails", () => {
+  // The base defines `clean` and lists no entry for it: its code was clean.
+  const { root, write } = lintFixture(
+    { effectBoundaries: seeded, schemaVersion: 1 },
+    ["kept", "clean", "fresh"],
+  );
+  try {
+    plantedGrowth.forEach(([mistake, rules, expected]) => {
+      write({ effectBoundaries: rules, schemaVersion: 1 });
+      assert.deepEqual(checkShrinkOnly(root, "base"), expected, mistake);
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
