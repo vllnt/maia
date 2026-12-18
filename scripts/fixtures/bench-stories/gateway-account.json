@@ -4,19 +4,19 @@
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:43607\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:16.797Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-1\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"eventCursor\":\"2\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_03e8f0ae86db425fb9f59099d1b4b321\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T22:51:16.797Z\"},\"keyCustody\":\"stored\",\"method\":\"connection.gateway.create\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:46653\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:37.883Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-1\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"eventCursor\":\"2\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_14a5cdd478b64b0ca2758b6ffb749b46\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T23:45:37.883Z\"},\"keyCustody\":\"stored\",\"method\":\"connection.gateway.create\"}}}"
     },
     "referenced": {
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-3\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_7a922eefbb8242ff98ed7a8959e5aad6\",\"createdAt\":\"2026-12-17T22:51:18.036Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"https://gateway.example.com\",\"keyEnv\":\"MAIA_GATEWAY_API_KEY_TEAM_B\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"team-b\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:18.036Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-3\",\"createdAt\":\"2026-12-17T22:51:18.036Z\",\"eventCursor\":\"3\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_83ec2cf4ba604b78a5e026bb51ddd543\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_7a922eefbb8242ff98ed7a8959e5aad6\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T22:51:18.036Z\"},\"keyCustody\":\"referenced\",\"method\":\"connection.gateway.create\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-3\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_75954065404c4f90b8be736a51bfdfb8\",\"createdAt\":\"2026-12-17T23:45:39.205Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"https://gateway.example.com\",\"keyEnv\":\"MAIA_GATEWAY_API_KEY_TEAM_B\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"team-b\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:39.205Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-3\",\"createdAt\":\"2026-12-17T23:45:39.205Z\",\"eventCursor\":\"3\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_8a51ebc99694486e80b65bd3e12d5316\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_75954065404c4f90b8be736a51bfdfb8\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T23:45:39.205Z\"},\"keyCustody\":\"referenced\",\"method\":\"connection.gateway.create\"}}}"
     },
     "replayed": {
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:43607\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:16.797Z\"},\"delivery\":\"duplicate\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-1\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"eventCursor\":\"2\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_03e8f0ae86db425fb9f59099d1b4b321\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T22:51:16.797Z\"},\"keyCustody\":\"kept\",\"method\":\"connection.gateway.create\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.gateway.create\",\"result\":{\"commandId\":\"gateway-account-create-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:46653\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:37.883Z\"},\"delivery\":\"duplicate\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"gateway-account-create-1\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"eventCursor\":\"2\",\"method\":\"connection.gateway.create\",\"receiptId\":\"receipt_14a5cdd478b64b0ca2758b6ffb749b46\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T23:45:37.883Z\"},\"keyCustody\":\"kept\",\"method\":\"connection.gateway.create\"}}}"
     },
     "taken": {
       "code": 70,
@@ -28,31 +28,31 @@
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.state.set\",\"result\":{\"commandId\":\"gateway-account-disable-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:43607\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"2\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"disabled\",\"updatedAt\":\"2026-12-17T22:51:19.674Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"2\",\"commandId\":\"gateway-account-disable-1\",\"createdAt\":\"2026-12-17T22:51:19.674Z\",\"eventCursor\":\"4\",\"method\":\"connection.state.set\",\"receiptId\":\"receipt_0124f08fed854ebf8a1417b439862b1f\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T22:51:19.674Z\"},\"expectedRevision\":\"1\",\"method\":\"connection.state.set\"}}}"
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.state.set\",\"result\":{\"commandId\":\"gateway-account-disable-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:46653\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"2\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"disabled\",\"updatedAt\":\"2026-12-17T23:45:40.741Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"2\",\"commandId\":\"gateway-account-disable-1\",\"createdAt\":\"2026-12-17T23:45:40.741Z\",\"eventCursor\":\"4\",\"method\":\"connection.state.set\",\"receiptId\":\"receipt_d7bb9897121d4240adeb33d568a42152\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T23:45:40.741Z\"},\"expectedRevision\":\"1\",\"method\":\"connection.state.set\"}}}"
     },
     "enabled": {
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.state.set\",\"result\":{\"commandId\":\"gateway-account-enable-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:43607\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"3\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:20.479Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"3\",\"commandId\":\"gateway-account-enable-1\",\"createdAt\":\"2026-12-17T22:51:20.479Z\",\"eventCursor\":\"5\",\"method\":\"connection.state.set\",\"receiptId\":\"receipt_05c13bde23fe4d2aab4f64d446127c57\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T22:51:20.479Z\"},\"expectedRevision\":\"2\",\"method\":\"connection.state.set\"}}}"
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.state.set\",\"result\":{\"commandId\":\"gateway-account-enable-1\",\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:46653\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"3\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:41.489Z\"},\"delivery\":\"new\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"3\",\"commandId\":\"gateway-account-enable-1\",\"createdAt\":\"2026-12-17T23:45:41.489Z\",\"eventCursor\":\"5\",\"method\":\"connection.state.set\",\"receiptId\":\"receipt_763403d978ec4e288dba3cb5d948ecc9\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"type\":\"connection\"},\"updatedAt\":\"2026-12-17T23:45:41.489Z\"},\"expectedRevision\":\"2\",\"method\":\"connection.state.set\"}}}"
     },
     "listed": {
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.list\",\"result\":{\"items\":[{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:43607\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:16.797Z\"},{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_7a922eefbb8242ff98ed7a8959e5aad6\",\"createdAt\":\"2026-12-17T22:51:18.036Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"https://gateway.example.com\",\"keyEnv\":\"MAIA_GATEWAY_API_KEY_TEAM_B\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"team-b\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:18.036Z\"}],\"method\":\"connection.list\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"connection.list\",\"result\":{\"items\":[{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:46653\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:37.883Z\"},{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_75954065404c4f90b8be736a51bfdfb8\",\"createdAt\":\"2026-12-17T23:45:39.205Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"https://gateway.example.com\",\"keyEnv\":\"MAIA_GATEWAY_API_KEY_TEAM_B\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"team-b\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:39.205Z\"}],\"method\":\"connection.list\"}}}"
     },
     "models": {
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"--connection\",\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.models.list\",\"result\":{\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"format\":\"openai\",\"method\":\"connection.models.list\",\"models\":[{\"id\":\"fake-model-a\"},{\"id\":\"fake-model-b\"}],\"omitted\":0,\"truncated\":false}}}"
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"--connection\",\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.models.list\",\"result\":{\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"format\":\"openai\",\"method\":\"connection.models.list\",\"models\":[{\"id\":\"fake-model-a\"},{\"id\":\"fake-model-b\"}],\"omitted\":0,\"truncated\":false}}}"
     },
     "shown": {
       "code": 0,
       "keyShown": false,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.show\",\"result\":{\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8110b893e1844ed5987c04331f5c12a7\",\"createdAt\":\"2026-12-17T22:51:16.797Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:43607\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T22:51:16.797Z\"},\"method\":\"connection.show\"}}}"
+      "stdout": "{\"ok\":true,\"resolved\":[{\"argument\":\"<connection>\",\"id\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"kind\":\"connection\",\"label\":\"gw\",\"match\":\"name\",\"reference\":\"gw\"}],\"result\":{\"command\":\"connection.show\",\"result\":{\"connection\":{\"configRoot\":{\"kind\":\"maia-managed\"},\"connectionId\":\"connection_8a65ba182c1e476abf9a4d1653f21662\",\"createdAt\":\"2026-12-17T23:45:37.883Z\",\"executor\":\"gateway\",\"gateway\":{\"baseUrl\":\"http://127.0.0.1:46653\"},\"limitedUntil\":null,\"maxConcurrentSessions\":2,\"name\":\"gw\",\"revision\":\"1\",\"schemaVersion\":\"maia.connection/v1\",\"state\":\"enabled\",\"updatedAt\":\"2026-12-17T23:45:37.883Z\"},\"method\":\"connection.show\"}}}"
     },
     "stale": {
       "code": 75,
@@ -60,7 +60,7 @@
       "stderr": "{\"error\":{\"code\":\"storage_conflict\",\"message\":\"The connection changed since the expected revision.\",\"retryable\":true},\"ok\":false}",
       "stdout": ""
     },
-    "baseUrl": "http://127.0.0.1:43607",
+    "baseUrl": "http://127.0.0.1:46653",
     "gateway": {
       "requests": [
         {
@@ -133,11 +133,11 @@
                   "configRoot": {
                     "kind": "maia-managed"
                   },
-                  "connectionId": "connection_8110b893e1844ed5987c04331f5c12a7",
-                  "createdAt": "2026-12-17T22:51:16.797Z",
+                  "connectionId": "connection_8a65ba182c1e476abf9a4d1653f21662",
+                  "createdAt": "2026-12-17T23:45:37.883Z",
                   "executor": "gateway",
                   "gateway": {
-                    "baseUrl": "http://127.0.0.1:43607"
+                    "baseUrl": "http://127.0.0.1:46653"
                   },
                   "limitedUntil": null,
                   "maxConcurrentSessions": 2,
@@ -145,14 +145,14 @@
                   "revision": "3",
                   "schemaVersion": "maia.connection/v1",
                   "state": "enabled",
-                  "updatedAt": "2026-12-17T22:51:20.479Z"
+                  "updatedAt": "2026-12-17T23:45:41.489Z"
                 },
                 {
                   "configRoot": {
                     "kind": "maia-managed"
                   },
-                  "connectionId": "connection_7a922eefbb8242ff98ed7a8959e5aad6",
-                  "createdAt": "2026-12-17T22:51:18.036Z",
+                  "connectionId": "connection_75954065404c4f90b8be736a51bfdfb8",
+                  "createdAt": "2026-12-17T23:45:39.205Z",
                   "executor": "gateway",
                   "gateway": {
                     "baseUrl": "https://gateway.example.com",
@@ -164,7 +164,7 @@
                   "revision": "1",
                   "schemaVersion": "maia.connection/v1",
                   "state": "enabled",
-                  "updatedAt": "2026-12-17T22:51:18.036Z"
+                  "updatedAt": "2026-12-17T23:45:39.205Z"
                 }
               ],
               "method": "connection.list"
