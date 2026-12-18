@@ -21,6 +21,7 @@ import {
 } from "../../lib/process.mjs";
 
 import {
+  baseRuntimeNote,
   defaultBase,
   prepareBaseWorktree,
   resolveCommit,
@@ -169,68 +170,77 @@ const pinnedBase = (context, node) => {
   return root;
 };
 
-void test("a base that pins another Node installs under the candidate's Node, and says so", (context) => {
+void test("a base that pins another Node installs under the candidate's Node", (context) => {
   const root = pinnedBase(context, "0.0.1");
-  const note = prepareBaseWorktree(root, {
+  prepareBaseWorktree(root, {
     build: false,
     cacheDirectory: join(root, ".cache"),
   });
   assert.ok(existsSync(join(root, "node_modules")));
-  assert.equal(
-    note,
-    `the base pins Node 0.0.1 and ran under Node ${process.versions.node}, the candidate's, with engine-strict off for its install`,
-  );
 });
 
 /**
- * The arguments a base install passes to pnpm, read from a pnpm stub that
- * records them, and the note it returns.
+ * The arguments each pnpm call of a base install passes, one per line with
+ * an empty line after each call, from a pnpm stub that records them in its
+ * working directory and fails the offline attempt, so the retry runs too.
  * @param {import("node:test").TestContext} context
  * @param {Readonly<Record<string, unknown>>} manifest the base's package.json
  */
 const recordedInstall = (context, manifest) => {
   const root = mkdtempSync(join(tmpdir(), "maia-metrics-base-argv-"));
-  const record = join(root, "arguments");
-  const savedPath = process.env.PATH;
   context.after(() => {
-    process.env.PATH = savedPath;
     rmSync(root, { force: true, recursive: true });
   });
   mkdirSync(join(root, "bin"));
   writeFileSync(
     join(root, "bin/pnpm"),
-    `#!/bin/sh\necho "$*" >> '${record}'\n`,
+    [
+      "#!/bin/sh",
+      "printf '%s\\n' \"$@\" '' >> arguments",
+      'for argument in "$@"; do [ "$argument" = --offline ] && exit 1; done',
+      "exit 0",
+      "",
+    ].join("\n"),
   );
   chmodSync(join(root, "bin/pnpm"), 0o755);
   writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest)}\n`);
+  const savedPath = process.env.PATH;
   process.env.PATH = `${join(root, "bin")}${delimiter}${savedPath ?? ""}`;
-  const note = prepareBaseWorktree(root, {
-    build: false,
-    cacheDirectory: root,
-  });
-  return { arguments_: readFileSync(record, "utf8"), note };
+  try {
+    prepareBaseWorktree(root, { build: false, cacheDirectory: root });
+  } finally {
+    process.env.PATH = savedPath;
+  }
+  return readFileSync(join(root, "arguments"), "utf8");
 };
 
-const strictInstall = "install --frozen-lockfile --ignore-scripts --offline\n";
-const relaxedInstall =
-  "install --frozen-lockfile --ignore-scripts --config.engine-strict=false --offline\n";
+/** @param {ReadonlyArray<string>} extra */
+const installCalls = (extra) =>
+  ["--offline", "--prefer-offline"]
+    .map((mode) =>
+      [
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        ...extra,
+        mode,
+        "",
+      ].join("\n"),
+    )
+    .join("\n")
+    .concat("\n");
 
 void test("engine-strict goes off for a base install alone when the base pins another exact Node", (context) => {
-  const runtime = process.versions.node;
-  ["0.0.1", "v0.0.1", " 0.0.1 "].forEach((node) => {
-    const { arguments_, note } = recordedInstall(context, {
-      engines: { node },
-    });
-    assert.equal(arguments_, relaxedInstall, node);
+  ["0.0.1", "v0.0.1", " 0.0.1 ", "0.0.0"].forEach((node) => {
     assert.equal(
-      note,
-      `the base pins Node 0.0.1 and ran under Node ${runtime}, the candidate's, with engine-strict off for its install`,
+      recordedInstall(context, { engines: { node } }),
+      installCalls(["--config.engine-strict=false"]),
       node,
     );
   });
 });
 
-void test("engine-strict stays on for a base on the candidate's Node, a range, or no pin", (context) => {
+void test("engine-strict stays on for a base on the candidate's Node, a range, a malformed pin or no pin", (context) => {
   const runtime = process.versions.node;
   /** @type {ReadonlyArray<Readonly<Record<string, unknown>>>} */
   const manifests = [
@@ -238,13 +248,32 @@ void test("engine-strict stays on for a base on the candidate's Node, a range, o
     { engines: { node: `v${runtime}` } },
     { engines: { node: ">=24.22 <25" } },
     { engines: { node: "0.0.x" } },
+    { engines: { node: "024.24.0" } },
+    { engines: { node: "v24.024.0" } },
+    { engines: { node: "24.24.00" } },
+    { engines: { node: "vv24.24.0" } },
+    { engines: { node: "99999999999999999999.0.0" } },
     { engines: { pnpm: "0.0.1" } },
     { engines: { node: 24 } },
     { name: "fixture" },
   ];
   manifests.forEach((manifest) => {
-    const { arguments_, note } = recordedInstall(context, manifest);
-    assert.equal(arguments_, strictInstall, JSON.stringify(manifest));
-    assert.equal(note, undefined, JSON.stringify(manifest));
+    assert.equal(
+      recordedInstall(context, manifest),
+      installCalls([]),
+      JSON.stringify(manifest),
+    );
   });
+});
+
+void test("the note names the pin, the running Node and whether the base was installed", () => {
+  const runtime = process.versions.node;
+  assert.equal(
+    baseRuntimeNote("0.0.1", true),
+    `the base pins Node 0.0.1 and was measured under Node ${runtime}, the candidate's, with engine-strict off for its install`,
+  );
+  assert.equal(
+    baseRuntimeNote("0.0.1", false),
+    `the base pins Node 0.0.1 and was measured under Node ${runtime}, the candidate's, without installing it`,
+  );
 });

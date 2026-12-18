@@ -103,26 +103,61 @@ const pnpm = (cwd, arguments_) => {
 };
 
 /**
- * The exact Node release the base checkout pins in `engines.node`, as
- * `24.22.1`, without a leading `v`. A range or a missing field gives
- * none. @param {string} path
+ * The exact Node release a `package.json` pins in `engines.node`, as
+ * `24.22.1`: at most one leading `v`, no leading zero, each part a safe
+ * integer. A range, any other spelling or a missing field gives none.
+ * @param {string} manifest the file's text
  */
-const pinnedNode = (path) => {
-  const file = join(path, "package.json");
-  if (!existsSync(file)) return;
+const exactNodePin = (manifest) => {
   /** @type {unknown} */
-  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  const parsed = JSON.parse(manifest);
   const engines =
-    typeof manifest === "object" && manifest !== null && "engines" in manifest
-      ? manifest.engines
+    typeof parsed === "object" && parsed !== null && "engines" in parsed
+      ? parsed.engines
       : undefined;
   const node =
     typeof engines === "object" && engines !== null && "node" in engines
       ? engines.node
       : undefined;
   if (typeof node !== "string") return;
-  return /^v?(\d+\.\d+\.\d+)$/u.exec(node.trim())?.[1];
+  const parts = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u
+    .exec(node.trim())
+    ?.slice(1);
+  if (parts?.every((part) => Number.isSafeInteger(Number(part))) !== true)
+    return;
+  return parts.join(".");
 };
+
+/**
+ * The exact Node release a `package.json` pins, unless the running Node
+ * matches it, as before a change that moves the pin; a range or no pin
+ * gives none.
+ * @param {string} manifest the file's text
+ */
+export const otherNodePin = (manifest) => {
+  const pin = exactNodePin(manifest);
+  return pin === process.versions.node ? undefined : pin;
+};
+
+/**
+ * The exact Node release `commit`'s root `package.json` pins, unless the
+ * running Node matches it, read before any worktree or cache.
+ * @param {string} root @param {string} commit
+ */
+export const commitOtherNodePin = (root, commit) => {
+  const result = runRepositoryGit({
+    arguments: ["show", `${commit}:package.json`],
+    cwd: root,
+  });
+  return result.status === 0 ? otherNodePin(result.stdout) : undefined;
+};
+
+/**
+ * What the report says about a base that pins another Node.
+ * @param {string} pin @param {boolean} installed whether pnpm installed the base
+ */
+export const baseRuntimeNote = (pin, installed) =>
+  `the base pins Node ${pin} and was measured under Node ${process.versions.node}, the candidate's, ${installed ? "with engine-strict off for its install" : "without installing it"}`;
 
 /**
  * Installs offline from the shared store (online when the store lacks a
@@ -130,20 +165,20 @@ const pinnedNode = (path) => {
  * cache hits. Install and build run under umask 022 and the checkout loses
  * group and world write access before the build, which the Node build
  * requires of its managed Pi worker package whatever the caller's umask.
- * A base that pins another exact Node, as before a change that moves the
- * pin, installs with engine-strict off for that one install and builds on
- * the candidate's Node, so its size and health measure the code alone; its
- * own runtime checks, such as its CLI's startup, may refuse that Node and
- * read as unavailable. A range or no pin keeps engine-strict on, so a base
- * whose range excludes the running Node fails its install.
+ * A base whose root `engines.node` pins another exact Node installs with
+ * engine-strict off for that one install and builds on the candidate's
+ * Node, so its size and health measure the code alone; its own runtime
+ * checks, such as its CLI's startup, may refuse that Node and read as
+ * unavailable. A range or no pin keeps engine-strict on, so a base whose
+ * range excludes the running Node fails its install.
  * @param {string} path
  * @param {Readonly<{ build: boolean; cacheDirectory: string }>} options
- * @returns {string | undefined} the note that says so, for the report
  */
 export const prepareBaseWorktree = (path, { build, cacheDirectory }) => {
-  const pinned = pinnedNode(path);
-  const runtime = process.versions.node;
-  const otherNode = pinned !== undefined && pinned !== runtime;
+  const manifest = join(path, "package.json");
+  const otherNode =
+    existsSync(manifest) &&
+    otherNodePin(readFileSync(manifest, "utf8")) !== undefined;
   const install = [
     "install",
     "--frozen-lockfile",
@@ -163,7 +198,4 @@ export const prepareBaseWorktree = (path, { build, cacheDirectory }) => {
   } finally {
     process.umask(callerMask);
   }
-  return otherNode
-    ? `the base pins Node ${pinned} and ran under Node ${runtime}, the candidate's, with engine-strict off for its install`
-    : undefined;
 };

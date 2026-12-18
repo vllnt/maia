@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -20,7 +21,6 @@ import {
   assertSnapshotMatchesName,
   cachedSuites,
   comparisonSchemaVersion,
-  keepMeasuredBase,
   reportComparison,
   selectRows,
   usage,
@@ -127,22 +127,6 @@ void test("records that the base ran under the candidate's Node", (context) => {
   );
 });
 
-void test("the base cache never keeps a base measured under another Node than it pins", () => {
-  /** @type {Array<string>} */
-  const kept = [];
-  /** @param {{ source: { revision: string } }} base */
-  const keep = (base) => {
-    kept.push(base.source.revision);
-    return true;
-  };
-  const measured = comparison("unchanged");
-  const baseRuntime = "the base pins Node 0.0.1 and ran under Node 24.24.0";
-  assert.equal(keepMeasuredBase({ ...measured, baseRuntime }, keep), false);
-  assert.deepEqual(kept, []);
-  assert.equal(keepMeasuredBase(measured, keep), true);
-  assert.deepEqual(kept, ["a".repeat(40)]);
-});
-
 /** @param {string} key @param {string} metric */
 const row = (key, metric) => ({
   base: 1,
@@ -234,13 +218,26 @@ const testIdentity = [
   "user.email=tooling-test@example.invalid",
 ];
 
+/** Sets the root `engines.node` of the checkout at `root`. @param {string} root @param {string} pin */
+const pinNode = (root, pin) => {
+  const path = join(root, "package.json");
+  /** @type {{ engines?: Record<string, string> }} */
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const engines = { ...manifest.engines, node: pin };
+  writeFileSync(
+    path,
+    `${JSON.stringify({ ...manifest, engines }, undefined, 2)}\n`,
+  );
+};
+
 /**
- * A clone of this repository at HEAD whose own commit holds this checkout's
+ * A clone of this repository at HEAD whose root `package.json` pins Node
+ * `pin` in a base commit, and whose next commit holds this checkout's
  * `scripts/`, so the comparison under test is the one in the working tree;
  * its base cache lives in the clone's Git directory.
- * @param {import("node:test").TestContext} context
+ * @param {import("node:test").TestContext} context @param {string} pin
  */
-const cloneWithScripts = (context) => {
+const cloneWithScripts = (context, pin) => {
   const clone = mkdtempSync(join(tmpdir(), "maia-metrics-reuse-"));
   context.after(() => {
     rmSync(clone, { force: true, recursive: true });
@@ -254,6 +251,10 @@ const cloneWithScripts = (context) => {
   }).trim();
   git(["clone", "--quiet", "--shared", "--no-checkout", repositoryRoot, "."]);
   git(["checkout", "--quiet", "--detach", head]);
+  pinNode(clone, pin);
+  git(["add", "package.json"]);
+  git([...testIdentity, "commit", "--quiet", "--allow-empty", "-m", "pin"]);
+  const base = git(["rev-parse", "HEAD"]);
   cpSync(join(repositoryRoot, "scripts"), join(clone, "scripts"), {
     recursive: true,
   });
@@ -263,7 +264,7 @@ const cloneWithScripts = (context) => {
   );
   git(["add", "scripts"]);
   git([...testIdentity, "commit", "--quiet", "--allow-empty", "-m", "scripts"]);
-  return { clone, head };
+  return { base, clone };
 };
 
 /**
@@ -285,10 +286,10 @@ const compareHealth = (clone, base, extra) =>
   ).stdout;
 
 void test("a health comparison measures its base once, reads it from the base cache after, and measures it again for --keep-worktree", (context) => {
-  const { clone, head } = cloneWithScripts(context);
+  const { base, clone } = cloneWithScripts(context, process.versions.node);
   /** @param {ReadonlyArray<string>} [extra] */
-  const compare = (extra = []) => compareHealth(clone, head, extra);
-  const short = head.slice(0, 12);
+  const compare = (extra = []) => compareHealth(clone, base, extra);
+  const short = base.slice(0, 12);
   assert.match(compare(), new RegExp(`^Base ${short} in `, "mu"), "cold");
   assert.match(
     compare(),
@@ -304,4 +305,24 @@ void test("a health comparison measures its base once, reads it from the base ca
   }
   assert.match(kept, new RegExp(`^Base ${short} in `, "mu"), "inspection");
   assert.ok(path !== undefined, "the worktree is kept");
+});
+
+void test("a health comparison of a base that pins another Node says so and never uses the base cache", (context) => {
+  const { base, clone } = cloneWithScripts(context, "0.0.1");
+  const short = base.slice(0, 12);
+  const note = `Base: the base pins Node 0.0.1 and was measured under Node ${process.versions.node}, the candidate's, without installing it.`;
+  ["cold", "cold again"].forEach((run) => {
+    const output = compareHealth(clone, base, []);
+    assert.match(output, new RegExp(`^Base ${short} in `, "mu"), run);
+    assert.ok(output.includes(note), run);
+  });
+  const directory = join(clone, ".artifacts/metrics");
+  const stored = readdirSync(directory).filter((name) =>
+    name.startsWith(`compare-${short}-`),
+  );
+  assert.equal(stored.length, 1);
+  const document = /** @type {{ base: { runtime?: string } }} */ (
+    JSON.parse(readFileSync(join(directory, stored[0] ?? ""), "utf8"))
+  );
+  assert.equal(document.base.runtime, note.slice("Base: ".length, -1));
 });
