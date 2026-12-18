@@ -1421,13 +1421,17 @@ canary` installed; that each switch applied and `release status`
   (`MAIA_BENCH_EXPECTED`). The verifier
   (`stories/verifiers/session-queue.mjs`) checks each step against the
   Session messages page: the queue order and positions, the edit's
-  revision, the refusals (`storage_conflict` for a stale revision,
-  `turn_not_queued` for an edit that comes too late), `already_dispatched`,
-  the `native` and `interrupt-restart` paths and the turns they name, the
-  repeated send's first receipt, and no path for the idle send. It then
-  asks the Node for each turn's state and answer, one `turn.steered` event
-  of the promoted message into the held turn, one queued turn per message,
-  one resume under the send's command ID, an empty queue and one Session.
+  revision one above a positive one, the refusals (`storage_conflict` for
+  a stale revision, `turn_not_queued` for an edit that comes too late),
+  `already_dispatched` for the promoted message, the `native` and
+  `interrupt-restart` paths and the turns they name, the repeated send's
+  first receipt, which must be a receipt ID, and no path for the idle
+  send. It then asks the Node for each turn's state, text and answer, the
+  drawing on the message that sent it and no file on the others, one
+  `turn.steered` event of the promoted message into the held turn, one
+  queued turn per message, each its own, one succeeded resume of the
+  story's Session under the send's command ID, an empty queue and one
+  Session.
   Its cases (`stories/cases/session-queue.mjs`) replay a published
   canary's record and plant a mistake for each check, and the Node's
   `storage_corrupt` answer to a read of the Session's events after a

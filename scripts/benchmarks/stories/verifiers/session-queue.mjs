@@ -22,7 +22,8 @@ import {
  * @typedef {Readonly<{ held?: unknown; session?: unknown; steps?: ReadonlyArray<Step> }>} Run
  * @typedef {Readonly<{ id?: unknown; inputPreview?: unknown; position?: unknown; revision?: unknown }>} Queued
  * @typedef {Readonly<{ eventType?: unknown; payload?: Readonly<{ sourceTurnId?: unknown; turnId?: unknown }> }>} Event
- * @typedef {Readonly<{ failureReason?: unknown; input?: Readonly<{ text?: unknown }>; responseText?: unknown; state?: unknown }>} Turn
+ * @typedef {Readonly<{ mediaType?: unknown; name?: unknown }>} Attachment
+ * @typedef {Readonly<{ attachments?: ReadonlyArray<Attachment>; failureReason?: unknown; input?: Readonly<{ text?: unknown }>; responseText?: unknown; state?: unknown }>} Turn
  */
 
 /** The steps the runner plans, in its order. */
@@ -64,12 +65,19 @@ const REPEATED = "session-queue-resume";
 /** Every turn the story sends: the held one and six messages. */
 const TURNS = 7;
 
-/** The steps whose turns run after the promote, each to its end. */
-const LATER = [
-  "send --now with a file",
-  "send to the stopped Session",
-  "send --now to the idle Session",
-];
+/** The steps whose turns run after the promote, each to its end, with the text each sent. */
+const LATER = new Map([
+  ["send --now to the idle Session", "What is left to do?"],
+  ["send --now with a file", "Use the attached drawing instead."],
+  ["send to the stopped Session", "Pick the work up again."],
+]);
+
+/** The file the runner sent with a message, and the marker the stand-in's answer gives it. */
+const DRAWING = "drawing.svg";
+const DRAWN = `[files: ${DRAWING}]`;
+
+/** A revision as the Node writes one: a positive integer, as text. */
+const REVISION = /^[1-9]\d*$/u;
 
 /** The runner's record. @returns {Run} */
 const recorded = () => {
@@ -168,6 +176,10 @@ const checkEdited = (steps, second) => {
   );
   const edited = answerOf(steps, "edit");
   expect(
+    typeof before?.revision === "string" && REVISION.test(before.revision),
+    `the queue list named the second message at revision ${shown(before?.revision)}, not a positive integer`,
+  );
+  expect(
     edited.turnId === second &&
       edited.state === "queued" &&
       Number(edited.revision) === Number(before?.revision) + 1,
@@ -222,8 +234,8 @@ const checkPromoted = (steps, held, second) => {
   ["promote again", "cancel after it left the queue"].forEach((name) => {
     const answer = answerOf(steps, name);
     expect(
-      answer.outcome === "already_dispatched",
-      `${name} answered ${shown(answer.outcome)}, not already_dispatched`,
+      answer.outcome === "already_dispatched" && answer.turnId === second,
+      `${name} answered ${shown(answer.outcome)} for ${shown(answer.turnId)}, not already_dispatched for the promoted message`,
     );
   });
   checkRefused(steps, "edit after it left the queue", "turn_not_queued");
@@ -254,6 +266,11 @@ const checkStopped = (steps) => {
   expect(
     first.state === "queued" && first.delivery === "new",
     `the send to the stopped Session answered ${shown(first.state)} ${shown(first.delivery)}, not a new queued turn`,
+  );
+  const receipt = receiptOf(first);
+  expect(
+    typeof receipt === "string" && receipt !== "",
+    `the send to the stopped Session answered the receipt ${shown(receipt)}, not a receipt ID`,
   );
   expect(
     again.delivery === "duplicate" &&
@@ -309,19 +326,41 @@ const checkTurns = (steps, held, second) => {
   );
 };
 
-/** The second held turn interrupted, and each later message completed. @param {ReadonlyMap<string, Outcome>} steps */
+/**
+ * A later message's turn: completed with the text sent and the stand-in's
+ * answer to it, the drawing marked in the answer and attached alone when
+ * the step sent it, and no file otherwise.
+ * @param {string} name @param {Turn} turn @param {string} text
+ */
+const checkLaterTurn = (name, turn, text) => {
+  const file = name === "send --now with a file";
+  const answer = `Heard: ${text}${file ? ` ${DRAWN}` : ""}`;
+  expect(
+    turn.state === "completed" &&
+      turn.input?.text === text &&
+      turn.responseText === answer,
+    `the turn of ${name} reads ${shown(turn.state)} with ${shown(turn.input?.text)} and the answer ${shown(turn.responseText)}, not completed with ${shown(text)} and ${shown(answer)}`,
+  );
+  const attached = (turn.attachments ?? []).map(({ mediaType, name: each }) => [
+    each,
+    mediaType,
+  ]);
+  const wanted = file ? [[DRAWING, "image/svg+xml"]] : [];
+  expect(
+    shown(attached) === shown(wanted),
+    `the turn of ${name} holds the files ${shown(attached)}, not ${shown(wanted)}`,
+  );
+};
+
+/** The second held turn interrupted, and each later message completed with its answer. @param {ReadonlyMap<string, Outcome>} steps */
 const checkLater = (steps) => {
   const interrupted = turnOf(answerOf(steps, "send a new held turn").turnId);
   expect(
     interrupted.state === "interrupted",
     `the second held turn reads ${shown(interrupted.state)}, not interrupted`,
   );
-  LATER.forEach((name) => {
-    const turn = turnOf(answerOf(steps, name).turnId);
-    expect(
-      turn.state === "completed",
-      `the turn of ${name} reads ${shown(turn.state)}, not completed`,
-    );
+  LATER.forEach((text, name) => {
+    checkLaterTurn(name, turnOf(answerOf(steps, name).turnId), text);
   });
 };
 
@@ -347,21 +386,32 @@ const checkEvents = (run, second) => {
     `the Session's turn.steered events read ${shown(steered)}, not one of the promoted message into the held turn`,
   );
   const queued = events.filter(({ eventType }) => eventType === "turn.queued");
+  const distinct = new Set(queued.map(({ payload }) => payload?.turnId)).size;
   expect(
-    queued.length === TURNS,
-    `the Session queued ${String(queued.length)} turns, not ${String(TURNS)}`,
+    queued.length === TURNS && distinct === TURNS,
+    `the Session queued ${String(queued.length)} turns with ${String(distinct)} turn IDs, not ${String(TURNS)} distinct turns`,
+  );
+};
+
+/** The Node's one resume, of the story's Session, succeeded. @param {Run} run */
+const checkResume = (run) => {
+  const resumes = /** @type {ReadonlyArray<Answer>} */ (
+    read("receipt", "list", "--method", "session.resume", "--limit", "32").items
+  ).map(({ commandId, state, target }) => [
+    commandId,
+    state,
+    /** @type {Answer | undefined} */ (target)?.id,
+  ]);
+  const wanted = [[`${REPEATED}.resume`, "succeeded", run.session]];
+  expect(
+    shown(resumes) === shown(wanted),
+    `the Node holds the resumes ${shown(resumes)}, not ${shown(wanted)}`,
   );
 };
 
 /** The Node now: one resume, an empty queue and one Session. @param {Run} run */
 const checkNode = (run) => {
-  const resumes = /** @type {ReadonlyArray<Answer>} */ (
-    read("receipt", "list", "--method", "session.resume", "--limit", "32").items
-  ).map(({ commandId }) => commandId);
-  expect(
-    shown(resumes) === shown([`${REPEATED}.resume`]),
-    `the Node holds the resumes ${shown(resumes)}, not one under ${REPEATED}.resume`,
-  );
+  checkResume(run);
   const queue = read(
     "session",
     "turn",

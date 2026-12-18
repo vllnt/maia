@@ -223,12 +223,12 @@ const recordFailures = [
     resultWith("promote", { turnId: FIRST }),
   ],
   [
-    /promote again answered "promoted", not already_dispatched/u,
+    /promote again answered "promoted" for "turn_\w+", not already_dispatched for the promoted message/u,
     [],
     resultWith("promote again", { outcome: "promoted" }),
   ],
   [
-    /cancel after it left the queue answered "cancelled", not already_dispatched/u,
+    /cancel after it left the queue answered "cancelled" for "turn_\w+", not already_dispatched/u,
     [],
     resultWith("cancel after it left the queue", { outcome: "cancelled" }),
   ],
@@ -352,15 +352,15 @@ const nodeFailures = [
     turnWith(turnOf("send a new held turn"), { state: "completed" }),
   ],
   [
-    /the turn of send --now with a file reads "failed", not completed/u,
+    /the turn of send --now with a file reads "failed" with "Use the attached drawing instead\." and the answer/u,
     turnWith(turnOf("send --now with a file"), { state: "failed" }),
   ],
   [
-    /the turn of send to the stopped Session reads "queued", not completed/u,
+    /the turn of send to the stopped Session reads "queued" with/u,
     turnWith(turnOf("send to the stopped Session"), { state: "queued" }),
   ],
   [
-    /the turn of send --now to the idle Session reads "running", not completed/u,
+    /the turn of send --now to the idle Session reads "running" with/u,
     turnWith(turnOf("send --now to the idle Session"), { state: "running" }),
   ],
   [
@@ -390,14 +390,14 @@ const nodeFailures = [
     }),
   ],
   [
-    /the Session queued 8 turns, not 7/u,
+    /the Session queued 8 turns with 8 turn IDs, not 7 distinct turns/u,
     eventsWith((items) => {
       const queued = items.find(({ eventType }) => eventType === "turn.queued");
       items.push({ ...queued, payload: { turnId: OTHER } });
     }),
   ],
   [
-    /the Node holds the resumes \[\], not one under session-queue-resume\.resume/u,
+    /the Node holds the resumes \[\], not \[\["session-queue-resume\.resume","succeeded","session_\w+"\]\]/u,
     changedIn(
       world,
       "receipt list --method session.resume --limit 32",
@@ -407,7 +407,7 @@ const nodeFailures = [
     ),
   ],
   [
-    /the Node holds the resumes \["session-queue-resume\.resume","session-queue-resume\.resume"\]/u,
+    /the Node holds the resumes \[\["session-queue-resume\.resume","succeeded","session_\w+"\],\["session-queue-resume\.resume"/u,
     changedIn(
       world,
       "receipt list --method session.resume --limit 32",
@@ -440,5 +440,130 @@ const nodeFailures = [
   ],
 ];
 
+/** The record's queue list answer at `name`. @param {Run} run @param {string} name */
+const queueIn = (run, name) =>
+  /** @type {Result[]} */ (resultIn(run, name).queue);
+
+/** The changes the review of the first round added, each failing the verifier for its own reason. @type {ReadonlyArray<Failure>} */
+const hardenedFailures = [
+  [
+    /the send to the stopped Session answered the receipt nothing, not a receipt ID/u,
+    [],
+    changed((run) => {
+      delete resultIn(run, "send to the stopped Session").receipt;
+      delete resultIn(run, "send to the stopped Session again").receipt;
+    }),
+  ],
+  [
+    /the send to the stopped Session answered the receipt "", not a receipt ID/u,
+    [],
+    changed((run) => {
+      resultIn(run, "send to the stopped Session").receipt = { receiptId: "" };
+      resultIn(run, "send to the stopped Session again").receipt = {
+        receiptId: "",
+      };
+    }),
+  ],
+  [
+    /the queue list named the second message at revision "", not a positive integer/u,
+    [],
+    changed((run) => {
+      const [, second] = /** @type {[Result, Result]} */ (
+        queueIn(run, "queue list")
+      );
+      second.revision = "";
+      resultIn(run, "edit").revision = "1";
+      const [left] = /** @type {[Result]} */ (
+        queueIn(run, "queue list after the cancel")
+      );
+      left.revision = "1";
+    }),
+  ],
+  [
+    /promote again answered "already_dispatched" for "turn_0+", not already_dispatched for the promoted message/u,
+    [],
+    resultWith("promote again", { turnId: OTHER }),
+  ],
+  [
+    /cancel after it left the queue answered "already_dispatched" for "turn_0+"/u,
+    [],
+    resultWith("cancel after it left the queue", { turnId: OTHER }),
+  ],
+  [
+    /the turn of send to the stopped Session reads "completed" with "Pick the work up again\." and the answer "", not completed/u,
+    turnWith(turnOf("send to the stopped Session"), { responseText: "" }),
+  ],
+  [
+    /the turn of send --now to the idle Session reads "completed" with "WRONG TEXT"/u,
+    turnWith(turnOf("send --now to the idle Session"), {
+      input: { text: "WRONG TEXT", type: "text" },
+    }),
+  ],
+  [
+    /the turn of send --now with a file reads "completed" with "Use the attached drawing instead\." and the answer "Heard: Use the attached drawing instead\.", not/u,
+    turnWith(turnOf("send --now with a file"), {
+      responseText: "Heard: Use the attached drawing instead.",
+    }),
+  ],
+  [
+    /the turn of send --now with a file holds the files \[\], not \[\["drawing\.svg","image\/svg\+xml"\]\]/u,
+    turnWith(turnOf("send --now with a file"), { attachments: [] }),
+  ],
+  [
+    /the turn of send to the stopped Session holds the files \[\["drawing\.svg","image\/svg\+xml"\]\], not \[\]/u,
+    turnWith(turnOf("send to the stopped Session"), {
+      attachments: [{ mediaType: "image/svg+xml", name: "drawing.svg" }],
+    }),
+  ],
+  [
+    /the Session queued 7 turns with 6 turn IDs, not 7 distinct turns/u,
+    eventsWith((items) => {
+      const queued = items.filter(
+        ({ eventType }) => eventType === "turn.queued",
+      );
+      const [first, last] = [queued[0], queued.at(-1)];
+      if (first !== undefined && last !== undefined)
+        last.payload = {
+          .../** @type {Result} */ (last.payload),
+          turnId: /** @type {Result} */ (first.payload).turnId,
+        };
+    }),
+  ],
+  [
+    /the Node holds the resumes \[\["session-queue-resume\.resume","failed","session_\w+"\]\]/u,
+    changedIn(
+      world,
+      "receipt list --method session.resume --limit 32",
+      (result) => {
+        const [item] = /** @type {Result[]} */ (result.items);
+        result.items = [{ ...item, state: "failed" }];
+      },
+    ),
+  ],
+  [
+    /the Node holds the resumes \[\["session-queue-resume\.resume","succeeded","session_0+"\]\]/u,
+    changedIn(
+      world,
+      "receipt list --method session.resume --limit 32",
+      (result) => {
+        const [item] = /** @type {Result[]} */ (result.items);
+        result.items = [
+          {
+            ...item,
+            target: {
+              id: "session_00000000000000000000000000000000",
+              type: "session",
+            },
+          },
+        ];
+      },
+    ),
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
-export const failures = [...recordFailures, ...nodeFailures];
+export const failures = [
+  ...recordFailures,
+  ...nodeFailures,
+  ...hardenedFailures,
+];
