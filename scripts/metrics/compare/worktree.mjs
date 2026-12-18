@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -103,16 +103,85 @@ const pnpm = (cwd, arguments_) => {
 };
 
 /**
+ * The exact Node release a `package.json` pins in `engines.node`, as
+ * `24.22.1`: at most one leading `v`, no leading zero, each part a safe
+ * integer. A range, any other spelling or a missing field gives none.
+ * @param {string} manifest the file's text
+ */
+const exactNodePin = (manifest) => {
+  /** @type {unknown} */
+  const parsed = JSON.parse(manifest);
+  const engines =
+    typeof parsed === "object" && parsed !== null && "engines" in parsed
+      ? parsed.engines
+      : undefined;
+  const node =
+    typeof engines === "object" && engines !== null && "node" in engines
+      ? engines.node
+      : undefined;
+  if (typeof node !== "string") return;
+  const parts = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u
+    .exec(node.trim())
+    ?.slice(1);
+  if (parts?.every((part) => Number.isSafeInteger(Number(part))) !== true)
+    return;
+  return parts.join(".");
+};
+
+/**
+ * The exact Node release a `package.json` pins, unless the running Node
+ * matches it, as before a change that moves the pin; a range or no pin
+ * gives none.
+ * @param {string} manifest the file's text
+ */
+export const otherNodePin = (manifest) => {
+  const pin = exactNodePin(manifest);
+  return pin === process.versions.node ? undefined : pin;
+};
+
+/**
+ * The exact Node release `commit`'s root `package.json` pins, unless the
+ * running Node matches it, read before the base worktree and the base
+ * cache. A manifest Git cannot read throws, so a failed read never passes
+ * for a base with no pin.
+ * @param {string} root @param {string} commit
+ */
+export const commitOtherNodePin = (root, commit) =>
+  otherNodePin(gitChecked(root, ["show", `${commit}:package.json`]));
+
+/**
+ * What the report says about a base that pins another Node.
+ * @param {string} pin @param {boolean} installed whether pnpm installed the base
+ */
+export const baseRuntimeNote = (pin, installed) =>
+  `the base pins Node ${pin} and was measured under Node ${process.versions.node}, the candidate's, ${installed ? "with engine-strict off for its install" : "without installing it"}`;
+
+/**
  * Installs offline from the shared store (online when the store lacks a
  * package) and builds through `cacheDirectory`, so unchanged packages are
  * cache hits. Install and build run under umask 022 and the checkout loses
  * group and world write access before the build, which the Node build
  * requires of its managed Pi worker package whatever the caller's umask.
+ * A base whose root `engines.node` pins another exact Node installs with
+ * engine-strict off for that one install and builds on the candidate's
+ * Node, so its size and health measure the code alone; its own runtime
+ * checks, such as its CLI's startup, may refuse that Node and read as
+ * unavailable. A range or no pin keeps engine-strict on, so a base whose
+ * range excludes the running Node fails its install.
  * @param {string} path
  * @param {Readonly<{ build: boolean; cacheDirectory: string }>} options
  */
 export const prepareBaseWorktree = (path, { build, cacheDirectory }) => {
-  const install = ["install", "--frozen-lockfile", "--ignore-scripts"];
+  const manifest = join(path, "package.json");
+  const otherNode =
+    existsSync(manifest) &&
+    otherNodePin(readFileSync(manifest, "utf8")) !== undefined;
+  const install = [
+    "install",
+    "--frozen-lockfile",
+    "--ignore-scripts",
+    ...(otherNode ? ["--config.engine-strict=false"] : []),
+  ];
   const callerMask = process.umask(0o022);
   try {
     if (
