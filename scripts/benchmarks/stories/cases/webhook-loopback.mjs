@@ -2,15 +2,16 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { changedIn, copied, keyIn } from "../verifier-cases.mjs";
+import { changedIn, copied, keyIn, recordedIn } from "../verifier-cases.mjs";
 
 /**
  * The webhook-loopback verifier's cases. Its record and world are what the
- * runner recorded on a Node of 0.1.0-canary.463 (091f9f9a2, #646) with the
- * stand-in agent, and what that Node answered the verifier after the run.
- * `before` is the record of the same runner on 0.1.0-canary.461, before
- * #646: the loopback receiver took all three webhooks' tests and the paired
- * operator added one that allows private addresses.
+ * runner recorded on a Node of 0.1.0-canary.466 (dfed7b4cd, after #646)
+ * with the stand-in agent, and what that Node answered the verifier after
+ * the run. `before` is the record of the same runner on 0.1.0-canary.461,
+ * before #646: the loopback receiver took all three webhooks' tests, and
+ * the paired operator's preview and its confirmation of the owner's
+ * preview both succeeded, which added its webhook.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").Result} Result
@@ -107,12 +108,63 @@ const listWith = (change) =>
     run.list.text = change(run.list.text.split("\n")).join("\n");
   });
 
+/** The paired operator's own steps that #646 changed. */
+const OPERATOR_STEPS = [
+  "operator preview with --allow-private",
+  "operator confirm with --allow-private",
+];
+
+/** The record with the named steps as the same runner recorded them before #646. @param {ReadonlyArray<string>} names */
+const beforeOperator = (names) =>
+  changed((run) => {
+    run.steps = run.steps.map((step) =>
+      names.includes(step.name)
+        ? { ...step, outcome: outcomeIn(recorded.before.record, step.name) }
+        : step,
+    );
+  });
+
+/** The record with a step's answer changed in place. @param {string} name @param {(result: Record<string, unknown>) => void} change */
+const resultWith = (name, change) =>
+  changed((run) => {
+    change(
+      /** @type {{ result: Record<string, unknown> }} */ (outcomeIn(run, name))
+        .result,
+    );
+  });
+
 /** The changes to the runner's record that must fail the verifier. @type {ReadonlyArray<Failure>} */
 const recordFailures = [
   [
-    /the operator preview with --allow-private exited 0 with "no error", not 77 role_denied/u,
+    /the loopback receiver took 3 requests, not the allowed webhook's one/u,
     [],
     recorded.before.record,
+  ],
+  [
+    /the operator preview with --allow-private exited 0 with "no error", not 77 role_denied/u,
+    [],
+    beforeOperator(OPERATOR_STEPS),
+  ],
+  [
+    /the operator confirm with --allow-private exited 0 with "no error", not 77 role_denied/u,
+    [],
+    beforeOperator(["operator confirm with --allow-private"]),
+  ],
+  [
+    /the run took the steps .*"operator preview with --allow-private","operator confirm with --allow-private".*, not/u,
+    [],
+    changed((run) => {
+      run.steps = run.steps.filter(
+        (step) => step.name !== "owner preview with --allow-private",
+      );
+    }),
+  ],
+  [
+    /the owner's preview for the operator reads .*"allowPrivate":false.*, not an add of http:\/\/127\.0\.0\.1:\d+\/hook that allows private addresses/u,
+    [],
+    resultWith("owner preview with --allow-private", (result) => {
+      /** @type {{ spec: Result }} */ (result.change).spec.allowPrivate = false;
+    }),
   ],
   [
     /the run took the steps .*"operator confirm with --allow-private"\], not/u,
@@ -127,11 +179,6 @@ const recordFailures = [
     answered("add loopback", { code: "internal", exit: 1, message: "failed" }),
   ],
   [
-    /the operator confirm with --allow-private exited 0 with "no error", not 77 role_denied/u,
-    [],
-    answered("operator confirm with --allow-private", { exit: 0, result: {} }),
-  ],
-  [
     /the operator preview with --allow-private was refused with "Not allowed\.", not the rule's words/u,
     [],
     changed((run) => {
@@ -140,7 +187,7 @@ const recordFailures = [
     }),
   ],
   [
-    /the operator's public preview named allowPrivate true, not false/u,
+    /the operator's public preview reads .*"allowPrivate":true.*, not an add of https:\/\/receiver\.example\/hook with allowPrivate false/u,
     [],
     changed((run) => {
       const preview = /** @type {{ change: { spec: Result } }} */ (
@@ -150,7 +197,7 @@ const recordFailures = [
     }),
   ],
   [
-    /the client redeemed the role "reader", not operator/u,
+    /the client redeemed .*"role":"reader".*, not .* with a pairing/u,
     [],
     changed((run) => {
       /** @type {Result} */ (outcomeIn(run, "redeem").result).role = "reader";
@@ -236,7 +283,7 @@ const nodeFailures = [
     }),
   ],
   [
-    /not delivered after one attempt/u,
+    /not a test delivered after one attempt/u,
     deliveriesWith(ALLOWED, (items) => {
       items[0].state = "dead";
       items[0].errorClass = "address_refused";
@@ -274,5 +321,156 @@ const nodeFailures = [
   ],
 ];
 
+/** The record with the Node's reach and the client's redeem changed. @param {Readonly<{ reach?: Record<string, unknown>; redeem?: Record<string, unknown> }>} parts */
+const pairedWith = ({ reach, redeem }) =>
+  changed((run) => {
+    const at = (/** @type {string} */ name) =>
+      /** @type {{ result: Record<string, unknown> }} */ (outcomeIn(run, name));
+    if (reach !== undefined) at("reach").result = reach;
+    if (redeem !== undefined)
+      at("redeem").result = { ...at("redeem").result, ...redeem };
+  });
+
+/** A receipt's target in a step's answer. @param {Record<string, unknown>} result */
+const targetOf = (result) =>
+  /** @type {{ receipt: { target: { id: string } } }} */ (result).receipt
+    .target;
+
+/**
+ * The evidence that binds each step to its own target, as a reviewer
+ * planted it: a reach that never listened and a redeem at another origin
+ * under other names; webhooks to other addresses; an operator preview of
+ * another change; a fourth row and an error on the allowed row of the
+ * human list; a delivery of another webhook or of another kind; a test of
+ * another webhook; and an allowed webhook with no ID.
+ * @type {ReadonlyArray<Failure>}
+ */
+const boundFailures = [
+  [
+    /the reach reads .*"failed".*, not listening on a bind/u,
+    [],
+    pairedWith({
+      reach: {
+        applied: { state: "failed" },
+        bind: { address: "127.0.0.2", port: 40_971 },
+      },
+      redeem: {
+        clientId: "different-client",
+        name: "other-node",
+        origin: "http://127.0.0.2:59999",
+        pairingId: "pairing_ffffffffffffffffffffffffffffffff",
+      },
+    }),
+  ],
+  [
+    /the reach reads \{\}, not listening on a bind/u,
+    [],
+    pairedWith({ reach: {} }),
+  ],
+  [
+    /the client redeemed .*"origin":"http:\/\/127\.0\.0\.2:59999".*, not/u,
+    [],
+    pairedWith({ redeem: { origin: "http://127.0.0.2:59999" } }),
+  ],
+  [
+    /the owner's webhooks reach \["https:\/\/192\.0\.2\.1\/hook",.*, not the receiver's loopback address and localhost on one port/u,
+    webhooksWith((items) => {
+      hookIn(items, LOOPBACK).spec.url = "https://192.0.2.1/hook";
+      hookIn(items, webhookOf("localhost")).spec.url =
+        "http://198.51.100.1/hook";
+      hookIn(items, ALLOWED).spec.url = "https://public.example/hook";
+    }),
+  ],
+  [
+    /the operator's public preview reads .*"remove".*, not an add of https:\/\/receiver\.example\/hook/u,
+    [],
+    resultWith("operator preview to a public name", (result) => {
+      const change =
+        /** @type {{ kind: string; spec: Record<string, unknown> }} */ (
+          result.change
+        );
+      change.kind = "remove";
+      change.spec.url = "http://127.0.0.1:39417/hook";
+    }),
+  ],
+  [
+    /the human list has 4 rows, not the owner's 3/u,
+    [],
+    listWith((lines) => [
+      ...lines.filter((line) => line.trim() !== ""),
+      "hook_ace58de5f43032e757b064764fbdea74  active  1         http://127.0.0.1:39417/hook   session.idle",
+      "",
+    ]),
+  ],
+  [
+    new RegExp(
+      `the human list shows .* for ${ALLOWED}, not a row whose LAST ERROR is empty`,
+      "u",
+    ),
+    [],
+    listWith((lines) =>
+      lines.map((line) =>
+        line.startsWith(ALLOWED) ? `${line}  insecure_destination` : line,
+      ),
+    ),
+  ],
+  [
+    new RegExp(
+      `the delivery delivery_\\w+ names the webhook "hook_0+", not ${LOOPBACK}`,
+      "u",
+    ),
+    deliveriesWith(LOOPBACK, (items) => {
+      items[0].webhookId = "hook_00000000000000000000000000000000";
+    }),
+  ],
+  [
+    /the delivery delivery_\w+ is .*"kind":"session\.idle".*, not a test delivered after one attempt/u,
+    deliveriesWith(ALLOWED, (items) => {
+      items[0].kind = "session.idle";
+    }),
+  ],
+  [
+    new RegExp(
+      `the loopback add and test named the webhook "${LOOPBACK}", the delivery "delivery_\\w+" and the test's target "${ALLOWED}"`,
+      "u",
+    ),
+    [],
+    resultWith("test loopback", (result) => {
+      targetOf(result).id = ALLOWED;
+    }),
+  ],
+  [
+    /the allowed add and test named the webhook "", /u,
+    [
+      ...webhooksWith((items) => {
+        hookIn(items, ALLOWED).id = "";
+      }),
+      [
+        "webhooks deliveries --webhook ",
+        recordedIn(world, `webhooks deliveries --webhook ${ALLOWED}`),
+      ],
+    ],
+    changed((run) => {
+      ["add allowed", "test allowed"].forEach((name) => {
+        targetOf(
+          /** @type {{ result: Record<string, unknown> }} */ (
+            outcomeIn(run, name)
+          ).result,
+        ).id = "";
+      });
+      run.list.text = run.list.text
+        .split("\n")
+        .filter((line) => !line.startsWith(ALLOWED))
+        .join("\n");
+    }),
+  ],
+  [
+    /the Node lists the pairing "pairing_\w+" as nothing, not story-client's active operator pairing/u,
+    changedIn(world, keyIn(world, "node pair list", 0), (result) => {
+      result.pairings = [];
+    }),
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
-export const failures = [...recordFailures, ...nodeFailures];
+export const failures = [...recordFailures, ...nodeFailures, ...boundFailures];

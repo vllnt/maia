@@ -23,9 +23,9 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  *
  * The Node then listens on a private address (`maia node reach enable`)
  * and mints an operator code; the second Node's CLI redeems it and, as
- * that paired operator, asks to add a webhook that allows private
- * addresses (a preview, then a preview and confirmation), and previews
- * one to a public name. The runner records each command's exit code, and
+ * that paired operator, previews a webhook that allows private addresses,
+ * confirms the owner's own preview of that webhook (`--confirm-stdin`,
+ * which sends the confirmation alone), and previews one to a public name. The runner records each command's exit code, and
  * its error's code and message or its answer, the human `webhooks list`,
  * and each request the receiver took: its path, its delivery ID and
  * whether its signature verifies with the story's signing value. The
@@ -220,32 +220,61 @@ const operatorAdd = (url) => [
 ];
 
 /**
- * The paired operator's adds: one that allows private addresses, previewed
- * then confirmed, and a preview of one to a public name, in turn.
- * @param {Guarded} client @param {Step[]} steps @param {string} url
+ * The owner's own preview of the operator's webhook to `url`, which allows
+ * private addresses: its printed JSON, to pipe to a confirmation, and its
+ * outcome without the preview's proof.
+ * @param {Guarded} node @param {string} url
+ * @returns {Promise<Readonly<{ outcome: Outcome; printed: string }>>}
  */
-const operatorSteps = async (client, steps, url) => {
-  const named = [
-    [
-      "operator preview with --allow-private",
-      [...operatorAdd(url), "--allow-private", "--dry-run"],
-    ],
-    [
-      "operator confirm with --allow-private",
-      [...operatorAdd(url), "--allow-private", "--yes"],
-    ],
-    [
-      "operator preview to a public name",
-      [...operatorAdd(PUBLIC), "--dry-run"],
-    ],
-  ];
-  await /** @type {Array<[string, string[]]>} */ (named).reduce(
-    async (previous, [name, argv]) => {
-      await previous;
-      steps.push({ name, outcome: await outcomeOf(client, argv) });
-    },
-    Promise.resolve(),
+const ownerPreview = async (node, url) => {
+  const argv = operatorAdd(url).slice(2);
+  const { code, stdout } = await runProgram(node, [
+    "maia",
+    "--json",
+    ...argv,
+    "--allow-private",
+    "--dry-run",
+  ]);
+  const body = /** @type {{ result?: { result?: Answer } } | undefined} */ (
+    lastJson(stdout)
   );
+  const { proof: _proof, ...change } = body?.result?.result ?? {};
+  return { outcome: { exit: code, result: change }, printed: stdout };
+};
+
+/**
+ * The paired operator's adds, in turn: a preview of one that allows
+ * private addresses; a confirmation of the owner's preview of that same
+ * webhook, piped to `--confirm-stdin`, so the Node's confirmation itself
+ * must refuse it; and a preview of one to a public name.
+ * @param {Readonly<{ client: Guarded; node: Guarded }>} fixtures @param {Step[]} steps @param {string} url
+ */
+const operatorSteps = async ({ client, node }, steps, url) => {
+  steps.push({
+    name: "operator preview with --allow-private",
+    outcome: await outcomeOf(client, [
+      ...operatorAdd(url),
+      "--allow-private",
+      "--dry-run",
+    ]),
+  });
+  const owner = await ownerPreview(node, url);
+  steps.push({
+    name: "owner preview with --allow-private",
+    outcome: owner.outcome,
+  });
+  steps.push({
+    name: "operator confirm with --allow-private",
+    outcome: await outcomeOf(
+      client,
+      ["--node", "story-node", "webhooks", "add", "--confirm-stdin"],
+      owner.printed,
+    ),
+  });
+  steps.push({
+    name: "operator preview to a public name",
+    outcome: await outcomeOf(client, [...operatorAdd(PUBLIC), "--dry-run"]),
+  });
 };
 
 /**
@@ -287,7 +316,11 @@ const act = async (node, client) => {
   try {
     const literal = await ownerSteps(node.fixture, steps, served.port);
     await pairOperator(node.fixture, client.fixture, steps);
-    await operatorSteps(client.fixture, steps, literal);
+    await operatorSteps(
+      { client: client.fixture, node: node.fixture },
+      steps,
+      literal,
+    );
     const listed = await runProgram(node.fixture, ["maia", "webhooks", "list"]);
     const path = join(node.fixture.root, `${STORY}-run.json`);
     await writeFile(
@@ -345,7 +378,7 @@ const once = async (product) => {
  */
 export const webhookLoopback = verifiedRuns(
   {
-    note: "the person on the Node's machine adds webhooks to a loopback receiver without and with --allow-private and tests each; a paired operator asks to add one that allows private addresses; the verifier checks each step, the receiver's requests and the Node's webhooks and deliveries",
+    note: "the person on the Node's machine adds webhooks to a loopback receiver without and with --allow-private and tests each; a paired operator previews one that allows private addresses and confirms the owner's preview of it; the verifier checks each step, the receiver's requests and the Node's webhooks and deliveries",
     series: STORY,
     story: STORY,
   },

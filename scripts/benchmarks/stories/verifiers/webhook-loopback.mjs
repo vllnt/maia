@@ -16,6 +16,7 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * @typedef {Readonly<{ hits?: ReadonlyArray<Hit>; list?: Readonly<{ exit?: unknown; text?: unknown }>; steps?: ReadonlyArray<Step> }>} Run
  * @typedef {Readonly<{ attempts?: unknown; errorClass?: unknown; id?: unknown; kind?: unknown; state?: unknown; webhookId?: unknown }>} Delivery
  * @typedef {Readonly<{ id?: unknown; lastErrorClass?: unknown; spec?: Readonly<{ allowPrivate?: unknown; url?: unknown }> }>} Webhook
+ * @typedef {Readonly<{ clientId?: unknown; pairingId?: unknown; role?: unknown; state?: unknown }>} Pairing
  */
 
 /** The steps the runner plans, in its order. */
@@ -30,6 +31,7 @@ const PLANNED = [
   "pair",
   "redeem",
   "operator preview with --allow-private",
+  "owner preview with --allow-private",
   "operator confirm with --allow-private",
   "operator preview to a public name",
 ];
@@ -39,6 +41,12 @@ const REFUSED = new Set([
   "operator preview with --allow-private",
   "operator confirm with --allow-private",
 ]);
+
+/** The public receiver the operator previews. */
+const PUBLIC = "https://receiver.example/hook";
+
+/** The allowed webhook's URL: the receiver's loopback address and its port. */
+const LITERAL = /^http:\/\/127\.0\.0\.1:(\d+)\/hook$/u;
 
 /** The words the Node gives when it refuses a paired client's add. */
 const OPERATOR_REFUSAL =
@@ -98,25 +106,102 @@ const madeBy = (steps, name) => {
     "target",
     "id",
   ]);
-  const delivery = fieldAt(steps.get(`test ${name}`)?.result, ["deliveryId"]);
+  const tested = steps.get(`test ${name}`)?.result;
+  const delivery = fieldAt(tested, ["deliveryId"]);
+  const target = fieldAt(tested, ["receipt", "target", "id"]);
   expect(
-    typeof webhook === "string" && typeof delivery === "string",
-    `the ${name} add and test named the webhook ${shown(webhook)} and the delivery ${shown(delivery)}`,
+    typeof webhook === "string" &&
+      webhook !== "" &&
+      typeof delivery === "string" &&
+      delivery !== "" &&
+      target === webhook,
+    `the ${name} add and test named the webhook ${shown(webhook)}, the delivery ${shown(delivery)} and the test's target ${shown(target)}`,
   );
   return { delivery, webhook };
 };
 
 /**
- * The paired operator: the Node refuses its add that allows private
- * addresses with `role_denied`, in the rule's words, at the preview and at
- * the confirmation, and takes its preview to a public name.
+ * The origin the Node's reach listens on, from its bind.
+ * @param {ReadonlyMap<string, Outcome>} steps @returns {string}
+ */
+const reachOrigin = (steps) => {
+  const reach = steps.get("reach")?.result;
+  const address = fieldAt(reach, ["bind", "address"]);
+  const port = fieldAt(reach, ["bind", "port"]);
+  expect(
+    fieldAt(reach, ["applied", "state"]) === "listening" &&
+      typeof address === "string" &&
+      address !== "" &&
+      Number.isInteger(port) &&
+      Number(port) > 0,
+    `the reach reads ${shown(reach)}, not listening on a bind`,
+  );
+  return `http://${address}:${String(port)}`;
+};
+
+/**
+ * The operator paired with this Node: its reach listens on a bind, the
+ * client redeemed an operator code at that bind's origin under the
+ * story's names, and the Node lists that pairing as an active operator's.
  * @param {ReadonlyMap<string, Outcome>} steps
  */
-const checkOperator = (steps) => {
+const checkPairing = (steps) => {
+  const redeemed = steps.get("redeem")?.result;
+  const wanted = {
+    clientId: "story-client",
+    name: "story-node",
+    origin: reachOrigin(steps),
+    role: "operator",
+  };
+  const { pairingId } = redeemed ?? {};
   expect(
-    fieldAt(steps.get("redeem")?.result, ["role"]) === "operator",
-    `the client redeemed the role ${shown(fieldAt(steps.get("redeem")?.result, ["role"]))}, not operator`,
+    Object.entries(wanted).every(
+      ([key, value]) => fieldAt(redeemed, [key]) === value,
+    ) &&
+      typeof pairingId === "string" &&
+      pairingId !== "",
+    `the client redeemed ${shown(redeemed)}, not ${shown(wanted)} with a pairing`,
   );
+  const { pairings } = /** @type {{ pairings?: ReadonlyArray<Pairing> }} */ (
+    read("node", "pair", "list")
+  );
+  const pairing = (pairings ?? []).find((item) => item.pairingId === pairingId);
+  expect(
+    pairing?.clientId === "story-client" &&
+      pairing.role === "operator" &&
+      pairing.state === "active",
+    `the Node lists the pairing ${shown(pairingId)} as ${shown(pairing)}, not story-client's active operator pairing`,
+  );
+};
+
+/**
+ * The owner's preview the operator confirms: an add of the allowed
+ * webhook's URL that allows private addresses.
+ * @param {ReadonlyMap<string, Outcome>} steps @param {string} literal
+ */
+const checkOwnerPreview = (steps, literal) => {
+  const change = fieldAt(
+    steps.get("owner preview with --allow-private")?.result,
+    ["change"],
+  );
+  expect(
+    fieldAt(change, ["kind"]) === "add" &&
+      fieldAt(change, ["spec", "allowPrivate"]) === true &&
+      fieldAt(change, ["spec", "url"]) === literal,
+    `the owner's preview for the operator reads ${shown(change)}, not an add of ${literal} that allows private addresses`,
+  );
+};
+
+/**
+ * The paired operator: the Node refuses its add that allows private
+ * addresses with `role_denied`, in the rule's words, at its own preview
+ * and at its confirmation of the owner's preview of that add, and takes
+ * its preview to a public name.
+ * @param {ReadonlyMap<string, Outcome>} steps @param {string} literal the allowed webhook's URL
+ */
+const checkOperator = (steps, literal) => {
+  checkPairing(steps);
+  checkOwnerPreview(steps, literal);
   REFUSED.forEach((name) => {
     const { code, exit, message } = steps.get(name) ?? {};
     expect(
@@ -128,10 +213,15 @@ const checkOperator = (steps) => {
       `the ${name} was refused with ${shown(message)}, not the rule's words`,
     );
   });
-  const preview = steps.get("operator preview to a public name")?.result;
+  const change = fieldAt(
+    steps.get("operator preview to a public name")?.result,
+    ["change"],
+  );
   expect(
-    fieldAt(preview, ["change", "spec", "allowPrivate"]) === false,
-    `the operator's public preview named allowPrivate ${shown(fieldAt(preview, ["change", "spec", "allowPrivate"]))}, not false`,
+    fieldAt(change, ["kind"]) === "add" &&
+      fieldAt(change, ["spec", "url"]) === PUBLIC &&
+      fieldAt(change, ["spec", "allowPrivate"]) === false,
+    `the operator's public preview reads ${shown(change)}, not an add of ${PUBLIC} with allowPrivate false`,
   );
 };
 
@@ -170,7 +260,12 @@ const onlyDelivery = (webhook, delivery) => {
     shown((items ?? []).map(({ id }) => id)) === shown([delivery]),
     `the Node lists the deliveries ${shown((items ?? []).map(({ id }) => id))} for ${webhook}, not ${delivery} alone`,
   );
-  return /** @type {Delivery} */ ((items ?? [])[0]);
+  const [item] = items ?? [];
+  expect(
+    item?.webhookId === webhook,
+    `the delivery ${delivery} names the webhook ${shown(item?.webhookId)}, not ${webhook}`,
+  );
+  return /** @type {Delivery} */ (item);
 };
 
 /**
@@ -181,13 +276,16 @@ const onlyDelivery = (webhook, delivery) => {
  */
 const checkDeliveries = (refused, allowed) => {
   checkRefused(refused);
-  const { attempts, errorClass, state } = onlyDelivery(
+  const { attempts, errorClass, kind, state } = onlyDelivery(
     allowed.webhook,
     allowed.delivery,
   );
   expect(
-    state === "delivered" && attempts === 1 && errorClass === undefined,
-    `the delivery ${allowed.delivery} is ${shown({ attempts, errorClass, state })}, not delivered after one attempt`,
+    kind === "webhook.test" &&
+      state === "delivered" &&
+      attempts === 1 &&
+      errorClass === undefined,
+    `the delivery ${allowed.delivery} is ${shown({ attempts, errorClass, kind, state })}, not a test delivered after one attempt`,
   );
   const { items } = /** @type {{ items?: ReadonlyArray<Delivery> }} */ (
     read("webhooks", "deliveries", "--failed")
@@ -222,12 +320,37 @@ const checkRefused = (refused) => {
 };
 
 /**
+ * The owner's webhooks' URLs, as the Node lists them: the allowed one and
+ * the refused loopback one at the receiver's loopback address, the refused
+ * name one at `localhost` on the same port. Resolves with the allowed URL.
+ * @param {ReadonlyMap<string, Webhook>} hooks @param {Readonly<{ allowed: string; localhost: string; loopback: string }>} ids
+ * @returns {string}
+ */
+const checkUrls = (hooks, { allowed, localhost, loopback }) => {
+  const urls = [loopback, localhost, allowed].map(
+    (id) => hooks.get(id)?.spec?.url,
+  );
+  const port = LITERAL.exec(String(urls[2]))?.[1];
+  const literal = `http://127.0.0.1:${String(port)}/hook`;
+  const wanted = [literal, `http://localhost:${String(port)}/named`, literal];
+  expect(
+    port !== undefined && shown(urls) === shown(wanted),
+    `the owner's webhooks reach ${shown(urls)}, not the receiver's loopback address and localhost on one port`,
+  );
+  return literal;
+};
+
+/**
  * The Node's webhooks: the owner's three alone (the operator's refused add
  * wrote nothing), the allowed one alone allowing private addresses, each
- * refused one naming `address_refused` as its last error.
- * @param {ReadonlyArray<string>} refused @param {string} allowed
+ * refused one naming `address_refused` as its last error. Resolves with
+ * the allowed webhook's URL (`checkUrls`).
+ * @param {Readonly<{ allowed: string; localhost: string; loopback: string }>} ids
+ * @returns {string}
  */
-const checkWebhooks = (refused, allowed) => {
+const checkWebhooks = (ids) => {
+  const { allowed, localhost, loopback } = ids;
+  const refused = [loopback, localhost];
   const { items } = /** @type {{ items?: ReadonlyArray<Webhook> }} */ (
     read("webhooks", "list")
   );
@@ -250,21 +373,28 @@ const checkWebhooks = (refused, allowed) => {
     open?.spec?.allowPrivate === true && open.lastErrorClass === undefined,
     `the webhook ${allowed} reads allowPrivate ${shown(open?.spec?.allowPrivate)} and last error ${shown(open?.lastErrorClass)}, not true and none`,
   );
+  return checkUrls(hooks, ids);
 };
 
 /**
- * The human list shows each refused webhook's `address_refused` in its
- * LAST ERROR column, and an empty cell for the allowed one.
+ * The human list has the owner's three rows alone: each refused webhook's
+ * `address_refused` in its LAST ERROR column, and the allowed one's LAST
+ * ERROR cell empty, so its row ends with its events.
  * @param {Run} run @param {ReadonlyArray<string>} refused @param {string} allowed
  */
 const checkHumanList = (run, refused, allowed) => {
-  const lines = String(run.list?.text ?? "").split("\n");
+  const [header = "", ...rest] = String(run.list?.text ?? "").split("\n");
   expect(
-    run.list?.exit === 0 && /\bLAST ERROR\s*$/u.test(lines[0] ?? ""),
-    `the human webhooks list exited ${shown(run.list?.exit)} with the header ${shown(lines[0])}, not one ending in LAST ERROR`,
+    run.list?.exit === 0 && /\bLAST ERROR\s*$/u.test(header),
+    `the human webhooks list exited ${shown(run.list?.exit)} with the header ${shown(header)}, not one ending in LAST ERROR`,
+  );
+  const rows = rest.filter((line) => line.trim() !== "");
+  expect(
+    rows.length === 3,
+    `the human list has ${String(rows.length)} rows, not the owner's 3`,
   );
   const rowOf = (/** @type {string} */ id) =>
-    lines.find((line) => line.startsWith(id)) ?? "";
+    rows.find((line) => line.startsWith(`${id} `)) ?? "";
   refused.forEach((id) => {
     expect(
       /\baddress_refused\s*$/u.test(rowOf(id)),
@@ -272,20 +402,29 @@ const checkHumanList = (run, refused, allowed) => {
     );
   });
   expect(
-    rowOf(allowed) !== "" && !rowOf(allowed).includes("address_refused"),
-    `the human list shows ${shown(rowOf(allowed))} for ${allowed}, not a row with no error`,
+    /\bsession\.idle\s*$/u.test(rowOf(allowed)),
+    `the human list shows ${shown(rowOf(allowed))} for ${allowed}, not a row whose LAST ERROR is empty`,
   );
 };
 
 verify(import.meta.url, () => {
   const run = recorded();
   const steps = stepsOf(run);
-  const refused = [madeBy(steps, "loopback"), madeBy(steps, "localhost")];
+  const loopback = madeBy(steps, "loopback");
+  const localhost = madeBy(steps, "localhost");
   const allowed = madeBy(steps, "allowed");
-  checkOperator(steps);
+  const refused = [loopback, localhost];
   checkReceiver(run, allowed.delivery);
   checkDeliveries(refused, allowed);
-  const hooks = refused.map(({ webhook }) => webhook);
-  checkWebhooks(hooks, allowed.webhook);
-  checkHumanList(run, hooks, allowed.webhook);
+  const literal = checkWebhooks({
+    allowed: allowed.webhook,
+    localhost: localhost.webhook,
+    loopback: loopback.webhook,
+  });
+  checkOperator(steps, literal);
+  checkHumanList(
+    run,
+    refused.map(({ webhook }) => webhook),
+    allowed.webhook,
+  );
 });
