@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import { parse } from "yaml";
@@ -13,6 +16,7 @@ import {
   repositoryPolicy,
   shippedPolicy,
 } from "./install-policy.mjs";
+import { REQUIRED_PNPM_VERSION } from "./npm-packages.mjs";
 
 const rootText = readFileSync(
   join(repositoryRoot, "pnpm-workspace.yaml"),
@@ -26,11 +30,144 @@ const valid = {
   overrides: { ["tar@<8.0.2"]: "8.0.2" },
 };
 
-void test("reads the repository's policy blocks as a YAML parser does", () => {
-  const blocks = readPolicyBlocks(rootText);
-  const parsed = /** @type {Record<string, unknown>} */ (parse(rootText));
-  ["allowBuilds", "minimumReleaseAgeExclude", "overrides"].forEach((name) => {
-    assert.deepEqual(blocks[name], parsed[name], name);
+/** The policy blocks, as pnpm names its settings. */
+const BLOCKS = [
+  "allowBuilds",
+  "minimumReleaseAgeExclude",
+  "overrides",
+  "patchedDependencies",
+];
+
+/** pnpm's environment, without settings an outer pnpm or npm passed down. */
+const pnpmEnvironment = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^npm_config_/iu.test(name)),
+);
+
+/**
+ * Runs the pinned pnpm in a directory and returns what it printed.
+ * @param {string} directory @param {ReadonlyArray<string>} pnpmArguments
+ */
+const pnpmOutput = (directory, pnpmArguments) => {
+  const result = spawnSync("pnpm", pnpmArguments, {
+    cwd: directory,
+    encoding: "utf8",
+    env: pnpmEnvironment,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+};
+
+/**
+ * pnpm's patch paths, which it resolves, as the file writes them.
+ * @param {string} directory @param {Readonly<Record<string, string>>} patches
+ */
+const relativePatches = (directory, patches) =>
+  Object.fromEntries(
+    Object.entries(patches).map(([key, path]) => [
+      key,
+      relative(directory, path),
+    ]),
+  );
+
+/**
+ * A project that holds the file and runs the pinned pnpm.
+ * @param {string} text the file
+ */
+const parityProject = (text) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-policy-parity-"));
+  writeFileSync(join(directory, "pnpm-workspace.yaml"), text);
+  writeFileSync(
+    join(directory, "package.json"),
+    JSON.stringify({
+      name: "policy-parity",
+      packageManager: `pnpm@${REQUIRED_PNPM_VERSION}`,
+      private: true,
+    }),
+  );
+  return directory;
+};
+
+/**
+ * The policy blocks pnpm itself reads from a pnpm-workspace.yaml, with
+ * patch paths relative to it as the file writes them.
+ * @param {string} text
+ * @returns {Record<string, unknown>}
+ */
+const pnpmReads = (text) => {
+  const directory = parityProject(text);
+  try {
+    assert.equal(pnpmOutput(directory, ["--version"]), REQUIRED_PNPM_VERSION);
+    return Object.fromEntries(
+      BLOCKS.flatMap((name) => {
+        const output = pnpmOutput(directory, ["config", "get", name, "--json"]);
+        if (output === "") return [];
+        const value = /** @type {Record<string, string>} */ (
+          JSON.parse(output)
+        );
+        return [
+          [
+            name,
+            name === "patchedDependencies"
+              ? relativePatches(directory, value)
+              : value,
+          ],
+        ];
+      }),
+    );
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+/** A file in the forms the reader accepts, every block present. */
+const accepted = [
+  "overrides:",
+  "  tar@<8.0.2: 8.0.2",
+  '  "@google/genai>ws": 8.23.0',
+  '  "@convex-dev/eslint-plugin>typescript": "-"',
+  "allowBuilds:",
+  "  esbuild: false",
+  '  "@google/genai": true',
+  "minimumReleaseAgeExclude:",
+  "  - effect",
+  '  - "@effect/*"',
+  "patchedDependencies:",
+  "  tar@8.0.2: patches/tar.patch",
+  "",
+].join("\n");
+
+/**
+ * Files pnpm reads differently from a plain reading of their text: a quoted
+ * or escaped block name, a key or value pnpm reads as a number, a value
+ * after two spaces.
+ */
+const misread = [
+  `${rootText}"patchedDependencies":\n  tar@8.0.2: patches/tar.patch\n`,
+  `${rootText}"patched\\u0044ependencies":\n  tar@8.0.2: patches/tar.patch\n`,
+  ...[
+    "1_0: 2.0.0",
+    '"1_0": 2.0.0',
+    "0b11: 2.0.0",
+    "+1: 2.0.0",
+    "tar:  8.0.2",
+  ].map((entry) =>
+    rootText.replace("\noverrides:\n", `\noverrides:\n  ${entry}\n`),
+  ),
+];
+
+void test("reads every policy block as pnpm does, or refuses the file", () => {
+  [rootText, accepted].forEach((text) => {
+    assert.deepEqual(readPolicyBlocks(text), pnpmReads(text));
+  });
+  misread.forEach((text) => {
+    const read = (() => {
+      try {
+        return readPolicyBlocks(text);
+      } catch {
+        return;
+      }
+    })();
+    if (read !== undefined) assert.deepEqual(read, pnpmReads(text));
   });
 });
 
@@ -43,11 +180,8 @@ void test("ships the repository's advisory overrides, its build refusals and Mai
   Object.values(policy.allowBuilds).forEach((allowed) => {
     assert.equal(allowed, false);
   });
-  assert.ok(policy.minimumReleaseAgeExclude.includes("@maiaos/*"));
-  assert.ok(policy.minimumReleaseAgeExclude.includes("@earendil-works/pi-*"));
-  ["scriptc", "@scriptc/*", "@vllnt/*"].forEach((tool) => {
-    assert.equal(policy.minimumReleaseAgeExclude.includes(tool), false, tool);
-  });
+  // Third-party packages keep pnpm's default wait; Maia's own skip it.
+  assert.deepEqual(policy.minimumReleaseAgeExclude, ["@maiaos/*"]);
 });
 
 void test("refuses YAML forms it does not read rather than guess", () => {
@@ -64,6 +198,12 @@ void test("refuses YAML forms it does not read rather than guess", () => {
     "overrides:\n  tar: 8.0.2\noverrides:\n  glob: 14.0.6\n",
     "minimumReleaseAgeExclude:\n  effect\n",
     "minimumReleaseAgeExclude: [effect]\n",
+    // A top-level key that is not plain may name a policy block.
+    '"patchedDependencies":\n  tar@8.0.2: patches/tar.patch\n',
+    '"patched\\u0044ependencies":\n  tar@8.0.2: patches/tar.patch\n',
+    "'overrides':\n  tar: 8.0.2\n",
+    "---\noverrides:\n  tar: 8.0.2\n",
+    "? overrides\n",
   ].forEach((text) => {
     assert.throws(() => readPolicyBlocks(text), /pnpm-workspace\.yaml/u, text);
   });
@@ -86,6 +226,18 @@ const NOT_STRINGS = [
   "FALSE",
   "? foo",
   "8.0.2   ",
+  // pnpm's YAML reader takes underscores, binary and signed forms as numbers.
+  "1_0",
+  "1_0.5",
+  "0b101",
+  "-0x1F",
+  "+0o17",
+  "2026-12-18",
+  // Two spaces after the colon, and plain values YAML refuses.
+  " 8.0.2",
+  "-",
+  ":",
+  "foo:",
 ];
 
 void test("refuses a repeated key", () => {
@@ -108,14 +260,24 @@ void test("refuses a plain scalar a YAML parser reads as null, a boolean or a nu
     const text = `overrides:\n  tar: ${value}\n`;
     assert.throws(() => readPolicyBlocks(text), /pnpm-workspace\.yaml/u, text);
   });
-  ["? tar: 8.0.2", "~: 8.0.2"].forEach((entry) => {
+  [
+    "? tar: 8.0.2",
+    "~: 8.0.2",
+    // A key pnpm reads as a number, plain or quoted.
+    "1_0: 2.0.0",
+    '"1_0": 2.0.0',
+    "0b11: 2.0.0",
+    '"0b11": 2.0.0',
+    "+1: 2.0.0",
+    '"-0x1F": 2.0.0',
+  ].forEach((entry) => {
     const text = `overrides:\n  ${entry}\n`;
     assert.throws(() => readPolicyBlocks(text), /pnpm-workspace\.yaml/u, text);
   });
-  assert.throws(
-    () => readPolicyBlocks("minimumReleaseAgeExclude:\n  - true\n"),
-    /pnpm-workspace\.yaml/u,
-  );
+  ["true", " effect"].forEach((item) => {
+    const text = `minimumReleaseAgeExclude:\n  - ${item}\n`;
+    assert.throws(() => readPolicyBlocks(text), /pnpm-workspace\.yaml/u, text);
+  });
   // Versions, ranges and quoted literals stay strings, as a parser reads them.
   assert.deepEqual(
     readPolicyBlocks(
@@ -156,6 +318,8 @@ const RELEASE_PACKAGE_KEYS = [
   "@maiaos/protocol@>0.0.0",
   "@maiaos/sdk>@maiaos/protocol@>=1.0.0",
   "@maiaos/protocol@1.0.0 || >1.5.0",
+  // A character of two UTF-16 units before the delimiter.
+  "@maiaos/sdk@1.0.0 || \u{1F600}>@maiaos/protocol",
 ];
 
 void test("refuses an override that would replace a release package, through any selector", () => {
@@ -204,21 +368,22 @@ void test("ships only build refusals, and refuses a value that is not a boolean"
   );
 });
 
-void test("ships each release-age exemption once, with Maia's own, and refuses one that is not a pattern", () => {
-  assert.deepEqual(
-    shippedPolicy({
-      ...valid,
-      minimumReleaseAgeExclude: ["effect", "@maiaos/*", "@vllnt/*", "effect"],
-    }).minimumReleaseAgeExclude,
-    ["effect", "@maiaos/*"],
-  );
-  [
-    { minimumReleaseAgeExclude: "effect" },
-    { minimumReleaseAgeExclude: [""] },
-  ].forEach((change) => {
+void test("ships Maia's own release-age exemption alone, whatever the repository exempts", () => {
+  [["effect", "@earendil-works/pi-*"], [], undefined].forEach((exclude) => {
+    assert.deepEqual(
+      shippedPolicy({ ...valid, minimumReleaseAgeExclude: exclude })
+        .minimumReleaseAgeExclude,
+      ["@maiaos/*"],
+    );
+  });
+});
+
+void test("refuses an override that names this workspace's catalog or a dependency of it", () => {
+  ["catalog:", "catalog:eslint", "$eslint"].forEach((spec) => {
     assert.throws(
-      () => shippedPolicy({ ...valid, ...change }),
-      /minimumReleaseAgeExclude/u,
+      () => shippedPolicy({ ...valid, overrides: { eslint: spec } }),
+      /names this workspace/u,
+      spec,
     );
   });
 });

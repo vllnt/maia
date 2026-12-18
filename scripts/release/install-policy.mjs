@@ -5,27 +5,21 @@ import { repositoryRoot } from "../dev/environment.mjs";
 
 /**
  * The repository's supply-chain policy that a release's install project
- * keeps: its overrides (the advisory fixes among them), its allowBuilds
- * refusals and its release-age exemptions. A checkout without development
- * dependencies writes the project, so this reads pnpm-workspace.yaml with
- * Node alone: the blocks it needs and no others, in the plain form the repository
- * writes them, and it refuses anything else rather than guess.
+ * keeps: its overrides (the advisory fixes among them) and its allowBuilds
+ * refusals. A checkout without development dependencies writes the
+ * project, so this reads pnpm-workspace.yaml with Node alone: the blocks it
+ * needs, in the plain form the repository writes them. It refuses any other
+ * form rather than guess, and a test checks it against pnpm's own reading.
  *
  * @typedef {Readonly<{ allowBuilds: Readonly<Record<string, false>>; minimumReleaseAgeExclude: ReadonlyArray<string>; overrides: Readonly<Record<string, string>> }>} ShippedPolicy
  */
 
-/** Maia's own packages: the release's tarballs, fresh by definition. */
-const MAIA_PACKAGES = "@maiaos/*";
-
 /**
- * Release-age exemptions for development tools that no release package
- * depends on; the shipped install leaves them out.
+ * The shipped install's one release-age exemption: Maia's own packages, the
+ * release's tarballs, fresh by definition. Third-party packages keep pnpm's
+ * default wait.
  */
-const DEVELOPMENT_ONLY_EXEMPTIONS = new Set([
-  "@scriptc/*",
-  "@vllnt/*",
-  "scriptc",
-]);
+const MAIA_PACKAGES = "@maiaos/*";
 
 /** The top-level blocks this reads; another YAML form in them throws. */
 const BLOCKS = [
@@ -40,16 +34,21 @@ const refuse = (where, why) =>
   new Error(`pnpm-workspace.yaml ${where}: ${why}`);
 
 /**
- * Plain scalars a YAML 1.2 parser reads as null, a boolean or a number, not
- * as a string. A version such as 8.0.2 matches none of them.
+ * Plain scalars that pnpm's YAML reader, or a YAML 1.2 parser, reads as
+ * null, a boolean, a number or a date, not as a string: underscores, binary
+ * and signed forms included. A version such as 8.0.2 matches none of them.
  */
 const NOT_A_STRING = [
   /^(?:~|null|Null|NULL)$/u,
   /^(?:true|True|TRUE|false|False|FALSE)$/u,
-  /^[-+]?(?:\.\d+|\d+(?:\.\d*)?)(?:[eE][-+]?\d+)?$/u,
-  /^(?:0o[0-7]+|0x[\da-fA-F]+)$/u,
+  /^[-+]?(?:0b[01_]+|0o[0-7_]+|0x[\da-fA-F_]+|\d[\d_]*)$/u,
+  /^[-+]?(?:\.\d[\d_]*|\d[\d_]*(?:\.[\d_]*)?)(?:[eE][-+]?\d+)?$/u,
   /^(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/u,
+  /^\d{4}-\d\d?-\d\d?(?:[Tt\s].*)?$/u,
 ];
+
+/** A top-level key this reads or skips: unquoted, from an ASCII letter. */
+const TOP_LEVEL_KEY = /^[A-Za-z][\w-]*:(?: |$)/u;
 
 /**
  * A double-quoted YAML scalar, which reads as JSON in the forms it takes here.
@@ -82,11 +81,14 @@ const scalar = (text, where) => {
       throw refuse(where, `cannot read ${text}`);
     return text.slice(1, -1).replaceAll("''", "'");
   }
-  if (/\s#|: |^-\s/u.test(text)) {
-    throw refuse(where, `"${text}" holds a comment or a nested value`);
+  if (/\s#|: |^-\s|^[-:]$|:$/u.test(text)) {
+    throw refuse(
+      where,
+      `"${text}" holds a comment or a nested value; quote it`,
+    );
   }
-  if (/\s$/u.test(text)) {
-    throw refuse(where, `"${text}" ends in whitespace`);
+  if (/^\s|\s$/u.test(text)) {
+    throw refuse(where, `"${text}" starts or ends in whitespace; unsupported`);
   }
   if (NOT_A_STRING.some((literal) => literal.test(text))) {
     throw refuse(where, `"${text}" is not a string to a YAML parser; quote it`);
@@ -126,6 +128,12 @@ const mapping = (name, entries) => {
         );
       if (match === null) throw refuse(name, `"${entry}" is not key: value`);
       const key = scalar(match[1] ?? "", name);
+      if (!/^[A-Za-z@]/u.test(key)) {
+        throw refuse(
+          name,
+          `"${key}" is unsupported: a key starts with a letter, or quotes a scoped name`,
+        );
+      }
       if (keys.has(key)) throw refuse(name, `${key} appears twice`);
       keys.add(key);
       const text = match[2] ?? "";
@@ -145,6 +153,22 @@ const sequence = (name, entries) =>
   });
 
 /**
+ * A quoted or escaped key at the top level could name a policy block this
+ * would miss, so every top-level key must be plain.
+ * @param {ReadonlyArray<string>} lines
+ */
+const assertPlainTopLevel = (lines) => {
+  lines.forEach((line) => {
+    if (/^[^\s#]/u.test(line) && !TOP_LEVEL_KEY.test(line)) {
+      throw refuse(
+        "top level",
+        `"${line}" is unsupported; write the key unquoted`,
+      );
+    }
+  });
+};
+
+/**
  * Reads the blocks the shipped policy needs from pnpm-workspace.yaml text.
  * A block absent from the file is absent from the result.
  * @param {string} text
@@ -152,6 +176,7 @@ const sequence = (name, entries) =>
  */
 export const readPolicyBlocks = (text) => {
   const lines = text.split("\n");
+  assertPlainTopLevel(lines);
   return Object.fromEntries(
     BLOCKS.flatMap((name) => {
       const starts = lines.flatMap((line, index) =>
@@ -184,7 +209,7 @@ const isPlainObject = (value) => {
   return prototype === Object.prototype || prototype === null;
 };
 
-/** pnpm's parent-to-child delimiter in an override key, at its second character. */
+/** pnpm's parent-to-child delimiter in an override key: the `>` ends it. */
 const STEP = /[^ |@]>/u;
 
 /**
@@ -195,8 +220,10 @@ const STEP = /[^ |@]>/u;
  * @param {string} key
  */
 const overrideTarget = (key) => {
-  const delimiter = key.search(STEP);
-  const step = delimiter === -1 ? key : key.slice(delimiter + 2);
+  const delimiter = STEP.exec(key);
+  // The character before `>` may take two UTF-16 units, so slice past the match.
+  const step =
+    delimiter === null ? key : key.slice(delimiter.index + delimiter[0].length);
   if (STEP.test(step)) {
     throw refuse("overrides", `${key} names more than one parent`);
   }
@@ -213,6 +240,12 @@ const shippedOverrides = (overrides) => {
     Object.entries(overrides).map(([key, value]) => {
       if (key === "" || typeof value !== "string" || value === "") {
         throw refuse("overrides", `${key} must map a name to a version`);
+      }
+      if (/^(?:catalog:|\$)/u.test(value)) {
+        throw refuse(
+          "overrides",
+          `${key}: ${value} names this workspace, which an install project is not`,
+        );
       }
       if (overrideTarget(key).startsWith("@maiaos/")) {
         throw refuse("overrides", `${key} would replace a release package`);
@@ -240,30 +273,13 @@ const shippedBuildRefusals = (allowBuilds = {}) => {
   );
 };
 
-/** @param {unknown} exclude @returns {ReadonlyArray<string>} */
-const shippedExemptions = (exclude = []) => {
-  if (
-    !Array.isArray(exclude) ||
-    exclude.some((pattern) => typeof pattern !== "string" || pattern === "")
-  ) {
-    throw refuse("minimumReleaseAgeExclude", "must list package patterns");
-  }
-  return [
-    ...new Set([
-      .../** @type {ReadonlyArray<string>} */ (exclude).filter(
-        (pattern) => !DEVELOPMENT_ONLY_EXEMPTIONS.has(pattern),
-      ),
-      MAIA_PACKAGES,
-    ]),
-  ];
-};
-
 /**
  * The policy a release's install project ships, checked: a non-empty set of
- * overrides, none of which replaces a release package; the allowBuilds
- * refusals and none of its allowances; and the release-age exemptions of runtime packages with Maia's
- * own. It leaves out minimumReleaseAge, the owner's call, and refuses
- * patchedDependencies, which an install project cannot carry.
+ * overrides, none of which replaces a release package or names this
+ * workspace; the allowBuilds refusals and none of its allowances; and Maia's
+ * own release-age exemption alone. It leaves out minimumReleaseAge, the
+ * owner's call, and refuses patchedDependencies, which an install project
+ * cannot carry.
  * @param {Readonly<Record<string, unknown>>} workspace pnpm-workspace.yaml's blocks
  * @returns {ShippedPolicy}
  */
@@ -277,9 +293,7 @@ export const shippedPolicy = (workspace) => {
   }
   return {
     allowBuilds: shippedBuildRefusals(workspace.allowBuilds),
-    minimumReleaseAgeExclude: shippedExemptions(
-      workspace.minimumReleaseAgeExclude,
-    ),
+    minimumReleaseAgeExclude: [MAIA_PACKAGES],
     overrides: shippedOverrides(workspace.overrides),
   };
 };

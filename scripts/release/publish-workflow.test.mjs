@@ -2185,8 +2185,9 @@ visit(process.argv[1]);
 process.stdout.write(JSON.stringify(found));`;
 
 /**
- * The imports a script reaches, through its relative imports, that need an
- * install: anything but `node:`. Node parses each module, stripping a
+ * The static imports a script reaches, through its relative static imports,
+ * that need an install: anything but `node:`. A dynamic `import()` is not
+ * among them. Node parses each module, stripping a
  * TypeScript file's types as it does when it runs one, without running it,
  * so a specifier inside a string, such as a probe's source, is not one.
  * @param {string} script
@@ -2224,10 +2225,11 @@ const preInstallCommands = (name) => {
   ];
 };
 
-void test("a release job runs no script that imports a package before it installs them", () => {
+void test("a release job runs no script that statically imports a package before it installs them", () => {
   // test-linux and verify run the lifecycle check on a bare checkout, and
   // plan runs the identifier scan before its install; a package import
-  // there fails when a release publishes, and no earlier.
+  // there fails when a release publishes, and no earlier. This covers the
+  // static imports of the `.mjs` paths the commands name.
   const scripts = Object.keys(requireRecord(workflow.jobs)).flatMap((name) =>
     preInstallCommands(name).flatMap((run) =>
       [...run.matchAll(/[\w./-]*scripts\/[\w./-]+\.mjs/gu)].map(

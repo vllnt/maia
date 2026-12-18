@@ -509,7 +509,7 @@ const readWorkspace = (root) => {
   return /** @type {Record<string, unknown>} */ (workspace);
 };
 
-void test("the shipped install keeps every override, allowBuilds and release-age exemption of the repository", (context) => {
+void test("the shipped install keeps every override and build refusal of the repository, and exempts Maia's own packages from the release age", (context) => {
   // The install resolves without a lockfile and ships the lockfile it got:
   // canary.458 shipped tar 7.5.24, undici 8.10.2, minimatch 10.2.6 and
   // cross-spawn 7.0.6, each a release the repository overrides.
@@ -532,14 +532,9 @@ void test("the shipped install keeps every override, allowBuilds and release-age
   assert.equal(overrides["@google/genai>ws"], "8.23.0");
   assert.equal(overrides["@maiaos/protocol"], "file:/protocol.tgz");
   assert.deepEqual(written.allowBuilds, refusals(repository.allowBuilds));
-  // Development tools' exemptions stay home; Maia's own packages join.
-  const developmentOnly = new Set(["scriptc", "@scriptc/*", "@vllnt/*"]);
-  assert.deepEqual(written.minimumReleaseAgeExclude, [
-    .../** @type {ReadonlyArray<string>} */ (
-      repository.minimumReleaseAgeExclude
-    ).filter((pattern) => !developmentOnly.has(pattern)),
-    "@maiaos/*",
-  ]);
+  // Third-party packages keep pnpm's default wait; Maia's own skip it.
+  assert.deepEqual(written.minimumReleaseAgeExclude, ["@maiaos/*"]);
+  assert.equal(written.patchedDependencies, undefined);
   // The owner's call: no release age on the shipped install.
   assert.equal(written.minimumReleaseAge, undefined);
 });
