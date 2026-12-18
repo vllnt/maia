@@ -679,7 +679,6 @@ void test("the denylist reaches the two steps of the fork scan that scan", () =>
     [
       [],
       [],
-      [],
       ["MAIA_GEN_DENYLIST"],
       ["GITHUB_TOKEN", "HEAD_SHA"],
       ["BASE_SHA", "HEAD_SHA", "MAIA_GEN_DENYLIST"],
@@ -687,7 +686,7 @@ void test("the denylist reaches the two steps of the fork scan that scan", () =>
   );
 });
 
-void test("the fork scan runs two actions and four commands, each one named here", () => {
+void test("the fork scan runs two actions and three commands, each one named here", () => {
   const steps = forkSteps();
   assert.deepEqual(
     steps.map(({ run, uses }) =>
@@ -698,7 +697,6 @@ void test("the fork scan runs two actions and four commands, each one named here
     [
       "actions/checkout",
       "actions/setup-node",
-      'chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"',
       "node scripts/quality/genericity.mjs --self-test",
       'git fetch --no-tags --quiet origin "$HEAD_SHA"',
       'node scripts/quality/genericity.mjs --changes "$BASE_SHA...$HEAD_SHA" --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"',

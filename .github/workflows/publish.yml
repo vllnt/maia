@@ -496,14 +496,11 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           set-safe-directory: false
       - name: Install Node.js
-        timeout-minutes: 1
+        timeout-minutes: 2
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
-        timeout-minutes: 1
       - name: Install npm with OIDC dist-tag support
         timeout-minutes: 2
         run: npm install --global --ignore-scripts npm@11.21.0
@@ -759,9 +756,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
-        timeout-minutes: 1
       - name: Install npm with OIDC dist-tag support
         run: npm install --global --ignore-scripts npm@11.21.0
       - name: Move canary

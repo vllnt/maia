@@ -44,9 +44,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
-        timeout-minutes: 1
       # The planted fixture holds the canary term. This step fails when the
       # secret lacks it, so a secret that matches nothing never reads as a pass.
       - name: Check that the denylist detects the planted fixture

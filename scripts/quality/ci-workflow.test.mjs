@@ -600,17 +600,35 @@ const unprotectedNodeSetups = (files) =>
     }),
   );
 
+/**
+ * The jobs that set up Node.js without the write-access step, each with its
+ * reason: none runs Maia's Node runtime check, which refuses a runtime that
+ * group or others may write.
+ */
+const nodeWriteAccessLeftOut = Object.freeze({
+  "genericity-fork.yml: genericity":
+    "the fork scan runs the genericity script alone, and keeps its steps to the few it names",
+  "publish.yml: latest":
+    "the OIDC job runs npm and the publish script alone, and installs nothing else",
+  "publish.yml: publish":
+    "the OIDC job runs npm and the publish script alone, and installs nothing else",
+});
+
 // The ubuntu-26.04 image ships Node.js 24.24.0 in its tool cache with files
 // that group or others may write, setup-node uses that copy unchanged, and
-// the Node service refuses such a runtime.
-void test("every step that sets up Node.js is followed by the one that removes group and other write access", () => {
+// the Node service refuses such a runtime. A new job that sets up Node.js
+// either runs the step or joins the list above with its reason.
+void test("every step that sets up Node.js is followed by the one that removes group and other write access, or its job is left out with a reason", () => {
   const files = workflowFiles();
   assert.ok(
     files.some(({ parsed }) =>
       JSON.stringify(parsed).includes('"actions/setup-node@'),
     ),
   );
-  assert.deepEqual(unprotectedNodeSetups(files), []);
+  assert.deepEqual(
+    unprotectedNodeSetups(files).toSorted(),
+    Object.keys(nodeWriteAccessLeftOut).toSorted(),
+  );
 });
 
 void test("a job that sets up Node.js without removing write access is reported", () => {

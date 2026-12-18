@@ -2956,7 +2956,9 @@ the first attempt fails, so one dropped connection does not fail the job.
 Every step that sets up Node.js is followed by an inline step that removes
 group and other write access from the installation: a runner image can ship
 the pinned Node.js in its tool cache writable by group, and the Node service
-refuses a runtime another user could rewrite. The step is a `run:` command,
+refuses a runtime another user could rewrite. The jobs that never run the
+Node service (the fork scan, and the publish jobs that run npm alone) leave
+it out, each named with its reason in the CI workflow test. The step is a `run:` command,
 not a local action, so no workflow runs code from a checkout of another
 commit, such as the release commit publish checks out. The
 web E2E job (`web-e2e`) runs in four parts: three Playwright shards of the

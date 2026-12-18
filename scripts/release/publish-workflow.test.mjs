@@ -704,7 +704,6 @@ void test("moves canary, then latest, only after the release is recorded, then c
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
   assert.doesNotMatch(String(job.if), /vars\./u);
   assert.deepEqual(commandsOf("latest"), [
-    NODE_WRITE_ACCESS,
     PINNED_NPM,
     'node scripts/release/publish-npm.mjs canary --version "$VERSION"',
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
@@ -1021,7 +1020,6 @@ void test("the OIDC job check fails on an install step, a wider permission, anot
 
 void test("runs the publish steps in order: npm, digests, publish", () => {
   assert.deepEqual(commandsOf("publish"), [
-    NODE_WRITE_ACCESS,
     PINNED_NPM,
     LIST_CHECK,
     FILE_CHECK,
