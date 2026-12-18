@@ -2933,7 +2933,7 @@ browser flows, split by test count, and the agent collaboration primitives,
 which need neither the browser nor the web build. Each browser shard installs
 the browser while the web app, the Node and the CLI build; the install ends
 first, so caching it would not shorten the job. The tooling and package tests
-stay within their 10 minutes, and the
+stay within their 15 minutes, and the
 Node tests (`test-node`) run in nine shards with two Vitest workers each, split
 by measured file time ([test shards](./testing.mdx#test-shards)). The
 web suite has a job of its own (`test-web`), which a change that cannot affect

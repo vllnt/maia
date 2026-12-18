@@ -1007,8 +1007,8 @@ void test("the recorded tree is the tested commit's own, written where the uploa
   );
 });
 
-void test("the lint, quality and metrics jobs restore the newest Turbo cache; the test jobs restore none", () => {
-  ["lint", "quality", "metrics"].forEach((name) => {
+void test("the lint, quality, metrics and Node test jobs restore the newest Turbo cache; the other test jobs restore none", () => {
+  ["lint", "quality", "test-node", "metrics"].forEach((name) => {
     const cache = cacheConfiguration(
       workflowJob(name),
       "Restore Turborepo cache",
@@ -1022,10 +1022,12 @@ void test("the lint, quality and metrics jobs restore the newest Turbo cache; th
         "turbo-${{ runner.os }}-\n",
     );
   });
-  // A cold build of the test jobs' packages is shorter than the restore.
+  // A restore takes 3 to 4 s; each Node shard built its packages cold in 26
+  // to 46 s (run 50189228668). The other test jobs restore none until a
+  // measurement shows a restore pays for them.
   assert.deepEqual(
     turboCacheSteps().map(({ name }) => name),
-    ["lint", "quality", "quality", "metrics"],
+    ["lint", "quality", "quality", "test-node", "metrics"],
   );
 
   testJobs.forEach((name) => {
@@ -1054,6 +1056,88 @@ void test("only a push to main saves the Turbo cache, last, from the quality job
     key: exactCacheKey,
     path: ".cache/turbo",
   });
+  // The cache holds no test result, so a job that restores it runs every
+  // test: the one job that saves it never runs a test task.
+  steps
+    .flatMap(({ run }) => [...String(run).matchAll(/turbo run ([^\n]*)/gu)])
+    .flatMap(([, tasks]) => String(tasks).split(/\s+/u))
+    .forEach((task) => {
+      assert.ok(!/(?:^|#)test(?::|$)/u.test(task), task);
+    });
+});
+
+const sessionBrowser = {
+  key: "chromium-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/browsers.json') }}",
+  path: "~/.cache/ms-playwright",
+};
+const installSessionBrowser =
+  "pnpm --filter @maiaos/node exec playwright-core install chromium-headless-shell";
+
+/** The named steps of a job, in its order. @param {string} job @param {ReadonlyArray<string>} names */
+const stepOrder = (job, names) =>
+  workflowSteps(workflowJob(job))
+    .map(({ name }) => String(name))
+    .filter((name) => names.includes(name));
+
+void test("the Node test shards restore the Session browser before they install it", () => {
+  const job = workflowJob("test-node");
+  assert.deepEqual(
+    cacheConfiguration(job, "Restore the Session browser", restoreCacheAction),
+    sessionBrowser,
+  );
+  // The install finds a restored browser in place and fetches a missing one.
+  assert.equal(
+    workflowStep(job, "Install the Session browser").run,
+    installSessionBrowser,
+  );
+  // The key hashes a file the dependency install writes.
+  const order = [
+    "Install dependencies",
+    "Restore the Session browser",
+    "Install the Session browser",
+    "Run package tests",
+  ];
+  assert.deepEqual(stepOrder("test-node", order), order);
+});
+
+void test("a push to main saves a missed Session browser key from the quality job", () => {
+  // A push to main skips test-node once its merge group tested the tree.
+  const job = workflowJob("quality");
+  const missed =
+    "${{ github.event_name == 'push' && steps.browser.outputs.cache-hit != 'true' }}";
+  const lookup = workflowStep(job, "Look up the Session browser");
+  assert.equal(lookup.id, "browser");
+  assert.equal(lookup.if, "${{ github.event_name == 'push' }}");
+  assert.deepEqual(
+    cacheConfiguration(job, "Look up the Session browser", restoreCacheAction),
+    { ...sessionBrowser, "lookup-only": true },
+  );
+  const install = workflowStep(job, "Install the Session browser");
+  assert.deepEqual([install.if, install.run], [missed, installSessionBrowser]);
+  assert.equal(workflowStep(job, "Save the Session browser").if, missed);
+  assert.deepEqual(
+    cacheConfiguration(job, "Save the Session browser", saveCacheAction),
+    sessionBrowser,
+  );
+});
+
+void test("the quality job alone saves the Session browser, after the install it keys on", () => {
+  assert.deepEqual(
+    cacheSteps()
+      .filter(({ step }) => String(step.uses) === saveCacheAction)
+      .filter(
+        ({ step }) => requireRecord(step.with).path === sessionBrowser.path,
+      )
+      .map(({ name }) => name),
+    ["quality"],
+  );
+  const order = [
+    "Install dependencies",
+    "Look up the Session browser",
+    "Install the Session browser",
+    "Save the Session browser",
+  ];
+  assert.deepEqual(stepOrder("quality", order), order);
 });
 
 void test("scopes a push against the last passing commit and a merge group against its base, found once", () => {
