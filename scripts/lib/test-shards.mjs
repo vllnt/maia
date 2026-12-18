@@ -136,9 +136,10 @@ export const fileTimeSums = (reports, weights, limit = 60) => {
   const sums = reports.map((report) => {
     const times = fileTimes(report);
     const speed = median(
-      times
-        .filter(([file]) => Object.hasOwn(weights, file) && weights[file] > 0)
-        .map(([file, seconds]) => seconds / (weights[file] ?? 1)),
+      times.flatMap(([file, seconds]) => {
+        const weight = Object.hasOwn(weights, file) ? weights[file] : 0;
+        return weight !== undefined && weight > 0 ? [seconds / weight] : [];
+      }),
     );
     const total = times.reduce((sum, [, seconds]) => sum + seconds, 0);
     return Math.round((total / speed) * 10) / 10;
