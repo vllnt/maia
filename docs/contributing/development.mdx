@@ -175,6 +175,21 @@ turns on. The projects that predate a check are listed in
 `scripts/quality/lint-policy-baseline.json`, and that list only shrinks;
 `pnpm lint:policy` fails on a new one.
 
+### Baselines never grow
+
+A legacy baseline lists the code that predates a rule. The rule's own check
+holds the code to the baseline, and `node scripts/quality/shrink-only.mjs`
+holds the baseline to its version at the merge base, so a change cannot add
+a violation and raise the baseline to match. It reads
+`lint-policy-baseline.json` (its findings and rule ledgers),
+`dependency-graph-baseline.json`, `reachable-files-baseline.json` and
+`native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
+count above the base's, fails with the file and the entry: fix the code,
+never the baseline. A new baseline file passes, and a scriptc upgrade
+re-seeds the native counts. `pnpm check:static` and the quick checks run
+it, with the base the known host failures use. The known host failures and
+the instruction budgets keep their own base checks.
+
 ### Lean-development check
 
 `pnpm check:static` (so CI too) runs `node scripts/quality/lean-development.mjs`.
@@ -1621,6 +1636,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Path references ([check](#path-references-check))                                                              | -            | yes                   | static checks                                                                      |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
 | Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
+| Shrink-only baselines ([baselines never grow](#baselines-never-grow))                                          | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
 | Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |

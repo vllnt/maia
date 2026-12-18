@@ -75,6 +75,7 @@ void test("documentation changes run the format and policy checks", () => {
       "add harness",
       "test quarantine",
       "known test failures",
+      "shrink-only baselines",
       "catalog lock",
       "growth budget",
     ],
@@ -114,7 +115,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     reason: "cli",
   });
   const packages = steps.at(-3);
-  assert.deepEqual(steps.map(({ name }) => name).slice(14), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(15), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "exact metrics",
@@ -136,7 +137,7 @@ void test("a suite over the CI-only size runs its related tests, and CI its whol
     names: ["@maiaos/cli", "@maiaos/node"],
     reason: "cli",
   });
-  assert.deepEqual(steps.map(({ name }) => name).slice(14), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(15), [
     "tooling tests",
     "packages: lint, typecheck, build",
     "packages: test (@maiaos/node in CI, related tests here)",
@@ -164,7 +165,7 @@ void test("a change to the large suite's package alone runs no turbo test task",
     names: ["@maiaos/node"],
     reason: "node",
   });
-  assert.deepEqual(node.map(({ name }) => name).slice(14, 17), [
+  assert.deepEqual(node.map(({ name }) => name).slice(15, 18), [
     "tooling tests",
     "packages: lint, typecheck, build",
     "related tests",
@@ -275,6 +276,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "add harness",
       "test quarantine",
       "known test failures",
+      "shrink-only baselines",
       "catalog lock",
       "tooling lint",
       "tooling typecheck",
@@ -292,7 +294,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     reason: "scripts",
     tooling: true,
   });
-  assert.deepEqual(steps.map(({ name }) => name).slice(14), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(15), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
@@ -435,7 +437,7 @@ void test("the tooling tests step refuses a test:tooling script without the conc
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
   assert.deepEqual(steps[0]?.arguments, ["format:check"]);
-  assert.deepEqual(steps.map(({ name }) => name).slice(14), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(15), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
