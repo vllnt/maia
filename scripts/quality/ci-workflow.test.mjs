@@ -1100,6 +1100,26 @@ void test("the Node test shards restore the Session browser before they install 
   assert.deepEqual(stepOrder("test-node", order), order);
 });
 
+void test("the Node shards build their packages without the shard argument, then run the test task alone", () => {
+  // Turbo hashes a run's pass-through arguments into every task of the run,
+  // so a build inside the sharded command never matched the cache the
+  // quality job saves (run 50198148957).
+  assert.equal(
+    workflowStep(workflowJob("test-node"), "Build the Node's packages").run,
+    `${scopeScript} --include @maiaos/node turbo run build`,
+  );
+  const order = [
+    "Restore Turborepo cache",
+    "Install dependencies",
+    "Build the Node's packages",
+    "Run package tests",
+  ];
+  assert.deepEqual(stepOrder("test-node", order), order);
+  matrixEntries("test-node").forEach(({ command }) => {
+    assert.match(String(command), / turbo run test --only -- --shard=/u);
+  });
+});
+
 void test("a push to main saves a missed Session browser key from the quality job", () => {
   // A push to main skips test-node once its merge group tested the tree.
   const job = workflowJob("quality");
@@ -1862,7 +1882,7 @@ void test("test shards together run exactly the pnpm test gate", () => {
   nodeShards.forEach((command, index) => {
     assert.equal(
       command,
-      `${scopeScript} --include @maiaos/node turbo run test -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
+      `${scopeScript} --include @maiaos/node turbo run test --only -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
     );
   });
   const shards = testJobs

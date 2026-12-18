@@ -589,23 +589,23 @@ jobs:
       matrix:
         include:
           - shard: node 1/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=1/9
           - shard: node 2/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=2/9
           - shard: node 3/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=3/9
           - shard: node 4/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=4/9
           - shard: node 5/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=5/9
           - shard: node 6/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=6/9
           - shard: node 7/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=7/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=7/9
           - shard: node 8/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=8/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=8/9
           - shard: node 9/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=9/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=9/9
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -665,6 +665,12 @@ jobs:
           path: ~/.cache/ms-playwright
       - name: Install the Session browser
         run: pnpm --filter @maiaos/node exec playwright-core install chromium-headless-shell
+      # Turbo hashes a run's pass-through arguments into every task of the
+      # run, so a build inside the sharded test command would never match
+      # the cache (run 50198148957). The packages build here, without them,
+      # and the shard command runs the test task alone (--only).
+      - name: Build the Node's packages
+        run: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run build
       - name: Run package tests
         # The Session browser tests fail instead of skipping without Chromium.
         env:
