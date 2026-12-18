@@ -11,18 +11,15 @@ export const isProfileName = (profile: string): boolean =>
   PROFILE_PATTERN.test(profile);
 
 /**
- * The profile a `maia-node` command line selects, resolved once at start and
- * passed down: the value after its `--profile`, else `MAIA_PROFILE`
- * (`variable`), else `default`. Undefined when the selected name breaks the
- * naming rule; the command line's own parser reports a `--profile` given
- * without a value.
+ * The profile a `maia-node` process runs for, resolved once at start and
+ * passed down: `given`, its own `--profile` (`ownProfileOption`), else
+ * `MAIA_PROFILE` (`variable`), else `default`. Undefined when the selected
+ * name breaks the naming rule.
  */
 export const selectProfile = (
-  arguments_: readonly string[],
+  given?: string,
   variable?: string,
 ): string | undefined => {
-  const flag = arguments_.indexOf("--profile");
-  const given = flag === -1 ? undefined : arguments_[flag + 1];
   const selected =
     given ?? (variable === undefined || variable === "" ? "default" : variable);
   return isProfileName(selected) ? selected : undefined;

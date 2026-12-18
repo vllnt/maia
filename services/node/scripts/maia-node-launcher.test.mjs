@@ -143,6 +143,10 @@ test("a named profile's own runtime.root moves the cache, and one without a file
   expect(start(staged, {}, ["--profile", "c"]).cache).toMatch(
     new RegExp(`^${join(shared, "compile-cache")}`, "u"),
   );
+  // remote install's --profile names the remote target, not this process.
+  expect(
+    start(staged, {}, ["remote", "install", "--local", "--profile", "b"]).cache,
+  ).toMatch(new RegExp(`^${join(shared, "compile-cache")}`, "u"));
 });
 
 test.each([

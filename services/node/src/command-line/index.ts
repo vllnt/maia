@@ -7,6 +7,7 @@ export {
   type NodeCliSuccessResult,
   type NodeHelpResult,
   type NodeVersionResult,
+  ownProfileOption,
   runNodeCli,
   type RunNodeCliOptions,
 } from "./node-cli.js";

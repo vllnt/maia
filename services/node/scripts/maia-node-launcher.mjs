@@ -49,11 +49,17 @@ const read = (path) => {
 };
 // The Node checks the whole file at start; here a line each is enough.
 const home = resolve(process.env.MAIA_HOME ?? join(homedir(), ".maia"));
-// The profile as the Node selects it: --profile, then MAIA_PROFILE, then
-// default. A named profile reads its own file when it has one.
-const flag = process.argv.indexOf("--profile");
+// The profile as the Node selects it: the start's or state check's own
+// --profile, then MAIA_PROFILE, then default; a command group's --profile,
+// such as remote install's, names its target. A named profile reads its own
+// file when it has one.
+const words = process.argv.slice(2);
+const first = words[0] === "--json" ? words[1] : words[0];
+const forThisProcess =
+  first === undefined || first.startsWith("-") || first === "state";
+const flag = forThisProcess ? words.indexOf("--profile") : -1;
 const profile =
-  (flag === -1 ? undefined : process.argv[flag + 1]) ??
+  (flag === -1 ? undefined : words[flag + 1]) ??
   (process.env.MAIA_PROFILE || "default");
 const own = join(home, "profiles", profile, "config.toml");
 const file =

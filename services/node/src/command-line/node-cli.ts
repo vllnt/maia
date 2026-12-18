@@ -537,6 +537,24 @@ const parseArguments = (
     : taken;
 };
 
+/**
+ * The `--profile` a command line gives this process: the Node start's or
+ * `state check`'s. A command group's `--profile`, such as `remote install
+ * --profile <name>`, names the group's target, so it gives none.
+ */
+export const ownProfileOption = (
+  given: readonly string[],
+): string | undefined => {
+  const arguments_ = jsonAfterGroup(given);
+  const first = arguments_[0] ?? "";
+  if (first !== "state" && COMMAND_GROUPS.has(first)) return undefined;
+  const parsed = parseArguments(arguments_);
+  return "command" in parsed &&
+    (parsed.command === "desktop" || parsed.command === "state-check")
+    ? parsed.profile
+    : undefined;
+};
+
 type ErrorReport = {
   readonly error: ProtocolError;
   readonly exitCode?: number;

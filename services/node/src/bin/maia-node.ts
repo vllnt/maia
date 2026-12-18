@@ -10,6 +10,7 @@ import { readHeadlessApprovals } from "../approval/index.js";
 import {
   INVALID_PROFILE_MESSAGE,
   isInformationalCommand,
+  ownProfileOption,
   selectProfile,
 } from "../command-line/index.js";
 import {
@@ -141,7 +142,7 @@ if (process.versions.node === runtime.nodeVersion) {
   // Resolve the profile once, here: its config.toml gives the settings, and
   // the command line runs for it.
   const start = Effect.flatMap(profileVariable, (variable) => {
-    const profile = selectProfile(arguments_, variable);
+    const profile = selectProfile(ownProfileOption(arguments_), variable);
     if (profile === undefined && !informational)
       return Effect.sync(() => {
         io.stderr(`${INVALID_PROFILE_MESSAGE}\n`);
