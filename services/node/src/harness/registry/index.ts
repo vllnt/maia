@@ -1,9 +1,4 @@
-export {
-  ACP_ENTRIES,
-  type AcpEntry,
-  ANTIGRAVITY_ACP_ENTRY,
-  GROK_CLI_ACP_ENTRY,
-} from "./acp.js";
+export { ACP_ENTRIES } from "./acp.js";
 export {
   commandsAt,
   declareCapabilities,

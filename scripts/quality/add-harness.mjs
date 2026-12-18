@@ -18,8 +18,9 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  *
  * - `adapter`: a folder under services/node/src/harness/ registers the id
  *   (`declareCapabilities` and an `id: "<id>"` literal), or the id is an
- *   entry of the ACP registry (`ACP_ENTRIES` in harness/registry/acp.ts,
- *   `id: EXECUTOR_IDS.<key>`) and the generic adapter in harness/acp/
+ *   entry of the ACP registry (`ACP_ENTRIES` in harness/registry/acp.ts, with
+ *   `id: EXECUTOR_IDS.<key>` in the entry's folder under executors/ that the
+ *   registry imports) and the generic adapter in harness/acp/
  *   registers its entries (H4).
  * - `registry`: the id sits in `EXECUTOR_IDS` and the Node registers it
  *   through an adapter folder or the generic ACP adapter.
@@ -77,6 +78,7 @@ const POLICY = "packages/protocol/src/executor/policy.ts";
 const HARNESS = "services/node/src/harness";
 const ACP_REGISTRY = `${HARNESS}/registry/acp.ts`;
 const ACP_ADAPTER = `${HARNESS}/acp`;
+const EXECUTORS = "services/node/src/executors";
 const FIXTURES = `${HARNESS}/replay/fixtures`;
 const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
 const TEST_EXECUTOR = "services/node/src/testing/echo-executor.ts";
@@ -126,14 +128,33 @@ const adaptersOf = (root) =>
   );
 
 /**
+ * The text of the executor folders the ACP registry imports, which hold
+ * the entries it lists; a folder the registry does not import adds nothing. @param {string} root @param {string} registry
+ */
+const importedExecutorSources = (root, registry) =>
+  [
+    ...registry.matchAll(
+      /from "\.\.\/\.\.\/executors\/([a-z][a-z0-9-]*)\/index\.js"/gu,
+    ),
+  ]
+    .map((match) => `${EXECUTORS}/${match[1] ?? ""}`)
+    .flatMap((folder) =>
+      adapterSources(root, folder).map(
+        (path) => readText(root, `${folder}/${path}`) ?? "",
+      ),
+    )
+    .join("\n");
+
+/**
  * The ACP registry's entries, or undefined when the file declares no
  * `ACP_ENTRIES`: each entry's id (by its `EXECUTOR_IDS` key) and command,
- * wherever in the file the entry sits.
+ * wherever in the file, or in an executor folder it imports, the entry sits.
  * @param {string} root @param {ReadonlyMap<string, string>} idsByKey
  */
 const acpEntriesOf = (root, idsByKey) => {
-  const entries = readText(root, ACP_REGISTRY) ?? "";
-  if (!/export const ACP_ENTRIES\b/u.test(entries)) return;
+  const registry = readText(root, ACP_REGISTRY) ?? "";
+  if (!/export const ACP_ENTRIES\b/u.test(registry)) return;
+  const entries = `${registry}\n${importedExecutorSources(root, registry)}`;
   return {
     commands: [...entries.matchAll(/\bcommand:\s*"([^"]+)"/gu)].map(
       (match) => match[1] ?? "",
@@ -165,7 +186,7 @@ const acpAdapterNames = (root, { acp, ids }) => {
       .filter((name) => text.includes(`"${name}"`))
       .map(
         (name) =>
-          `${ACP_ADAPTER}/${path}: [acp] ${name}: the generic ACP adapter names it; keep an ACP CLI's facts in its entry in ${ACP_REGISTRY}`,
+          `${ACP_ADAPTER}/${path}: [acp] ${name}: the generic ACP adapter names it; keep an ACP CLI's facts in its entry, which ${ACP_REGISTRY} lists`,
       );
   });
 };
