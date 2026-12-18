@@ -9,16 +9,6 @@
       "fix": "FLAKE-PI-PROBE",
       "quarantined": "2026-12-05",
       "expires": "2026-12-19"
-    },
-    {
-      "package": "@maiaos/node",
-      "file": "services/node/src/runtime/process/resource/resource.integration.test.ts",
-      "test": "darwin-arm64 native process host > delivers HUP through the PTY after resetting inherited child signals",
-      "reason": "On the macOS runner the child sometimes exits with code 1 instead of SIGHUP: 2 merge groups failed on it and passed when queued again with the same tree (4 and 5 December 2026).",
-      "owner": "lane-runtime",
-      "fix": "FLAKE-HUP",
-      "quarantined": "2026-12-05",
-      "expires": "2026-12-19"
     }
   ]
 }
