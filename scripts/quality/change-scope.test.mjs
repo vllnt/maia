@@ -40,8 +40,10 @@ import {
   runChangeScope,
   runGit,
   runTestedMode,
+  scopedTurboArguments,
   scopeForPaths,
   selectPackages,
+  unknownScopeVariable,
 } from "./change-scope.mjs";
 import { planGate } from "./check-changed.mjs";
 
@@ -1799,6 +1801,63 @@ void test("the turbo mode runs selected packages and skips an empty selection", 
     assert.equal(run(["--include", "a"]), 0);
     assert.match(messages.join("\n"), /Skipping turbo run probe/u);
     assert.equal(run([]), 0);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("an unknown scope runs every package the options allow, and refuses options that leave none", (context) => {
+  const root = createWorkspace();
+  const messages = collectInfo(context);
+  try {
+    // Nothing changed since main, so the diff alone selects no package.
+    const run = (/** @type {ReadonlyArray<string>} */ options) =>
+      runChangeScope({
+        arguments_: ["--base", "main", ...options, "turbo", "run", "probe"],
+        environment: { [unknownScopeVariable]: "true" },
+        root,
+      });
+    assert.equal(run(["--exclude", "c"]), 0);
+    assert.doesNotMatch(messages.join("\n"), /Skipping turbo/u);
+    assert.match(
+      messages.join("\n"),
+      /every package \(the scope job did not succeed\)/u,
+    );
+    assert.throws(
+      () => run(["--include", "d"]),
+      /turbo run probe: its --include and --exclude options leave no workspace package/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("every package's scope hands Turbo each allowed package, and no package's scope nothing", () => {
+  const root = createWorkspace();
+  try {
+    const options = parseScopeArguments([
+      "--exclude",
+      "c",
+      "turbo",
+      "run",
+      "probe",
+    ]);
+    assert.deepEqual(
+      scopedTurboArguments({
+        options,
+        root,
+        scope: { kind: "all", reason: "the scope job did not succeed" },
+      }),
+      ["run", "probe", "--filter=a", "--filter=b"],
+    );
+    assert.equal(
+      scopedTurboArguments({
+        options,
+        root,
+        scope: { kind: "none", reason: "0 changed path(s) touch no package" },
+      }),
+      undefined,
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

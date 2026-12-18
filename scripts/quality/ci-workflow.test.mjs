@@ -27,8 +27,16 @@ import { titleVariable } from "./change-guard.mjs";
 import {
   baseVariable,
   changedPathsFor,
+  filteredTurboArguments,
+  jobScope,
+  listWorkspacePackages,
   mergeGroupBaseVariable,
+  parseScopeArguments,
   planForPaths,
+  runGit,
+  scopedTurboArguments,
+  selectPackages,
+  unknownScopeVariable,
 } from "./change-scope.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -61,6 +69,8 @@ const pushBase =
   "${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}";
 /** The base of the static job's push guard: without the scope job's, the commit before the push. */
 const pushGuardBase = "${{ needs.scope.outputs.base || github.event.before }}";
+/** "true" in a job whose scope job did not succeed. */
+const unknownScope = "${{ needs.scope.result != 'success' }}";
 /** Every result a scope job that did not succeed can leave. */
 const unknownScopeResults = ["failure", "cancelled", ""];
 
@@ -1172,6 +1182,104 @@ void test("a scheduled Node shard builds and runs its Vitest shard, whatever a s
   });
 });
 
+/** The jobs that read the change again, each command with the environment it runs in. */
+const rescopedCommands = () => {
+  const quality = workflowStep(workflowJob("quality"), "Typecheck and build");
+  return [
+    ...["lint", "test", "test-web"].flatMap((name) =>
+      matrixEntries(name).map(({ command }) => ({
+        command: String(command),
+        name,
+        variables: requireRecord(workflowJob(name).env),
+      })),
+    ),
+    {
+      command: String(quality.run),
+      name: "quality",
+      variables: requireRecord(quality.env),
+    },
+  ].filter(({ command }) => command.includes("change-scope.mjs"));
+};
+
+/**
+ * A job's environment when the scope job left `result`, with a base whose
+ * diff selects no package: the commit checked out.
+ * @param {Readonly<Record<string, unknown>>} variables @param {string} result
+ */
+const failedScopeEnvironment = (variables, result) => {
+  const head = runGit(repositoryRoot, ["rev-parse", "HEAD"]).stdout.trim();
+  return {
+    ...Object.fromEntries(
+      Object.entries(variables).map(([key, value]) => [
+        key,
+        value === pushBase
+          ? head
+          : String(
+              evaluateCondition(
+                value,
+                { ["needs.scope.result"]: result },
+                false,
+              ),
+            ),
+      ]),
+    ),
+    ["GITHUB_EVENT_NAME"]: "merge_group",
+  };
+};
+
+/**
+ * What change-scope hands Turborepo for a job's command when the scope job
+ * left `result`, over a diff that selects no package.
+ * @param {Readonly<{ command: string; variables: Readonly<Record<string, unknown>> }>} job
+ * @param {string} result
+ */
+const turboUnder = ({ command, variables }, result) => {
+  const environment = failedScopeEnvironment(variables, result);
+  const words = command.split(" ");
+  const options = parseScopeArguments(
+    words.slice(words.indexOf("scripts/quality/change-scope.mjs") + 1),
+  );
+  const scope = jobScope({
+    changes: changedPathsFor({ environment, root: repositoryRoot }),
+    environment,
+    root: repositoryRoot,
+  });
+  return {
+    options,
+    turbo: scopedTurboArguments({ options, root: repositoryRoot, scope }),
+  };
+};
+
+void test("after a failed scope job, every job that reads the change again runs every package its options allow", () => {
+  // Such a job read a diff that could select no package and pass with no
+  // task run. MAIA_SCOPE_UNKNOWN makes change-scope select every package.
+  const jobs = rescopedCommands();
+  assert.deepEqual(
+    jobs.map(({ name }) => name),
+    ["lint", "lint", "test", "test-web", "quality"],
+  );
+  const allNames = listWorkspacePackages(repositoryRoot, []).map(
+    ({ name }) => name,
+  );
+  jobs.forEach((job) => {
+    // With a scope, the same diff selects nothing: the job skips Turbo.
+    assert.equal(turboUnder(job, "success").turbo, undefined, job.command);
+    unknownScopeResults.forEach((result) => {
+      const { options, turbo } = turboUnder(job, result);
+      const every = selectPackages(
+        { kind: "all", reason: "" },
+        { allNames, exclude: options.exclude, include: options.include },
+      );
+      assert.ok(every.all || every.names.length > 0, job.command);
+      assert.deepEqual(
+        turbo,
+        filteredTurboArguments(options.turboArguments, every),
+        `${job.command}: scope ${result}`,
+      );
+    });
+  });
+});
+
 void test("a push to main saves a missed Session browser key from the quality job", () => {
   // A push to main skips test-node once its merge group tested the tree.
   const job = workflowJob("quality");
@@ -1240,12 +1348,15 @@ void test("scopes a push against the last passing commit and a merge group again
 void test("the jobs that run change-scope read the base the scope job found", () => {
   assert.deepEqual(
     workflowStep(workflowJob("quality"), "Typecheck and build").env,
-    { [baseVariable]: pushBase },
+    { [baseVariable]: pushBase, [unknownScopeVariable]: unknownScope },
   );
   // The Node shards read no diff: their job's condition decides.
   assert.equal(workflowJob("test-node").env, undefined);
   ["lint", "test", "test-web"].forEach((name) => {
-    assert.deepEqual(workflowJob(name).env, { [baseVariable]: pushBase });
+    assert.deepEqual(workflowJob(name).env, {
+      [baseVariable]: pushBase,
+      [unknownScopeVariable]: unknownScope,
+    });
   });
 });
 

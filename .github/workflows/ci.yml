@@ -44,7 +44,10 @@ env:
 # do not wait for the quality jobs, so a lint failure does not skip them. A
 # scope job that does not succeed (it fails, is cancelled or overruns) skips
 # nothing: every job below runs every check, as if every scope output were
-# true, and says so (.github/actions/unknown-scope). So a skipped check always
+# true, and says so (.github/actions/unknown-scope). A job that reads the
+# change again gets MAIA_SCOPE_UNKNOWN=true then, so change-scope selects every
+# package instead of a diff that could select none; the Node shards read no
+# change at all. So a skipped check always
 # means the change cannot affect it. A push to main whose commits passing pull
 # request or merge group runs already tested also skips the test jobs (the
 # tested output).
@@ -210,6 +213,7 @@ jobs:
     # pull request diffs its merge commit and reads no base.
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+      MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -314,6 +318,7 @@ jobs:
       - name: Typecheck and build
         env:
           MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+          MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
         run: node scripts/quality/change-scope.mjs turbo run typecheck build
       # A pull request run tests the merge with its base, so a canary of the
       # branch head needs this record that the tested tree is the head's.
@@ -537,6 +542,7 @@ jobs:
     timeout-minutes: 15
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+      MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -690,6 +696,7 @@ jobs:
     timeout-minutes: 20
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+      MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
