@@ -141,7 +141,7 @@ const PRIVATE_WEBHOOK =
  * loopback and network, which a client on another machine may not reach
  * itself. A person on the Node's machine adds one; a paired client never does.
  */
-const addsPrivateWebhook = (parameters: object): boolean => {
+export const addsPrivateWebhook = (parameters: object): boolean => {
   const change: unknown = Reflect.get(parameters, "change");
   if (typeof change !== "object" || change === null) return false;
   if (Reflect.get(change, "kind") !== "add") return false;

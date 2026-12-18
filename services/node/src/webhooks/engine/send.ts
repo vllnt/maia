@@ -89,6 +89,19 @@ const post = (
     Effect.provide(clientLayer(services.fetch(claimed.spec.allowPrivate))),
   );
 
+/** Connector refusals of the hook's own address: another attempt meets the same refusal. */
+const FINAL_CONNECTOR_CODES: ReadonlySet<string> = new Set([
+  "address_refused",
+  "insecure_destination",
+  "invalid_url",
+]);
+
+/** A refusal of the destination parks at once; any other failure retries. */
+const settlementOfFailure = (errorClass: string): Settlement =>
+  FINAL_CONNECTOR_CODES.has(errorClass)
+    ? { errorClass, kind: "dead" }
+    : retry(errorClass);
+
 /** The connector's code, found through the HTTP client's error wrapping. */
 const failureClass = (error: unknown): string => {
   if (error instanceof ConnectorError) return error.code;
@@ -124,7 +137,9 @@ const signedBodyOf = (
  * A webhook stored before the signing rule may name any variable. The Node
  * reads no name that a new webhook could not carry, so such a delivery parks as
  * `secret_refused` with the environment untouched. A value under the
- * protocol's fewest bytes never signs: it settles as a missing one does.
+ * protocol's fewest bytes never signs: it settles as a missing one does. A
+ * destination the policy refuses parks after one attempt, as
+ * `address_refused`, `insecure_destination` or `invalid_url`.
  */
 export const sendDelivery = (
   services: SendServices,
@@ -142,6 +157,8 @@ export const sendDelivery = (
     const signed = signedBodyOf(services, claimed, { nowMilliseconds, secret });
     return yield* post(services, claimed, signed).pipe(
       Effect.map(settlementOfStatus),
-      Effect.catch((error) => Effect.succeed(retry(failureClass(error)))),
+      Effect.catch((error) =>
+        Effect.succeed(settlementOfFailure(failureClass(error))),
+      ),
     );
   });

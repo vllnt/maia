@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyAddress, refusalOf } from "./address.js";
+import { canonicalAddress, classifyAddress, refusalOf } from "./address.js";
 
 describe("classifyAddress", () => {
   it.each([
@@ -48,6 +48,20 @@ describe("classifyAddress", () => {
   });
 });
 
+describe("canonicalAddress", () => {
+  it("writes each address one way, an IPv4-mapped one as its IPv4", () => {
+    expect(canonicalAddress("93.184.216.34")).toBe("93.184.216.34");
+    expect(canonicalAddress("::ffff:93.184.216.34")).toBe("93.184.216.34");
+    expect(canonicalAddress("::ffff:5db8:d822")).toBe("93.184.216.34");
+    expect(canonicalAddress("2606:4700:4700::1111")).toBe(
+      "2606:4700:4700:0:0:0:0:1111",
+    );
+    expect(canonicalAddress("2606:4700:4700:0::01111")).toBeUndefined();
+    expect(canonicalAddress("fe80::1%eth0")).toBe("fe80:0:0:0:0:0:0:1");
+    expect(canonicalAddress("receiver.example")).toBeUndefined();
+  });
+});
+
 describe("refusalOf", () => {
   const strict = { allowPrivate: false, secure: true };
   it("allows public addresses over HTTPS", () => {
@@ -86,6 +100,18 @@ describe("refusalOf", () => {
         ).toBeUndefined();
       },
     );
+  });
+  it("counts the Node's own interface addresses as loopback", () => {
+    const own = new Set(["93.184.216.34"]);
+    expect(refusalOf(["93.184.216.34"], { ...strict, own })).toBe(
+      "address_refused",
+    );
+    expect(refusalOf(["::ffff:93.184.216.34"], { ...strict, own })).toBe(
+      "address_refused",
+    );
+    expect(
+      refusalOf(["93.184.216.34"], { allowPrivate: true, own, secure: false }),
+    ).toBeUndefined();
   });
   it("refuses an empty answer", () => {
     expect(refusalOf([], strict)).toBe("address_refused");

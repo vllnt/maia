@@ -17,6 +17,7 @@ import {
 } from "./caller-operations.js";
 import { successResponse } from "./executor.js";
 import {
+  addsPrivateWebhook,
   makePairingCredentialRequestExecutor,
   type PairingSecretPrincipal,
 } from "./pairing-executor.js";
@@ -672,6 +673,29 @@ describe("pairing credential request executor", () => {
       expect(calls).toEqual({ delegate: [], redeem: [] });
     });
 
+    it("counts a webhook add whose allowPrivate is missing or not a boolean as private, so it fails closed", () => {
+      const { allowPrivate: _dropped, ...unset } = webhookSpec(
+        false,
+        "https://receiver.example/hook",
+      );
+      [
+        unset,
+        { ...unset, allowPrivate: "false" },
+        { ...unset, allowPrivate: 0 },
+      ].forEach((spec) => {
+        expect(addsPrivateWebhook({ change: { kind: "add", spec } })).toBe(
+          true,
+        );
+      });
+      expect(addsPrivateWebhook({ change: { kind: "add" } })).toBe(true);
+      expect(
+        addsPrivateWebhook({
+          change: { kind: "add", spec: { ...unset, allowPrivate: false } },
+        }),
+      ).toBe(false);
+      expect(addsPrivateWebhook({ change: { kind: "remove" } })).toBe(false);
+    });
+
     it("delegates an operator's public webhook and its changes to an existing one", async () => {
       const { calls, run } = fixture(operator);
       await Promise.all(
@@ -679,11 +703,23 @@ describe("pairing credential request executor", () => {
           ...add(false, "https://receiver.example/hook"),
           webhookChange("remove"),
           webhookChange("test"),
+          envelope({
+            method: "webhooks.change.preview",
+            parameters: {
+              change: {
+                deliveryId: `delivery_${"c".repeat(32)}`,
+                expectedRevision: "1",
+                kind: "redeliver",
+              },
+              commandId: "command_hook",
+            },
+          }),
         ].map(run),
       );
       expect(calls.delegate).toEqual([
         "webhooks.change.preview",
         "webhooks.change.confirm",
+        "webhooks.change.preview",
         "webhooks.change.preview",
         "webhooks.change.preview",
       ]);

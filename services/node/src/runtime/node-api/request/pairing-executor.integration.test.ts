@@ -133,31 +133,40 @@ const pairedGatewayRefused = [
     },
   },
 ] as const;
-/** A webhook that may reach the Node's own loopback and network; a paired client never adds one. */
-const privateWebhook = {
-  method: "webhooks.change.preview",
-  parameters: {
-    change: {
-      kind: "add",
-      spec: {
-        allowPrivate: true,
-        events: ["session.idle"],
-        filters: [],
-        secretEnv: "MAIA_WEBHOOK_SECRET_BUILDS",
-        url: "http://127.0.0.1:8080/hook",
-      },
-    },
-    commandId: "command_hook",
+const privateChange = {
+  kind: "add",
+  spec: {
+    allowPrivate: true,
+    events: ["session.idle"],
+    filters: [],
+    secretEnv: "MAIA_WEBHOOK_SECRET_BUILDS",
+    url: "http://127.0.0.1:8080/hook",
   },
 } as const;
+/** The two phases of a webhook that may reach the Node's own loopback and network; a paired client never adds one. */
+const privateWebhook = [
+  {
+    method: "webhooks.change.preview",
+    parameters: { change: privateChange, commandId: "command_hook" },
+  },
+  {
+    method: "webhooks.change.confirm",
+    parameters: {
+      change: privateChange,
+      commandId: "command_hook",
+      inputDigest: `sha256:${"d".repeat(64)}`,
+      proof: "q".repeat(43),
+    },
+  },
+] as const;
 
 type Payload =
   | (typeof pairedGatewayRefused)[number]
+  | (typeof privateWebhook)[number]
   | (typeof secretCarrying)[number]
   | typeof confirmSecret
   | typeof previewPairing
   | typeof previewSecret
-  | typeof privateWebhook
   | typeof read
   | typeof showPairings
   | typeof write;
@@ -728,7 +737,7 @@ describe.skipIf(process.platform !== "linux")(
         ),
       ));
 
-    it("refuses a paired operator a webhook that may reach the Node's loopback, on either listener, before any handler", () =>
+    it("refuses a paired operator both phases of a webhook that may reach the Node's loopback, on either listener, before any handler, and lets the operator's bearer on loopback add one", () =>
       run(
         withNode((node) =>
           Effect.gen(function* () {
@@ -743,9 +752,12 @@ describe.skipIf(process.platform !== "linux")(
             const sent = yield* Effect.forEach(
               [node.reach, node.loopback],
               (origin) =>
-                node.send(origin, pairing(credential), privateWebhook),
+                Effect.forEach(privateWebhook, (payload) =>
+                  node.send(origin, pairing(credential), payload),
+                ),
             );
-            sent.forEach((answer) => {
+            expect(sent.flat()).toHaveLength(4);
+            sent.flat().forEach((answer) => {
               expect(answer).toMatchObject({
                 error: { code: "role_denied" },
                 status: 403,
@@ -756,6 +768,13 @@ describe.skipIf(process.platform !== "linux")(
             });
             expect(node.delegated).toEqual([]);
             expect(storedText(node.database)).toBe(before);
+            const owner = yield* Effect.forEach(privateWebhook, (payload) =>
+              node.send(node.loopback, `Bearer ${token}`, payload),
+            );
+            expect(owner).toMatchObject([
+              { ok: true, status: 200 },
+              { ok: true, status: 200 },
+            ]);
           }),
         ),
       ));

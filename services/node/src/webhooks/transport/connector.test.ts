@@ -59,6 +59,13 @@ const codeOf = async (promise: Promise<unknown>): Promise<unknown> =>
       error instanceof Error && "code" in error ? error.code : error,
   );
 
+/** A host whose interfaces carry a public IPv4 and IPv6 address beside loopback. */
+const ownInterfaces = () => [
+  "127.0.0.1",
+  "93.184.216.34",
+  "2606:4700:4700::1111",
+];
+
 describe("makePinnedFetch", () => {
   it("connects to the validated address while the name stays the Host", async () => {
     const seen: Seen[] = [];
@@ -135,6 +142,56 @@ describe("makePinnedFetch", () => {
       ),
     ).toBe("address_refused");
     expect(seen).toHaveLength(0);
+  });
+
+  it.each([
+    "http://2130706433/",
+    "http://0x7f000001/",
+    "http://0177.0.0.1/",
+    "http://127.1/",
+    "http://[::1]/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::127.0.0.1]/",
+    "http://0.0.0.0/",
+    "http://[::]/",
+  ])(
+    "refuses %s without a lookup for a hook that does not allow private addresses",
+    async (url) => {
+      const fetcher = makePinnedFetch({
+        allowPrivate: false,
+        resolve: () => Effect.succeed(["93.184.216.34"]),
+      });
+      expect(await codeOf(fetcher(url, { method: "POST" }))).toBe(
+        "address_refused",
+      );
+    },
+  );
+
+  it("refuses an address of the Node's own interfaces, as loopback, unless the hook allows private addresses", async () => {
+    const seen: Seen[] = [];
+    const port = await serve(204, seen);
+    const strict = (answer: string) =>
+      makePinnedFetch({
+        allowPrivate: false,
+        deadlineMilliseconds: 200,
+        interfaceAddresses: ownInterfaces,
+        resolve: () => Effect.succeed([answer]),
+      });
+    expect(await codeOf(strict("93.184.216.34")("https://own.example/"))).toBe(
+      "address_refused",
+    );
+    expect(
+      await codeOf(strict("2606:4700:4700::1111")("https://own.example/")),
+    ).toBe("address_refused");
+    const open = makePinnedFetch({
+      allowPrivate: true,
+      interfaceAddresses: () => ["127.0.0.1"],
+    });
+    const response = await open(`http://127.0.0.1:${String(port)}/`, {
+      method: "POST",
+    });
+    expect(response.status).toBe(204);
+    expect(seen).toHaveLength(1);
   });
 
   it("refuses plain HTTP to a non-loopback address", async () => {
