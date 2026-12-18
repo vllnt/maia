@@ -65,8 +65,8 @@ export const activeEntries = ({ entries, file, today }) =>
 export const excusingEntry = ({ test, ...scope }) =>
   activeEntries(scope).find((entry) => entryField(entry, "test") === test);
 
-/** @param {string} text */
-const escapeWorkflowData = (text) =>
+/** Escapes text for a GitHub Actions workflow command. @param {string} text */
+export const escapeWorkflowData = (text) =>
   text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
 /**

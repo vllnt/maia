@@ -8,6 +8,8 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import { packageDirectories } from "./package-ownership.mjs";
 import {
   checkTestQuarantine,
+  EXPIRY_WARNING_DAYS,
+  expiryWarnings,
   MAXIMUM_DAYS,
   SHELL_RUNNERS,
 } from "./test-quarantine.mjs";
@@ -64,6 +66,36 @@ void test("an entry passes through its expiry day and fails the day after, namin
   assert.deepEqual(check([entry], "2026-12-08"), [
     `${SELF}: [expired] ${label}: the quarantine of "socket > waits on the host socket" ended on 2026-12-07 (owner lane-runtime); fix it under FLAKE-SOCKET and remove the entry, or delete the test`,
   ]);
+});
+
+/** The expiry warning of the fixture entry. @param {string} days @param {number} window */
+const warning = (days, window) =>
+  `${SELF}: [expiring] ${label}: the quarantine of "socket > waits on the host socket" ends on 2026-12-07, so checks fail in ${days} (${String(window)}-day warning); fix it under FLAKE-SOCKET (owner lane-runtime) and remove the entry`;
+
+void test("an entry warns 7, 3 and 1 days before checks fail on it, and not before or after", () => {
+  assert.deepEqual(EXPIRY_WARNING_DAYS, [7, 3, 1]);
+  /** @param {string} today */
+  const warn = (today) => expiryWarnings({ entries: [entry], today });
+  // Checks fail on 2026-12-08, the day after the entry expires.
+  assert.deepEqual(warn("2026-11-30"), []);
+  assert.deepEqual(warn("2026-12-01"), [warning("7 days", 7)]);
+  assert.deepEqual(warn("2026-12-04"), [warning("4 days", 7)]);
+  assert.deepEqual(warn("2026-12-05"), [warning("3 days", 3)]);
+  assert.deepEqual(warn("2026-12-06"), [warning("2 days", 3)]);
+  assert.deepEqual(warn("2026-12-07"), [warning("1 day", 1)]);
+  assert.deepEqual(warn("2026-12-08"), []);
+  assert.deepEqual(
+    expiryWarnings({
+      entries: [{ ...entry, expires: "not a day" }],
+      today: "2026-12-07",
+    }),
+    [],
+  );
+  const [nameless] = expiryWarnings({
+    entries: [{ ...entry, file: "" }],
+    today: "2026-12-07",
+  });
+  assert.match(nameless ?? "", /\[expiring\] entry 1 \(no file\): /u);
 });
 
 void test("a quarantine may last the cap and no longer", () => {
