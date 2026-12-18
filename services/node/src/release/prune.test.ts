@@ -186,6 +186,15 @@ describe("the versions a home keeps", () => {
   });
 });
 
+/** How far past an ASCII letter its full-width form lies in Unicode. */
+const FULL_WIDTH_OFFSET = 65_248;
+
+/** `text` in the full-width forms of its ASCII letters, which NFKC folds back. */
+const fullWidth = (text: string) =>
+  text.replaceAll(/[a-z]/gu, (letter) =>
+    String.fromCodePoint((letter.codePointAt(0) ?? 0) + FULL_WIDTH_OFFSET),
+  );
+
 layer(platformLayer)("the clean-up of installed versions", (it) => {
   it.effect(
     "keeps only the selected and the previous version after each update",
@@ -333,6 +342,30 @@ layer(platformLayer)("the clean-up of installed versions", (it) => {
           ),
         ),
       reason: "another way",
+    },
+    {
+      name: "a file spelling a key in full-width letters",
+      plant: (_world: ReleaseWorld, path: string) =>
+        FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `release=${NIGHTLY_2}\n${fullWidth("release")}=${NIGHTLY_1}\nto=${NIGHTLY_1}\nend\n`,
+          ),
+        ),
+      reason: "another way",
+    },
+    {
+      name: "a file one byte over 64 KiB",
+      plant: (_world: ReleaseWorld, path: string) => {
+        const text = `release=${NIGHTLY_2}\nto=${NIGHTLY_1}\nend\n`;
+        return FileSystem.FileSystem.use((fileSystem) =>
+          fileSystem.writeFileString(
+            path,
+            `${text}${"\n".repeat(65_537 - text.length)}`,
+          ),
+        );
+      },
+      reason: "cannot be read safely",
     },
     {
       name: "a file cut short",

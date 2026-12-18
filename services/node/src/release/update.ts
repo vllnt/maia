@@ -1,4 +1,4 @@
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Ref } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -384,14 +384,18 @@ const markLanded = (
     };
   });
 
+/** The update records; a failed listing sets `unlisted`, so the clean-up after the attempt removes nothing. */
+const recordsOrUnlisted = (layout: ReleaseLayout, unlisted: Ref.Ref<boolean>) =>
+  listUpdates(layout).pipe(Effect.tapError(() => Ref.set(unlisted, true)));
+
 /** Under the install lock, settles unfinished work before anything else resolves or installs. */
-const reconciled = (input: UpdateInput) =>
+const reconciled = (input: UpdateInput, unlisted: Ref.Ref<boolean>) =>
   Effect.gen(function* () {
     const status = yield* readStatus(input.layout);
     const { installed, selection } = status;
     yield* requireBoundProfile(selection, input.profile);
     yield* sweepUpdates(input.layout);
-    const listed = yield* listUpdates(input.layout);
+    const listed = yield* recordsOrUnlisted(input.layout, unlisted);
     const pending = listed.find(({ phase }) => phase === "applying");
     if (
       pending !== undefined &&
@@ -425,18 +429,25 @@ const reconciled = (input: UpdateInput) =>
  * selects a target that migrates the data after a restore point; data newer
  * than the target reads stays refused, and `release use` is the way back,
  * which restores the migration backup. Every attempt, whatever its outcome,
- * then removes the installs the home no longer keeps (`prunedAfter`).
+ * then removes the installs the home no longer keeps (`prunedAfter`), except
+ * one that could not list the update records: a later read could miss what
+ * the failed one would have kept, so it removes nothing.
  */
 export const updateRelease = (input: UpdateInput) =>
   Effect.gen(function* () {
     yield* requireSupportedPlatform(input.platform);
     const layout = yield* resolveHome(input.layout);
+    const unlisted = yield* Ref.make(false);
     return yield* withInstallLock(
       layout,
-      reconciled({ ...input, layout }).pipe(
+      reconciled({ ...input, layout }, unlisted).pipe(
         prunedAfter(layout, {
           command: (result: UpdateResult) => [result.to],
-          facts: homeFacts(layout, listUpdates),
+          facts: Effect.flatMap(Ref.get(unlisted), (failed) =>
+            failed
+              ? Effect.fail(refuse("Maia could not list its update records."))
+              : homeFacts(layout, listUpdates),
+          ),
         }),
       ),
     );

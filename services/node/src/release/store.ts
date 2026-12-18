@@ -638,9 +638,11 @@ const restorePointText = (path: string) =>
   homeFileText(path, `The restore point ${LOCAL_RESTORE_POINT}`);
 
 /**
- * Why the `release=` and `to=` lines of a restore point disagree with the
- * restore script, which reads the first exact lowercase one of each: a key
- * spelled another way, or one given twice. Nothing when they agree.
+ * Why the `release=` and `to=` lines of a restore point are ambiguous: a
+ * key written in another case, with spaces or in letters that NFKC
+ * normalization turns into it, or a key given twice. The restore script
+ * reads the first `release=` line spelled as it writes it, and this reader
+ * takes the last of each. Nothing when each key appears once, as written.
  */
 const keyProblemIn = (lines: readonly string[]) => {
   const keyed = lines.filter((line) =>
@@ -659,11 +661,9 @@ const keyProblemIn = (lines: readonly string[]) => {
 /**
  * The versions `.restore-point` names: the one switched from (none before
  * the first switch), which a switch back restores to, and the one switched
- * to. A file without its `end` line, with a `release=` or `to=` line other
- * than once or spelled another way (another case, spaces or a lookalike
- * letter), or naming something that is not an installable version
- * fails, as `restorePointText` does: the restore script reads the first
- * line of each, and this reader would read the last.
+ * to. A file without its `end` line, with a key `keyProblemIn` finds
+ * ambiguous, or naming something that is not an installable version
+ * fails, as `restorePointText` does.
  */
 const restorePointIn = (layout: ReleaseLayout) =>
   Effect.gen(function* () {

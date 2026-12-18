@@ -30,8 +30,14 @@ import {
   type SourceCalls,
   spawnerLayer,
 } from "../testing/release-fixture.js";
+import {
+  copyingUpdatesAfterListing,
+  failingUpdatesInspection,
+  swappingUpdates,
+} from "../testing/updates-file-system.js";
 
 import { FreeSpace } from "./disk/index.js";
+import { installRelease } from "./install.js";
 import { encodeSelection } from "./layout.js";
 import { pruneVersions, REMOVING_PREFIX } from "./prune.js";
 import type { ReleaseSource } from "./source.js";
@@ -46,7 +52,7 @@ import {
 import { type Actor, listUpdates, writeUpdate } from "./update-record.js";
 import { useRelease, withProfileLock } from "./use.js";
 
-// Each test installs and selects a release through real child processes: about 1 s idle; the slowest takes about 16 s at load 9.
+// Each test installs and selects releases through real child processes, so a test gets more time than the default before it counts as hung.
 vi.setConfig({ testTimeout: 40_000 });
 
 const ACTOR: Actor = { name: "tester", uid: 501 };
@@ -218,50 +224,6 @@ const swappingAfterListing = (
     ).pipe(Layer.provide(NodeFileSystem.layer)),
     spawnerLayer,
   );
-
-/**
- * The real file system, except that `updates/` becomes a link to
- * `swapTo.outside` at its first listing: `before` the listing reads it,
- * or `after`.
- */
-const swappingUpdates = (
-  world: ReleaseWorld,
-  swapTo: { readonly outside: string; readonly when: "after" | "before" },
-  state: { swapped: boolean },
-) => {
-  const updates = world.layout.updatesDirectory;
-  const swap = (real: FileSystem.FileSystem) => {
-    if (state.swapped) return Effect.void;
-    state.swapped = true;
-    return real
-      .rename(updates, join(world.ambientHome, "updates-aside"))
-      .pipe(Effect.andThen(real.symlink(swapTo.outside, updates)));
-  };
-  return Layer.mergeAll(
-    Layer.effect(
-      FileSystem.FileSystem,
-      FileSystem.FileSystem.use((real) =>
-        Effect.succeed<FileSystem.FileSystem>({
-          ...real,
-          readDirectory: (path, options) => {
-            if (path === updates && swapTo.when === "before") {
-              return swap(real).pipe(
-                Effect.andThen(real.readDirectory(path, options)),
-              );
-            }
-            if (path === updates) {
-              return real
-                .readDirectory(path, options)
-                .pipe(Effect.tap(() => swap(real)));
-            }
-            return real.readDirectory(path, options);
-          },
-        }),
-      ),
-    ).pipe(Layer.provide(NodeFileSystem.layer)),
-    spawnerLayer,
-  );
-};
 
 const recordsOf = (world: ReleaseWorld) =>
   listUpdates(world.layout).pipe(Effect.provide(platformLayer));
@@ -450,6 +412,61 @@ layer(platformLayer)("maia-node release update", (it) => {
         "kept",
       );
     }),
+  );
+
+  it.effect.each([
+    { failing: "first" as const },
+    { failing: "every" as const },
+  ])(
+    "an update whose $failing inspection of updates/ fails removes nothing",
+    ({ failing }) =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2]);
+        yield* installRelease({
+          layout: world.layout,
+          platform: "darwin-arm64",
+          request: NIGHTLY_3,
+        }).pipe(
+          Effect.provide(
+            fakeSource(fakeReleases, { canary: CANARY_2, nightly: NIGHTLY_2 }),
+          ),
+          Effect.provide(platformLayer),
+          Effect.provide(world.configuration),
+        );
+        const before = yield* names(world.layout.versionsDirectory);
+        const state = { inspections: 0 };
+
+        const failure = yield* refusalOf(
+          updateOn(world)(NIGHTLY_4, yes, {
+            files: failingUpdatesInspection(world, failing, state),
+          }),
+        );
+
+        expect(failure.message).toContain("inspect updates/");
+        expect(state.inspections).toBeGreaterThan(0);
+        expect(before).toEqual([NIGHTLY_1, NIGHTLY_2, NIGHTLY_3]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+      }),
+  );
+
+  it.effect(
+    "updates/ replaced by a copy after its listing keeps everything",
+    () =>
+      Effect.gen(function* () {
+        const { world } = yield* abandonedOutside;
+        const state = { swapped: false };
+        const before = yield* names(world.layout.versionsDirectory);
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: homeFacts(world.layout, listUpdates),
+        }).pipe(Effect.provide(copyingUpdatesAfterListing(world, state)));
+
+        expect(state.swapped).toBe(true);
+        expect(report.skipped).toContain("updates/ changed");
+        expect(report.removed).toEqual([]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+      }),
   );
 
   it.effect("an update record another hard link names keeps everything", () =>
