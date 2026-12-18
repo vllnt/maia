@@ -4,7 +4,9 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect, FileSystem, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { refuse, type ReleaseLayout } from "./layout.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+
+import type { ReleaseLayout } from "./layout.js";
 import { decoder } from "./records.js";
 import {
   ensureDirectory,
@@ -73,13 +75,23 @@ const namesIn = (directory: string) =>
     Effect.mapError(failedTo("list update records")),
   );
 
-/** One record's text, read as `homeFileText` reads; a record gone since its listing fails too. */
+/**
+ * One record's text, read as `homeFileText` reads; a record gone since its
+ * listing fails too. Every failure is `release_failed`, as a failed read of
+ * a record always was.
+ */
 const recordText = (path: string) =>
   homeFileText(path, "An update record").pipe(
+    Effect.mapError((error) =>
+      makeNodeRuntimeError("release_failed", error.message),
+    ),
     Effect.flatMap((text) =>
       text === undefined
         ? Effect.fail(
-            refuse("An update record went missing after its listing."),
+            makeNodeRuntimeError(
+              "release_failed",
+              "An update record went missing after its listing.",
+            ),
           )
         : Effect.succeed(text),
     ),

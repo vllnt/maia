@@ -3,6 +3,7 @@ export {
   type InsideFile,
   isExecutableFile,
   isInside,
+  isUnreadableFile,
   pathKind,
   readFileInside,
   readRegularFile,

@@ -1,11 +1,15 @@
 import { execFile } from "node:child_process";
 import {
+  type FileHandle,
+  link,
   mkdir,
   mkdtemp,
+  open,
   realpath,
   rename,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +24,9 @@ import {
   INSIDE_FILE_MAXIMUM_DEPTH,
   type InsideReadStrategy,
   makeInsideFileReader,
+  readBoundedHandle,
   readRegularFile,
+  soleRegularFile,
 } from "./files.js";
 
 const PAGE = "<p>page</p>";
@@ -86,6 +92,38 @@ const answersOf = (read: Reader, work: string) =>
 
 const onLinux = process.platform === "linux";
 
+/** A record of 100 bytes in a fresh folder, open for reading until the scope closes. */
+const openRecord = Effect.gen(function* () {
+  const { root } = yield* folders;
+  const path = join(root, "record");
+  yield* Effect.promise(() => writeFile(path, "r".repeat(100)));
+  const handle = yield* Effect.acquireRelease(
+    Effect.promise(() => open(path, "r")),
+    (opened) => Effect.promise(() => opened.close()),
+  );
+  return { handle, path };
+});
+
+/** The handle, but its first read stops after `bytes` and cuts the file there. */
+const cutWhileRead = (handle: FileHandle, path: string, bytes: number) => ({
+  read: async (
+    buffer: Uint8Array,
+    options: {
+      readonly length: number;
+      readonly offset: number;
+      readonly position: number;
+    },
+  ) => {
+    const result = await handle.read(buffer, {
+      ...options,
+      length: Math.min(options.length, bytes),
+    });
+    await truncate(path, bytes);
+    return result;
+  },
+  stat: (options: { readonly bigint: true }) => handle.stat(options),
+});
+
 /** The strategies this host can run: Linux alone names a child of an open folder. */
 const STRATEGIES: readonly InsideReadStrategy[] = onLinux
   ? ["open-folders", "two-walks"]
@@ -120,6 +158,96 @@ describe("a regular file read without following a link", () => {
           readRegularFile("/proc/self/status", 64 * 1024),
         );
         expect(refused.message).toBe("The file grew while it was read.");
+      }),
+  );
+
+  it.live("refuses a file cut from 100 to 10 bytes after its check", () =>
+    Effect.gen(function* () {
+      const { handle, path } = yield* openRecord;
+      const refused = yield* Effect.flip(
+        readBoundedHandle(handle, 1024, () =>
+          Effect.promise(() => truncate(path, 10)).pipe(Effect.as(true)),
+        ),
+      );
+      expect(refused.message).toBe("The file was cut short while it was read.");
+    }),
+  );
+
+  it.live("refuses a file cut short while it is read", () =>
+    Effect.gen(function* () {
+      const { handle, path } = yield* openRecord;
+      const refused = yield* Effect.flip(
+        readBoundedHandle(cutWhileRead(handle, path, 40), 1024, () =>
+          Effect.succeed(true),
+        ),
+      );
+      expect(refused.message).toBe("The file was cut short while it was read.");
+    }),
+  );
+
+  it.live("refuses a sole file removed after it was opened", () =>
+    Effect.gen(function* () {
+      const { handle, path } = yield* openRecord;
+      yield* Effect.promise(() => rm(path));
+      const refused = yield* Effect.flip(
+        readBoundedHandle(handle, 1024, soleRegularFile),
+      );
+      expect(refused.message).toBe("The file was removed while it was read.");
+    }),
+  );
+
+  it.live.each([
+    {
+      change: (path: string) =>
+        Effect.promise(() => link(path, `${path}.second`)),
+      name: "another name linked to it",
+    },
+    {
+      change: (path: string) => Effect.promise(() => rm(path)),
+      name: "its one name removed",
+    },
+    {
+      change: (path: string) =>
+        Effect.sleep("50 millis").pipe(
+          Effect.andThen(
+            Effect.promise(() => writeFile(path, "w".repeat(100))),
+          ),
+        ),
+      name: "its bytes rewritten at the same size, a clock tick later",
+    },
+  ])(
+    "refuses a sole file with $name between its check and its read",
+    ({ change }) =>
+      Effect.gen(function* () {
+        const { handle, path } = yield* openRecord;
+        const refused = yield* Effect.flip(
+          readBoundedHandle(handle, 1024, (opened) =>
+            soleRegularFile(opened).pipe(Effect.tap(() => change(path))),
+          ),
+        );
+        expect(refused.message).toBe("The file changed while it was read.");
+      }),
+  );
+
+  it.live("refuses a path through a file without naming a link", () =>
+    Effect.gen(function* () {
+      const { work } = yield* folders;
+      const refused = yield* Effect.flip(
+        readRegularFile(join(work, "reports", "index.html", "page"), 1024),
+      );
+      expect(refused.message).toBe("The file cannot be opened safely.");
+    }),
+  );
+
+  it.live.skipIf(process.getuid?.() === 0)(
+    "refuses a file it may not read without naming a link",
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* folders;
+        const path = join(root, "unreadable");
+        yield* Effect.promise(() => writeFile(path, PAGE, { mode: 0o000 }));
+        const refused = yield* Effect.flip(readRegularFile(path, 1024));
+        expect(refused.message).toBe("The file cannot be opened safely.");
       }),
   );
 });

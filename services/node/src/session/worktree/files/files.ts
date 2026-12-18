@@ -24,6 +24,16 @@ const errorCode = (error: unknown): string | undefined =>
 const pathInvalid = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("path_invalid", message);
 
+const CANNOT_OPEN = "The file cannot be opened safely.";
+const CANNOT_READ = "The file cannot be read safely.";
+
+/**
+ * True when a no-follow read failed because the file system would not open
+ * or read the file, and false when the reader refused what it found.
+ */
+export const isUnreadableFile = (error: NodeRuntimeError): boolean =>
+  error.message === CANNOT_OPEN || error.message === CANNOT_READ;
+
 const kindOf = (metadata: Stats): PathKind => {
   if (metadata.isSymbolicLink()) return "symlink";
   if (metadata.isDirectory()) return "directory";
@@ -63,32 +73,57 @@ type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
 const isSameFile = (metadata: BigIntStats, expected: FileIdentity): boolean =>
   metadata.dev === expected.dev && metadata.ino === expected.ino;
 
+/** What the reader asks of an open file: its metadata and its bytes. */
+type ReadableHandle = {
+  readonly read: (
+    buffer: Uint8Array,
+    options: {
+      readonly length: number;
+      readonly offset: number;
+      readonly position: number;
+    },
+  ) => Promise<{ readonly bytesRead: number }>;
+  readonly stat: (options: { readonly bigint: true }) => Promise<BigIntStats>;
+};
+
 /** An open file with the metadata its handle reports. */
-type Opened = { readonly handle: FileHandle; readonly metadata: BigIntStats };
+type Opened = {
+  readonly handle: ReadableHandle;
+  readonly metadata: BigIntStats;
+};
 
 /** Whether an open file is the one its caller means to read; it may fail with its own reason. */
 type Accepts = (opened: Opened) => Effect.Effect<boolean, NodeRuntimeError>;
 
 const anyRegularFile: Accepts = () => Effect.succeed(true);
 
+/** The bytes one read of the handle puts at `offset` of `buffer`, from the same position in the file. */
+const readAt = (handle: ReadableHandle, buffer: Uint8Array, offset: number) =>
+  Effect.tryPromise({
+    catch: () => pathInvalid(CANNOT_READ),
+    try: () =>
+      handle.read(buffer, {
+        length: buffer.length - offset,
+        offset,
+        position: offset,
+      }),
+  });
+
 /**
- * The handle's `size` bytes from the start, its checked size, never more
- * than the bound that check allowed: it asks for one byte more, so a file
- * that grew after its check fails, and Maia never reads past the bound.
+ * The handle's `size` bytes from the start, its checked size, and no other
+ * count: it asks for one byte more, so a file that grew after its check
+ * fails and Maia never reads past the bound, and a file cut short after its
+ * check or during its read fails instead of passing as complete.
  */
 const readChecked = (
-  handle: FileHandle,
+  handle: ReadableHandle,
   size: number,
 ): Effect.Effect<Uint8Array, NodeRuntimeError> => {
   const buffer = new Uint8Array(size + 1);
   const from = (offset: number): Effect.Effect<number, NodeRuntimeError> =>
     offset === buffer.length
       ? Effect.succeed(offset)
-      : Effect.tryPromise({
-          catch: () => pathInvalid("The file cannot be read safely."),
-          try: () =>
-            handle.read(buffer, offset, buffer.length - offset, offset),
-        }).pipe(
+      : readAt(handle, buffer, offset).pipe(
           Effect.flatMap(({ bytesRead }) =>
             bytesRead === 0 ? Effect.succeed(offset) : from(offset + bytesRead),
           ),
@@ -98,23 +133,50 @@ const readChecked = (
       (read) => read <= size,
       () => pathInvalid("The file grew while it was read."),
     ),
-    Effect.map((read) => buffer.slice(0, read)),
+    Effect.filterOrFail(
+      (read) => read === size,
+      () => pathInvalid("The file was cut short while it was read."),
+    ),
+    Effect.map(() => buffer.slice(0, size)),
   );
 };
 
+/** The handle's metadata, by its open file and never by a path. */
+const statOf = (handle: ReadableHandle) =>
+  Effect.tryPromise({
+    catch: () => pathInvalid(CANNOT_READ),
+    try: () => handle.stat({ bigint: true }),
+  });
+
+/**
+ * Fails unless the handle's file holds the size, link count and change time
+ * it held at its check: a file renamed over, linked, unlinked or rewritten
+ * during its read changes one of them. A change within one tick of the
+ * file system's clock can keep the same change time.
+ */
+const unchangedSince = (handle: ReadableHandle, checked: BigIntStats) =>
+  statOf(handle).pipe(
+    Effect.filterOrFail(
+      (now) =>
+        now.size === checked.size &&
+        now.nlink === checked.nlink &&
+        now.ctimeNs === checked.ctimeNs,
+      () => pathInvalid("The file changed while it was read."),
+    ),
+  );
+
 /**
  * Reads what the handle holds, judged by the handle and never by its path
- * again: a regular file within the bound that the caller accepts.
+ * again: a regular file within the bound that the caller accepts, unchanged
+ * from its check to the end of its read. `accepts` runs between the check
+ * and the read.
  */
-const readBoundedHandle = (
-  handle: FileHandle,
+export const readBoundedHandle = (
+  handle: ReadableHandle,
   maximumBytes: number,
   accepts: Accepts,
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
-  Effect.tryPromise({
-    catch: () => pathInvalid("The file cannot be read safely."),
-    try: () => handle.stat({ bigint: true }),
-  }).pipe(
+  statOf(handle).pipe(
     Effect.filterOrFail(
       (metadata) => metadata.isFile() && metadata.size <= BigInt(maximumBytes),
       () =>
@@ -129,6 +191,7 @@ const readBoundedHandle = (
           () => pathInvalid("The file changed between its check and its read."),
         ),
         Effect.andThen(readChecked(handle, Number(metadata.size))),
+        Effect.tap(() => unchangedSince(handle, metadata)),
       ),
     ),
     Effect.map(Option.some),
@@ -149,9 +212,7 @@ const openRefusal = (code: string | undefined): NodeRuntimeError => {
     return makeNodeRuntimeError("resource_not_found", "The file is missing.");
   }
   return pathInvalid(
-    code === "ELOOP"
-      ? "The file is a symbolic link."
-      : "The file is a link or cannot be opened safely.",
+    code === "ELOOP" ? "The file is a symbolic link." : CANNOT_OPEN,
   );
 };
 
@@ -181,6 +242,18 @@ export const readRegularFile = (
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
   readOpened(path, maximumBytes, anyRegularFile);
 
+/** Accepts a file that one name alone names, and says why it refuses one. */
+export const soleRegularFile: Accepts = ({ metadata }) => {
+  if (metadata.nlink === 1n) return Effect.succeed(true);
+  return Effect.fail(
+    pathInvalid(
+      metadata.nlink === 0n
+        ? "The file was removed while it was read."
+        : "Another hard link names the file.",
+    ),
+  );
+};
+
 /**
  * Reads, as `readRegularFile` does, a regular file that no other hard link
  * names, so no name outside its folder can stand in for it.
@@ -189,16 +262,7 @@ export const readSoleRegularFile = (
   path: string,
   maximumBytes: number,
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
-  readOpened(path, maximumBytes, ({ metadata }) => {
-    if (metadata.nlink === 1n) return Effect.succeed(true);
-    return Effect.fail(
-      pathInvalid(
-        metadata.nlink === 0n
-          ? "The file was removed while it was read."
-          : "Another hard link names the file.",
-      ),
-    );
-  });
+  readOpened(path, maximumBytes, soleRegularFile);
 
 /**
  * Creates a new file with `bytes`; fails when anything, a symlink included,

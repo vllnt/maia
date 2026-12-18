@@ -16,7 +16,10 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import { acquireProcessOwnedLock } from "../runtime/index.js";
-import { readSoleRegularFile } from "../session/worktree/files/index.js";
+import {
+  isUnreadableFile,
+  readSoleRegularFile,
+} from "../session/worktree/files/index.js";
 
 import {
   compareVersions,
@@ -95,19 +98,27 @@ const HOME_FILE_BYTES = 65_536;
 /**
  * The text of a record in the Maia home, or nothing when none is there. It
  * opens the file once, never through a link, judges the open file and reads
- * from it alone: a link, anything but a regular file, a file another hard
- * link names or one over 64 KiB fails, named by `label`.
+ * from it alone. It refuses a link, anything but a regular file, a file
+ * another hard link names, one over 64 KiB and one that changes during its
+ * read; it fails on a file the system will not open or read. Both name the
+ * file by `label`. It drops a leading UTF-8 signature, as a text read of
+ * the file always did.
  */
 export const homeFileText = (path: string, label: string) =>
   readSoleRegularFile(path, HOME_FILE_BYTES).pipe(
     Effect.mapError((error) =>
-      refuse(
-        `${label} cannot be read safely: ${error.message} Maia reads only a regular file with one name and never follows a link in its home.`,
-      ),
+      isUnreadableFile(error)
+        ? makeNodeRuntimeError(
+            "release_failed",
+            `${label} cannot be read: ${error.message}`,
+          )
+        : refuse(
+            `${label} cannot be read safely: ${error.message} Maia reads only a regular file with one name and never follows a link in its home.`,
+          ),
     ),
     Effect.map((bytes) =>
       Option.getOrUndefined(
-        Option.map(bytes, (read) => Buffer.from(read).toString("utf8")),
+        Option.map(bytes, (read) => new TextDecoder().decode(read)),
       ),
     ),
   );
@@ -661,9 +672,10 @@ const keyProblemIn = (lines: readonly string[]) => {
 /**
  * The versions `.restore-point` names: the one switched from (none before
  * the first switch), which a switch back restores to, and the one switched
- * to. A file without its `end` line, with a key `keyProblemIn` finds
- * ambiguous, or naming something that is not an installable version
- * fails, as `restorePointText` does.
+ * to. A file without its `end` line, with another `end` line or any text
+ * but blank lines after it, with a key `keyProblemIn` finds ambiguous, or
+ * naming something that is not an installable version fails, as
+ * `restorePointText` does.
  */
 const restorePointIn = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
@@ -676,6 +688,12 @@ const restorePointIn = (layout: ReleaseLayout) =>
     const release = values.get("release");
     if (!lines.includes("end") || release === undefined) {
       return yield* unreadableRestorePoint("is incomplete");
+    }
+    if (lines.filter((line) => line === "end").length > 1) {
+      return yield* unreadableRestorePoint("has more than one end line");
+    }
+    if (lines.findLast((line) => line !== "") !== "end") {
+      return yield* unreadableRestorePoint("has text after its end line");
     }
     const problem = keyProblemIn(lines);
     if (problem !== undefined) return yield* unreadableRestorePoint(problem);

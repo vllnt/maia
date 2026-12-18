@@ -22,6 +22,8 @@ import { encodeSelection, layoutOf, type ReleaseLayout } from "./layout.js";
 import { encodeInstallRecord, makeInstallRecord } from "./records.js";
 import {
   ensureHome,
+  homeFacts,
+  homeFileText,
   installedReleaseManifest,
   isTemporaryOf,
   listInstalled,
@@ -34,6 +36,7 @@ import {
   syncTree,
   withInstallLock,
 } from "./store.js";
+import { listUpdates } from "./update-record.js";
 
 const freshRoot = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -629,6 +632,68 @@ layer(platformLayer)("the install lock", (it) => {
       );
 
       expect(inner).toMatchObject({ code: "release_refused", retryable: true });
+    }),
+  );
+});
+
+/** The code point of the UTF-8 signature some editors write first. */
+const UTF8_SIGNATURE = String.fromCodePoint(65_279);
+
+/** Root opens any file, so a test of a file it may not open runs as a user. */
+const asRoot = process.getuid?.() === 0;
+
+layer(platformLayer)("a record in the Maia home", (it) => {
+  it.effect("is read without a leading UTF-8 signature", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { layout } = yield* homeReady;
+      const path = join(layout.root, ".restore-point");
+      yield* fileSystem.writeFileString(
+        path,
+        `${UTF8_SIGNATURE}release=${NIGHTLY_1}\n`,
+      );
+
+      expect(yield* homeFileText(path, "The restore point")).toBe(
+        `release=${NIGHTLY_1}\n`,
+      );
+    }),
+  );
+
+  it.effect.skipIf(asRoot)(
+    "fails, as a failed read did, when the system will not open it",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { layout } = yield* homeReady;
+        yield* fileSystem.writeFileString(
+          join(layout.root, ".restore-point"),
+          `release=${NIGHTLY_1}\nto=${NIGHTLY_2}\nend\n`,
+          { mode: 0o000 },
+        );
+
+        const error = yield* Effect.flip(homeFacts(layout, listUpdates));
+
+        expect(error).toMatchObject({ code: "release_failed" });
+        expect(error.message).toContain("cannot be opened");
+      }),
+  );
+
+  it.effect("fails an update record that is a link, as a failed read did", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { base, layout } = yield* homeReady;
+      const outside = join(base, "record.json");
+      yield* fileSystem.writeFileString(outside, "{}");
+      yield* fileSystem.makeDirectory(layout.updatesDirectory);
+      yield* fileSystem.symlink(
+        outside,
+        join(layout.updatesDirectory, `${"a".repeat(32)}.json`),
+      );
+
+      const error = yield* Effect.flip(listUpdates(layout));
+
+      expect(error).toMatchObject({ code: "release_failed" });
+      expect(error.message).toContain("symbolic link");
     }),
   );
 });
