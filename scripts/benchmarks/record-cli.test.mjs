@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import {
   mkdtempSync,
   readdirSync,
@@ -242,4 +243,32 @@ void test("a plainly fake secret value never reaches a recording", () => {
     withoutFakeValues(`a ${value}b ${value}`),
     "a [secret]b [secret]",
   );
+});
+
+void test("a recording of a secrets run that holds one of its values in any form, or whose values cannot be read, is never written", () => {
+  const value = `fake-header-${"0b".repeat(9)}`;
+  const values = join(scratch, "secret-values.json");
+  writeFileSync(values, JSON.stringify({ ["header_token"]: value }), {
+    mode: 0o600,
+  });
+  const real = join(scratch, "maia-hex");
+  writeFileSync(
+    real,
+    `#!/bin/sh\ncat > /dev/null\necho '{"ok":true,"note":"${Buffer.from(value).toString("hex")}"}'\n`,
+    { mode: 0o755 },
+  );
+  [values, join(scratch, "no-values.json")].forEach((path, index) => {
+    const records = join(scratch, `secret-records-${String(index)}`);
+    const { environment, save } = recorded({
+      environment: {
+        ["MAIA_BENCH_CLI"]: real,
+        ["MAIA_BENCH_SECRET_VALUES"]: path,
+      },
+      records,
+      story: "secrets-echo",
+    });
+    assert.equal(through(environment, ["--json", "status"]).status, 0);
+    assert.throws(() => save?.(), /nothing was recorded/u);
+    assert.deepEqual(readdirSync(records), []);
+  });
 });

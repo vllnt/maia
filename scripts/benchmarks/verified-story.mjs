@@ -6,7 +6,8 @@ import process from "node:process";
 import { load1, seriesOf } from "./kpi-result.mjs";
 import { cli, readyNode, tearDown, textAt } from "./measure-node.mjs";
 import { at, REPOSITORY_ROOT, StoryFailure } from "./onboarding-drive.mjs";
-import { recorded } from "./record-cli.mjs";
+import { recorded, sentValues } from "./record-cli.mjs";
+import { partOfValue } from "./secret-forms.mjs";
 
 /**
  * A KPI whose story its own verifier judges: each run is a fresh, set-up
@@ -49,20 +50,28 @@ export const unpassed = (story, stdout) => {
   return `the ${story} verifier exited 0 without its pass line: ${stdout.trim().slice(-200)}`;
 };
 
+/** The reason a secrets run gives in place of one that held part of a value. */
+const HELD_VALUE = "a reason that held part of a secret's value";
+
 /**
  * The verifier's verdict from its exit code and JSON line: its own pass
  * line with exit code 0 resolves, a failure fails the story, anything else
- * blocks it.
- * @param {string} story @param {Readonly<{ code: number | null; stderr: string; stdout: string }>} exit
+ * blocks it. Given the `values` a secrets run sent, the reason comes from
+ * the verifier's own line alone, never its error output, and one that
+ * holds part of a value (`partOfValue`) reads `HELD_VALUE`.
+ * @param {string} story @param {Readonly<{ code: number | null; stderr: string; stdout: string }>} exit @param {ReadonlyArray<string>} [values]
  */
-export const verdictOf = (story, { code, stderr, stdout }) => {
+export const verdictOf = (story, { code, stderr, stdout }, values) => {
+  const screened = (/** @type {string} */ text) =>
+    values !== undefined && partOfValue(text, values) ? HELD_VALUE : text;
   if (code === 0) {
     const missing = unpassed(story, stdout);
     if (missing === undefined) return;
-    throw new StoryFailure(missing);
+    throw new StoryFailure(screened(missing));
   }
   const parsed = lastLineOf(stdout);
-  const reason = String(at(parsed, ["reason"]) ?? stderr.trim().slice(-300));
+  const words = values === undefined ? stderr.trim().slice(-300) : "";
+  const reason = screened(String(at(parsed, ["reason"]) ?? words));
   if (code === 1 && at(parsed, ["result"]) === "fail")
     throw new StoryFailure(`the ${story} verifier: ${reason}`);
   throw new Error(
@@ -129,6 +138,10 @@ const keeps = (code, own) =>
  */
 export const runVerifier = (fixture, story, own = {}) => {
   recordVerifierRun(story);
+  const values =
+    own.MAIA_BENCH_SECRET_VALUES === undefined
+      ? undefined
+      : sentValues(own.MAIA_BENCH_SECRET_VALUES);
   const recording = recorded({
     environment: { ...fixture.environment, ...own },
     story,
@@ -138,19 +151,29 @@ export const runVerifier = (fixture, story, own = {}) => {
     env: recording.environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  return exitOf(child).then((exit) => {
+    recording.save?.(keeps(exit.code, own));
+    verdictOf(story, exit, values);
+  });
+};
+
+/**
+ * A verifier's exit code and both streams it printed, once it ends.
+ * @param {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable>} child
+ * @returns {Promise<Readonly<{ code: number | null; stderr: string; stdout: string }>>}
+ */
+const exitOf = (child) => {
   const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
   return new Promise((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
-          recording.save?.(keeps(code, own));
-          verdictOf(story, {
+          resolve({
             code,
             stderr: Buffer.concat(error).toString("utf8"),
             stdout: Buffer.concat(out).toString("utf8"),
           });
-          resolve();
         })
         .catch(reject);
     });

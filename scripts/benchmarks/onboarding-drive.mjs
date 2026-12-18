@@ -241,6 +241,9 @@ const installEnvironment = (root, bin) => ({
   ["XDG_DATA_HOME"]: join(root, "data"),
 });
 
+/** The stand-in Codex a fixture's Node runs as its agent, under its root. @param {string} root */
+export const standInAgentOf = (root) => join(root, "bin", "codex");
+
 /**
  * The Node's environment: everything it and the CLI write sits under the
  * root, and its PATH finds the stand-in Codex first.
@@ -251,7 +254,7 @@ const environmentOf = (root, bin, source) => ({
   ["HOME"]: root,
   ["LANG"]: "C.UTF-8",
   ["MAIA_HOME"]: join(root, "maia-home"),
-  ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: join(root, "bin", "codex"),
+  ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: standInAgentOf(root),
   ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
     .update(source)
     .digest("hex"),
@@ -305,7 +308,7 @@ const writeFixture = async (root, bin, { headroom, install }) => {
     ),
   );
   const source = `#!${process.execPath}\n${onboardingCodex()}`;
-  await writeFile(join(root, "bin", "codex"), source, { mode: 0o700 });
+  await writeFile(standInAgentOf(root), source, { mode: 0o700 });
   await writePrograms(bin, install);
   const node = [
     ...(headroom ? [] : [NO_LOAD_LIMIT]),

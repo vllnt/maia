@@ -1066,9 +1066,9 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   namespaces) blocks the story with the reason. The clock (`sandbox`)
   runs from the first Session's start to the verifier's verdict.
 - `secrets` and `secrets-echo`: two stories with plainly fake values
-  alone. `secrets` proves the refusals and that a value leaks nowhere; it
-  does not prove that a use reaches its origin, which is
-  `secrets-echo`'s part. In both, the Session asks for secrets by name
+  alone. `secrets` checks the refusals and searches what it reads for a
+  copy of the value; it does not check that a use reaches its origin,
+  which is `secrets-echo`'s part. In both, the Session asks for secrets by name
   with its own worker tools, as the
   [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
   `secret_request`, `secret_reference` and `secret_http`), and a person
@@ -1086,7 +1086,7 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
     origin (`secret_origin_refused`), the secret's own header in
     `headers` (`configuration_invalid`) and a second Session in its own
     Workspace (`secret_session_refused`).
-  - `secrets-echo` proves the use. Its Node differs from a default one
+  - `secrets-echo` checks the use. Its Node differs from a default one
     in a single process variable, for this run alone, and in no Maia
     setting: before the Node starts, the runner makes a test
     certificate authority with `openssl` in the test's home and names
@@ -1095,8 +1095,9 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
     names that variable. The runner serves a loopback https echo and a
     landing origin with a certificate that authority signs, and sets
     two secrets for the echo. A secret in `authorization` and one in a
-    header of its own (set with `--header`) must arrive at the echo
-    with the value and come back masked as `[secret]`, and the Node
+    header of its own (set with `--header`, `x-story-key`) must arrive at
+    the echo with the value and come back masked as `[secret]` under the
+    echo's `headers`, and the Node
     must refuse a redirect to the landing origin, which must receive
     nothing. As a negative control, a third secret is set for a
     loopback origin with a self-signed certificate the authority did
@@ -1113,18 +1114,52 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   messages; the Session list must name the Session that asked (and,
   for `secrets`, the second), and a list, receipts or cards that name
   a next page fail it. A step must use each secret the run set, and
-  `secrets-echo` must name its own header. The use's own `secret.used`
-  event is internal,
-  so no public read returns it; its receipt is the public record. Each
-  verifier searches every file under the test's home and temporary
-  folders, `MAIA_HOME` and each XDG folder, and the environment and
-  command line of each process of the test, the held agent among them,
-  for each value as it is and in base64, hex and UTF-16; a copy
-  anywhere fails it. The run's record (`MAIA_BENCH_SECRETS_RUN`) holds
-  no value, the values have their own file (`MAIA_BENCH_SECRET_VALUES`),
-  and both stay in the test's home, so neither reaches a recording or
-  the job's output. Each clock (`secrets`, `secrets-echo`) runs from the
-  Session's start to the verifier's verdict.
+  `secrets-echo` must name `x-story-key` as its own header. The use's
+  own `secret.used` event is internal, so no public read returns it;
+  its receipt is the public record.
+
+  The run's record (`MAIA_BENCH_SECRETS_RUN`) holds no value, only the
+  digest of each value a set sent, the Node's process ID and the stand-in
+  agent's program; the values
+  have their own file (`MAIA_BENCH_SECRET_VALUES`). Both must resolve,
+  links followed, inside the test's home and be readable by their owner
+  alone, so neither reaches a recording or the job's output. The file
+  must name the story's own secrets alone, each with the value whose
+  digest the record holds, and no value twice.
+
+  The search for a copy counts one when it holds a value's random part,
+  its 18 hex digits, whole: raw, in hex in any case, in standard or
+  URL-safe base64 at any offset, or in UTF-16 of either byte order, also
+  with whitespace removed, so a wrapped encoding counts. Each verifier
+  searches both streams of each CLI call it makes and the reply's body,
+  and, in a reply, each field's text joined across a list's items, so a
+  copy split over adjacent messages counts; every file under the test's
+  home and temporary folders, `MAIA_HOME` and each XDG folder, where a
+  folder or file it cannot read fails it; and the environment and
+  command line of each process of the test that runs as it reads them,
+  among which the run's Node and the held agent (the process that runs
+  the stand-in agent's program) must be. The runner checks each CLI call
+  it makes: its arguments and environment before it starts, as a short
+  call is gone by the time the verifier looks, and both streams after.
+  A recording of a secrets run that holds a value in any of these forms
+  is not written. A failed run's reason names a fixed step and a
+  validated error code alone, and the verdict of a secrets run takes the
+  verifier's own reason, never its error output; a reason holding eight
+  digits in a row of a value's random part reads as such. Each clock
+  (`secrets`, `secrets-echo`) runs from the Session's start to the
+  verifier's verdict.
+
+  Not yet checked: the second Session is not bound to the record by its
+  ID, Project and Workspace; the origins' counts are not per route, and
+  the redirect's 302 and destination, the untrusted origin's TLS
+  handshake and a plaintext attempt on the refused `http` path are not
+  observed; the changed-digest refusal is matched by its message, and
+  the state right after it is not read; cards and receipts are not
+  linked to their own targets or read with `receipt show`; a recording
+  is kept unless the verifier fails, rather than only after a full
+  pass; transcript pages and messages are not checked for their shape
+  or for each Session's tool exchanges; and the story's note does not
+  come from the settings the run observed.
 
 - `session-worktrees`: on a default Node, the Project commits a setup
   script in `.maia/worktree.json`, as the
