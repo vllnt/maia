@@ -212,7 +212,7 @@ void test("an untracked file where a file moves to stops the move before it star
     });
     assert.throws(() => {
       applyRestructure(root, result);
-    }, /Nothing moved: src\/b\.ts/u);
+    }, /^Error: Nothing moved: src\/b\.ts already exists; move it aside first\.$/u);
     assert.equal(readFileSync(join(root, "src/a.ts"), "utf8"), "a\n");
   });
 });

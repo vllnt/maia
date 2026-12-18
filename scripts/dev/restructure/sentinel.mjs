@@ -1,5 +1,5 @@
 import console from "node:console";
-import { globSync, readFileSync } from "node:fs";
+import { globSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
@@ -24,6 +24,7 @@ const planted = "maia restructure sentinel fails when planted";
  * @typedef {Readonly<{ arguments: ReadonlyArray<string>; command: string }>} Invocation
  * @typedef {Readonly<{
  *   build?: Invocation;
+ *   buildOutput?: string;
  *   discovered: (workspace: string) => boolean;
  *   name: string;
  *   run: Invocation;
@@ -72,6 +73,9 @@ const runners = [
       arguments: ["exec", "tsc", "--project", "tsconfig.test.json"],
       command: "pnpm",
     },
+    // Cleared before each build, as the package's test script does, so a
+    // stale compiled sentinel cannot stand in for one the build now misses.
+    buildOutput: ".test-dist",
     discovered: (workspace) => matchedByTestScript(workspace, compiledSentinel),
     name: "node --test",
     run: {
@@ -107,8 +111,10 @@ const invoke = ({ arguments: commandArguments, command }, cwd, plant) => {
  * @param {Runner} runner @param {string} root
  * @returns {ReadonlyArray<string>}
  */
-const sentinelProblems = (runner, root) => {
+export const sentinelProblems = (runner, root) => {
   const cwd = join(root, runner.workspace);
+  if (runner.buildOutput !== undefined)
+    rmSync(join(cwd, runner.buildOutput), { force: true, recursive: true });
   const built =
     runner.build === undefined ? undefined : invoke(runner.build, cwd, false);
   if (built !== undefined && built.status !== 0)

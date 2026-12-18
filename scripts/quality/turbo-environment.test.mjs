@@ -32,6 +32,7 @@ const readTurboConfiguration = () => {
   return {
     globalEnv: parsed.globalEnv,
     globalPassThroughEnv: parsed.globalPassThroughEnv,
+    tasks: isRecord(parsed.tasks) ? parsed.tasks : {},
   };
 };
 
@@ -68,4 +69,19 @@ void test("passes exact Darwin PTY login environment through Turbo", () => {
     false,
     "login identity must not be hashed into the global cache key",
   );
+});
+
+void test("every test task, and each package's override of it, hashes the sentinel's planted switch", () => {
+  // A package's `#test` task replaces the generic one, its `env` included.
+  const { tasks } = readTurboConfiguration();
+  const unbound = Object.entries(tasks)
+    .filter(([name]) => name === "test" || name.endsWith("#test"))
+    .filter(([, task]) => {
+      const names = isRecord(task) ? task.env : undefined;
+      return !(
+        names !== undefined && stringList(names).includes("MAIA_SENTINEL_PLANT")
+      );
+    })
+    .map(([name]) => name);
+  assert.deepEqual(unbound, []);
 });
