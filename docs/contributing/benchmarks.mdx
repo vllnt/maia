@@ -1266,6 +1266,36 @@ canary` installed; that each switch applied and `release status`
   nothing else, with no removal's leftover. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
+- `board-task-text`: on a default Node, a person creates, updates and
+  plans a board task with a text of whitespace alone
+  (`maia board tasks create`, `update` and `plan`); the CLI refuses each as
+  `invalid_argument` with exit 64, before it sends it. The story sends one
+  more create of that text past the CLI, to the Node's
+  `/api/v1/operations` with the operator's bearer, as the SDK's HTTP
+  transport sends it. A post of spaces, turned into a task
+  (`maia board tasks create <thread-id>`), and a task whose checklist holds a
+  right-to-left override, a line of a zero-width space alone, a line that
+  ends in CRLF, a line with a joiner and a non-joiner, a line with a line
+  and a paragraph separator, a line of 1,200 bytes of two-byte text and a
+  line whose 4-byte character crosses the 1,024-byte bound each delegate
+  in a dry run
+  (`maia board tasks delegate --harness codex-cli --dry-run`), so no
+  Session starts. The verifier
+  (`stories/verifiers/board-task-text.mjs`) reads the run's record and
+  asks the Node for the rest, as
+  [Delegate a task to a new Session](../getting-started/board.mdx#delegate-a-task-to-a-new-session)
+  promises: each blank text through the CLI was refused as the CLI or
+  the Node refuses it, and the Node refused the one past the CLI as
+  `frame_invalid` with status 400; the titled task kept its title, ready
+  at revision 1; each preview, asked again, names its task and
+  `codex-cli`; the blank task's goal reads `Work on board task <id>.`
+  with the default definition of done; the checklist task's goal is its
+  text, and its definition of done holds six whole, clean lines with the
+  joiners kept, the long lines cut to the whole characters within 1,024
+  bytes, and no blank one; the Workspace's one page of tasks holds the
+  story's three, each ready, and no other; and the Node holds no
+  Session. The clock (`board-task-text`) runs from the Workspace's read
+  to the verifier's verdict.
 - `remote-node`: Node B is a second profile on the same host, reached with
   no SSH. It listens on `127.0.0.2`, a loopback-range private address, with
   `maia node reach enable --yes`; an operation sent there with no bearer,
@@ -2074,6 +2104,31 @@ finish; digests that ignore the command ID or are not `sha256:`; a
 Project or grant step missing inside the repository or present outside
 it; a refusal that created something; a repeat that changed something;
 and a Node that does not hold the file's setup.
+`board-task-text.test.mjs` runs the board-task-text verifier on what
+the published 0.1.0-canary.444 and 0.1.0-canary.449 did (runs
+50177958389 and 50177977779), recorded in
+`scripts/fixtures/bench-stories/board-task-text.json` with each answer
+kept to the fields the verifier reads, and the Node's answers the
+verifier asked for. It passes on 0.1.0-canary.449, and on a blank text
+the Node refused rather than the CLI, and fails on 0.1.0-canary.444,
+the last before the fix, whose CLI took each blank text and whose Node
+took the one past the CLI. It also fails, for its own reason, on a CLI
+refusal with another exit code or another error, or none recorded; a
+create past the CLI that the Node took, refused for another reason or
+with another status; a run that recorded no task, an empty task ID or
+one task twice; a titled task that took the blank text, moved on a
+revision or left `ready`; a dry run the Node refused, a preview of
+another task or on another harness; a blank task's goal of its own
+blank text or naming another task, or with no definition of done; a
+checklist task's goal that is not its text, or both left out; a
+checklist line that keeps the override, its carriage return or a line
+separator, or dropped its joiner, a blank line kept, a long line cut
+one character past or short of the bound, a line that kept the
+character across the bound or cut one before it, and a dropped line; a
+Workspace whose tasks run past one page, that kept a blank task, lost
+one of the story's, holds one no longer ready or was not recorded; and
+a dry run that started a Session. Removing any one of the verifier's 22
+checks fails a case.
 `preview-stop.test.mjs` runs the preview-stop verifier on what the
 published 0.1.0-canary.440 did (run 50137116339), recorded in
 `scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
@@ -2174,7 +2229,7 @@ that Node unit, and sets no test setting for it.
 pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [--out <folder>]
 ```
 
-By default it runs `audit-trail`, `backup-and-restore`, `client-gone`,
+By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
 `gateway-account`, `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,

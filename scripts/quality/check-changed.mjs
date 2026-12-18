@@ -274,6 +274,7 @@ const policyScripts = [
   ["cli-grammar.mjs", "cli grammar"],
   ["cli-qualification.mjs", "cli qualification"],
   ["headless-surface.mjs", "headless surface"],
+  ["path-references.mjs", "path references"],
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
   ["test-quarantine.mjs", "test quarantine"],
