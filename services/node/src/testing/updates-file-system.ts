@@ -19,12 +19,12 @@ const realExcept = (
     spawnerLayer,
   );
 
-/** An I/O error as the file system reports it for `method` on `path`. */
-const ioError = (path: string, method: string) =>
+/** An I/O error, or with `ENOENT` a missing path, as the file system reports it for `method` on `path`. */
+const ioError = (path: string, method: string, code: "EIO" | "ENOENT") =>
   PlatformError.systemError({
-    _tag: "Unknown",
-    cause: Object.assign(new Error("EIO"), { code: "EIO" }),
-    description: "An I/O error",
+    _tag: code === "EIO" ? "Unknown" : "NotFound",
+    cause: Object.assign(new Error(code), { code }),
+    description: code === "EIO" ? "An I/O error" : "No such file or folder",
     method,
     module: "FileSystem",
     pathOrDescriptor: path,
@@ -60,16 +60,26 @@ export const swappingUpdates = (
   });
 };
 
-/** How a call on `updates/` goes wrong, at its `first` call or at `every` call. */
+/** How a call on `updates/` goes wrong, at its `first` or `third` call or at `every` call. */
 export type UpdatesTrouble = {
-  readonly calls: "every" | "first";
-  readonly ending: "defect" | "error" | "interruption";
+  readonly calls: "every" | "first" | "third";
+  readonly ending: "defect" | "error" | "interruption" | "missing";
   readonly method: "lstat" | "readDirectory";
 };
 
+/** The end `trouble` gives a call on `path`. */
+const endingOf = (trouble: UpdatesTrouble, path: string) =>
+  ({
+    defect: () => Effect.die(new Error("A defect")),
+    error: () => Effect.fail(ioError(path, trouble.method, "EIO")),
+    interruption: () => Effect.interrupt,
+    missing: () => Effect.fail(ioError(path, trouble.method, "ENOENT")),
+  })[trouble.ending]();
+
 /**
  * The real file system, except that `trouble.method` on `updates/` ends
- * in an I/O error, a defect or an interruption, as `trouble` says.
+ * in an I/O error, a missing folder, a defect or an interruption, as
+ * `trouble` says.
  * `state.calls` counts the calls on `updates/`.
  */
 export const troubledUpdates = (
@@ -77,20 +87,16 @@ export const troubledUpdates = (
   trouble: UpdatesTrouble,
   state: { calls: number },
 ) => {
-  const endings = {
-    defect: (_path: string) => Effect.die(new Error("A defect")),
-    error: (path: string) => Effect.fail(ioError(path, trouble.method)),
-    interruption: (_path: string) => Effect.interrupt,
-  };
+  const troubledCall = { every: 0, first: 1, third: 3 }[trouble.calls];
   const troubled = <TSuccess>(
     path: string,
     real: Effect.Effect<TSuccess, PlatformError.PlatformError>,
   ) => {
     if (path !== world.layout.updatesDirectory) return real;
     state.calls += 1;
-    return trouble.calls === "first" && state.calls > 1
+    return troubledCall !== 0 && state.calls !== troubledCall
       ? real
-      : endings[trouble.ending](path);
+      : endingOf(trouble, path);
   };
   return realExcept((real): Partial<FileSystem.FileSystem> =>
     trouble.method === "lstat"

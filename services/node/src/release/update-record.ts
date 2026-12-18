@@ -61,12 +61,13 @@ export const newUpdateId = Effect.gen(function* () {
   return (yield* Effect.orDie(crypto.uuidV4())).replaceAll("-", "");
 }).pipe(Effect.provide(NodeCrypto.layer));
 
-const namesIn = (directory: string) =>
+/** The names in `directory`; a missing one holds none unless it must be `present`. */
+const namesIn = (directory: string, expected: "absent" | "present") =>
   FileSystem.FileSystem.use((fileSystem) =>
     fileSystem.readDirectory(directory),
   ).pipe(
     Effect.catch((error) =>
-      error.reason._tag === "NotFound"
+      expected === "absent" && error.reason._tag === "NotFound"
         ? Effect.succeed<string[]>([])
         : Effect.fail(error),
     ),
@@ -114,17 +115,20 @@ const folderMark = (directory: string) =>
   });
 
 /**
- * Every update record, oldest expiry first. A missing folder holds none.
- * `updates/` must be the same folder, by device and inode, before its
- * listing and after it reads its last record, so a folder swapped for a
- * link meanwhile fails instead of lending its records.
+ * Every update record, oldest expiry first. A folder missing before the
+ * listing and still after it holds none; once Maia sees `updates/` as a
+ * folder, a listing that finds no folder fails. `updates/`
+ * must be the same folder, by device and inode, before its listing and
+ * after it reads its last record, so a folder swapped for a link meanwhile
+ * fails instead of lending its records.
  */
 export const listUpdates = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
     const before = yield* folderMark(layout.updatesDirectory);
-    const names = (yield* namesIn(layout.updatesDirectory)).filter((name) =>
-      RECORD_FILE.test(name),
-    );
+    const names = (yield* namesIn(
+      layout.updatesDirectory,
+      before === "missing" ? "absent" : "present",
+    )).filter((name) => RECORD_FILE.test(name));
     const records = yield* Effect.forEach(names, (name) =>
       recordText(join(layout.updatesDirectory, name)).pipe(
         Effect.flatMap(decodeRecord),
@@ -161,7 +165,7 @@ export const writeUpdate = (layout: ReleaseLayout, record: UpdateRecord) =>
 
 /** Removes the temporaries that crashed writes left beside records. The crashed attempt's id is unknown now, so match them by name. */
 export const sweepUpdates = (layout: ReleaseLayout) =>
-  namesIn(layout.updatesDirectory).pipe(
+  namesIn(layout.updatesDirectory, "absent").pipe(
     Effect.map((names) => [
       ...new Set(
         names.flatMap((name) => TEMPORARY_RECORD.exec(name)?.[1] ?? []),

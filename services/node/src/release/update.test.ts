@@ -460,6 +460,33 @@ layer(platformLayer)("maia-node release update", (it) => {
   );
 
   it.effect(
+    "a refused update whose clean-up finds updates/ missing keeps a preview's target",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_4]);
+        const preview = yield* updateOn(world)(NIGHTLY_2, none);
+        const before = yield* names(world.layout.versionsDirectory);
+        const trouble = {
+          calls: "third",
+          ending: "missing",
+          method: "readDirectory",
+        } as const;
+
+        yield* refusalOf(
+          updateOn(world)("next", yes, {
+            files: troubledUpdates(world, trouble, { calls: 0 }),
+          }),
+        );
+
+        expect(before).toEqual([NIGHTLY_1, NIGHTLY_2, NIGHTLY_4]);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+        expect(
+          yield* updateOn(world)(NIGHTLY_2, confirming(preview.confirmation)),
+        ).toMatchObject({ applied: true, to: NIGHTLY_2 });
+      }),
+  );
+
+  it.effect(
     "updates/ replaced by a copy after its listing keeps everything",
     () =>
       Effect.gen(function* () {
