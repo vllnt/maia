@@ -78,7 +78,7 @@ const timesAt = (base, changed = {}) => {
   });
 };
 
-const READERS = ["show", "check", "status"];
+const READERS = /** @type {const} */ (["show", "check", "status"]);
 const FIELDS = [
   "available.checkedAt",
   "nodes[local].busy.since",
@@ -125,7 +125,7 @@ const CALLS = [
   "",
 ];
 
-/** What the stand-in answers each command, as the runner records it. @type {Readonly<Record<string, readonly unknown[]>>} */
+/** What the stand-in answers each command, as the runner records it. @type {Readonly<Record<"check" | "show" | "status", readonly unknown[]>>} */
 const ANSWERS = {
   check: [0, undefined, "1970-01-01T00:00:00.000Z"],
   show: [0, undefined, undefined],
@@ -165,10 +165,7 @@ const expectedSteps = () => [
   ["show with a check time past year 9999", ...ANSWERS.show],
   ["check with a check time past year 9999", ...ANSWERS.check],
   ...BOUND_FILES.flatMap(([about]) =>
-    READERS.map((command) => [
-      `${command} ${about}`,
-      ...(ANSWERS[command] ?? []),
-    ]),
+    READERS.map((command) => [`${command} ${about}`, ...ANSWERS[command]]),
   ),
   ["policy set at the revision read", ...ANSWERS.show],
   ["policy set at that revision, now stale", ...ANSWERS.show],

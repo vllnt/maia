@@ -30,7 +30,7 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  * @typedef {Readonly<{ checkedAt?: unknown; code?: unknown; exit: number | null; message?: unknown; retryable?: unknown }>} Outcome what a command printed: its exit code, the check time its result holds, and its error's code, message and retryability when it failed
  * @typedef {Readonly<{ name: string; outcome: Outcome }>} Step
  * @typedef {Record<string, unknown>} State an updater state file's content
- * @typedef {{ available: { channel: string; checkedAt: number; version: string }; nodes: Record<string, { busy: { since: number; version: string }; reachedAt: number; requested: { at: number; version: string } }>; web: { failure: { at: number; attempts: number; text: string; version: string }; live: { at: number; version: string } } }} Timed a state file holding all six times
+ * @typedef {{ available: { channel: string; checkedAt: number; version: string }; nodes: { "local|local|~/.maia|default": { busy: { since: number; version: string }; reachedAt: number; requested: { at: number; version: string } } }; web: { failure: { at: number; attempts: number; text: string; version: string }; live: { at: number; version: string } } }} Timed a state file holding all six times
  */
 
 const STORY = "updater-state";

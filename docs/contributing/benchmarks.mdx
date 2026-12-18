@@ -1885,8 +1885,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `253402300799999`, the last millisecond of year 9999, and then on each
   file that puts one of them a millisecond out of range, `-1` beside
   the others at `0` or `253402300800000` beside the others at the last
-  millisecond, so the one time is all that is wrong with it: 42 steps.
-  Last it sets the update policy at revision `0` and again at that
+  millisecond, so the one time is all that is wrong with it: 42 steps
+  of the story's 48. Last it sets the update policy at revision `0` and again at that
   revision, now stale. It records each command's exit code, error and
   the check time its result holds (`MAIA_BENCH_EXPECTED`). The verifier
   (`stories/verifiers/updater-state.mjs`) checks that each planned step
