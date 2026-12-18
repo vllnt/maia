@@ -5,14 +5,20 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
 /**
  * What the runner recorded (`MAIA_BENCH_EXPECTED`, a JSON file): each
  * updater command it ran on a sandboxed Node, with its exit code and its
- * error. The verifier checks that the Node reads a state file whose check
- * time is the last millisecond of year 9999, and refuses one whose check
- * time lies past it as an invalid state file, a final `storage_conflict`
- * (exit 70), where an unhandled defect used to leave the outcome unknown
- * (exit 76); and that a policy set at a stale revision fails as a retryable
- * conflict (exit 75), not a final one (exit 70). The Node itself must then
- * read the policy the first set wrote, so the stale set changed nothing.
- * @typedef {Readonly<{ code?: unknown; exit?: unknown; message?: unknown; retryable?: unknown }>} Outcome
+ * error, and the check time its result held. The verifier checks that the
+ * Node reads a state file whose check time is the last millisecond of year
+ * 9999, and refuses one whose check time lies past it as an invalid state
+ * file, a final `storage_conflict` (exit 70), where an unhandled defect used
+ * to leave the outcome unknown (exit 76). It checks that `show`, `check` and
+ * `status` read a file with all six of its times at 0, and one with all six
+ * at the last millisecond of year 9999, `check` reading the check time back
+ * at each bound; and that each of them refuses, as that invalid state file,
+ * every file that puts one of the six times one millisecond out of range,
+ * at -1 or at the first millisecond of year 10000. It checks that a policy
+ * set at a stale revision fails as a retryable conflict (exit 75), not a
+ * final one (exit 70). The Node itself must then read the policy the first
+ * set wrote, so the stale set changed nothing.
+ * @typedef {Readonly<{ checkedAt?: unknown; code?: unknown; exit?: unknown; message?: unknown; retryable?: unknown }>} Outcome
  * @typedef {Readonly<{ name?: unknown; outcome?: Outcome }>} Step
  * @typedef {Readonly<{ steps?: ReadonlyArray<Step> }>} Run
  */
@@ -27,6 +33,33 @@ const SUCCEEDED = "exit 0";
 const REFUSED =
   "exit 70 storage_conflict, not retryable, as an invalid state file";
 
+/** The commands that read the whole state file, each of which must refuse any one bad time in it. */
+const READERS = ["show", "check", "status"];
+
+/** The six times of an updater state file, by the path a step names. */
+const FIELDS = [
+  "available.checkedAt",
+  "nodes[local].busy.since",
+  "nodes[local].reachedAt",
+  "nodes[local].requested.at",
+  "web.failure.at",
+  "web.live.at",
+];
+
+/** The first and last times the Node reads: 0 and the last millisecond of year 9999. */
+const BOUNDS = [0, 253_402_300_799_999];
+
+/** One millisecond past each bound: before 1970 and into year 10000. */
+const OUT_OF_RANGE = [-1, 253_402_300_800_000];
+
+/** The check time `check` must read back from a file with every time at a bound. @type {ReadonlyMap<string, string>} */
+const READ_BACK = new Map(
+  BOUNDS.map((time) => [
+    `check with every time at ${String(time)}`,
+    new Date(time).toISOString(),
+  ]),
+);
+
 /** Each step the record must hold and what it must have printed, as text. @type {ReadonlyMap<string, string>} */
 const EXPECTED = new Map([
   ["check on a valid state", SUCCEEDED],
@@ -38,6 +71,24 @@ const EXPECTED = new Map([
   ["policy set at the revision read", SUCCEEDED],
   ["show on a valid state", SUCCEEDED],
   ["show with a check time past year 9999", REFUSED],
+  ...READERS.flatMap((command) => [
+    ...BOUNDS.map(
+      (time) =>
+        /** @type {const} */ ([
+          `${command} with every time at ${String(time)}`,
+          SUCCEEDED,
+        ]),
+    ),
+    ...FIELDS.flatMap((field) =>
+      OUT_OF_RANGE.map(
+        (time) =>
+          /** @type {const} */ ([
+            `${command} with ${field} at ${String(time)}`,
+            REFUSED,
+          ]),
+      ),
+    ),
+  ]),
 ]);
 
 /**
@@ -97,6 +148,12 @@ const checkSteps = (run) => {
       : [`${name}: ${outcome}, not ${String(EXPECTED.get(name))}`],
   );
   expect(wrong.length === 0, wrong.join("; "));
+  const misread = [...READ_BACK].flatMap(([name, time]) => {
+    const read = run.steps?.find((step) => step.name === name)?.outcome
+      ?.checkedAt;
+    return read === time ? [] : [`${name} read ${String(read)}, not ${time}`];
+  });
+  expect(misread.length === 0, `the check time: ${misread.join("; ")}`);
 };
 
 verify(import.meta.url, () => {

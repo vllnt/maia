@@ -1878,22 +1878,39 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `update-state.json` owner-only, as the Node requires before it reads
   a time, with the last millisecond of year 9999 as its check time, and
   runs `maia node update show` and `check`; then it writes a check time
-  of `1e20`, past year 9999, and runs both again; then it sets the
-  update policy at revision `0` and again at that revision, now stale.
-  It records each command's exit code and error
-  (`MAIA_BENCH_EXPECTED`). The verifier
+  of `1e20`, past year 9999, and runs both again. Then it runs `show`,
+  `check` and `status` on a file whose six times (`available.checkedAt`,
+  this Node's `busy.since`, `reachedAt` and `requested.at`,
+  `web.failure.at` and `web.live.at`) are all `0`, then all
+  `253402300799999`, the last millisecond of year 9999, and then on each
+  file that puts one of them a millisecond out of range, `-1` beside
+  the others at `0` or `253402300800000` beside the others at the last
+  millisecond, so the one time is all that is wrong with it: 42 steps.
+  Last it sets the update policy at revision `0` and again at that
+  revision, now stale. It records each command's exit code, error and
+  the check time its result holds (`MAIA_BENCH_EXPECTED`). The verifier
   (`stories/verifiers/updater-state.mjs`) checks that each planned step
   ran once, that `show` and `check` read the valid file, that both
   refuse the corrupt one as an invalid updater state file with exit 70,
   a `storage_conflict` that is not retryable, where the Node used to
-  exit 76 with an unknown outcome, and that the stale set fails with
-  exit 75, a retryable `storage_conflict`, not exit 70. It then reads
-  the live Node's `maia node update policy show`, which must still name
-  `manual` at revision 1, so the stale set changed nothing. Its cases
-  (`stories/cases/updater-state.mjs`) replay the record the first
-  published canary with #587 gave and plant the same run through
-  0.1.0-canary.433, published before #587, which fails it. The clock
-  (`updater-state`) runs from `maia node start` to the verifier's pass.
+  exit 76 with an unknown outcome, that `show`, `check` and `status`
+  read both bound files, `check` giving the check time back as
+  `1970-01-01T00:00:00.000Z` and `9999-12-31T23:59:59.999Z`, that each
+  of the three refuses every out-of-range file the same way, and that
+  the stale set fails with exit 75, a retryable `storage_conflict`, not
+  exit 70. It then reads the live Node's `maia node update policy
+show`, which must still name `manual` at revision 1, so the stale set
+  changed nothing. Its cases (`stories/cases/updater-state.mjs`) replay
+  the record the first published canary with #587 gave, whose bound
+  steps are written by hand in the runner's shape until a canary
+  records them, and plant the same run through 0.1.0-canary.433,
+  published before #587, which fails it on its recorded steps. They
+  also plant, for each out-of-range file, each command accepting it,
+  and a refusal with an unknown outcome, another code, a retry or words
+  that do not name the file invalid; each bound file refused by each
+  command; a check time read back wrong or not at all; and a missing,
+  repeated or absent `status` step. The clock (`updater-state`) runs
+  from `maia node start` to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a

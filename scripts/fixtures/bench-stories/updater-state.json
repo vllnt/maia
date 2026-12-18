@@ -55,6 +55,348 @@
           "retryable": false
         }
       },
+      { "name": "show with every time at 0", "outcome": { "exit": 0 } },
+      {
+        "name": "check with every time at 0",
+        "outcome": { "checkedAt": "1970-01-01T00:00:00.000Z", "exit": 0 }
+      },
+      { "name": "status with every time at 0", "outcome": { "exit": 0 } },
+      {
+        "name": "show with every time at 253402300799999",
+        "outcome": { "exit": 0 }
+      },
+      {
+        "name": "check with every time at 253402300799999",
+        "outcome": { "checkedAt": "9999-12-31T23:59:59.999Z", "exit": 0 }
+      },
+      {
+        "name": "status with every time at 253402300799999",
+        "outcome": { "exit": 0 }
+      },
+      {
+        "name": "show with available.checkedAt at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with available.checkedAt at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with available.checkedAt at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with available.checkedAt at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with available.checkedAt at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with available.checkedAt at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with nodes[local].busy.since at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with nodes[local].busy.since at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with nodes[local].busy.since at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with nodes[local].busy.since at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with nodes[local].busy.since at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with nodes[local].busy.since at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with nodes[local].reachedAt at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with nodes[local].reachedAt at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with nodes[local].reachedAt at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with nodes[local].reachedAt at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with nodes[local].reachedAt at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with nodes[local].reachedAt at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with nodes[local].requested.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with nodes[local].requested.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with nodes[local].requested.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with nodes[local].requested.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with nodes[local].requested.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with nodes[local].requested.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with web.failure.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with web.failure.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with web.failure.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with web.failure.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with web.failure.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with web.failure.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with web.live.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with web.live.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with web.live.at at -1",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "show with web.live.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "check with web.live.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
+      {
+        "name": "status with web.live.at at 253402300800000",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The updater state file (update-state.json in the Maia state directory) is invalid; repair or remove it.",
+          "retryable": false
+        }
+      },
       { "name": "policy set at the revision read", "outcome": { "exit": 0 } },
       {
         "name": "policy set at that revision, now stale",
