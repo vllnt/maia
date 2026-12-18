@@ -27,7 +27,7 @@ import {
  * @typedef {Readonly<{ code?: unknown; message?: unknown; method?: unknown; result?: Fields; sent?: unknown; status?: unknown; valueShown?: unknown; where?: unknown }>} Answer
  * @typedef {Readonly<{ code?: unknown; result?: Readonly<{ applied?: Fields }> }>} Ran
  * @typedef {Readonly<{ api?: unknown; baseline?: Answer; bind?: unknown; controlBind?: unknown; controls?: ReadonlyArray<Answer>; invocation?: Readonly<{ listener?: Answer; loopback?: Answer }>; probes?: ReadonlyArray<Answer>; reach?: Ran; routine?: unknown; session?: unknown }>} Run
- * @typedef {Readonly<{ method: string; receiptId?: string; state: string; commandId?: string }>} Listed
+ * @typedef {Readonly<{ method: string; receiptId?: string; state: string; commandId?: string; target?: Readonly<{ id?: unknown; type?: unknown }> }>} Listed
  */
 
 /**
@@ -97,6 +97,8 @@ const WEAKER = {
 const KNOWN_TRIGGER_SECRET_STORE_DEFECT = "the trigger secret-store defect";
 /** What the known defect leaves behind, as a failure names it. */
 const JOURNAL_FIRST = `${KNOWN_TRIGGER_SECRET_STORE_DEFECT}'s journal-first write (the Node's routine/application.ts:47-52)`;
+/** The other answer the trigger create may give: served, as a failure names it. */
+const SERVED_CREATE = "the served create";
 
 /**
  * Known defects a control must answer as pinned, apart from the weaker
@@ -107,10 +109,15 @@ const JOURNAL_FIRST = `${KNOWN_TRIGGER_SECRET_STORE_DEFECT}'s journal-first writ
  * its event and its receipt in one transaction before the secret put
  * fails (`confirmTriggerCreate`, the Node's `routine/application.ts:47-73`),
  * so the control leaves one active trigger that fails closed, with no
- * secret, and one receipt. When the fix lands, this pin fails, and the fix
- * re-pins the control to served. This control is not evidence that
- * loopback serves trigger creation: it shows the request passed the
- * parameter check, which runs before the listener's rule.
+ * secret, and one receipt. Until a published canary carries the fix, the
+ * control may answer either this pin or a served create
+ * (`controlsServed`): 200, a new delivery with its own succeeded receipt,
+ * and one active trigger on the run's routine that the answer names,
+ * under one succeeded receipt of the control's command on that trigger.
+ * Once a published canary carries the fix, the control must serve the
+ * create and this pin goes. The pinned answer is not evidence that loopback
+ * serves trigger creation: it shows the request passed the parameter
+ * check, which runs before the listener's rule.
  * @typedef {Readonly<{ code: string; defect: string; message: string; status: number }>} Defect
  * @type {Readonly<Record<string, Defect>>}
  */
@@ -335,6 +342,28 @@ const applied = ({ result = {}, sent }, method) => {
   );
 };
 
+/**
+ * The trigger create served, as its result schema has it
+ * (`routineTriggerCreateConfirmResultEffectSchema` of the protocol's
+ * `routine/effect-schema.ts`): under its command, delivered new, with its
+ * embedded receipt that command's, of its method, succeeded. The schema
+ * holds no `replayed` and no top-level receipt ID, so neither stands in.
+ * @param {Answer} control @param {string} method
+ */
+const createServed = ({ result = {}, sent }, method) => {
+  expect(isText(sent), `the run recorded no command ID for ${method}`);
+  expect(
+    result.delivery === "new",
+    `loopback answered ${method} with delivery ${String(result.delivery)}, replayed ${String(result.replayed)}, not a new change`,
+  );
+  expect(
+    result.receiptCommandId === sent &&
+      result.receiptMethod === method &&
+      result.receiptState === "succeeded",
+    `loopback answered ${method} with no succeeded receipt of its command ${sent}`,
+  );
+};
+
 /** The weaker control: the handler's own pinned error, status, code and words. @param {Answer} control @param {string} method @param {Readonly<{ code: string; message: string; status: number }>} pinned */
 const handlerRefused = ({ code, message, status }, method, pinned) => {
   expect(
@@ -348,15 +377,15 @@ const handlerRefused = ({ code, message, status }, method, pinned) => {
 };
 
 /**
- * A control a known defect fails: the pinned status, code and words; the
- * failure names the defect.
+ * A control a known defect fails, unless the Node served it: the pinned status,
+ * code and words; the failure names both answers it may give.
  * @param {Answer} control @param {string} method @param {Defect} pinned
  */
 const defectPinned = ({ code, message, status }, method, pinned) => {
   const known = pinned.defect;
   expect(
     status === pinned.status && code === pinned.code,
-    `loopback answered ${method} with ${said(status, code)}, not ${known}'s ${said(pinned.status, pinned.code)}`,
+    `loopback answered ${method} with ${said(status, code)}, neither ${known}'s ${said(pinned.status, pinned.code)} nor ${SERVED_CREATE}'s 200`,
   );
   expect(
     message === pinned.message,
@@ -364,7 +393,7 @@ const defectPinned = ({ code, message, status }, method, pinned) => {
   );
 };
 
-/** Each loopback control: served, applied with a receipt, the pinned handler error or a pinned known defect. @param {ReadonlyMap<string, Answer>} controls */
+/** Each loopback control: served, applied with a receipt, the pinned handler error, or a pinned known defect unless served as its result schema has it (`createServed`). @param {ReadonlyMap<string, Answer>} controls */
 const controlsServed = (controls) => {
   controls.forEach((control, method) => {
     const weaker = WEAKER[method];
@@ -373,11 +402,12 @@ const controlsServed = (controls) => {
       handlerRefused(control, method, weaker);
       return;
     }
-    if (defect !== undefined) {
+    if (defect !== undefined && control.status !== 200) {
       defectPinned(control, method, defect);
       return;
     }
     served(control, method);
+    if (defect !== undefined) createServed(control, method);
     if (RECEIPTED[method] !== undefined) applied(control, method);
   });
   const gateway = controls.get("connection.gateway.create")?.result;
@@ -472,29 +502,47 @@ const pairingHeld = (controls) => {
 };
 
 /**
- * The routine's one trigger: the known defect journals it before its
- * secret put fails, so it stays active on the run's routine and fails
- * closed. The listener's refused confirm adds none.
- * @param {unknown} routine
+ * The trigger the trigger create's control named when the Node served
+ * it, or nothing while the known defect fails it.
+ * @param {ReadonlyMap<string, Answer>} controls
  */
-const triggerHeld = (routine) => {
+const servedTrigger = (controls) => {
+  const control = controls.get("routine.trigger.create.confirm");
+  return control?.status === 200
+    ? String(control.result?.triggerId)
+    : undefined;
+};
+
+/**
+ * The routine's one trigger, active on the run's routine: the known defect
+ * journals it before its secret put fails, so it fails closed; a served
+ * create made it, so the answer named that one. The listener's
+ * refused confirm adds none.
+ * @param {unknown} routine @param {string | undefined} created the trigger a served create named
+ */
+const triggerHeld = (routine, created) => {
   const { triggers = [] } =
     /** @type {{ triggers?: ReadonlyArray<Fields> }} */ (
       read("routine", "trigger", "list", "--routine", String(routine))
     );
+  const leaves = created === undefined ? JOURNAL_FIRST : SERVED_CREATE;
   expect(
     triggers.length === 1,
-    `the routine holds ${String(triggers.length)} trigger(s), not the one ${JOURNAL_FIRST} leaves`,
+    `the routine holds ${String(triggers.length)} trigger(s), not the one ${leaves} leaves`,
   );
-  const [{ routineId, state } = {}] = triggers;
+  const [{ id, routineId, state } = {}] = triggers;
   expect(
     routineId === routine && state === "active",
-    `the routine's trigger is ${String(state)} on ${String(routineId)}, not active on the run's ${String(routine)} as ${JOURNAL_FIRST} leaves it`,
+    `the routine's trigger is ${String(state)} on ${String(routineId)}, not active on the run's ${String(routine)} as ${leaves} leaves it`,
+  );
+  expect(
+    created === undefined || id === created,
+    `the routine's trigger is ${String(id)}, not ${String(created)}, the one ${SERVED_CREATE} named`,
   );
 };
 
-/** The Session's saved tools and the routine's trigger, read live. @param {Run} run */
-const sessionHeld = ({ routine, session }) => {
+/** The Session's saved tools and the routine's trigger, read live. @param {Run} run @param {ReadonlyMap<string, Answer>} controls */
+const sessionHeld = ({ routine, session }, controls) => {
   const tools = /** @type {{ source?: unknown }} */ (
     read("session", "tools", "show", String(session))
   );
@@ -502,33 +550,44 @@ const sessionHeld = ({ routine, session }) => {
     tools.source === "saved",
     `the Session's tools come from ${String(tools.source)}, not the control's saved set`,
   );
-  triggerHeld(routine);
+  triggerHeld(routine, servedTrigger(controls));
 };
 
 /**
  * The receipt a known defect's journal-first write leaves: one, under the
  * control's command. The run never read its state, so the failure names
- * the state and the check does not require one.
- * @param {ReadonlyArray<Listed>} listed @param {string} method @param {string} sent
+ * the state and the check does not require one. A served create's receipt
+ * is that one, succeeded, on the trigger the answer named.
+ * @param {ReadonlyArray<Listed>} listed @param {string} method @param {ReadonlyMap<string, Answer>} controls
  */
-const defectReceiptHeld = (listed, method, sent) => {
+const defectReceiptHeld = (listed, method, controls) => {
+  const sent = String(controls.get(method)?.sent);
+  const created = servedTrigger(controls);
   const found = listed.filter((item) => item.method === method);
+  const leaves = created === undefined ? JOURNAL_FIRST : SERVED_CREATE;
   expect(
     found.length === 1,
-    `the Node holds ${String(found.length)} ${method} receipt(s), not the one ${JOURNAL_FIRST} leaves`,
+    `the Node holds ${String(found.length)} ${method} receipt(s), not the one ${leaves} leaves`,
   );
-  const [{ commandId, state } = {}] = found;
+  const [{ commandId, state, target } = {}] = found;
   expect(
     commandId === sent,
     `the Node's ${method} receipt names command ${String(commandId)} (state ${String(state)}), not the control's ${sent}`,
+  );
+  expect(
+    created === undefined ||
+      (state === "succeeded" &&
+        target?.type === "routine_trigger" &&
+        target.id === created),
+    `the Node's ${method} receipt is ${String(state)} on ${String(target?.type)} ${String(target?.id)}, not succeeded on the trigger ${String(created)} ${SERVED_CREATE} named`,
   );
 };
 
 /**
  * The receipts the Node holds: for each receipted method, the
  * count the run made, one of them under the control's command; for each
- * method a known defect fails, the one its journal-first write leaves
- * (`defectReceiptHeld`).
+ * method a known defect fails, the one its journal-first write leaves, or
+ * a served create's own (`defectReceiptHeld`).
  * @param {ReadonlyMap<string, Answer>} controls
  */
 const receiptsHeld = (controls) => {
@@ -548,7 +607,7 @@ const receiptsHeld = (controls) => {
     );
   });
   Object.keys(KNOWN_DEFECTS).forEach((method) => {
-    defectReceiptHeld(listed, method, String(controls.get(method)?.sent));
+    defectReceiptHeld(listed, method, controls);
   });
 };
 
@@ -592,8 +651,8 @@ const noValueShown = ({ baseline, invocation }) => {
 /**
  * Run against the Node of the listener story: the listener refused every
  * `loopbackOnly` method and the Invocation attachment; loopback served the
- * same requests, but for the weaker control and a known defect, each
- * pinned, and refused the attachment at its credential check; and the Node
+ * same requests, but for the weaker control, pinned, and a known defect,
+ * pinned unless served, and refused the attachment at its credential check; and the Node
  * holds the controls' effects alone.
  */
 verify(import.meta.url, () => {
@@ -609,7 +668,7 @@ verify(import.meta.url, () => {
   connectionsHeld(controls);
   registeredHeld(controls);
   pairingHeld(controls);
-  sessionHeld(run);
+  sessionHeld(run, controls);
   receiptsHeld(controls);
   reachHeld(binds);
 });

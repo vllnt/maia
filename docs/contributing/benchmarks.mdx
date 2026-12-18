@@ -877,10 +877,11 @@ pattern the verifier's reason must match, the replies that must fail it
 and, for a verifier that reads its runner's record, the record that
 must; when its verifier reads more, `environment({ cli })`, its
 variables; and, when it reads a runner's record (`MAIA_BENCH_EXPECTED`),
-`record`, the one it passes on. `verifiers.test.mjs` finds each module by name: every
+`record`, the one it passes on, and `passes`, any other records it
+must pass on. `verifiers.test.mjs` finds each module by name: every
 cross-story test runs on its world, its first failure counts as the
-story's missing outcome, and one test runs each failure and checks
-exit 1 and the reason. A module without a world or a failure throws,
+story's missing outcome, and one test runs each `passes` record and
+checks exit 0, and each failure and checks exit 1 and the reason. A module without a world or a failure throws,
 naming its file, and a story with a built-in `MUTATIONS` entry too
 fails. `pnpm bench:lint` requires the story's YAML and verifier for
 each module, and refuses one that imports `verifiers.test.mjs`. The
@@ -1883,9 +1884,13 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   journals the trigger, its event and its receipt in one transaction,
   then the secret put fails (`routine/application.ts`), so the control
   leaves one active trigger that fails closed, with no secret, and one
-  receipt. When the fix lands, the pin fails and the control moves to
-  served; until then it is no evidence that loopback serves trigger
-  creation. Reading the Node, the verifier checks one gateway and one
+  receipt. Until a canary with the fix is published, the control may
+  answer either outcome: that pin, or served, 200 with a new delivery
+  under its command, its own succeeded receipt and the trigger it made,
+  and a failure names both. Served, the live trigger must be the one the
+  answer named and its one receipt succeeded on that trigger. Once the
+  fix is published, the control is served only; the pinned answer is no
+  evidence that loopback serves trigger creation. Reading the Node, the verifier checks one gateway and one
   GitHub App Connection under the controls' IDs, one MCP server at
   revision 1, one bot, one pending pairing, the Session's tools saved,
   exactly one trigger, active on the run's routine, exactly one receipt
@@ -2370,8 +2375,15 @@ receipt of its command or no command; on `editor.open` refused by the
 listener's rule or the bearer's, with another code or none, or in other
 words; on `routine.trigger.create.confirm` refused by the listener's
 rule or the bearer's, with no code, an unknown code, another status or
-no answer, served as if the trigger secret-store defect were fixed, or failed
-in other words; on an Invocation attachment the listener served or
+no answer, or failed in other words, and served with another method's
+result or none, a replay, no `delivery` beside `replayed` false, no
+succeeded receipt of its command (another command, method or state,
+beside another operation's receipt ID or with no receipt fields beside
+a foreign one), no command, a value shown or another trigger named, or
+with no trigger, two or one not active, or its receipt missing, under
+another command, not succeeded, on another trigger or on a target of
+another type; `passes` holds the record with it
+served, which the verifier passes on; on an Invocation attachment the listener served or
 refused with another code or other words, and one loopback served,
 refused with another code, in other words or in the listener's; on an
 answer that showed a value; on a record missing a field, a bind on
@@ -2386,7 +2398,7 @@ command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 43 checks fails a case.
+verifier's 48 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
