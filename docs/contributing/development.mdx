@@ -2847,9 +2847,12 @@ the change cannot affect it. The change is the diff from a base:
 - **Merge group:** the group's base commit, so the diff is everything the
   group adds to its base. The checkout holds the last 100 commits, which
   covers a base that is the tip of main; a base outside them runs everything.
-- **Unknown scope:** a merge group reads its base commit from the event, the
-  base the scope job would have chosen; a push runs every package; a pull
-  request needs no base.
+- **Unknown scope:** a job that reads the change again (the lint shards, the
+  typecheck and build, and the package and web tests) gets
+  `MAIA_SCOPE_UNKNOWN=true`, and change-scope selects every package its
+  `--include` and `--exclude` options allow, never none: a diff read again
+  could select nothing and pass a job that ran no task. The Node test shards
+  read no change and always build and test the Node package.
 
 A new push to a pull request cancels that pull request's older run, in this
 workflow and in the genericity workflow; a tooling test fails when a workflow
