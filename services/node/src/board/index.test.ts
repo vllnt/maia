@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { isTestFile } from "../testing/source-tree.js";
+
 const BOARD_ROOT = fileURLToPath(new URL(".", import.meta.url));
 
 /** The file that defines the one routing function for the kernel task changes. */
@@ -17,9 +19,7 @@ const sources = (directory: string): readonly string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return sources(path);
-    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")
-      ? [path]
-      : [];
+    return entry.name.endsWith(".ts") && !isTestFile(entry.name) ? [path] : [];
   });
 
 const filesMatching = (pattern: RegExp): readonly string[] =>
