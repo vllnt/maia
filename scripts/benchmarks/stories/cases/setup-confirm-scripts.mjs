@@ -413,7 +413,7 @@ const COMMAND_A = String(resultOf("previewA").commandId);
 
 /**
  * The piped confirm's receipt under another command than its preview's
- * (Neon's #638 note): the record's `--yes` receipt names a command of its
+ * (#638 review): the record's `--yes` receipt names a command of its
  * own, so the check holds the piped confirm alone.
  * @type {ReadonlyArray<Failure>}
  */

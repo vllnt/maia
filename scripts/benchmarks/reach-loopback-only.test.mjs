@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { FEATURE_SOURCE_PATHS } from "../quality/registry-parity.mjs";
+import {
+  FEATURE_SOURCE_PATHS,
+  listOperationSourcePaths,
+} from "../quality/registry-parity.mjs";
 
 import {
   answerFrom,
@@ -26,18 +29,75 @@ const verifier = readFileSync(
 );
 
 /**
- * Each feature descriptor source the protocol registry compiles in, as the
- * registry parity check lists them (`FEATURE_SOURCE_PATHS`), keyed by path.
- * A missing file fails the read.
+ * Every operation descriptor source the protocol registry compiles in, as
+ * the registry parity check lists them: each feature source
+ * (`FEATURE_SOURCE_PATHS`) and each one-file-per-operation source
+ * (`listOperationSourcePaths`), keyed by path. A missing file fails the
+ * read.
  * @type {ReadonlyMap<string, string>}
  */
 const featureSources = new Map(
-  FEATURE_SOURCE_PATHS.map((path) => [
+  [...FEATURE_SOURCE_PATHS, ...listOperationSourcePaths(root)].map((path) => [
     path,
     readFileSync(join(root, path), "utf8"),
   ]),
 );
 const featureTexts = [...featureSources.values()];
+
+/** A descriptor's `method:` line, as every protocol source writes one. */
+const DESCRIPTOR_METHOD = /^\s*method: "([^"]+)",?$/gmu;
+
+/** The methods whose descriptors `texts` declare. @param {Iterable<string>} texts */
+const declaredIn = (texts) =>
+  new Set(
+    [...texts].flatMap((text) =>
+      [...text.matchAll(DESCRIPTOR_METHOD)].map(([, method = ""]) => method),
+    ),
+  );
+
+/**
+ * Every production TypeScript text under the protocol's source folder,
+ * walked here apart from the parity check's own lists: no test, spec,
+ * declaration or `testing` folder.
+ * @param {string} folder @returns {string[]}
+ */
+const protocolTexts = (folder) =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory())
+      return entry.name === "testing" ? [] : protocolTexts(path);
+    return entry.isFile() &&
+      entry.name.endsWith(".ts") &&
+      !/\.(?:test|spec|d)\.ts$/u.test(entry.name)
+      ? [readFileSync(path, "utf8")]
+      : [];
+  });
+
+/**
+ * `text` with `loopbackOnly: true` added to the projections of `method`'s
+ * descriptor. @param {string} text @param {string} method
+ */
+const markedLoopbackOnly = (text, method) =>
+  text.replace(
+    new RegExp(
+      `(method: "${method.replaceAll(".", "\\.")}",[\\s\\S]*?projections: \\{)`,
+      "u",
+    ),
+    "$1\n      loopbackOnly: true,",
+  );
+
+/**
+ * The sources, with `method` marked for loopback alone in the one at `path`.
+ * @param {string} path @param {string} method @returns {string[]}
+ */
+const plantedAt = (path, method) => {
+  const source = featureSources.get(path) ?? "";
+  const marked = markedLoopbackOnly(source, method);
+  assert.notEqual(marked, source, `no descriptor of ${method} in ${path}`);
+  return [...featureSources].map(([name, text]) =>
+    name === path ? marked : text,
+  );
+};
 
 /**
  * The methods whose descriptor marks `loopbackOnly: true` in a feature
@@ -92,15 +152,9 @@ void test("a 20th loopback-only descriptor in the registry fails the parity", ()
 });
 
 void test("a loopback-only mark in a nested feature source fails the parity", () => {
-  const path = "packages/protocol/src/harness/install/feature.ts";
-  const source = featureSources.get(path) ?? "";
-  const marked = source.replace(
-    /(method: "harness\.install\.preview",[\s\S]*?projections: \{)/u,
-    "$1\n      loopbackOnly: true,",
-  );
-  assert.notEqual(marked, source);
-  const planted = [...featureSources].map(([name, text]) =>
-    name === path ? marked : text,
+  const planted = plantedAt(
+    "packages/protocol/src/harness/install/feature.ts",
+    "harness.install.preview",
   );
   assert.equal(registryMethods(planted).length, 20);
   assert.throws(() => {
@@ -108,12 +162,33 @@ void test("a loopback-only mark in a nested feature source fails the parity", ()
   }, /harness\.install\.preview/u);
 });
 
-void test("the parity reads every feature source the registry compiles in", () => {
-  assert.equal(featureTexts.length, FEATURE_SOURCE_PATHS.length);
+void test("a loopback-only mark in a one-file-per-operation source fails the parity", () => {
+  const planted = plantedAt(
+    "packages/protocol/src/board/operations/owner/delegate-confirm.ts",
+    "board.task.delegate.confirm",
+  );
+  assert.equal(registryMethods(planted).length, 20);
+  assert.throws(() => {
+    assertParity(verifier, planted);
+  }, /board\.task\.delegate\.confirm/u);
+});
+
+void test("the parity reads every source that declares an operation", () => {
+  const operations = listOperationSourcePaths(root);
+  assert.ok(operations.length > 0);
   assert.ok(
-    FEATURE_SOURCE_PATHS.includes(
-      "packages/protocol/src/container/portfolio-feature.ts",
+    featureSources.has("packages/protocol/src/container/portfolio-feature.ts"),
+  );
+  assert.ok(
+    featureSources.has(
+      "packages/protocol/src/board/operations/owner/delegate-confirm.ts",
     ),
+  );
+  assert.deepEqual(
+    [...declaredIn(featureTexts)].toSorted(),
+    [
+      ...declaredIn(protocolTexts(join(root, "packages/protocol/src"))),
+    ].toSorted(),
   );
 });
 

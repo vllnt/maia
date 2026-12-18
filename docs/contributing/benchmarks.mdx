@@ -1766,7 +1766,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   that preview to `maia node reach enable --confirm-stdin`. With the
   operator's bearer it then sends, to that listener, one request for
   each of the 19 operations the protocol registry marks `loopbackOnly`
-  (in every feature source the registry compiles in, as
+  (in every source the registry compiles an operation from, its feature
+  sources and its one-file-per-operation sources, as
   `scripts/quality/registry-parity.mjs` lists them): each read and preview
   as a client sends it, and each confirmation with the fields a loopback
   preview of the same change gave, so every request passes the Node's

@@ -32,7 +32,8 @@ import {
 
 /**
  * Every operation the protocol registry marks `loopbackOnly`
- * (every feature source the registry compiles in, as
+ * (every source the registry compiles an operation from, its feature
+ * sources and its one-file-per-operation sources, as
  * `scripts/quality/registry-parity.mjs` lists them); the story's test
  * checks this list against them.
  */
