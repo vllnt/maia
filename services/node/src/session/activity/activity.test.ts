@@ -67,6 +67,9 @@ const EXEMPT = new Set(["session/storage/rename.ts"]);
 const WRITES =
   /UPDATE\s+sessions\s+SET|INSERT\s+INTO\s+sessions\b|INSERT\s+INTO\s+session_turns|UPDATE\s+session_turns|INSERT\s+INTO\s+session_approvals|UPDATE\s+session_approvals/iu;
 
+/** A test file, as the source organization contract names one: `x.test.ts`, `x.integration.test.ts` or `x.spec.ts`. */
+const TEST_FILE = /\.(?:test|spec)\.ts$/u;
+
 const sourceFiles = (directory: string): readonly string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -75,7 +78,7 @@ const sourceFiles = (directory: string): readonly string[] =>
         ? []
         : sourceFiles(path);
     }
-    return path.endsWith(".ts") && !path.endsWith(".test.ts") ? [path] : [];
+    return path.endsWith(".ts") && !TEST_FILE.test(path) ? [path] : [];
   });
 
 // This guard is a heuristic over source text. The behavioural tests in
