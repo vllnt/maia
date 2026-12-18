@@ -1,0 +1,13 @@
+id: board-task-text
+title: A board task names its work
+intent: A person who creates, updates or plans a board task with a text of whitespace alone is refused, by the CLI and by the Node, and a dry run of a task's delegation to a new Session drafts, whatever its text holds, a goal that names it and a definition of done of whole, clean lines.
+setup:
+  - node: installed, set up
+verifier: verifiers/board-task-text.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 0
+  commands: 11
+tags:
+  - board
+  - reliability
