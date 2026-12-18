@@ -1,13 +1,25 @@
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, Redacted, Semaphore } from "effect";
+import { Effect, Layer, Redacted, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
+import { makeGatewayFileSecretStore } from "../connection/index.js";
 import {
   declareCapabilities,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
-import { triggerSecretRef } from "../secret-store/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  SecretStore,
+  secretStoreLayer,
+  triggerSecretRef,
+} from "../secret-store/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 import { signingSecret } from "../testing/routine-trigger.js";
@@ -328,6 +340,87 @@ it.effect(
         ),
       ).toBe(signingSecret);
     }),
+);
+
+/** A fresh state directory, removed when the test's scope closes. */
+const stateDirectory = Effect.acquireRelease(
+  Effect.promise(() => mkdtemp(join(tmpdir(), "maia-trigger-store-"))),
+  (path) => Effect.promise(() => rm(path, { force: true, recursive: true })),
+);
+
+/**
+ * The store a default Linux profile selects: no marker and no
+ * `node.secret_store`, so owner-private files, on a host whose systemd-creds
+ * cannot open, as a headless host without systemd 256 or later.
+ */
+const defaultLinuxStore = (state: string) =>
+  makeGatewayFileSecretStore(
+    join(state, "accounts"),
+    join(state, "trigger-secrets"),
+  ).pipe(
+    Effect.flatMap((local) =>
+      SecretStore.pipe(
+        Effect.provide(
+          secretStoreLayer({
+            accountsDirectory: join(state, "accounts"),
+            keychainPath: join(state, "login.keychain-db"),
+            local,
+            managed: {
+              keychain: () =>
+                Effect.fail(
+                  makeNodeRuntimeError("configuration_invalid", "no keychain"),
+                ),
+              systemdCreds: () =>
+                Effect.fail(
+                  makeNodeRuntimeError("configuration_invalid", "too old"),
+                ),
+            },
+            platform: "linux",
+            stateDirectory: state,
+          }),
+        ),
+      ),
+    ),
+    Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)),
+  );
+
+it.effect(
+  "a default Linux profile confirms a trigger and keeps its secret in an owner-only file",
+  () =>
+    Effect.gen(function* () {
+      const { confirm, intent, operations } = yield* triggerFixture;
+      const state = yield* stateDirectory;
+      const secrets = yield* defaultLinuxStore(state);
+      const preview = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        { method: "routine.trigger.create.preview", parameters: intent },
+      );
+      if (preview.method !== "routine.trigger.create.preview")
+        throw new Error("p");
+
+      const created = yield* executeRoutineRequest(
+        { database: operations, secrets },
+        confirm(preview, signingSecret),
+      );
+
+      if (created.method !== "routine.trigger.create.confirm")
+        throw new Error("c");
+      expect(
+        Redacted.value(
+          yield* secrets.get(triggerSecretRef(created.trigger.id)),
+        ),
+      ).toBe(signingSecret);
+      const file = join(
+        state,
+        "trigger-secrets",
+        created.trigger.id,
+        "signing-secret",
+      );
+      const modes = yield* Effect.promise(() =>
+        Promise.all([stat(dirname(file)), stat(file)]),
+      );
+      expect(modes.map(({ mode }) => mode & 0o777)).toEqual([0o700, 0o600]);
+    }).pipe(Effect.scoped),
 );
 
 const precheckBody = {

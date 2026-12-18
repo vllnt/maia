@@ -1,6 +1,12 @@
 import { execFileSync } from "node:child_process";
 import type * as NodeFs from "node:fs";
-import { appendFileSync, readdirSync, renameSync, truncateSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readdirSync,
+  renameSync,
+  truncateSync,
+} from "node:fs";
 import {
   chmod,
   link,
@@ -37,6 +43,7 @@ import {
   githubKeyRef,
   type SecretRef,
   type SecretStoreService,
+  triggerSecretRef,
 } from "../../secret-store/index.js";
 import {
   CONTRACT_CONNECTIONS,
@@ -490,6 +497,106 @@ describe("file secret store", () => {
     );
 
     expect(error.code).toBe("storage_failed");
+    expect(await readdir(root)).toEqual([]);
+  });
+});
+
+/** Where the trigger tests keep trigger roots, removed with the test's directory. */
+const triggers = () => join(directory, "trigger-secrets");
+
+/** The file store a Node builds: Connection keys and trigger signing secrets. */
+const withTriggers = () =>
+  Effect.runPromise(
+    makeGatewayFileSecretStore(directory, triggers()).pipe(
+      Effect.provide(platform),
+    ),
+  );
+
+describe("trigger signing secrets in files", () => {
+  const SIGNING = "fake-signing-secret-for-file-store-tests";
+
+  it("keeps each trigger's secret in its own owner-private root, and a retry never replaces it", async () => {
+    const files = await withTriggers();
+    const put = (id: string, value: string) =>
+      Effect.runPromise(files.put(triggerSecretRef(id), Redacted.make(value)));
+
+    expect([
+      await put("trigger_a", SIGNING),
+      await put("trigger_a", "another-fake-signing-secret-0000000"),
+      await put("trigger_b", `${SIGNING}-b`),
+    ]).toEqual(["stored", "kept", "stored"]);
+    expect(
+      Redacted.value(
+        await Effect.runPromise(files.get(triggerSecretRef("trigger_a"))),
+      ),
+    ).toBe(SIGNING);
+    const root = join(triggers(), "trigger_a");
+    const modes = await Promise.all([
+      stat(root),
+      stat(join(root, "signing-secret")),
+    ]);
+    expect(modes.map(({ mode }) => (mode & 0o777).toString(8))).toEqual([
+      "700",
+      "600",
+    ]);
+    expect(await readdir(root)).toEqual(["signing-secret"]);
+  });
+
+  it("fails closed on a trigger root others can read, naming the trigger's secret", async () => {
+    const files = await withTriggers();
+    await mkdir(join(triggers(), "trigger_open"), { recursive: true });
+    await chmod(join(triggers(), "trigger_open"), 0o755);
+
+    const put = await Effect.runPromise(
+      Effect.flip(
+        files.put(triggerSecretRef("trigger_open"), Redacted.make(SIGNING)),
+      ),
+    );
+    const get = await Effect.runPromise(
+      Effect.flip(files.get(triggerSecretRef("trigger_open"))),
+    );
+
+    expect(put).toMatchObject({ code: "storage_failed" });
+    expect(get).toMatchObject({ code: "configuration_invalid" });
+    expect(get.message).toContain(
+      "trigger signing secret is missing or unsafe",
+    );
+    expect(await readdir(join(triggers(), "trigger_open"))).toEqual([]);
+  });
+
+  it("refuses a trigger id that leaves its directory, another name, and any trigger on a store without triggers", async () => {
+    const files = await withTriggers();
+    const connectionsOnly = await secrets();
+    const refused = [
+      files.put(
+        { id: "../escape", name: "signing-secret", scope: "trigger" },
+        Redacted.make(SIGNING),
+      ),
+      files.put(
+        { id: "trigger_a", name: "gateway-key", scope: "trigger" },
+        Redacted.make(SIGNING),
+      ),
+      files.put(
+        { id: "trigger_a", name: "signing-secret", scope: "connection" },
+        Redacted.make(SIGNING),
+      ),
+      connectionsOnly.put(
+        triggerSecretRef("trigger_a"),
+        Redacted.make(SIGNING),
+      ),
+    ];
+
+    const errors = await Promise.all(
+      refused.map((attempt) => Effect.runPromise(Effect.flip(attempt))),
+    );
+
+    expect(errors.map(({ code }) => code)).toEqual([
+      "storage_failed",
+      "storage_failed",
+      "storage_failed",
+      "storage_failed",
+    ]);
+    expect(existsSync(triggers())).toBe(false);
     expect(await readdir(root)).toEqual([]);
   });
 });

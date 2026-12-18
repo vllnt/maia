@@ -45,8 +45,12 @@ import {
 export const GATEWAY_KEY_FILE_NAME = "gateway-key";
 /** A GitHub App's private key, kept as base64url PKCS#8 under the same rules. */
 export const GITHUB_APP_KEY_FILE_NAME = "github-app-key";
+/** A Routine trigger's signing secret, kept under the same rules in the trigger's own root. */
+export const TRIGGER_SECRET_FILE_NAME = "signing-secret";
 type KeyFileName =
-  typeof GATEWAY_KEY_FILE_NAME | typeof GITHUB_APP_KEY_FILE_NAME;
+  | typeof GATEWAY_KEY_FILE_NAME
+  | typeof GITHUB_APP_KEY_FILE_NAME
+  | typeof TRIGGER_SECRET_FILE_NAME;
 /** The name of each key file in a refusal, and how its Connection recovers. */
 const KEY_FILES = {
   [GATEWAY_KEY_FILE_NAME]: {
@@ -59,12 +63,18 @@ const KEY_FILES = {
     recovery:
       "revoke it with 'maia connection github revoke' and create a new Connection",
   },
+  [TRIGGER_SECRET_FILE_NAME]: {
+    label: "trigger signing secret",
+    recovery:
+      "disable the trigger with 'maia routine trigger disable' and add a new one",
+  },
 } as const satisfies Record<
   KeyFileName,
   { readonly label: string; readonly recovery: string }
 >;
-const isKeyFileName = (name: string): name is KeyFileName =>
-  Object.hasOwn(KEY_FILES, name);
+/** The key files a Connection's root holds. */
+const isConnectionKeyName = (name: string): name is KeyFileName =>
+  name === GATEWAY_KEY_FILE_NAME || name === GITHUB_APP_KEY_FILE_NAME;
 const MAXIMUM_KEY_FILE_BYTES = 8 * 1024;
 const MAXIMUM_KEY_BYTES = 4096;
 const keyPattern = /^[!-~]{8,4096}$/u;
@@ -349,29 +359,66 @@ const storeKeyFile = Effect.fn("KeyFile.store")(function* (
 export const storeGatewayKey = (root: string, key: Redacted.Redacted) =>
   storeKeyFile(root, GATEWAY_KEY_FILE_NAME, key);
 
-const SAFE_CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+const SAFE_OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+
+/** Where the store keeps keys: each Connection's root, and each trigger's when the store holds triggers. */
+type KeyDirectories = {
+  readonly accounts: string;
+  readonly triggers?: string;
+};
+
+/** A key's file: its name and the owner's root that holds it. */
+type KeyLocation = { readonly name: KeyFileName; readonly root: string };
+
+const locateIn = (
+  { accounts, triggers }: KeyDirectories,
+  ref: SecretRef,
+): KeyLocation | undefined => {
+  if (!SAFE_OWNER_ID.test(ref.id)) return undefined;
+  if (ref.scope === "connection" && isConnectionKeyName(ref.name))
+    return { name: ref.name, root: join(accounts, ref.id) };
+  return ref.scope === "trigger" &&
+    ref.name === TRIGGER_SECRET_FILE_NAME &&
+    triggers !== undefined
+    ? { name: TRIGGER_SECRET_FILE_NAME, root: join(triggers, ref.id) }
+    : undefined;
+};
 
 /** The directory and file name a ref names, or a refusal of any other ref. */
 const locate = (
-  accountsDirectory: string,
+  directories: KeyDirectories,
   ref: SecretRef,
-): Effect.Effect<
-  { readonly name: KeyFileName; readonly root: string },
-  NodeRuntimeError
-> =>
-  ref.scope === "connection" &&
-  isKeyFileName(ref.name) &&
-  SAFE_CONNECTION_ID.test(ref.id)
-    ? Effect.succeed({ name: ref.name, root: join(accountsDirectory, ref.id) })
-    : Effect.fail(
+): Effect.Effect<KeyLocation, NodeRuntimeError> => {
+  const location = locateIn(directories, ref);
+  return location === undefined
+    ? Effect.fail(
         makeNodeRuntimeError(
           "storage_failed",
-          "The owner-only file store holds gateway keys and GitHub App keys only.",
+          directories.triggers === undefined
+            ? "The owner-only file store holds gateway keys and GitHub App keys only."
+            : "The owner-only file store holds gateway keys, GitHub App keys and trigger signing secrets only.",
         ),
-      );
+      )
+    : Effect.succeed(location);
+};
+
+/**
+ * Makes a trigger's root owner-private on its first key. The Connection's
+ * creation makes a Connection's root, so the store makes a trigger's alone,
+ * and then checks either root under the same rules.
+ */
+const makeTriggerRoot = ({ name, root }: KeyLocation) =>
+  name === TRIGGER_SECRET_FILE_NAME
+    ? FileSystem.FileSystem.pipe(
+        Effect.flatMap((fileSystem) =>
+          fileSystem.makeDirectory(root, { mode: 0o700, recursive: true }),
+        ),
+        Effect.mapError(storeFailure(name)),
+      )
+    : Effect.void;
 
 const putKey = (
-  accountsDirectory: string,
+  directories: KeyDirectories,
   ref: SecretRef,
   value: Redacted.Redacted,
 ) =>
@@ -382,38 +429,47 @@ const putKey = (
           `The key is over the ${String(MAXIMUM_KEY_BYTES)}-byte limit of the owner-only file store.`,
         ),
       )
-    : locate(accountsDirectory, ref).pipe(
+    : locate(directories, ref).pipe(
+        Effect.tap(makeTriggerRoot),
         Effect.flatMap(({ name, root }) => storeKeyFile(root, name, value)),
       );
 
 /**
  * This file custody as a `SecretStore`: each Connection's key sits in the
- * Connection's own root under `accountsDirectory`, as it always has. It
- * refuses any name but a gateway key or a GitHub App key, any id that could
- * leave that directory and any key over the size bound, before it writes. The
- * caller supplies the file system and the random source, and the store keeps
- * them.
+ * Connection's own root under `accountsDirectory`, as it always has, and,
+ * with a `triggersDirectory`, each Routine trigger's signing secret in the
+ * trigger's own root under it. It refuses any other name, any id that
+ * could leave its directory and any key over the size bound, before it
+ * writes. The caller supplies the file system and the random source, and the
+ * store keeps them.
  */
 export const makeGatewayFileSecretStore = (
   accountsDirectory: string,
+  triggersDirectory?: string,
 ): Effect.Effect<
   SecretStoreService,
   never,
   FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.context<FileSystem.FileSystem | SecureRandom.SecureRandom>().pipe(
-    Effect.map((services): SecretStoreService => ({
-      get: (ref) =>
-        locate(accountsDirectory, ref).pipe(
-          Effect.flatMap(({ name, root }) => readKeyFile(root, name)),
-        ),
-      holdsNamedSecrets: false,
-      maximumBytes: MAXIMUM_KEY_BYTES,
-      put: (ref, value) =>
-        putKey(accountsDirectory, ref, value).pipe(
-          Effect.provideContext(services),
-        ),
-    })),
+    Effect.map((services): SecretStoreService => {
+      const directories: KeyDirectories = {
+        accounts: accountsDirectory,
+        ...(triggersDirectory === undefined
+          ? {}
+          : { triggers: triggersDirectory }),
+      };
+      return {
+        get: (ref) =>
+          locate(directories, ref).pipe(
+            Effect.flatMap(({ name, root }) => readKeyFile(root, name)),
+          ),
+        holdsNamedSecrets: false,
+        maximumBytes: MAXIMUM_KEY_BYTES,
+        put: (ref, value) =>
+          putKey(directories, ref, value).pipe(Effect.provideContext(services)),
+      };
+    }),
   );
 
 /** Where a gateway Connection sends requests, with its key read now. */
