@@ -17,6 +17,7 @@ import {
   reachRun,
 } from "./reach-probe.mjs";
 import { answered, noSandbox } from "./sandbox-story.mjs";
+import { formsOf } from "./stories/secret-checks.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
@@ -144,25 +145,60 @@ const keptOf = (result) => ({
     : { receiptReceiptId: at(result, ["receipt", "receiptId"]) ?? "" }),
 });
 
+/** Every string a JSON value holds, its keys among them. @param {unknown} value @returns {string[]} */
+const stringsIn = (value) => {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([key, item]) => [
+    key,
+    ...stringsIn(item),
+  ]);
+};
+
+/** `text` with each percent-encoded byte decoded. @param {string} text */
+const percentDecoded = (text) =>
+  text.replaceAll(/%([\da-f]{2})/giu, (_, pair) =>
+    String.fromCodePoint(Number.parseInt(String(pair), 16)),
+  );
+
 /**
- * One answer as the record holds it: its status, error code and scrubbed
- * message, the kept result fields (`keptOf`), and whether the raw text held
- * one of `values`, checked before the record drops or scrubs anything. An
- * answer that held one keeps its status and that flag alone: its code,
- * message and result could carry the value into the record and the saved
- * recording, which a failed run uploads too.
+ * Whether any of `texts`, as given or percent-decoded, holds one of
+ * `values` in a form a copy can take (`formsOf`: raw, base64, hex or
+ * UTF-16).
+ * @param {ReadonlyArray<string>} texts @param {ReadonlyArray<string>} values
+ */
+const showsAny = (texts, values) => {
+  const forms = values.flatMap((value) => formsOf(value));
+  return texts
+    .flatMap((text) => [text, percentDecoded(text)])
+    .some((text) => {
+      const bytes = Buffer.from(text, "utf8");
+      return forms.some((form) => bytes.includes(form));
+    });
+};
+
+/**
+ * One answer as the record holds it: its status, scrubbed error code and
+ * message, the kept result fields (`keptOf`), and whether the raw text or
+ * a string its JSON decodes to held one of `values` in any form
+ * (`showsAny`), checked before the record drops or scrubs anything: a
+ * JSON escape hides a value from the raw text alone. An answer that held
+ * one keeps its status and that flag alone: its code, message and result
+ * could carry the value into the record and the saved recording.
  * @param {Readonly<{ status: number; text: string }>} raw @param {ReadonlyArray<string>} values
  * @returns {Answer}
  */
 export const answerFrom = ({ status, text }, values) => {
-  if (values.some((value) => text.includes(value)))
-    return { status, valueShown: true };
   const body = parsed(text);
+  if (showsAny([text, ...stringsIn(body)], values))
+    return { status, valueShown: true };
   const code = at(body, ["payload", "error", "code"]);
   const message = at(body, ["payload", "error", "message"]);
   const result = at(body, ["payload", "result"]);
   return {
-    ...(code === undefined ? {} : { code }),
+    ...(code === undefined
+      ? {}
+      : { code: typeof code === "string" ? scrubbed(code) : code }),
     ...(typeof message === "string" ? { message: scrubbed(message) } : {}),
     ...(result === undefined ? {} : { result: keptOf(result) }),
     status,
@@ -170,18 +206,41 @@ export const answerFrom = ({ status, text }, values) => {
   };
 };
 
+/** The fields of the piped confirmation's result the record keeps. */
+const OPENED = ["applied", "bind", "method", "receiptId", "replayed"];
+
 /**
- * What the record keeps of the listener's opening: what the piped
- * confirmation did, and the command its dry-run's preview named
+ * What the record keeps of the listener's opening: the piped
+ * confirmation's arguments, exit code, error code and the result fields
+ * the record names (`OPENED`); the command its dry-run's preview named
  * (`previewCommandId`, `""` when the preview names none), which that
- * confirmation's receipt must name.
+ * confirmation's receipt must name; and whether what it keeps held one of
+ * `values` (`showsAny`). A confirmation that held one keeps no error code
+ * or result.
  * @param {import("./reach-probe.mjs").Ran} previewed the dry-run
  * @param {import("./reach-probe.mjs").Ran} confirmed the piped confirmation
+ * @param {ReadonlyArray<string>} values
  */
-export const openingOf = (previewed, confirmed) => ({
-  ...confirmed,
-  previewCommandId: at(previewed.result, ["commandId"]) ?? "",
-});
+export const openingOf = (previewed, confirmed, values) => {
+  const result = Object.fromEntries(
+    OPENED.flatMap((name) => {
+      const value = at(confirmed.result, [name]);
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
+  const kept = {
+    ...(confirmed.error === undefined ? {} : { error: confirmed.error }),
+    ...(confirmed.result === undefined ? {} : { result }),
+  };
+  const valueShown = showsAny(stringsIn(kept), values);
+  return {
+    argv: confirmed.argv,
+    code: confirmed.code,
+    ...(valueShown ? {} : kept),
+    previewCommandId: at(previewed.result, ["commandId"]) ?? "",
+    valueShown,
+  };
+};
 
 /**
  * The format of the record a run writes. A record with no `format`, as
@@ -197,8 +256,9 @@ export const recordOf = (parts) => ({ format: RECORD_FORMAT, ...parts });
 /**
  * Opens the listener on `127.0.0.2:<port>` through a dry-run piped to
  * `--confirm-stdin`, and reads the operator's bearer from its
- * owner-private file; resolves with where to send and what the
- * opening did (`openingOf`).
+ * owner-private file; resolves with where to send, and the dry-run and
+ * the confirmation, which the record keeps through `openingOf` once the
+ * run knows the values no answer may show.
  * @param {Guarded} fixture
  */
 const opened = async (fixture) => {
@@ -208,16 +268,16 @@ const opened = async (fixture) => {
     bind,
     "--dry-run",
   ]);
-  const reach = openingOf(
-    ran,
-    await reachCall(fixture, ["enable", "--confirm-stdin"], printed),
-  );
+  const opening = {
+    confirmed: await reachCall(fixture, ["enable", "--confirm-stdin"], printed),
+    previewed: ran,
+  };
   const where = {
     api: await loopbackApi(fixture),
     bind,
     token: await fileUnder(fixture, "auth.token"),
   };
-  return { reach, where };
+  return { opening, where };
 };
 
 /**
@@ -539,7 +599,7 @@ const targetOf = async ({ project }, made) => {
 
 /**
  * The values a run sends that no answer may show: the operator's bearer,
- * the keys, the secrets, a line of the App key and each loopback
+ * the keys, the secrets, each body line of the App key and each loopback
  * preview's proof, which a confirm sends back.
  * @param {Pick<Target, "githubKey">} target @param {string} token
  * @param {Readonly<Record<string, unknown>>} previews the loopback previews' results, by method
@@ -549,7 +609,9 @@ export const valuesOf = ({ githubKey }, token, previews) => [
   GATEWAY_KEY,
   SECRET_VALUE,
   SIGNING_SECRET,
-  githubKey.split("\n")[1] ?? githubKey,
+  ...githubKey
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("-----")),
   ...Object.values(previews).flatMap((preview) => {
     const proof = at(preview, ["proof"]);
     return typeof proof === "string" && proof !== "" ? [proof] : [];
@@ -562,7 +624,7 @@ export const valuesOf = ({ githubKey }, token, previews) => [
  */
 const steps = async (ready) => {
   const session = await answered(ready, ready.placement, "stand-in coding");
-  const { reach, where } = await opened(ready.fixture);
+  const { opening, where } = await opened(ready.fixture);
   const routine = await routineOf(ready);
   const target = await targetOf(ready, { api: where.api, routine, session });
   const previews = await loopbackPreviews(where, target);
@@ -579,7 +641,7 @@ const steps = async (ready) => {
     controlBind: target.controlBind,
     controls,
     probes,
-    reach,
+    reach: openingOf(opening.previewed, opening.confirmed, values),
     routine,
     session,
   });

@@ -1066,6 +1066,7 @@ const liveOf = (method) => {
 const formatTwo = (run) => {
   run.format = 2;
   run.reach.previewCommandId = OPENING_ROW.commandId;
+  run.reach.valueShown = false;
   EMBEDDED.forEach((method) => {
     const answer = answerIn(run, "controls", method);
     answer.result = { ...answer.result, receiptReceiptId: liveOf(method).id };
@@ -1241,6 +1242,75 @@ const embeddedFailures = [
   ),
 ];
 
+const GITHUB = "connection.github.create";
+const GATEWAY = "connection.gateway.create";
+
+/** `method`'s live row with `fields`. @param {string} method @param {Fields} fields @returns {World} */
+const liveRowSet = (method, fields) =>
+  itemsChanged(
+    RECEIPTS_KEY,
+    "items",
+    set(
+      (item) =>
+        item.commandId === liveOf(method).sent && item.method === method,
+      fields,
+    ),
+  );
+
+/**
+ * Two changes under one ID: the opening under a control's command, two
+ * controls under one command, two controls' receipts one row's ID; and
+ * the opening and a listener refusal holding what the run sent.
+ * @type {ReadonlyArray<Failure>}
+ */
+const distinctFailures = [
+  formatTwoFailure(
+    `the piped reach confirmation answered receipt ${OPENING_RECEIPT}, which the Node holds as ${rowShown(OPENING_ROW, { commandId: liveOf(SECRET).sent })}, ${OPENING_NOT_OWN}`,
+    (run) => {
+      run.reach.previewCommandId = liveOf(SECRET).sent;
+    },
+    openingRow({ commandId: liveOf(SECRET).sent }),
+  ),
+  [
+    literally(
+      `the run sent command ${liveOf(GATEWAY).sent} for more than one method`,
+    ),
+    liveRowSet(GITHUB, { commandId: liveOf(GATEWAY).sent }),
+    changed((run) => {
+      const shared = liveOf(GATEWAY).sent;
+      const control = answerIn(run, "controls", GITHUB);
+      answerIn(run, "probes", GITHUB).sent = shared;
+      control.sent = shared;
+      control.result = {
+        ...control.result,
+        commandId: shared,
+        receiptCommandId: shared,
+      };
+    }),
+  ],
+  formatTwoFailure(
+    `the Node's receipt ${liveOf(GATEWAY).id} answers more than one of the run's changes`,
+    keptAs(GITHUB, liveOf(GATEWAY).id),
+    liveRowSet(GITHUB, { receiptId: liveOf(GATEWAY).id }),
+  ),
+  recordFailure(
+    "the piped reach confirmation's answer showed a value the run sent",
+    (run) => {
+      run.reach.valueShown = true;
+    },
+  ),
+  formatTwoFailure(
+    "the piped reach confirmation's answer recorded valueShown undefined, not false",
+    (run) => {
+      Reflect.deleteProperty(run.reach, "valueShown");
+    },
+  ),
+  wordsFailure(
+    SECRET,
+    `${SECRET} is not served ${LISTENER}; run it from loopback or over SSH. fake-echo-fragment`,
+  ),
+];
+
 /** Each control's live receipt on another target. @type {ReadonlyArray<Failure>} */
 const targetFailures = RECEIPTED.map((method) => {
   const sent = String(answerIn(copied(healthy), "controls", method).sent);
@@ -1348,6 +1418,7 @@ export const failures = [
   ...formatFailures,
   ...liveIdFailures,
   ...embeddedFailures,
+  ...distinctFailures,
   ...evidenceFailures,
   [
     /the Node holds more receipts than the verifier reads/u,

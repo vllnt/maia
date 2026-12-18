@@ -1818,12 +1818,21 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   It also sends `node.status` to the listener with the operator's bearer
   alone, and with an Invocation attachment
   (`x-maia-invocation-credential`, plainly fake bytes) to the listener
-  and to loopback. The record keeps each answer's status, error code and
-  words, the result fields that name no value, the command ID sent and
-  whether the raw answer held a value the run sent, never the bearer, a
-  key, a secret, a pairing code, a bot's token or a preview's proof. An
-  answer that held one keeps its status and that flag alone, so neither
-  the record nor a saved recording of a failed run holds the value. The
+  and to loopback. The record keeps each answer's status, scrubbed error
+  code and words, the result fields that name no value, the command ID
+  sent and whether the answer held a value the run sent, never the
+  bearer, a key, a secret, a pairing code, a bot's token or a preview's
+  proof. A value counts as held in the raw answer or in any string its
+  JSON decodes to, so a JSON escape does not hide it; raw,
+  percent-encoded, or in base64, hex or UTF-16 (the forms
+  `stories/secret-checks.mjs` checks); and each body line of the App key
+  counts on its own. An answer that held one keeps its status and that
+  flag alone; the piped confirmation keeps the result fields the record
+  names and nothing else, flagged the same way. A failed run of this
+  story saves no recording, and each listener refusal must be the Node's
+  words exactly, so an echo of a value split or cut short fails the run:
+  it can still reach that run's record in its scratch root, which
+  teardown removes, and its failure reason, never a saved recording. The
   record is format 2 (`format`): it also names the command of the piped
   preview (`""` when the preview named none) and, for each answer that
   embeds a receipt, that receipt's ID (`""` when it has none). The verifier
@@ -1841,14 +1850,17 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   no run holds a valid one and the story proves no valid attachment
   refused. It checks that each of the
   19 went to the listener once and was refused with 403 `role_denied` in
-  words that name it and the private-network listener; that each went
+  the Node's words exactly, which name it and the private-network
+  listener; that each went
   to loopback once and, but for the two below, answered 200 with its own
   method's result, each change new, under its command, in the receipt
   shape its method returns (the receipt's ID for a pairing, a bot and
   reach, an embedded succeeded receipt of the command for the rest); that
-  the listener's probe and its control sent the same command ID and a
-  result naming a command names that one; and that no answer showed a
-  value the run sent, the operator's bearer among them. `editor.open` is
+  the listener's probe and its control sent the same command ID, no two
+  methods sent the same one, and a result naming a command names that
+  one; and that
+  no answer, the piped confirmation's among them, showed a value the run
+  sent, the operator's bearer among them. `editor.open` is
   the weaker control: it names an editor no machine has, so loopback
   must answer the handler's 404 `resource_not_found` in its words, which come after the parameter
   check and the listener's, and nothing opens.
@@ -1873,7 +1885,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   by ID or the one of its command, of its method, succeeded and
   targeting what the control changed; the piped confirmation's receipt
   a distinct live row, a succeeded `node.reach.confirm` on the reach
-  setting under a command other than the control's; and reach listening
+  setting under a command no control sent; those nine rows are nine
+  different receipts; and reach listening
   on the control's bind, the Node's sockets beyond loopback that bind
   alone. So no request the listener refused
   changed the Node, but for `routine.trigger.create.confirm`: the
@@ -2054,9 +2067,9 @@ letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` 
 host's name with `<host>`, the home folder with `$HOME`, a run's
 `maia-` scratch tree in the temporary folder with `<root>` and a
 plainly fake secret value (`fake-<kind>-<18 hex>`) with `[secret]`, as
-a run's reasons do. A run that sent secret values keeps its recording
-only when its verifier passes, since a failure may have read a value
-in another form. A call that
+a run's reasons do. A run that sent secret values, and a run of
+`reach-loopback-only`, keeps its recording only when its verifier
+passes, since a failure may have read a value in another form. A call that
 prints over 1 MiB, or would take the recording over 4 MiB, fails with
 exit 1 and a message, and nothing of it is recorded. A `canary-verify`
 dispatch with `record` sets the folder to `records` inside the uploaded
@@ -2378,7 +2391,10 @@ name, or an embedded receipt ID other than its live row's; on an
 opening row with no command or an empty one, and an embedded receipt's
 row with no receipt ID or an empty one; on an embedded receipt replayed,
 of another method or failed; on `editor.open` or `secret.set.preview`
-sent with no command ID; on `editor.open` refused by the
+sent with no command ID; on the opening receipt under another control's
+command, two controls sent under one command, and two controls'
+receipts one row; on a piped confirmation that showed a value, and a
+listener refusal with words after the Node's; on `editor.open` refused by the
 listener's rule or the bearer's, with another code or none, or in other
 words; on `routine.trigger.create.confirm` refused by the listener's
 rule or the bearer's, with no code, an unknown code, another status or
@@ -2398,7 +2414,7 @@ command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 60 checks fails a case, or, for the two checks of the fixture
+verifier's 63 checks fails a case, or, for the two checks of the fixture
 mode, the story's own test. That test shows a run's
 record with no format or format 1 fails, the committed fixture passes
 only in the fixture mode, a changed fixture named there fails, and that

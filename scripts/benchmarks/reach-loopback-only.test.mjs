@@ -308,17 +308,138 @@ void test("a run's record is of format 2, the format the verifier reads", () => 
   );
 });
 
-void test("the values no answer may show hold each loopback preview's proof", () => {
-  const values = valuesOf(
-    { githubKey: "fake-key-head\nfake-key-line\n" },
-    "fake-bearer",
+/** A fake App key's first body line. */
+const KEY_LINE_ONE =
+  "fakeLineOnePartA123+fakeLineOnePartB456/fakeLineOnePartC789+end=";
+/** A fake App key's second body line, `+` and `/` splitting its runs below the recorder's redaction length. */
+const KEY_LINE_TWO =
+  "fakeLineTwoPartA123+fakeLineTwoPartB456/fakeLineTwoPartC789+end=";
+/** The PEM label, joined at runtime so the source holds no key header. */
+const PEM_LABEL = ["PRIVATE", "KEY"].join(" ");
+/** A fake App key in PEM, plainly fake parts. */
+const FAKE_PEM = `-----BEGIN ${PEM_LABEL}-----\n${KEY_LINE_ONE}\n${KEY_LINE_TWO}\n-----END ${PEM_LABEL}-----\n`;
+
+void test("the values no answer may show hold every body line of the App key and each loopback preview's proof", () => {
+  const values = valuesOf({ githubKey: FAKE_PEM }, "fake-bearer", {
+    ["node.reach.preview"]: { proof: "fake-proof-reach" },
+    ["secret.set.preview"]: { name: "listener-secret" },
+  });
+  assert.ok(values.includes("fake-proof-reach"));
+  assert.ok(values.includes(KEY_LINE_ONE) && values.includes(KEY_LINE_TWO));
+  assert.equal(
+    values.some((value) => value.startsWith("-----")),
+    false,
+  );
+  assert.equal(values.length, 7);
+});
+
+/** The scratch bearer's shape: 32 bytes in base64url, 43 characters, no digit, which generic redaction keeps. */
+const BEARER_SHAPED = Buffer.alloc(32, 0).toString("base64url");
+
+/** The values of a run with the fake key and the bearer-shaped token. */
+const KEY_VALUES = valuesOf({ githubKey: FAKE_PEM }, BEARER_SHAPED, {});
+
+/** A listener refusal of `secret.set.confirm` as JSON source, its code and message given as JSON string source. @param {string} code @param {string} message */
+const refusalText = (code, message) =>
+  `{"payload":{"ok":false,"error":{"code":${code},"message":${message}}}}`;
+
+/** `value` with its first character written as a JSON escape. @param {string} value */
+const escaped = (value) =>
+  `${String.raw`\u`}${(value.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}${value.slice(1)}`;
+
+/** The listener's words for `secret.set.confirm`, as JSON string source. */
+const REFUSED =
+  "secret.set.confirm is not served on the private-network listener; run it from loopback or over SSH.";
+
+void test("an answer that shows a sent value JSON-escaped, in its message or its code, keeps its status and that flag alone", () => {
+  [
+    refusalText('"role_denied"', `"${REFUSED} ${escaped(BEARER_SHAPED)}"`),
+    refusalText('"role_denied"', `"bad ${escaped(GATEWAY_KEY)}"`),
+    refusalText(`"${escaped(GATEWAY_KEY)}"`, `"${REFUSED}"`),
+  ].forEach((text) => {
+    assert.deepEqual(answerFrom({ status: 403, text }, KEY_VALUES), {
+      status: 403,
+      valueShown: true,
+    });
+  });
+});
+
+void test("an answer that shows the App key's second line keeps its status and that flag alone", () => {
+  assert.deepEqual(
+    answerFrom(
+      {
+        status: 403,
+        text: refusalText('"role_denied"', `"${REFUSED} ${KEY_LINE_TWO}"`),
+      },
+      KEY_VALUES,
+    ),
+    { status: 403, valueShown: true },
+  );
+});
+
+void test("an answer that shows a sent value encoded, in hex, base64 or percent-encoding, keeps its status and that flag alone", () => {
+  [
+    Buffer.from(BEARER_SHAPED).toString("hex"),
+    Buffer.from(BEARER_SHAPED).toString("hex").toUpperCase(),
+    Buffer.from(GATEWAY_KEY).toString("base64"),
+    `fake-${Buffer.from(GATEWAY_KEY).toString("base64url")}`,
+    GATEWAY_KEY.replaceAll("-", "%2D"),
+    encodeURIComponent(`${GATEWAY_KEY}/`),
+  ].forEach((echo) => {
+    assert.deepEqual(
+      answerFrom(
+        {
+          status: 403,
+          text: refusalText('"role_denied"', `"${REFUSED} ${echo}"`),
+        },
+        KEY_VALUES,
+      ),
+      { status: 403, valueShown: true },
+      echo,
+    );
+  });
+});
+
+/** A piped confirmation whose result holds the bearer-shaped value in a field the record does not name. */
+const CONFIRMED_WITH_NOTE = {
+  argv: ["enable", "--confirm-stdin"],
+  code: 0,
+  result: {
+    method: "node.reach.confirm",
+    note: BEARER_SHAPED,
+    receiptId: "receipt_fake_open",
+  },
+};
+
+/** The dry-run whose preview named its command. */
+const PREVIEWED = {
+  argv: ["enable", "127.0.0.2:41000", "--dry-run"],
+  code: 0,
+  result: { commandId: "command_fake_preview" },
+};
+
+void test("the opening's record keeps the confirmation's named result fields alone, and flags a sent value in them", () => {
+  const [previewed, confirmed] = [PREVIEWED, CONFIRMED_WITH_NOTE];
+  assert.deepEqual(openingOf(previewed, confirmed, KEY_VALUES), {
+    argv: confirmed.argv,
+    code: 0,
+    previewCommandId: "command_fake_preview",
+    result: { method: "node.reach.confirm", receiptId: "receipt_fake_open" },
+    valueShown: false,
+  });
+  assert.deepEqual(
+    openingOf(
+      previewed,
+      { ...confirmed, result: { receiptId: BEARER_SHAPED } },
+      KEY_VALUES,
+    ),
     {
-      ["node.reach.preview"]: { proof: "fake-proof-reach" },
-      ["secret.set.preview"]: { name: "listener-secret" },
+      argv: confirmed.argv,
+      code: 0,
+      previewCommandId: "command_fake_preview",
+      valueShown: true,
     },
   );
-  assert.ok(values.includes("fake-proof-reach"));
-  assert.equal(values.length, 6);
 });
 
 void test("the opening's record names the command its dry-run's preview named, and no more of that preview", () => {
@@ -336,13 +457,14 @@ void test("the opening's record names the command its dry-run's preview named, a
       proof: "fake-proof",
     },
   };
-  assert.deepEqual(openingOf(previewed, confirmed), {
+  assert.deepEqual(openingOf(previewed, confirmed, []), {
     ...confirmed,
     previewCommandId: "command_fake_preview",
+    valueShown: false,
   });
   assert.deepEqual(
-    openingOf({ argv: ["enable", "--dry-run"], code: 64 }, confirmed),
-    { ...confirmed, previewCommandId: "" },
+    openingOf({ argv: ["enable", "--dry-run"], code: 64 }, confirmed, []),
+    { ...confirmed, previewCommandId: "", valueShown: false },
   );
 });
 
@@ -393,8 +515,6 @@ const repliesIn = (folder, replies) => {
 
 /** A plainly fake value the run sent, which an answer echoes. */
 const MARKER = ["fake", "echo", "marker", "8901"].join("-");
-/** The scratch bearer's shape: 32 bytes in base64url, 43 characters, no digit, which generic redaction keeps. */
-const BEARER_SHAPED = Buffer.alloc(32, 0).toString("base64url");
 /** The values the failed run's answer echoes. */
 const ECHOED = [MARKER, GATEWAY_KEY, BEARER_SHAPED];
 
@@ -524,8 +644,8 @@ const liveRows = () => {
 
 /**
  * The healthy record as a run of format 2 writes it: the format, the piped
- * preview's command, which the opening receipt names, and each embedded
- * receipt's ID, its live row's.
+ * preview's command, which the opening receipt names, the opening answer's
+ * `valueShown` false, and each embedded receipt's ID, its live row's.
  */
 const formatTwoRecord = () => {
   const rows = liveRows();
@@ -534,6 +654,7 @@ const formatTwoRecord = () => {
     (row) => row.receiptId === run.reach.result?.receiptId,
   );
   run.reach.previewCommandId = opening?.commandId;
+  run.reach.valueShown = false;
   run.controls = run.controls.map((control) => {
     const live = rows.find(
       (row) => row.commandId === control.sent && row.method === control.method,
@@ -628,7 +749,7 @@ void test("no run reaches the fixture mode: only the verifier, its cases and thi
   ]);
 });
 
-void test("a failed run whose answer echoed a sent value saves the value nowhere: not in its record, its recording or its reason", () => {
+void test("a failed run whose answer echoed a sent value saves no recording, and the value is in neither its record nor its reason", () => {
   const scratch = mkdtempSync(join(tmpdir(), "maia-reach-recording-"));
   try {
     const expected = join(scratch, "reach-loopback-only-run.json");
@@ -643,15 +764,35 @@ void test("a failed run whose answer echoed a sent value saves the value nowhere
       reason,
       /the listener's answer to secret\.set\.confirm showed a value the run sent/u,
     );
+    assert.deepEqual(readdirSync(records), []);
+    assertNoEcho({ reason, record: readFileSync(expected, "utf8") });
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+void test("a failed run of the story saves no recording, and a passing one saves its own", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "maia-reach-recording-"));
+  try {
+    const expected = join(scratch, "reach-loopback-only-run.json");
+    const records = join(scratch, "records");
+    const run = copied(healthyRecord);
+    writeFileSync(expected, JSON.stringify(run), { mode: 0o600 });
+    const verdict = () =>
+      recordedVerdict(mkdtempSync(join(scratch, "run-")), {
+        expected,
+        fixture: COMMITTED_FIXTURE,
+        records,
+      }).trim();
+    assert.equal(verdict(), "passed");
     assert.deepEqual(readdirSync(records), ["reach-loopback-only-1.json"]);
-    assertNoEcho({
-      reason,
-      record: readFileSync(expected, "utf8"),
-      recording: readFileSync(
-        join(records, "reach-loopback-only-1.json"),
-        "utf8",
-      ),
-    });
+    writeFileSync(
+      expected,
+      JSON.stringify({ ...run, routine: "routine_other" }),
+      { mode: 0o600 },
+    );
+    assert.notEqual(verdict(), "passed");
+    assert.deepEqual(readdirSync(records), ["reach-loopback-only-1.json"]);
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

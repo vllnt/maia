@@ -34,7 +34,7 @@ import {
  * host alone and reports `unsupported` on any other.
  * @typedef {Readonly<Record<string, unknown>>} Fields
  * @typedef {Readonly<{ code?: unknown; message?: unknown; method?: unknown; result?: Fields; sent?: unknown; status?: unknown; valueShown?: unknown; where?: unknown }>} Answer
- * @typedef {Readonly<{ code?: unknown; previewCommandId?: unknown; result?: Readonly<{ applied?: Fields; bind?: Fields; method?: unknown; receiptId?: unknown; replayed?: unknown }> }>} Ran
+ * @typedef {Readonly<{ code?: unknown; previewCommandId?: unknown; result?: Readonly<{ applied?: Fields; bind?: Fields; method?: unknown; receiptId?: unknown; replayed?: unknown }>; valueShown?: unknown }>} Ran
  * @typedef {Readonly<{ api?: unknown; baseline?: Answer; format?: unknown; bind?: unknown; controlBind?: unknown; controls?: ReadonlyArray<Answer>; invocation?: Readonly<{ listener?: Answer; loopback?: Answer }>; probes?: ReadonlyArray<Answer>; reach?: Ran; routine?: unknown; session?: unknown }>} Run
  * @typedef {Readonly<{ method: string; receiptId?: string; state: string; commandId?: string; target?: Readonly<{ id?: unknown; type?: unknown }> }>} Listed
  * @typedef {Readonly<{ id: string; type: string }>} Target
@@ -203,6 +203,9 @@ const AUTHENTICATION_FAILED = "authentication_failed";
 /** Whether `value` holds a non-empty string. @param {unknown} value @returns {value is string} */
 const isText = (value) => typeof value === "string" && value !== "";
 
+/** The first of `ids` that another of them repeats, if any. @param {ReadonlyArray<unknown>} ids */
+const repeated = (ids) => ids.find((id, index) => ids.indexOf(id) !== index);
+
 /** An HTTP status and the error code beside it, as a failure names them. @param {unknown} status @param {unknown} code */
 const said = (status, code) =>
   code === undefined ? String(status) : `${String(status)} ${String(code)}`;
@@ -294,13 +297,32 @@ const partsOf = (run) => {
   return { api: run.api, bind, controlBind };
 };
 
+/** The listener served the operator's bearer alone: 200 with the result of `node.status`. @param {Answer} baseline */
+const bearerAloneServed = (baseline) => {
+  expect(
+    baseline.status === 200,
+    `the listener answered the operator's bearer alone with ${said(baseline.status, baseline.code)}, not 200`,
+  );
+  expect(
+    baseline.result?.method === "node.status",
+    `the listener answered the operator's bearer alone with a result of ${String(baseline.result?.method)}, not node.status`,
+  );
+};
+
 /**
- * The listener the run opened: the CLI's piped confirmation applied a
- * fresh reach change on the confirmed bind, under a receipt ID, and the
- * operator's bearer alone reads `node.status` there.
+ * The listener the run opened: the CLI's piped confirmation showed no
+ * value the run sent and applied a fresh reach change on the confirmed
+ * bind, under a receipt ID, and the operator's bearer alone reads
+ * `node.status` there (`bearerAloneServed`). A format 2 record says so
+ * (`valueShown` false); the committed fixture from before it holds no flag.
  * @param {Run} run @param {string} bind
+ * @param {boolean} required whether the record must hold format 2's fields (`formatRequired`)
  */
-const listenerOpened = ({ baseline = {}, reach = {} }, bind) => {
+const listenerOpened = ({ baseline = {}, reach = {} }, bind, required) => {
+  expect(
+    required ? reach.valueShown === false : reach.valueShown !== true,
+    `the piped reach confirmation's answer ${reach.valueShown === true ? "showed a value the run sent" : `recorded valueShown ${String(reach.valueShown)}, not false`}`,
+  );
   const result = reach.result ?? {};
   expect(
     reach.code === 0 && result.applied?.state === "listening",
@@ -319,14 +341,7 @@ const listenerOpened = ({ baseline = {}, reach = {} }, bind) => {
     result.replayed === false && isText(result.receiptId),
     `the piped reach confirmation answered replayed ${String(result.replayed)} with receipt ${String(result.receiptId)}, not a fresh change under a receipt`,
   );
-  expect(
-    baseline.status === 200,
-    `the listener answered the operator's bearer alone with ${said(baseline.status, baseline.code)}, not 200`,
-  );
-  expect(
-    baseline.result?.method === "node.status",
-    `the listener answered the operator's bearer alone with a result of ${String(baseline.result?.method)}, not node.status`,
-  );
+  bearerAloneServed(baseline);
 };
 
 /**
@@ -400,16 +415,20 @@ const oncePerMethod = (answers, where) => {
   return new Map(list.map((answer) => [String(answer.method), answer]));
 };
 
-/** The listener refused one method before any handler: 403 `role_denied` naming it. @param {Answer} probe @param {string} method */
+/**
+ * The listener refused one method before any handler: 403 `role_denied`
+ * naming it, in the Node's words and no others (its `node-api/server.ts`),
+ * so a refusal holds nothing of what the run sent.
+ * @param {Answer} probe @param {string} method
+ */
 const probeRefused = ({ code, message, status }, method) => {
   expect(
     status === 403 && code === "role_denied",
     `the listener answered ${method} with ${said(status, code)}, not 403 role_denied`,
   );
   expect(
-    isText(message) &&
-      message.startsWith(`${method} `) &&
-      message.includes(LISTENER),
+    message ===
+      `${method} is not served ${LISTENER}; run it from loopback or over SSH.`,
     `the listener refused ${method} saying ${JSON.stringify(message)}, not that ${method} is not served ${LISTENER}`,
   );
 };
@@ -456,9 +475,9 @@ const applied = ({ result = {}, sent }, method) => {
 
 /**
  * Each request's command ID, the same in every place the record names it:
- * every request but a read (`UNCOMMANDED`) sent one, the listener's probe
- * and loopback's control sent the same request, and a result that names
- * its command names the sent one.
+ * every request but a read (`UNCOMMANDED`) sent one of its own, the
+ * listener's probe and loopback's control sent the same request, and a
+ * result that names its command names the sent one.
  * @param {ReadonlyMap<string, Answer>} probes @param {ReadonlyMap<string, Answer>} controls
  */
 const commandsAlike = (probes, controls) => {
@@ -478,6 +497,15 @@ const commandsAlike = (probes, controls) => {
       `loopback answered ${method} for command ${String(named)}, not its sent ${String(control.sent)}`,
     );
   });
+  const twice = repeated(
+    [...controls]
+      .filter(([method]) => !UNCOMMANDED.has(method))
+      .map(([, control]) => control.sent),
+  );
+  expect(
+    twice === undefined,
+    `the run sent command ${String(twice)} for more than one method`,
+  );
 };
 
 /** The weaker control: the handler's own pinned error, status, code and words. @param {Answer} control @param {string} method @param {Readonly<{ code: string; message: string; status: number }>} pinned */
@@ -779,24 +807,25 @@ const controlReceipt = (
     target,
     `the Node's ${method} receipt of command ${String(sent)}`,
   );
+  return row.receiptId;
 };
 
 /**
  * The piped confirmation's own receipt: the row its answer names by ID,
  * a succeeded reach change on the Node's reach setting, under a command
- * other than the control's, so not the control's receipt, and the command
- * of the preview it confirmed, which a format 2 record must name.
+ * no control sent, so not a control's receipt, and the command of the
+ * preview it confirmed, which a format 2 record must name.
  * @param {ReadonlyArray<Listed>} listed @param {Run} run
- * @param {Readonly<{ control: Answer | undefined; required: boolean }>} context the reach control, and whether the record must name the preview's command
+ * @param {Readonly<{ required: boolean; sent: ReadonlySet<unknown> }>} context whether the record must name the preview's command, and the controls' commands
  */
-const openingReceipt = (listed, { reach = {} }, { control, required }) => {
+const openingReceipt = (listed, { reach = {} }, { required, sent }) => {
   const id = reach.result?.receiptId;
   const row = listed.find((item) => item.receiptId === id);
   expect(
     row?.method === "node.reach.confirm" &&
       row.state === "succeeded" &&
       isText(row.commandId) &&
-      row.commandId !== control?.sent,
+      !sent.has(row.commandId),
     `the piped reach confirmation answered receipt ${String(id)}, which the Node holds as ${rowShown(row)}, not a succeeded node.reach.confirm receipt of its own command`,
   );
   const previewed = reach.previewCommandId;
@@ -806,14 +835,15 @@ const openingReceipt = (listed, { reach = {} }, { control, required }) => {
     `the piped reach confirmation's receipt names command ${row.commandId}, not its preview's ${String(previewed)}`,
   );
   targets(row, REACH_TARGET, "the piped reach confirmation's receipt");
+  return row.receiptId;
 };
 
 /**
  * The receipts the Node holds: for each receipted method, the count the
  * run made, one of them under the control's command; each control's and
  * the piped confirmation's receipt is its own live row (`controlReceipt`,
- * `openingReceipt`); for each method a known defect fails, the one its
- * journal-first write leaves (`defectReceiptHeld`).
+ * `openingReceipt`), no two of them one; for each method a known defect
+ * fails, the one its journal-first write leaves (`defectReceiptHeld`).
  * @param {ReadonlyMap<string, Answer>} controls @param {Run} run
  * @param {boolean} required whether the record must hold format 2's fields (`formatRequired`)
  */
@@ -821,17 +851,22 @@ const receiptsHeld = (controls, run, required) => {
   const listed = /** @type {ReadonlyArray<Listed>} */ (allReceipts());
   const wanted = targetsOf(controls, run);
   receiptsCounted(listed, controls);
-  Object.keys(RECEIPTED).forEach((method) => {
+  const ids = Object.keys(RECEIPTED).map((method) =>
     controlReceipt(listed, controls.get(method) ?? {}, {
       current: required,
       method,
       target: /** @type {Target} */ (wanted[method]),
-    });
-  });
-  openingReceipt(listed, run, {
-    control: controls.get("node.reach.confirm"),
-    required,
-  });
+    }),
+  );
+  const sent = new Set([...controls.values()].map((control) => control.sent));
+  const twice = repeated([
+    ...ids,
+    openingReceipt(listed, run, { required, sent }),
+  ]);
+  expect(
+    twice === undefined,
+    `the Node's receipt ${String(twice)} answers more than one of the run's changes`,
+  );
   Object.keys(KNOWN_DEFECTS).forEach((method) => {
     defectReceiptHeld(listed, method, String(controls.get(method)?.sent));
   });
@@ -907,7 +942,7 @@ verify(import.meta.url, () => {
   const run = recorded();
   const required = formatRequired(run);
   const binds = partsOf(run);
-  listenerOpened(run, binds.bind);
+  listenerOpened(run, binds.bind, required);
   invocationRefused(run.invocation);
   noValueShown(run);
   const probes = oncePerMethod(run.probes, "listener");
