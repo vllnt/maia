@@ -23,6 +23,9 @@ import { sessionWhen } from "./seed-sessions.ts";
 const ACK_HEX = /^[0-9a-f]{8}$/u;
 const TURN_REPLY_PREFIX = "Heard: Live turn check #";
 
+/** An answer this slow or slower counts as slow: well under the page's 30 s write deadline. */
+const SLOW_ANSWER_MILLIS = 5000;
+
 const UTF8 = new TextEncoder();
 
 /** FNV-1a 32-bit hex digest matching `apps/web/src/host/message-bridge.ts`. */
@@ -44,6 +47,11 @@ export type RelayTapStats = {
   readonly failures: Map<string, number>;
   readonly httpStatuses: Map<number, number>;
   observe: number;
+  /** The requests still waiting for the Node's answer, by what each sent. */
+  readonly open: Set<() => string>;
+  /** Each answer that took `slowMillis` or longer, as `operation/status`, with its count. */
+  readonly slow: Map<string, number>;
+  readonly slowMillis: number;
   readonly turnDigests: Map<number, Set<string>>;
   upgrades: number;
 };
@@ -277,8 +285,27 @@ const operationOf = (body: string) => {
 const errorCodeOf = (body: string) =>
   /"code"\s*:\s*"([a-z]+(?:_[a-z]+)*)"/u.exec(body)?.[1] ?? "?";
 
+const bump = (counts: Map<string, number>, key: string) => {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+};
+
 const noteFailure = (stats: RelayTapStats, key: string) => {
-  stats.failures.set(key, (stats.failures.get(key) ?? 0) + 1);
+  bump(stats.failures, key);
+};
+
+/** Holds a request open until its answer closes, and notes a slow one by its operation and status. */
+const trackAnswer = (
+  stats: RelayTapStats,
+  sent: () => string,
+  response: ServerResponse,
+) => {
+  const since = Date.now();
+  stats.open.add(sent);
+  response.once("close", () => {
+    stats.open.delete(sent);
+    if (Date.now() - since < stats.slowMillis) return;
+    bump(stats.slow, `${operationOf(sent())}/${String(response.statusCode)}`);
+  });
 };
 
 /** Notes an answer that is not a 200 by its operation, status and error code once it ends. */
@@ -318,6 +345,7 @@ const forwardHttp = (
   const { ["x-maia-relay-ack"]: ackHeader, ...restHeaders } = incoming.headers;
   recordAcks(stats, ackHeader);
   const sent = keepHead(incoming);
+  trackAnswer(stats, sent, response);
   const options = {
     headers: { ...restHeaders, host: target.host },
     host: target.hostname,
@@ -369,6 +397,13 @@ const forwardUpgrade = (
   });
 };
 
+/** `key:count` pairs in key order. */
+const countsOf = (counts: ReadonlyMap<string, number>) =>
+  [...counts.entries()]
+    .toSorted(([left], [right]) => left.localeCompare(right))
+    .map(([key, count]) => `${key}:${String(count)}`)
+    .join(",");
+
 /** Verifies upgrades, observe/attach frames, and per-turn renderer acknowledgements. */
 export const verifySeededRelay = (
   stats: RelayTapStats,
@@ -389,21 +424,24 @@ export const verifySeededRelay = (
     .toSorted(([left], [right]) => left - right)
     .map(([status, count]) => `${String(status)}:${String(count)}`)
     .join(",");
-  const failures = [...stats.failures.entries()]
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, count]) => `${key}:${String(count)}`)
-    .join(",");
-  const summary = `http=[${http}] failures=[${failures}] upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
+  const unanswered = new Map<string, number>();
+  stats.open.forEach((sent) => {
+    bump(unanswered, operationOf(sent()));
+  });
+  const summary = `http=[${http}] failures=[${countsOf(stats.failures)}] slow=[${countsOf(stats.slow)}] unanswered=[${countsOf(unanswered)}] upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
   return { missingTurns, ok, summary };
 };
 
-const emptyStats = (): RelayTapStats => ({
+const emptyStats = (slowMillis: number): RelayTapStats => ({
   ackedDigests: new Set(),
   ackedTurns: new Set(),
   attach: 0,
   failures: new Map(),
   httpStatuses: new Map(),
   observe: 0,
+  open: new Set(),
+  slow: new Map(),
+  slowMillis,
   turnDigests: new Map(),
   upgrades: 0,
 });
@@ -421,9 +459,10 @@ const closeServer = (server: ReturnType<typeof createServer>) => {
 export const startRelayTap = async (
   origin: string,
   replyPrefix = TURN_REPLY_PREFIX,
+  slowMillis = SLOW_ANSWER_MILLIS,
 ): Promise<RelayTap> => {
   const target = new URL(origin);
-  const stats = emptyStats();
+  const stats = emptyStats(slowMillis);
   const server = createServer((incoming, response) => {
     forwardHttp(target, stats, { incoming, response });
   });

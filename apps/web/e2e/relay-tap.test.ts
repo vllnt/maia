@@ -317,6 +317,65 @@ describe("the loopback relay tap", () => {
     }
   });
 
+  it("names a slow answer by its operation and status, and a request the Node never answers by its operation", async () => {
+    const upstream = createServer((incoming, response) => {
+      const chunks: Buffer[] = [];
+      incoming.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      incoming.once("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        if (text.includes("session.wait")) return;
+        setTimeout(
+          () => {
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end('{"ok":true}');
+          },
+          text.includes("session.send") ? 300 : 0,
+        );
+      });
+    });
+    await new Promise<void>((resolve) => {
+      upstream.listen(0, "127.0.0.1", () => {
+        resolve();
+      });
+    });
+    const { port } = upstream.address() as AddressInfo;
+    const tap = await startRelayTap(
+      `http://127.0.0.1:${String(port)}`,
+      undefined,
+      200,
+    );
+    const post = (body: string, signal?: AbortSignal) =>
+      fetch(`${tap.origin}/api/v1/operations`, {
+        body,
+        method: "POST",
+        ...(signal === undefined ? {} : { signal }),
+      }).then((reply) => reply.text());
+    const hold = new AbortController();
+    try {
+      await post(envelope("sessions.list"));
+      await post(envelope("session.send"));
+      const waiting = post(envelope("session.wait"), hold.signal).catch(
+        () => "aborted",
+      );
+
+      await expect
+        .poll(() => verifySeededRelay(tap.stats, 0).summary)
+        .toContain("slow=[session.send/200:1] unanswered=[session.wait:1]");
+      hold.abort();
+      await waiting;
+    } finally {
+      await tap.close();
+      upstream.closeAllConnections();
+      await new Promise<void>((resolve) => {
+        upstream.close(() => {
+          resolve();
+        });
+      });
+    }
+  });
+
   it("parses seeded Maestro device targets and custom commands", () => {
     expect(parseSeededMaestroCommand(["ipad", "3"], "maestro.sh", {})).toEqual({
       arguments_: ["maestro.sh", "ipad", "3"],

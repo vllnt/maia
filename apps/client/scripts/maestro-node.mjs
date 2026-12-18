@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { clearInterval, setInterval } from "node:timers";
 import { pathToFileURL } from "node:url";
 
 const ROOT = join(import.meta.dirname, "../../..");
@@ -21,7 +22,7 @@ const target = harness.parseSeededMaestroCommand(
   process.argv.slice(2),
   join(import.meta.dirname, "maestro.sh"),
 );
-/** @type {{ child?: ChildProcess; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
+/** @type {{ child?: ChildProcess; heartbeat?: NodeJS.Timeout; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
 const state = { signaled: false };
 const stopAll = () =>
   (state.stopped ??= state.seeded
@@ -62,6 +63,19 @@ try {
     );
     state.seeded = seeded;
     if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
+    // A step timeout kills this process before its last line, so the relay
+    // line also goes out every minute while the flows run.
+    const started = Date.now();
+    state.heartbeat = setInterval(() => {
+      const relay = harness.verifySeededRelay(
+        seeded.tap.stats,
+        target.expectedTurns,
+      );
+      const seconds = Math.round((Date.now() - started) / 1000);
+      process.stdout.write(
+        `maestro-node.mjs: relay at ${String(seconds)}s (${relay.summary})\n`,
+      );
+    }, 60_000);
     const pairedStatus = await runChild({
       ...process.env,
       ...harness.SEEDED_MAESTRO_ENV,
@@ -81,6 +95,7 @@ try {
     process.exitCode = failed ? 1 : status;
   }
 } finally {
+  clearInterval(state.heartbeat);
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
   await stopAll();
