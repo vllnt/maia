@@ -1,3 +1,5 @@
+import type { PiRpcStoredInterpreterVersion } from "@maiaos/protocol";
+
 export const PI_RPC_INTEGRATION = "pi-rpc";
 export const PI_RPC_OWNER_KINDS = ["pi-rpc-probe", "pi-rpc-session"] as const;
 
@@ -41,12 +43,7 @@ export type PiRpcArtifactManifest = {
   readonly totalBytes: number;
 };
 
-/**
- * Every Node release a stored Pi RPC plan may name, oldest first. A new plan
- * names the last, the pinned release; an earlier one stays readable, and its
- * authorization can no longer start a process on the new interpreter.
- */
-export type PiRpcStoredInterpreterVersion = "24.19.0" | "24.22.1" | "24.24.0";
+export type { PiRpcStoredInterpreterVersion } from "@maiaos/protocol";
 
 export type PiRpcIntegrationPlanTarget = {
   readonly adapterVersion: string;

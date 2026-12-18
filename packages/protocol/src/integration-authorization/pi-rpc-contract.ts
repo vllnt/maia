@@ -1,5 +1,8 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import {
+  type InferRuntimeSchema,
+  namedRuntimeSchema,
+} from "../runtime-schema/index.js";
 
 import {
   integrationApplyPiRpcParametersEffectSchema,
@@ -13,6 +16,9 @@ import {
   piRpcIntegrationAuthorizationEffectSchema,
   piRpcIntegrationAuthorizationStatusItemEffectSchema,
 } from "./effect-schema.js";
+import type { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
+
+export type { PiRpcStoredInterpreterVersion } from "./version.js";
 
 export const piRpcIntegrationAuthorizationSchema = makeEffectRuntimeSchema(
   piRpcIntegrationAuthorizationEffectSchema,
@@ -77,13 +83,22 @@ export type IntegrationApplyPiRpcResult = InferRuntimeSchema<
   typeof integrationApplyPiRpcResultSchema
 >;
 
-export const integrationStatusPiRpcResultSchema = makeEffectRuntimeSchema(
-  integrationStatusPiRpcResultEffectSchema,
-);
+/**
+ * Named, so the declarations name the status item instead of expanding every
+ * authorization state again, as the Project page contract names its blocks.
+ */
+export type IntegrationStatusPiRpcResult = {
+  readonly integration: "pi-rpc";
+  readonly items: readonly [PiRpcIntegrationAuthorizationStatusItem];
+  readonly method: "integration.status.pi-rpc";
+  readonly releaseQualified: false;
+  readonly schemaVersion: typeof INTEGRATION_AUTHORIZATION_SCHEMA_VERSION;
+};
 
-export type IntegrationStatusPiRpcResult = InferRuntimeSchema<
-  typeof integrationStatusPiRpcResultSchema
->;
+export const integrationStatusPiRpcResultSchema =
+  namedRuntimeSchema<IntegrationStatusPiRpcResult>()(
+    makeEffectRuntimeSchema(integrationStatusPiRpcResultEffectSchema),
+  );
 
 export const integrationRemovePiRpcResultSchema = makeEffectRuntimeSchema(
   integrationRemovePiRpcResultEffectSchema,

@@ -201,34 +201,69 @@ const sameIdentity = (
   left.type === right.type &&
   left.userId === right.userId;
 
-const safeIdentity = (path: string, identity: FilesystemIdentity): boolean => {
-  const current = inspectPath(path);
+/** Whether the user running the Node, or root, owns the path. */
+const ownerAllowed = (identity: FilesystemIdentity): boolean => {
   const currentUid =
     typeof process.getuid === "function" ? process.getuid() : undefined;
-  const ownerAllowed =
+  return (
     currentUid === undefined ||
-    current.userId === 0n ||
-    current.userId === BigInt(currentUid);
+    identity.userId === 0n ||
+    identity.userId === BigInt(currentUid)
+  );
+};
+
+const safeIdentity = (path: string, identity: FilesystemIdentity): boolean => {
+  const current = inspectPath(path);
   return (
     sameIdentity(identity, current) &&
-    ownerAllowed &&
+    ownerAllowed(current) &&
     (identity.mode & 0o022) === 0
   );
 };
 
 type PathKind = "package" | "runtime";
 
-const writableMessages: Readonly<Record<PathKind, string>> = {
-  package:
-    "A path of the managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it; remove group and other write access from the package, then start the Node again.",
-  runtime:
-    "The Node.js runtime is writable by group or others; use a Node.js installation that only you or root can write.",
+const writablePackageMessage =
+  "A path of the managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it; remove group and other write access from the package, then start the Node again.";
+
+/** A path quoted for a POSIX shell, so a person can paste the command. */
+const shellQuoted = (path: string): string =>
+  `'${path.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Why the Node refuses the Node.js runtime at `path`, by its real path and with
+ * the fix a person can apply; the artifact error when it changed while the
+ * Node read it. A world-writable tool cache causes the writable case.
+ */
+const runtimeRefusal = (
+  path: string,
+  identity: FilesystemIdentity,
+): NodeRuntimeError => {
+  if ((identity.mode & 0o022) !== 0) {
+    return makeNodeRuntimeError(
+      "path_invalid",
+      `The Node.js runtime ${path} is writable by group or others. Remove that access, then start the Node again: chmod go-w ${shellQuoted(path)}. Or use a Node.js installation that only you or root can write.`,
+    );
+  }
+  if (!ownerAllowed(identity)) {
+    return makeNodeRuntimeError(
+      "path_invalid",
+      `The Node.js runtime ${path} belongs to another user, who could change it. Use a Node.js installation that you or root own.`,
+    );
+  }
+  if (identity.linkCount !== 1n) {
+    return makeNodeRuntimeError(
+      "path_invalid",
+      `The Node.js runtime ${path} has more than one hard link, so it can change under another name. Use a Node.js installation whose node file has one link, such as a copy of it.`,
+    );
+  }
+  return artifactError();
 };
 
 /**
  * A path another user could rewrite is the one refusal a person can fix, so the
  * message names the kind of path and what to do. A login umask of 002 causes
- * the package case; a world-writable tool cache causes the runtime case.
+ * the package case.
  */
 const requireSafeIdentity = (
   path: string,
@@ -236,9 +271,10 @@ const requireSafeIdentity = (
   kind: PathKind = "package",
 ): void => {
   if (safeIdentity(path, identity)) return;
+  if (kind === "runtime") throw runtimeRefusal(path, identity);
   throw (identity.mode & 0o022) === 0
     ? artifactError()
-    : makeNodeRuntimeError("path_invalid", writableMessages[kind]);
+    : makeNodeRuntimeError("path_invalid", writablePackageMessage);
 };
 
 type BindOptions = {
@@ -280,11 +316,13 @@ const requireSafeFileIdentity = (
   const identity = inspectPath(path);
   if (
     identity.type !== "file" ||
-    identity.linkCount !== 1n ||
     identity.size < 0n ||
     identity.size > BigInt(maximumBytes)
   ) {
     return failArtifact();
+  }
+  if (identity.linkCount !== 1n) {
+    throw kind === "runtime" ? runtimeRefusal(path, identity) : artifactError();
   }
   requireSafeIdentity(path, identity, kind);
   return identity;
@@ -638,7 +676,12 @@ const inspectClosure = (
 };
 
 const inspectInterpreter = (selectedPath: string) => {
-  if (process.versions.node !== NODE_VERSION) return failArtifact();
+  if (process.versions.node !== NODE_VERSION) {
+    throw makeNodeRuntimeError(
+      "transport_failed",
+      `The Node runs on Node.js ${process.versions.node}, and this release needs Node.js ${NODE_VERSION}. Start it with Node.js ${NODE_VERSION}.`,
+    );
+  }
   const binding = bindPath(selectedPath, "file", {
     allowSelectedSymlink: true,
     kind: "runtime",
@@ -681,10 +724,6 @@ type ManagedPackageInspection = {
   readonly selectedEntryPath: string;
 };
 
-/** A path quoted for a POSIX shell, so a person can paste the command. */
-const shellQuoted = (path: string): string =>
-  `'${path.replaceAll("'", "'\\''")}'`;
-
 /**
  * The folder of the worker package when `error` is its group-writable
  * refusal, the one refusal a chmod fixes; nothing for any other error.
@@ -698,7 +737,7 @@ export const writablePackageFolder = (
 ): string | undefined => {
   if (
     !(error instanceof NodeRuntimeError) ||
-    error.message !== writableMessages.package
+    error.message !== writablePackageMessage
   ) {
     return undefined;
   }

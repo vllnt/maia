@@ -1014,6 +1014,7 @@ export {
   piRpcIntegrationAuthorizationSchema,
   type PiRpcIntegrationAuthorizationStatusItem,
   piRpcIntegrationAuthorizationStatusItemSchema,
+  type PiRpcStoredInterpreterVersion,
 } from "./integration-authorization/index.js";
 export {
   type Interaction,

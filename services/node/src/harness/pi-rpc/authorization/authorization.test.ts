@@ -168,7 +168,9 @@ const withColumns = (
  * rows are the current writer's with the interpreter version and the plan
  * digest swapped, which is all that differs between the two releases.
  */
-const openWithPreviousPinAuthorization = (): DatabaseSync => {
+const openWithPreviousPinAuthorization = (
+  version: "24.19.0" | "24.22.1" = "24.22.1",
+): DatabaseSync => {
   const current = makeDatabase();
   makePlan(current);
   applyPlan(current);
@@ -179,7 +181,7 @@ const openWithPreviousPinAuthorization = (): DatabaseSync => {
   const writtenJson = String(plan.plan_json);
   const planJson = writtenJson.replace(
     '"interpreterVersion":"24.24.0"',
-    '"interpreterVersion":"24.22.1"',
+    `"interpreterVersion":"${version}"`,
   );
   expect(planJson).not.toBe(writtenJson);
   const planDigest = digest(planJson);
@@ -199,7 +201,7 @@ const openWithPreviousPinAuthorization = (): DatabaseSync => {
   );
   copyRows(previous, "pi_rpc_authorization_plans", [
     withColumns(plan, [
-      ["interpreter_version", "24.22.1"],
+      ["interpreter_version", version],
       ["plan_bytes", Buffer.byteLength(planJson)],
       ["plan_digest", planDigest],
       ["plan_json", planJson],
@@ -889,6 +891,61 @@ describe("Pi RPC authorization storage", () => {
         planId: "plan_pi_rpc_02",
         state: "active",
       },
+    });
+  });
+
+  it("reads a plan stored on Node.js 24.19.0", () => {
+    const database = openWithPreviousPinAuthorization("24.19.0");
+    expect(
+      readPiRpcIntegrationPlan(database, "plan_pi_rpc_01")?.target.artifact
+        .interpreterVersion,
+    ).toBe("24.19.0");
+  });
+
+  it("refuses to apply an unexpired plan stored on the previous Node pin", () => {
+    const database = openWithPreviousPinAuthorization();
+    expect(() =>
+      applyPiRpcIntegrationAuthorization(database, {
+        commandId: "apply_command_02",
+        planId: "plan_pi_rpc_01",
+        policy,
+        recordedAt: later(1500),
+        requestDigest: digest("apply previous pin"),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message:
+          "The Pi RPC integration plan names another Node.js version; plan again.",
+      }),
+    );
+  });
+
+  it("revokes and removes an authorization the previous Node pin applied", () => {
+    const database = openWithPreviousPinAuthorization();
+    expect(
+      beginPiRpcIntegrationRevocation(database, {
+        commandId: "remove_command_01",
+        recordedAt: later(2000),
+        requestDigest: digest("remove"),
+      }).authorization,
+    ).toMatchObject({
+      artifact: { interpreterVersion: "24.22.1" },
+      state: "revoking",
+    });
+    expect(
+      settlePiRpcIntegrationRevocation(database, {
+        commandId: "remove_settle_01",
+        outcome: "revoked",
+        recordedAt: later(2100),
+        requestDigest: digest("remove settle"),
+      }),
+    ).toMatchObject({
+      authorization: {
+        artifact: { interpreterVersion: "24.22.1" },
+        state: "revoked",
+      },
+      remainingUnsettledPermits: 0,
     });
   });
 });

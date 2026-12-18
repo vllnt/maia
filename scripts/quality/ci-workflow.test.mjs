@@ -3,10 +3,13 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -571,11 +574,12 @@ void test("every job of every workflow runs on a GitHub-hosted runner", () => {
 
 /**
  * Inline, so it runs no code from the checkout: publish checks out the
- * release commit, and a local action from that tree would let it run.
+ * release commit, and a local action from that tree would let it run. One
+ * line, as ci.yml repeats it in every job under its size limit.
  */
 const nodeWriteAccessStep = {
   name: "Remove group and other write access from Node.js",
-  run: 'chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"',
+  run: 'n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"',
   "timeout-minutes": 1,
 };
 
@@ -608,6 +612,8 @@ const unprotectedNodeSetups = (files) =>
 const nodeWriteAccessLeftOut = Object.freeze({
   "genericity-fork.yml: genericity":
     "the fork scan runs the genericity script alone, and keeps its steps to the few it names",
+  "native-canary.yml: native-canary":
+    "the native canary builds and checks the native programs, and reports without failing the job",
   "publish.yml: latest":
     "the OIDC job runs npm and the publish script alone, and installs nothing else",
   "publish.yml: publish":
@@ -629,6 +635,90 @@ void test("every step that sets up Node.js is followed by the one that removes g
     unprotectedNodeSetups(files).toSorted(),
     Object.keys(nodeWriteAccessLeftOut).toSorted(),
   );
+  Object.entries(nodeWriteAccessLeftOut).forEach(([job, reason]) => {
+    assert.match(reason, /\S/u, job);
+  });
+});
+
+/** A file's permission bits. @param {string} path */
+const permissions = (path) => statSync(path).mode & 0o777;
+
+/** An empty file with these permissions. @param {string} path @param {number} mode */
+const writeWithMode = (path, mode) => {
+  writeFileSync(path, "");
+  chmodSync(path, mode);
+};
+
+/**
+ * A runner in miniature for the write-access step under `root`: the commands
+ * a step may use and no Node.js, a tool cache holding a Node.js anyone may
+ * write, another outside it, and the job's working directory, which a failed
+ * lookup once changed.
+ * @param {string} root
+ */
+const writeAccessRunner = (root) => {
+  const tools = `${root}/tools`;
+  const install = `${root}/cache/node/24.24.0/x64`;
+  [tools, `${install}/bin`, `${root}/work`, `${root}/outside`].forEach(
+    (folder) => mkdirSync(folder, { recursive: true }),
+  );
+  const [bash = "", ...commands] = ["bash", "chmod", "dirname", "realpath"].map(
+    (name) =>
+      spawnSync("bash", ["-c", `type -P ${name}`], {
+        encoding: "utf8",
+      }).stdout.trim(),
+  );
+  commands.forEach((found) => {
+    symlinkSync(found, `${tools}/${found.split("/").at(-1) ?? ""}`);
+  });
+  writeWithMode(`${install}/bin/node`, 0o777);
+  chmodSync(`${install}/bin`, 0o777);
+  writeWithMode(`${root}/work/file`, 0o666);
+  writeWithMode(`${root}/outside/node`, 0o777);
+  const run = (/** @type {Record<string, string>} */ extra) =>
+    spawnSync(bash, ["-e", "-c", nodeWriteAccessStep.run], {
+      cwd: `${root}/work`,
+      encoding: "utf8",
+      env: { ["PATH"]: tools, ...extra },
+    });
+  return { cache: `${root}/cache`, install, run, tools };
+};
+
+void test("the write-access step fails, and changes nothing, when it finds no Node.js in the tool cache", (context) => {
+  const root = mkdtempSync(`${tmpdir()}/node-write-access-`);
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const { cache, install, run, tools } = writeAccessRunner(root);
+  const cacheNamed = { ["RUNNER_TOOL_CACHE"]: cache };
+  assert.notEqual(run(cacheNamed).status, 0, "no Node.js on PATH");
+  const elsewhere = run({
+    ...cacheNamed,
+    ["PATH"]: `${root}/outside:${tools}`,
+  });
+  assert.notEqual(elsewhere.status, 0, "a Node.js outside the tool cache");
+  const noCache = run({ ["PATH"]: `${install}/bin:${tools}` });
+  assert.notEqual(noCache.status, 0, "no tool cache named");
+  assert.equal(permissions(`${root}/outside/node`), 0o777);
+  assert.equal(permissions(`${install}/bin/node`), 0o777);
+  assert.equal(permissions(`${root}/work/file`), 0o666);
+});
+
+void test("the write-access step removes group and other write access from the Node.js in the tool cache", (context) => {
+  const root = mkdtempSync(`${tmpdir()}/node-write-access-`);
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const { cache, install, run, tools } = writeAccessRunner(root);
+  mkdirSync(`${root}/linked`);
+  symlinkSync(`${install}/bin/node`, `${root}/linked/node`);
+  const cached = run({
+    ["PATH"]: `${root}/linked:${tools}`,
+    ["RUNNER_TOOL_CACHE"]: cache,
+  });
+  assert.equal(cached.status, 0, cached.stderr);
+  assert.equal(permissions(`${install}/bin/node`), 0o755);
+  assert.equal(permissions(`${install}/bin`), 0o755);
 });
 
 void test("a job that sets up Node.js without removing write access is reported", () => {
@@ -2544,9 +2634,7 @@ void test("the native canary reports only, on a hosted runner, with ci.yml's pin
   const steps = workflowSteps(job);
   assert.deepEqual(
     steps.flatMap((step) =>
-      step.run === undefined || step.name === nodeWriteAccessStep.name
-        ? []
-        : [[step.run, step["continue-on-error"]]],
+      step.run === undefined ? [] : [[step.run, step["continue-on-error"]]],
     ),
     [["node scripts/quality/native-canary.mjs", true]],
     "the one command reports and never fails the job",

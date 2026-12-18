@@ -175,6 +175,17 @@ The Node printed `The managed Pi worker package is writable by group or others` 
 
 Installing again does not help: pnpm reuses the copies it already made, with the same access. For the next release, install under `umask 022` (step 1).
 
+### The Node stops with "The Node.js runtime … is writable by group or others"
+
+The Node checks the Node.js it runs on before it starts the managed Pi worker, and refuses one that another user could change. The message names the runtime by its real path and the fix:
+
+- `is writable by group or others`: run the `chmod go-w '<path>'` the message ends with, or use a Node.js installation that only you or root can write. A shared tool cache, such as a CI runner's, can leave it writable.
+- `belongs to another user`: use a Node.js installation that you or root own.
+- `has more than one hard link`: use a Node.js installation whose `node` file has one link, such as a copy of it.
+- `The Node runs on Node.js <version>, and this release needs Node.js <version>`: start the Node with the version the message names.
+
+The check covers the `node` file itself, not the folders above it, so keep Node.js in a folder that other users cannot rename or replace.
+
 ### The Node stops with "no longer matches the fingerprint"
 
 The Node printed `The managed Pi worker package no longer matches the fingerprint this Node recorded when it was built` and exited. A release ships the Node with the fingerprint of its managed Pi worker package, and the package on disk no longer matches it: the install is damaged, or it mixes packages of two releases. Install `@maiaos/node` again, then start the Node. The Node refuses the package until it matches; it never runs a package it cannot vouch for.

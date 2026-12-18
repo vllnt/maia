@@ -3,6 +3,7 @@ import { closeSync, openSync, truncateSync, writeFileSync } from "node:fs";
 import {
   chmod,
   cp,
+  link,
   mkdtemp,
   readFile,
   realpath,
@@ -72,6 +73,23 @@ const workspaceIdentity = (root: string) =>
       entryPath: join(root, "dist/managed-worker/main.js"),
     }),
   );
+
+/** What the inspection throws when the Node runs as `runtime`. */
+const runtimeRefusal = (root: string, runtime: string): unknown => {
+  const original = process.execPath;
+  process.execPath = runtime;
+  try {
+    inspectManagedPiWorkerArtifact({
+      entryPath: join(root, "dist/managed-worker/main.js"),
+      interpreterPath: runtime,
+    });
+    return undefined;
+  } catch (error) {
+    return error;
+  } finally {
+    process.execPath = original;
+  }
+};
 
 describe("managed Pi worker artifact authority", () => {
   it("binds the interpreter, entry, package identity, and exact closure", async () => {
@@ -161,29 +179,47 @@ describe("managed Pi worker artifact authority", () => {
     },
   );
 
-  it("names the Node.js runtime when group or others can write it", async () => {
+  it("names the Node.js runtime and the command that fixes it when group or others can write it", async () => {
     const root = await copiedPackage();
     const runtime = join(root, "node");
     await writeFile(runtime, "", { mode: 0o775 });
     await chmod(runtime, 0o775);
-    const original = process.execPath;
-    process.execPath = runtime;
+    const real = await realpath(runtime);
+    expect(runtimeRefusal(root, runtime)).toMatchObject({
+      code: "path_invalid",
+      message: expect.stringContaining(
+        `The Node.js runtime ${real} is writable by group or others. Remove that access, then start the Node again: chmod go-w '${real}'.`,
+      ) as unknown,
+    });
+  });
+
+  it("names the Node.js runtime when it has a second hard link, not a damaged package", async () => {
+    const root = await copiedPackage();
+    const runtime = join(root, "node");
+    await writeFile(runtime, "", { mode: 0o755 });
+    await chmod(runtime, 0o755);
+    await link(runtime, join(root, "node-copy"));
+    const real = await realpath(runtime);
+    expect(runtimeRefusal(root, runtime)).toMatchObject({
+      code: "path_invalid",
+      message: `The Node.js runtime ${real} has more than one hard link, so it can change under another name. Use a Node.js installation whose node file has one link, such as a copy of it.`,
+    });
+  });
+
+  it("names the Node.js version the release needs when the Node runs on another", async () => {
+    const root = await copiedPackage();
+    const original = Object.getOwnPropertyDescriptor(process.versions, "node");
+    Object.defineProperty(process.versions, "node", { value: "24.22.1" });
     try {
-      expect(() =>
-        inspectManagedPiWorkerArtifact({
-          entryPath: join(root, "dist/managed-worker/main.js"),
-          interpreterPath: runtime,
-        }),
-      ).toThrow(
-        expect.objectContaining({
-          code: "path_invalid",
-          message: expect.stringContaining(
-            "only you or root can write",
-          ) as unknown,
-        }),
-      );
+      expect(runtimeRefusal(root, process.execPath)).toMatchObject({
+        code: "transport_failed",
+        message:
+          "The Node runs on Node.js 24.22.1, and this release needs Node.js 24.24.0. Start it with Node.js 24.24.0.",
+      });
     } finally {
-      process.execPath = original;
+      if (original !== undefined) {
+        Object.defineProperty(process.versions, "node", original);
+      }
     }
   });
 

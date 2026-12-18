@@ -58,7 +58,7 @@ const hosted = "ubuntu-latest";
 // no lifecycle script of the package or of what it carries.
 /** Runs right after every setup-node step (ci-workflow.test.mjs requires it). */
 const NODE_WRITE_ACCESS =
-  'chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"';
+  'n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"';
 const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(".")}`;
 // The digest list a job downloaded must be the one the build job reported.
 const LIST_CHECK =

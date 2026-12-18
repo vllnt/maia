@@ -93,7 +93,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # The root project only: the scope reads Turborepo's package graph, not
       # the packages' dependencies.
@@ -161,7 +161,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -246,7 +246,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # The builds the lints read come from the newest entry the typecheck
       # and build job saved on main.
@@ -290,7 +290,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # Every run restores the newest entry; only a push to main saves one (the
       # last step), so a pull request never writes the Turborepo cache. Of the
@@ -387,7 +387,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # The merge queue can land several pull requests in one push to main,
       # each a squash commit that passed the budget alone: a push measures
@@ -486,7 +486,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Download the pinned scanner and verify its sha256
         run: |
@@ -587,7 +587,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -649,7 +649,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # The packages the tests import come built from the newest entry the
       # typecheck and build job saved on main: a restore takes 3 to 4 s, a
@@ -745,7 +745,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -807,7 +807,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -950,7 +950,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter "@maiaos/node..."
@@ -1028,7 +1028,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # Only the Node and what it depends on: the build and the tests below
       # use nothing else.
@@ -1085,7 +1085,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       # The root, for Turborepo and the suite's formatter, and the two builds.
       - name: Install dependencies
@@ -1136,7 +1136,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -1207,7 +1207,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Remove group and other write access from Node.js
-        run: chmod -R go-w "$(dirname "$(dirname "$(realpath "$(type -P node)")")")"
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
         timeout-minutes: 1
       - name: Restore Turborepo cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -137,6 +137,7 @@ export {
   piRpcIntegrationAuthorizationSchema,
   type PiRpcIntegrationAuthorizationStatusItem,
   piRpcIntegrationAuthorizationStatusItemSchema,
+  type PiRpcStoredInterpreterVersion,
 } from "./pi-rpc-contract.js";
 export {
   MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
