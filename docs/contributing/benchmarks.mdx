@@ -843,6 +843,7 @@ pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
 pnpm bench:measure sandbox [--runs 3]
 pnpm bench:measure secrets [--runs 3]
+pnpm bench:measure secrets-echo [--runs 3]
 pnpm bench:measure session-worktrees [--runs 3]
 pnpm bench:measure fork [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
@@ -1064,34 +1065,67 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   that cannot run the agent's sandbox (no bubblewrap, or restricted user
   namespaces) blocks the story with the reason. The clock (`sandbox`)
   runs from the first Session's start to the verifier's verdict.
-- `secrets`: on a set-up Node, the Session asks for a secret by name with
-  its own worker tools, as the
+- `secrets` and `secrets-echo`: two stories with plainly fake values
+  alone. `secrets` proves the refusals and that a value leaks nowhere; it
+  does not prove that a use reaches its origin, which is
+  `secrets-echo`'s part. In both, the Session asks for secrets by name
+  with its own worker tools, as the
   [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
-  `secret_request`, `secret_reference` and `secret_http`). A person
-  previews it for `https://example.com` with `maia secret set --dry-run`
-  and confirms it with a plainly fake value on standard input. Three
-  refusals each have their own check, and each must give the one code
-  that check produces: a confirmation whose digest differs from the
-  preview's goes before the real one, so the digest check alone can
-  refuse it; the second use of a reference that worked once must be
-  refused with `secret_reference_invalid`; and a fresh reference sent to
-  `https://example.org` with `secret_origin_refused`. The story's
-  verifier, given the run's record (`MAIA_BENCH_EXPECTED`), then reads
-  the inbox card (settled), the receipts (one request, one confirmation,
-  the previewed one, one use) and the transcript. It searches every file
-  under the test's home and temporary folders, `MAIA_HOME` and each XDG
-  folder, and the environment and command line of each process of the
-  test, for the value as it is and in base64, hex and UTF-16; a copy
-  anywhere fails it. The story is blocked only for a cause it confirms
-  on its own: the Node's refusal of the request names a missing secret
-  store, or the first use reaches no origin and the runner's own request
-  to `https://example.com` fails too. Any other outcome fails it. A
-  status from `https://example.com` does not prove the Node put the value
-  in the request; the Node's unit test "a request with a secret"
-  (`services/node/src/secret/use.test.ts`) proves that it sends the
-  value in the bound header and masks it in the body it returns. The
-  clock (`secrets`) runs from the Session's start to the verifier's
-  verdict.
+  `secret_request`, `secret_reference` and `secret_http`), and a person
+  previews and confirms each with `maia secret set`.
+  - `secrets` runs on any default Node, in the default canary plan.
+    After the Session's request and the person's preview, a
+    confirmation whose digest differs from the preview's must be
+    refused, and only then does the preview's own digest set the
+    secret, so the digest check alone can refuse it. The secret is
+    bound to a
+    loopback origin the runner serves with a certificate no default Node
+    trusts: its use must fail before it leaves (`transport_failed`) with
+    the origin receiving nothing, and the Node must refuse the spent
+    reference (`secret_reference_invalid`), an `http` URL and another
+    origin (`secret_origin_refused`), the secret's own header in
+    `headers` (`configuration_invalid`) and a second Session in its own
+    Workspace (`secret_session_refused`).
+  - `secrets-echo` proves the use. Its Node differs from a default one
+    in a single process variable, for this run alone, and in no Maia
+    setting: before the Node starts, the runner makes a test
+    certificate authority with `openssl` in the test's home and names
+    it in `NODE_EXTRA_CA_CERTS`. It never changes `network.ca_file`,
+    the Node's config file or TLS verification, and the story's result
+    names that variable. The runner serves a loopback https echo and a
+    landing origin with a certificate that authority signs, and sets
+    two secrets for the echo. A secret in `authorization` and one in a
+    header of its own (set with `--header`) must arrive at the echo
+    with the value and come back masked as `[secret]`, and the Node
+    must refuse a redirect to the landing origin, which must receive
+    nothing. As a negative control, a third secret is set for a
+    loopback origin with a self-signed certificate the authority did
+    not sign: its use must fail before it leaves (`transport_failed`),
+    with that origin receiving nothing. The runner compares what the
+    echo received with the values in memory and records whether each
+    arrived, never the value. The run's end removes the authority with
+    the test's home. No step leaves the host, so the story is in the
+    default canary plan too.
+
+  Each verifier reads the settled cards, the receipts (one request and
+  one confirmation per name, one use per request that left the Node)
+  and every page of each Session's transcript, which must hold
+  messages; the Session list must name the Session that asked (and,
+  for `secrets`, the second), and a list, receipts or cards that name
+  a next page fail it. A step must use each secret the run set, and
+  `secrets-echo` must name its own header. The use's own `secret.used`
+  event is internal,
+  so no public read returns it; its receipt is the public record. Each
+  verifier searches every file under the test's home and temporary
+  folders, `MAIA_HOME` and each XDG folder, and the environment and
+  command line of each process of the test, the held agent among them,
+  for each value as it is and in base64, hex and UTF-16; a copy
+  anywhere fails it. The run's record (`MAIA_BENCH_SECRETS_RUN`) holds
+  no value, the values have their own file (`MAIA_BENCH_SECRET_VALUES`),
+  and both stay in the test's home, so neither reaches a recording or
+  the job's output. Each clock (`secrets`, `secrets-echo`) runs from the
+  Session's start to the verifier's verdict.
+
 - `session-worktrees`: on a default Node, the Project commits a setup
   script in `.maia/worktree.json`, as the
   [worktrees page](../getting-started/session-worktrees.mdx) describes.
@@ -1986,8 +2020,12 @@ replaces the value of any key naming a token, secret, credential,
 password, proof, cookie, API key, authorization or bearer with
 `<redacted>`, as it does any bearer value and any run of 32 or more
 letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` and this
-host's name with `<host>`, the home folder with `$HOME` and a run's
-`maia-` scratch tree in the temporary folder with `<root>`. A call that
+host's name with `<host>`, the home folder with `$HOME`, a run's
+`maia-` scratch tree in the temporary folder with `<root>` and a
+plainly fake secret value (`fake-<kind>-<18 hex>`) with `[secret]`, as
+a run's reasons do. A run that sent secret values keeps its recording
+only when its verifier passes, since a failure may have read a value
+in another form. A call that
 prints over 1 MiB, or would take the recording over 4 MiB, fails with
 exit 1 and a message, and nothing of it is recorded. A `canary-verify`
 dispatch with `record` sets the folder to `records` inside the uploaded
