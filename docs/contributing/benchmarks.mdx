@@ -1355,7 +1355,9 @@ canary` installed; that each switch applied and `release status`
   of the promoted message into the held turn, one queued turn per message,
   one resume under the send's command ID, an empty queue and one Session.
   Its cases (`stories/cases/session-queue.mjs`) replay a published
-  canary's record and plant a mistake for each check. The clock
+  canary's record and plant a mistake for each check, and the Node's
+  `storage_corrupt` answer to a read of the Session's events after a
+  promote that steers, as it gave before #550. The clock
   (`session-queue`) runs from the Session's create to the verifier's
   pass.
 - `install`: the quick start's install lines put the published canary into

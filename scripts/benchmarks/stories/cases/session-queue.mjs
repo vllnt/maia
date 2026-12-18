@@ -6,8 +6,10 @@ import { changedIn, copied, keyIn } from "../verifier-cases.mjs";
 
 /**
  * The session-queue verifier's cases. Its record and world are what the
- * runner recorded on a Node of 0.1.0-canary.453 with the stand-in agent,
- * and what that Node answered the verifier after the run.
+ * runner recorded on a Node of 0.1.0-canary.457 with the stand-in agent,
+ * and what that Node answered the verifier after the run. Before #550
+ * (0.1.0-canary.370), the Node failed every read of the Session's events
+ * after a promote that steers, with `storage_corrupt`.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").Result} Result
@@ -299,6 +301,24 @@ const recordFailures = [
 
 /** Each change of the Node's answers that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 const nodeFailures = [
+  [
+    /maia session events list --session session_\w+ --limit 32 did not answer/u,
+    [
+      [
+        keyIn(world, "session events list", 0),
+        {
+          body: {
+            error: {
+              code: "storage_corrupt",
+              message: "The persisted session event type is unsupported.",
+            },
+            ok: false,
+          },
+          status: 70,
+        },
+      ],
+    ],
+  ],
   [
     /the held turn reads "interrupted" with "Steered: Then run the fast lint\."/u,
     turnWith(record.held, { state: "interrupted" }),
