@@ -665,6 +665,83 @@ void test("a credential that may not read receipts retries as before: it sends a
   assert.deepEqual(node.turns, ["turn_1"]);
 });
 
+void test("an outcome settled from the Node's receipt, passed back as previous, settles only its own task", async () => {
+  const node = makeNode();
+  const { newId, plan } = await planOne(node, "write alpha");
+  await createSessions(node.client, plan, { newId });
+  const recovered = await createSessions(node.client, plan, { newId });
+  assert.deepEqual(settled(recovered), [
+    ["sent", undefined, "session_1", "turn_1"],
+  ]);
+  const calls = node.calls.length;
+  const otherText = plan.items.map((item) => ({ ...item, task: "write beta" }));
+  const otherSend = plan.items.map((item) => ({
+    ...item,
+    commands: { ...item.commands, send: "command_unused" },
+  }));
+
+  const changedText = await createSessions(
+    node.client,
+    { ...plan, items: otherText },
+    { newId, previous: recovered },
+  );
+  const changedSend = await createSessions(
+    node.client,
+    { ...plan, items: otherSend },
+    { newId, previous: recovered },
+  );
+  const unchanged = await createSessions(node.client, plan, {
+    newId,
+    previous: recovered,
+  });
+
+  const mismatch = [["refused", "previous_mismatch", undefined, undefined]];
+  assert.deepEqual(settled(changedText), mismatch, "other text");
+  assert.deepEqual(settled(changedSend), mismatch, "another send command");
+  assert.deepEqual(unchanged, recovered, "the same plan stays settled");
+  assert.equal(node.calls.length, calls, "no run reaches the Node");
+  assert.deepEqual(node.turns, ["turn_1"]);
+});
+
+void test("a send receipt whose turn carried files settles nothing: the Node refuses the send", async () => {
+  const node = makeNode();
+  const { newId, plan } = await planOne(node, "write the file");
+  await createSessions(node.client, plan, { newId });
+  const client = readingReceipts(node.client, async (parameters, options) => {
+    const found = await node.client.getReceipt(parameters, options);
+    const attachment = {
+      byteLength: 4,
+      mediaType: "image/png",
+      name: "plan.png",
+      sha256: "0".repeat(64),
+    };
+    return {
+      ...found,
+      result: { ...(found.result as object), attachments: [attachment] },
+    };
+  });
+
+  const retried = await createSessions(client, plan, { newId });
+
+  assert.deepEqual(settled(retried), [
+    ["refused", "storage_conflict", "session_1", undefined],
+  ]);
+  assert.deepEqual(node.turns, ["turn_1"]);
+});
+
+void test("a receipt lookup whose answer was lost leaves the item unknown, naming the send's command", async () => {
+  const node = makeNode();
+  const { newId, plan } = await planOne(node, "write the file");
+  await createSessions(node.client, plan, { newId });
+  const client = readingReceipts(node.client, () => Promise.reject(lost()));
+
+  const [retried] = await createSessions(client, plan, { newId });
+
+  assert.equal(retried?.stage, "unknown");
+  assert.equal(retried?.error?.operationId, "turn.send");
+  assert.equal(retried?.error?.commandId, plan.items[0]?.commands.send);
+});
+
 void test("each item carries the receipt of every step it committed, or its failed command", async () => {
   const node = makeNode((call) =>
     call.method === "session.start" && call.commandId === "command_9"

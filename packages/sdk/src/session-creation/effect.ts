@@ -330,6 +330,8 @@ type Outcome = SessionCreationOutcome;
 /** A step's failure, kept with its operation; `state` marks a Session that never ran. */
 class StepFailure extends Data.TaggedError("SessionCreationStepFailure")<{
   readonly cause?: unknown;
+  /** The command a failed step names when this run recorded no request for it. */
+  readonly commandId?: string;
   readonly failure?: FailureDetail;
   readonly operation: SessionCreationOperation;
   readonly state?: Session["state"];
@@ -524,6 +526,7 @@ const itemTurn = (
     receipt.target.type === "turn" &&
     receipt.actorId === expected.actorId &&
     turn.success &&
+    turn.data.attachments === undefined &&
     turn.data.id === receipt.target.id &&
     turn.data.sessionId === expected.sessionId &&
     turn.data.input.type === "text" &&
@@ -542,6 +545,24 @@ const itemSendOf = (
   sessionId: created.session.id,
   task: item.task,
 });
+
+/** Settles the item on a record that is its task, with the task it recovered; false on any other. */
+const settleRecovered = <TError>(
+  context: ItemContext<TError>,
+  record: ReceiptGetResult | undefined,
+  expected: ItemSend,
+): Effect.Effect<boolean> => {
+  const turn = itemTurn(record, expected);
+  return record === undefined || turn === undefined
+    ? Effect.succeed(false)
+    : update(context, (outcome) => ({
+        ...outcome,
+        receipts: { ...outcome.receipts, send: record.receipt },
+        recoveredTask: expected.task,
+        stage: "sent",
+        turnId: turn.id,
+      })).pipe(Effect.as(true));
+};
 
 /**
  * Whether an earlier run committed the item's task, though this run holds no
@@ -564,19 +585,14 @@ const sentEarlier = <TError>(
     )({ commandId: expected.commandId }),
   ).pipe(
     Effect.mapError(
-      (cause) => new StepFailure({ cause, operation: "turn.send" }),
+      (cause) =>
+        new StepFailure({
+          cause,
+          commandId: expected.commandId,
+          operation: "turn.send",
+        }),
     ),
-    Effect.flatMap((record) => {
-      const turn = itemTurn(record, expected);
-      return record === undefined || turn === undefined
-        ? Effect.succeed(false)
-        : update(context, (outcome) => ({
-            ...outcome,
-            receipts: { ...outcome.receipts, send: record.receipt },
-            stage: "sent",
-            turnId: turn.id,
-          })).pipe(Effect.as(true));
-    }),
+    Effect.flatMap((record) => settleRecovered(context, record, expected)),
   );
 };
 
@@ -616,7 +632,8 @@ const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
           operationId,
           retryable: !STOPPED_STATES.has(failure.state),
         };
-  const commandId = failedCommand(outcome.sent, operationId);
+  const commandId =
+    failure.commandId ?? failedCommand(outcome.sent, operationId);
   return {
     ...outcome,
     error: {
@@ -684,19 +701,44 @@ const publisher = (
     ? Effect.void
     : Effect.flatMap(Effect.forEach(outcomes, Ref.get), report);
 
+/**
+ * Whether a previous outcome's send is this item's task under its send
+ * command: the request it recorded, or the committed send it recovered from
+ * the Node's receipt. A sent outcome bound to neither belongs to no item.
+ */
+const sendBelongs = (
+  item: SessionCreationItem,
+  { receipts, recoveredTask, sent, stage }: Outcome,
+): boolean => {
+  if (sent.send !== undefined)
+    return (
+      sent.send.commandId === item.commands.send &&
+      sent.send.input.text === item.task
+    );
+  if (receipts.send !== undefined)
+    return (
+      receipts.send.commandId === item.commands.send &&
+      recoveredTask === item.task
+    );
+  return stage !== "sent";
+};
+
 /** Whether a previous outcome recorded this plan item's own requests. */
 const belongsTo = (
   plan: SessionCreationPlan,
   item: SessionCreationItem,
-  { sent }: Outcome,
-): boolean =>
-  (sent.create === undefined ||
-    (sent.create.commandId === item.commands.create &&
-      sent.create.workspaceId === plan.workspaceId)) &&
-  (sent.start === undefined || sent.start.commandId === item.commands.start) &&
-  (sent.send === undefined ||
-    (sent.send.commandId === item.commands.send &&
-      sent.send.input.text === item.task));
+  outcome: Outcome,
+): boolean => {
+  const { sent } = outcome;
+  return (
+    (sent.create === undefined ||
+      (sent.create.commandId === item.commands.create &&
+        sent.create.workspaceId === plan.workspaceId)) &&
+    (sent.start === undefined ||
+      sent.start.commandId === item.commands.start) &&
+    sendBelongs(item, outcome)
+  );
+};
 
 const foreign = (item: SessionCreationItem): Outcome => ({
   error: {
