@@ -88,6 +88,8 @@ const telemetryVariable = "TURBO_TELEMETRY_DISABLED";
 export const baseVariable = "MAIA_CHANGE_BASE";
 /** The merge group's base commit, which the workflow reads from the event. */
 export const mergeGroupBaseVariable = "MAIA_MERGE_GROUP_BASE";
+/** "true" in a job whose scope job did not succeed: every package runs. */
+export const unknownScopeVariable = "MAIA_SCOPE_UNKNOWN";
 /** The repository pin; it also serves fixture workspaces in tests. */
 const turboExecutable = join(repositoryRoot, "node_modules", ".bin", "turbo");
 const usage = `Usage:
@@ -878,19 +880,39 @@ const selectionFor = ({ options, root, scope }) =>
     include: options.include,
   });
 
+/**
+ * The arguments Turborepo runs with, or undefined when the change selects no
+ * package. A scope of every package that selects none throws, so a job that
+ * runs everything never passes without running a task.
+ * @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input
+ * @returns {ReadonlyArray<string> | undefined}
+ */
+export const scopedTurboArguments = (input) => {
+  const selection = selectionFor(input);
+  if (selection.all || selection.names.length > 0) {
+    return filteredTurboArguments(input.options.turboArguments, selection);
+  }
+  if (input.scope.kind === "all") {
+    throw new Error(
+      `turbo ${input.options.turboArguments.join(" ")}: its --include and --exclude options leave no workspace package`,
+    );
+  }
+  return;
+};
+
 /** @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input */
 const runScopedTurbo = (input) => {
-  const selection = selectionFor(input);
-  const command = input.options.turboArguments.join(" ");
-  if (!selection.all && selection.names.length === 0) {
-    console.info(`Skipping turbo ${command}: no selected package changed.`);
+  const turboArguments = scopedTurboArguments(input);
+  if (turboArguments === undefined) {
+    console.info(
+      `Skipping turbo ${input.options.turboArguments.join(" ")}: no selected package changed.`,
+    );
     return 0;
   }
-  const result = spawnSync(
-    turboExecutable,
-    filteredTurboArguments(input.options.turboArguments, selection),
-    { cwd: input.root, stdio: "inherit" },
-  );
+  const result = spawnSync(turboExecutable, turboArguments, {
+    cwd: input.root,
+    stdio: "inherit",
+  });
   if (result.error) throw result.error;
   return result.status ?? 1;
 };
@@ -1004,6 +1026,22 @@ export const mainBackstop = (scope, environment, commits = 1) => {
 };
 
 /**
+ * The scope a job runs: every package when its scope job did not succeed
+ * (`MAIA_SCOPE_UNKNOWN=true`), since a diff read again could select nothing;
+ * otherwise the change's own scope.
+ * @param {Readonly<{ changes: ChangedPaths; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
+ * @returns {ChangeScope}
+ */
+export const jobScope = ({ changes, environment, root }) =>
+  environment[unknownScopeVariable] === "true"
+    ? { kind: "all", reason: "the scope job did not succeed" }
+    : mainBackstop(
+        scopeForChanges(root, changes),
+        environment,
+        commitsCovered(root, environment),
+      );
+
+/**
  * @param {Readonly<{ arguments_: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
  * @returns {number} the exit code
  */
@@ -1020,11 +1058,7 @@ export const runChangeScope = ({ arguments_, environment, root }) => {
   if (options.paths.length > 0 && options.include.length === 0) {
     return reportPathPlan({ changes, environment, options });
   }
-  const scope = mainBackstop(
-    scopeForChanges(root, changes),
-    environment,
-    commitsCovered(root, environment),
-  );
+  const scope = jobScope({ changes, environment, root });
   console.info(`Change scope: ${describeScope(scope)}`);
   const input = { options, root, scope };
   return options.mode === "turbo"
