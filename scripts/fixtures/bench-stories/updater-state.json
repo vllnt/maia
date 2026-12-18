@@ -1,8 +1,18 @@
 {
   "before587": {
     "steps": [
-      { "name": "show on a valid state", "outcome": { "exit": 0 } },
-      { "name": "check on a valid state", "outcome": { "exit": 0 } },
+      {
+        "name": "show on a valid state",
+        "outcome": {
+          "exit": 0
+        }
+      },
+      {
+        "name": "check on a valid state",
+        "outcome": {
+          "exit": 0
+        }
+      },
       {
         "name": "show with a check time past year 9999",
         "outcome": {
@@ -21,7 +31,12 @@
           "retryable": false
         }
       },
-      { "name": "policy set at the revision read", "outcome": { "exit": 0 } },
+      {
+        "name": "policy set at the revision read",
+        "outcome": {
+          "exit": 0
+        }
+      },
       {
         "name": "policy set at that revision, now stale",
         "outcome": {
@@ -35,8 +50,19 @@
   },
   "record": {
     "steps": [
-      { "name": "show on a valid state", "outcome": { "exit": 0 } },
-      { "name": "check on a valid state", "outcome": { "exit": 0 } },
+      {
+        "name": "show on a valid state",
+        "outcome": {
+          "exit": 0
+        }
+      },
+      {
+        "name": "check on a valid state",
+        "outcome": {
+          "checkedAt": "9999-12-31T23:59:59.999Z",
+          "exit": 0
+        }
+      },
       {
         "name": "show with a check time past year 9999",
         "outcome": {
@@ -55,23 +81,43 @@
           "retryable": false
         }
       },
-      { "name": "show with every time at 0", "outcome": { "exit": 0 } },
+      {
+        "name": "show with every time at 0",
+        "outcome": {
+          "exit": 0
+        }
+      },
       {
         "name": "check with every time at 0",
-        "outcome": { "checkedAt": "1970-01-01T00:00:00.000Z", "exit": 0 }
+        "outcome": {
+          "checkedAt": "1970-01-01T00:00:00.000Z",
+          "exit": 0
+        }
       },
-      { "name": "status with every time at 0", "outcome": { "exit": 0 } },
+      {
+        "name": "status with every time at 0",
+        "outcome": {
+          "exit": 0
+        }
+      },
       {
         "name": "show with every time at 253402300799999",
-        "outcome": { "exit": 0 }
+        "outcome": {
+          "exit": 0
+        }
       },
       {
         "name": "check with every time at 253402300799999",
-        "outcome": { "checkedAt": "9999-12-31T23:59:59.999Z", "exit": 0 }
+        "outcome": {
+          "checkedAt": "9999-12-31T23:59:59.999Z",
+          "exit": 0
+        }
       },
       {
         "name": "status with every time at 253402300799999",
-        "outcome": { "exit": 0 }
+        "outcome": {
+          "exit": 0
+        }
       },
       {
         "name": "show with available.checkedAt at -1",
@@ -397,7 +443,12 @@
           "retryable": false
         }
       },
-      { "name": "policy set at the revision read", "outcome": { "exit": 0 } },
+      {
+        "name": "policy set at the revision read",
+        "outcome": {
+          "exit": 0
+        }
+      },
       {
         "name": "policy set at that revision, now stale",
         "outcome": {

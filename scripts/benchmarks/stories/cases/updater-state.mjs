@@ -6,16 +6,14 @@ import { copied } from "../verifier-cases.mjs";
 
 /**
  * The updater-state verifier's cases. Its record is what the runner
- * recorded on a Node of the first published canary that holds #587;
- * `before587` is the same run on 0.1.0-canary.433, published before
- * #587, whose Node failed `show` and `check` on a check time past year
- * 9999 with an unknown outcome (exit 76) and refused a stale policy
- * revision as a final conflict (exit 70). Both recordings predate the
- * bound steps (`show`, `check` and `status` with every time at a bound,
- * or one time a millisecond past it): until a canary records them, the
- * record's bound steps stand hand-written in the shape the runner writes,
- * each refusal in the words the recorded ones give, and the old canary's
- * run takes them from the record so that its recorded steps alone fail.
+ * recorded on a Node of 0.1.0-canary.460, which holds #587, every bound
+ * step among them; `before587` is the same run on 0.1.0-canary.433,
+ * published before #587, whose Node failed `show` and `check` on a check
+ * time past year 9999 with an unknown outcome (exit 76) and refused a
+ * stale policy revision as a final conflict (exit 70). That recording
+ * predates the bound steps (`show`, `check` and `status` with every time
+ * at a bound, or one time a millisecond past it), so the old canary's run
+ * takes them from the record and its recorded steps alone fail.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").World} World

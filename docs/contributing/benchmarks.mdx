@@ -1977,10 +1977,10 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   exit 70. It then reads the live Node's `maia node update policy
 show`, which must still name `manual` at revision 1, so the stale set
   changed nothing. Its cases (`stories/cases/updater-state.mjs`) replay
-  the record the first published canary with #587 gave, whose bound
-  steps are written by hand in the runner's shape until a canary
-  records them, and plant the same run through 0.1.0-canary.433,
-  published before #587, which fails it on its recorded steps. They
+  the record 0.1.0-canary.460 gave, every bound step among them, and
+  plant the same run through 0.1.0-canary.433, published before #587,
+  whose recording predates the bound steps and which fails on its
+  recorded steps. They
   also plant, for each out-of-range file, each command accepting it,
   and a refusal with an unknown outcome, another code, a retry or words
   that do not name the file invalid; each bound file refused by each
