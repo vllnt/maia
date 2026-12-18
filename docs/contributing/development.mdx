@@ -1221,9 +1221,9 @@ budget still needs the trailer in a commit to push.
 A branch can name its pull request draft:
 `git config branch.<name>.pullRequestBodyFile <file>`, and
 `branch.<name>.pullRequestTitle <title>` for its title. Before the quick
-checks, pre-push then runs `node scripts/quality/pre-critic.mjs <file>
---text` on the draft and refuses the push on what CI's checks of a pull
-request's text would fail: the title as the subject that lands on main,
+checks, pre-push then runs
+`node scripts/quality/pre-critic.mjs <file> --text` on the draft and
+refuses the push on what CI's checks of a pull request's text would fail: the title as the subject that lands on main,
 the public-data rules, an acceptance paragraph Git reads differently and
 an acceptance trailer of the commits that the last paragraph lacks. A
 branch that names no draft pushes as before. Editing a description runs
