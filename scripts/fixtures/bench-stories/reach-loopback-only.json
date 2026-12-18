@@ -1,0 +1,926 @@
+{
+  "proc": {
+    "foreign": ["0.0.0.0:8080"],
+    "processes": [
+      {
+        "parent": 1,
+        "pid": 2888,
+        "sockets": ["127.0.0.1:36619", "127.0.0.3:34095"]
+      },
+      {
+        "parent": 2888,
+        "pid": 4243,
+        "sockets": []
+      },
+      {
+        "parent": 1,
+        "pid": 5252,
+        "sockets": ["127.0.0.1:36619", "127.0.0.3:34095", "0.0.0.0:41005"]
+      },
+      {
+        "parent": 1,
+        "pid": 6262,
+        "sockets": ["127.0.0.1:36619", "127.0.0.2:41687", "127.0.0.3:34095"]
+      }
+    ]
+  },
+  "record": {
+    "baseline": {
+      "result": {
+        "method": "node.status"
+      },
+      "status": 200,
+      "valueShown": false
+    },
+    "invocation": {
+      "listener": {
+        "code": "authentication_failed",
+        "message": "A private-network request carries the operator's bearer or a pairing secret and nothing else.",
+        "status": 401,
+        "valueShown": false
+      },
+      "loopback": {
+        "code": "authentication_failed",
+        "message": "Local authentication failed.",
+        "status": 401,
+        "valueShown": false
+      }
+    },
+    "api": "127.0.0.1:36619",
+    "bind": "127.0.0.2:41687",
+    "controlBind": "127.0.0.3:34095",
+    "controls": [
+      {
+        "method": "editor.list",
+        "where": "loopback",
+        "result": {
+          "method": "editor.list"
+        },
+        "status": 200,
+        "valueShown": false
+      },
+      {
+        "method": "node.pairing.show",
+        "where": "loopback",
+        "result": {
+          "method": "node.pairing.show"
+        },
+        "status": 200,
+        "valueShown": false
+      },
+      {
+        "method": "node.principal.show",
+        "where": "loopback",
+        "result": {
+          "method": "node.principal.show"
+        },
+        "status": 200,
+        "valueShown": false
+      },
+      {
+        "method": "mcp.servers.change.preview",
+        "where": "loopback",
+        "result": {
+          "commandId": "mcp-servers-change-preview-probe",
+          "method": "mcp.servers.change.preview"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "mcp-servers-change-preview-probe"
+      },
+      {
+        "method": "node.pairing.preview",
+        "where": "loopback",
+        "result": {
+          "commandId": "node-pairing-preview-probe",
+          "method": "node.pairing.preview"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "node-pairing-preview-probe"
+      },
+      {
+        "method": "node.principal.preview",
+        "where": "loopback",
+        "result": {
+          "commandId": "node-principal-preview-probe",
+          "method": "node.principal.preview"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "node-principal-preview-probe"
+      },
+      {
+        "method": "node.reach.preview",
+        "where": "loopback",
+        "result": {
+          "commandId": "node-reach-preview-probe",
+          "method": "node.reach.preview"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "node-reach-preview-probe"
+      },
+      {
+        "method": "secret.set.preview",
+        "where": "loopback",
+        "result": {
+          "method": "secret.set.preview"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "secret-set-preview-probe"
+      },
+      {
+        "method": "session.tools.set.preview",
+        "where": "loopback",
+        "result": {
+          "commandId": "session-tools-set-preview-probe",
+          "method": "session.tools.set.preview"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "session-tools-set-preview-probe"
+      },
+      {
+        "method": "editor.open",
+        "where": "loopback",
+        "code": "resource_not_found",
+        "message": "No editor fake-listener-editor on this machine; maia editor list names them.",
+        "status": 404,
+        "valueShown": false,
+        "sent": "listener-editor-1"
+      },
+      {
+        "method": "connection.github.create",
+        "where": "loopback",
+        "result": {
+          "commandId": "listener-github-1",
+          "connectionId": "githubconn_3dbe9f99d40347acb7f0b9cc1d2dcb9e",
+          "delivery": "new",
+          "method": "connection.github.create",
+          "receiptCommandId": "listener-github-1",
+          "receiptMethod": "connection.github.create",
+          "receiptState": "succeeded"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-github-1"
+      },
+      {
+        "method": "connection.gateway.create",
+        "where": "loopback",
+        "result": {
+          "commandId": "listener-gateway-1",
+          "connectionId": "connection_68d89c786b654c79aa6eb8528b2bfec4",
+          "delivery": "new",
+          "method": "connection.gateway.create",
+          "receiptCommandId": "listener-gateway-1",
+          "receiptMethod": "connection.gateway.create",
+          "receiptState": "succeeded"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-gateway-1"
+      },
+      {
+        "method": "node.pairing.confirm",
+        "where": "loopback",
+        "result": {
+          "method": "node.pairing.confirm",
+          "pairingId": "pairing_08e12829b1c15ae391590e55b1fa30b0",
+          "receiptId": "receipt_0a7f09b64a9d4e5398908ea9f953f890",
+          "replayed": false
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-pairing-1"
+      },
+      {
+        "method": "node.principal.confirm",
+        "where": "loopback",
+        "result": {
+          "method": "node.principal.confirm",
+          "principalId": "principal_23a1637aed9ab1740039ce83b777f851",
+          "receiptId": "receipt_3934bb0e8c8742b5bc2c7839d73f2365",
+          "replayed": false
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-bot-1"
+      },
+      {
+        "method": "secret.set.confirm",
+        "where": "loopback",
+        "result": {
+          "commandId": "listener-secret-1",
+          "delivery": "new",
+          "method": "secret.set.confirm",
+          "receiptCommandId": "listener-secret-1",
+          "receiptMethod": "secret.set.confirm",
+          "receiptState": "succeeded"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-secret-1"
+      },
+      {
+        "method": "mcp.servers.change.confirm",
+        "where": "loopback",
+        "result": {
+          "commandId": "listener-mcp-1",
+          "delivery": "new",
+          "method": "mcp.servers.change.confirm",
+          "receiptCommandId": "listener-mcp-1",
+          "receiptMethod": "mcp.servers.change.confirm",
+          "receiptState": "succeeded"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-mcp-1"
+      },
+      {
+        "method": "session.tools.set.confirm",
+        "where": "loopback",
+        "result": {
+          "delivery": "new",
+          "method": "session.tools.set.confirm",
+          "receiptCommandId": "listener-tools-1",
+          "receiptMethod": "session.tools.set.confirm",
+          "receiptState": "succeeded"
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-tools-1"
+      },
+      {
+        "method": "routine.trigger.create.confirm",
+        "where": "loopback",
+        "code": "storage_failed",
+        "message": "The owner-only file store holds gateway keys and GitHub App keys only.",
+        "status": 500,
+        "valueShown": false,
+        "sent": "listener-trigger-1"
+      },
+      {
+        "method": "node.reach.confirm",
+        "where": "loopback",
+        "result": {
+          "method": "node.reach.confirm",
+          "receiptId": "receipt_dfad4006c2e3496c8493595c5ce2e9b7",
+          "replayed": false
+        },
+        "status": 200,
+        "valueShown": false,
+        "sent": "listener-reach-1"
+      }
+    ],
+    "probes": [
+      {
+        "method": "editor.list",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "editor.list is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false
+      },
+      {
+        "method": "node.pairing.show",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.pairing.show is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false
+      },
+      {
+        "method": "node.principal.show",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.principal.show is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false
+      },
+      {
+        "method": "mcp.servers.change.preview",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "mcp.servers.change.preview is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "mcp-servers-change-preview-probe"
+      },
+      {
+        "method": "node.pairing.preview",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.pairing.preview is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "node-pairing-preview-probe"
+      },
+      {
+        "method": "node.principal.preview",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.principal.preview is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "node-principal-preview-probe"
+      },
+      {
+        "method": "node.reach.preview",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.reach.preview is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "node-reach-preview-probe"
+      },
+      {
+        "method": "secret.set.preview",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "secret.set.preview is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "secret-set-preview-probe"
+      },
+      {
+        "method": "session.tools.set.preview",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "session.tools.set.preview is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "session-tools-set-preview-probe"
+      },
+      {
+        "method": "editor.open",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "editor.open is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-editor-1"
+      },
+      {
+        "method": "connection.github.create",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "connection.github.create is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-github-1"
+      },
+      {
+        "method": "connection.gateway.create",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "connection.gateway.create is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-gateway-1"
+      },
+      {
+        "method": "node.pairing.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.pairing.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-pairing-1"
+      },
+      {
+        "method": "node.principal.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.principal.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-bot-1"
+      },
+      {
+        "method": "secret.set.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "secret.set.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-secret-1"
+      },
+      {
+        "method": "mcp.servers.change.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "mcp.servers.change.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-mcp-1"
+      },
+      {
+        "method": "session.tools.set.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "session.tools.set.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-tools-1"
+      },
+      {
+        "method": "routine.trigger.create.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "routine.trigger.create.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-trigger-1"
+      },
+      {
+        "method": "node.reach.confirm",
+        "where": "listener",
+        "code": "role_denied",
+        "message": "node.reach.confirm is not served on the private-network listener; run it from loopback or over SSH.",
+        "status": 403,
+        "valueShown": false,
+        "sent": "listener-reach-1"
+      }
+    ],
+    "reach": {
+      "argv": ["enable", "--confirm-stdin"],
+      "code": 0,
+      "result": {
+        "applied": {
+          "state": "listening"
+        },
+        "bind": {
+          "address": "127.0.0.2",
+          "port": 41687
+        },
+        "method": "node.reach.confirm",
+        "receiptId": "receipt_f2d63e8fb2cc47a18ce9fbad1d5188dd",
+        "replayed": false,
+        "revision": "1"
+      }
+    },
+    "routine": "routine_005a9bd9dade216114d093eef8512b8c",
+    "session": "session_00f6676424bc47b4a2f889f226d56b6f"
+  },
+  "world": [
+    [
+      "connection list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.list",
+            "result": {
+              "items": [
+                {
+                  "configRoot": {
+                    "kind": "system-default"
+                  },
+                  "connectionId": "connection_751198ba161f4b27b2e75328b231f5ad",
+                  "createdAt": "2026-12-18T05:40:29.953Z",
+                  "executor": "codex-cli",
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 2,
+                  "name": "codex",
+                  "revision": "1",
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-18T05:40:29.953Z"
+                },
+                {
+                  "configRoot": {
+                    "kind": "maia-managed"
+                  },
+                  "connectionId": "connection_68d89c786b654c79aa6eb8528b2bfec4",
+                  "createdAt": "2026-12-18T05:40:35.275Z",
+                  "executor": "gateway",
+                  "gateway": {
+                    "baseUrl": "http://127.0.0.1:46473"
+                  },
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 2,
+                  "name": "listener-gw",
+                  "revision": "1",
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-18T05:40:35.275Z"
+                }
+              ],
+              "method": "connection.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "connection github show",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.github.show",
+            "result": {
+              "connections": [
+                {
+                  "appId": 1234567,
+                  "connectionId": "githubconn_3dbe9f99d40347acb7f0b9cc1d2dcb9e",
+                  "createdAt": "2026-12-18T05:40:35.264Z",
+                  "installationId": 7654321,
+                  "name": "listener-gh",
+                  "revision": "1",
+                  "state": "active",
+                  "updatedAt": "2026-12-18T05:40:35.264Z"
+                }
+              ],
+              "method": "connection.github.show"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "mcp server list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "mcp.servers.list",
+            "result": {
+              "items": [
+                {
+                  "actorId": "actor_local_user",
+                  "createdAt": "2026-12-18T05:40:35.819Z",
+                  "name": "listener-mcp",
+                  "revision": "1",
+                  "schemaVersion": "maia.mcp-server/v1",
+                  "state": "active",
+                  "transport": {
+                    "kind": "http",
+                    "url": "http://127.0.0.1:9/mcp"
+                  },
+                  "updatedAt": "2026-12-18T05:40:35.819Z"
+                }
+              ],
+              "method": "mcp.servers.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "principal list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.principal.show",
+            "result": {
+              "method": "node.principal.show",
+              "principals": [
+                {
+                  "createdAt": "2026-12-18T05:40:35.287Z",
+                  "kind": "bot",
+                  "name": "listener-bot",
+                  "principalId": "principal_23a1637aed9ab1740039ce83b777f851",
+                  "role": "reader",
+                  "state": "active"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      "node pair list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.pairing.show",
+            "result": {
+              "method": "node.pairing.show",
+              "pairings": [
+                {
+                  "createdAt": "2026-12-18T05:40:35.282Z",
+                  "expiresAt": "2026-12-18T05:50:35.282Z",
+                  "pairingId": "pairing_08e12829b1c15ae391590e55b1fa30b0",
+                  "role": "reader",
+                  "state": "pending"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session tools show session_00f6676424bc47b4a2f889f226d56b6f",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.tools.show",
+            "result": {
+              "sessionId": "session_00f6676424bc47b4a2f889f226d56b6f",
+              "tools": ["core", "inbox"],
+              "effective": {
+                "loaded": ["core", "inbox"],
+                "offered": [],
+                "tools": ["context_show", "inbox_post", "session_tools_show"]
+              },
+              "source": "saved"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "routine trigger list --routine routine_005a9bd9dade216114d093eef8512b8c",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "routine.trigger.list",
+            "result": {
+              "method": "routine.trigger.list",
+              "triggers": [
+                {
+                  "confirmedBy": "actor_local_user",
+                  "createdAt": "2026-12-18T05:40:35.837Z",
+                  "filters": [],
+                  "id": "trigger_18e9fbba5827aae2de907d5db45b87c3",
+                  "ratePerMinute": 6,
+                  "revision": "1",
+                  "routineId": "routine_005a9bd9dade216114d093eef8512b8c",
+                  "schemaVersion": "maia.routine-trigger/v1",
+                  "state": "active",
+                  "updatedAt": "2026-12-18T05:40:35.837Z"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      "receipt list --limit 32",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "receipt.list",
+            "count": 19,
+            "items": [
+              {
+                "commandId": "listener-reach-1",
+                "createdAt": "2026-12-18T05:40:35.847Z",
+                "method": "node.reach.confirm",
+                "receiptId": "receipt_dfad4006c2e3496c8493595c5ce2e9b7",
+                "state": "succeeded",
+                "target": {
+                  "id": "reach",
+                  "type": "node"
+                }
+              },
+              {
+                "commandId": "listener-trigger-1",
+                "createdAt": "2026-12-18T05:40:35.837Z",
+                "method": "routine.trigger.create.confirm",
+                "receiptId": "receipt_69faeb2f84344e7ba17a89cbb5e0f801",
+                "state": "succeeded",
+                "target": {
+                  "id": "trigger_18e9fbba5827aae2de907d5db45b87c3",
+                  "type": "routine_trigger"
+                }
+              },
+              {
+                "commandId": "listener-tools-1",
+                "createdAt": "2026-12-18T05:40:35.824Z",
+                "method": "session.tools.set.confirm",
+                "receiptId": "receipt_fb5a28d9336142c297f044d8d9ed4756",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_00f6676424bc47b4a2f889f226d56b6f",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "listener-mcp-1",
+                "createdAt": "2026-12-18T05:40:35.819Z",
+                "method": "mcp.servers.change.confirm",
+                "receiptId": "receipt_2eaabc8e296a425387f69a14902baa65",
+                "state": "succeeded",
+                "target": {
+                  "id": "listener-mcp",
+                  "type": "mcp_server"
+                }
+              },
+              {
+                "commandId": "listener-secret-1",
+                "createdAt": "2026-12-18T05:40:35.814Z",
+                "method": "secret.set.confirm",
+                "receiptId": "receipt_5e8c72c1ca4240ebbf3baeaf7d11b842",
+                "state": "succeeded",
+                "target": {
+                  "id": "listener-secret",
+                  "type": "secret"
+                }
+              },
+              {
+                "commandId": "listener-bot-1",
+                "createdAt": "2026-12-18T05:40:35.287Z",
+                "method": "node.principal.confirm",
+                "receiptId": "receipt_3934bb0e8c8742b5bc2c7839d73f2365",
+                "state": "succeeded",
+                "target": {
+                  "id": "principal_23a1637aed9ab1740039ce83b777f851",
+                  "type": "principal"
+                }
+              },
+              {
+                "commandId": "listener-pairing-1",
+                "createdAt": "2026-12-18T05:40:35.282Z",
+                "method": "node.pairing.confirm",
+                "receiptId": "receipt_0a7f09b64a9d4e5398908ea9f953f890",
+                "state": "succeeded",
+                "target": {
+                  "id": "pairing_08e12829b1c15ae391590e55b1fa30b0",
+                  "type": "pairing"
+                }
+              },
+              {
+                "commandId": "listener-gateway-1",
+                "createdAt": "2026-12-18T05:40:35.275Z",
+                "method": "connection.gateway.create",
+                "receiptId": "receipt_b5d2e6a7df694efba7d055cb3c20e26f",
+                "state": "succeeded",
+                "target": {
+                  "id": "connection_68d89c786b654c79aa6eb8528b2bfec4",
+                  "type": "connection"
+                }
+              },
+              {
+                "commandId": "listener-github-1",
+                "createdAt": "2026-12-18T05:40:35.264Z",
+                "method": "connection.github.create",
+                "receiptId": "receipt_8010ddfbf92444c99ef4704ad910342c",
+                "state": "succeeded",
+                "target": {
+                  "id": "githubconn_3dbe9f99d40347acb7f0b9cc1d2dcb9e",
+                  "type": "github-connection"
+                }
+              },
+              {
+                "commandId": "listener-routine-1",
+                "createdAt": "2026-12-18T05:40:35.075Z",
+                "method": "routine.create.confirm",
+                "receiptId": "receipt_c6ff5cad8b41483b8d4e68b2a317fc0d",
+                "state": "succeeded",
+                "target": {
+                  "id": "routine_005a9bd9dade216114d093eef8512b8c",
+                  "type": "routine"
+                }
+              },
+              {
+                "commandId": "command_68e4143acb4a4058a46155921e6ff77c",
+                "createdAt": "2026-12-18T05:40:34.381Z",
+                "method": "node.reach.confirm",
+                "receiptId": "receipt_f2d63e8fb2cc47a18ce9fbad1d5188dd",
+                "state": "succeeded",
+                "target": {
+                  "id": "reach",
+                  "type": "node"
+                }
+              },
+              {
+                "commandId": "command_fea8e5064bce4f6681409755d5a25a11",
+                "createdAt": "2026-12-18T05:40:32.680Z",
+                "method": "turn.send",
+                "receiptId": "receipt_a2e0b49c62a54f56967632bcfdad88e7",
+                "state": "succeeded",
+                "target": {
+                  "id": "turn_bfcf62ccd7b64c6698907679a9e84e0d",
+                  "type": "turn"
+                }
+              },
+              {
+                "commandId": "command_5a8342a01d9b49909e0073acb56291fd",
+                "createdAt": "2026-12-18T05:40:31.873Z",
+                "method": "session.start",
+                "receiptId": "receipt_d4a3bda9e03a42c3ad10827d37fb40dd",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_00f6676424bc47b4a2f889f226d56b6f",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "command_d78f21cee30640b9bb184c157dc38230",
+                "createdAt": "2026-12-18T05:40:31.852Z",
+                "method": "session.create",
+                "receiptId": "receipt_688d4f01e5254143b7b0a2e7d564df8d",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_00f6676424bc47b4a2f889f226d56b6f",
+                  "type": "session"
+                }
+              },
+              {
+                "commandId": "command_worktree_98fc51cca891613b837b90a36b704cd8a751ed30",
+                "createdAt": "2026-12-18T05:40:31.533Z",
+                "method": "execution.worktree.create",
+                "receiptId": "receipt_c6696a880b2d4c6da948c7dee46eaaa4",
+                "state": "succeeded",
+                "target": {
+                  "id": "workspace_52f192bd4a4847a6846daf2f13da661d",
+                  "type": "workspace"
+                }
+              },
+              {
+                "commandId": "setup_770b7ccd6c4a83b462078bfc4e6d6ff2aa1ef029",
+                "createdAt": "2026-12-18T05:40:30.174Z",
+                "method": "connection.grant.set.confirm",
+                "receiptId": "receipt_f517bb86e8224e938df47ae7735344b7",
+                "state": "succeeded",
+                "target": {
+                  "id": "grant_27e5c2d6e3be3798169b00437d5fa9a9",
+                  "type": "connection_grant"
+                }
+              },
+              {
+                "commandId": "setup_73d5507c0baa08f4a714874caed77612ac0a63bb",
+                "createdAt": "2026-12-18T05:40:30.128Z",
+                "method": "project.register",
+                "receiptId": "receipt_3c7a3876481e482991131dd4fcb81586",
+                "state": "succeeded",
+                "target": {
+                  "id": "project_93e53196838046bf9b84fb79313b6b18",
+                  "type": "project"
+                }
+              },
+              {
+                "commandId": "setup_b70f4d1908739c55adbb734b92f63f992b5ba977",
+                "createdAt": "2026-12-18T05:40:29.953Z",
+                "method": "connection.create",
+                "receiptId": "receipt_cfd17ceb71644a6292d496b44e4a08f6",
+                "state": "succeeded",
+                "target": {
+                  "id": "connection_751198ba161f4b27b2e75328b231f5ad",
+                  "type": "connection"
+                }
+              },
+              {
+                "commandId": "setup_282e49d2a4ccf5cd8d2b5dd94855527872478ab8",
+                "createdAt": "2026-12-18T05:40:29.947Z",
+                "method": "integration.apply.codex",
+                "receiptId": "receipt_151b1e3ceccf46e4aa9c5cba044e26fa",
+                "state": "succeeded",
+                "target": {
+                  "id": "codex",
+                  "type": "integration-authorization"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    [
+      "node reach show",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.reach.show",
+            "result": {
+              "state": "listening",
+              "bind": {
+                "address": "127.0.0.3",
+                "port": 34095
+              },
+              "method": "node.reach.show",
+              "revision": "2"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "status",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "status",
+            "lifecycle": "ready",
+            "pid": 2888
+          }
+        }
+      }
+    ]
+  ]
+}
