@@ -1404,6 +1404,42 @@ canary` installed; that each switch applied and `release status`
   that running turn (`sourceTurnId`) on the `native` path, as the Session
   messages page documents for a `--now` send, so a message that waited
   behind the turn never counts.
+- `session-queue` (row sess.steer, a partial proof: it proves the queue
+  and the delivery of a steer, by promote and by `--now`, but not the
+  two-phase steer, `turn.steer.preview` and `turn.steer.confirm`, which
+  stays unproven until its confirm checks the Session's revision): on a
+  default Node with the stand-in,
+  the runner (`session-queue.mjs`) holds a Session's turn running
+  (`Hold:`), sends one message with no mode and one with `--queue`, lists
+  the queue, edits the second at its revision and again at the old one,
+  cancels the first, and promotes the second, which the held turn takes.
+  It then promotes, cancels and edits that message again, holds a new
+  turn and sends a message with a drawing `--now`, stops the Session,
+  sends to it twice with one command ID and once at the revision read
+  before the stop, and sends `--now` to the idle Session. It records each
+  command's exit, and its error's code and message or its answer
+  (`MAIA_BENCH_EXPECTED`). The verifier
+  (`stories/verifiers/session-queue.mjs`) checks each step against the
+  Session messages page: the queue order and positions, the edit's
+  revision one above a positive one, the refusals (`storage_conflict` for
+  a stale revision, `turn_not_queued` for an edit that comes too late),
+  `already_dispatched` for the promoted message, the `native` and
+  `interrupt-restart` paths and the turns they name, the repeated send's
+  first receipt, which must be a receipt ID, and no path for the idle
+  send. It then asks the Node for the held turn's answer, the promoted
+  message's text, the cancelled message's failure, the second held
+  turn's interruption, and each later turn's text and answer, with the
+  drawing on the message that sent it and no file on the others; one
+  `turn.steered` event of the promoted message into the held turn; the
+  seven queued turns, in the story's order, by their turn IDs; one
+  succeeded resume of the story's Session under the send's command ID;
+  an empty queue; and the story's Session alone.
+  Its cases (`stories/cases/session-queue.mjs`) replay a published
+  canary's record and plant a mistake for each check, and the Node's
+  `storage_corrupt` answer to a read of the Session's events after a
+  promote that steers, as it gave before #550. The clock
+  (`session-queue`) runs from the Session's create to the verifier's
+  pass.
 - `install`: the quick start's install lines put the published canary into
   an empty pnpm home with an empty store, then its first-run path runs to a
   first answer from a coding-agent CLI already signed in on the machine.
@@ -2476,8 +2512,8 @@ By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `clie
 `parallel-sessions`, `preview-stop`, `provider-connect`, `reach-loopback-only`,
 `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
-`secrets`, `secrets-echo`, `self-setup`, `session-worktrees`, `setup-confirm-scripts`,
-`setup-file`,
+`secrets`, `secrets-echo`, `self-setup`, `session-queue`,
+`session-worktrees`, `setup-confirm-scripts`, `setup-file`,
 `start-and-send`, `steer`,
 `team-roles`, `update-keeps-two`, `updater-state`, `webhook-loopback`,
 `resume-after-restart` and `resume-after-kill`, with fewer
@@ -2656,11 +2692,22 @@ A new field or meaning needs `maia.metrics/v2`.
   lacks a value other than the client bundles the gate never builds; the cache
   never keeps such a base either. A cache that cannot be written is skipped.
   `--keep-worktree` always measures the base, so the worktree is there to
-  inspect. A base worktree is installed and built under umask 022, with group
-  and world write access removed after the install, whatever the caller's
-  umask. A run with any other suite never uses it: wall time compares
-  on one machine in one run only, and coverage runs tests, whose outcome can
-  depend on the host. Deleting the directory loses nothing.
+  inspect. A base worktree is installed and built under umask 022, with
+  group and world write access removed after the install, whatever the
+  caller's umask. Before the base worktree and the cache, the comparison
+  reads the base commit's root `package.json` from Git, and a failed read
+  fails the run. Its `engines.node`, trimmed, pins another exact Node when
+  it is three safe-integer parts with no leading zero and at most one
+  leading `v` (such as `24.22.1`) that differ from the running Node; the
+  root field alone decides. Such a base is measured under this checkout's
+  Node: its install, when a suite needs one, runs with engine-strict off
+  for that one install, which relaxes every engine check of that base
+  install, the report and its comparison file say so, and the cache
+  neither reads nor keeps that base. A range or any other spelling keeps
+  engine-strict on. A run with any other suite never uses the cache: wall
+  time compares on one machine in one run only, and coverage runs tests,
+  whose outcome can depend on the host. Deleting the directory loses
+  nothing.
 - **In CI:** each passing `metrics` job of a push to main uploads its
   snapshot as the `maia-metrics-baseline` artifact (kept 90 days); a pull
   request and a merge group upload none. A push asks the Actions API for the

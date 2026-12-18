@@ -1,20 +1,31 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
 import { runIsolatedGit } from "../../lib/process.mjs";
+import {
+  baseCacheDirectory,
+  baseCacheKey,
+  readSnapshot,
+  snapshotPath,
+  writeCachedBase,
+} from "../history/index.mjs";
 
 import {
   assertSnapshotMatchesName,
@@ -97,6 +108,32 @@ void test("stores the comparison, writes the job summary and fails on a failing 
   assert.equal(
     reportComparison(comparison("unchanged"), { environment: {}, root }),
     0,
+  );
+});
+
+void test("records that the base ran under the candidate's Node", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-compare-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const summary = join(root, "summary.md");
+  writeFileSync(summary, "");
+  const baseRuntime = "the base pins Node 0.0.1 and ran under Node 24.24.0";
+  const environment = { ["GITHUB_STEP_SUMMARY"]: summary };
+  assert.equal(
+    reportComparison(
+      { ...comparison("unchanged"), baseRuntime },
+      { environment, root },
+    ),
+    0,
+  );
+  const stored = /** @type {{ base: { runtime?: string } }} */ (
+    /** @type {unknown} */ (readStored(root))
+  );
+  assert.equal(stored.base.runtime, baseRuntime);
+  assert.match(
+    readFileSync(summary, "utf8"),
+    /Base: the base pins Node 0\.0\.1/u,
   );
 });
 
@@ -191,13 +228,27 @@ const testIdentity = [
   "user.email=tooling-test@example.invalid",
 ];
 
+/** Sets the root `engines.node` of the checkout at `root`. @param {string} root @param {string} pin */
+const pinNode = (root, pin) => {
+  const path = join(root, "package.json");
+  /** @type {{ engines?: Record<string, string> }} */
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const engines = { ...manifest.engines, node: pin };
+  writeFileSync(
+    path,
+    `${JSON.stringify({ ...manifest, engines }, undefined, 2)}\n`,
+  );
+};
+
 /**
- * A clone of this repository at HEAD whose own commit holds this checkout's
- * `scripts/`, so the comparison under test is the one in the working tree;
- * its base cache lives in the clone's Git directory.
- * @param {import("node:test").TestContext} context
+ * A clone of this repository at HEAD whose root `package.json` pins Node
+ * `pin` in a base commit, and whose next commit, the head, holds this
+ * checkout's `scripts/` and pins the running Node, so the comparison under
+ * test is the one in the working tree and a read of the head's pin instead
+ * of the base's shows; its base cache lives in the clone's Git directory.
+ * @param {import("node:test").TestContext} context @param {string} pin
  */
-const cloneWithScripts = (context) => {
+const cloneWithScripts = (context, pin) => {
   const clone = mkdtempSync(join(tmpdir(), "maia-metrics-reuse-"));
   context.after(() => {
     rmSync(clone, { force: true, recursive: true });
@@ -211,6 +262,10 @@ const cloneWithScripts = (context) => {
   }).trim();
   git(["clone", "--quiet", "--shared", "--no-checkout", repositoryRoot, "."]);
   git(["checkout", "--quiet", "--detach", head]);
+  pinNode(clone, pin);
+  git(["add", "package.json"]);
+  git([...testIdentity, "commit", "--quiet", "--allow-empty", "-m", "pin"]);
+  const base = git(["rev-parse", "HEAD"]);
   cpSync(join(repositoryRoot, "scripts"), join(clone, "scripts"), {
     recursive: true,
   });
@@ -218,17 +273,19 @@ const cloneWithScripts = (context) => {
     join(repositoryRoot, "node_modules"),
     join(clone, "node_modules"),
   );
-  git(["add", "scripts"]);
+  pinNode(clone, process.versions.node);
+  git(["add", "scripts", "package.json"]);
   git([...testIdentity, "commit", "--quiet", "--allow-empty", "-m", "scripts"]);
-  return { clone, head };
+  return { base, clone };
 };
 
 /**
- * The output of a health comparison in `clone` with `base`.
- * @param {string} clone @param {string} base @param {ReadonlyArray<string>} extra
+ * The exit status and output of a health comparison in `clone` with `base`.
+ * @param {string} clone @param {string} base
+ * @param {Readonly<{ environment?: NodeJS.ProcessEnv; extra?: ReadonlyArray<string> }>} [options]
  */
-const compareHealth = (clone, base, extra) =>
-  spawnSync(
+const compareHealth = (clone, base, { environment, extra = [] } = {}) => {
+  const { status, stdout } = spawnSync(
     process.execPath,
     [
       join(clone, "scripts/metrics/compare/compare.mjs"),
@@ -238,14 +295,30 @@ const compareHealth = (clone, base, extra) =>
       base,
       ...extra,
     ],
-    { cwd: clone, encoding: "utf8" },
-  ).stdout;
+    { cwd: clone, encoding: "utf8", env: environment ?? process.env },
+  );
+  return { status, stdout };
+};
+
+/** The entries in the clone's shared base cache. @param {string} clone */
+const cacheEntries = (clone) => {
+  const directory = baseCacheDirectory(clone) ?? "";
+  return existsSync(directory)
+    ? readdirSync(directory).map((name) =>
+        readFileSync(join(directory, name), "utf8"),
+      )
+    : [];
+};
 
 void test("a health comparison measures its base once, reads it from the base cache after, and measures it again for --keep-worktree", (context) => {
-  const { clone, head } = cloneWithScripts(context);
+  const { base, clone } = cloneWithScripts(context, process.versions.node);
   /** @param {ReadonlyArray<string>} [extra] */
-  const compare = (extra = []) => compareHealth(clone, head, extra);
-  const short = head.slice(0, 12);
+  const compare = (extra = []) => {
+    const { status, stdout } = compareHealth(clone, base, { extra });
+    assert.equal(status, 0, stdout);
+    return stdout;
+  };
+  const short = base.slice(0, 12);
   assert.match(compare(), new RegExp(`^Base ${short} in `, "mu"), "cold");
   assert.match(
     compare(),
@@ -261,4 +334,107 @@ void test("a health comparison measures its base once, reads it from the base ca
   }
   assert.match(kept, new RegExp(`^Base ${short} in `, "mu"), "inspection");
   assert.ok(path !== undefined, "the worktree is kept");
+});
+
+/**
+ * Keeps the base snapshot a comparison in `clone` recorded for `base` as a
+ * valid base cache entry for its exact key.
+ * @param {string} clone @param {string} base
+ */
+const seedBaseCache = (clone, base) => {
+  const key = baseCacheKey(clone, base, ["health"]);
+  assert.ok(key !== undefined);
+  const recorded = /** @type {import("../snapshot/index.mjs").Snapshot} */ (
+    /** @type {unknown} */ ({ source: { dirty: false, revision: base } })
+  );
+  const snapshot = readSnapshot(snapshotPath(clone, recorded));
+  assert.ok(writeCachedBase(baseCacheDirectory(clone) ?? "", key, snapshot));
+};
+
+/** The `base.runtime` of the one stored comparison of `short`. @param {string} clone @param {string} short */
+const storedRuntime = (clone, short) => {
+  const directory = join(clone, ".artifacts/metrics");
+  const stored = readdirSync(directory).filter((name) =>
+    name.startsWith(`compare-${short}-`),
+  );
+  assert.equal(stored.length, 1);
+  const document = /** @type {{ base: { runtime?: string } }} */ (
+    JSON.parse(readFileSync(join(directory, stored[0] ?? ""), "utf8"))
+  );
+  return document.base.runtime;
+};
+
+void test("a health comparison of a base that pins another Node says so and never reads or writes the base cache", (context) => {
+  const { base, clone } = cloneWithScripts(context, "0.0.1");
+  const short = base.slice(0, 12);
+  const note = `Base: the base pins Node 0.0.1 and was measured under Node ${process.versions.node}, the candidate's, without installing it.`;
+  /** @param {string} run */
+  const coldWithNote = (run) => {
+    const { status, stdout } = compareHealth(clone, base);
+    assert.equal(status, 0, stdout);
+    assert.match(stdout, new RegExp(`^Base ${short} in `, "mu"), run);
+    assert.ok(stdout.includes(note), run);
+  };
+  coldWithNote("cold");
+  assert.deepEqual(cacheEntries(clone), [], "the first run keeps nothing");
+  // A valid entry for this exact key, as an earlier release could write:
+  // the next run measures cold anyway and leaves the entry alone.
+  seedBaseCache(clone, base);
+  const seeded = cacheEntries(clone);
+  assert.equal(seeded.length, 1);
+  coldWithNote("cold again");
+  assert.deepEqual(cacheEntries(clone), seeded, "the entry is untouched");
+  assert.equal(storedRuntime(clone, short), note.slice("Base: ".length, -1));
+});
+
+/**
+ * An environment whose `git` fails `git show <base>:package.json` alone,
+ * with status 128, and runs every other command.
+ * @param {import("node:test").TestContext} context @param {string} base
+ * @returns {NodeJS.ProcessEnv}
+ */
+const failingManifestRead = (context, base) => {
+  const path = process.env.PATH ?? "";
+  const realGit = path
+    .split(delimiter)
+    .map((directory) => join(directory, "git"))
+    .find((candidate) => existsSync(candidate));
+  assert.ok(realGit !== undefined, "git on PATH");
+  const shim = mkdtempSync(join(tmpdir(), "maia-metrics-git-shim-"));
+  context.after(() => {
+    rmSync(shim, { force: true, recursive: true });
+  });
+  mkdirSync(join(shim, "bin"));
+  writeFileSync(
+    join(shim, "bin/git"),
+    [
+      "#!/bin/sh",
+      `for argument in "$@"; do [ "$argument" = ${base}:package.json ] && exit 128; done`,
+      `exec ${JSON.stringify(realGit)} "$@"`,
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(shim, "bin/git"), 0o755);
+  return {
+    ...process.env,
+    ["PATH"]: `${join(shim, "bin")}${delimiter}${path}`,
+  };
+};
+
+void test("a health comparison whose base manifest cannot be read fails before the base cache", (context) => {
+  const { base, clone } = cloneWithScripts(context, process.versions.node);
+  const failing = { environment: failingManifestRead(context, base) };
+  const short = base.slice(0, 12);
+  const first = compareHealth(clone, base, failing);
+  assert.notEqual(first.status, 0, first.stdout);
+  assert.deepEqual(cacheEntries(clone), [], "a failed read keeps nothing");
+  const cold = compareHealth(clone, base);
+  assert.equal(cold.status, 0, cold.stdout);
+  assert.equal(cacheEntries(clone).length, 1, "a readable base is kept");
+  const second = compareHealth(clone, base, failing);
+  assert.notEqual(second.status, 0, second.stdout);
+  assert.doesNotMatch(
+    second.stdout,
+    new RegExp(`^Base ${short} from the base cache$`, "mu"),
+  );
 });
