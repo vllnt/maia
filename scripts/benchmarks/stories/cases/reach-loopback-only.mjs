@@ -886,6 +886,32 @@ const servedFailures = [
       servedWith({ receiptState: "failed" }),
     ],
     [
+      `loopback answered ${DEFECT.method} with no succeeded receipt of its command ${TRIGGER_SENT}`,
+      servedWith({ receiptId: "receipt_other", receiptMethod: "editor.list" }),
+    ],
+    [
+      `loopback answered ${DEFECT.method} with no succeeded receipt of its command ${TRIGGER_SENT}`,
+      servedWith({
+        receiptCommandId: "listener-pairing-1",
+        receiptId: "receipt_0a7f09b64a9d4e5398908ea9f953f890",
+        receiptMethod: "node.pairing.confirm",
+        receiptState: "failed",
+      }),
+    ],
+    [
+      `loopback answered ${DEFECT.method} with no succeeded receipt of its command ${TRIGGER_SENT}`,
+      servedWith({
+        receiptCommandId: undefined,
+        receiptId: "receipt_from_another_node",
+        receiptMethod: undefined,
+        receiptState: undefined,
+      }),
+    ],
+    [
+      `loopback answered ${DEFECT.method} with delivery undefined, replayed false, not a new change`,
+      servedWith({ delivery: undefined, replayed: false }),
+    ],
+    [
       `the run recorded no command ID for ${DEFECT.method}`,
       servedWith({}, { sent: undefined }),
     ],
@@ -942,6 +968,14 @@ const servedFailures = [
       RECEIPTS_KEY,
       "items",
       set((item) => item.method === DEFECT.method, { state: "failed" }),
+    ],
+    [
+      `the Node's ${DEFECT.method} receipt is succeeded on routine ${CREATED}, not succeeded on the trigger ${CREATED} the served create named`,
+      RECEIPTS_KEY,
+      "items",
+      set((item) => item.method === DEFECT.method, {
+        target: { id: CREATED, type: "routine" },
+      }),
     ],
     [
       `the Node's ${DEFECT.method} receipt is succeeded on routine_trigger trigger_other, not succeeded on the trigger ${CREATED} the served create named`,

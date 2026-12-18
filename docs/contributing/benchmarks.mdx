@@ -2376,10 +2376,13 @@ listener's rule or the bearer's, with another code or none, or in other
 words; on `routine.trigger.create.confirm` refused by the listener's
 rule or the bearer's, with no code, an unknown code, another status or
 no answer, or failed in other words, and served with another method's
-result or none, a replay, no succeeded receipt of its command, no
-command, a value shown or another trigger named, or with no trigger,
-two or one not active, or its receipt missing, under another command,
-not succeeded or on another trigger; `passes` holds the record with it
+result or none, a replay, no `delivery` beside `replayed` false, no
+succeeded receipt of its command (another command, method or state,
+beside another operation's receipt ID or with no receipt fields beside
+a foreign one), no command, a value shown or another trigger named, or
+with no trigger, two or one not active, or its receipt missing, under
+another command, not succeeded, on another trigger or on a target of
+another type; `passes` holds the record with it
 served, which the verifier passes on; on an Invocation attachment the listener served or
 refused with another code or other words, and one loopback served,
 refused with another code, in other words or in the listener's; on an
@@ -2395,7 +2398,7 @@ command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 43 checks fails a case.
+verifier's 48 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result

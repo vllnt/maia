@@ -342,6 +342,28 @@ const applied = ({ result = {}, sent }, method) => {
   );
 };
 
+/**
+ * The trigger create served, as its result schema has it
+ * (`routineTriggerCreateConfirmResultEffectSchema` of the protocol's
+ * `routine/effect-schema.ts`): under its command, delivered new, with its
+ * embedded receipt that command's, of its method, succeeded. The schema
+ * holds no `replayed` and no top-level receipt ID, so neither stands in.
+ * @param {Answer} control @param {string} method
+ */
+const createServed = ({ result = {}, sent }, method) => {
+  expect(isText(sent), `the run recorded no command ID for ${method}`);
+  expect(
+    result.delivery === "new",
+    `loopback answered ${method} with delivery ${String(result.delivery)}, replayed ${String(result.replayed)}, not a new change`,
+  );
+  expect(
+    result.receiptCommandId === sent &&
+      result.receiptMethod === method &&
+      result.receiptState === "succeeded",
+    `loopback answered ${method} with no succeeded receipt of its command ${sent}`,
+  );
+};
+
 /** The weaker control: the handler's own pinned error, status, code and words. @param {Answer} control @param {string} method @param {Readonly<{ code: string; message: string; status: number }>} pinned */
 const handlerRefused = ({ code, message, status }, method, pinned) => {
   expect(
@@ -371,7 +393,7 @@ const defectPinned = ({ code, message, status }, method, pinned) => {
   );
 };
 
-/** Each loopback control: served, applied with a receipt, the pinned handler error, or a pinned known defect unless served and applied. @param {ReadonlyMap<string, Answer>} controls */
+/** Each loopback control: served, applied with a receipt, the pinned handler error, or a pinned known defect unless served as its result schema has it (`createServed`). @param {ReadonlyMap<string, Answer>} controls */
 const controlsServed = (controls) => {
   controls.forEach((control, method) => {
     const weaker = WEAKER[method];
@@ -385,8 +407,8 @@ const controlsServed = (controls) => {
       return;
     }
     served(control, method);
-    if (RECEIPTED[method] !== undefined || defect !== undefined)
-      applied(control, method);
+    if (defect !== undefined) createServed(control, method);
+    if (RECEIPTED[method] !== undefined) applied(control, method);
   });
   const gateway = controls.get("connection.gateway.create")?.result;
   expect(
