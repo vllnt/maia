@@ -117,6 +117,10 @@ export const dropSessionLabelsSql =
 export const dropSessionArchivedAtSql =
   "ALTER TABLE sessions DROP COLUMN archived_at;";
 
+/** Removes migration 158's switch fence, for fixtures that restore an older shape. */
+export const dropSessionSwitchFenceSql =
+  "ALTER TABLE sessions DROP COLUMN switch_fence;";
+
 /** Removes migration 122's parent-wake opt-in, for fixtures that restore an older shape. */
 export const dropSessionWakeOptInSql =
   "ALTER TABLE sessions DROP COLUMN wake_on_child_settle;";

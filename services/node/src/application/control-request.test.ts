@@ -1011,7 +1011,9 @@ const lifecycleServices = (
       database: {
         value: {
           findCommand: noPersistedCommand,
+          inPlaceSwitch: { refuseHeld: () => Effect.void },
           launches: makeSessionLaunchGate(),
+          listSessionActivations: () => Effect.succeed([]),
           readSessionWorkingDirectory: () => Effect.succeed("/runtime"),
           resumeSession: () =>
             Effect.sync(() => calls.push("database.resume")).pipe(

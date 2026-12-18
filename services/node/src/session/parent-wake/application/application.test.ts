@@ -25,7 +25,10 @@ import {
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
 } from "../../../storage/migrations/v140-v149/index.js";
-import { migrationOneHundredFiftyThreeSql } from "../../../storage/migrations/v150-v159/index.js";
+import {
+  migrationOneHundredFiftyEightSql,
+  migrationOneHundredFiftyThreeSql,
+} from "../../../storage/migrations/v150-v159/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -51,6 +54,7 @@ import {
   dropSessionBindingSequenceSql,
   dropSessionExecutorSettingsSql,
   dropSessionPinnedAtSql,
+  dropSessionSwitchFenceSql,
   dropSessionUsageLimitSql,
   dropTurnResumesSql,
   dropTurnUsageRecordSql,
@@ -979,6 +983,7 @@ const makeStoppedPreSubscriptionStore = () => {
   database.exec(migrationOneHundredFortyNineSql);
   database.exec(seedTriggersTableSql);
   database.exec(migrationOneHundredFiftyThreeSql);
+  database.exec(migrationOneHundredFiftyEightSql);
   database.exec(addSessionBindingSequenceSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
@@ -1043,6 +1048,7 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
           DROP TABLE mcp_servers;`);
         database.exec(dropProjectArchivedAtSql);
         database.exec(dropSessionBindingSequenceSql);
+        database.exec(dropSessionSwitchFenceSql);
         applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
         yield* sender(database);
         yield* sender(database);

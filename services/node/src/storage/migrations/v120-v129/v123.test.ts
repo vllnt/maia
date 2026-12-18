@@ -28,7 +28,10 @@ import {
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
 } from "../v140-v149/index.js";
-import { migrationOneHundredFiftyThreeSql } from "../v150-v159/index.js";
+import {
+  migrationOneHundredFiftyEightSql,
+  migrationOneHundredFiftyThreeSql,
+} from "../v150-v159/index.js";
 
 import { migrationOneHundredTwentyEightSql } from "./v128.js";
 
@@ -261,6 +264,7 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     database.exec(migrationOneHundredFortyNineSql);
     database.exec(seedTriggersTableSql);
     database.exec(migrationOneHundredFiftyThreeSql);
+    database.exec(migrationOneHundredFiftyEightSql);
     database.exec(addSessionBindingSequenceSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",
