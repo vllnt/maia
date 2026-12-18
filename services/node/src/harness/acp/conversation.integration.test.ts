@@ -9,16 +9,17 @@ import { EXECUTOR_IDS, MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
 import { Deferred, Duration, Effect, FileSystem } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { ANTIGRAVITY_ACP_ENTRY } from "../../executors/antigravity/index.js";
 import {
   makeTestProcessResourceManager,
   type ProcessResourceLaunchRequest,
 } from "../../runtime/process/resource/index.js";
+import type { AcpEntry } from "../acp-entry/index.js";
 import type {
   ExecutorSessionActivationInput,
   WorkerApprovalAsk,
   WorkerApprovalOutcome,
 } from "../conversation/index.js";
-import { type AcpEntry, ANTIGRAVITY_ACP_ENTRY } from "../registry/index.js";
 
 import { openAcpConversation } from "./conversation.js";
 import { makeAcpExecutorRegistration } from "./executor-runtime.js";

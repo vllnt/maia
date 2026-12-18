@@ -234,6 +234,33 @@ void test("an ACP registry entry holds the adapter point through the generic ada
   );
 });
 
+/** The gamma entry in its own executor folder; `listed` makes the registry import it. @param {boolean} listed @returns {Changes} */
+const gammaInFolder = (listed) => [
+  ...acpEntryTree,
+  [
+    acpRegistry,
+    `${listed ? 'import { GAMMA_ACP_ENTRY } from "../../executors/gamma-cli/index.js";\n' : ""}export const ACP_ENTRIES: readonly AcpEntry[] = [${listed ? "GAMMA_ACP_ENTRY" : ""}];\n`,
+  ],
+  [
+    "services/node/src/executors/gamma-cli/gamma-cli.ts",
+    'export const GAMMA_ACP_ENTRY: AcpEntry = {\n  command: "gamma",\n  id: EXECUTOR_IDS.gamma,\n  serverArguments: ["acp"],\n};\n',
+  ],
+  [
+    "services/node/src/executors/gamma-cli/index.ts",
+    'export { GAMMA_ACP_ENTRY } from "./gamma-cli.js";\n',
+  ],
+];
+
+void test("an ACP entry in an executor folder the registry imports holds its points, and an unlisted folder holds none", () => {
+  const listed = check(gammaInFolder(true));
+  assert.deepEqual(listed.findings, []);
+  assert.equal(listed.executors, 4);
+  assert.deepEqual(named(check(gammaInFolder(false)).findings), [
+    "adapter gamma-cli",
+    "registry gamma-cli",
+  ]);
+});
+
 /** @param {string} literal */
 const spelled = (literal) =>
   check([
@@ -246,7 +273,7 @@ const spelled = (literal) =>
 
 void test("a generic ACP adapter that names an entry's id or command fails, so an entry changes no adapter file", () => {
   assert.deepEqual(spelled('"gamma-cli"'), [
-    `services/node/src/harness/acp/executor-runtime.ts: [acp] gamma-cli: the generic ACP adapter names it; keep an ACP CLI's facts in its entry in ${acpRegistry}`,
+    `services/node/src/harness/acp/executor-runtime.ts: [acp] gamma-cli: the generic ACP adapter names it; keep an ACP CLI's facts in its entry, which ${acpRegistry} lists`,
   ]);
   assert.deepEqual(named(spelled('"gamma"')), ["acp gamma"]);
 });

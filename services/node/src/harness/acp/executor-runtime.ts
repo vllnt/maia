@@ -9,17 +9,14 @@ import {
 } from "../../runtime/errors/index.js";
 import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import type { SessionStreamHub } from "../../session/stream/index.js";
+import type { AcpEntry } from "../acp-entry/index.js";
 import {
   type ExecutorRegistration,
   type ExecutorRuntimeService,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
-import {
-  type AcpEntry,
-  declareCapabilities,
-  fencedApproval,
-} from "../registry/index.js";
+import { declareCapabilities, fencedApproval } from "../registry/index.js";
 
 import {
   type AcpExecutorDependencies,
