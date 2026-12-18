@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { declareCapabilities } from "../../../harness/registry/index.js";
 import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { isTestFile } from "../../../testing/source-tree.js";
 
 import { checkTurnText, confirmedCommandText } from "./checked-text.js";
 
@@ -106,7 +107,7 @@ const sources = (directory: string): readonly string[] =>
     const path = join(directory, entry.name);
     if (entry.isDirectory())
       return entry.name === "testing" ? [] : sources(path);
-    return path.endsWith(".ts") && !path.endsWith(".test.ts") ? [path] : [];
+    return path.endsWith(".ts") && !isTestFile(path) ? [path] : [];
   });
 
 /** The source files, relative to `src`, whose text matches `pattern`. */

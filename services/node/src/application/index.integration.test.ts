@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import * as packageEntry from "../index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { call } from "../testing/restart-session.js";
+import { isTestFile } from "../testing/source-tree.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 
@@ -55,9 +56,7 @@ const shippedSources = (relative: string) =>
       recursive: true,
     });
     return yield* Effect.forEach(
-      names.filter(
-        (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
-      ),
+      names.filter((name) => name.endsWith(".ts") && !isTestFile(name)),
       (name) =>
         Effect.map(
           filesystem.readFileString(`${directory}/${name}`),

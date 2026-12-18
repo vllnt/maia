@@ -2,6 +2,8 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 
+import { isTestFile } from "../testing/source-tree.js";
+
 const EFFECT = /^effect(?:\/|$)/u;
 /** What each production file of the scope may load at run time. */
 const RUNTIME: Readonly<Record<string, readonly RegExp[]>> = {
@@ -74,7 +76,7 @@ describe("model proxy imports", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const directory = new URL(".", import.meta.url).pathname;
         const files = (yield* fileSystem.readDirectory(directory)).filter(
-          (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
+          (name) => name.endsWith(".ts") && !isTestFile(name),
         );
         const sources = yield* Effect.forEach(files, (name) =>
           fileSystem.readFileString(`${directory}${name}`),

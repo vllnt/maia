@@ -7,6 +7,7 @@ import { Deferred, Effect, FileSystem, Metric, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { appendEvent } from "../../events/index.js";
+import { isTestFile } from "../../testing/source-tree.js";
 import { NodeDatabase } from "../database/index.js";
 import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 
@@ -406,7 +407,8 @@ const sourceRoot = join(import.meta.dirname, "../..");
 const productionSource = (path: string): boolean =>
   path.endsWith(".ts") &&
   !path.endsWith(".d.ts") &&
-  !/\.test(?:-support)?\.ts$|\.integration-support\.ts$/u.test(path) &&
+  !isTestFile(path) &&
+  !/\.(?:test|integration)-support\.ts$/u.test(path) &&
   !path.split("/").includes("testing");
 
 const readProductionSources = Effect.gen(function* () {
