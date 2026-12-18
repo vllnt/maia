@@ -101,7 +101,7 @@ describe("refusalOf", () => {
       },
     );
   });
-  it("counts the Node's own interface addresses as loopback", () => {
+  it("counts a public address of the Node's own interfaces as private", () => {
     const own = new Set(["93.184.216.34"]);
     expect(refusalOf(["93.184.216.34"], { ...strict, own })).toBe(
       "address_refused",
@@ -110,8 +110,22 @@ describe("refusalOf", () => {
       "address_refused",
     );
     expect(
-      refusalOf(["93.184.216.34"], { allowPrivate: true, own, secure: false }),
+      refusalOf(["93.184.216.34"], { allowPrivate: true, own, secure: true }),
     ).toBeUndefined();
+  });
+  it("sends plain HTTP to no own interface address but loopback", () => {
+    const own = new Set(["93.184.216.34", "10.0.0.7"]);
+    const plain = { allowPrivate: true, own, secure: false };
+    expect(refusalOf(["93.184.216.34"], plain)).toBe("insecure_destination");
+    expect(refusalOf(["10.0.0.7"], plain)).toBe("insecure_destination");
+    expect(refusalOf(["127.0.0.1"], plain)).toBeUndefined();
+  });
+  it("keeps an own link-local, metadata or reserved address refused when the hook allows private addresses", () => {
+    const own = new Set(["fe80:0:0:0:0:0:0:1", "169.254.10.20", "0.0.0.0"]);
+    const open = { allowPrivate: true, own, secure: true };
+    ["fe80::1", "169.254.10.20", "0.0.0.0"].forEach((address) => {
+      expect(refusalOf([address], open)).toBe("address_refused");
+    });
   });
   it("refuses an empty answer", () => {
     expect(refusalOf([], strict)).toBe("address_refused");

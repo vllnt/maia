@@ -167,7 +167,7 @@ describe("makePinnedFetch", () => {
     },
   );
 
-  it("refuses an address of the Node's own interfaces, as loopback, unless the hook allows private addresses", async () => {
+  it("refuses a public address of the Node's own interfaces, as private, unless the hook allows private addresses", async () => {
     const seen: Seen[] = [];
     const port = await serve(204, seen);
     const strict = (answer: string) =>

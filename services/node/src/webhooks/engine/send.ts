@@ -89,7 +89,11 @@ const post = (
     Effect.provide(clientLayer(services.fetch(claimed.spec.allowPrivate))),
   );
 
-/** Connector refusals of the hook's own address: another attempt meets the same refusal. */
+/**
+ * Connector refusals of where the hook sends. They park at once: a retry
+ * soon after meets the same answer. A name may resolve elsewhere later, so
+ * a redelivery after its DNS changes sends again.
+ */
 const FINAL_CONNECTOR_CODES: ReadonlySet<string> = new Set([
   "address_refused",
   "insecure_destination",

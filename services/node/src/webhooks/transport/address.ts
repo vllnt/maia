@@ -130,7 +130,7 @@ export const classifyAddress = (address: string): AddressClass => {
 
 export type DestinationPolicy = {
   readonly allowPrivate: boolean;
-  /** The Node's own interface addresses, in `canonicalAddress` form; each counts as loopback. */
+  /** The Node's own interface addresses, in `canonicalAddress` form; a public one counts as private. */
   readonly own?: ReadonlySet<string>;
   readonly secure: boolean;
 };
@@ -139,20 +139,22 @@ export type DestinationPolicy = {
  * The refusal code for a destination, or undefined when the policy permits it.
  * The Node's own loopback counts as private: a hook reaches it when it allows
  * private addresses and never otherwise, whether its URL names an address or
- * a name that resolves there. An address of one of the Node's own interfaces
- * counts as loopback, a public one included, since the host routes it to
- * itself.
+ * a name that resolves there. A public address of one of the Node's own
+ * interfaces counts as private, since the host routes it to itself; every
+ * other class keeps its place. Plain HTTP goes to true loopback alone.
  */
 export const refusalOf = (
   addresses: readonly string[],
   policy: DestinationPolicy,
 ): "address_refused" | "insecure_destination" | undefined => {
   if (addresses.length === 0) return "address_refused";
-  const classes = addresses.map((address) =>
-    policy.own?.has(canonicalAddress(address) ?? "") === true
-      ? "loopback"
-      : classifyAddress(address),
-  );
+  const classes = addresses.map((address) => {
+    const kind = classifyAddress(address);
+    return kind === "public" &&
+      policy.own?.has(canonicalAddress(address) ?? "") === true
+      ? "private"
+      : kind;
+  });
   const permitted = classes.every(
     (kind) =>
       kind === "public" ||
