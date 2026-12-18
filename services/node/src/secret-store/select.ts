@@ -356,8 +356,8 @@ const withNamedStore = (
  * marker fails closed. A marker on a host without its backend fails the same
  * way. A profile without a marker keeps owner-private files unless
  * `node.secret_store = "managed"` asks for the platform's store: the Keychain on
- * macOS, systemd-creds on Linux. That works once, on a profile with no
- * Connection, and the marker lands before the first secret. Secrets set by
+ * macOS, systemd-creds on Linux. That works once, on a profile whose files
+ * hold no Connection or trigger roots, and the marker lands before the first secret. Secrets set by
  * name always live in the platform's store: a profile on owner-private files
  * opens one for them alone, and fails closed with a reason where the host has
  * none.

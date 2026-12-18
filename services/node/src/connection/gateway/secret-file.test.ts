@@ -502,6 +502,89 @@ describe("file secret store", () => {
   });
 });
 
+/**
+ * What the store does through the Effect file system, in order: each link,
+ * removal and directory sync, and each open with its no-follow option. A
+ * sync of `failSync` fails as a disk would.
+ */
+const fileLog = {
+  events: [] as string[],
+  failSync: undefined as string | undefined,
+  opens: [] as { readonly noFollow: boolean; readonly path: string }[],
+  reset() {
+    fileLog.events = [];
+    fileLog.failSync = undefined;
+    fileLog.opens = [];
+  },
+};
+
+const syncFailure = (path: string) =>
+  PlatformError.systemError({
+    _tag: "Unknown",
+    description: "Input/output error",
+    method: "sync",
+    module: "FileSystem",
+    pathOrDescriptor: path,
+  });
+
+/** The real file system, recording into {@link fileLog}. */
+const recordingFiles = Layer.effect(
+  FileSystem.FileSystem,
+  FileSystem.FileSystem.use((real) =>
+    Effect.succeed<FileSystem.FileSystem>({
+      ...real,
+      link: (from, to) =>
+        real
+          .link(from, to)
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => fileLog.events.push(`link ${to}`)),
+            ),
+          ),
+      open: (path, options) =>
+        Effect.sync(() =>
+          fileLog.opens.push({ noFollow: options?.noFollow === true, path }),
+        ).pipe(
+          Effect.andThen(real.open(path, options)),
+          Effect.map((file) =>
+            withHandleMethods(file, {
+              sync: Effect.suspend(() => {
+                fileLog.events.push(`sync ${path}`);
+                return fileLog.failSync === path
+                  ? Effect.fail(syncFailure(path))
+                  : file.sync;
+              }),
+            }),
+          ),
+        ),
+      remove: (path, options) =>
+        real
+          .remove(path, options)
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => fileLog.events.push(`remove ${path}`)),
+            ),
+          ),
+    }),
+  ),
+);
+
+const hooked = Layer.provideMerge(recordingFiles, platform);
+
+/** Stores the test's gateway key on the recording file system. */
+const storeHookedKey = () =>
+  Effect.runPromise(
+    storeGatewayKey(root, Redacted.make(KEY)).pipe(Effect.provide(hooked)),
+  );
+
+/** The Node's file store on the recording file system. */
+const hookedStore = () =>
+  Effect.runPromise(
+    makeGatewayFileSecretStore(directory, triggers()).pipe(
+      Effect.provide(hooked),
+    ),
+  );
+
 /** Where the trigger tests keep trigger roots, removed with the test's directory. */
 const triggers = () => join(directory, "trigger-secrets");
 
@@ -561,7 +644,7 @@ describe("trigger signing secrets in files", () => {
     expect(put).toMatchObject({ code: "storage_failed" });
     expect(get).toMatchObject({ code: "configuration_invalid" });
     expect(get.message).toContain(
-      "trigger signing secret is missing or unsafe",
+      "trigger signing secret is missing or unsafe, so this trigger fails closed",
     );
     expect(await readdir(join(triggers(), "trigger_open"))).toEqual([]);
   });
@@ -658,52 +741,84 @@ describe("trigger signing secrets in files", () => {
     expect(await readdir(triggers())).toEqual(["trigger_a"]);
   });
 
-  it("syncs each new trigger directory's parent, so its entry outlives a power loss", async () => {
-    const synced: string[] = [];
-    const recording = Layer.effect(
-      FileSystem.FileSystem,
-      FileSystem.FileSystem.use((real) =>
-        Effect.succeed<FileSystem.FileSystem>({
-          ...real,
-          open: (path, options) =>
-            real.open(path, options).pipe(
-              Effect.map((file) =>
-                withHandleMethods(file, {
-                  sync: Effect.sync(() => synced.push(path)).pipe(
-                    Effect.andThen(file.sync),
-                  ),
-                }),
-              ),
-            ),
-        }),
-      ),
-    );
-    const files = await Effect.runPromise(
-      makeGatewayFileSecretStore(directory, triggers()).pipe(
-        Effect.provide(Layer.provideMerge(recording, platform)),
-      ),
-    );
-    const put = (id: string) =>
-      Effect.runPromise(
-        files.put(triggerSecretRef(id), Redacted.make(SIGNING)),
+  it.each([
+    ["the state directory", () => directory],
+    ["trigger-secrets", triggers],
+  ])(
+    "fails every put while %s cannot sync, then a put once it can stores the secret",
+    async (_parent, parent) => {
+      fileLog.reset();
+      fileLog.failSync = parent();
+      const files = await hookedStore();
+      const put = () =>
+        outcome(
+          files.put(triggerSecretRef("trigger_a"), Redacted.make(SIGNING)),
+        );
+
+      expect([await put(), await put()]).toEqual([
+        "storage_failed",
+        "storage_failed",
+      ]);
+      expect(
+        fileLog.events.filter((event) => event === `sync ${parent()}`),
+      ).toHaveLength(2);
+      fileLog.failSync = undefined;
+      expect(await put()).toBe("served");
+      expect(await outcome(files.get(triggerSecretRef("trigger_a")))).toBe(
+        "served",
+      );
+    },
+  );
+
+  it.each([
+    ["the first trigger", []],
+    ["a later trigger", ["trigger_a"]],
+  ])(
+    "syncs both parents for %s, and its root after the link and the temporary's removal",
+    async (_case, earlier: string[]) => {
+      const files = await hookedStore();
+      const put = (id: string) =>
+        Effect.runPromise(
+          files.put(triggerSecretRef(id), Redacted.make(SIGNING)),
+        );
+      await Promise.all(earlier.map(put));
+      fileLog.reset();
+      await put("trigger_b");
+      const { events } = fileLog;
+      const rootSync = events.indexOf(`sync ${join(triggers(), "trigger_b")}`);
+      const linked = events.indexOf(
+        `link ${join(triggers(), "trigger_b", "signing-secret")}`,
+      );
+      const removed = events.findIndex((event) =>
+        /^remove .*\.tmp$/u.test(event),
       );
 
-    await put("trigger_a");
-    const first = [...synced];
-    synced.length = 0;
-    await put("trigger_b");
+      expect(events.filter((event) => event.startsWith("sync "))).toEqual([
+        `sync ${directory}`,
+        `sync ${triggers()}`,
+        `sync ${join(triggers(), "trigger_b")}`,
+      ]);
+      expect([linked >= 0, removed >= 0]).toEqual([true, true]);
+      expect(Math.max(linked, removed)).toBeLessThan(rootSync);
+    },
+  );
 
-    expect(first).toEqual(
-      expect.arrayContaining([
-        directory,
-        triggers(),
-        join(triggers(), "trigger_a"),
-      ]),
-    );
-    expect(synced).toEqual(
-      expect.arrayContaining([triggers(), join(triggers(), "trigger_b")]),
-    );
-    expect(synced).not.toContain(directory);
+  it("opens each directory it syncs without following a link, for a gateway key and a trigger, first time and retry", async () => {
+    fileLog.reset();
+    const files = await hookedStore();
+    const putTrigger = () =>
+      Effect.runPromise(
+        files.put(triggerSecretRef("trigger_a"), Redacted.make(SIGNING)),
+      );
+
+    expect([
+      await storeHookedKey(),
+      await storeHookedKey(),
+      await putTrigger(),
+      await putTrigger(),
+    ]).toEqual(["stored", "kept", "stored", "kept"]);
+    expect(fileLog.opens.filter((open) => !open.noFollow)).toEqual([]);
+    expect(fileLog.opens.length).toBeGreaterThanOrEqual(8);
   });
 });
 

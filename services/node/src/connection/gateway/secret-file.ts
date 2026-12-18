@@ -58,18 +58,22 @@ const KEY_FILES = {
     owner: "connection",
     recovery:
       "disable it with 'maia connection disable' and run 'maia login gateway' with a new name",
+    retry: "run the same command again to finish",
   },
   [GITHUB_APP_KEY_FILE_NAME]: {
     label: "GitHub App private key",
     owner: "connection",
     recovery:
       "revoke it with 'maia connection github revoke' and create a new Connection",
+    retry: "run the same command again to finish",
   },
   [TRIGGER_SECRET_FILE_NAME]: {
     label: "trigger signing secret",
     owner: "trigger",
     recovery:
       "disable the trigger with 'maia routine trigger disable' and add a new one",
+    retry:
+      "fix the storage, then replay the original confirmation with the same command ID, proof and input digest",
   },
 } as const satisfies Record<
   KeyFileName,
@@ -77,6 +81,7 @@ const KEY_FILES = {
     readonly label: string;
     readonly owner: "connection" | "trigger";
     readonly recovery: string;
+    readonly retry: string;
   }
 >;
 /** The key files a Connection's root holds. */
@@ -106,7 +111,7 @@ const unsafeKey = (name: KeyFileName) => (): NodeRuntimeError =>
 const storeFailure = (name: KeyFileName) => (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "storage_failed",
-    `The ${KEY_FILES[name].label} could not be stored; run the same command again to finish.`,
+    `The ${KEY_FILES[name].label} could not be stored; ${KEY_FILES[name].retry}.`,
   );
 
 const ownedByUser = (metadata: Stats): boolean =>
@@ -309,7 +314,10 @@ const writeTemporary = (
     (handle) => closeHandle(name, handle),
   );
 
-/** Makes the new entries in a directory durable; Windows has no directory handle. */
+/**
+ * Makes the new entries in a directory durable, opening it without following
+ * a link; Windows has no directory handle.
+ */
 const syncDirectory = (
   fileSystem: FileSystem.FileSystem,
   directory: string,
@@ -319,7 +327,7 @@ const syncDirectory = (
     ? Effect.void
     : Effect.scoped(
         fileSystem
-          .open(directory, { flag: "r" })
+          .open(directory, { flag: "r", noFollow: true })
           .pipe(Effect.flatMap((handle) => handle.sync)),
       ).pipe(Effect.mapError(storeFailure(name)));
 
@@ -431,9 +439,10 @@ const locate = (
 };
 
 /**
- * Makes one owner-private directory, and syncs its parent after a fresh
- * make so the entry outlives a power loss. The caller checks an existing
- * one; this never changes it.
+ * Makes one owner-private directory, or keeps one that exists for the
+ * caller to check, and syncs its parent either way, so the entry outlives a
+ * power loss: a put that failed after the make left the entry unsynced, and
+ * its retry syncs it before it answers.
  */
 const makePrivateDirectory = (
   fileSystem: FileSystem.FileSystem,
@@ -441,12 +450,9 @@ const makePrivateDirectory = (
   name: KeyFileName,
 ) =>
   fileSystem.makeDirectory(path, { mode: 0o700 }).pipe(
-    Effect.as(true),
-    Effect.catchIf(isAlreadyExists, () => Effect.succeed(false)),
+    Effect.catchIf(isAlreadyExists, () => Effect.void),
     Effect.mapError(storeFailure(name)),
-    Effect.flatMap((made) =>
-      made ? syncDirectory(fileSystem, dirname(path), name) : Effect.void,
-    ),
+    Effect.andThen(syncDirectory(fileSystem, dirname(path), name)),
   );
 
 /**
