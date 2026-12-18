@@ -60,16 +60,19 @@ type InPlaceCommitInput = InPlacePlanInput & {
   readonly requestDigest: string;
 };
 type FenceTarget = {
+  readonly commandId: string;
   readonly sessionId: string;
   readonly stopRevision: string;
 };
 type SwitchDatabase = {
   readonly inPlaceSwitch: {
-    readonly commit: (input: InPlaceCommitInput) => Fx<SwitchConfirmResult>;
-    readonly fence: (input: InPlacePlanInput) => Fx<{
-      readonly hadActivation: boolean;
-      readonly stopRevision: string;
-    }>;
+    readonly commit: (
+      input: InPlaceCommitInput & Pick<FenceTarget, "stopRevision">,
+    ) => Fx<SwitchConfirmResult>;
+    readonly fence: (
+      input: InPlacePlanInput & Pick<FenceTarget, "commandId">,
+    ) => Fx<{ readonly stopRevision: string }>;
+    readonly holds: (target: FenceTarget) => Fx<boolean>;
     readonly markStopped: (target: FenceTarget) => Fx<void>;
     readonly preview: (
       input: InPlacePlanInput,
@@ -82,7 +85,10 @@ type SwitchDatabase = {
     ) => Fx<SwitchConfirmResult | undefined>;
   };
   readonly launches: {
-    readonly cancel: (sessionId: string, stillWanted: Fx<boolean>) => Fx<void>;
+    readonly cancel: (
+      sessionId: string,
+      stillWanted: Fx<boolean>,
+    ) => Fx<number>;
   };
   readonly readConnection: (
     connectionId: string,
@@ -333,7 +339,10 @@ const resolveInPlacePlan = Effect.fn("Session.resolveInPlacePlan")(function* (
   };
 });
 
-/** Drains a runtime under `stillWanted` and fails retryably if teardown times out. */
+/**
+ * Drains a runtime under `stillWanted` and fails retryably if teardown times
+ * out; answers the count of launches in flight it ended.
+ */
 export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
   function* (
     database: Pick<SwitchDatabase, "launches">,
@@ -346,7 +355,10 @@ export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
       readonly stillWanted: Effect.Effect<boolean, NodeRuntimeError>;
     },
   ) {
-    yield* database.launches.cancel(options.sessionId, options.stillWanted);
+    const cancelled = yield* database.launches.cancel(
+      options.sessionId,
+      options.stillWanted,
+    );
     if (!(yield* stopRuntime(options.stillWanted)))
       return yield* Effect.fail(
         makeNodeRuntimeError(
@@ -355,6 +367,7 @@ export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
           true,
         ),
       );
+    return cancelled;
   },
 );
 
@@ -381,24 +394,27 @@ const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
   input: InPlaceCommitInput,
 ) {
   const { inPlaceSwitch } = services.database;
-  const fenced = yield* inPlaceSwitch.fence(input);
-  const fenceTarget = {
+  const { stopRevision } = yield* inPlaceSwitch.fence(input);
+  const held = {
+    commandId: input.commandId,
     sessionId: source.id,
-    stopRevision: fenced.stopRevision,
+    stopRevision,
   };
-  const onAbort = () =>
-    fenced.hadActivation
-      ? inPlaceSwitch.markStopped(fenceTarget).pipe(Effect.ignore)
-      : Effect.void;
-  const stillWanted = services.database
-    .readSessionStopRevision(source.id)
-    .pipe(Effect.map((current) => current === fenced.stopRevision));
-  yield* drainRuntimeUnder(
-    services.database,
-    (wanted) => services.stopRuntime(source, wanted),
-    { noun: "switch", sessionId: source.id, stillWanted },
-  ).pipe(Effect.tapError(onAbort));
-  return yield* inPlaceSwitch.commit(input).pipe(Effect.tapError(onAbort));
+  const abort = Effect.uninterruptible(
+    inPlaceSwitch.markStopped(held).pipe(Effect.ignore),
+  );
+  return yield* Effect.gen(function* () {
+    yield* drainRuntimeUnder(
+      services.database,
+      (wanted) => services.stopRuntime(source, wanted),
+      {
+        noun: "switch",
+        sessionId: source.id,
+        stillWanted: inPlaceSwitch.holds(held),
+      },
+    );
+    return yield* inPlaceSwitch.commit({ ...input, stopRevision });
+  }).pipe(Effect.onError(() => abort));
 });
 
 const launchCommittedSwitch = Effect.fn("Session.launchCommittedSwitch")(

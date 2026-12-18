@@ -37,6 +37,7 @@ import type { StoredSession } from "../../storage/projection/index.js";
 import {
   defaultSessionTitle,
   readSession,
+  refuseHeldSwitchFence,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
@@ -210,6 +211,7 @@ const requireReadySession = (
   recordedAt: string,
 ): StoredSession => {
   const session = requireSendableSession(database, check);
+  refuseHeldSwitchFence(database, session.id);
   const earlyProbeReset =
     check.usageLimitTurnId === undefined
       ? undefined

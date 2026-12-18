@@ -91,6 +91,7 @@ import {
   personListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import { noResumeRecovery, openResumeRecovery } from "./resume.js";
 import {
   type SessionSettingsServices,
   setSessionSettingsRequest,
@@ -1560,17 +1561,23 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   const isTarget = (shown: Session) =>
     RESUMABLE_SESSION_STATES.has(shown.state) &&
     shown.revision === expectedRevision;
-  if (!isTarget(session)) return;
+  if (!isTarget(session)) return noResumeRecovery(services.database);
+  const recovery = yield* openResumeRecovery(
+    services.database,
+    sessionId,
+    scheduleResumedSession(activationServices(services), sessionId),
+  );
   const stillResumable = services.database
     .showSession(sessionId)
     .pipe(Effect.map((shown) => isTarget(shown.session)));
   yield* drainRuntimeUnder(
-    services.database,
+    recovery,
     (wanted) =>
       runtimeFor(services, session)?.stopSession?.(session.id, wanted) ??
       Effect.succeed(true),
     { noun: "resume", sessionId: session.id, stillWanted: stillResumable },
-  );
+  ).pipe(recovery.restoreOnError);
+  return recovery;
 });
 
 type ResumeCommand = {
@@ -1589,16 +1596,15 @@ const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
     commandId: request.parameters.commandId,
     method: request.method,
   });
-  const fresh = prior === undefined;
-  if (fresh) {
-    yield* services.headroom ?? Effect.void;
-    yield* drainStaleRuntime(
-      services,
-      request.parameters.sessionId,
-      request.parameters.expectedRevision,
-    );
-  }
-  return fresh;
+  if (prior !== undefined)
+    return { fresh: false, recovery: noResumeRecovery(services.database) };
+  yield* services.headroom ?? Effect.void;
+  const recovery = yield* drainStaleRuntime(
+    services,
+    request.parameters.sessionId,
+    request.parameters.expectedRevision,
+  );
+  return { fresh: true, recovery };
 });
 
 const initialResumeProvider = Effect.fn("Session.initialResumeProvider")(
@@ -1657,8 +1663,11 @@ export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
     request.parameters,
   );
   const command = { ...identity, requestDigest };
-  const fresh = yield* drainFreshResume(services, request, command);
-  const result = yield* commitResume(services, request, { ...command, fresh });
+  const drained = yield* drainFreshResume(services, request, command);
+  const result = yield* commitResume(services, request, {
+    ...command,
+    fresh: drained.fresh,
+  }).pipe(drained.recovery.restoreOnError);
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),

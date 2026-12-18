@@ -12,12 +12,13 @@ export type SessionLaunchGate = {
    * answers true interrupts them and waits for each to end. A stop commits
    * durably first, so a launch that registers later finds the Session no
    * longer wanted. A newer activation commits before it registers, so a
-   * launch taken here while `unwanted` answers false keeps running.
+   * launch taken here while `unwanted` answers false keeps running. Answers
+   * the count of launches this cancel ended that no earlier cancel had.
    */
   readonly cancel: <TError>(
     sessionId: string,
     unwanted: Effect.Effect<boolean, TError>,
-  ) => Effect.Effect<void, TError>;
+  ) => Effect.Effect<number, TError>;
   /**
    * Runs `launch` as one of the Session's launches in flight. A cancelled
    * launch ends the run without a failure; any other outcome is the run's own.
@@ -44,9 +45,10 @@ const cancelLaunches = <TError>(
     const fibers = [...(state.launches.get(sessionId) ?? [])];
     return unwanted.pipe(
       Effect.flatMap((cancel) => {
-        if (!cancel) return Effect.void;
-        fibers.forEach((fiber) => state.cancelled.add(fiber));
-        return Fiber.interruptAll(fibers);
+        if (!cancel) return Effect.succeed(0);
+        const ended = fibers.filter((fiber) => !state.cancelled.has(fiber));
+        ended.forEach((fiber) => state.cancelled.add(fiber));
+        return Fiber.interruptAll(fibers).pipe(Effect.as(ended.length));
       }),
     );
   });

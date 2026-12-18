@@ -46,6 +46,7 @@ import {
 import {
   inTransaction,
   readSession,
+  refuseHeldSwitchFence,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "./record/index.js";
@@ -141,7 +142,11 @@ const resultFromCommand = <TResult>(
   }
 };
 
-/** The same Session one revision later with the edit; its state and failure stay. */
+/**
+ * The same Session one revision later with the edit; its state and failure
+ * stay. No edit lands while a switch holds the Session's fence: its new
+ * revision would fail that switch's commit, which then stops the Session.
+ */
 const editedSession = <TResult>({
   database,
   edit,
@@ -153,6 +158,7 @@ const editedSession = <TResult>({
     throw conflict(
       `The session revision changed before the ${edit.noun}: it is now ${current.revision}; retry at that revision with the same command id.`,
     );
+  refuseHeldSwitchFence(database, current.id);
   return {
     ...edit.change(current),
     revision: advanceSignedSqliteInteger(current.revision).toString(),

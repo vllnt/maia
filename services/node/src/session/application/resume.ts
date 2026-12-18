@@ -1,13 +1,15 @@
-import { Effect } from "effect";
+import { Effect, Ref } from "effect";
 
 import { readAutoResumeLimit } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   type AutoResumeOperation,
   type AutoResumeOutcome,
   type AutoResumeRequest,
   logAutoResumeOutcome,
 } from "../resume/index.js";
+import { sessionRuntimePolicy } from "../runtime/index.js";
 
 /**
  * Reads the cap. Call it before the start settles any cut turn, so an invalid
@@ -64,5 +66,118 @@ export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
       continuing: turnsWhere(outcomes, continues),
       waiting: turnsWhere(outcomes, waits),
     };
+  },
+);
+
+type RecoveryDatabase = Pick<
+  NodeDatabaseResource,
+  "inPlaceSwitch" | "launches" | "listSessionActivations" | "showSession"
+>;
+
+/** What a resume's drain hands back: its launches, and its restore on failure. */
+export type ResumeRecovery = {
+  readonly launches: RecoveryDatabase["launches"];
+  readonly restoreOnError: <TValue, TError>(
+    self: Effect.Effect<TValue, TError>,
+  ) => Effect.Effect<TValue, TError>;
+};
+
+/** The resume that drains nothing restores nothing. */
+export const noResumeRecovery = (
+  database: Pick<RecoveryDatabase, "launches">,
+): ResumeRecovery => ({
+  launches: database.launches,
+  restoreOnError: (self) => self,
+});
+
+/** The recovery cycle a Session is in: its recovering activation's last write. */
+const recoveryCycle = (database: RecoveryDatabase, sessionId: string) =>
+  database
+    .listSessionActivations(
+      "recovering",
+      sessionRuntimePolicy.maximumSupportedActiveSessions,
+    )
+    .pipe(
+      Effect.map(
+        (recovering) =>
+          recovering.find((activation) => activation.sessionId === sessionId)
+            ?.updatedAt,
+      ),
+    );
+
+/** The recovery cycle a resume read before its drain, and whether its drain ended that cycle's launch. */
+type RecoveryRead = {
+  readonly cycle?: string;
+  readonly ended: Ref.Ref<boolean>;
+};
+
+/**
+ * Whether the recovery a failed resume cancelled stays the Session's current
+ * one: the same recovering activation, unwritten since the resume read it,
+ * and the Session still recovering. A switch's fence, a stop and another
+ * restore each write that activation, so none of them leaves it current.
+ * Answers true once, for the resume whose cancel newly ended that launch.
+ */
+const stillCurrent = (
+  database: RecoveryDatabase,
+  sessionId: string,
+  { cycle, ended }: RecoveryRead,
+) =>
+  Effect.gen(function* () {
+    if (!(yield* Ref.getAndSet(ended, false)) || cycle === undefined)
+      return false;
+    if ((yield* recoveryCycle(database, sessionId)) !== cycle) return false;
+    const { session } = yield* database.showSession(sessionId);
+    return session.state === "recovering";
+  }).pipe(
+    Effect.uninterruptible,
+    Effect.orElseSucceed(() => false),
+  );
+
+/** The Session's launches, noting when a cancel ends one no earlier cancel had. */
+const notingLaunches = (
+  launches: RecoveryDatabase["launches"],
+  ended: Ref.Ref<boolean>,
+): RecoveryDatabase["launches"] => ({
+  ...launches,
+  cancel: (sessionId, unwanted) =>
+    launches
+      .cancel(sessionId, unwanted)
+      .pipe(
+        Effect.tap((count) => (count > 0 ? Ref.set(ended, true) : Effect.void)),
+      ),
+});
+
+/**
+ * Opens a fresh resume's drain. A switch holding the fence refuses it,
+ * retryably, before anything stops. The drain's launches note whether it
+ * ended a recovery launch no earlier cancel had; when the resume then fails
+ * (an edit overtook it, or its drain or commit failed), `restoreOnError`
+ * schedules that recovery again while it stays current, so the Session never
+ * stays recovering with no launch. The decision runs uninterruptibly; the
+ * launch it schedules stays cancellable.
+ */
+export const openResumeRecovery = Effect.fn("Session.openResumeRecovery")(
+  function* (
+    database: RecoveryDatabase,
+    sessionId: string,
+    schedule: Effect.Effect<void, NodeRuntimeError>,
+  ) {
+    yield* database.inPlaceSwitch.refuseHeld(sessionId);
+    const cycle = yield* recoveryCycle(database, sessionId);
+    const read: RecoveryRead = {
+      ...(cycle === undefined ? {} : { cycle }),
+      ended: yield* Ref.make(false),
+    };
+    const restore = stillCurrent(database, sessionId, read).pipe(
+      Effect.flatMap((current) =>
+        current ? schedule.pipe(Effect.ignore) : Effect.void,
+      ),
+    );
+    const recovery: ResumeRecovery = {
+      launches: notingLaunches(database.launches, read.ended),
+      restoreOnError: (self) => self.pipe(Effect.tapError(() => restore)),
+    };
+    return recovery;
   },
 );

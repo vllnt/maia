@@ -60,6 +60,7 @@ import {
   markSessionStopped,
   nextSession,
   readSession,
+  refuseHeldSwitchFence,
   SESSION_AGGREGATE_TYPE,
   sessionLifecycleRequestDigest,
   sessionRuntimeProfile,
@@ -515,6 +516,7 @@ const prepareResume = (
     RESUMABLE_STATES,
   );
   requireNotArchived(database, current.id);
+  refuseHeldSwitchFence(database, current.id);
   // A stopped or failed child becomes live again here (D-336); a recovering one is live already.
   if (current.parentSessionId !== undefined && ENDED_STATES.has(current.state))
     requireResumeSlot(database, current.parentSessionId, {
