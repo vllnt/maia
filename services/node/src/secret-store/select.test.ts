@@ -193,6 +193,20 @@ describe("secret store selection", () => {
     expect(markers).toEqual([]);
   });
 
+  it("refuses to convert a profile whose files hold a trigger's signing secret", async () => {
+    await mkdir(join(stateDirectory, "trigger-secrets", "trigger_existing"), {
+      recursive: true,
+    });
+    const { markers, select } = harness();
+
+    const error = await refusal(select({ mode: "managed" }));
+
+    expect(error.code).toBe("configuration_invalid");
+    expect(error.message).toContain("no Connection and no trigger");
+    expect(existsSync(markerPath())).toBe(false);
+    expect(markers).toEqual([]);
+  });
+
   it("chooses systemd-creds on a fresh Linux profile, activates it, and records it before any secret write", async () => {
     const { intents, markers, markerSeenAtPut, select } = harness();
 
