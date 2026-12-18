@@ -51,6 +51,7 @@ import {
   migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
 import {
+  migrationOneHundredFiftyEightSql,
   migrationOneHundredFiftyThreeSql,
   sessionCurrentBindingViewSql,
   turnAttributionColumnsSql,
@@ -286,7 +287,8 @@ const writerRelationsSql =
   migrationOneHundredFortyNineSql +
   seedTriggersTableSql +
   migrationOneHundredFiftyThreeSql +
-  addSessionBindingSequenceSql;
+  addSessionBindingSequenceSql +
+  migrationOneHundredFiftyEightSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -333,6 +335,7 @@ const restoreSessionTablesSql = `
     ${dropSessionStartDirectoryColumnSql}
     ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql} ${dropSessionExecutorSettingsSql}
     ${dropProjectArchivedAtSql}
+    ${dropSessionSwitchFenceSql}
   `;
 
 // Restore the historical shape so the real startup migrations remain under test.
