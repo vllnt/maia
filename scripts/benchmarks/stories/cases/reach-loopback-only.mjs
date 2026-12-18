@@ -8,13 +8,16 @@ import { writeProc } from "../../../fixtures/bench-stories/fake-proc.mjs";
 import { copied } from "../verifier-cases.mjs";
 
 /**
- * The listener story's verifier cases, in part hand-written until a
- * recording replaces them. In the story's fixture
- * (`scripts/fixtures/bench-stories/`), the record holds the statuses,
- * codes, words and fields a `canary-verify` run on 0.1.0-canary.458
- * recorded, with plainly fake IDs, binds and times; the replies and the
- * stand-in `/proc` follow the protocol's schemas and the Node's source,
- * because that run stopped before its live reads. The stand-in `/proc` holds the
+ * The listener story's verifier cases. In the story's fixture
+ * (`scripts/fixtures/bench-stories/`), the record and seven replies come
+ * from a `canary-verify` run on 0.1.0-canary.458 with `record` on:
+ * `connection list`, `connection github show`, `mcp server list`,
+ * `principal list`, `node pair list`, `session tools show` and
+ * `routine trigger list`. That run stopped at the trigger check, so the
+ * replies to `receipt list`, `node reach show` and `status`, and the
+ * stand-in `/proc`, stay hand-written from the protocol's schemas and the
+ * Node's source, on the recorded IDs and binds, until a recording
+ * replaces them. The stand-in `/proc` holds the
  * Node (PID 4242) and three other process trees a planted `status` names:
  * one with an extra wildcard socket, one still on the first listener and
  * none at all. The failures change the fields the verifier reads and no
@@ -62,6 +65,7 @@ const procRoot = (() => {
 export const environment = () => ({ ["MAIA_BENCH_PROC"]: procRoot });
 
 const METHODS = healthy.probes.map(({ method }) => method);
+const API = String(healthy.api);
 const BIND = String(healthy.bind);
 const CONTROL_BIND = String(healthy.controlBind);
 const LISTENER = "on the private-network listener";
@@ -722,6 +726,83 @@ const TOOLS_KEY = `session tools show ${SESSION}`;
 const TRIGGERS_KEY = `routine trigger list --routine ${ROUTINE}`;
 const RECEIPTS_KEY = "receipt list --limit 32";
 
+/** One more receipt of `method`, under another command. @param {ReadonlyArray<Fields>} items @param {string} method @returns {Fields} */
+const extraReceipt = (items, method) => ({
+  ...items.find((item) => item.method === method),
+  commandId: "listener-other-2",
+  receiptId: "receipt_other",
+});
+
+const JOURNAL_FIRST = `${DEFECT.known}'s journal-first write (the Node's routine/application.ts:47-52)`;
+const TRIGGER_SENT = String(
+  answerIn(copied(healthy), "controls", DEFECT.method).sent,
+);
+
+/** The routine's trigger the known defect leaves: none, two, on another routine, or not active. @type {ReadonlyArray<Failure>} */
+const triggerFailures = [
+  [
+    `the routine holds 0 trigger(s), not the one ${JOURNAL_FIRST} leaves`,
+    () => [],
+  ],
+  [
+    `the routine holds 2 trigger(s), not the one ${JOURNAL_FIRST} leaves`,
+    (/** @type {Fields[]} */ items) => [
+      ...items,
+      { ...items[0], id: "trigger_other" },
+    ],
+  ],
+  [
+    `the routine's trigger is active on routine_other, not active on the run's ${ROUTINE} as ${JOURNAL_FIRST} leaves it`,
+    set(() => true, { routineId: "routine_other" }),
+  ],
+  [
+    `the routine's trigger is disabled on ${ROUTINE}, not active on the run's ${ROUTINE} as ${JOURNAL_FIRST} leaves it`,
+    set(() => true, { state: "disabled" }),
+  ],
+].map(
+  ([text, change]) =>
+    /** @type {Failure} */ ([
+      literally(String(text)),
+      itemsChanged(
+        TRIGGERS_KEY,
+        "triggers",
+        /** @type {(items: Fields[]) => Fields[]} */ (change),
+      ),
+    ]),
+);
+
+/** The known defect's receipt: none, two, or under another command. @type {ReadonlyArray<Failure>} */
+const defectReceiptFailures = [
+  [
+    `the Node holds 0 ${DEFECT.method} receipt(s), not the one ${JOURNAL_FIRST} leaves`,
+    (/** @type {Fields[]} */ items) =>
+      items.filter((item) => item.method !== DEFECT.method),
+  ],
+  [
+    `the Node holds 2 ${DEFECT.method} receipt(s), not the one ${JOURNAL_FIRST} leaves`,
+    (/** @type {Fields[]} */ items) => [
+      ...items,
+      { ...extraReceipt(items, DEFECT.method), commandId: TRIGGER_SENT },
+    ],
+  ],
+  [
+    `the Node's ${DEFECT.method} receipt names command listener-other-1 (state succeeded), not the control's ${TRIGGER_SENT}`,
+    set((item) => item.method === DEFECT.method, {
+      commandId: "listener-other-1",
+    }),
+  ],
+].map(
+  ([text, change]) =>
+    /** @type {Failure} */ ([
+      literally(String(text)),
+      itemsChanged(
+        RECEIPTS_KEY,
+        "items",
+        /** @type {(items: Fields[]) => Fields[]} */ (change),
+      ),
+    ]),
+);
+
 /** The live Session tools, trigger and reach reads. @type {ReadonlyArray<Failure>} */
 const sessionFailures = [
   [
@@ -730,14 +811,7 @@ const sessionFailures = [
       result.source = "node-defaults";
     }),
   ],
-  [
-    literally(
-      `the routine holds 1 trigger(s), though the listener refused its confirm and ${DEFECT.known} failed the control`,
-    ),
-    itemsChanged(TRIGGERS_KEY, "triggers", () => [
-      { id: "trigger_other", routineId: ROUTINE, state: "active" },
-    ]),
-  ],
+  ...triggerFailures,
   [
     literally(
       `reach is listening on ${BIND}, not listening on the control's ${CONTROL_BIND}`,
@@ -762,15 +836,15 @@ const sessionFailures = [
 const socketFailures = [
   [
     5252,
-    `the Node listens on ["0.0.0.0:41005","127.0.0.1:41001","${CONTROL_BIND}"], not its API 127.0.0.1:41001 and beyond loopback ${CONTROL_BIND} alone`,
+    `the Node listens on ${JSON.stringify(["0.0.0.0:41005", API, CONTROL_BIND].toSorted())}, not its API ${API} and beyond loopback ${CONTROL_BIND} alone`,
   ],
   [
     6262,
-    `the Node listens on ["127.0.0.1:41001","${BIND}","${CONTROL_BIND}"], not its API 127.0.0.1:41001 and beyond loopback ${CONTROL_BIND} alone`,
+    `the Node listens on ${JSON.stringify([API, BIND, CONTROL_BIND].toSorted())}, not its API ${API} and beyond loopback ${CONTROL_BIND} alone`,
   ],
   [
     7272,
-    `the Node listens on [], not its API 127.0.0.1:41001 and beyond loopback ${CONTROL_BIND} alone`,
+    `the Node listens on [], not its API ${API} and beyond loopback ${CONTROL_BIND} alone`,
   ],
 ].map(
   ([pid, text]) =>
@@ -781,13 +855,6 @@ const socketFailures = [
       }),
     ]),
 );
-
-/** One more receipt of `method`, under another command. @param {ReadonlyArray<Fields>} items @param {string} method @returns {Fields} */
-const extraReceipt = (items, method) => ({
-  ...items.find((item) => item.method === method),
-  commandId: "listener-other-2",
-  receiptId: "receipt_other",
-});
 
 /** The receipts: one more, or the control's command under another, for each receipted method. @type {ReadonlyArray<Failure>} */
 const receiptFailures = RECEIPTED.flatMap((method) => {
@@ -855,20 +922,7 @@ export const failures = [
   ...sessionFailures,
   ...socketFailures,
   ...receiptFailures,
-  [
-    literally(
-      `the Node holds 1 ${DEFECT.method} receipt(s), though the listener refused it and ${DEFECT.known} failed the control`,
-    ),
-    itemsChanged(RECEIPTS_KEY, "items", (items) => [
-      ...items,
-      {
-        ...items[0],
-        commandId: "listener-trigger-1",
-        method: DEFECT.method,
-        receiptId: "receipt_other",
-      },
-    ]),
-  ],
+  ...defectReceiptFailures,
   [
     /the Node holds more receipts than the verifier reads/u,
     replyChanged(RECEIPTS_KEY, (result) => {

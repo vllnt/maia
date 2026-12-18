@@ -5,7 +5,7 @@
       {
         "parent": 1,
         "pid": 4242,
-        "sockets": ["127.0.0.1:41001", "127.0.0.3:41003"]
+        "sockets": ["127.0.0.1:44469", "127.0.0.3:44465"]
       },
       {
         "parent": 4242,
@@ -15,17 +15,16 @@
       {
         "parent": 1,
         "pid": 5252,
-        "sockets": ["127.0.0.1:41001", "127.0.0.3:41003", "0.0.0.0:41005"]
+        "sockets": ["127.0.0.1:44469", "127.0.0.3:44465", "0.0.0.0:41005"]
       },
       {
         "parent": 1,
         "pid": 6262,
-        "sockets": ["127.0.0.1:41001", "127.0.0.2:41002", "127.0.0.3:41003"]
+        "sockets": ["127.0.0.1:44469", "127.0.0.2:35835", "127.0.0.3:44465"]
       }
     ]
   },
   "record": {
-    "api": "127.0.0.1:41001",
     "baseline": {
       "result": {
         "method": "node.status"
@@ -33,8 +32,23 @@
       "status": 200,
       "valueShown": false
     },
-    "bind": "127.0.0.2:41002",
-    "controlBind": "127.0.0.3:41003",
+    "invocation": {
+      "listener": {
+        "code": "authentication_failed",
+        "message": "A private-network request carries the operator's bearer or a pairing secret and nothing else.",
+        "status": 401,
+        "valueShown": false
+      },
+      "loopback": {
+        "code": "authentication_failed",
+        "message": "Local authentication failed.",
+        "status": 401,
+        "valueShown": false
+      }
+    },
+    "api": "127.0.0.1:44469",
+    "bind": "127.0.0.2:35835",
+    "controlBind": "127.0.0.3:44465",
     "controls": [
       {
         "method": "editor.list",
@@ -142,7 +156,7 @@
         "where": "loopback",
         "result": {
           "commandId": "listener-github-1",
-          "connectionId": "githubconn_000000000000000000000000000000f6",
+          "connectionId": "githubconn_98e97a9b93444f18a97f3676ced72582",
           "delivery": "new",
           "method": "connection.github.create",
           "receiptCommandId": "listener-github-1",
@@ -158,7 +172,7 @@
         "where": "loopback",
         "result": {
           "commandId": "listener-gateway-1",
-          "connectionId": "connection_000000000000000000000000000000e5",
+          "connectionId": "connection_65b7d9eaaeca4c46aab38678ef6609ac",
           "delivery": "new",
           "method": "connection.gateway.create",
           "receiptCommandId": "listener-gateway-1",
@@ -174,8 +188,8 @@
         "where": "loopback",
         "result": {
           "method": "node.pairing.confirm",
-          "pairingId": "pairing_00000000000000000000000000000028",
-          "receiptId": "receipt_00000000000000000000000000000041",
+          "pairingId": "pairing_d1aff734c2d1817af26929fc4ccc6570",
+          "receiptId": "receipt_d56a9f3f0ae54136a5bdaade3d901b65",
           "replayed": false
         },
         "status": 200,
@@ -187,8 +201,8 @@
         "where": "loopback",
         "result": {
           "method": "node.principal.confirm",
-          "principalId": "principal_00000000000000000000000000000039",
-          "receiptId": "receipt_00000000000000000000000000000042",
+          "principalId": "principal_9e46ae392623913e3d0de15cc509ba00",
+          "receiptId": "receipt_35cfcb7a18834dda884126b3cb5a6fd7",
           "replayed": false
         },
         "status": 200,
@@ -253,7 +267,7 @@
         "where": "loopback",
         "result": {
           "method": "node.reach.confirm",
-          "receiptId": "receipt_00000000000000000000000000000043",
+          "receiptId": "receipt_fa4a9c56f0b94324b3d832f4d34e7fb0",
           "replayed": false
         },
         "status": 200,
@@ -261,20 +275,6 @@
         "sent": "listener-reach-1"
       }
     ],
-    "invocation": {
-      "listener": {
-        "code": "authentication_failed",
-        "message": "A private-network request carries the operator's bearer or a pairing secret and nothing else.",
-        "status": 401,
-        "valueShown": false
-      },
-      "loopback": {
-        "code": "authentication_failed",
-        "message": "Local authentication failed.",
-        "status": 401,
-        "valueShown": false
-      }
-    },
     "probes": [
       {
         "method": "editor.list",
@@ -454,44 +454,18 @@
         },
         "bind": {
           "address": "127.0.0.2",
-          "port": 41002
+          "port": 35835
         },
         "method": "node.reach.confirm",
-        "receiptId": "receipt_00000000000000000000000000000053",
+        "receiptId": "receipt_dc1609764fbc48f7b00e29c53b1afc94",
         "replayed": false,
         "revision": "1"
       }
     },
-    "routine": "routine_000000000000000000000000000000c3",
-    "session": "session_000000000000000000000000000000a1"
+    "routine": "routine_005a9bd9dade216114d093eef8512b8c",
+    "session": "session_add7efd93ef94bfea7aa5db62e7cf1c3"
   },
   "world": [
-    [
-      "connection github show",
-      {
-        "body": {
-          "ok": true,
-          "result": {
-            "command": "connection.github.show",
-            "result": {
-              "connections": [
-                {
-                  "appId": 1234567,
-                  "connectionId": "githubconn_000000000000000000000000000000f6",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
-                  "installationId": 7654321,
-                  "name": "listener-gh",
-                  "revision": "1",
-                  "state": "active",
-                  "updatedAt": "2026-12-18T02:00:00.000Z"
-                }
-              ],
-              "method": "connection.github.show"
-            }
-          }
-        }
-      }
-    ],
     [
       "connection list",
       {
@@ -505,27 +479,63 @@
                   "configRoot": {
                     "kind": "system-default"
                   },
-                  "connectionId": "connection_00000000000000000000000000000017",
+                  "connectionId": "connection_9a841216bf804cf1a7ac6f686f307a34",
+                  "createdAt": "2026-12-18T04:50:28.955Z",
                   "executor": "codex-cli",
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 2,
                   "name": "codex",
                   "revision": "1",
-                  "state": "enabled"
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-18T04:50:28.955Z"
                 },
                 {
                   "configRoot": {
                     "kind": "maia-managed"
                   },
-                  "connectionId": "connection_000000000000000000000000000000e5",
+                  "connectionId": "connection_65b7d9eaaeca4c46aab38678ef6609ac",
+                  "createdAt": "2026-12-18T04:50:33.612Z",
                   "executor": "gateway",
                   "gateway": {
-                    "baseUrl": "http://127.0.0.1:41004"
+                    "baseUrl": "http://127.0.0.1:35139"
                   },
+                  "limitedUntil": null,
+                  "maxConcurrentSessions": 2,
                   "name": "listener-gw",
                   "revision": "1",
-                  "state": "enabled"
+                  "schemaVersion": "maia.connection/v1",
+                  "state": "enabled",
+                  "updatedAt": "2026-12-18T04:50:33.612Z"
                 }
               ],
               "method": "connection.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "connection github show",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "connection.github.show",
+            "result": {
+              "connections": [
+                {
+                  "appId": 1234567,
+                  "connectionId": "githubconn_98e97a9b93444f18a97f3676ced72582",
+                  "createdAt": "2026-12-18T04:50:33.603Z",
+                  "installationId": 7654321,
+                  "name": "listener-gh",
+                  "revision": "1",
+                  "state": "active",
+                  "updatedAt": "2026-12-18T04:50:33.603Z"
+                }
+              ],
+              "method": "connection.github.show"
             }
           }
         }
@@ -542,7 +552,7 @@
               "items": [
                 {
                   "actorId": "actor_local_user",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:34.139Z",
                   "name": "listener-mcp",
                   "revision": "1",
                   "schemaVersion": "maia.mcp-server/v1",
@@ -551,10 +561,34 @@
                     "kind": "http",
                     "url": "http://127.0.0.1:9/mcp"
                   },
-                  "updatedAt": "2026-12-18T02:00:00.000Z"
+                  "updatedAt": "2026-12-18T04:50:34.139Z"
                 }
               ],
               "method": "mcp.servers.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "principal list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.principal.show",
+            "result": {
+              "method": "node.principal.show",
+              "principals": [
+                {
+                  "createdAt": "2026-12-18T04:50:33.623Z",
+                  "kind": "bot",
+                  "name": "listener-bot",
+                  "principalId": "principal_9e46ae392623913e3d0de15cc509ba00",
+                  "role": "reader",
+                  "state": "active"
+                }
+              ]
             }
           }
         }
@@ -571,11 +605,60 @@
               "method": "node.pairing.show",
               "pairings": [
                 {
-                  "createdAt": "2026-12-18T02:00:00.000Z",
-                  "expiresAt": "2026-12-18T02:00:00.000Z",
-                  "pairingId": "pairing_00000000000000000000000000000028",
+                  "createdAt": "2026-12-18T04:50:33.619Z",
+                  "expiresAt": "2026-12-18T05:00:33.619Z",
+                  "pairingId": "pairing_d1aff734c2d1817af26929fc4ccc6570",
                   "role": "reader",
                   "state": "pending"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session tools show session_add7efd93ef94bfea7aa5db62e7cf1c3",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.tools.show",
+            "result": {
+              "sessionId": "session_add7efd93ef94bfea7aa5db62e7cf1c3",
+              "tools": ["core", "inbox"],
+              "effective": {
+                "loaded": ["core", "inbox"],
+                "offered": [],
+                "tools": ["context_show", "inbox_post", "session_tools_show"]
+              },
+              "source": "saved"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "routine trigger list --routine routine_005a9bd9dade216114d093eef8512b8c",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "routine.trigger.list",
+            "result": {
+              "method": "routine.trigger.list",
+              "triggers": [
+                {
+                  "confirmedBy": "actor_local_user",
+                  "createdAt": "2026-12-18T04:50:34.155Z",
+                  "filters": [],
+                  "id": "trigger_18e9fbba5827aae2de907d5db45b87c3",
+                  "ratePerMinute": 6,
+                  "revision": "1",
+                  "routineId": "routine_005a9bd9dade216114d093eef8512b8c",
+                  "schemaVersion": "maia.routine-trigger/v1",
+                  "state": "active",
+                  "updatedAt": "2026-12-18T04:50:34.155Z"
                 }
               ]
             }
@@ -593,35 +676,11 @@
             "result": {
               "bind": {
                 "address": "127.0.0.3",
-                "port": 41003
+                "port": 44465
               },
               "method": "node.reach.show",
               "revision": "3",
               "state": "listening"
-            }
-          }
-        }
-      }
-    ],
-    [
-      "principal list",
-      {
-        "body": {
-          "ok": true,
-          "result": {
-            "command": "node.principal.show",
-            "result": {
-              "method": "node.principal.show",
-              "principals": [
-                {
-                  "createdAt": "2026-12-18T02:00:00.000Z",
-                  "kind": "bot",
-                  "name": "listener-bot",
-                  "principalId": "principal_00000000000000000000000000000039",
-                  "role": "reader",
-                  "state": "active"
-                }
-              ]
             }
           }
         }
@@ -638,18 +697,18 @@
               "items": [
                 {
                   "commandId": "setup-connection-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "connection.create",
                   "receiptId": "receipt_00000000000000000000000000000051",
                   "state": "succeeded",
                   "target": {
-                    "id": "connection_00000000000000000000000000000017",
+                    "id": "connection_9a841216bf804cf1a7ac6f686f307a34",
                     "type": "connection"
                   }
                 },
                 {
                   "commandId": "setup-project-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "project.register",
                   "receiptId": "receipt_00000000000000000000000000000052",
                   "state": "succeeded",
@@ -660,9 +719,9 @@
                 },
                 {
                   "commandId": "command_00000000000000000000000000000099",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "node.reach.confirm",
-                  "receiptId": "receipt_00000000000000000000000000000053",
+                  "receiptId": "receipt_dc1609764fbc48f7b00e29c53b1afc94",
                   "state": "succeeded",
                   "target": {
                     "id": "node_reach",
@@ -671,62 +730,62 @@
                 },
                 {
                   "commandId": "listener-routine-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "routine.create.confirm",
                   "receiptId": "receipt_00000000000000000000000000000054",
                   "state": "succeeded",
                   "target": {
-                    "id": "routine_000000000000000000000000000000c3",
+                    "id": "routine_005a9bd9dade216114d093eef8512b8c",
                     "type": "routine"
                   }
                 },
                 {
                   "commandId": "listener-github-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "connection.github.create",
                   "receiptId": "receipt_00000000000000000000000000000055",
                   "state": "succeeded",
                   "target": {
-                    "id": "githubconn_000000000000000000000000000000f6",
+                    "id": "githubconn_98e97a9b93444f18a97f3676ced72582",
                     "type": "github_connection"
                   }
                 },
                 {
                   "commandId": "listener-gateway-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "connection.gateway.create",
                   "receiptId": "receipt_00000000000000000000000000000056",
                   "state": "succeeded",
                   "target": {
-                    "id": "connection_000000000000000000000000000000e5",
+                    "id": "connection_65b7d9eaaeca4c46aab38678ef6609ac",
                     "type": "connection"
                   }
                 },
                 {
                   "commandId": "listener-pairing-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "node.pairing.confirm",
-                  "receiptId": "receipt_00000000000000000000000000000041",
+                  "receiptId": "receipt_d56a9f3f0ae54136a5bdaade3d901b65",
                   "state": "succeeded",
                   "target": {
-                    "id": "pairing_00000000000000000000000000000028",
+                    "id": "pairing_d1aff734c2d1817af26929fc4ccc6570",
                     "type": "pairing"
                   }
                 },
                 {
                   "commandId": "listener-bot-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "node.principal.confirm",
-                  "receiptId": "receipt_00000000000000000000000000000042",
+                  "receiptId": "receipt_35cfcb7a18834dda884126b3cb5a6fd7",
                   "state": "succeeded",
                   "target": {
-                    "id": "principal_00000000000000000000000000000039",
+                    "id": "principal_9e46ae392623913e3d0de15cc509ba00",
                     "type": "principal"
                   }
                 },
                 {
                   "commandId": "listener-secret-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "secret.set.confirm",
                   "receiptId": "receipt_00000000000000000000000000000057",
                   "state": "succeeded",
@@ -737,7 +796,7 @@
                 },
                 {
                   "commandId": "listener-mcp-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "mcp.servers.change.confirm",
                   "receiptId": "receipt_00000000000000000000000000000058",
                   "state": "succeeded",
@@ -748,20 +807,31 @@
                 },
                 {
                   "commandId": "listener-tools-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "session.tools.set.confirm",
                   "receiptId": "receipt_00000000000000000000000000000059",
                   "state": "succeeded",
                   "target": {
-                    "id": "session_000000000000000000000000000000a1",
+                    "id": "session_add7efd93ef94bfea7aa5db62e7cf1c3",
                     "type": "session"
                   }
                 },
                 {
+                  "commandId": "listener-trigger-1",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
+                  "method": "routine.trigger.create.confirm",
+                  "receiptId": "receipt_0000000000000000000000000000005a",
+                  "state": "succeeded",
+                  "target": {
+                    "id": "trigger_18e9fbba5827aae2de907d5db45b87c3",
+                    "type": "routine_trigger"
+                  }
+                },
+                {
                   "commandId": "listener-reach-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
+                  "createdAt": "2026-12-18T04:50:40.000Z",
                   "method": "node.reach.confirm",
-                  "receiptId": "receipt_00000000000000000000000000000043",
+                  "receiptId": "receipt_fa4a9c56f0b94324b3d832f4d34e7fb0",
                   "state": "succeeded",
                   "target": {
                     "id": "node_reach",
@@ -770,40 +840,6 @@
                 }
               ],
               "method": "receipt.list"
-            }
-          }
-        }
-      }
-    ],
-    [
-      "routine trigger list --routine routine_000000000000000000000000000000c3",
-      {
-        "body": {
-          "ok": true,
-          "result": {
-            "command": "routine.trigger.list",
-            "result": {
-              "method": "routine.trigger.list",
-              "triggers": []
-            }
-          }
-        }
-      }
-    ],
-    [
-      "session tools show session_000000000000000000000000000000a1",
-      {
-        "body": {
-          "ok": true,
-          "result": {
-            "command": "session.tools.show",
-            "result": {
-              "loaded": ["core", "inbox"],
-              "method": "session.tools.show",
-              "offered": [],
-              "source": "saved",
-              "tools": [],
-              "unavailable": []
             }
           }
         }
