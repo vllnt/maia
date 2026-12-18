@@ -18,6 +18,8 @@ import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import { parse } from "yaml";
+
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
@@ -480,6 +482,41 @@ void test("installs by clone or copy, never a hard link the Node refuses", (cont
     readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
     /^packageImportMethod: clone-or-copy$/mu,
   );
+});
+
+void test("the shipped install keeps every override, allowBuilds and release-age exemption of the repository", (context) => {
+  // The install resolves without a lockfile and ships the lockfile it got:
+  // canary.458 shipped tar 7.5.24, undici 8.10.2, minimatch 10.2.6 and
+  // cross-spawn 7.0.6, each a release the repository overrides.
+  const work = mkdtempSync(join(tmpdir(), "maia-policy-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const root = join(work, "project");
+  const pins = { ["@maiaos/protocol"]: "file:/protocol.tgz" };
+  writeInstallProject(root, pins);
+  const written = /** @type {Record<string, unknown>} */ (
+    parse(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"))
+  );
+  const repository = /** @type {Record<string, unknown>} */ (
+    parse(readFileSync(join(repositoryRoot, "pnpm-workspace.yaml"), "utf8"))
+  );
+  const overrides = /** @type {Record<string, string>} */ (written.overrides);
+  Object.entries(
+    /** @type {Record<string, string>} */ (repository.overrides),
+  ).forEach(([id, spec]) => {
+    assert.equal(overrides[id], spec, `the shipped install drops ${id}`);
+  });
+  assert.equal(overrides["@maiaos/protocol"], "file:/protocol.tgz");
+  assert.deepEqual(written.allowBuilds, repository.allowBuilds);
+  assert.deepEqual(written.minimumReleaseAgeExclude, [
+    .../** @type {ReadonlyArray<string>} */ (
+      repository.minimumReleaseAgeExclude
+    ),
+    "@maiaos/*",
+  ]);
+  // Owner question: a release age on the shipped install changes publishing.
+  assert.equal(written.minimumReleaseAge, undefined);
 });
 
 void test("installs under umask 022 whatever the runner's umask is", async (context) => {
