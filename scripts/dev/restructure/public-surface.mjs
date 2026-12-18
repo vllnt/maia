@@ -111,17 +111,11 @@ const conditionGroups = (key, value) => {
     return fields.flatMap(([field, item]) =>
       conditionGroups(`${key}["${field}"]`, item),
     );
-  const own = fields.flatMap(([field, item]) =>
-    typeof item === "string"
-      ? [/** @type {const} */ ([`${key}.${field}`, item])]
-      : [],
+  // Every condition under one subpath, at any depth, names one source.
+  const leaves = fields.flatMap(([field, item]) =>
+    conditionGroups(`${key}.${field}`, item).flat(),
   );
-  return [
-    ...(own.length === 0 ? [] : [own]),
-    ...fields.flatMap(([field, item]) =>
-      typeof item === "string" ? [] : conditionGroups(`${key}.${field}`, item),
-    ),
-  ];
+  return leaves.length === 0 ? [] : [leaves];
 };
 
 /**
@@ -272,9 +266,8 @@ const buildProgram = (root, folder) => {
     incremental: false,
     inlineSourceMap: false,
     noEmit: false,
-    // The declaration emitter places comments by source offset, so a longer
-    // import path moves a comment into an inferred type. Comments are not
-    // part of the surface.
+    // A move rewrites repository paths inside comments, so the surface leaves
+    // comments out. This also hides a changed or removed JSDoc tag.
     removeComments: true,
     sourceMap: false,
   };
@@ -320,7 +313,8 @@ const emittedFiles = (program, context) => {
 
 /**
  * A path's place before the move, from the codemod's path map: a moved
- * file's old path, or a folder's, read from a file under it.
+ * file's old path, or a folder's, read from a file under it that kept its
+ * place inside the folder (not a renamed file or a test moved into `test/`).
  * @param {ReadonlyArray<readonly [string, string]>} pairs `[from, to]`
  * @returns {(path: string) => string}
  */
@@ -329,13 +323,13 @@ export const beforeTheMove = (pairs) => {
   return (path) => {
     const file = back.get(path);
     if (file !== undefined) return file;
-    const inside = pairs.find(([, to]) => to.startsWith(`${path}/`));
+    const inside = pairs.find(
+      ([from, to]) =>
+        to.startsWith(`${path}/`) && from.endsWith(to.slice(path.length)),
+    );
     if (inside === undefined) return path;
     const [from, to] = inside;
-    const tail = to.slice(path.length);
-    return from.endsWith(tail)
-      ? from.slice(0, from.length - tail.length)
-      : path;
+    return from.slice(0, from.length - (to.length - path.length));
   };
 };
 
