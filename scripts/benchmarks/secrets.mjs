@@ -68,6 +68,7 @@ const SECRETS = /** @type {const} */ ({
 });
 
 /** @typedef {Readonly<{ echo: string; landing: string; untrusted: string }>} Origins the secrets-echo story's three loopback origins */
+/** @typedef {{ authorization: string[]; header: string[] }} Received the `authorization` and secret header values the echo received, each in its own list */
 
 /** A plainly fake value, unique to the run. @param {string} kind */
 const fakeValue = (kind) => `fake-${kind}-${randomBytes(9).toString("hex")}`;
@@ -289,15 +290,14 @@ const runAuthority = async (root) => {
 /**
  * The echo's handler, with the httpbin paths: `/anything` answers the
  * request's headers as JSON, `/redirect-to` answers 302 to its `url`. It
- * keeps each request's `authorization` and secret header in `received`.
- * @param {string[]} received @returns {import("node:http").RequestListener}
+ * keeps each request's `authorization` and secret header in `received`,
+ * each in its own list.
+ * @param {Received} received @returns {import("node:http").RequestListener}
  */
 const echoing = (received) => (request, response) => {
   const url = new URL(request.url ?? "/", "https://localhost");
-  received.push(
-    request.headers.authorization ?? "",
-    String(request.headers[SECRETS.header.header] ?? ""),
-  );
+  received.authorization.push(request.headers.authorization ?? "");
+  received.header.push(String(request.headers[SECRETS.header.header] ?? ""));
   if (url.pathname === "/redirect-to") {
     response.writeHead(302, { location: url.searchParams.get("url") ?? "/" });
     response.end();
@@ -331,8 +331,8 @@ const echoOrigins = async (root) => {
     cert: await readFile(join(root, AUTHORITY.leaf)),
     key: await readFile(join(root, AUTHORITY.key)),
   };
-  /** @type {string[]} */
-  const received = [];
+  /** @type {Received} */
+  const received = { authorization: [], header: [] };
   const hits = { landing: 0, untrusted: 0 };
   const servers = [
     createServer(tls, echoing(received)),
@@ -357,13 +357,13 @@ const echoOrigins = async (root) => {
 };
 
 /**
- * A person's set of a name for an origin: a preview, then a confirmation
- * with the value on standard input.
- * @param {Guarded} fixture @param {Readonly<{ commandId: string; header?: string; inputDigest?: string; name: string; origin: string; value: string }>} set
+ * A person's preview of a name for an origin, after the Session asked for
+ * it, so the Node binds it to that Session's Workspace and Project.
+ * @param {Guarded} fixture @param {Readonly<{ header?: string; name: string; origin: string }>} set
  */
-const setByPerson = async (fixture, set) => {
+const previewOf = (fixture, set) => {
   const header = set.header === undefined ? [] : ["--header", set.header];
-  const preview = await cli(fixture, [
+  return cli(fixture, [
     "secret",
     "set",
     set.name,
@@ -372,24 +372,31 @@ const setByPerson = async (fixture, set) => {
     ...header,
     "--dry-run",
   ]);
-  return cli(
+};
+
+/**
+ * A person's confirmation of a preview, with the value on standard input
+ * and the preview's digest unless given another.
+ * @param {Guarded} fixture @param {unknown} preview @param {Readonly<{ commandId: string; inputDigest?: string; value: string }>} confirm
+ */
+const confirmOf = (fixture, preview, confirm) =>
+  cli(
     fixture,
     ["secret", "set", "--confirm-stdin"],
     JSON.stringify({
       ...(typeof preview === "object" ? preview : {}),
-      commandId: set.commandId,
-      inputDigest: set.inputDigest ?? String(at(preview, ["inputDigest"])),
-      secretValue: set.value,
+      commandId: confirm.commandId,
+      inputDigest: confirm.inputDigest ?? String(at(preview, ["inputDigest"])),
+      secretValue: confirm.value,
     }),
   );
-};
 
-/** A confirmation with a changed digest, which must fail the digest check. @param {Guarded} fixture @param {Readonly<{ name: string; origin: string; value: string }>} set */
-const changedRefused = (fixture, set) =>
-  setByPerson(fixture, {
-    ...set,
+/** A confirmation of the preview with a changed digest, which must fail the digest check. @param {Guarded} fixture @param {unknown} preview @param {string} value */
+const changedRefused = (fixture, preview, value) =>
+  confirmOf(fixture, preview, {
     commandId: COMMANDS.setChanged,
     inputDigest: `sha256:${"0".repeat(64)}`,
+    value,
   }).then(
     () => {
       throw new StoryFailure(
@@ -400,17 +407,20 @@ const changedRefused = (fixture, set) =>
       if (error instanceof StoryFailure) throw error;
       if (!messageOf(error).includes("does not match a preview of this Node"))
         throw new StoryFailure(
-          "a confirmation with a changed digest failed another check",
+          `a confirmation with a changed digest failed another check: ${messageOf(error)}`,
         );
     },
   );
 
 /**
- * The Session asks for a name and a person sets it; resolves with the
- * name and both command IDs.
- * @param {Where} where @param {Readonly<{ header?: string; name: string; origin: string; value: string }>} secret
+ * The Session asks for a name and a person sets it: a preview, with
+ * `checkChanged` a confirmation of it with a changed digest first, then
+ * the confirmation with its digest. A Node with no usable secret store
+ * blocks the story before any preview. Resolves with the name and both
+ * command IDs.
+ * @param {Where} where @param {Readonly<{ header?: string; name: string; origin: string; value: string }>} secret @param {Readonly<{ checkChanged?: boolean }>} [options]
  */
-const askAndSet = async (where, secret) => {
+const askAndSet = async (where, secret, { checkChanged = false } = {}) => {
   const ids = {
     name: secret.name,
     request: `secret-story-request-${secret.name}`,
@@ -423,9 +433,17 @@ const askAndSet = async (where, secret) => {
   if (storeMissing(asked))
     throw new Error(`this host has no usable secret store: ${asked.message}`);
   succeeded(`secret_request ${secret.name}`, asked);
+  const preview = await storyStep(
+    `the preview of ${secret.name}`,
+    previewOf(where.fixture, secret),
+  );
+  if (checkChanged) await changedRefused(where.fixture, preview, secret.value);
   await storyStep(
     `the set of ${secret.name}`,
-    setByPerson(where.fixture, { ...secret, commandId: ids.set }),
+    confirmOf(where.fixture, preview, {
+      commandId: ids.set,
+      value: secret.value,
+    }),
   );
   return ids;
 };
@@ -617,20 +635,20 @@ const held = (where) =>
   });
 
 /**
- * The secrets story's run: the loopback secret after a changed
- * confirmation, the refusals, and the second Session.
+ * The secrets story's run: the loopback secret, set after a confirmation
+ * with a changed digest, the refusals, and the second Session. The file
+ * of values names its value by the secret's name.
  * @param {Ready} ready @param {Readonly<{ bound: string; other: string }>} hosts
  */
 const refusalsRun = async (ready, hosts) => {
   const where = await opened(ready);
-  const values = { loopback: fakeValue("loopback") };
+  const values = { [SECRETS.loopback.name]: fakeValue("loopback") };
   const loopback = {
     ...SECRETS.loopback,
     origin: `https://${hosts.bound}`,
-    value: values.loopback,
+    value: values[SECRETS.loopback.name],
   };
-  await changedRefused(ready.fixture, loopback);
-  const sets = [await askAndSet(where, loopback)];
+  const sets = [await askAndSet(where, loopback, { checkChanged: true })];
   const steps = await refusals(where, hosts);
   steps.push(await sibling(ready));
   await held(where);
@@ -639,31 +657,33 @@ const refusalsRun = async (ready, hosts) => {
 
 /**
  * The secrets-echo story's run: two secrets set for the echo origin and
- * one for the untrusted origin, then the uses and the redirect.
+ * one for the untrusted origin, then the uses and the redirect. The file
+ * of values names each value by its secret's name.
  * @param {Ready} ready @param {Origins} origins
  */
 const echoRun = async (ready, origins) => {
   const where = await opened(ready);
+  const { echo, header, untrusted } = SECRETS;
   const values = {
-    echo: fakeValue("echo"),
-    header: fakeValue("header"),
-    untrusted: fakeValue("untrusted"),
+    [echo.name]: fakeValue("echo"),
+    [header.name]: fakeValue("header"),
+    [untrusted.name]: fakeValue("untrusted"),
   };
   const sets = [
     await askAndSet(where, {
-      ...SECRETS.echo,
+      ...echo,
       origin: origins.echo,
-      value: values.echo,
+      value: values[echo.name],
     }),
     await askAndSet(where, {
-      ...SECRETS.header,
+      ...header,
       origin: origins.echo,
-      value: values.header,
+      value: values[header.name],
     }),
     await askAndSet(where, {
-      ...SECRETS.untrusted,
+      ...untrusted,
       origin: origins.untrusted,
-      value: values.untrusted,
+      value: values[untrusted.name],
     }),
   ];
   const steps = await echoed(where, origins);
@@ -717,8 +737,8 @@ export const secrets = verifiedKpi({
  * the run alone (`RUN_AUTHORITY`, its one setting beyond a user's
  * default), so a use reaches the run's loopback echo. The runner compares
  * what the echo received with the values in memory and records whether
- * each arrived, never the value; the clock (`secrets-echo`) runs from the Session's
- * start to the verifier's pass.
+ * each arrived in its own header, never the value; the clock
+ * (`secrets-echo`) runs from the Session's start to the verifier's pass.
  */
 export const secretsEcho = verifiedKpi({
   act: async (/** @type {Ready} */ ready) => {
@@ -733,8 +753,10 @@ export const secretsEcho = verifiedKpi({
         header: SECRETS.header.header,
         hits: echo.hits,
         received: {
-          authorization: echo.received.includes(`Bearer ${values.echo}`),
-          header: echo.received.includes(values.header),
+          authorization: echo.received.authorization.includes(
+            `Bearer ${values[SECRETS.echo.name]}`,
+          ),
+          header: echo.received.header.includes(values[SECRETS.header.name]),
         },
       };
       return await written(root, record, values);

@@ -1073,9 +1073,12 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   [secrets page](../getting-started/secrets.mdx) says (the stand-in calls
   `secret_request`, `secret_reference` and `secret_http`), and a person
   previews and confirms each with `maia secret set`.
-  - `secrets` runs on any default Node, in the default canary plan. A
-    confirmation whose digest differs from the preview's goes first, so
-    the digest check alone can refuse it. The secret is bound to a
+  - `secrets` runs on any default Node, in the default canary plan.
+    After the Session's request and the person's preview, a
+    confirmation whose digest differs from the preview's must be
+    refused, and only then does the preview's own digest set the
+    secret, so the digest check alone can refuse it. The secret is
+    bound to a
     loopback origin the runner serves with a certificate no default Node
     trusts: its use must fail before it leaves (`transport_failed`) with
     the origin receiving nothing, and the Node must refuse the spent
@@ -1106,7 +1109,9 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
 
   Each verifier reads the settled cards, the receipts (one request and
   one confirmation per name, one use per request that left the Node)
-  and every transcript. The use's own `secret.used` event is internal,
+  and every page of each Session's transcript; the Session list must
+  name the Session that asked (and, for `secrets`, the second), and a
+  list that names a next page fails it. The use's own `secret.used` event is internal,
   so no public read returns it; its receipt is the public record. Each
   verifier searches every file under the test's home and temporary
   folders, `MAIA_HOME` and each XDG folder, and the environment and

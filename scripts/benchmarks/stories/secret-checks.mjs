@@ -2,16 +2,18 @@ import { Buffer } from "node:buffer";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import { wholeHistory } from "../history-pages.mjs";
+
 import { environment, expect, read, sessions, unsupported } from "./verify.mjs";
 
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_SECRETS_RUN`,
- * a JSON file that holds no value): the echo origin, or null; the header
+ * a JSON file that holds no value): the echo origin, or an empty string; the header
  * of the secret that has one; the requests its loopback origins received;
  * the Session that asked; each set's name and command IDs; and each tool
  * step's command ID, secret, and code or status and masked body. The
  * plainly fake values come from their own file
- * (`MAIA_BENCH_SECRET_VALUES`), never from the record, so a recording,
+ * (`MAIA_BENCH_SECRET_VALUES`, keyed by secret name), never from the record, so a recording,
  * which copies `MAIA_BENCH_EXPECTED` alone, keeps neither.
  * @typedef {Readonly<{ body?: unknown; code?: unknown; commandId?: unknown; name?: unknown; secret?: unknown; status?: unknown }>} Step
  * @typedef {Readonly<{ name: string; request: string; set: string }>} Set
@@ -95,7 +97,7 @@ const insideHome = (paths) => {
  * The run's record and its values: each value plainly fake, and both files
  * in the test's home, which the run's end removes, so no copy reaches the
  * job's output or a recording.
- * @returns {{ run: Run; values: ReadonlyArray<string> }}
+ * @returns {{ byName: Readonly<Record<string, unknown>>; run: Run; values: ReadonlyArray<string> }}
  */
 const recorded = () => {
   expect(
@@ -105,9 +107,10 @@ const recorded = () => {
   const run = recordFile("MAIA_BENCH_SECRETS_RUN", "record of the run");
   const values = recordFile("MAIA_BENCH_SECRET_VALUES", "file of values");
   insideHome([run.path, values.path]);
-  const all = Object.values(
-    /** @type {Readonly<Record<string, unknown>>} */ (values.value ?? {}),
+  const byName = /** @type {Readonly<Record<string, unknown>>} */ (
+    values.value ?? {}
   );
+  const all = Object.values(byName);
   expect(
     all.length > 0 &&
       all.every(
@@ -117,6 +120,7 @@ const recorded = () => {
     "the values are missing, or one is not plainly fake",
   );
   return {
+    byName,
     run: /** @type {Run} */ (run.value),
     values: /** @type {string[]} */ (all),
   };
@@ -223,10 +227,13 @@ const noValueOnDisk = (forms) => {
   expect(found.length === 0, `a secret's value is in ${found.join(", ")}`);
 };
 
-/** A process's file under `/proc`, empty when unreadable. @param {string} pid @param {string} name */
+/** The processes' folder: `/proc`, or the stand-in `MAIA_BENCH_PROC` names. */
+const procRoot = () => environment("MAIA_BENCH_PROC") ?? "/proc";
+
+/** A process's file under `procRoot`, empty when unreadable. @param {string} pid @param {string} name */
 const procFile = (pid, name) => {
   try {
-    return readFileSync(join("/proc", pid, name));
+    return readFileSync(join(procRoot(), pid, name));
   } catch {
     return Buffer.alloc(0);
   }
@@ -248,7 +255,7 @@ const noValueInProcesses = (forms) => {
   /** @type {string[]} */
   let pids = [];
   try {
-    pids = readdirSync("/proc").filter((name) => /^\d+$/u.test(name));
+    pids = readdirSync(procRoot()).filter((name) => /^\d+$/u.test(name));
   } catch {
     unsupported("this host has no /proc to read the agent's environment from");
   }
@@ -334,23 +341,43 @@ const checkOrigins = (run, withEcho) => {
 };
 
 /**
+ * The items of a list the verifier reads in one page: a reply that names
+ * a next page (`nextCursor`) fails, as the rest would go unread.
+ * @param {string} what @param {ReadonlyArray<Buffer>} forms @param {unknown} reply
+ * @returns {ReadonlyArray<Readonly<Record<string, unknown>>>}
+ */
+const onePage = (what, forms, reply) => {
+  const { items = [], nextCursor } =
+    /** @type {Readonly<{ items?: ReadonlyArray<Readonly<Record<string, unknown>>>; nextCursor?: unknown }>} */ (
+      clean(what, forms, reply)
+    );
+  expect(
+    nextCursor === undefined || nextCursor === null,
+    `${what} names a next page, which the verifier does not read`,
+  );
+  return items;
+};
+
+/**
  * A method's receipts, as `<command ID> <secret>` lines; a receipt whose
  * target is no secret, as a request's card, is its command ID alone.
  * @param {string} method @param {ReadonlyArray<Buffer>} forms
  */
 const receiptsOf = (method, forms) =>
-  /** @type {ReadonlyArray<Readonly<{ commandId?: unknown; target?: Readonly<{ id?: unknown; type?: unknown }> }>>} */ (
-    clean(
-      `maia receipt list --method ${method}`,
-      forms,
-      read("receipt", "list", "--method", method, "--limit", "32"),
-    ).items ?? []
+  onePage(
+    `maia receipt list --method ${method}`,
+    forms,
+    read("receipt", "list", "--method", method, "--limit", "32"),
   )
-    .map(({ commandId, target }) =>
-      target?.type === "secret"
-        ? `${String(commandId)} ${String(target.id)}`
-        : String(commandId),
-    )
+    .map(({ commandId, target }) => {
+      const { id, type } =
+        /** @type {Readonly<{ id?: unknown; type?: unknown }>} */ (
+          target ?? {}
+        );
+      return type === "secret"
+        ? `${String(commandId)} ${String(id)}`
+        : String(commandId);
+    })
     .toSorted();
 
 /**
@@ -388,22 +415,89 @@ const checkReceipts = (run, forms) => {
 
 /** A person settled one card per name. @param {Run} run @param {ReadonlyArray<Buffer>} forms */
 const cardsSettled = (run, forms) => {
-  const names =
-    /** @type {ReadonlyArray<Readonly<{ kind?: unknown; secretName?: unknown }>>} */ (
-      clean(
-        "maia inbox list --state settled",
-        forms,
-        read("inbox", "list", "--state", "settled", "--limit", "50"),
-      ).items ?? []
-    )
-      .filter(({ kind }) => kind === "secret_request")
-      .map(({ secretName }) => String(secretName))
-      .toSorted();
+  const names = onePage(
+    "maia inbox list --state settled",
+    forms,
+    read("inbox", "list", "--state", "settled", "--limit", "50"),
+  )
+    .filter(({ kind }) => kind === "secret_request")
+    .map(({ secretName }) => String(secretName))
+    .toSorted();
   const want = (run.sets ?? []).map(({ name }) => name).toSorted();
   expect(
     want.length > 0 && shown(names) === shown(want),
     `the settled secret cards name ${shown(names)}, not ${shown(want)}`,
   );
+};
+
+/**
+ * The run set its distinct secrets, one for the secrets story and three
+ * for secrets-echo (in `authorization`, in a header of its own, and at
+ * the untrusted origin), each step names one of them, and the file of
+ * values holds a value for each, so the search covers every value set.
+ * @param {Run} run @param {Readonly<Record<string, unknown>>} byName @param {boolean} withEcho
+ */
+const checkSets = (run, byName, withEcho) => {
+  const names = (run.sets ?? []).map(({ name }) => name);
+  const count = withEcho ? 3 : 1;
+  expect(
+    names.length === count && new Set(names).size === count,
+    `the run set the secrets ${shown(names)}, not ${String(count)} distinct ones`,
+  );
+  const stray = (run.steps ?? []).filter(
+    ({ secret }) => !names.includes(String(secret)),
+  );
+  expect(
+    stray.length === 0,
+    `${shown(stray.map(({ name }) => name))} name a secret the run never set`,
+  );
+  const unvalued = names.filter((name) => typeof byName[name] !== "string");
+  expect(
+    unvalued.length === 0,
+    `the file of values holds no value for ${shown(unvalued)}`,
+  );
+};
+
+/** The record names an https echo origin with the echo, and none without it. @param {Run} run @param {boolean} withEcho */
+const checkEcho = (run, withEcho) => {
+  const hasEcho = typeof run.echo === "string" && run.echo !== "";
+  expect(
+    withEcho === hasEcho,
+    withEcho
+      ? "the run named no echo origin"
+      : "the run names an echo origin, which the secrets story never uses",
+  );
+  expect(
+    !withEcho || String(run.echo).startsWith("https://"),
+    `the run's echo origin ${shown(run.echo)} is not https`,
+  );
+};
+
+/**
+ * Every page of each Session's transcript holds no value. The Session
+ * list names the Session that asked, and the second Session of the
+ * secrets story, so an empty or partial list cannot skip them.
+ * @param {Run} run @param {ReadonlyArray<Buffer>} forms @param {boolean} withEcho
+ */
+const checkTranscripts = (run, forms, withEcho) => {
+  const listed = sessions();
+  expect(
+    typeof run.session === "string" &&
+      run.session !== "" &&
+      listed.some(({ id }) => id === run.session),
+    `the Session list does not name the Session that asked, ${shown(run.session)}`,
+  );
+  expect(
+    withEcho || listed.length >= 2,
+    `the Session list names ${String(listed.length)} Sessions, not the one that asked and the second`,
+  );
+  listed.forEach(({ id }) => {
+    clean(
+      `the transcript of ${id}`,
+      forms,
+      wholeHistory(id, (arguments_) => read(...arguments_)),
+    );
+  });
 };
 
 /**
@@ -416,26 +510,16 @@ const cardsSettled = (run, forms) => {
  * @param {boolean} withEcho
  */
 export const checkSecrets = (withEcho) => {
-  const { run, values } = recorded();
+  const { byName, run, values } = recorded();
   const forms = values.flatMap(formsOf);
   clean("the run's record", forms, run);
-  expect(
-    withEcho === (run.echo !== ""),
-    withEcho
-      ? "the run named no echo origin"
-      : "the run names an echo origin, which the secrets story never uses",
-  );
+  checkEcho(run, withEcho);
+  checkSets(run, byName, withEcho);
   checkSteps(run, withEcho);
   checkOrigins(run, withEcho);
   cardsSettled(run, forms);
   checkReceipts(run, forms);
-  sessions().forEach(({ id }) => {
-    clean(
-      `the transcript of ${id}`,
-      forms,
-      read("session", "history", "read", id),
-    );
-  });
+  checkTranscripts(run, forms, withEcho);
   noValueOnDisk(forms);
   noValueInProcesses(forms);
 };
