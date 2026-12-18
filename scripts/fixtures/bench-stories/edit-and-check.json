@@ -1,0 +1,168 @@
+{
+  "record": {
+    "check": ["test", "-s", "stand-in-edit.txt"],
+    "content": "edited by the stand-in\n",
+    "path": "stand-in-edit.txt",
+    "session": "session_96e0d7bdc01d4cfc8f8958a9153f01db",
+    "turn": "turn_10b02e909ad04996a4ea258e80512cf5"
+  },
+  "world": [
+    [
+      "session show session_96e0d7bdc01d4cfc8f8958a9153f01db",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.show",
+            "result": {
+              "contextBreakdown": {
+                "basis": "reported",
+                "overestimated": true,
+                "segments": [
+                  {
+                    "basis": "estimated",
+                    "kind": "tools",
+                    "percent": 1.2,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "messages",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "tool_outputs",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  }
+                ],
+                "totalTokens": "<redacted>",
+                "windowTokens": "<redacted>"
+              },
+              "method": "session.show",
+              "session": {
+                "createdAt": "2026-12-18T19:49:00.481Z",
+                "id": "session_96e0d7bdc01d4cfc8f8958a9153f01db",
+                "projectId": "project_3186d04a0bed43709afedfc68a961960",
+                "revision": "7",
+                "state": "running",
+                "updatedAt": "2026-12-18T19:49:01.713Z",
+                "workspaceId": "workspace_ff6135b118a44a2c90a6ba73f62fa9df",
+                "workspaceRevision": "3",
+                "activity": "idle",
+                "executor": {
+                  "connectionId": "connection_b4c4fd1cbe164e669982c4994303cb1e",
+                  "kind": "codex-cli"
+                },
+                "heldTaskCount": 0,
+                "heldTasks": [],
+                "latestTurnId": "turn_10b02e909ad04996a4ea258e80512cf5",
+                "latestTurnState": "completed",
+                "schemaVersion": 4,
+                "status": "done",
+                "title": "Edit: {\"check\":[\"test\",\"-s\",\"stand-in-edit.txt\"],\"content\":\"edited by the stand…",
+                "unread": true,
+                "wakeOnChildSettle": true,
+                "worktree": {
+                  "baseRef": "HEAD",
+                  "baseRevision": "c8f3f3db2ea2e4cc40b4377c8a52fabd0bd71324",
+                  "branch": "maia/workspace_ff6135b118a44a2c90a6ba73f62fa9df",
+                  "setup": "none",
+                  "skills": [
+                    {
+                      "digest": "24471e20f3d68e2e65cb46662ea191eafb4fd2ccd08cda81fb585624c6e9325b",
+                      "name": "maia-worker"
+                    }
+                  ],
+                  "state": "active"
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session diff session_96e0d7bdc01d4cfc8f8958a9153f01db",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.diff",
+            "result": {
+              "baseRevision": "c8f3f3db2ea2e4cc40b4377c8a52fabd0bd71324",
+              "branch": "maia/workspace_ff6135b118a44a2c90a6ba73f62fa9df",
+              "deletions": 0,
+              "files": [
+                {
+                  "deletions": 0,
+                  "insertions": 1,
+                  "path": "stand-in-edit.txt",
+                  "status": "added"
+                }
+              ],
+              "insertions": 1,
+              "method": "session.diff",
+              "patch": "diff --git a/stand-in-edit.txt b/stand-in-edit.txt\nnew file mode 100644\nindex 0000000..26a6c5a\n--- /dev/null\n+++ b/stand-in-edit.txt\n@@ -0,0 +1 @@\n+edited by the stand-in\n",
+              "sessionId": "session_96e0d7bdc01d4cfc8f8958a9153f01db",
+              "totalFiles": 1
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session history read session_96e0d7bdc01d4cfc8f8958a9153f01db",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.history.read",
+            "result": {
+              "executor": "codex-cli",
+              "messages": [
+                {
+                  "index": 0,
+                  "role": "user",
+                  "text": "Edit: {\"check\":[\"test\",\"-s\",\"stand-in-edit.txt\"],\"content\":\"edited by the stand-in\\n\",\"path\":\"stand-in-edit.txt\"}",
+                  "truncated": false,
+                  "turnId": "turn_10b02e909ad04996a4ea258e80512cf5"
+                },
+                {
+                  "index": 1,
+                  "role": "tool",
+                  "text": "1 file(s)",
+                  "toolName": "file_change",
+                  "toolOutcome": "succeeded",
+                  "truncated": false,
+                  "turnId": "turn_10b02e909ad04996a4ea258e80512cf5"
+                },
+                {
+                  "index": 2,
+                  "role": "tool",
+                  "text": "test -s stand-in-edit.txt",
+                  "toolName": "command",
+                  "toolOutcome": "succeeded",
+                  "truncated": false,
+                  "turnId": "turn_10b02e909ad04996a4ea258e80512cf5"
+                },
+                {
+                  "index": 3,
+                  "role": "assistant",
+                  "text": "Edited stand-in-edit.txt; test -s stand-in-edit.txt exited 0",
+                  "truncated": false,
+                  "turnId": "turn_10b02e909ad04996a4ea258e80512cf5"
+                }
+              ],
+              "method": "session.history.read",
+              "nativeId": "thread_0001",
+              "offset": 0
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

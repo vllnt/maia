@@ -292,6 +292,62 @@ describe("the Codex stand-in", () => {
     expect(settled[0]).toContain('"status":"interrupted"');
   });
 
+  it("carries out an Edit: plan in the thread's folder and reports the file change, then the check", () => {
+    const folder = mkdtempSync(join(tmpdir(), "codex-driver-folder-"));
+    try {
+      const plan = (path: string, check: readonly string[]) =>
+        `Edit: ${JSON.stringify({ check, content: "one\ntwo\n", path })}`;
+      const lines = exchange([
+        { id: 1, method: "thread/start", params: { cwd: folder } },
+        {
+          id: 2,
+          method: "turn/start",
+          params: {
+            input: text(plan("notes/out.txt", ["test", "-s", "notes/out.txt"])),
+            threadId: "thread_0001",
+          },
+        },
+        {
+          id: 3,
+          method: "turn/start",
+          params: {
+            input: text(plan("notes/out.txt", ["test", "-e", "missing"])),
+            threadId: "thread_0001",
+          },
+        },
+        {
+          id: 4,
+          method: "turn/start",
+          params: {
+            input: text(plan("../outside.txt", ["true"])),
+            threadId: "thread_0001",
+          },
+        },
+      ]).join("\n");
+      expect(readFileSync(join(folder, "notes/out.txt"), "utf8")).toBe(
+        "one\ntwo\n",
+      );
+      expect(lines).toContain(
+        '"changes":[{"diff":"+one\\n+two","kind":{"type":"add"},"path":"notes/out.txt"}]',
+      );
+      expect(lines).toContain(
+        '"changes":[{"diff":"-one\\n-two\\n+one\\n+two","kind":{"type":"update"},"path":"notes/out.txt"}]',
+      );
+      expect(lines).toContain('"command":"test -s notes/out.txt","exitCode":0');
+      expect(lines).toContain('"command":"test -e missing","exitCode":1');
+      expect(lines).toContain(
+        '"text":"Edited notes/out.txt; test -s notes/out.txt exited 0"',
+      );
+      expect(lines).toContain(
+        '"text":"Edited notes/out.txt; test -e missing exited 1"',
+      );
+      expect(lines).toContain('"text":"Edited: error: the plan needs a path');
+      expect(lines).not.toContain('"path":"../outside.txt"');
+    } finally {
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
   it("refuses a steer when no turn is held", () => {
     expect(
       exchange([

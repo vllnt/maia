@@ -1,0 +1,14 @@
+id: edit-and-check
+title: An agent edits a file and runs a check
+intent: A coding session asks the agent to write one named file with named content and then run a named check in the session's folder. The session's diff holds the file with that content, and its history holds the file change, then the check with its exit code 0, then the agent's answer, in one completed turn.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, on a host whose agent can run its own sandbox
+verifier: verifiers/edit-and-check.mjs
+budgets:
+  wallSeconds: 120
+  interventions: 0
+  commands: 4
+tags:
+  - sessions
+  - coding
