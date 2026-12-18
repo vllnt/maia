@@ -40,6 +40,8 @@ export type RelayTapStats = {
   readonly ackedDigests: Set<string>;
   readonly ackedTurns: Set<number>;
   attach: number;
+  /** Each answer but a 200, as `operation/status/error code`, with its count. */
+  readonly failures: Map<string, number>;
   readonly httpStatuses: Map<number, number>;
   observe: number;
   readonly turnDigests: Map<number, Set<string>>;
@@ -234,6 +236,80 @@ type HttpContext = {
   readonly response: ServerResponse;
 };
 
+/** The most of a body the tap keeps to name an operation or an error. */
+const NAMING_BYTES = 65_536;
+
+/** Keeps the first `NAMING_BYTES` of what `stream` carries, beside its pipe. */
+const keepHead = (stream: NodeJS.ReadableStream) => {
+  const chunks: Buffer[] = [];
+  let kept = 0;
+  stream.on("data", (chunk: Buffer) => {
+    if (kept >= NAMING_BYTES) return;
+    chunks.push(chunk);
+    kept += chunk.length;
+  });
+  return () => Buffer.concat(chunks).subarray(0, NAMING_BYTES).toString("utf8");
+};
+
+const OPERATION_NAME = /^[a-z][\w.]*$/u;
+
+/** The operation an envelope's payload names, or "?"; never any other field. */
+const operationOf = (body: string) => {
+  try {
+    const envelope: unknown = JSON.parse(body);
+    const payload: unknown =
+      typeof envelope === "object" && envelope !== null
+        ? Reflect.get(envelope, "payload")
+        : undefined;
+    const method: unknown =
+      typeof payload === "object" && payload !== null
+        ? Reflect.get(payload, "method")
+        : undefined;
+    return typeof method === "string" && OPERATION_NAME.test(method)
+      ? method
+      : "?";
+  } catch {
+    return "?";
+  }
+};
+
+/** The first snake_case error code in an answer, which names no secret, or "?". */
+const errorCodeOf = (body: string) =>
+  /"code"\s*:\s*"([a-z]+(?:_[a-z]+)*)"/u.exec(body)?.[1] ?? "?";
+
+const noteFailure = (stats: RelayTapStats, key: string) => {
+  stats.failures.set(key, (stats.failures.get(key) ?? 0) + 1);
+};
+
+/** Notes an answer that is not a 200 by its operation, status and error code once it ends. */
+const watchFailure = (
+  stats: RelayTapStats,
+  sent: () => string,
+  reply: IncomingMessage,
+) => {
+  const status = reply.statusCode ?? 502;
+  if (status === 200) return;
+  const answered = keepHead(reply);
+  reply.once("end", () => {
+    noteFailure(
+      stats,
+      `${operationOf(sent())}/${String(status)}/${errorCodeOf(answered())}`,
+    );
+  });
+};
+
+/** Answers 502 for a Node the tap cannot reach, and notes it. */
+const answerUnreachable = (
+  stats: RelayTapStats,
+  sent: () => string,
+  response: ServerResponse,
+) => {
+  stats.httpStatuses.set(502, (stats.httpStatuses.get(502) ?? 0) + 1);
+  noteFailure(stats, `${operationOf(sent())}/502/upstream_unreachable`);
+  if (!response.headersSent) response.writeHead(502);
+  response.end();
+};
+
 const forwardHttp = (
   target: URL,
   stats: RelayTapStats,
@@ -241,6 +317,7 @@ const forwardHttp = (
 ) => {
   const { ["x-maia-relay-ack"]: ackHeader, ...restHeaders } = incoming.headers;
   recordAcks(stats, ackHeader);
+  const sent = keepHead(incoming);
   const options = {
     headers: { ...restHeaders, host: target.host },
     host: target.hostname,
@@ -251,14 +328,13 @@ const forwardHttp = (
   const upstream = httpRequest(options, (reply) => {
     const status = reply.statusCode ?? 502;
     stats.httpStatuses.set(status, (stats.httpStatuses.get(status) ?? 0) + 1);
+    watchFailure(stats, sent, reply);
     const headers = { ...reply.headers, ["x-maia-relay-tap"]: "1" };
     response.writeHead(status, headers);
     reply.pipe(response);
   });
   upstream.on("error", () => {
-    stats.httpStatuses.set(502, (stats.httpStatuses.get(502) ?? 0) + 1);
-    if (!response.headersSent) response.writeHead(502);
-    response.end();
+    answerUnreachable(stats, sent, response);
   });
   incoming.pipe(upstream);
 };
@@ -313,7 +389,11 @@ export const verifySeededRelay = (
     .toSorted(([left], [right]) => left - right)
     .map(([status, count]) => `${String(status)}:${String(count)}`)
     .join(",");
-  const summary = `http=[${http}] upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
+  const failures = [...stats.failures.entries()]
+    .toSorted(([left], [right]) => left.localeCompare(right))
+    .map(([key, count]) => `${key}:${String(count)}`)
+    .join(",");
+  const summary = `http=[${http}] failures=[${failures}] upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
   return { missingTurns, ok, summary };
 };
 
@@ -321,6 +401,7 @@ const emptyStats = (): RelayTapStats => ({
   ackedDigests: new Set(),
   ackedTurns: new Set(),
   attach: 0,
+  failures: new Map(),
   httpStatuses: new Map(),
   observe: 0,
   turnDigests: new Map(),

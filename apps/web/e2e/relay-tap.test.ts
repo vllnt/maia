@@ -114,6 +114,13 @@ const startMockNode = async (frames: readonly string[]) => {
   };
 };
 
+/** A Node request envelope for `method`, with a parameter the tap must never print. */
+const envelope = (method: string) =>
+  JSON.stringify({
+    messageId: "req_failure",
+    payload: { method, parameters: { text: "kept out" } },
+  });
+
 describe("the loopback relay tap", () => {
   const snapshot =
     '{"kind":"snapshot","operationId":"observe.events","sequence":"0"}';
@@ -249,6 +256,64 @@ describe("the loopback relay tap", () => {
     } finally {
       await tap.close();
       await upstream.close();
+    }
+  });
+
+  it("names the operation and error code of each answer that is not a 200, and nothing else of either body", async () => {
+    const answers = new Map([
+      ["session.items", 429],
+      ["session.send", 504],
+    ]);
+    const upstream = createServer((incoming, response) => {
+      const chunks: Buffer[] = [];
+      incoming.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      incoming.once("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const status =
+          [...answers].find(([method]) => text.includes(method))?.[1] ?? 200;
+        const code = status === 429 ? "saturated" : "deadline_exceeded";
+        response.writeHead(status, { "content-type": "application/json" });
+        response.end(
+          status === 200
+            ? '{"ok":true}'
+            : JSON.stringify({ error: { code, message: "kept out" } }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => {
+      upstream.listen(0, "127.0.0.1", () => {
+        resolve();
+      });
+    });
+    const { port } = upstream.address() as AddressInfo;
+    const tap = await startRelayTap(`http://127.0.0.1:${String(port)}`);
+    const post = (body: string) =>
+      fetch(`${tap.origin}/api/v1/operations`, { body, method: "POST" }).then(
+        (reply) => reply.text(),
+      );
+    try {
+      await post(envelope("session.items"));
+      await post(envelope("session.items"));
+      await post(envelope("session.send"));
+      await post(envelope("sessions.list"));
+      await post("not an envelope session.items");
+
+      await expect
+        .poll(() => verifySeededRelay(tap.stats, 0).summary)
+        .toContain(
+          "failures=[?/429/saturated:1,session.items/429/saturated:2,session.send/504/deadline_exceeded:1]",
+        );
+      expect(verifySeededRelay(tap.stats, 0).summary).not.toContain("kept out");
+    } finally {
+      await tap.close();
+      upstream.closeAllConnections();
+      await new Promise<void>((resolve) => {
+        upstream.close(() => {
+          resolve();
+        });
+      });
     }
   });
 
