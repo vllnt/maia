@@ -2380,15 +2380,23 @@ static int scenario_vendor_scoped(driver *state, const char *target,
 /*
  * The cost of the vendor-sandbox mode, pinned: Landlock no longer keeps the
  * target out of /sys, so it can raise its own limits; the once-a-second
- * containment check must then fail the run and remove the tree.
+ * containment check must then fail the run and remove the tree. The failure
+ * frame ends the output, so the target raises its limits only after the
+ * driver has read its report and opened the gate.
  */
+static bool reported_limits(const driver *state) {
+  return state->cleaned || strstr(state->stdout_text, "raised:") != NULL;
+}
+
 static int scenario_vendor_limits(driver *state, const char *target,
                                   const char *work) {
-  const char *const arguments[] = {"raise-limits"};
-  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+  char gate[600];
+  (void)snprintf(gate, sizeof(gate), "%s/gate.1", work);
+  const char *const arguments[] = {"raise-limits", gate};
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
       start(state) != 0 ||
-      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
-    return fail("vendor-limits run");
+      pump(state, reported_limits, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("vendor-limits start");
   }
   unsigned int raised = 0U;
   const char *found = strstr(state->stdout_text, "raised:");
@@ -2397,6 +2405,10 @@ static int scenario_vendor_limits(driver *state, const char *target,
     (void)fprintf(stderr, "raised mask %u (1 memory.max, 2 pids.max)\n",
                   raised);
     return fail("the vendor-sandbox target could not write its limits");
+  }
+  if (open_gate(work, 1) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("vendor-limits run");
   }
   if (!state->failed || strcmp(state->failure, "containment_lost") != 0) {
     (void)fprintf(stderr, "failure=%s\n", state->failure);
