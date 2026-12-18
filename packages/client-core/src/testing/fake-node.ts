@@ -398,7 +398,10 @@ const turnAt = (state: State, parameters: Parameters): Turn => {
 const interruptTurn = (state: State, parameters: Parameters) =>
   once(state, parameters, () => {
     const turn = turnAt(state, parameters);
-    if (turn.revision !== parameters.expectedRevision)
+    if (
+      state.sessions.get(turn.sessionId)?.revision !==
+      parameters.expectedRevision
+    )
       throw new Refusal("storage_conflict");
     const interrupted: Turn = {
       ...turn,
