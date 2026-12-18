@@ -1,26 +1,26 @@
 {
   "record": {
-    "a": "session_0000000000000000000000000000fa01",
-    "b": "session_0000000000000000000000000000fa02",
+    "a": "session_4dc185c34887497c94ffb16c6268dc56",
+    "b": "session_9f837c379a0d45b782cd88b8879dd504",
     "confirmedA": {
       "code": 0,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.confirm\",\"result\":{\"delivery\":\"new\",\"method\":\"session.setup.confirm\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"command_0000000000000000000000000000c101\",\"createdAt\":\"2026-12-18T10:01:01.000Z\",\"eventCursor\":\"10\",\"method\":\"session.setup.confirm\",\"receiptId\":\"receipt_0000000000000000000000000000d101\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"session_0000000000000000000000000000fa01\",\"type\":\"session\"},\"updatedAt\":\"2026-12-18T10:01:01.000Z\"},\"sessionId\":\"session_0000000000000000000000000000fa01\",\"setupDigest\":\"dc15df779dc36c9767c349b1cd2fb1f792bba7bdd8ae8a03ab064091ad6be9e5\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.confirm\",\"result\":{\"delivery\":\"new\",\"method\":\"session.setup.confirm\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"command_13ea0750552e4fbb9717246ce8c8ab97\",\"createdAt\":\"2026-12-18T01:17:30.098Z\",\"eventCursor\":\"18\",\"method\":\"session.setup.confirm\",\"receiptId\":\"receipt_cb49ed4b38214a98ad0713de3efa2a09\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"session_4dc185c34887497c94ffb16c6268dc56\",\"type\":\"session\"},\"updatedAt\":\"2026-12-18T01:17:30.098Z\"},\"sessionId\":\"session_4dc185c34887497c94ffb16c6268dc56\",\"setupDigest\":\"7cc55a166cb8038b30b98bc2500e7b3b597d9bc857fa3432aaeb953d830ec263\"}}}"
     },
     "confirmedB": {
       "code": 0,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.confirm\",\"result\":{\"delivery\":\"new\",\"method\":\"session.setup.confirm\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"command_0000000000000000000000000000c201\",\"createdAt\":\"2026-12-18T10:02:01.000Z\",\"eventCursor\":\"20\",\"method\":\"session.setup.confirm\",\"receiptId\":\"receipt_0000000000000000000000000000d201\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"session_0000000000000000000000000000fa02\",\"type\":\"session\"},\"updatedAt\":\"2026-12-18T10:02:01.000Z\"},\"sessionId\":\"session_0000000000000000000000000000fa02\",\"setupDigest\":\"0d7fdf4583f19e6a713d65b8dc5410f79215c27af8ff1626da530037f5b683f3\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.confirm\",\"result\":{\"delivery\":\"new\",\"method\":\"session.setup.confirm\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"command_76145b3b7ed94cfd8169cf32cd5ede7c\",\"createdAt\":\"2026-12-18T01:17:37.103Z\",\"eventCursor\":\"46\",\"method\":\"session.setup.confirm\",\"receiptId\":\"receipt_c5670129100049fea87708bf225ca812\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"session_9f837c379a0d45b782cd88b8879dd504\",\"type\":\"session\"},\"updatedAt\":\"2026-12-18T01:17:37.103Z\"},\"sessionId\":\"session_9f837c379a0d45b782cd88b8879dd504\",\"setupDigest\":\"59101342183fd868381df852042843c0054d88be025e898e5f507d2e094346dc\"}}}"
     },
     "previewA": {
       "code": 0,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.preview\",\"result\":{\"approved\":false,\"commandId\":\"command_0000000000000000000000000000c101\",\"dev\":{\"command\":[\"/bin/sh\",\"scripts/dev.sh\"],\"files\":[{\"path\":\"scripts/dev.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"expectedRevision\":\"3\",\"inputDigest\":\"f2fcf7cb0d4a4de9479a34da908f626a645d4a1b7b91dbe3af6ee2af1a65aacb\",\"method\":\"session.setup.preview\",\"proof\":\"<redacted>\",\"sessionId\":\"session_0000000000000000000000000000fa01\",\"setup\":{\"command\":[\"/bin/sh\",\"scripts/setup.sh\"],\"files\":[{\"path\":\"scripts/setup.sh\",\"sha256\":\"9b4f335a7360ec248bffaacb1a350df500021f21567e2573d8e99bb6245b81a5\"}]},\"setupDigest\":\"dc15df779dc36c9767c349b1cd2fb1f792bba7bdd8ae8a03ab064091ad6be9e5\",\"teardown\":{\"command\":[\"/bin/sh\",\"scripts/teardown.sh\"],\"files\":[{\"path\":\"scripts/teardown.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"validUntil\":\"2026-12-18T10:01:30.000Z\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.preview\",\"result\":{\"commandId\":\"command_13ea0750552e4fbb9717246ce8c8ab97\",\"expectedRevision\":\"3\",\"inputDigest\":\"14b2ed759e4201560ab93d49154aab7305c22bb0d14c62cc45ed0716bf368a5a\",\"proof\":\"<redacted>\",\"validUntil\":\"2026-12-18T01:17:59.545Z\",\"sessionId\":\"session_4dc185c34887497c94ffb16c6268dc56\",\"setupDigest\":\"7cc55a166cb8038b30b98bc2500e7b3b597d9bc857fa3432aaeb953d830ec263\",\"approved\":false,\"dev\":{\"command\":[\"/bin/sh\",\"scripts/dev.sh\"],\"files\":[{\"path\":\"scripts/dev.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"method\":\"session.setup.preview\",\"setup\":{\"command\":[\"/bin/sh\",\"scripts/setup.sh\"],\"files\":[{\"path\":\"scripts/setup.sh\",\"sha256\":\"9b4f335a7360ec248bffaacb1a350df500021f21567e2573d8e99bb6245b81a5\"}]},\"teardown\":{\"command\":[\"/bin/sh\",\"scripts/teardown.sh\"],\"files\":[{\"path\":\"scripts/teardown.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]}}}}"
     },
     "previewB": {
       "code": 0,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.preview\",\"result\":{\"approved\":false,\"commandId\":\"command_0000000000000000000000000000c201\",\"dev\":{\"command\":[\"/bin/sh\",\"scripts/dev.sh\"],\"files\":[{\"path\":\"scripts/dev.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"expectedRevision\":\"3\",\"inputDigest\":\"6e7f29f11b4b6186a5a921840784b44a16731ff41317f7527bd618ea24828105\",\"method\":\"session.setup.preview\",\"proof\":\"<redacted>\",\"sessionId\":\"session_0000000000000000000000000000fa02\",\"setup\":{\"command\":[\"/bin/sh\",\"scripts/setup.sh\"],\"files\":[{\"path\":\"scripts/setup.sh\",\"sha256\":\"65ec80370f605a06a1cb864762458c2337082a978fb2c739171d9a14fb572528\"}]},\"setupDigest\":\"0d7fdf4583f19e6a713d65b8dc5410f79215c27af8ff1626da530037f5b683f3\",\"teardown\":{\"command\":[\"/bin/sh\",\"scripts/teardown.sh\"],\"files\":[{\"path\":\"scripts/teardown.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"validUntil\":\"2026-12-18T10:02:30.000Z\"}}}"
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.preview\",\"result\":{\"commandId\":\"command_c8daa16cb84c42a9bfe28fe690435ccc\",\"expectedRevision\":\"3\",\"inputDigest\":\"b0e8eb359bb8f918b08f2529732d51aaa195229e42106c003359eee87abe5bfb\",\"proof\":\"<redacted>\",\"validUntil\":\"2026-12-18T01:18:06.464Z\",\"sessionId\":\"session_9f837c379a0d45b782cd88b8879dd504\",\"setupDigest\":\"59101342183fd868381df852042843c0054d88be025e898e5f507d2e094346dc\",\"approved\":false,\"dev\":{\"command\":[\"/bin/sh\",\"scripts/dev.sh\"],\"files\":[{\"path\":\"scripts/dev.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"method\":\"session.setup.preview\",\"setup\":{\"command\":[\"/bin/sh\",\"scripts/setup.sh\"],\"files\":[{\"path\":\"scripts/setup.sh\",\"sha256\":\"65ec80370f605a06a1cb864762458c2337082a978fb2c739171d9a14fb572528\"}]},\"teardown\":{\"command\":[\"/bin/sh\",\"scripts/teardown.sh\"],\"files\":[{\"path\":\"scripts/teardown.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]}}}}"
     },
     "resumedA": "answered",
     "resumedB": "answered"
@@ -34,37 +34,52 @@
           "result": {
             "command": "events.read",
             "result": {
+              "head": "61",
+              "method": "events.read",
+              "oldest": "1",
               "events": [
                 {
+                  "id": "<redacted>",
                   "kind": "session.setup.completed",
+                  "node": "node_542de672d30723acd0b7cef5f257d875",
                   "payload": {
-                    "sessionId": "session_0000000000000000000000000000fa01",
-                    "setupDigest": "dc15df779dc36c9767c349b1cd2fb1f792bba7bdd8ae8a03ab064091ad6be9e5",
+                    "sessionId": "session_4dc185c34887497c94ffb16c6268dc56",
+                    "setupDigest": "7cc55a166cb8038b30b98bc2500e7b3b597d9bc857fa3432aaeb953d830ec263",
                     "state": "succeeded"
                   },
+                  "schemaVersion": "maia.event.v2",
+                  "seq": "21",
+                  "source": "session",
                   "subject": {
-                    "id": "session_0000000000000000000000000000fa01",
-                    "seq": "1",
+                    "id": "session_4dc185c34887497c94ffb16c6268dc56",
+                    "seq": "2",
                     "type": "session-worktree-setup"
                   },
+                  "ts": "2026-12-18T01:17:30.953Z",
                   "v": 1
                 },
                 {
+                  "id": "<redacted>",
                   "kind": "session.setup.completed",
+                  "node": "node_542de672d30723acd0b7cef5f257d875",
                   "payload": {
-                    "sessionId": "session_0000000000000000000000000000fa02",
-                    "setupDigest": "0d7fdf4583f19e6a713d65b8dc5410f79215c27af8ff1626da530037f5b683f3",
+                    "sessionId": "session_9f837c379a0d45b782cd88b8879dd504",
+                    "setupDigest": "59101342183fd868381df852042843c0054d88be025e898e5f507d2e094346dc",
                     "state": "succeeded"
                   },
+                  "schemaVersion": "maia.event.v2",
+                  "seq": "49",
+                  "source": "session",
                   "subject": {
-                    "id": "session_0000000000000000000000000000fa02",
-                    "seq": "1",
+                    "id": "session_9f837c379a0d45b782cd88b8879dd504",
+                    "seq": "2",
                     "type": "session-worktree-setup"
                   },
+                  "ts": "2026-12-18T01:17:38.005Z",
                   "v": 1
                 }
               ],
-              "method": "events.read",
+              "next": "ev1.<redacted>",
               "status": "ok"
             }
           }
@@ -72,22 +87,74 @@
       }
     ],
     [
-      "session show session_0000000000000000000000000000fa01",
+      "session show session_4dc185c34887497c94ffb16c6268dc56",
       {
         "body": {
           "ok": true,
           "result": {
             "command": "session.show",
             "result": {
+              "contextBreakdown": {
+                "basis": "reported",
+                "overestimated": true,
+                "segments": [
+                  {
+                    "basis": "estimated",
+                    "kind": "tools",
+                    "percent": 0.8,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "messages",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "tool_outputs",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  }
+                ],
+                "totalTokens": "<redacted>",
+                "windowTokens": "<redacted>"
+              },
               "method": "session.show",
               "session": {
-                "id": "session_0000000000000000000000000000fa01",
-                "revision": "7",
+                "createdAt": "2026-12-18T01:17:27.419Z",
+                "id": "session_4dc185c34887497c94ffb16c6268dc56",
+                "projectId": "project_1c6fe69cf61e49969d70fcb1df81759b",
+                "revision": "9",
                 "state": "running",
+                "updatedAt": "2026-12-18T01:17:32.229Z",
+                "workspaceId": "workspace_b7a21ad1b87a4abaab789c1fe12ba7f7",
+                "workspaceRevision": "3",
+                "activity": "idle",
+                "executor": {
+                  "connectionId": "connection_30d8ede6f98e44d5a5e60d6f3e77fcae",
+                  "kind": "codex-cli"
+                },
+                "heldTaskCount": 0,
+                "heldTasks": [],
+                "latestTurnId": "turn_839d8a699bb440ac96b214f9ededf716",
+                "latestTurnState": "completed",
+                "schemaVersion": 4,
+                "status": "done",
+                "title": "Reply with the single word medlar.",
+                "unread": true,
+                "wakeOnChildSettle": true,
                 "worktree": {
                   "baseRef": "HEAD",
-                  "branch": "maia/fake-first",
+                  "baseRevision": "3fd8ed9ba5fb012b12da610baf7a93c829d6b6f3",
+                  "branch": "maia/workspace_b7a21ad1b87a4abaab789c1fe12ba7f7",
                   "setup": "succeeded",
+                  "skills": [
+                    {
+                      "digest": "24471e20f3d68e2e65cb46662ea191eafb4fd2ccd08cda81fb585624c6e9325b",
+                      "name": "maia-worker"
+                    }
+                  ],
                   "state": "active"
                 }
               }
@@ -97,22 +164,74 @@
       }
     ],
     [
-      "session show session_0000000000000000000000000000fa02",
+      "session show session_9f837c379a0d45b782cd88b8879dd504",
       {
         "body": {
           "ok": true,
           "result": {
             "command": "session.show",
             "result": {
+              "contextBreakdown": {
+                "basis": "reported",
+                "overestimated": true,
+                "segments": [
+                  {
+                    "basis": "estimated",
+                    "kind": "tools",
+                    "percent": 0.8,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "messages",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  },
+                  {
+                    "basis": "estimated",
+                    "kind": "tool_outputs",
+                    "percent": 0,
+                    "tokens": "<redacted>"
+                  }
+                ],
+                "totalTokens": "<redacted>",
+                "windowTokens": "<redacted>"
+              },
               "method": "session.show",
               "session": {
-                "id": "session_0000000000000000000000000000fa02",
-                "revision": "7",
+                "createdAt": "2026-12-18T01:17:34.382Z",
+                "id": "session_9f837c379a0d45b782cd88b8879dd504",
+                "projectId": "project_1c6fe69cf61e49969d70fcb1df81759b",
+                "revision": "9",
                 "state": "running",
+                "updatedAt": "2026-12-18T01:17:39.178Z",
+                "workspaceId": "workspace_d13f87814dcc46ce98bac94208d3c39c",
+                "workspaceRevision": "3",
+                "activity": "idle",
+                "executor": {
+                  "connectionId": "connection_30d8ede6f98e44d5a5e60d6f3e77fcae",
+                  "kind": "codex-cli"
+                },
+                "heldTaskCount": 0,
+                "heldTasks": [],
+                "latestTurnId": "turn_79f1615d36744993b8c7c4edd6134989",
+                "latestTurnState": "completed",
+                "schemaVersion": 4,
+                "status": "done",
+                "title": "Reply with the single word medlar.",
+                "unread": true,
+                "wakeOnChildSettle": true,
                 "worktree": {
                   "baseRef": "HEAD",
-                  "branch": "maia/fake-second",
+                  "baseRevision": "7be1d341996ebbd693e135bbf23aa3224f150852",
+                  "branch": "maia/workspace_d13f87814dcc46ce98bac94208d3c39c",
                   "setup": "succeeded",
+                  "skills": [
+                    {
+                      "digest": "24471e20f3d68e2e65cb46662ea191eafb4fd2ccd08cda81fb585624c6e9325b",
+                      "name": "maia-worker"
+                    }
+                  ],
                   "state": "active"
                 }
               }

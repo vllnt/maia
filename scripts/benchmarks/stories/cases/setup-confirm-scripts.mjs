@@ -6,14 +6,11 @@ import { copied } from "../verifier-cases.mjs";
 
 /**
  * The setup-confirm-scripts verifier's cases. Its record and world
- * (`scripts/fixtures/bench-stories/setup-confirm-scripts.json`) are
- * hand-written from the protocol's `session.setup.preview` and
- * `session.setup.confirm` results, the CLI's `--json` envelope and the
- * public event read, with plainly fake IDs and digests, until a
- * `canary-verify` run with recording on records the story; that recording
- * replaces them. The failures change the fields the verifier reads and no
- * other, and take the Session IDs and digests from the record, so they
- * hold on whatever a later run records.
+ * (`scripts/fixtures/bench-stories/setup-confirm-scripts.json`) are the
+ * redacted record and replies of a `canary-verify` run with recording on,
+ * against 0.1.0-canary.453. The failures change the fields the verifier
+ * reads and no other, and take the Session IDs and digests from the
+ * record, so they hold on whatever a later run records.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").Reply} Reply

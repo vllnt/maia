@@ -2105,12 +2105,11 @@ answers first and ends the server 5 seconds later fails it, and so
 does a stop that goes out once the start failed on its own.
 `cases/setup-confirm-scripts.mjs` holds the setup-confirm-scripts
 verifier's cases, on the record and replies in
-`scripts/fixtures/bench-stories/setup-confirm-scripts.json`, written by
-hand from the protocol's preview and confirm results, the CLI's `--json`
-envelope and the public event read until a `canary-verify` run with
-`record` on records the story. The verifier passes on them and fails, for
-its own reason, on a run before #620: each confirm exited 64 with "The
-piped preview is invalid", each resume refused, each setup `pending` and
+`scripts/fixtures/bench-stories/setup-confirm-scripts.json`, which a
+`canary-verify` run with `record` on took from 0.1.0-canary.453. The
+verifier passes on them and fails, for its own reason, on a run
+before #620: each confirm exited 64 with "The piped preview is
+invalid", each resume refused, each setup `pending` and
 no setup outcome; on the `--yes` confirm alone refused that way; on a
 preview with another exit, no answer, another method or Session, the
 setup approved already, no setup, dev or teardown command, one naming
