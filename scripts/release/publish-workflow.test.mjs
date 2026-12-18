@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
-import { fileURLToPath, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import { parse } from "yaml";
 
@@ -2158,6 +2158,76 @@ void test("keeps the macOS app out of the npm path: no npm job waits for it, and
       }),
       false,
       job,
+    );
+  });
+});
+
+/** The program `installedImports` runs: it walks a module's imports. */
+const IMPORT_WALK = `import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { SourceTextModule } from "node:vm";
+const seen = new Set();
+const found = [];
+const visit = (url) => {
+  if (seen.has(url)) return;
+  seen.add(url);
+  const text = readFileSync(new URL(url), "utf8");
+  const module = new SourceTextModule(
+    url.endsWith(".ts") ? stripTypeScriptTypes(text) : text,
+    { identifier: url },
+  );
+  module.moduleRequests.forEach(({ specifier }) => {
+    if (/^[.]{1,2}\\//u.test(specifier)) visit(new URL(specifier, url).href);
+    else if (!specifier.startsWith("node:")) found.push(specifier);
+  });
+};
+visit(process.argv[1]);
+process.stdout.write(JSON.stringify(found));`;
+
+/**
+ * The imports a script reaches, through its relative imports, that need an
+ * install: anything but `node:`. Node parses each module, stripping a
+ * TypeScript file's types as it does when it runs one, without running it,
+ * so a specifier inside a string, such as a probe's source, is not one.
+ * @param {string} script
+ */
+const installedImports = (script) => {
+  const walk = spawnSync(
+    process.execPath,
+    [
+      "--experimental-vm-modules",
+      "--no-warnings",
+      "--input-type=module",
+      "--eval",
+      IMPORT_WALK,
+      pathToFileURL(script).href,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(walk.status, 0, walk.stderr);
+  return /** @type {unknown} */ (JSON.parse(walk.stdout));
+};
+
+void test("a release job that installs no dependencies runs scripts that import only Node", () => {
+  // test-linux and verify run the lifecycle check on a bare checkout; a
+  // package import there fails when a release publishes, and no earlier.
+  const scripts = Object.keys(requireRecord(workflow.jobs))
+    .filter(
+      (name) => !commandsOf(name).some((run) => run.includes("pnpm install")),
+    )
+    .flatMap((name) =>
+      commandsOf(name).flatMap((run) =>
+        [...run.matchAll(/[\w./-]*scripts\/[\w./-]+\.mjs/gu)].map(
+          ([path]) => path,
+        ),
+      ),
+    );
+  assert.ok(scripts.includes("scripts/release/installed-lifecycle.mjs"));
+  [...new Set(scripts)].forEach((script) => {
+    assert.deepEqual(
+      installedImports(join(repositoryRoot, script)),
+      [],
+      script,
     );
   });
 });

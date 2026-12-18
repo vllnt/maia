@@ -21,11 +21,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { parse, stringify } from "yaml";
-
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun } from "../dev/environment.mjs";
 import { findSecrets } from "../hooks/staged-guard.mjs";
 
+import { installWorkspace, repositoryPolicy } from "./install-policy.mjs";
 import {
   ambientCredentials,
   RELEASE_PACKAGES,
@@ -337,35 +336,6 @@ export const emitInstallProject = (root, directory) => {
 };
 
 /**
- * The repository's supply-chain policy that the shipped install keeps: its
- * overrides (the CVE fixes among them), allowBuilds, and the packages exempt
- * from a release age, with Maia's own. It leaves out minimumReleaseAge
- * itself, which would make a publish wait out each young transitive
- * release (an open owner question).
- * @param {Readonly<Record<string, unknown>>} workspace the parsed root pnpm-workspace.yaml
- */
-export const shippedPolicy = (workspace) => ({
-  allowBuilds: /** @type {Record<string, boolean>} */ (
-    workspace.allowBuilds ?? {}
-  ),
-  minimumReleaseAgeExclude: [
-    .../** @type {ReadonlyArray<string>} */ (
-      workspace.minimumReleaseAgeExclude ?? []
-    ),
-    "@maiaos/*",
-  ],
-  overrides: /** @type {Record<string, string>} */ (workspace.overrides ?? {}),
-});
-
-/** The repository's parsed root pnpm-workspace.yaml. */
-const rootWorkspace = () => {
-  const workspace = /** @type {unknown} */ (
-    parse(readFileSync(join(repositoryRoot, "pnpm-workspace.yaml"), "utf8"))
-  );
-  return /** @type {Record<string, unknown>} */ (workspace);
-};
-
-/**
  * A pnpm project that depends on, and overrides, every release package. It
  * clones or copies files: pnpm hard-links them on ext4, and the Node refuses
  * a process host with a second hard link. `packageManager` names the pnpm
@@ -374,30 +344,24 @@ const rootWorkspace = () => {
  * instead of failing the Node's version check. `overrides` pins packages the
  * project does not depend on directly too, as the release's own tarballs,
  * beside the repository's own overrides and build and age rules
- * (`shippedPolicy`): the install resolves without a lockfile, so without
- * them a user's tree took the unpatched releases the repository overrides.
+ * (`install-policy.mjs`): the install resolves without a lockfile, so
+ * without them a user's tree took the unpatched releases the repository
+ * overrides.
  * @param {string} root @param {Record<string, string>} dependencies
- * @param {Record<string, string>} [overrides]
+ * @param {Readonly<{ overrides?: Record<string, string>; policy?: import("./install-policy.mjs").ShippedPolicy }>} [options]
+ * the release pins (the dependencies, unless given) and the shipped policy
+ * (the repository's, unless given)
  */
-export const writeInstallProject = (
-  root,
-  dependencies,
-  overrides = dependencies,
-) => {
+export const writeInstallProject = (root, dependencies, options = {}) => {
+  const { overrides = dependencies, policy = repositoryPolicy() } = options;
   mkdirSync(root);
   writeFileSync(
     join(root, "package.json"),
     `${JSON.stringify({ dependencies, name: "maia-install-check", packageManager: `pnpm@${REQUIRED_PNPM_VERSION}`, private: true, version: "0.0.0" })}\n`,
   );
-  const policy = shippedPolicy(rootWorkspace());
   writeFileSync(
     join(root, "pnpm-workspace.yaml"),
-    stringify({
-      allowBuilds: policy.allowBuilds,
-      minimumReleaseAgeExclude: policy.minimumReleaseAgeExclude,
-      overrides: { ...policy.overrides, ...overrides },
-      packageImportMethod: "clone-or-copy",
-    }),
+    installWorkspace(policy, overrides),
   );
 };
 
@@ -1252,7 +1216,7 @@ export const assertNodeAloneRunsItsCli = async (home, input) => {
   writeInstallProject(
     root,
     { ["@maiaos/node"]: pins["@maiaos/node"] ?? input.version },
-    pins,
+    { overrides: pins },
   );
   if (input.directory !== undefined) stageTarballs(root, input.directory);
   await pnpmInstall(root, input.directory === undefined ? installRetries : 0);

@@ -22,6 +22,7 @@ import { parse } from "yaml";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 
+import { shippedPolicy } from "./install-policy.mjs";
 import {
   assertBundledCli,
   assertInstalledAgent,
@@ -387,8 +388,10 @@ void test("installs one package alone with every release package still pinned to
     root,
     { ["@maiaos/sdk"]: `file:${sdk}` },
     {
-      ["@maiaos/protocol"]: `file:${protocol}`,
-      ["@maiaos/sdk"]: `file:${sdk}`,
+      overrides: {
+        ["@maiaos/protocol"]: `file:${protocol}`,
+        ["@maiaos/sdk"]: `file:${sdk}`,
+      },
     },
   );
   pnpm(work, root, ["install", "--offline", "--ignore-scripts"]);
@@ -484,6 +487,17 @@ void test("installs by clone or copy, never a hard link the Node refuses", (cont
   );
 });
 
+/**
+ * @param {string} root a project's folder
+ * @returns {Record<string, unknown>}
+ */
+const readWorkspace = (root) => {
+  const workspace = /** @type {unknown} */ (
+    parse(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"))
+  );
+  return /** @type {Record<string, unknown>} */ (workspace);
+};
+
 void test("the shipped install keeps every override, allowBuilds and release-age exemption of the repository", (context) => {
   // The install resolves without a lockfile and ships the lockfile it got:
   // canary.458 shipped tar 7.5.24, undici 8.10.2, minimatch 10.2.6 and
@@ -495,27 +509,27 @@ void test("the shipped install keeps every override, allowBuilds and release-age
   const root = join(work, "project");
   const pins = { ["@maiaos/protocol"]: "file:/protocol.tgz" };
   writeInstallProject(root, pins);
-  const written = /** @type {Record<string, unknown>} */ (
-    parse(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"))
-  );
-  const repository = /** @type {Record<string, unknown>} */ (
-    parse(readFileSync(join(repositoryRoot, "pnpm-workspace.yaml"), "utf8"))
-  );
+  const written = readWorkspace(root);
+  const repository = readWorkspace(repositoryRoot);
   const overrides = /** @type {Record<string, string>} */ (written.overrides);
   Object.entries(
     /** @type {Record<string, string>} */ (repository.overrides),
   ).forEach(([id, spec]) => {
     assert.equal(overrides[id], spec, `the shipped install drops ${id}`);
   });
+  assert.equal(overrides["tar@<8.0.2"], "8.0.2");
+  assert.equal(overrides["@google/genai>ws"], "8.23.0");
   assert.equal(overrides["@maiaos/protocol"], "file:/protocol.tgz");
   assert.deepEqual(written.allowBuilds, repository.allowBuilds);
+  // Development tools' exemptions stay home; Maia's own packages join.
+  const developmentOnly = new Set(["scriptc", "@scriptc/*", "@vllnt/*"]);
   assert.deepEqual(written.minimumReleaseAgeExclude, [
     .../** @type {ReadonlyArray<string>} */ (
       repository.minimumReleaseAgeExclude
-    ),
+    ).filter((pattern) => !developmentOnly.has(pattern)),
     "@maiaos/*",
   ]);
-  // Owner question: a release age on the shipped install changes publishing.
+  // The owner's call: no release age on the shipped install.
   assert.equal(written.minimumReleaseAge, undefined);
 });
 
@@ -655,6 +669,81 @@ void test("emits one install project that freezes the same tree elsewhere under 
   assert.ok(
     existsSync(join(dirname(installedSdk), "protocol", "package.json")),
   );
+});
+
+/**
+ * Packs a plain package into `directory` as `<name>-2.0.0.tgz`.
+ * @param {string} work @param {string} directory @param {string} name
+ */
+const packLeaf = (work, directory, name) => {
+  const source = join(work, `${name}-source`);
+  mkdirSync(source);
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({ name, version: "2.0.0" }),
+  );
+  pnpm(work, source, ["pack", "--pack-destination", directory]);
+};
+
+/** @param {string} from a scoped package's real path @param {string} name */
+const siblingVersion = (from, name) => {
+  const path = join(dirname(dirname(from)), name, "package.json");
+  return /** @type {{ version?: string }} */ (
+    parseLifecycleJson(readFileSync(path, "utf8"), path)
+  ).version;
+};
+
+/**
+ * The release fixtures, with protocol on leaf 1.0.0 and sdk on twig 1.0.0,
+ * beside leaf and twig 2.0.0 and no 1.0.0 of either.
+ * @param {string} work
+ */
+const selectorFixture = (work) => {
+  const directory = join(work, "artifacts");
+  mkdirSync(directory);
+  packLeaf(work, directory, "leaf");
+  packLeaf(work, directory, "twig");
+  [
+    packFixture(work, "protocol", { leaf: "1.0.0" }),
+    packFixture(work, "sdk", { ["@maiaos/protocol"]: "1.0.0", twig: "1.0.0" }),
+  ].forEach((tarball) => {
+    copyFileSync(tarball, join(directory, basename(tarball)));
+  });
+  return {
+    directory,
+    specs: {
+      ["@maiaos/protocol"]: tarballSpec("maiaos-protocol-1.0.0.tgz"),
+      ["@maiaos/sdk"]: tarballSpec("maiaos-sdk-1.0.0.tgz"),
+    },
+  };
+};
+
+void test("a shipped override by range or by parent reaches the frozen install", (context) => {
+  // canary.458 shipped the releases the repository overrides by range
+  // (tar@<8.0.2) and by parent (@google/genai>ws). Here neither leaf@1.0.0
+  // nor twig@1.0.0 exists, so the offline install needs both overrides.
+  const work = mkdtempSync(join(tmpdir(), "maia-selectors-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const fixture = selectorFixture(work);
+  const first = join(work, "first");
+  writeInstallProject(first, fixture.specs, {
+    policy: shippedPolicy({
+      overrides: {
+        ["@maiaos/sdk>twig"]: tarballSpec("twig-2.0.0.tgz"),
+        ["leaf@<2.0.0"]: tarballSpec("leaf-2.0.0.tgz"),
+      },
+    }),
+  });
+  stageTarballs(first, fixture.directory);
+  pnpm(work, first, ["install", "--offline", "--ignore-scripts"]);
+  emitInstallProject(first, fixture.directory);
+  const project = installFrozenElsewhere(work, fixture);
+  const protocol = realpathSync(packageFile(project, "protocol", "."));
+  const sdk = realpathSync(packageFile(project, "sdk", "."));
+  assert.equal(siblingVersion(protocol, "leaf"), "2.0.0");
+  assert.equal(siblingVersion(sdk, "twig"), "2.0.0");
 });
 
 void test("checks every installed package and the maia it runs", (context) => {
