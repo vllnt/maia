@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 51 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 53 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -2004,6 +2004,39 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   published canary with #587 gave and plant the same run through
   0.1.0-canary.433, published before #587, which fails it. The clock
   (`updater-state`) runs from `maia node start` to the verifier's pass.
+- `webhook-loopback` (no row; the proof of #646): on two default Nodes
+  with the stand-in, the runner (`webhook-loopback.mjs`) gives the
+  story's Node a plainly fake signing value in a
+  `MAIA_WEBHOOK_SECRET_` variable and serves one receiver on
+  127.0.0.1. As the person on the Node's machine it adds three webhooks
+  to that receiver and sends each a test event (`maia webhooks test`):
+  one at the loopback address and one at `localhost`, both without
+  `--allow-private`, and one at the loopback address with it. The Node
+  then listens on a private address (`maia node reach enable`) and mints
+  an operator code; the second Node's CLI redeems it and, as that paired
+  operator, previews and then confirms a webhook that allows private
+  addresses, and previews one to a public name. The runner records each
+  command's exit, and its error's code and message or its answer, the
+  human `maia webhooks list`, and each request the receiver took: its
+  path, its delivery ID and whether its signature verifies with the
+  story's value; never the value. The verifier
+  (`stories/verifiers/webhook-loopback.mjs`) checks the record against
+  the webhooks page ("Where a webhook may send"): the operator's preview
+  and confirmation both exit 77 with `role_denied` in the Node's words,
+  and its public preview passes; the receiver took one request, the
+  allowed webhook's test, a signed POST to its path. It then asks the
+  Node: each refused test is dead after one attempt as
+  `address_refused` and listed by `--failed`, the allowed one is
+  delivered after one attempt, the Node holds the owner's three
+  webhooks alone, the allowed one alone allowing private addresses, and
+  the human list shows `address_refused` in its LAST ERROR column for
+  each refused webhook and an empty cell for the allowed one. Its cases
+  (`stories/cases/webhook-loopback.mjs`) replay the record of
+  0.1.0-canary.463, plant a mistake for each check, and plant the same
+  run through 0.1.0-canary.461, published before #646, where the
+  receiver took all three tests and the operator's webhook was added,
+  which fails it. The clock (`webhook-loopback`) runs from the first
+  add to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -2443,11 +2476,11 @@ By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `clie
 `parallel-sessions`, `preview-stop`, `provider-connect`, `reach-loopback-only`,
 `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
-`secrets`, `self-setup`, `session-worktrees`, `setup-confirm-scripts`,
+`secrets`, `secrets-echo`, `self-setup`, `session-worktrees`, `setup-confirm-scripts`,
 `setup-file`,
 `start-and-send`, `steer`,
-`team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
-and `resume-after-kill`, with fewer
+`team-roles`, `update-keeps-two`, `updater-state`, `webhook-loopback`,
+`resume-after-restart` and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than
