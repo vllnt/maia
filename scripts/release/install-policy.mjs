@@ -40,6 +40,18 @@ const refuse = (where, why) =>
   new Error(`pnpm-workspace.yaml ${where}: ${why}`);
 
 /**
+ * Plain scalars a YAML 1.2 parser reads as null, a boolean or a number, not
+ * as a string. A version such as 8.0.2 matches none of them.
+ */
+const NOT_A_STRING = [
+  /^(?:~|null|Null|NULL)$/u,
+  /^(?:true|True|TRUE|false|False|FALSE)$/u,
+  /^[-+]?(?:\.\d+|\d+(?:\.\d*)?)(?:[eE][-+]?\d+)?$/u,
+  /^(?:0o[0-7]+|0x[\da-fA-F]+)$/u,
+  /^(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/u,
+];
+
+/**
  * A double-quoted YAML scalar, which reads as JSON in the forms it takes here.
  * @param {string} text @param {string} where
  * @returns {unknown}
@@ -57,7 +69,7 @@ const parseQuoted = (text, where) => {
  * @param {string} text @param {string} where
  */
 const scalar = (text, where) => {
-  if (text === "" || /^[!&*>@`{|[\]%]/u.test(text)) {
+  if (text === "" || /^[!&*>?@`{|[\]%~]/u.test(text)) {
     throw refuse(where, `"${text}" is not a plain or quoted scalar`);
   }
   if (text.startsWith('"')) {
@@ -72,6 +84,12 @@ const scalar = (text, where) => {
   }
   if (/\s#|: |^-\s/u.test(text)) {
     throw refuse(where, `"${text}" holds a comment or a nested value`);
+  }
+  if (/\s$/u.test(text)) {
+    throw refuse(where, `"${text}" ends in whitespace`);
+  }
+  if (NOT_A_STRING.some((literal) => literal.test(text))) {
+    throw refuse(where, `"${text}" is not a string to a YAML parser; quote it`);
   }
   return text;
 };
@@ -97,21 +115,27 @@ const blockLines = (lines, start) => {
 };
 
 /** @param {string} name @param {ReadonlyArray<string>} entries */
-const mapping = (name, entries) =>
-  Object.fromEntries(
+const mapping = (name, entries) => {
+  /** @type {Set<string>} */
+  const keys = new Set();
+  return Object.fromEntries(
     entries.map((entry) => {
       const match =
         /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#][^:]*?): (.*)$/u.exec(
           entry,
         );
       if (match === null) throw refuse(name, `"${entry}" is not key: value`);
-      const value = scalar(match[2] ?? "", name);
+      const key = scalar(match[1] ?? "", name);
+      if (keys.has(key)) throw refuse(name, `${key} appears twice`);
+      keys.add(key);
+      const text = match[2] ?? "";
       return [
-        scalar(match[1] ?? "", name),
-        /^(?:true|false)$/u.test(match[2] ?? "") ? value === "true" : value,
+        key,
+        /^(?:true|false)$/u.test(text) ? text === "true" : scalar(text, name),
       ];
     }),
   );
+};
 
 /** @param {string} name @param {ReadonlyArray<string>} entries */
 const sequence = (name, entries) =>
@@ -160,12 +184,22 @@ const isPlainObject = (value) => {
   return prototype === Object.prototype || prototype === null;
 };
 
+/** pnpm's parent-to-child delimiter in an override key, at its second character. */
+const STEP = /[^ |@]>/u;
+
 /**
- * The package an override key replaces: the last `>` step, without its range.
+ * The package an override key replaces, read as pnpm reads it: the step
+ * after the first `>` that follows neither `@`, a space nor `|`, so a `>` in
+ * a range (`tar@>=7.0.0 <8.0.2`) stays in it; then the name without its
+ * range. It refuses a key with a second parent rather than guess.
  * @param {string} key
  */
 const overrideTarget = (key) => {
-  const step = key.split(">").at(-1) ?? "";
+  const delimiter = key.search(STEP);
+  const step = delimiter === -1 ? key : key.slice(delimiter + 2);
+  if (STEP.test(step)) {
+    throw refuse("overrides", `${key} names more than one parent`);
+  }
   const at = step.indexOf("@", step.startsWith("@") ? 1 : 0);
   return at === -1 ? step : step.slice(0, at);
 };

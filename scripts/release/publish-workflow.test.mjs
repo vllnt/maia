@@ -2208,21 +2208,35 @@ const installedImports = (script) => {
   return /** @type {unknown} */ (JSON.parse(walk.stdout));
 };
 
-void test("a release job that installs no dependencies runs scripts that import only Node", () => {
-  // test-linux and verify run the lifecycle check on a bare checkout; a
-  // package import there fails when a release publishes, and no earlier.
-  const scripts = Object.keys(requireRecord(workflow.jobs))
-    .filter(
-      (name) => !commandsOf(name).some((run) => run.includes("pnpm install")),
-    )
-    .flatMap((name) =>
-      commandsOf(name).flatMap((run) =>
-        [...run.matchAll(/[\w./-]*scripts\/[\w./-]+\.mjs/gu)].map(
-          ([path]) => path,
-        ),
+/**
+ * The commands a job runs before its first `pnpm install`, with the part of
+ * the installing command before it; every command of a job without one.
+ * @param {string} name
+ */
+const preInstallCommands = (name) => {
+  const commands = commandsOf(name);
+  const install = commands.findIndex((run) => run.includes("pnpm install"));
+  if (install === -1) return commands;
+  const installing = commands[install] ?? "";
+  return [
+    ...commands.slice(0, install),
+    installing.slice(0, installing.indexOf("pnpm install")),
+  ];
+};
+
+void test("a release job runs no script that imports a package before it installs them", () => {
+  // test-linux and verify run the lifecycle check on a bare checkout, and
+  // plan runs the identifier scan before its install; a package import
+  // there fails when a release publishes, and no earlier.
+  const scripts = Object.keys(requireRecord(workflow.jobs)).flatMap((name) =>
+    preInstallCommands(name).flatMap((run) =>
+      [...run.matchAll(/[\w./-]*scripts\/[\w./-]+\.mjs/gu)].map(
+        ([path]) => path,
       ),
-    );
+    ),
+  );
   assert.ok(scripts.includes("scripts/release/installed-lifecycle.mjs"));
+  assert.ok(scripts.includes("scripts/quality/genericity.mjs"));
   [...new Set(scripts)].forEach((script) => {
     assert.deepEqual(
       installedImports(join(repositoryRoot, script)),

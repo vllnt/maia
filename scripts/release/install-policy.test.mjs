@@ -69,6 +69,62 @@ void test("refuses YAML forms it does not read rather than guess", () => {
   });
 });
 
+/** Plain values a YAML parser does not read as the same string. */
+const NOT_STRINGS = [
+  "8.0",
+  "8",
+  "+8",
+  "1e3",
+  "0x1F",
+  "0o17",
+  ".inf",
+  ".NaN",
+  "~",
+  "null",
+  "NULL",
+  "True",
+  "FALSE",
+  "? foo",
+  "8.0.2   ",
+];
+
+void test("refuses a repeated key", () => {
+  // A later handlebars line would otherwise shadow the advisory override.
+  assert.throws(
+    () =>
+      readPolicyBlocks(
+        "overrides:\n  handlebars: 4.7.10\n  handlebars: 4.7.8\n",
+      ),
+    /handlebars appears twice/u,
+  );
+  assert.throws(
+    () => readPolicyBlocks('overrides:\n  tar: 8.0.2\n  "tar": 7.5.24\n'),
+    /tar appears twice/u,
+  );
+});
+
+void test("refuses a plain scalar a YAML parser reads as null, a boolean or a number", () => {
+  NOT_STRINGS.forEach((value) => {
+    const text = `overrides:\n  tar: ${value}\n`;
+    assert.throws(() => readPolicyBlocks(text), /pnpm-workspace\.yaml/u, text);
+  });
+  ["? tar: 8.0.2", "~: 8.0.2"].forEach((entry) => {
+    const text = `overrides:\n  ${entry}\n`;
+    assert.throws(() => readPolicyBlocks(text), /pnpm-workspace\.yaml/u, text);
+  });
+  assert.throws(
+    () => readPolicyBlocks("minimumReleaseAgeExclude:\n  - true\n"),
+    /pnpm-workspace\.yaml/u,
+  );
+  // Versions, ranges and quoted literals stay strings, as a parser reads them.
+  assert.deepEqual(
+    readPolicyBlocks(
+      'overrides:\n  tar: 8.0.2\n  "glob@>=9.0.0 <14.0.6": 14.0.6\n  ws: "8"\n',
+    ).overrides,
+    { ["glob@>=9.0.0 <14.0.6"]: "14.0.6", tar: "8.0.2", ws: "8" },
+  );
+});
+
 void test("fails closed on missing, empty or malformed overrides", () => {
   [
     { overrides: {} },
@@ -89,24 +145,44 @@ void test("fails closed on missing, empty or malformed overrides", () => {
   );
 });
 
+/** Override keys whose target is a release package. */
+const RELEASE_PACKAGE_KEYS = [
+  "@maiaos/protocol",
+  "@maiaos/protocol@<2.0.0",
+  "@maiaos/sdk>@maiaos/protocol",
+  "some-tool>@maiaos/cli@1",
+  // A `>` in a range is not pnpm's parent delimiter.
+  "@maiaos/protocol@>=1.0.0 <2.0.0",
+  "@maiaos/protocol@>0.0.0",
+  "@maiaos/sdk>@maiaos/protocol@>=1.0.0",
+  "@maiaos/protocol@1.0.0 || >1.5.0",
+];
+
 void test("refuses an override that would replace a release package, through any selector", () => {
-  [
-    "@maiaos/protocol",
-    "@maiaos/protocol@<2.0.0",
-    "@maiaos/sdk>@maiaos/protocol",
-    "some-tool>@maiaos/cli@1",
-  ].forEach((key) => {
+  RELEASE_PACKAGE_KEYS.forEach((key) => {
     assert.throws(
       () => shippedPolicy({ ...valid, overrides: { [key]: "1.0.0" } }),
       /release package/u,
       key,
     );
   });
+  assert.throws(
+    () =>
+      shippedPolicy({
+        ...valid,
+        overrides: { ["some-tool>other>@maiaos/protocol"]: "1.0.0" },
+      }),
+    /more than one parent/u,
+  );
   // A release package as the parent of a replaced dependency is fine.
-  assert.deepEqual(
-    shippedPolicy({ ...valid, overrides: { ["@maiaos/sdk>ws"]: "8.23.1" } })
-      .overrides,
-    { ["@maiaos/sdk>ws"]: "8.23.1" },
+  ["@maiaos/sdk>ws", "@maiaos/sdk@>=1.0.0>ws@>=8.0.0 <8.23.0"].forEach(
+    (key) => {
+      assert.deepEqual(
+        shippedPolicy({ ...valid, overrides: { [key]: "8.23.1" } }).overrides,
+        { [key]: "8.23.1" },
+        key,
+      );
+    },
   );
 });
 

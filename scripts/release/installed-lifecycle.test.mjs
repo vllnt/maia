@@ -488,6 +488,17 @@ void test("installs by clone or copy, never a hard link the Node refuses", (cont
 });
 
 /**
+ * The allowBuilds entries a shipped install keeps: the refusals alone.
+ * @param {unknown} allowBuilds
+ */
+const refusals = (allowBuilds) =>
+  Object.fromEntries(
+    Object.entries(/** @type {Record<string, unknown>} */ (allowBuilds)).filter(
+      ([, allowed]) => allowed === false,
+    ),
+  );
+
+/**
  * @param {string} root a project's folder
  * @returns {Record<string, unknown>}
  */
@@ -520,7 +531,7 @@ void test("the shipped install keeps every override, allowBuilds and release-age
   assert.equal(overrides["tar@<8.0.2"], "8.0.2");
   assert.equal(overrides["@google/genai>ws"], "8.23.0");
   assert.equal(overrides["@maiaos/protocol"], "file:/protocol.tgz");
-  assert.deepEqual(written.allowBuilds, repository.allowBuilds);
+  assert.deepEqual(written.allowBuilds, refusals(repository.allowBuilds));
   // Development tools' exemptions stay home; Maia's own packages join.
   const developmentOnly = new Set(["scriptc", "@scriptc/*", "@vllnt/*"]);
   assert.deepEqual(written.minimumReleaseAgeExclude, [
