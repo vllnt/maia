@@ -612,9 +612,10 @@ const prunedLine = (pruned: PruneReport | undefined): string =>
         pruned.skipped === undefined ? "" : `${pruned.skipped}\n`,
       ].join("");
 
-/** The end of a line that says the command changed nothing, unless the clean-up removed versions, which the next line lists. */
+/** The end of a line that says the command changed nothing, unless the clean-up removed or moved aside versions, which the next lines list. */
 const unchangedEnd = (pruned: PruneReport | undefined): string =>
-  pruned === undefined || pruned.removed.length === 0
+  pruned === undefined ||
+  (pruned.removed.length === 0 && pruned.failed.length === 0)
     ? "; nothing was changed."
     : ".";
 
