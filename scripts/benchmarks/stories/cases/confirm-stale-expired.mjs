@@ -5,13 +5,12 @@ import { fileURLToPath } from "node:url";
 import { changedIn, copied, recordedIn, resultIn } from "../verifier-cases.mjs";
 
 /**
- * The confirm-stale-expired verifier's cases. No canary run has recorded
- * this story yet, so its world
+ * The confirm-stale-expired verifier's cases. Its world
  * (`scripts/fixtures/bench-stories/confirm-stale-expired.json`) holds
- * hand-written replies in the shape `confirm-before-change.json` recorded
- * from a canary, with plainly fake IDs, digests and proofs, each call
- * keyed `<arguments>#<n>` for its nth call. Its previews' expiries lie in
- * the past, so the verifier waits nothing on it. The failures change the
+ * every reply the verifier read in a canary-verify run of this story on
+ * 0.1.0-canary.458, each call keyed `<arguments>#<n>` for its nth call,
+ * with each preview's proof replaced by a plainly fake one. Its previews'
+ * expiries lie in the past, so the verifier waits nothing on it. The failures change the
  * fields the verifier reads and no other, and take each ID from the world.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure

@@ -2239,11 +2239,10 @@ a preview, a confirm or a resume, or naming one Session twice. Removing
 any one of the verifier's 29 checks fails a case.
 `cases/confirm-stale-expired.mjs` holds the confirm-stale-expired
 verifier's cases, on replies in
-`scripts/fixtures/bench-stories/confirm-stale-expired.json`. No canary
-run has recorded the story yet, so these are hand-written in the shape
-the confirm-before-change replies recorded, with fake IDs, digests and
-proofs, each call keyed by its nth call, and previews whose expiry has
-passed. The verifier passes on them and fails, for its own reason, on
+`scripts/fixtures/bench-stories/confirm-stale-expired.json`: every
+reply the verifier read in a canary-verify run of the story on
+0.1.0-canary.458, each call keyed by its nth call, with each preview's
+proof replaced by a fake one; the previews' expiry has passed. The verifier passes on them and fails, for its own reason, on
 either refused confirmation served, refused with another code or other
 words, or giving no answer; on either Project archived, moved a
 revision on or renamed by a refusal, the other Project changed, or a
