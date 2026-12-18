@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 48 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 49 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1788,6 +1788,55 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `0.153.0-alpha.1`, which sorts below 0.153.0, and a symlink swapped
   in between the Node's resolution and the plan. The clock
   (`codex-version`) runs from the Node's start to the verifier's pass.
+- `gateway-account` (row setup.providers, a partial proof): a person
+  adds a custom gateway with an API key and checks it is ready. On a
+  default Node, the runner (`gateway-account.mjs`) starts a stand-in
+  gateway on `127.0.0.1` that answers `GET /v1/models` with two fake
+  models when the request carries the planted key as a bearer token,
+  and 401 otherwise; it records each request's method, path, the
+  Authorization header's scheme and whether the header matched, never
+  its value. `maia login gateway` must refuse seven inputs, each with
+  exit 64 and `invalid_argument` on standard error and nothing on
+  standard output: a base URL ending in `/v1` ("Leave '/v1' out of
+  '--base-url'"), both key sources ("not both"), and, in the words that
+  start "Invalid gateway", a base URL with a query, http to a host off
+  the loopback, a key variable outside `MAIA_GATEWAY_API_KEY`, a key of
+  seven characters and a name with an upper-case letter. Each but the
+  one off the loopback names the stand-in, so a request sent before the
+  refusal would reach its log. Then it creates `gw` with a plainly fake
+  key on standard input and a fixed command ID: exit 0, delivery `new`,
+  executor `gateway`, enabled at revision 1, key custody `stored` and a
+  succeeded receipt that names the command, `connection.gateway.create`,
+  the Connection and revision 1. The same command ID again, sent with
+  another fake key, replays it: the same Connection at revision 1,
+  delivery `duplicate`, custody `kept` and the same receipt. `gw` under
+  another command ID is refused with exit 70, `storage_conflict` and "A
+  connection with this name". A second account, `team-b`, names
+  `MAIA_GATEWAY_API_KEY_TEAM_B`, which the Node does not read to create
+  it, and answers with that name, custody `referenced` and its own
+  receipt. `maia connection list` holds one `gw`, the Connection
+  created, with the stand-in's base URL, and `team-b` with its variable;
+  `maia connection show gw` shows the same Connection and base URL.
+  `maia connection models list --connection gw` lists the stand-in's
+  models for that Connection, and the stand-in saw exactly one request,
+  `GET /v1/models` with the first key as a bearer token: no refusal or
+  creation reached it, and the replay did not replace the key. A
+  disable of `gw` at revision 1 leaves it disabled at revision 2, the
+  same at revision 1 again is refused with exit 75, `storage_conflict`
+  and "changed since the expected revision", and an enable at revision
+  2 leaves it enabled at revision 3, each change under its own command
+  ID with a succeeded receipt for the same Connection. Neither key may
+  appear in any stream of any command: the runner records each stream
+  scrubbed and, because a scrub hides a value under a credential's name,
+  whether either stream held a fake key before it. The verifier
+  (`stories/verifiers/gateway-account.mjs`) judges the record and reads
+  `connection list` again at the end: the `gw` created, enabled at
+  revision 3, and no key. Not proven here: a Session that runs through
+  the account's model proxy, a key read from the Node's environment at
+  launch, the web app's and the Desktop's forms, the private-network
+  listener's refusal, and a gateway over https. The clock
+  (`gateway-account`) runs from the stand-in's start to the verifier's
+  pass.
 - `updater-state` (no row; the proof of #587, a BREAK repair): the
   runner (`updater-state.mjs`) starts a sandboxed Node of the build
   under test with `maia node start`. It writes the default profile's
@@ -2016,6 +2065,32 @@ that the swapped one appends its line to its own file, that each answers
 `login status` as the original does, and that the silent one names its
 process, prints no version and ends on SIGTERM while it waits; and that a
 recorded stream that is no JSON loses a bearer value and the home folder.
+`cases/gateway-account.mjs` holds the gateway-account verifier's cases,
+on the record and replies in
+`scripts/fixtures/bench-stories/gateway-account.json`, which a
+`canary-verify` run with `record` on took from 0.1.0-canary.451. The
+verifier passes on them and fails, for its own reason, on each refusal
+that exited with another code, recorded no standard output or printed
+there, printed no refusal, refused with another code or without its
+words, or printed either key; a step that answered a Connection with no
+ID or an empty one, another Connection, another name or executor; a
+creation of another base URL, state, delivery or key custody; a
+receipt missing, not succeeded, or naming another or an empty command,
+another method, target or revision; a replay of another delivery or
+custody; a second account of another base URL or no key variable; a
+list with no `gw` or two, another `gw`, another base URL or no variable
+for `team-b`; a show of another base URL; a models read of another
+Connection, models other than the stand-in's or without IDs, or none it
+served; a stand-in that saw no request, more than the models read, or
+one that was not `GET /v1/models` with the key as a bearer token; a
+state change to the wrong state; a stale disable with another exit,
+code or words; a final list without an enabled `gw`, with another
+Connection or revision, with either key, or that does not answer; and a
+record missing a run, a key check, either key or the stand-in's base
+URL. `gateway-account.test.mjs` proves the stand-in answers the Node's
+path to the planted bearer, records whether the header matched without
+its value, refuses a wrong key, no key or another scheme with 401, and
+that a recorded command says it printed a key a scrub would hide.
 `stories/setup-file.test.mjs` runs the setup-file verifier on the
 runner's record and the replies its Node gave, recorded in
 `scripts/fixtures/bench-stories/setup-file.json` by a `canary-verify`
@@ -2156,7 +2231,7 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 
 By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
 `codex-version`, `confirm-before-change`, `first-run`, `fork`,
-`node-reach`, `node-settings`,
+`gateway-account`, `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
 `secrets`, `self-setup`, `session-worktrees`, `setup-file`,
