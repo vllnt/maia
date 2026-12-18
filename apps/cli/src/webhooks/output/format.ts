@@ -26,6 +26,7 @@ export type CliWebhooksResult = {
   readonly result: WebhooksResult;
 };
 
+/** The last delivery error stays beside the state, so a hook whose sends park shows why. */
 const hookLine = (hook: WebhookRecord): string =>
   tab([
     hook.id,
@@ -33,6 +34,7 @@ const hookLine = (hook: WebhookRecord): string =>
     hook.revision,
     cell(hook.spec.url),
     hook.spec.events.join(","),
+    hook.lastErrorClass ?? "",
   ]);
 
 const deliveryLine = (delivery: WebhookDelivery): string =>
@@ -90,6 +92,15 @@ const confirmLine = ({
 }: WebhooksChangeConfirmResult): string =>
   `${tab([webhook.id, webhook.state, webhook.revision, receipt.receiptId, delivery])}\n`;
 
+const HOOK_HEADERS = [
+  "WEBHOOK",
+  "STATE",
+  "REVISION",
+  "URL",
+  "EVENTS",
+  "LAST ERROR",
+];
+
 const DELIVERY_HEADERS = [
   "DELIVERY",
   "WEBHOOK",
@@ -106,7 +117,7 @@ export const formatWebhooksResult = ({ result }: CliWebhooksResult): string => {
       return withNextPage(
         formatRows(result.items, hookLine, {
           empty: "No webhooks.",
-          headers: ["WEBHOOK", "STATE", "REVISION", "URL", "EVENTS"],
+          headers: HOOK_HEADERS,
         }),
         result.nextCursor,
       );
