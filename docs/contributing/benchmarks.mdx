@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 48 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 49 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1160,6 +1160,41 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   browser tools with their network gate and limits, and computer use. A
   host that cannot run the sandbox blocks the story with the reason. The
   clock (`preview-stop`) runs from the first Session's create to the
+  verifier's verdict.
+- `setup-confirm-scripts` (row id.confirm, the proof of #620): on a
+  default Node, the Project commits `.maia/worktree.json` naming a setup
+  script, which marks the worktree it runs in, and a dev and a teardown
+  script, plainly fake, that never run here. A first coding Session
+  (`--base`) is refused until a person confirms the setup; the story
+  pipes `maia --json session setup apply <session> --dry-run` to
+  `maia session setup apply --confirm-stdin`, then resumes the Session.
+  It then commits a changed setup script, so the Project's confirmation
+  no longer covers the digest, and a second coding Session is refused
+  again until `maia session setup apply <session> --yes` confirms it,
+  then resumes. Before #620 both confirms exited 64 with "The piped
+  preview is invalid": the CLI sent the preview's `dev` and `teardown`
+  to the strict `session.setup.confirm`. The runner records what each
+  preview and confirm printed, scrubbed, and how each resume ended,
+  caught so a refusal still reaches the verifier. The verifier
+  (`stories/verifiers/setup-confirm-scripts.mjs`) reads the run's record
+  and the Node, as
+  [Confirm the script](../getting-started/session-worktrees.mdx#confirm-the-script)
+  promises: each preview exited 0, is `session.setup.preview` of its own
+  Session, unconfirmed, with a setup, a dev and a teardown command each
+  naming its script and listing its digest, and a digest of the whole,
+  the second other than the first; each confirm exited 0 with nothing on
+  standard error and is `session.setup.confirm` of its own Session with
+  the digest its preview showed, delivery `new` and a succeeded receipt
+  of that method targeting the Session; each Session answered once
+  resumed; the public event read (`maia events read`) holds one
+  succeeded `session.setup.completed` for each Session under the digest
+  confirmed for it; and `maia session show`
+  holds each setup `succeeded`. It proves the CLI confirm the
+  preview-stop story steps around. Not proven here, left to #620's unit
+  tests: `session fork` and `session switch` refusing a bot's proposal,
+  and `connection update` confirming against its own schema. A host that
+  cannot run the sandbox blocks the story with the reason. The clock
+  (`setup-confirm-scripts`) runs from the first Session's create to the
   verifier's verdict.
 - `fork`: on a default Node, a reading Session takes three turns. The
   story forks it after its second turn (`session fork --turn`) and asks
@@ -2068,6 +2103,29 @@ it against a stand-in CLI
 ends the server before it answers passes the verifier, and one that
 answers first and ends the server 5 seconds later fails it, and so
 does a stop that goes out once the start failed on its own.
+`cases/setup-confirm-scripts.mjs` holds the setup-confirm-scripts
+verifier's cases, on the record and replies in
+`scripts/fixtures/bench-stories/setup-confirm-scripts.json`, written by
+hand from the protocol's preview and confirm results, the CLI's `--json`
+envelope and the public event read until a `canary-verify` run with
+`record` on records the story. The verifier passes on them and fails, for
+its own reason, on a run before #620: each confirm exited 64 with "The
+piped preview is invalid", each resume refused, each setup `pending` and
+no setup outcome; on the `--yes` confirm alone refused that way; on a
+preview with another exit, no answer, another method or Session, the
+setup approved already, no setup, dev or teardown command, one naming
+another file or listing no digest of its script, or no digest of the
+whole; on a confirm with another exit, with its error's code and words,
+no answer, words on standard error, another method, another or an empty
+Session, another digest, delivery `duplicate`, or a receipt missing,
+failed, of another method or targeting another Session or type; on the
+second preview showing the first's digest; on a resume that did not
+answer; on an event read with no setup outcome of a Session, two of the
+first, one `failed` or under another digest, or a page that is not
+`ok` or does not answer; on a `session show` with a setup `pending` or
+`failed`, no worktree, or no answer; and on a record missing a Session,
+a preview, a confirm or a resume, or naming one Session twice. Removing
+any one of the verifier's 29 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -2159,7 +2217,8 @@ By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `clie
 `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,
-`secrets`, `self-setup`, `session-worktrees`, `setup-file`,
+`secrets`, `self-setup`, `session-worktrees`, `setup-confirm-scripts`,
+`setup-file`,
 `start-and-send`, `steer`,
 `team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
 and `resume-after-kill`, with fewer

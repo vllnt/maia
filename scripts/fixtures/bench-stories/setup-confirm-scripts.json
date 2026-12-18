@@ -1,0 +1,125 @@
+{
+  "record": {
+    "a": "session_0000000000000000000000000000fa01",
+    "b": "session_0000000000000000000000000000fa02",
+    "confirmedA": {
+      "code": 0,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.confirm\",\"result\":{\"delivery\":\"new\",\"method\":\"session.setup.confirm\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"command_0000000000000000000000000000c101\",\"createdAt\":\"2026-12-18T10:01:01.000Z\",\"eventCursor\":\"10\",\"method\":\"session.setup.confirm\",\"receiptId\":\"receipt_0000000000000000000000000000d101\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"session_0000000000000000000000000000fa01\",\"type\":\"session\"},\"updatedAt\":\"2026-12-18T10:01:01.000Z\"},\"sessionId\":\"session_0000000000000000000000000000fa01\",\"setupDigest\":\"dc15df779dc36c9767c349b1cd2fb1f792bba7bdd8ae8a03ab064091ad6be9e5\"}}}"
+    },
+    "confirmedB": {
+      "code": 0,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.confirm\",\"result\":{\"delivery\":\"new\",\"method\":\"session.setup.confirm\",\"receipt\":{\"actorId\":\"actor_local_user\",\"aggregateRevision\":\"1\",\"commandId\":\"command_0000000000000000000000000000c201\",\"createdAt\":\"2026-12-18T10:02:01.000Z\",\"eventCursor\":\"20\",\"method\":\"session.setup.confirm\",\"receiptId\":\"receipt_0000000000000000000000000000d201\",\"schemaVersion\":1,\"state\":\"succeeded\",\"target\":{\"id\":\"session_0000000000000000000000000000fa02\",\"type\":\"session\"},\"updatedAt\":\"2026-12-18T10:02:01.000Z\"},\"sessionId\":\"session_0000000000000000000000000000fa02\",\"setupDigest\":\"0d7fdf4583f19e6a713d65b8dc5410f79215c27af8ff1626da530037f5b683f3\"}}}"
+    },
+    "previewA": {
+      "code": 0,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.preview\",\"result\":{\"approved\":false,\"commandId\":\"command_0000000000000000000000000000c101\",\"dev\":{\"command\":[\"/bin/sh\",\"scripts/dev.sh\"],\"files\":[{\"path\":\"scripts/dev.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"expectedRevision\":\"3\",\"inputDigest\":\"f2fcf7cb0d4a4de9479a34da908f626a645d4a1b7b91dbe3af6ee2af1a65aacb\",\"method\":\"session.setup.preview\",\"proof\":\"<redacted>\",\"sessionId\":\"session_0000000000000000000000000000fa01\",\"setup\":{\"command\":[\"/bin/sh\",\"scripts/setup.sh\"],\"files\":[{\"path\":\"scripts/setup.sh\",\"sha256\":\"9b4f335a7360ec248bffaacb1a350df500021f21567e2573d8e99bb6245b81a5\"}]},\"setupDigest\":\"dc15df779dc36c9767c349b1cd2fb1f792bba7bdd8ae8a03ab064091ad6be9e5\",\"teardown\":{\"command\":[\"/bin/sh\",\"scripts/teardown.sh\"],\"files\":[{\"path\":\"scripts/teardown.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"validUntil\":\"2026-12-18T10:01:30.000Z\"}}}"
+    },
+    "previewB": {
+      "code": 0,
+      "stderr": "",
+      "stdout": "{\"ok\":true,\"result\":{\"command\":\"session.setup.preview\",\"result\":{\"approved\":false,\"commandId\":\"command_0000000000000000000000000000c201\",\"dev\":{\"command\":[\"/bin/sh\",\"scripts/dev.sh\"],\"files\":[{\"path\":\"scripts/dev.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"expectedRevision\":\"3\",\"inputDigest\":\"6e7f29f11b4b6186a5a921840784b44a16731ff41317f7527bd618ea24828105\",\"method\":\"session.setup.preview\",\"proof\":\"<redacted>\",\"sessionId\":\"session_0000000000000000000000000000fa02\",\"setup\":{\"command\":[\"/bin/sh\",\"scripts/setup.sh\"],\"files\":[{\"path\":\"scripts/setup.sh\",\"sha256\":\"65ec80370f605a06a1cb864762458c2337082a978fb2c739171d9a14fb572528\"}]},\"setupDigest\":\"0d7fdf4583f19e6a713d65b8dc5410f79215c27af8ff1626da530037f5b683f3\",\"teardown\":{\"command\":[\"/bin/sh\",\"scripts/teardown.sh\"],\"files\":[{\"path\":\"scripts/teardown.sh\",\"sha256\":\"306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb\"}]},\"validUntil\":\"2026-12-18T10:02:30.000Z\"}}}"
+    },
+    "resumedA": "answered",
+    "resumedB": "answered"
+  },
+  "world": [
+    [
+      "events read --kind session.setup.completed --limit 100",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "events.read",
+            "result": {
+              "events": [
+                {
+                  "kind": "session.setup.completed",
+                  "payload": {
+                    "sessionId": "session_0000000000000000000000000000fa01",
+                    "setupDigest": "dc15df779dc36c9767c349b1cd2fb1f792bba7bdd8ae8a03ab064091ad6be9e5",
+                    "state": "succeeded"
+                  },
+                  "subject": {
+                    "id": "session_0000000000000000000000000000fa01",
+                    "seq": "1",
+                    "type": "session-worktree-setup"
+                  },
+                  "v": 1
+                },
+                {
+                  "kind": "session.setup.completed",
+                  "payload": {
+                    "sessionId": "session_0000000000000000000000000000fa02",
+                    "setupDigest": "0d7fdf4583f19e6a713d65b8dc5410f79215c27af8ff1626da530037f5b683f3",
+                    "state": "succeeded"
+                  },
+                  "subject": {
+                    "id": "session_0000000000000000000000000000fa02",
+                    "seq": "1",
+                    "type": "session-worktree-setup"
+                  },
+                  "v": 1
+                }
+              ],
+              "method": "events.read",
+              "status": "ok"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session show session_0000000000000000000000000000fa01",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.show",
+            "result": {
+              "method": "session.show",
+              "session": {
+                "id": "session_0000000000000000000000000000fa01",
+                "revision": "7",
+                "state": "running",
+                "worktree": {
+                  "baseRef": "HEAD",
+                  "branch": "maia/fake-first",
+                  "setup": "succeeded",
+                  "state": "active"
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session show session_0000000000000000000000000000fa02",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.show",
+            "result": {
+              "method": "session.show",
+              "session": {
+                "id": "session_0000000000000000000000000000fa02",
+                "revision": "7",
+                "state": "running",
+                "worktree": {
+                  "baseRef": "HEAD",
+                  "branch": "maia/fake-second",
+                  "setup": "succeeded",
+                  "state": "active"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  ]
+}
