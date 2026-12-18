@@ -141,16 +141,13 @@ export const otherNodePin = (manifest) => {
 
 /**
  * The exact Node release `commit`'s root `package.json` pins, unless the
- * running Node matches it, read before any worktree or cache.
+ * running Node matches it, read before the base worktree and the base
+ * cache. A manifest Git cannot read throws, so a failed read never passes
+ * for a base with no pin.
  * @param {string} root @param {string} commit
  */
-export const commitOtherNodePin = (root, commit) => {
-  const result = runRepositoryGit({
-    arguments: ["show", `${commit}:package.json`],
-    cwd: root,
-  });
-  return result.status === 0 ? otherNodePin(result.stdout) : undefined;
-};
+export const commitOtherNodePin = (root, commit) =>
+  otherNodePin(gitChecked(root, ["show", `${commit}:package.json`]));
 
 /**
  * What the report says about a base that pins another Node.
