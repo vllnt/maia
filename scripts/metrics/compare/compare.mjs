@@ -66,8 +66,7 @@ import {
 /** @typedef {import("../verdict/verdict.mjs").ComparisonRow} ComparisonRow */
 /** @typedef {import("../verdict/verdict.mjs").ComparisonMode} ComparisonMode */
 /**
- * `baseRuntime` says when the base ran under another Node than it pins.
- * @typedef {Readonly<{ base: Snapshot; baseRuntime?: string; head: Snapshot; mode: ComparisonMode; rows: ReadonlyArray<ComparisonRow> }>} Comparison
+ * @typedef {Readonly<{ base: Snapshot; head: Snapshot; mode: ComparisonMode; rows: ReadonlyArray<ComparisonRow> }>} Comparison
  */
 
 export const comparisonSchemaVersion = "maia.metrics-comparison/v1";
@@ -143,15 +142,12 @@ export const selectRows = (rows, selection, option = "--metrics") => {
 };
 
 /** @param {Comparison} comparison @param {string} root */
-const writeComparison = ({ base, baseRuntime, head, mode, rows }, root) => {
+const writeComparison = ({ base, head, mode, rows }, root) => {
   const name = `compare-${base.source.revision.slice(0, 12)}-${head.source.revision.slice(0, 12)}.json`;
   const path = join(root, metricsDirectory, name);
   mkdirSync(join(root, metricsDirectory), { recursive: true });
   const document = {
-    base: {
-      revision: base.source.revision,
-      ...(baseRuntime === undefined ? {} : { runtime: baseRuntime }),
-    },
+    base: { revision: base.source.revision },
     head: { dirty: head.source.dirty, revision: head.source.revision },
     mode,
     rows,
@@ -165,10 +161,7 @@ const writeComparison = ({ base, baseRuntime, head, mode, rows }, root) => {
  * The job summary and annotations GitHub Actions shows for a comparison.
  * @param {Comparison} comparison @param {Readonly<NodeJS.ProcessEnv>} environment
  */
-const reportToGitHub = (
-  { base, baseRuntime, head, mode, rows },
-  environment,
-) => {
+const reportToGitHub = ({ base, head, mode, rows }, environment) => {
   const summary = environment.GITHUB_STEP_SUMMARY ?? "";
   if (summary !== "") {
     const context = {
@@ -177,8 +170,6 @@ const reportToGitHub = (
       mode,
     };
     appendFileSync(summary, renderComparisonMarkdown(rows, context));
-    if (baseRuntime !== undefined)
-      appendFileSync(summary, `\nBase: ${baseRuntime}.\n`);
   }
   if (environment.GITHUB_ACTIONS === "true") {
     workflowAnnotations(rows).forEach((line) => {
@@ -196,8 +187,6 @@ const reportToGitHub = (
 export const reportComparison = (comparison, { environment, root }) => {
   const path = writeComparison(comparison, root);
   console.info(renderComparisonTable(comparison.rows));
-  if (comparison.baseRuntime !== undefined)
-    console.info(`\nBase: ${comparison.baseRuntime}.`);
   reportToGitHub(comparison, environment);
   const note = loadNote();
   if (note !== "") console.info(`\n${note}`);
@@ -321,15 +310,6 @@ const baseCacheFor = (commit, suites) => {
 };
 
 /**
- * Keeps a measured base in the base cache, unless it ran under another Node
- * than it pins: a later run would reuse it without saying so.
- * @param {Comparison} comparison @param {(base: Snapshot) => boolean} keep
- * @returns {boolean} whether the cache kept it
- */
-export const keepMeasuredBase = (comparison, keep) =>
-  comparison.baseRuntime === undefined && keep(comparison.base);
-
-/**
  * @param {Acceptance & Readonly<{ base?: string; keepWorktree: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Comparison}
  */
@@ -351,17 +331,14 @@ const compareWithBase = ({ base, keepWorktree, ...measurement }) => {
     { commit: baseCommit, keep: keepWorktree, root: repositoryRoot },
     (worktree) => {
       console.info(`Base ${baseCommit.slice(0, 12)} in ${worktree}`);
-      const cacheDirectory = join(repositoryRoot, ".cache/turbo");
-      const baseRuntime = suites.some((suite) => suite !== "health")
-        ? prepareBaseWorktree(worktree, { build, cacheDirectory })
-        : undefined;
-      const measured = measureBoth({ ...measurement, baseCommit, worktree });
-      return baseRuntime === undefined
-        ? measured
-        : { ...measured, baseRuntime };
+      if (suites.some((suite) => suite !== "health")) {
+        const cacheDirectory = join(repositoryRoot, ".cache/turbo");
+        prepareBaseWorktree(worktree, { build, cacheDirectory });
+      }
+      return measureBoth({ ...measurement, baseCommit, worktree });
     },
   );
-  keepMeasuredBase(comparison, keep);
+  keep(comparison.base);
   return comparison;
 };
 
