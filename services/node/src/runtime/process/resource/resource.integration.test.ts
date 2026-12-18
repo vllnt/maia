@@ -924,6 +924,7 @@ describeDarwin("darwin-arm64 native process host", () => {
                 "The interactive Terminal control was not exposed.",
               );
             }
+            yield* Effect.sleep("1500 millis");
             const signal = yield* process_.terminalControl.signal({
               generation: 1,
               nativeOperationSequence: 2,

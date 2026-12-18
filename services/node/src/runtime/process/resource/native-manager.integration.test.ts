@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -538,6 +539,109 @@ describeDarwin("Pi RPC native manager primitives", () => {
       },
     });
   });
+
+  it("PROOF ONLY: times the official Pi probe and Pi's own handshake", async () => {
+    const artifact = resolveBundledPiRpcArtifact();
+    const timeRun = (run: number) =>
+      Effect.gen(function* () {
+        const nodePrivateRoot = yield* Effect.promise(() =>
+          preparePrivateRoot(`pi-rpc-proof-${String(run)}`),
+        );
+        yield* Effect.promise(() => chmod(nodePrivateRoot, 0o700));
+        const sessionId = `pi_native_proof_${String(run)}`;
+        const plan = buildPiRpcLaunchPlan({
+          activation: { kind: "fresh", sessionId },
+          artifact,
+          nodePrivateRoot,
+          workingDirectory: runtimeRoot(nodePrivateRoot, sessionId),
+        });
+        const launchRequest = planRequest(
+          plan,
+          `command_pi_rpc_proof_${String(run)}`,
+        );
+        const started = performance.now();
+        const exit = yield* Effect.exit(
+          ProcessResourceManager.use((manager) =>
+            Effect.gen(function* () {
+              const events = yield* Ref.make<readonly string[]>([]);
+              yield* probeAuthorizedPiRpcNoModel({
+                authorization: planAuthorization({
+                  events,
+                  onPrepared: Effect.void,
+                  plan,
+                  request: launchRequest,
+                  suffix: `proof${String(run)}`,
+                }),
+                launchPlan: plan,
+                manager,
+              });
+              yield* waitForActiveCount(manager, 0);
+            }),
+          ).pipe(Effect.provide(managerLayer())),
+        );
+        const probe = `${exit._tag === "Success" ? "ok" : "FAIL"} ${String(Math.round(performance.now() - started))}`;
+        const directId = `${sessionId}_direct`;
+        const direct = buildPiRpcLaunchPlan({
+          activation: { kind: "fresh", sessionId: directId },
+          artifact,
+          nodePrivateRoot,
+          workingDirectory: runtimeRoot(nodePrivateRoot, directId),
+        });
+        yield* Effect.promise(() =>
+          Promise.all(
+            [
+              direct.workingDirectory,
+              direct.agentDirectory,
+              direct.homeDirectory,
+              direct.sessionDirectory,
+              direct.temporaryDirectory,
+            ].map((directory) =>
+              mkdir(directory, { mode: 0o700, recursive: true }),
+            ),
+          ),
+        );
+        const handshake = yield* Effect.promise(
+          () =>
+            new Promise<string>((resolve) => {
+              const spawned = performance.now();
+              const child = spawn(direct.executable, [...direct.arguments_], {
+                cwd: direct.workingDirectory,
+                env: { ...direct.environment },
+                stdio: ["pipe", "pipe", "ignore"],
+              });
+              let output = "";
+              child.stdout.on("data", (chunk: Buffer) => {
+                output += chunk.toString("utf8");
+                if (output.includes('"get_state"')) {
+                  resolve(String(Math.round(performance.now() - spawned)));
+                  child.kill();
+                }
+              });
+              child.on("exit", () => {
+                resolve("exited");
+              });
+              child.stdin.write(
+                `${JSON.stringify({ id: "proof", type: "get_state" })}\n`,
+              );
+            }),
+        );
+        return { handshake, probe };
+      });
+    const runs = await Effect.runPromise(
+      Effect.forEach(
+        Array.from({ length: 8 }, (_, run) => run),
+        timeRun,
+        { concurrency: 1 },
+      ),
+    );
+    console.info(
+      `PI PROOF probe through the helper (ms): ${runs.map((run) => run.probe).join(", ")}`,
+    );
+    console.info(
+      `PI PROOF Pi spawn to get_state (ms): ${runs.map((run) => run.handshake).join(", ")}`,
+    );
+    expect(runs).toHaveLength(8);
+  }, 180_000);
 
   it("opens an official Pi session through the native helper", async () => {
     const nodePrivateRoot = await preparePrivateRoot("pi-rpc-official-session");
