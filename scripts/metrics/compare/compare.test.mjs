@@ -20,6 +20,7 @@ import {
   assertSnapshotMatchesName,
   cachedSuites,
   comparisonSchemaVersion,
+  keepMeasuredBase,
   reportComparison,
   selectRows,
   usage,
@@ -98,6 +99,48 @@ void test("stores the comparison, writes the job summary and fails on a failing 
     reportComparison(comparison("unchanged"), { environment: {}, root }),
     0,
   );
+});
+
+void test("records that the base ran under the candidate's Node", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-compare-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const summary = join(root, "summary.md");
+  writeFileSync(summary, "");
+  const baseRuntime = "the base pins Node 0.0.1 and ran under Node 24.24.0";
+  const environment = { ["GITHUB_STEP_SUMMARY"]: summary };
+  assert.equal(
+    reportComparison(
+      { ...comparison("unchanged"), baseRuntime },
+      { environment, root },
+    ),
+    0,
+  );
+  const stored = /** @type {{ base: { runtime?: string } }} */ (
+    /** @type {unknown} */ (readStored(root))
+  );
+  assert.equal(stored.base.runtime, baseRuntime);
+  assert.match(
+    readFileSync(summary, "utf8"),
+    /Base: the base pins Node 0\.0\.1/u,
+  );
+});
+
+void test("the base cache never keeps a base measured under another Node than it pins", () => {
+  /** @type {Array<string>} */
+  const kept = [];
+  /** @param {{ source: { revision: string } }} base */
+  const keep = (base) => {
+    kept.push(base.source.revision);
+    return true;
+  };
+  const measured = comparison("unchanged");
+  const baseRuntime = "the base pins Node 0.0.1 and ran under Node 24.24.0";
+  assert.equal(keepMeasuredBase({ ...measured, baseRuntime }, keep), false);
+  assert.deepEqual(kept, []);
+  assert.equal(keepMeasuredBase(measured, keep), true);
+  assert.deepEqual(kept, ["a".repeat(40)]);
 });
 
 /** @param {string} key @param {string} metric */

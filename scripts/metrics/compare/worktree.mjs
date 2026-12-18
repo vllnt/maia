@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -103,16 +103,53 @@ const pnpm = (cwd, arguments_) => {
 };
 
 /**
+ * The exact Node release the base checkout pins in `engines.node`, as
+ * `24.22.1`, without a leading `v`. A range or a missing field gives
+ * none. @param {string} path
+ */
+const pinnedNode = (path) => {
+  const file = join(path, "package.json");
+  if (!existsSync(file)) return;
+  /** @type {unknown} */
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  const engines =
+    typeof manifest === "object" && manifest !== null && "engines" in manifest
+      ? manifest.engines
+      : undefined;
+  const node =
+    typeof engines === "object" && engines !== null && "node" in engines
+      ? engines.node
+      : undefined;
+  if (typeof node !== "string") return;
+  return /^v?(\d+\.\d+\.\d+)$/u.exec(node.trim())?.[1];
+};
+
+/**
  * Installs offline from the shared store (online when the store lacks a
  * package) and builds through `cacheDirectory`, so unchanged packages are
  * cache hits. Install and build run under umask 022 and the checkout loses
  * group and world write access before the build, which the Node build
  * requires of its managed Pi worker package whatever the caller's umask.
+ * A base that pins another exact Node, as before a change that moves the
+ * pin, installs with engine-strict off for that one install and builds on
+ * the candidate's Node, so its size and health measure the code alone; its
+ * own runtime checks, such as its CLI's startup, may refuse that Node and
+ * read as unavailable. A range or no pin keeps engine-strict on, so a base
+ * whose range excludes the running Node fails its install.
  * @param {string} path
  * @param {Readonly<{ build: boolean; cacheDirectory: string }>} options
+ * @returns {string | undefined} the note that says so, for the report
  */
 export const prepareBaseWorktree = (path, { build, cacheDirectory }) => {
-  const install = ["install", "--frozen-lockfile", "--ignore-scripts"];
+  const pinned = pinnedNode(path);
+  const runtime = process.versions.node;
+  const otherNode = pinned !== undefined && pinned !== runtime;
+  const install = [
+    "install",
+    "--frozen-lockfile",
+    "--ignore-scripts",
+    ...(otherNode ? ["--config.engine-strict=false"] : []),
+  ];
   const callerMask = process.umask(0o022);
   try {
     if (
@@ -126,4 +163,7 @@ export const prepareBaseWorktree = (path, { build, cacheDirectory }) => {
   } finally {
     process.umask(callerMask);
   }
+  return otherNode
+    ? `the base pins Node ${pinned} and ran under Node ${runtime}, the candidate's, with engine-strict off for its install`
+    : undefined;
 };
