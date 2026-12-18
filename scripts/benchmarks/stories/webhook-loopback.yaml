@@ -1,0 +1,14 @@
+id: webhook-loopback
+title: Webhook loopback
+intent: Add webhooks to a receiver on the Node's own machine, see one without --allow-private refused at send time and one with it served and signed, and see a paired operator refused when it asks to add one that may reach the Node's loopback.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, with a project registered, and a second machine paired with it as an operator
+verifier: verifiers/webhook-loopback.mjs
+budgets:
+  wallSeconds: 240
+  interventions: 0
+  commands: 16
+tags:
+  - security
+  - automation
