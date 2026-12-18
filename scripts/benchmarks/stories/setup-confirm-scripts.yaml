@@ -1,0 +1,15 @@
+id: setup-confirm-scripts
+title: Confirm a project's setup from the command line when it also names dev and teardown scripts
+intent: When a project names a setup, a dev and a teardown script, a person confirms a coding run's setup from the command line, by piping the preview back or at once, and the run starts with its setup done; a changed script asks again and confirms the same way.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, on a host whose agent can run its own sandbox
+verifier: verifiers/setup-confirm-scripts.mjs
+budgets:
+  wallSeconds: 300
+  interventions: 2
+  commands: 12
+tags:
+  - projects
+  - sessions
+  - trust
