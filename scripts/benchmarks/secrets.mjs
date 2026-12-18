@@ -15,6 +15,7 @@ import {
   sendTurn,
 } from "./measure-node.mjs";
 import { at, StoryFailure, storyStep } from "./onboarding-drive.mjs";
+import { withoutFakeValues } from "./record-cli.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
@@ -711,6 +712,18 @@ const written = async (root, record, values) => {
 };
 
 /**
+ * `error` as the same kind of failure, with every value the run sent
+ * replaced (`withoutFakeValues`), so no reason or artifact holds one.
+ * @param {unknown} error @returns {never}
+ */
+export const rethrownWithoutValues = (error) => {
+  const message = withoutFakeValues(messageOf(error));
+  throw error instanceof StoryFailure
+    ? new StoryFailure(message)
+    : new Error(message);
+};
+
+/**
  * The secrets KPI, on a default Node: the refusals and the leak checks.
  * Each run takes its own fresh root, so a person sets the name once; the
  * clock (`secrets`) runs from the Session's start to the verifier's pass.
@@ -720,7 +733,10 @@ export const secrets = verifiedKpi({
     const { root } = ready.fixture;
     const loopback = await loopbackOrigins(root);
     try {
-      const { values, ...done } = await refusalsRun(ready, loopback.hosts);
+      const { values, ...done } = await refusalsRun(
+        ready,
+        loopback.hosts,
+      ).catch(rethrownWithoutValues);
       const record = { ...done, echo: "", hits: loopback.hits };
       return await written(root, record, values);
     } finally {
@@ -746,7 +762,9 @@ export const secretsEcho = verifiedKpi({
     const { root } = ready.fixture;
     const echo = await echoOrigins(root);
     try {
-      const { values, ...done } = await echoRun(ready, echo.origins);
+      const { values, ...done } = await echoRun(ready, echo.origins).catch(
+        rethrownWithoutValues,
+      );
       const record = {
         ...done,
         echo: echo.origins.echo,

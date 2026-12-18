@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 
 import { wholeHistory } from "../history-pages.mjs";
 
-import { environment, expect, read, sessions, unsupported } from "./verify.mjs";
+import { environment, expect, listing, read, unsupported } from "./verify.mjs";
 
 /**
  * What the runner did, from the record it writes (`MAIA_BENCH_SECRETS_RUN`,
@@ -458,7 +458,19 @@ const checkSets = (run, byName, withEcho) => {
   );
 };
 
-/** The record names an https echo origin with the echo, and none without it. @param {Run} run @param {boolean} withEcho */
+/** A step used each secret the run set, so none went unproven. @param {Run} run */
+const checkUsed = (run) => {
+  const used = new Set((run.steps ?? []).map(({ secret }) => String(secret)));
+  const unused = (run.sets ?? [])
+    .map(({ name }) => name)
+    .filter((name) => !used.has(name));
+  expect(
+    unused.length === 0,
+    `the run set ${shown(unused)} and no step used it`,
+  );
+};
+
+/** The record names an https echo origin and a header name with the echo, and no origin without it. @param {Run} run @param {boolean} withEcho */
 const checkEcho = (run, withEcho) => {
   const hasEcho = typeof run.echo === "string" && run.echo !== "";
   expect(
@@ -471,16 +483,26 @@ const checkEcho = (run, withEcho) => {
     !withEcho || String(run.echo).startsWith("https://"),
     `the run's echo origin ${shown(run.echo)} is not https`,
   );
+  expect(
+    !withEcho ||
+      (typeof run.header === "string" && /^[a-z\d-]+$/iu.test(run.header)),
+    `the run's own header ${shown(run.header)} is no header name`,
+  );
 };
 
 /**
- * Every page of each Session's transcript holds no value. The Session
- * list names the Session that asked, and the second Session of the
- * secrets story, so an empty or partial list cannot skip them.
+ * Every page of each Session's transcript holds messages and no value.
+ * The Session list, one page with no value in it, names the Session that
+ * asked, and the second Session of the secrets story, so an empty or
+ * partial list cannot skip them.
  * @param {Run} run @param {ReadonlyArray<Buffer>} forms @param {boolean} withEcho
  */
 const checkTranscripts = (run, forms, withEcho) => {
-  const listed = sessions();
+  const listed = onePage(
+    "maia session list --all --limit 100",
+    forms,
+    listing(),
+  );
   expect(
     typeof run.session === "string" &&
       run.session !== "" &&
@@ -492,11 +514,14 @@ const checkTranscripts = (run, forms, withEcho) => {
     `the Session list names ${String(listed.length)} Sessions, not the one that asked and the second`,
   );
   listed.forEach(({ id }) => {
-    clean(
-      `the transcript of ${id}`,
-      forms,
-      wholeHistory(id, (arguments_) => read(...arguments_)),
+    const history = wholeHistory(String(id), (arguments_) =>
+      read(...arguments_),
     );
+    expect(
+      Array.isArray(history) && history.length > 0,
+      `the transcript of ${String(id)} is empty`,
+    );
+    clean(`the transcript of ${String(id)}`, forms, history);
   });
 };
 
@@ -516,6 +541,7 @@ export const checkSecrets = (withEcho) => {
   checkEcho(run, withEcho);
   checkSets(run, byName, withEcho);
   checkSteps(run, withEcho);
+  checkUsed(run);
   checkOrigins(run, withEcho);
   cardsSettled(run, forms);
   checkReceipts(run, forms);

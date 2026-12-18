@@ -87,16 +87,27 @@ const ROOT_TEXT = new RegExp(
   "gu",
 );
 
+/** A plainly fake secret value, as the secrets stories make one: `fake-<kind>-<18 hex>`. */
+const FAKE_VALUE = /fake-[a-z]+-[\da-f]{18}/gu;
+
+/**
+ * `text` with each plainly fake secret value a story sent replaced by
+ * `[secret]`, before a recording, a reason or an artifact holds it.
+ * @param {string} text
+ */
+export const withoutFakeValues = (text) =>
+  text.replaceAll(FAKE_VALUE, "[secret]");
+
 /** This process's home folder and host, as a recording must not name them. */
 const HERE = { home: variable("HOME"), host: hostname() };
 
 /**
- * `text` without a token-shaped value, a scratch root, the home folder or
- * this host's name.
+ * `text` without a plainly fake secret value, a token-shaped value, a
+ * scratch root, the home folder or this host's name.
  * @param {string} text @param {Readonly<{ home: string | undefined; host: string }>} here
  */
 const redactedText = (text, { home, host }) => {
-  const rooted = text
+  const rooted = withoutFakeValues(text)
     .replaceAll(BEARER_TEXT, "<redacted>")
     .replaceAll(RUN_TEXT, (run) => (isTokenShaped(run) ? "<redacted>" : run))
     .replaceAll(ROOT_TEXT, "<root>");
@@ -186,15 +197,16 @@ const scratchCli = () => {
 
 /**
  * When `records` names a folder, the environment that makes a verifier's
- * CLI this recorder, and a `save` that writes the recording after it;
- * otherwise `environment` unchanged and no `save`. `records` is
- * `MAIA_BENCH_RECORDS` unless a caller names one.
+ * CLI this recorder, and a `save` that writes the recording after it, or,
+ * given `false`, writes none; otherwise `environment` unchanged and no
+ * `save`. `records` is `MAIA_BENCH_RECORDS`, of `environment` or else of
+ * this process, unless a caller names one.
  * @param {Readonly<{ environment: Environment; records?: string | undefined; story: string }>} options
- * @returns {{ environment: Environment; save?: () => void }}
+ * @returns {{ environment: Environment; save?: (keep?: boolean) => void }}
  */
 export const recorded = ({
   environment,
-  records = variable("MAIA_BENCH_RECORDS"),
+  records = environment.MAIA_BENCH_RECORDS ?? variable("MAIA_BENCH_RECORDS"),
   story,
 }) => {
   if (records === undefined || records === "") return { environment };
@@ -208,13 +220,14 @@ export const recorded = ({
       ["MAIA_BENCH_RECORD_CLI"]: environment.MAIA_BENCH_CLI ?? "maia",
       ["MAIA_BENCH_RECORD_LOG"]: log,
     },
-    save: () => {
+    save: (keep = true) => {
       try {
-        saveRecording({
-          expected: environment.MAIA_BENCH_EXPECTED,
-          log,
-          target,
-        });
+        if (keep)
+          saveRecording({
+            expected: environment.MAIA_BENCH_EXPECTED,
+            log,
+            target,
+          });
       } finally {
         rmSync(scratch, { force: true, recursive: true });
       }

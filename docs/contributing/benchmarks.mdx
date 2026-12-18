@@ -1109,9 +1109,12 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
 
   Each verifier reads the settled cards, the receipts (one request and
   one confirmation per name, one use per request that left the Node)
-  and every page of each Session's transcript; the Session list must
-  name the Session that asked (and, for `secrets`, the second), and a
-  list that names a next page fails it. The use's own `secret.used` event is internal,
+  and every page of each Session's transcript, which must hold
+  messages; the Session list must name the Session that asked (and,
+  for `secrets`, the second), and a list, receipts or cards that name
+  a next page fail it. A step must use each secret the run set, and
+  `secrets-echo` must name its own header. The use's own `secret.used`
+  event is internal,
   so no public read returns it; its receipt is the public record. Each
   verifier searches every file under the test's home and temporary
   folders, `MAIA_HOME` and each XDG folder, and the environment and
@@ -2017,8 +2020,12 @@ replaces the value of any key naming a token, secret, credential,
 password, proof, cookie, API key, authorization or bearer with
 `<redacted>`, as it does any bearer value and any run of 32 or more
 letters, digits, `-` or `_` that mixes cases and digits; it replaces `hostName` and this
-host's name with `<host>`, the home folder with `$HOME` and a run's
-`maia-` scratch tree in the temporary folder with `<root>`. A call that
+host's name with `<host>`, the home folder with `$HOME`, a run's
+`maia-` scratch tree in the temporary folder with `<root>` and a
+plainly fake secret value (`fake-<kind>-<18 hex>`) with `[secret]`, as
+a run's reasons do. A run that sent secret values keeps its recording
+only when its verifier passes, since a failure may have read a value
+in another form. A call that
 prints over 1 MiB, or would take the recording over 4 MiB, fails with
 exit 1 and a message, and nothing of it is recorded. A `canary-verify`
 dispatch with `record` sets the folder to `records` inside the uploaded

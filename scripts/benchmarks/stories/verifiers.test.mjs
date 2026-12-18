@@ -25,6 +25,8 @@ import {
   runCommand,
   runIsolatedGit,
 } from "../../lib/process.mjs";
+import { StoryFailure } from "../onboarding-drive.mjs";
+import { runVerifier } from "../verified-story.mjs";
 
 import { FAULTS } from "./lint.mjs";
 import {
@@ -3062,6 +3064,68 @@ const SECRET_FAILURES = [
       processes: [`LEAKED=${SECRET_VALUES.header}`],
     }),
   ],
+  [/the transcript of s1 is empty/u, historyReplies("s1", []), echoState],
+  [
+    /the transcript of s1 is empty/u,
+    [
+      [
+        `${historyKey("s1")} --limit 50 --offset 0`,
+        ok("session history read", {}),
+      ],
+    ],
+    echoState,
+  ],
+  [
+    /the run set \["header_token","untrusted_token"\] and no step used it/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf(
+          [
+            SECRET_COMMANDS.echo,
+            SECRET_COMMANDS.header,
+            SECRET_COMMANDS.redirect,
+            SECRET_COMMANDS.untrusted,
+          ].map((commandId) => [commandId, "echo_token"]),
+        ),
+      ],
+    ],
+    secretsHome("home-unused-secret", {
+      run: {
+        ...SECRET_RUN,
+        steps: SECRET_RUN.steps.map((step) => ({
+          ...step,
+          secret: "echo_token",
+        })),
+      },
+    }),
+  ],
+  [
+    /the run's own header nothing is no header name/u,
+    [],
+    secretsHome("home-header-unset", {
+      run: {
+        ...runWithStep("the echoed header", {
+          body: echoBody("undefined", "[secret]"),
+          status: 200,
+        }),
+        header: undefined,
+      },
+    }),
+  ],
+  [
+    /maia session list --all --limit 100 names a next page, which the verifier does not read/u,
+    [
+      [
+        LIST,
+        ok("session list", {
+          items: [row("s1")],
+          nextCursor: "cursor_page_2",
+        }),
+      ],
+    ],
+    echoState,
+  ],
 ];
 
 /** The default run with the step `name` answering 401, as when its refusal gives way. @param {string} name */
@@ -3170,6 +3234,17 @@ const SECRET_DEFAULT_FAILURES = [
     ]),
     cleanState,
   ],
+  [/the transcript of s2 is empty/u, historyReplies("s2", []), cleanState],
+  [
+    /the transcript of s1 is empty/u,
+    [
+      [
+        `${historyKey("s1")} --limit 50 --offset 0`,
+        ok("session history read", {}),
+      ],
+    ],
+    cleanState,
+  ],
   [
     /no agent of the test runs, so its environment cannot be read/u,
     [],
@@ -3265,6 +3340,70 @@ void test("the secrets story fails when a process of the test holds a value in i
     holder.kill("SIGKILL");
     agent.kill("SIGKILL");
   }
+});
+
+/**
+ * Runs the secrets-echo verifier as a story does (`runVerifier`), in
+ * recording mode, against `world`, and resolves with what it threw, or
+ * `false`, and the recordings it left.
+ * @param {string} name @param {World} world
+ */
+const recordedEchoRun = async (name, world) => {
+  const records = join(scratch, name);
+  const replies = repliesOf(world);
+  const environment = {
+    ...secretsEnvironment(echoState),
+    ["FAKE_MAIA_REPLIES"]: replies,
+    ["MAIA_BENCH_CLI"]: cli,
+    ["MAIA_BENCH_EXPECTED"]: casesExpected("secrets-echo"),
+    ["MAIA_BENCH_FAULTS"]: FAULTS.join(","),
+    ["MAIA_BENCH_FIXTURE"]: passing,
+    ["MAIA_BENCH_RECORDS"]: records,
+    ["PATH"]: process.env.PATH,
+  };
+  const own = {
+    ["MAIA_BENCH_SECRET_VALUES"]: join(echoState, "secrets-values.json"),
+  };
+  /** @type {unknown} */
+  const thrown = await runVerifier(
+    { environment, repository: scratch },
+    "secrets-echo",
+    own,
+  ).then(
+    () => false,
+    (/** @type {unknown} */ error) => error,
+  );
+  rmSync(replies, { force: true, recursive: true });
+  return { records: readdirSync(records), root: records, thrown };
+};
+
+void test("a failed secrets run in recording mode keeps no recording, and its reason names no value; a pass keeps one with none", async () => {
+  const failed = await recordedEchoRun(
+    "records-failed",
+    patched(
+      worldOf("secrets-echo"),
+      historyReplies("s1", [
+        { role: "assistant", text: `sent ${SECRET_VALUES.header}` },
+      ]),
+    ),
+  );
+  const reason =
+    failed.thrown instanceof StoryFailure ? failed.thrown.message : "";
+  assert.match(reason, /the transcript of s1 shows a secret's value/u);
+  Object.values(SECRET_VALUES).forEach((value) => {
+    assert.equal(reason.includes(value), false);
+  });
+  assert.deepEqual(failed.records, []);
+  const passed = await recordedEchoRun(
+    "records-passed",
+    worldOf("secrets-echo"),
+  );
+  assert.equal(passed.thrown, false);
+  assert.deepEqual(passed.records, ["secrets-echo-1.json"]);
+  const text = readFileSync(join(passed.root, "secrets-echo-1.json"), "utf8");
+  Object.values(SECRET_VALUES).forEach((value) => {
+    assert.equal(text.includes(value), false);
+  });
 });
 
 void test("the audit trail recorded from a canary passes, and fails on a missing receipt, a wrong target, a gap or a read that wrote one", () => {
