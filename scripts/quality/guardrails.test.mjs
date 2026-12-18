@@ -77,7 +77,7 @@ const toolEvidence = new Map([
 const relatedTestEvidence = /** @type {const} */ ([
   ["test", "scripts/**/*.test.mjs"],
   ["test", "turbo run test"],
-  ["test-node", "--include @maiaos/node turbo run test"],
+  ["test-node", "turbo run test --only --filter=@maiaos/node"],
 ]);
 
 /**
@@ -146,7 +146,10 @@ void test("CI runs every check the local gate runs", () => {
   );
   // The gate's package step also tests; CI tests in its own jobs.
   assert.match(runs("test"), /turbo run test/u);
-  assert.match(runs("test-node"), /--include @maiaos\/node turbo run test/u);
+  assert.match(
+    runs("test-node"),
+    /turbo run test --only --filter=@maiaos\/node/u,
+  );
 });
 
 void test("CI runs the checks that only the pre-commit and commit-msg hooks ran", () => {
