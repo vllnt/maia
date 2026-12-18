@@ -365,11 +365,29 @@ const checkLater = (steps) => {
 };
 
 /**
- * The Session's events: one `turn.steered` event, of the promoted message
- * into the held turn, and one queued turn per message.
- * @param {Run} run @param {unknown} second
+ * The story's turns in the order the Session queued them: the held turn,
+ * the two sent messages, the second held turn, the message with a file,
+ * the send to the stopped Session and the send to the idle one.
+ * @param {Run} run @param {ReadonlyMap<string, Outcome>} steps @param {ReadonlyArray<unknown>} sent
  */
-const checkEvents = (run, second) => {
+const storyTurns = (run, steps, sent) => [
+  run.held,
+  ...sent,
+  ...[
+    "send a new held turn",
+    "send --now with a file",
+    "send to the stopped Session",
+    "send --now to the idle Session",
+  ].map((name) => answerOf(steps, name).turnId),
+];
+
+/**
+ * The Session's events: one `turn.steered` event, of the promoted message
+ * into the held turn, and a `turn.queued` event for each of the story's
+ * turns, in order (`storyTurns`), naming no other.
+ * @param {Run} run @param {unknown} second @param {ReadonlyArray<unknown>} turns
+ */
+const checkEvents = (run, second, turns) => {
   const session = sessions().find(({ id }) => id === run.session);
   expect(
     session !== undefined,
@@ -385,11 +403,14 @@ const checkEvents = (run, second) => {
     shown(steered) === shown([[second, run.held]]),
     `the Session's turn.steered events read ${shown(steered)}, not one of the promoted message into the held turn`,
   );
-  const queued = events.filter(({ eventType }) => eventType === "turn.queued");
-  const distinct = new Set(queued.map(({ payload }) => payload?.turnId)).size;
+  const queued = events
+    .filter(({ eventType }) => eventType === "turn.queued")
+    .map(({ payload }) => payload?.turnId);
   expect(
-    queued.length === TURNS && distinct === TURNS,
-    `the Session queued ${String(queued.length)} turns with ${String(distinct)} turn IDs, not ${String(TURNS)} distinct turns`,
+    turns.length === TURNS &&
+      turns.every((id) => typeof id === "string" && id !== "") &&
+      shown(queued) === shown(turns),
+    `the Session queued ${shown(queued)}, not the story's turns ${shown(turns)}`,
   );
 };
 
@@ -409,7 +430,7 @@ const checkResume = (run) => {
   );
 };
 
-/** The Node now: one resume, an empty queue and one Session. @param {Run} run */
+/** The Node now: one resume, an empty queue and the story's Session alone. @param {Run} run */
 const checkNode = (run) => {
   checkResume(run);
   const queue = read(
@@ -424,10 +445,10 @@ const checkNode = (run) => {
     queue.activeTurn === undefined && shown(queue.queue) === "[]",
     `the queue now reads ${shown(queue.activeTurn)} running and ${shown(queue.queue)} queued, not empty`,
   );
-  const count = sessions().length;
+  const listed = sessions().map(({ id }) => id);
   expect(
-    count === 1,
-    `the Node lists ${String(count)} Sessions, not the story's one`,
+    shown(listed) === shown([run.session]),
+    `the Node lists the Sessions ${shown(listed)}, not the story's one ${shown([run.session])}`,
   );
 };
 
@@ -443,6 +464,6 @@ verify(import.meta.url, () => {
   checkIdle(steps);
   checkTurns(steps, run.held, sent[1]);
   checkLater(steps);
-  checkEvents(run, sent[1]);
+  checkEvents(run, sent[1], storyTurns(run, steps, sent));
   checkNode(run);
 });

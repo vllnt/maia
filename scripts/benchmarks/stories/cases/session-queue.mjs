@@ -390,7 +390,7 @@ const nodeFailures = [
     }),
   ],
   [
-    /the Session queued 8 turns with 8 turn IDs, not 7 distinct turns/u,
+    /the Session queued \[(?:"turn_\w+",){7}"turn_0+"\], not the story's turns/u,
     eventsWith((items) => {
       const queued = items.find(({ eventType }) => eventType === "turn.queued");
       items.push({ ...queued, payload: { turnId: OTHER } });
@@ -430,7 +430,7 @@ const nodeFailures = [
     }),
   ],
   [
-    /the Node lists 2 Sessions, not the story's one/u,
+    /the Node lists the Sessions \["session_\w+","session_0+"\], not the story's one/u,
     listedWith(1, (items) => {
       items.push({
         ...items[0],
@@ -516,7 +516,7 @@ const hardenedFailures = [
     }),
   ],
   [
-    /the Session queued 7 turns with 6 turn IDs, not 7 distinct turns/u,
+    /the Session queued \["(turn_\w+)",(?:"turn_\w+",){5}"\1"\], not the story's turns/u,
     eventsWith((items) => {
       const queued = items.filter(
         ({ eventType }) => eventType === "turn.queued",
@@ -561,9 +561,40 @@ const hardenedFailures = [
   ],
 ];
 
+/** The Session's `turn.queued` events with `change` applied to the last, or the first when `first`. @param {(event: Result) => void} change @param {boolean} [first] */
+const queuedWith = (change, first = false) =>
+  eventsWith((items) => {
+    const queued = items.filter(({ eventType }) => eventType === "turn.queued");
+    const event = /** @type {Result} */ (first ? queued[0] : queued.at(-1));
+    change(event);
+  });
+
+/** The changes that bind the queued turns and the Node's one Session to the story's own. @type {ReadonlyArray<Failure>} */
+const boundFailures = [
+  [
+    /the Session queued \[.*null\], not the story's turns \[/u,
+    queuedWith((event) => {
+      event.payload = {};
+    }),
+  ],
+  [
+    /the Session queued \["turn_0+",.*, not the story's turns \[/u,
+    queuedWith((event) => {
+      event.payload = { turnId: OTHER };
+    }, true),
+  ],
+  [
+    /the Node lists the Sessions \["session_standin_0+"\], not the story's one \["session_\w+"\]/u,
+    listedWith(1, (items) => {
+      items[0] = { ...items[0], id: "session_standin_0000000000000000" };
+    }),
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...recordFailures,
   ...nodeFailures,
   ...hardenedFailures,
+  ...boundFailures,
 ];
