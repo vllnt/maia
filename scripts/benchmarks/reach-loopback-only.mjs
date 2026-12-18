@@ -119,20 +119,30 @@ const KEPT = /** @type {const} */ ([
   ["receiptCommandId", ["receipt", "commandId"]],
   ["receiptId", ["receiptId"]],
   ["receiptMethod", ["receipt", "method"]],
-  ["receiptReceiptId", ["receipt", "receiptId"]],
   ["receiptState", ["receipt", "state"]],
   ["replayed", ["replayed"]],
   ["triggerId", ["trigger", "id"]],
 ]);
 
-/** The fields of a result the record keeps (`KEPT`). @param {unknown} result @returns {Fields} */
-const keptOf = (result) =>
-  Object.fromEntries(
+/**
+ * The fields of a result the record keeps (`KEPT`). A result that embeds a
+ * receipt always names that receipt's ID (`receiptReceiptId`), `""`
+ * when the receipt has none: a key holding `undefined` leaves the JSON,
+ * and the verifier tells a missing ID from a record that predates the
+ * field.
+ * @param {unknown} result @returns {Fields}
+ */
+const keptOf = (result) => ({
+  ...Object.fromEntries(
     KEPT.flatMap(([name, path]) => {
       const value = at(result, path);
       return value === undefined ? [] : [[name, value]];
     }),
-  );
+  ),
+  ...(at(result, ["receipt"]) === undefined
+    ? {}
+    : { receiptReceiptId: at(result, ["receipt", "receiptId"]) ?? "" }),
+});
 
 /**
  * One answer as the record holds it: its status, error code and scrubbed
@@ -163,17 +173,26 @@ export const answerFrom = ({ status, text }, values) => {
 /**
  * What the record keeps of the listener's opening: what the piped
  * confirmation did, and the command its dry-run's preview named
- * (`previewCommandId`), which that confirmation's receipt must name.
+ * (`previewCommandId`, `""` when the preview names none), which that
+ * confirmation's receipt must name.
  * @param {import("./reach-probe.mjs").Ran} previewed the dry-run
  * @param {import("./reach-probe.mjs").Ran} confirmed the piped confirmation
  */
-export const openingOf = (previewed, confirmed) => {
-  const previewCommandId = at(previewed.result, ["commandId"]);
-  return {
-    ...confirmed,
-    ...(previewCommandId === undefined ? {} : { previewCommandId }),
-  };
-};
+export const openingOf = (previewed, confirmed) => ({
+  ...confirmed,
+  previewCommandId: at(previewed.result, ["commandId"]) ?? "",
+});
+
+/**
+ * The format of the record a run writes. A record with no `format`, as
+ * the story's fixture, predates the fields format 2 adds: the opening's
+ * `previewCommandId` and each embedded receipt's `receiptReceiptId`. The
+ * verifier's `RECORD_FORMAT` names the same number.
+ */
+export const RECORD_FORMAT = 2;
+
+/** A run's record, under its format (`RECORD_FORMAT`). @param {Fields} parts */
+export const recordOf = (parts) => ({ format: RECORD_FORMAT, ...parts });
 
 /**
  * Opens the listener on `127.0.0.2:<port>` through a dry-run piped to
@@ -518,13 +537,23 @@ const targetOf = async ({ project }, made) => {
   };
 };
 
-/** The values a run sends that no answer may show: the operator's bearer, the keys, the secrets and a line of the App key. @param {Pick<Target, "githubKey">} target @param {string} token */
-export const valuesOf = ({ githubKey }, token) => [
+/**
+ * The values a run sends that no answer may show: the operator's bearer,
+ * the keys, the secrets, a line of the App key and each loopback
+ * preview's proof, which a confirm sends back.
+ * @param {Pick<Target, "githubKey">} target @param {string} token
+ * @param {Readonly<Record<string, unknown>>} previews the loopback previews' results, by method
+ */
+export const valuesOf = ({ githubKey }, token, previews) => [
   token,
   GATEWAY_KEY,
   SECRET_VALUE,
   SIGNING_SECRET,
   githubKey.split("\n")[1] ?? githubKey,
+  ...Object.values(previews).flatMap((preview) => {
+    const proof = at(preview, ["proof"]);
+    return typeof proof === "string" && proof !== "" ? [proof] : [];
+  }),
 ];
 
 /**
@@ -536,13 +565,14 @@ const steps = async (ready) => {
   const { reach, where } = await opened(ready.fixture);
   const routine = await routineOf(ready);
   const target = await targetOf(ready, { api: where.api, routine, session });
-  const values = valuesOf(target, where.token);
-  const requests = requestsOf(target, await loopbackPreviews(where, target));
+  const previews = await loopbackPreviews(where, target);
+  const values = valuesOf(target, where.token, previews);
+  const requests = requestsOf(target, previews);
   const probed = await invocationProbes(where, values);
   // The listener's probes go first: the last control moves the listener.
   const probes = await sentTo(where, "listener", { requests, values });
   const controls = await sentTo(where, "loopback", { requests, values });
-  return {
+  return recordOf({
     ...probed,
     api: where.api,
     bind: where.bind,
@@ -552,7 +582,7 @@ const steps = async (ready) => {
     reach,
     routine,
     session,
-  };
+  });
 };
 
 /**

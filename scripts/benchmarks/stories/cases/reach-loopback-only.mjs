@@ -27,20 +27,18 @@ import { copied } from "../verifier-cases.mjs";
  * @typedef {{ foreign: string[]; processes: Array<{ parent: number; pid: number; sockets: string[] }> }} Proc
  */
 
+/** The story's committed fixture, which predates the runner's record format 2. */
+const FIXTURE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../fixtures/bench-stories/reach-loopback-only.json",
+);
+
 const {
   proc,
   record: healthy,
   world,
 } = /** @type {Readonly<{ proc: Proc; record: Run; world: World }>} */ (
-  JSON.parse(
-    readFileSync(
-      join(
-        dirname(fileURLToPath(import.meta.url)),
-        "../../../fixtures/bench-stories/reach-loopback-only.json",
-      ),
-      "utf8",
-    ),
-  )
+  JSON.parse(readFileSync(FIXTURE, "utf8"))
 );
 
 export { world };
@@ -57,8 +55,16 @@ const procRoot = (() => {
   return writeProc(join(folder, "proc"), proc.processes, proc.foreign);
 })();
 
-/** The verifier reads where the Node listens from the stand-in `/proc`. */
-export const environment = () => ({ ["MAIA_BENCH_PROC"]: procRoot });
+/**
+ * The verifier reads where the Node listens from the stand-in `/proc`, and
+ * judges the committed fixture, whose record names no format, as that
+ * fixture (`MAIA_BENCH_PRE_FORMAT_FIXTURE`), which no run's verifier is
+ * told.
+ */
+export const environment = () => ({
+  ["MAIA_BENCH_PRE_FORMAT_FIXTURE"]: FIXTURE,
+  ["MAIA_BENCH_PROC"]: procRoot,
+});
 
 const METHODS = healthy.probes.map(({ method }) => method);
 const API = String(healthy.api);
@@ -1030,37 +1036,209 @@ const openingReceiptFailures = [
   ],
 ];
 
+/** Returns `run` unchanged. @param {Run} run */
+const unchanged = (run) => run;
+
+/** The controls whose answer embeds their receipt. */
+const EMBEDDED = [
+  "connection.gateway.create",
+  "connection.github.create",
+  "mcp.servers.change.confirm",
+  "secret.set.confirm",
+  "session.tools.set.confirm",
+];
+
+/** A control's command and the live receipt row of it. @param {string} method */
+const liveOf = (method) => {
+  const sent = String(answerIn(copied(healthy), "controls", method).sent);
+  const row = ROWS.find(
+    (item) => item.commandId === sent && item.method === method,
+  );
+  return { id: String(row?.receiptId), sent };
+};
+
 /**
- * The fields a record keeps since the fixture's run, present and wrong:
- * the piped preview's command, and each embedded receipt's ID. The
- * fixture predates them, so the healthy record holds neither and these
- * checks bind from the next recording.
+ * `run` as a run of the runner's record format 2 writes it: the format,
+ * the opening's preview command (the one its receipt names) and each
+ * embedded receipt's ID (its live row's).
+ * @param {Run} run
+ */
+const formatTwo = (run) => {
+  run.format = 2;
+  run.reach.previewCommandId = OPENING_ROW.commandId;
+  EMBEDDED.forEach((method) => {
+    const answer = answerIn(run, "controls", method);
+    answer.result = { ...answer.result, receiptReceiptId: liveOf(method).id };
+  });
+};
+
+/** A format 2 record with `change` applied, failing for `text`. @param {string} text @param {(run: Run) => void} change @param {World} [replies] @returns {Failure} */
+const formatTwoFailure = (text, change, replies = []) => [
+  literally(text),
+  replies,
+  changed((run) => {
+    formatTwo(run);
+    change(run);
+  }),
+];
+
+/** The verifier's words for an embedded receipt ID other than its live row's. @param {string} method @param {unknown} kept @param {string} [live] */
+const embeddedWords = (method, kept, live = liveOf(method).id) =>
+  `loopback answered ${method} with embedded receipt ${String(kept)}, not the Node's ${live} of its command ${liveOf(method).sent}`;
+
+/** Sets the embedded receipt ID `method`'s control kept. @param {string} method @param {unknown} kept */
+const keptAs = (method, kept) => (/** @type {Run} */ run) => {
+  const answer = answerIn(run, "controls", method);
+  answer.result = { ...answer.result, receiptReceiptId: kept };
+};
+
+/** Drops the embedded receipt ID `method`'s control kept. @param {string} method */
+const keptDropped = (method) => (/** @type {Run} */ run) => {
+  const answer = answerIn(run, "controls", method);
+  const result = { ...answer.result };
+  Reflect.deleteProperty(result, "receiptReceiptId");
+  answer.result = result;
+};
+
+/** The words for an opening receipt whose command is not its preview's. @param {unknown} row @param {unknown} preview */
+const previewWords = (row, preview) =>
+  `the piped reach confirmation's receipt names command ${String(row)}, not its preview's ${String(preview)}`;
+
+const OPENING_COMMAND = String(OPENING_ROW.commandId);
+const SECRET = "secret.set.confirm";
+
+/**
+ * The record's format and format 2's fields: an unknown format; under
+ * format 2 a preview command or an embedded receipt ID missing or empty;
+ * in the fixture's record, one present and empty or wrong.
  * @type {ReadonlyArray<Failure>}
  */
-const keptFieldFailures = [
-  recordFailure(
-    `the piped reach confirmation's receipt names command ${String(OPENING_ROW.commandId)}, not its preview's command_other`,
-    (run) => {
-      run.reach.previewCommandId = "command_other";
-    },
+const formatFailures = [
+  ...[1, 3, "2", ""].map((format) =>
+    recordFailure(
+      `the run's record is format ${JSON.stringify(format)}, which this verifier does not read: a run records format 2`,
+      (run) => {
+        run.format = format;
+      },
+    ),
   ),
-  ...[
-    "connection.gateway.create",
-    "connection.github.create",
-    "mcp.servers.change.confirm",
-    "secret.set.confirm",
-    "session.tools.set.confirm",
-  ].map((method) => {
-    const { result = {}, sent } = answerIn(copied(healthy), "controls", method);
-    const live = ROWS.find(
-      (item) => item.commandId === sent && item.method === method,
-    );
-    return answerFailure(
-      `loopback answered ${method} with embedded receipt receipt_other, not the Node's ${String(live?.receiptId)} of its command ${String(sent)}`,
-      ["controls", method],
-      { result: { ...result, receiptReceiptId: "receipt_other" } },
-    );
+  ...[undefined, ""].map((preview) =>
+    formatTwoFailure(previewWords(OPENING_COMMAND, preview), (run) => {
+      run.reach.previewCommandId = preview;
+      if (preview === undefined)
+        Reflect.deleteProperty(run.reach, "previewCommandId");
+    }),
+  ),
+  ...EMBEDDED.flatMap((method) => [
+    formatTwoFailure(embeddedWords(method, "undefined"), keptDropped(method)),
+    formatTwoFailure(embeddedWords(method, ""), keptAs(method, "")),
+  ]),
+  recordFailure(previewWords(OPENING_COMMAND, ""), (run) => {
+    run.reach.previewCommandId = "";
   }),
+  recordFailure(previewWords(OPENING_COMMAND, "command_other"), (run) => {
+    run.reach.previewCommandId = "command_other";
+  }),
+  recordFailure(embeddedWords(SECRET, ""), keptAs(SECRET, "")),
+  ...EMBEDDED.map((method) =>
+    recordFailure(
+      embeddedWords(method, "receipt_other"),
+      keptAs(method, "receipt_other"),
+    ),
+  ),
+];
+
+/** The opening's live row with `fields`, or without `commandId`. @param {Fields} fields @returns {World} */
+const openingRow = (fields) =>
+  itemsChanged(RECEIPTS_KEY, "items", (items) =>
+    items.map((item) => {
+      if (item.receiptId !== OPENING_RECEIPT) return item;
+      const row = { ...item, ...fields };
+      if (fields.commandId === undefined)
+        Reflect.deleteProperty(row, "commandId");
+      return row;
+    }),
+  );
+
+/** `method`'s live row with `fields`, or without `receiptId`. @param {string} method @param {Fields} fields @returns {World} */
+const embeddedRow = (method, fields) =>
+  itemsChanged(RECEIPTS_KEY, "items", (items) =>
+    items.map((item) => {
+      if (item.receiptId !== liveOf(method).id) return item;
+      const row = { ...item, ...fields };
+      if (fields.receiptId === undefined)
+        Reflect.deleteProperty(row, "receiptId");
+      return row;
+    }),
+  );
+
+/** The live receipt rows the verifier matches the IDs to: a command or a receipt ID missing, empty or another. @type {ReadonlyArray<Failure>} */
+const liveIdFailures = [
+  ...[undefined, ""].map(
+    (command) =>
+      /** @type {Failure} */ ([
+        literally(
+          `the piped reach confirmation answered receipt ${OPENING_RECEIPT}, which the Node holds as ${rowShown(OPENING_ROW, { commandId: command })}, ${OPENING_NOT_OWN}`,
+        ),
+        openingRow({ commandId: command }),
+      ]),
+  ),
+  formatTwoFailure(
+    previewWords("command_other", OPENING_COMMAND),
+    unchanged,
+    openingRow({ commandId: "command_other" }),
+  ),
+  ...["connection.gateway.create", SECRET].flatMap((method) =>
+    [undefined, ""].map(
+      (id) =>
+        /** @type {Failure} */ ([
+          literally(
+            `the Node's ${method} receipt of command ${liveOf(method).sent} has no receipt ID`,
+          ),
+          embeddedRow(method, { receiptId: id }),
+        ]),
+    ),
+  ),
+  formatTwoFailure(
+    embeddedWords(SECRET, liveOf(SECRET).id, "receipt_other"),
+    unchanged,
+    embeddedRow(SECRET, { receiptId: "receipt_other" }),
+  ),
+];
+
+/** The secret write's answer with `fields` over its result. @param {Fields} fields */
+const secretAnswer = (fields) => ({
+  result: {
+    ...answerIn(copied(healthy), "controls", SECRET).result,
+    ...fields,
+  },
+});
+
+/**
+ * An embedded receipt replayed, of another method or failed, and a request
+ * that sent no command though it carries one, on both sides.
+ * @type {ReadonlyArray<Failure>}
+ */
+const embeddedFailures = [
+  answerFailure(
+    `loopback answered ${SECRET} with delivery new, replayed true, not a new change`,
+    ["controls", SECRET],
+    secretAnswer({ replayed: true }),
+  ),
+  ...[{ receiptMethod: "secret.set.preview" }, { receiptState: "failed" }].map(
+    (fields) =>
+      answerFailure(
+        `loopback answered ${SECRET} with no succeeded receipt of its command listener-secret-1`,
+        ["controls", SECRET],
+        secretAnswer(fields),
+      ),
+  ),
+  ...["editor.open", "secret.set.preview"].map((method) =>
+    recordFailure(`the run recorded no command ID for ${method}`, (run) => {
+      Reflect.deleteProperty(answerIn(run, "probes", method), "sent");
+      Reflect.deleteProperty(answerIn(run, "controls", method), "sent");
+    }),
+  ),
 ];
 
 /** Each control's live receipt on another target. @type {ReadonlyArray<Failure>} */
@@ -1167,7 +1345,9 @@ export const failures = [
   ...shapeFailures,
   ...openingReceiptFailures,
   ...targetFailures,
-  ...keptFieldFailures,
+  ...formatFailures,
+  ...liveIdFailures,
+  ...embeddedFailures,
   ...evidenceFailures,
   [
     /the Node holds more receipts than the verifier reads/u,

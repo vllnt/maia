@@ -24,6 +24,8 @@ import {
   answerFrom,
   GATEWAY_KEY,
   openingOf,
+  RECORD_FORMAT,
+  recordOf,
   SECRET_VALUE,
   valuesOf,
 } from "./reach-loopback-only.mjs";
@@ -276,6 +278,49 @@ void test("a clean answer keeps the result fields the record names, its embedded
   );
 });
 
+void test("an embedded receipt with no ID is kept as the empty string, and a result with no receipt keeps no receipt ID", () => {
+  const withoutId =
+    /** @type {{ payload: { result: Record<string, unknown> & { receipt: Record<string, unknown> } } }} */ (
+      JSON.parse(GATEWAY_ANSWER)
+    );
+  Reflect.deleteProperty(withoutId.payload.result.receipt, "receiptId");
+  const kept = answerFrom({ status: 200, text: JSON.stringify(withoutId) }, [
+    GATEWAY_KEY,
+  ]).result;
+  assert.equal(kept?.receiptReceiptId, "");
+  assert.ok(JSON.stringify(kept).includes('"receiptReceiptId":""'));
+  Reflect.deleteProperty(withoutId.payload.result, "receipt");
+  const bare = answerFrom({ status: 200, text: JSON.stringify(withoutId) }, [
+    GATEWAY_KEY,
+  ]).result;
+  assert.equal(bare !== undefined && "receiptReceiptId" in bare, false);
+});
+
+void test("a run's record is of format 2, the format the verifier reads", () => {
+  assert.equal(RECORD_FORMAT, 2);
+  assert.deepEqual(recordOf({ api: "127.0.0.1:41001" }), {
+    api: "127.0.0.1:41001",
+    format: 2,
+  });
+  assert.equal(
+    /const RECORD_FORMAT = (\d+);/u.exec(verifier)?.[1],
+    String(RECORD_FORMAT),
+  );
+});
+
+void test("the values no answer may show hold each loopback preview's proof", () => {
+  const values = valuesOf(
+    { githubKey: "fake-key-head\nfake-key-line\n" },
+    "fake-bearer",
+    {
+      ["node.reach.preview"]: { proof: "fake-proof-reach" },
+      ["secret.set.preview"]: { name: "listener-secret" },
+    },
+  );
+  assert.ok(values.includes("fake-proof-reach"));
+  assert.equal(values.length, 6);
+});
+
 void test("the opening's record names the command its dry-run's preview named, and no more of that preview", () => {
   const confirmed = {
     argv: ["enable", "--confirm-stdin"],
@@ -297,7 +342,7 @@ void test("the opening's record names the command its dry-run's preview named, a
   });
   assert.deepEqual(
     openingOf({ argv: ["enable", "--dry-run"], code: 64 }, confirmed),
-    confirmed,
+    { ...confirmed, previewCommandId: "" },
   );
 });
 
@@ -353,16 +398,22 @@ const BEARER_SHAPED = Buffer.alloc(32, 0).toString("base64url");
 /** The values the failed run's answer echoes. */
 const ECHOED = [MARKER, GATEWAY_KEY, BEARER_SHAPED];
 
+/** The values the run held: `MARKER` and `valuesOf` on a fake key and the bearer-shaped token. */
+const RUN_VALUES = [
+  MARKER,
+  ...valuesOf(
+    { githubKey: "fake-key-head\nfake-key-line\n" },
+    BEARER_SHAPED,
+    {},
+  ),
+];
+
 /**
  * The healthy record with the listener's `secret.set.confirm` probe
  * answered by a 403 whose words echo `ECHOED`, as the runner records it
- * (`answerFrom` on the run's values, `valuesOf`).
+ * (`answerFrom` on `RUN_VALUES`).
  */
 const echoingRecord = () => {
-  const values = [
-    MARKER,
-    ...valuesOf({ githubKey: "fake-key-head\nfake-key-line\n" }, BEARER_SHAPED),
-  ];
   const text = JSON.stringify({
     payload: {
       error: {
@@ -378,7 +429,7 @@ const echoingRecord = () => {
       ? {
           method: probe.method,
           where: "listener",
-          ...answerFrom({ status: 403, text }, values),
+          ...answerFrom({ status: 403, text }, RUN_VALUES),
           sent: probe.sent,
         }
       : probe,
@@ -397,14 +448,33 @@ await runVerifier(fixture, "reach-loopback-only", own).then(
 );
 `;
 
+/** The variable that tells the verifier it judges the committed fixture. */
+const PRE_FORMAT_FIXTURE = "MAIA_BENCH_PRE_FORMAT_FIXTURE";
+
+/**
+ * The verifier's environment beyond the CLI: the cases' stand-in `/proc`,
+ * and the fixture mode (`PRE_FORMAT_FIXTURE`) when `fixture` names a
+ * fixture, as the verifier cases' harness does; a run's never does.
+ * @param {string | undefined} fixture
+ */
+const verifierEnvironment = (fixture) => {
+  const { [PRE_FORMAT_FIXTURE]: _, ...live } = caseEnvironment();
+  return fixture === undefined
+    ? live
+    : { ...live, [PRE_FORMAT_FIXTURE]: fixture };
+};
+
+/** The committed fixture, as the cases' harness names it. */
+const COMMITTED_FIXTURE = caseEnvironment()[PRE_FORMAT_FIXTURE];
+
 /**
  * Runs the story's verifier as a run does (`runVerifier`), recording into
  * `records` (`MAIA_BENCH_RECORDS`; an empty name records nothing), on the
- * cases' world and the record at
- * `expected`; returns what the child printed.
- * @param {string} scratch @param {string} records @param {string} expected
+ * cases' world and the record at `expected`, in the fixture mode `fixture`
+ * names, if any; returns what the child printed.
+ * @param {string} scratch @param {Readonly<{ expected: string; fixture?: string; records?: string }>} options
  */
-const recordedVerdict = (scratch, records, expected) => {
+const recordedVerdict = (scratch, { expected, fixture, records = "" }) => {
   const cli = join(scratch, "maia");
   writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${FAKE_MAIA}" "$@"\n`, {
     mode: 0o755,
@@ -412,7 +482,7 @@ const recordedVerdict = (scratch, records, expected) => {
   const environment = {
     ["FAKE_MAIA_REPLIES"]: repliesIn(scratch, world),
     ["MAIA_BENCH_CLI"]: cli,
-    ...caseEnvironment(),
+    ...verifierEnvironment(fixture),
   };
   return runCommand({
     arguments: [
@@ -453,13 +523,13 @@ const liveRows = () => {
 };
 
 /**
- * The healthy record with the fields a run keeps since the fixture's, right:
- * the piped preview's command, which the opening receipt names, and each
- * embedded receipt's ID, its live row's.
+ * The healthy record as a run of format 2 writes it: the format, the piped
+ * preview's command, which the opening receipt names, and each embedded
+ * receipt's ID, its live row's.
  */
-const keptFieldsRecord = () => {
+const formatTwoRecord = () => {
   const rows = liveRows();
-  const run = copied(healthyRecord);
+  const run = { ...copied(healthyRecord), format: RECORD_FORMAT };
   const opening = rows.find(
     (row) => row.receiptId === run.reach.result?.receiptId,
   );
@@ -478,21 +548,84 @@ const keptFieldsRecord = () => {
   return run;
 };
 
-void test("the verifier passes a record that keeps the preview's command and each embedded receipt's ID, right", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "maia-reach-kept-"));
+/**
+ * The verdict on `run`, written as a run's record, in the fixture mode
+ * `fixture` names, if any; the scratch folder goes after.
+ * @param {unknown} run @param {string} [fixture]
+ */
+const verdictOn = (run, fixture) => {
+  const scratch = mkdtempSync(join(tmpdir(), "maia-reach-format-"));
   try {
     const expected = join(scratch, "reach-loopback-only-run.json");
-    const run = keptFieldsRecord();
-    assert.ok(typeof run.reach.previewCommandId === "string");
-    assert.equal(
-      run.controls.filter((control) => control.result?.receiptReceiptId).length,
-      5,
-    );
     writeFileSync(expected, JSON.stringify(run), { mode: 0o600 });
-    assert.equal(recordedVerdict(scratch, "", expected).trim(), "passed");
+    return recordedVerdict(scratch, { expected, fixture }).trim();
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }
+};
+
+void test("a run's format 2 record that keeps the preview's command and each embedded receipt's ID, right, passes", () => {
+  const run = formatTwoRecord();
+  assert.ok(typeof run.reach.previewCommandId === "string");
+  assert.equal(
+    run.controls.filter((control) => control.result?.receiptReceiptId).length,
+    5,
+  );
+  assert.equal(verdictOn(run), "passed");
+});
+
+void test("a live run's record with its format removed, or with format 1, fails: only the committed fixture is exempt", () => {
+  const unformatted = formatTwoRecord();
+  Reflect.deleteProperty(unformatted, "format");
+  assert.match(
+    verdictOn(unformatted),
+    /the run's record names no format, not format 2: only the committed fixture from before it, named by MAIA_BENCH_PRE_FORMAT_FIXTURE, may/u,
+  );
+  assert.match(
+    verdictOn({ ...copied(healthyRecord), format: 1 }),
+    /the run's record is format 1, which this verifier does not read: a run records format 2/u,
+  );
+});
+
+void test("the committed fixture passes in the fixture mode, and a changed fixture named there does not", () => {
+  assert.equal(verdictOn(copied(healthyRecord), COMMITTED_FIXTURE), "passed");
+  const scratch = mkdtempSync(join(tmpdir(), "maia-reach-fixture-"));
+  try {
+    const fixture = /** @type {{ record: Record<string, unknown> }} */ (
+      JSON.parse(readFileSync(COMMITTED_FIXTURE, "utf8"))
+    );
+    fixture.record.routine = "routine_other";
+    const changedFixture = join(scratch, "reach-loopback-only.json");
+    writeFileSync(changedFixture, JSON.stringify(fixture));
+    assert.match(
+      verdictOn(copied(healthyRecord), changedFixture),
+      /MAIA_BENCH_PRE_FORMAT_FIXTURE names a fixture whose record is not the pinned one from before format 2/u,
+    );
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+/** Every file under `folder` but installed packages, by path. @param {string} folder @returns {string[]} */
+const filesUnder = (folder) =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory())
+      return entry.name === "node_modules" ? [] : filesUnder(path);
+    return entry.isFile() ? [path] : [];
+  });
+
+void test("no run reaches the fixture mode: only the verifier, its cases and this test name it", () => {
+  const naming = [".github", "scripts"]
+    .flatMap((folder) => filesUnder(join(root, folder)))
+    .filter((path) => readFileSync(path, "utf8").includes(PRE_FORMAT_FIXTURE))
+    .map((path) => path.slice(root.length + 1))
+    .toSorted();
+  assert.deepEqual(naming, [
+    "scripts/benchmarks/reach-loopback-only.test.mjs",
+    "scripts/benchmarks/stories/cases/reach-loopback-only.mjs",
+    "scripts/benchmarks/stories/verifiers/reach-loopback-only.mjs",
+  ]);
 });
 
 void test("a failed run whose answer echoed a sent value saves the value nowhere: not in its record, its recording or its reason", () => {
@@ -501,7 +634,11 @@ void test("a failed run whose answer echoed a sent value saves the value nowhere
     const expected = join(scratch, "reach-loopback-only-run.json");
     writeFileSync(expected, JSON.stringify(echoingRecord()), { mode: 0o600 });
     const records = join(scratch, "records");
-    const reason = recordedVerdict(scratch, records, expected);
+    const reason = recordedVerdict(scratch, {
+      expected,
+      fixture: COMMITTED_FIXTURE,
+      records,
+    });
     assert.match(
       reason,
       /the listener's answer to secret\.set\.confirm showed a value the run sent/u,
