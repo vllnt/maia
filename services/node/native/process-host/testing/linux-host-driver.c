@@ -2382,10 +2382,11 @@ static int scenario_vendor_scoped(driver *state, const char *target,
  * target out of /sys, so it can raise its own limits; the once-a-second
  * containment check must then fail the run and remove the tree. The failure
  * frame ends the output, so the target raises its limits only after the
- * driver has read its report and opened the gate.
+ * driver has read its whole report line and opened the gate.
  */
 static bool reported_limits(const driver *state) {
-  return state->cleaned || strstr(state->stdout_text, "raised:") != NULL;
+  const char *report = strstr(state->stdout_text, "raised:");
+  return state->cleaned || (report != NULL && strchr(report, '\n') != NULL);
 }
 
 static int scenario_vendor_limits(driver *state, const char *target,

@@ -910,11 +910,10 @@ describeDarwin("darwin-arm64 native process host", () => {
     expect(result.active).toBe(0);
   }, 20_000);
 
-  it("delivers HUP through the PTY after resetting inherited child signals", async () => {
+  it("delivers HUP through the PTY to the target a login shell exec'd", async () => {
     const terminalId = "terminal_native_hangup";
-    // A started zsh catches SIGHUP and exits with status 1, so the hangup
-    // waits until zsh has replaced itself with a target that keeps the
-    // default disposition: the target writes its pid once it runs.
+    // zsh resets every signal and catches SIGHUP, so the hangup waits for
+    // its exec'd target's pid file. The adapter test proves the helper's reset.
     const gate = join(fixture.root, "terminal-native-hangup");
     const command = Buffer.from(
       `exec ${shellSingleQuote(fixture.target.executablePath)} gated ${shellSingleQuote(gate)} 1\n`,

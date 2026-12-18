@@ -91,6 +91,11 @@ void test("an entry warns 7, 3 and 1 days before checks fail on it, and not befo
     }),
     [],
   );
+  const [nameless] = expiryWarnings({
+    entries: [{ ...entry, file: "" }],
+    today: "2026-12-07",
+  });
+  assert.match(nameless ?? "", /\[expiring\] entry 1 \(no file\): /u);
 });
 
 void test("a quarantine may last the cap and no longer", () => {
