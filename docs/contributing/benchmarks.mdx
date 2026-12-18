@@ -760,7 +760,7 @@ for a 1-minute load below 4.
 ## Experience benchmark stories
 
 Status: source candidate for AX-1a to AX-1c.
-`pnpm bench:lint`, the 50 stories, the Maia adapter and the metrics collector
+`pnpm bench:lint`, the 51 stories, the Maia adapter and the metrics collector
 exist. No agent driver runs a whole story yet, because the fault injector
 (AX-1d) and the drivers (AX-1e) come later, and CI does not run the lint yet.
 `pnpm bench:measure` measures, unattended, the KPIs of each story that has them
@@ -1491,10 +1491,47 @@ canary` installed; that each switch applied and `release status`
   command ID for another change, piped to
   `maia project restore --confirm-stdin`. Each refusal must be
   `storage_conflict` with the Node's message for its cause, and leave
-  both Projects and the receipt list unchanged. Expiry, a confirmation
-  by another actor and a preview that goes stale before its
-  confirmation are left to the Node's integration tests. The clock
-  (`confirm`) runs from creating the Project to the verifier's pass.
+  both Projects and the receipt list unchanged. A preview that goes
+  stale or expires before its confirmation is the
+  `confirm-stale-expired` story's; a confirmation by another actor is
+  left to the Node's integration tests. The clock (`confirm`) runs from
+  creating the Project to the verifier's pass.
+
+- `confirm-stale-expired`: each run is a fresh, set-up
+  Node with two new Projects made through `maia project create`. The
+  story's verifier (`stories/verifiers/confirm-stale-expired.mjs`)
+  proves two refusals through the public CLI, each with a control. For
+  a stale revision, it previews the first Project's archive
+  (`maia project archive --input-stdin --dry-run`), renames the Project
+  (`maia project rename --input-stdin --yes`, with the container that
+  `maia container list` and `maia container show` name), which moves its
+  revision on, then pipes the preview to
+  `maia project archive --confirm-stdin`. For an expired preview, it
+  previews the second Project's archive, waits until the preview's own
+  `expiresAt` has passed plus 2 seconds, with no other Project preview
+  in between (a new preview deletes expired ones, which would refuse
+  the confirmation for a missing proof instead), then pipes it back.
+  The Node's refusal names no cause, so the verifier proves each by
+  state. Each refusal must exit non-zero with `storage_conflict` and
+  "The Project command or confirmation no longer matches its
+  authority.", and leave both Projects' revision, name and archived
+  state and the receipt list as they were right before it, with no
+  receipt for the refused command. For the stale case, the rename's
+  receipt succeeded after the preview's issue, the Project stands one
+  revision past the preview's, and the preview had not expired: the
+  control's preview, issued by the Node right after the refusal, is
+  from before the stale preview's `expiresAt`. For the expired case,
+  the Project keeps the preview's revision, and the control's preview,
+  issued right after the refusal, is from at or after the expired
+  preview's `expiresAt`. Each control previews the
+  same archive under a new command ID at the Project's current revision
+  and confirms it at once: a `new` delivery of its own preview's command
+  ID and digest, the Project archived one revision on, the other
+  Project as it was, and exactly one new succeeded
+  `project.archive.confirm` receipt naming it. The wait derives from the
+  preview's recorded expiry, so a replay whose expiry passed long ago
+  waits nothing. The clock (`confirm-stale-expired`) runs from creating
+  the first Project to the verifier's pass.
 
 - `team-roles` (row id.team): each run is a fresh, set-up Node with no
   bot. The runner reads the Node's loopback origin from its connection
@@ -2200,6 +2237,33 @@ first, one `failed` or under another digest, or a page that is not
 `failed`, no worktree, or no answer; and on a record missing a Session,
 a preview, a confirm or a resume, or naming one Session twice. Removing
 any one of the verifier's 29 checks fails a case.
+`cases/confirm-stale-expired.mjs` holds the confirm-stale-expired
+verifier's cases, on replies in
+`scripts/fixtures/bench-stories/confirm-stale-expired.json`. No canary
+run has recorded the story yet, so these are hand-written in the shape
+the confirm-before-change replies recorded, with fake IDs, digests and
+proofs, each call keyed by its nth call, and previews whose expiry has
+passed. The verifier passes on them and fails, for its own reason, on
+either refused confirmation served, refused with another code or other
+words, or giving no answer; on either Project archived, moved a
+revision on or renamed by a refusal, the other Project changed, or a
+receipt added for the refused command or any other; on a rename
+refused, answering no Project or receipt, leaving the revision or name,
+delivered `duplicate`, or with a receipt failed, of another method,
+Project or command, from before the stale preview's issue or with no
+time; on the rename's receipt missing from or failed in the list; on a
+stale preview that expired before the refusal; on an expired preview
+whose expiry is still far ahead or that names another revision; on a
+preview of another method, Project, revision, command or actor, or with
+no digest, proof, issue time or later expiry, or refused; on a control
+refused, delivered `duplicate` or with no delivery, of another command
+ID, digest or actor, answering no Project or receipt, the Project not
+archived or its revision not moved in the answer or in `project show`,
+the other Project changed, zero or two receipts added, or its receipt
+failed, of another method, Project, command or receipt ID; and on the
+story's Projects missing, doubled or not at their listed state, or no
+container listing the first. Removing any one of the verifier's
+28 checks makes some case fail for another reason or pass.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result
@@ -2287,7 +2351,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
-`codex-version`, `confirm-before-change`, `first-run`, `fork`,
+`codex-version`, `confirm-before-change`, `confirm-stale-expired`,
+`first-run`, `fork`,
 `gateway-account`, `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `release-channels`,
 `remote-node`, `restore-source-stopped`, `sandbox`, `sdk-decode`,

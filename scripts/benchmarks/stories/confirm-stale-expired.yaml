@@ -1,0 +1,13 @@
+id: confirm-stale-expired
+title: Refuse a confirmation whose preview went stale or expired
+intent: A confirmation applies only while its preview still holds. When the project changed after the preview, or the preview expired, the change is refused and nothing changes; a fresh preview of the same change, confirmed at once, then applies it.
+setup:
+  - login: an existing sign-in to a supported coding agent on the host
+  - node: installed, set up, and with two new projects that have no session
+verifier: verifiers/confirm-stale-expired.mjs
+budgets:
+  wallSeconds: 180
+  interventions: 0
+tags:
+  - trust
+  - safety

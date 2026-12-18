@@ -1,0 +1,1042 @@
+[
+  [
+    "context show#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "context.show",
+          "actorId": "actor_local_user",
+          "allowedActions": ["context.show"],
+          "contextRevision": "1",
+          "principal": {
+            "id": "client_local",
+            "kind": "client"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project list --limit 100#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.list",
+          "result": {
+            "items": [
+              {
+                "createdAt": "2026-12-17T09:59:52.000Z",
+                "id": "project_000000000000000000000000000000c1",
+                "name": "repository",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-17T09:59:52.000Z"
+              },
+              {
+                "createdAt": "2026-12-17T09:59:55.000Z",
+                "id": "project_000000000000000000000000000000a1",
+                "name": "Confirm stale revision",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-17T09:59:55.000Z"
+              },
+              {
+                "createdAt": "2026-12-17T09:59:56.000Z",
+                "id": "project_000000000000000000000000000000b1",
+                "name": "Confirm expired preview",
+                "revision": "1",
+                "schemaVersion": 1,
+                "updatedAt": "2026-12-17T09:59:56.000Z"
+              }
+            ],
+            "method": "project.list"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "container list#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "container.list",
+          "result": {
+            "items": [
+              {
+                "createdAt": "2026-12-17T09:59:40.000Z",
+                "id": "container_0000000000000000000000000000c0",
+                "name": "Default",
+                "revision": "3",
+                "schemaVersion": "maia.container/v1",
+                "updatedAt": "2026-12-17T09:59:56.000Z"
+              }
+            ],
+            "method": "container.list"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "container show container_0000000000000000000000000000c0 --limit 100#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "container.show",
+          "result": {
+            "container": {
+              "createdAt": "2026-12-17T09:59:40.000Z",
+              "id": "container_0000000000000000000000000000c0",
+              "name": "Default",
+              "revision": "3",
+              "schemaVersion": "maia.container/v1",
+              "updatedAt": "2026-12-17T09:59:56.000Z"
+            },
+            "method": "container.show",
+            "projects": [
+              {
+                "id": "project_000000000000000000000000000000c1",
+                "name": "repository",
+                "revision": "1"
+              },
+              {
+                "id": "project_000000000000000000000000000000a1",
+                "name": "Confirm stale revision",
+                "revision": "1"
+              },
+              {
+                "id": "project_000000000000000000000000000000b1",
+                "name": "Confirm expired preview",
+                "revision": "1"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --limit 32#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 5,
+          "items": [
+            {
+              "commandId": "confirm-expired-create",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000005",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-create",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000004",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000003",
+              "createdAt": "2026-12-17T09:59:52.000Z",
+              "method": "project.register",
+              "receiptId": "receipt_00000000000000000000000000000003",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000c1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000002",
+              "createdAt": "2026-12-17T09:59:51.000Z",
+              "method": "connection.create",
+              "receiptId": "receipt_00000000000000000000000000000002",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_00000000000000000000000000000001",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000001",
+              "createdAt": "2026-12-17T09:59:50.000Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_00000000000000000000000000000001",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000a1#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T09:59:55.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000b1#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "id": "project_000000000000000000000000000000b1",
+              "name": "Confirm expired preview",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T09:59:56.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project archive --input-stdin --dry-run#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.preview",
+          "result": {
+            "commandId": "confirm-stale-archive",
+            "expectedRevision": "1",
+            "projectId": "project_000000000000000000000000000000a1",
+            "inputDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "proof": "FAKE_preview_proof_111111111111111111111111",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-17T10:00:40.000Z",
+            "issuedAt": "2026-12-17T10:00:10.000Z",
+            "name": "Confirm stale revision",
+            "method": "project.archive.preview"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project rename --input-stdin --yes#1",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.rename.confirm",
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "confirm-stale-rename",
+            "containerId": "container_0000000000000000000000000000c0",
+            "delivery": "new",
+            "inputDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "project": {
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision renamed",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:11.000Z"
+            },
+            "receipt": {
+              "commandId": "confirm-stale-rename",
+              "createdAt": "2026-12-17T10:00:11.000Z",
+              "method": "project.rename.confirm",
+              "receiptId": "receipt_00000000000000000000000000000006",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              },
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "eventCursor": "102",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:11.000Z"
+            },
+            "expectedRevision": "1",
+            "method": "project.rename.confirm"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#1",
+    {
+      "body": {
+        "error": {
+          "code": "storage_conflict",
+          "message": "The Project command or confirmation no longer matches its authority.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "project archive --input-stdin --dry-run#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.preview",
+          "result": {
+            "commandId": "confirm-stale-archive-control",
+            "expectedRevision": "2",
+            "projectId": "project_000000000000000000000000000000a1",
+            "inputDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "proof": "FAKE_preview_proof_333333333333333333333333",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-17T10:00:42.000Z",
+            "issuedAt": "2026-12-17T10:00:12.000Z",
+            "name": "Confirm stale revision renamed",
+            "method": "project.archive.preview"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000a1#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision renamed",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:11.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000b1#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "id": "project_000000000000000000000000000000b1",
+              "name": "Confirm expired preview",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T09:59:56.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --limit 32#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 6,
+          "items": [
+            {
+              "commandId": "confirm-stale-rename",
+              "createdAt": "2026-12-17T10:00:11.000Z",
+              "method": "project.rename.confirm",
+              "receiptId": "receipt_00000000000000000000000000000006",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-expired-create",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000005",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-create",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000004",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000003",
+              "createdAt": "2026-12-17T09:59:52.000Z",
+              "method": "project.register",
+              "receiptId": "receipt_00000000000000000000000000000003",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000c1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000002",
+              "createdAt": "2026-12-17T09:59:51.000Z",
+              "method": "connection.create",
+              "receiptId": "receipt_00000000000000000000000000000002",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_00000000000000000000000000000001",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000001",
+              "createdAt": "2026-12-17T09:59:50.000Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_00000000000000000000000000000001",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#2",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.confirm",
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "confirm-stale-archive-control",
+            "delivery": "new",
+            "inputDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "project": {
+              "archivedAt": "2026-12-17T10:00:13.000Z",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision renamed",
+              "revision": "3",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:13.000Z"
+            },
+            "receipt": {
+              "commandId": "confirm-stale-archive-control",
+              "createdAt": "2026-12-17T10:00:13.000Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_00000000000000000000000000000007",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              },
+              "actorId": "actor_local_user",
+              "aggregateRevision": "3",
+              "eventCursor": "103",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:13.000Z"
+            },
+            "expectedRevision": "2",
+            "method": "project.archive.confirm"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000a1#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-17T10:00:13.000Z",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision renamed",
+              "revision": "3",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:13.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000b1#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "id": "project_000000000000000000000000000000b1",
+              "name": "Confirm expired preview",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T09:59:56.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --limit 32#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 7,
+          "items": [
+            {
+              "commandId": "confirm-stale-archive-control",
+              "createdAt": "2026-12-17T10:00:13.000Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_00000000000000000000000000000007",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-rename",
+              "createdAt": "2026-12-17T10:00:11.000Z",
+              "method": "project.rename.confirm",
+              "receiptId": "receipt_00000000000000000000000000000006",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-expired-create",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000005",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-create",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000004",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000003",
+              "createdAt": "2026-12-17T09:59:52.000Z",
+              "method": "project.register",
+              "receiptId": "receipt_00000000000000000000000000000003",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000c1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000002",
+              "createdAt": "2026-12-17T09:59:51.000Z",
+              "method": "connection.create",
+              "receiptId": "receipt_00000000000000000000000000000002",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_00000000000000000000000000000001",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000001",
+              "createdAt": "2026-12-17T09:59:50.000Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_00000000000000000000000000000001",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project archive --input-stdin --dry-run#3",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.preview",
+          "result": {
+            "commandId": "confirm-expired-archive",
+            "expectedRevision": "1",
+            "projectId": "project_000000000000000000000000000000b1",
+            "inputDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+            "proof": "FAKE_preview_proof_444444444444444444444444",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-17T10:00:44.000Z",
+            "issuedAt": "2026-12-17T10:00:14.000Z",
+            "name": "Confirm expired preview",
+            "method": "project.archive.preview"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#3",
+    {
+      "body": {
+        "error": {
+          "code": "storage_conflict",
+          "message": "The Project command or confirmation no longer matches its authority.",
+          "retryable": false
+        },
+        "ok": false
+      },
+      "status": 70
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000a1#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-17T10:00:13.000Z",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision renamed",
+              "revision": "3",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:13.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000b1#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "id": "project_000000000000000000000000000000b1",
+              "name": "Confirm expired preview",
+              "revision": "1",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T09:59:56.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --limit 32#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 7,
+          "items": [
+            {
+              "commandId": "confirm-stale-archive-control",
+              "createdAt": "2026-12-17T10:00:13.000Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_00000000000000000000000000000007",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-rename",
+              "createdAt": "2026-12-17T10:00:11.000Z",
+              "method": "project.rename.confirm",
+              "receiptId": "receipt_00000000000000000000000000000006",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-expired-create",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000005",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-create",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000004",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000003",
+              "createdAt": "2026-12-17T09:59:52.000Z",
+              "method": "project.register",
+              "receiptId": "receipt_00000000000000000000000000000003",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000c1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000002",
+              "createdAt": "2026-12-17T09:59:51.000Z",
+              "method": "connection.create",
+              "receiptId": "receipt_00000000000000000000000000000002",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_00000000000000000000000000000001",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000001",
+              "createdAt": "2026-12-17T09:59:50.000Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_00000000000000000000000000000001",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  [
+    "project archive --input-stdin --dry-run#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.preview",
+          "result": {
+            "commandId": "confirm-expired-archive-control",
+            "expectedRevision": "1",
+            "projectId": "project_000000000000000000000000000000b1",
+            "inputDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+            "proof": "FAKE_preview_proof_555555555555555555555555",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-17T10:01:17.000Z",
+            "issuedAt": "2026-12-17T10:00:47.000Z",
+            "name": "Confirm expired preview",
+            "method": "project.archive.preview"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project archive --confirm-stdin#4",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.archive.confirm",
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "confirm-expired-archive-control",
+            "delivery": "new",
+            "inputDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+            "project": {
+              "archivedAt": "2026-12-17T10:00:48.000Z",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "id": "project_000000000000000000000000000000b1",
+              "name": "Confirm expired preview",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:48.000Z"
+            },
+            "receipt": {
+              "commandId": "confirm-expired-archive-control",
+              "createdAt": "2026-12-17T10:00:48.000Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_00000000000000000000000000000008",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              },
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "eventCursor": "102",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:48.000Z"
+            },
+            "expectedRevision": "1",
+            "method": "project.archive.confirm"
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000a1#5",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-17T10:00:13.000Z",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "id": "project_000000000000000000000000000000a1",
+              "name": "Confirm stale revision renamed",
+              "revision": "3",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:13.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "project show project_000000000000000000000000000000b1#5",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "project.show",
+          "result": {
+            "method": "project.show",
+            "project": {
+              "archivedAt": "2026-12-17T10:00:48.000Z",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "id": "project_000000000000000000000000000000b1",
+              "name": "Confirm expired preview",
+              "revision": "2",
+              "schemaVersion": 1,
+              "updatedAt": "2026-12-17T10:00:48.000Z"
+            },
+            "repositories": []
+          }
+        }
+      }
+    }
+  ],
+  [
+    "receipt list --limit 32#5",
+    {
+      "body": {
+        "ok": true,
+        "result": {
+          "command": "receipt.list",
+          "count": 8,
+          "items": [
+            {
+              "commandId": "confirm-expired-archive-control",
+              "createdAt": "2026-12-17T10:00:48.000Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_00000000000000000000000000000008",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-archive-control",
+              "createdAt": "2026-12-17T10:00:13.000Z",
+              "method": "project.archive.confirm",
+              "receiptId": "receipt_00000000000000000000000000000007",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-rename",
+              "createdAt": "2026-12-17T10:00:11.000Z",
+              "method": "project.rename.confirm",
+              "receiptId": "receipt_00000000000000000000000000000006",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-expired-create",
+              "createdAt": "2026-12-17T09:59:56.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000005",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000b1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "confirm-stale-create",
+              "createdAt": "2026-12-17T09:59:55.000Z",
+              "method": "project.create.confirm",
+              "receiptId": "receipt_00000000000000000000000000000004",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000a1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000003",
+              "createdAt": "2026-12-17T09:59:52.000Z",
+              "method": "project.register",
+              "receiptId": "receipt_00000000000000000000000000000003",
+              "state": "succeeded",
+              "target": {
+                "id": "project_000000000000000000000000000000c1",
+                "type": "project"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000002",
+              "createdAt": "2026-12-17T09:59:51.000Z",
+              "method": "connection.create",
+              "receiptId": "receipt_00000000000000000000000000000002",
+              "state": "succeeded",
+              "target": {
+                "id": "connection_00000000000000000000000000000001",
+                "type": "connection"
+              }
+            },
+            {
+              "commandId": "setup_0000000000000000000000000000000000000001",
+              "createdAt": "2026-12-17T09:59:50.000Z",
+              "method": "integration.apply.codex",
+              "receiptId": "receipt_00000000000000000000000000000001",
+              "state": "succeeded",
+              "target": {
+                "id": "codex",
+                "type": "integration-authorization"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+]
