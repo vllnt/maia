@@ -291,17 +291,19 @@ const committingNode = () => {
         },
       };
     if (request.method !== "receipt.get") return command(request);
-    const prior = committed.get(String(request.parameters.commandId));
-    return prior === undefined
-      ? refusal("resource_not_found", "No receipt.")
-      : {
+    // The Node keeps a sent turn's bare record as the receipt's result.
+    const sent = committed.get(String(request.parameters.commandId))?.result as
+      undefined | { method: string; receipt: unknown; turn?: unknown };
+    return sent?.method === "turn.send"
+      ? {
           ok: true,
           result: {
             method: request.method,
-            receipt: (prior.result as { receipt: unknown }).receipt,
-            result: prior.result,
+            receipt: sent.receipt,
+            result: sent.turn,
           },
-        };
+        }
+      : refusal("resource_not_found", "No receipt.");
   };
   const node = makeCliNodeOperations({
     connector: scriptedConnector(scriptedConnection(scriptedTransport(answer))),

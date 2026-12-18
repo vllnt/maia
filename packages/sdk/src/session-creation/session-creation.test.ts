@@ -174,9 +174,15 @@ const makeNode = (fault?: Fault) => {
     getReceipt: async ({ commandId }) => {
       calls.push(`receipt.get:${commandId}`);
       await Promise.resolve();
-      const result = committed.get(commandId) as
-        undefined | { readonly receipt?: unknown };
-      if (result?.receipt === undefined)
+      // The Node keeps a sent turn's bare record as the receipt's result.
+      const sent = committed.get(commandId) as
+        | undefined
+        | {
+            readonly method?: string;
+            readonly receipt?: unknown;
+            readonly turn?: unknown;
+          };
+      if (sent?.method !== "turn.send")
         throw new MaiaClientError("remote_error", "No receipt.", {
           remoteError: {
             code: "resource_not_found",
@@ -186,8 +192,8 @@ const makeNode = (fault?: Fault) => {
         });
       return receiptGetResultSchema.parse({
         method: "receipt.get",
-        receipt: result.receipt,
-        result,
+        receipt: sent.receipt,
+        result: sent.turn,
       });
     },
     listWorkspaces: (parameters) =>
@@ -535,6 +541,129 @@ void test("a fresh retry sends the task once when the first send never landed", 
 
 void test("a fresh retry sends the task once when the first send's answer was lost", () =>
   retriesAfterLostSend("after"));
+
+/** A plan of one task on `node`, with the ID source its runs share. */
+const planOne = async (node: ReturnType<typeof makeNode>, text: string) => {
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "whole",
+      text,
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  return { newId, plan };
+};
+
+const settled = (outcomes: readonly SessionCreationOutcome[]) =>
+  outcomes.map(({ error, sessionId, stage, turnId }) => [
+    stage,
+    error?.code,
+    sessionId,
+    turnId,
+  ]);
+
+/** The client with `receipt.get` answered by `read` instead of the Node. */
+const readingReceipts = (
+  client: SessionCreationClient,
+  read: SessionCreationClient["getReceipt"],
+): SessionCreationClient => ({ ...client, getReceipt: read });
+
+void test("a fresh retry under the same command IDs with other text settles nothing: the Node refuses its send", async () => {
+  const node = makeNode();
+  const { newId, plan } = await planOne(node, "write alpha");
+  await createSessions(node.client, plan, { newId });
+  const other = {
+    ...plan,
+    items: plan.items.map((item) => ({ ...item, task: "write beta" })),
+  };
+
+  const retried = await createSessions(node.client, other, { newId });
+
+  assert.deepEqual(settled(retried), [
+    ["refused", "storage_conflict", "session_1", undefined],
+  ]);
+  assert.deepEqual(node.turns, ["turn_1"]);
+});
+
+void test("a send receipt of another Session settles nothing: the Node refuses the send", async () => {
+  const node = makeNode();
+  const { newId, plan } = await planOne(node, "write the file");
+  await createSessions(node.client, plan, { newId });
+  // A second Session whose plan reuses the first one's send command.
+  const items = plan.items.map(({ commands, index, line }) => ({
+    commands: { ...commands, create: "command_b", start: "command_b_start" },
+    index,
+    line,
+  }));
+  await createSessions(node.client, { ...plan, items }, { newId });
+  const withTask = items.map((item) => ({ ...item, task: "write the file" }));
+
+  const retried = await createSessions(
+    node.client,
+    { ...plan, items: withTask },
+    { newId },
+  );
+
+  assert.deepEqual(settled(retried), [
+    ["refused", "storage_conflict", "session_2", undefined],
+  ]);
+  assert.deepEqual(node.turns, ["turn_1"]);
+});
+
+void test("a send receipt of another actor settles nothing: the Node refuses the send", async () => {
+  const node = makeNode();
+  const { newId, plan } = await planOne(node, "write the file");
+  await createSessions(node.client, plan, { newId });
+  const client = readingReceipts(node.client, async (parameters, options) => {
+    const found = await node.client.getReceipt(parameters, options);
+    return { ...found, receipt: { ...found.receipt, actorId: "actor_other" } };
+  });
+
+  const retried = await createSessions(client, plan, { newId });
+
+  assert.deepEqual(settled(retried), [
+    ["refused", "storage_conflict", "session_1", undefined],
+  ]);
+  assert.deepEqual(node.turns, ["turn_1"]);
+});
+
+void test("a credential that may not read receipts retries as before: it sends a task that never landed, once", async () => {
+  let armed = true;
+  const node = makeNode((call) => {
+    if (!armed || call.method !== "turn.send") return;
+    armed = false;
+    return "before";
+  });
+  const { newId, plan } = await planOne(node, "write the file");
+  await createSessions(node.client, plan, { newId });
+  const denied = readingReceipts(node.client, () =>
+    Promise.reject(
+      new MaiaClientError("remote_error", "Denied.", {
+        remoteError: {
+          code: "role_denied",
+          message: "The orchestrator role may not call receipt.get.",
+          retryable: false,
+        },
+      }),
+    ),
+  );
+
+  const retried = await createSessions(denied, plan, { newId });
+  const again = await createSessions(denied, plan, { newId });
+
+  assert.deepEqual(settled(retried), [
+    ["sent", undefined, "session_1", "turn_1"],
+  ]);
+  // The Node refuses a landed send, as it did before the flow read receipts: never sent twice.
+  assert.deepEqual(settled(again), [
+    ["refused", "storage_conflict", "session_1", undefined],
+  ]);
+  assert.deepEqual(node.turns, ["turn_1"]);
+});
 
 void test("each item carries the receipt of every step it committed, or its failed command", async () => {
   const node = makeNode((call) =>

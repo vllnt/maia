@@ -105,23 +105,24 @@ const makeNode = (
   ],
 ) => {
   const sessions = new Map<string, string>();
-  const turns = new Set<string>();
+  const turns = new Map<string, object>();
   const refusals = new Map<string, Refusal[]>();
   const settings = { failing: false };
   const answers: Record<string, (sent: Sent) => Response> = {
     ["receipt.get"]: (sent) => {
       const { commandId } = parametersOf(sent);
-      return turns.has(String(commandId))
-        ? succeeded(sent, {
-            method: "receipt.get",
-            receipt: receipt(commandId, "turn.send", "turn_one"),
-            result: {},
-          })
-        : failedWith(
+      const turn = turns.get(String(commandId));
+      return turn === undefined
+        ? failedWith(
             sent,
             { code: "resource_not_found", message: "No receipt." },
             404,
-          );
+          )
+        : succeeded(sent, {
+            method: "receipt.get",
+            receipt: receipt(commandId, "turn.send", "turn_one"),
+            result: turn,
+          });
     },
     ["session.create"]: (sent) => {
       const { commandId } = parametersOf(sent);
@@ -155,22 +156,23 @@ const makeNode = (
     },
     ["turn.send"]: (sent) => {
       const { commandId, input, sessionId } = parametersOf(sent);
-      turns.add(String(commandId));
+      const turn = {
+        createdAt: AT,
+        id: "turn_one",
+        input,
+        revision: "1",
+        schemaVersion: 1,
+        sessionId,
+        sessionRevision: "4",
+        state: "queued",
+        updatedAt: AT,
+      };
+      turns.set(String(commandId), turn);
       return succeeded(sent, {
         delivery: "new",
         method: "turn.send",
         receipt: receipt(commandId, "turn.send", "turn_one"),
-        turn: {
-          createdAt: AT,
-          id: "turn_one",
-          input,
-          revision: "1",
-          schemaVersion: 1,
-          sessionId,
-          sessionRevision: "4",
-          state: "queued",
-          updatedAt: AT,
-        },
+        turn,
       });
     },
     ["workspace.list"]: (sent) => listed(sent, "workspace.list", workspaces),

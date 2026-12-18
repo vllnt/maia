@@ -168,13 +168,16 @@ const once = (state: State, parameters: Parameters, run: () => object) => {
   return { ...result, delivery: "new" };
 };
 
-/** The receipt of a committed command, with its result; an unknown command has none. */
+/** A sent turn's receipt, with the turn's bare record as its result, as the Node keeps it. */
 const receiptOf = (state: State, parameters: Parameters) => {
-  const result = state.commands.get(text(parameters, "commandId"));
-  const receipt: unknown =
-    result === undefined ? undefined : Reflect.get(result, "receipt");
-  if (receipt === undefined) throw new Refusal("resource_not_found");
-  return { method: "receipt.get", receipt, result };
+  const sent = state.commands.get(text(parameters, "commandId"));
+  if (sent === undefined || Reflect.get(sent, "method") !== "turn.send")
+    throw new Refusal("resource_not_found");
+  return {
+    method: "receipt.get",
+    receipt: Reflect.get(sent, "receipt"),
+    result: Reflect.get(sent, "turn"),
+  };
 };
 
 const sessionAt = (state: State, parameters: Parameters): Session => {
