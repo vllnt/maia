@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
@@ -9,6 +9,7 @@ import { Schema } from "effect";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
@@ -213,8 +214,7 @@ const requireMatch = (
   const sealed = seal(context, request);
   if (
     request.inputDigest !== sealed.inputDigest ||
-    request.proof.length !== sealed.proof.length ||
-    !timingSafeEqual(Buffer.from(request.proof), Buffer.from(sealed.proof)) ||
+    !safeEqual(request.proof, sealed.proof) ||
     context.sampleNow() >= request.validUntil
   )
     throw makeNodeRuntimeError(
@@ -411,7 +411,7 @@ export const resolveBotToken = (
   database: DatabaseSync,
   token: string,
 ): BotPrincipal => {
-  const presented = Buffer.from(digestBotToken(token));
+  const presented = digestBotToken(token);
   const compared = database
     .prepare(
       `SELECT principal_id AS principalId, name, role, token_digest AS tokenDigest
@@ -422,7 +422,7 @@ export const resolveBotToken = (
       const bot = decodeActive(row);
       return {
         bot,
-        same: timingSafeEqual(Buffer.from(bot.tokenDigest), presented),
+        same: safeEqual(bot.tokenDigest, presented),
       };
     });
   const match = compared.find(({ same }) => same);

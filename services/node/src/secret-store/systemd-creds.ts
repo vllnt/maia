@@ -7,6 +7,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 
 import {
   type CredentialDirectory,
@@ -19,7 +20,6 @@ import {
   MAXIMUM_VALUE_BYTES,
   namesFit,
   openPayload,
-  sameBytes,
   sealPayload,
   secretAccount,
   validStoreId,
@@ -287,7 +287,7 @@ const probeTool = (
     Effect.filterOrFail(
       (payload) => {
         const value = openPayload(account, payload);
-        return value !== undefined && sameBytes(value, sample);
+        return value !== undefined && safeEqual(value, sample);
       },
       () => new CredsFailure({ problem: "failed" }),
     ),

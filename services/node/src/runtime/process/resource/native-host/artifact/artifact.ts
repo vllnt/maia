@@ -1,10 +1,11 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 
 import { Effect, type Scope } from "effect";
 
+import { safeEqual } from "../../../../../safe-equal/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -107,13 +108,8 @@ const expectedArtifactPath = (
   return resolve(dirname(expectation.nodeExecutablePath), expectation.basename);
 };
 
-const digestMatches = (actual: Buffer, expected: string): boolean => {
-  const expectedBytes = Buffer.from(expected, "hex");
-  return (
-    actual.byteLength === expectedBytes.byteLength &&
-    timingSafeEqual(actual, expectedBytes)
-  );
-};
+const digestMatches = (actual: Buffer, expected: string): boolean =>
+  safeEqual(actual, Buffer.from(expected, "hex"));
 
 const openArtifactHandle = async (
   path: string,

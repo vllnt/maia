@@ -230,6 +230,13 @@ const boundaryAdapters = [
     reason:
       "The Node's own process host spawns and supervises the native helper and process trees with descriptor-level control.",
   },
+  {
+    adapter: "Constant-time compare",
+    allows: ["safe-equal/rawTimingSafeEqual"],
+    files: ["services/node/src/safe-equal/safe-equal.ts"],
+    reason:
+      "safeEqual is the one caller of timingSafeEqual: it checks the byte lengths first, because the raw call throws on unequal lengths.",
+  },
 ].map((entry) =>
   Object.freeze({
     ...entry,
@@ -252,6 +259,7 @@ export const effectBoundariesPolicy = Object.freeze({
     loops: "long-lived-loops",
     moduleState: "module-state",
     promises: "promise-orchestration",
+    safeEqual: "safe-equal",
     sqliteImports: "sqlite-imports",
     sqlRows: "sql-row-assertion",
     transactions: "immediate-transactions",
@@ -262,7 +270,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "sqliteImports" | "transactions"} EffectAnchor
+ *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "safeEqual" | "sqlRows" | "sqliteImports" | "transactions"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

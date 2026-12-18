@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import {
   type LocalNodeRequestChannel,
@@ -16,6 +16,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Option, Semaphore } from "effect";
 
+import { safeEqual } from "../../../safe-equal/index.js";
 import {
   makeTurnAdmission,
   takeTurn,
@@ -176,13 +177,7 @@ export const localNodeCredentialsMatch = (
   expected: string,
   provided: string,
 ): boolean => {
-  const expectedBytes = Buffer.from(expected, "utf8");
-  const providedBytes = Buffer.from(provided, "utf8");
-
-  return (
-    expectedBytes.byteLength === providedBytes.byteLength &&
-    timingSafeEqual(expectedBytes, providedBytes)
-  );
+  return safeEqual(expected, provided);
 };
 
 export const statusResponse = Effect.fn("LocalServer.statusResponse")(

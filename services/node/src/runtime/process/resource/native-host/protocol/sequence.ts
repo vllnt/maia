@@ -1,5 +1,6 @@
 import { initialTransition, type SnapshotFrom, transition } from "xstate";
 
+import { safeEqual } from "../../../../../safe-equal/index.js";
 import type { ProcessContainmentTier } from "../../contract/index.js";
 
 import {
@@ -21,7 +22,6 @@ import {
   decodeOwnedProcessHostFrameOfType,
   decodeProcessHostFrame,
   failProcessHostProtocol,
-  processHostBytesEqual,
 } from "./frame.js";
 import {
   isLinuxProcessHostTarget,
@@ -148,7 +148,7 @@ export class ProcessHostProtocolSequence {
     const capabilityBitmap = validateEncodedProcessHostSnapshotPayload(
       frame.payload,
     );
-    if (!processHostBytesEqual(frame.nonce, this.#nonce)) {
+    if (!safeEqual(frame.nonce, this.#nonce)) {
       throw failProcessHostProtocol("nonce_invalid");
     }
     if (capabilityBitmap !== this.#capabilityBitmap) {
@@ -163,7 +163,7 @@ export class ProcessHostProtocolSequence {
     decodeMessage: (frame: ProcessHostFrame) => ProcessHostMessage,
   ): ProcessHostMessage {
     const message = decodeMessage(frame);
-    if (!processHostBytesEqual(frame.nonce, this.#nonce)) {
+    if (!safeEqual(frame.nonce, this.#nonce)) {
       throw failProcessHostProtocol("nonce_invalid");
     }
     if (!streamMessageTypes.has(message.type)) {
@@ -244,7 +244,7 @@ export class ProcessHostProtocolSequence {
     if (
       message.type === processHostMessageType.prepared &&
       (this.#preparedReceipt === undefined ||
-        !processHostBytesEqual(message.body.receipt, this.#preparedReceipt) ||
+        !safeEqual(message.body.receipt, this.#preparedReceipt) ||
         message.body.targetTriple !== this.#preparedTarget ||
         message.body.selectedTier !== this.#selectedTier)
     ) {

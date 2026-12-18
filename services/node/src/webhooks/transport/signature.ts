@@ -1,4 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+
+import { safeEqual } from "../../safe-equal/index.js";
 
 /** The largest clock difference, in seconds, a receiver should accept. */
 export const SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -34,7 +36,5 @@ export const verifyBody = (input: {
   ) {
     return false;
   }
-  const expected = Buffer.from(signBody(input.secret, stamp, input.body));
-  const given = Buffer.from(input.signature);
-  return expected.length === given.length && timingSafeEqual(expected, given);
+  return safeEqual(signBody(input.secret, stamp, input.body), input.signature);
 };

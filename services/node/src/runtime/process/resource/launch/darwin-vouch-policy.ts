@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   type BigIntStats,
   closeSync,
@@ -14,6 +14,7 @@ import { isAbsolute, resolve } from "node:path";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 
+import { safeEqual } from "../../../../safe-equal/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -255,13 +256,8 @@ const requireSafeMetadata = (
     );
 };
 
-const digestMatches = (actual: Buffer, expected: string): boolean => {
-  const expectedBytes = Buffer.from(expected, "hex");
-  return (
-    actual.byteLength === expectedBytes.byteLength &&
-    timingSafeEqual(actual, expectedBytes)
-  );
-};
+const digestMatches = (actual: Buffer, expected: string): boolean =>
+  safeEqual(actual, Buffer.from(expected, "hex"));
 
 const ownerMatchesExpectation = (
   expectation: DarwinVouchedTargetExpectation,

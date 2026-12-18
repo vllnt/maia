@@ -17,6 +17,7 @@ import { promiseOrchestration } from "../promise-orchestration/index.mjs";
 import { rawGlobals } from "../raw-globals/index.mjs";
 import { recursiveLoop } from "../recursive-loop/index.mjs";
 import { restrictedImports } from "../restricted-imports/index.mjs";
+import { safeEqual } from "../safe-equal/index.mjs";
 import { sqlRowAssertion } from "../sql-row-assertion/index.mjs";
 import { sqliteImport, sqliteTypeImport } from "../sqlite-import/index.mjs";
 
@@ -43,6 +44,7 @@ export const effectRules = Object.freeze([
   sqliteTypeImport,
   eventJournalReads,
   harnessLiteral,
+  safeEqual,
 ]);
 
 /** @type {Ruleset} */

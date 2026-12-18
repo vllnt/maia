@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import {
   EVENT_CURSOR_PREFIX,
@@ -6,6 +6,8 @@ import {
   eventCursorClaimsSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
+
+import { safeEqual } from "../safe-equal/index.js";
 
 const MAC_BYTES = 32;
 const decodeJson = Schema.decodeUnknownSync(
@@ -61,7 +63,7 @@ export const verifyCursor = (
   if (bytes.length <= MAC_BYTES) return invalid;
   const body = bytes.subarray(0, bytes.length - MAC_BYTES);
   const expected = signature(key, body);
-  if (!timingSafeEqual(expected, bytes.subarray(bytes.length - MAC_BYTES))) {
+  if (!safeEqual(expected, bytes.subarray(bytes.length - MAC_BYTES))) {
     return invalid;
   }
   let decoded: unknown;

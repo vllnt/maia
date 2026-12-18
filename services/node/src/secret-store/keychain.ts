@@ -6,12 +6,12 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 
 import {
   MAXIMUM_VALUE_BYTES,
   namesFit,
   openPayload,
-  sameBytes,
   sealPayload,
   SECRET_SERVICE,
   secretAccount,
@@ -197,7 +197,7 @@ const reconcile = (
 ): Effect.Effect<SecretCustody, KeychainFailure> =>
   add.read.pipe(
     Effect.flatMap((found) => {
-      if (sameBytes(found, add.expected))
+      if (safeEqual(found, add.expected))
         return Effect.succeed("stored" as const);
       return addConfirmed
         ? failWith("mismatch")

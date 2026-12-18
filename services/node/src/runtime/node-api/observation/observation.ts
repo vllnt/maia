@@ -1,9 +1,4 @@
-import {
-  createHash,
-  createHmac,
-  randomUUID,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 
 import type * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
@@ -27,6 +22,7 @@ import {
 } from "@maiaos/protocol";
 import { Deferred, Duration, Effect, Option, Ref, Schema } from "effect";
 
+import { safeEqual } from "../../../safe-equal/index.js";
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
   asNodeRuntimeError,
@@ -174,10 +170,7 @@ const decodeSignedCursor = (
     const payload = signed.slice(0, separator);
     const provided = Buffer.from(signed.slice(separator + 1), "base64url");
     const expected = createHmac("sha256", secret).update(payload).digest();
-    if (
-      provided.byteLength !== expected.byteLength ||
-      !timingSafeEqual(provided, expected)
-    ) {
+    if (!safeEqual(provided, expected)) {
       return;
     }
     const payloadBytes = Buffer.from(payload, "base64url");

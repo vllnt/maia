@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
@@ -10,6 +10,7 @@ import { Schema } from "effect";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
@@ -237,8 +238,7 @@ const requireMatch = (
   const sealed = seal(context, request);
   if (
     request.inputDigest !== sealed.inputDigest ||
-    request.proof.length !== sealed.proof.length ||
-    !timingSafeEqual(Buffer.from(request.proof), Buffer.from(sealed.proof)) ||
+    !safeEqual(request.proof, sealed.proof) ||
     context.sampleNow() >= request.validUntil
   )
     throw makeNodeRuntimeError(

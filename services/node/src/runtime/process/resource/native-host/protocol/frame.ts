@@ -1,5 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
-
 import {
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_MAX_PAYLOAD_BYTES,
@@ -26,12 +24,6 @@ const processHostMagicLow = PROCESS_HOST_PROTOCOL_MAGIC.readUInt32BE(4);
 
 const isMessageType = (value: number): value is ProcessHostMessageType =>
   messageTypes.has(value);
-
-export const processHostBytesEqual = (
-  left: Uint8Array,
-  right: Uint8Array,
-): boolean =>
-  left.byteLength === right.byteLength && timingSafeEqual(left, right);
 
 export const copyBoundedProcessHostBytes = (
   value: Uint8Array,

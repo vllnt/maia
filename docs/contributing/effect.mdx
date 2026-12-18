@@ -35,6 +35,7 @@ orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
 | `event-journal-reads`   | a string or template literal naming `domain_events` or `event_journal_meta`                             | the events module: `listAggregateEvents`, `listObservationRecords`, `readEventJournalSnapshot`, the journal reader        |
 | `harness-literal`       | a string or template literal that is exactly `claude-code`, `codex-cli`, `maia-agent` or `pi`           | the executor registry and `EXECUTOR_IDS`; an adapter keeps its literals inside `harness/<name>/`                          |
 | `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
+| `safe-equal`            | `timingSafeEqual` from `node:crypto`, imported or read as a property                                    | `safeEqual` from `services/node/src/safe-equal`, which returns false on unequal byte lengths                              |
 
 Floating promises are already an error in every package through the shared
 profile's `@typescript-eslint/no-floating-promises` (`strictTypeChecked`); no
@@ -215,6 +216,21 @@ literal in a value or a type, and it misses an id built from parts or held in
 a variable. Tests and test support are out of scope. Every package is in
 scope, and the [baseline](#baseline) holds no entry for this rule.
 
+## Safe equal
+
+Compare a secret, a proof, a MAC or a digest with `safeEqual` from
+`services/node/src/safe-equal`. It compares in constant time, reads text as
+UTF-8 bytes and returns false when the byte lengths differ. A raw
+`timingSafeEqual` throws a `RangeError` on unequal lengths, so each caller had
+to guard the length itself, and a guard on a string's `.length` counts UTF-16
+units, not the bytes it compares: `"é"` and `"e"` have the same `.length` and
+different byte lengths. The rule reports `timingSafeEqual` imported from
+`node:crypto` (renamed or not) and read as a property (`crypto.timingSafeEqual`,
+`crypto["timingSafeEqual"]`). The helper's own file is its one
+[boundary adapter](#boundary-adapters). It misses the function held in a
+variable. Tests and test support are out of scope, and the
+[baseline](#baseline) holds no entry for this rule.
+
 ## Boundary adapters
 
 A thin adapter lifts a native, framework or vendor API into Effect. The
@@ -256,6 +272,9 @@ every other rule still applies to it.
   the browser's loopback forward proxy keeps `node:http` to answer `CONNECT`
   and splice the socket to the checked address; its policy runs in Effect in
   `gate.ts`.
+- **Constant-time compare** (`services/node/src/safe-equal/safe-equal.ts`):
+  the one file that calls `timingSafeEqual`, after it checks the byte
+  lengths.
 - **Dashboard terminal** (`apps/cli/src/dashboard`): one scoped service owns
   the terminal, its signals and pi-tui's callbacks, and releases them in its
   `Scope`. It lifts pi-tui by `Effect.tryPromise` and needs no allowance. It

@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Effect, Option, type Semaphore, SynchronizedRef } from "effect";
@@ -7,6 +6,7 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 
 import { ADMIN_MONITOR_ASSETS, type AdminMonitorAsset } from "./assets.js";
 import {
@@ -108,8 +108,7 @@ const bootstrapIsInvalid = (
     current.closed ||
     current.listener !== input.listener ||
     bootstrap.expiresAt <= input.now ||
-    bootstrap.digest.byteLength !== input.suppliedDigest.byteLength ||
-    !timingSafeEqual(bootstrap.digest, input.suppliedDigest)
+    !safeEqual(bootstrap.digest, input.suppliedDigest)
   );
 };
 

@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 
@@ -12,6 +11,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 
 export type OwnerEvidence = string;
 
@@ -116,21 +116,13 @@ const readDescriptor = (path: string) =>
     (handle) => Effect.promise(() => handle.close()),
   );
 
-const sameSecret = (left: string, right: string): boolean => {
-  const first = Buffer.from(left, "utf8");
-  const second = Buffer.from(right, "utf8");
-  return (
-    first.byteLength === second.byteLength && timingSafeEqual(first, second)
-  );
-};
-
 const requireCredential = (input: OwnerAuthorityInput) =>
   inspect(input.credentialPath, "file").pipe(
     Effect.flatMap((before) =>
       input.readCredential.pipe(
         Effect.mapError(unavailable),
         Effect.filterOrFail(
-          (stored) => sameSecret(stored, input.token),
+          (stored) => safeEqual(stored, input.token),
           unavailable,
         ),
         Effect.andThen(inspect(input.credentialPath, "file")),

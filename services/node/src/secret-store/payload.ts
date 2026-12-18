@@ -1,4 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
+
+import { safeEqual } from "../safe-equal/index.js";
 
 import type { SecretRef } from "./service.js";
 
@@ -32,9 +34,6 @@ export const sealPayload = (account: string, value: Buffer): Buffer =>
     value,
   ]);
 
-export const sameBytes = (left: Buffer, right: Buffer): boolean =>
-  left.byteLength === right.byteLength && timingSafeEqual(left, right);
-
 /** The value in a payload, or nothing when the bytes are not this item's payload. */
 export const openPayload = (
   account: string,
@@ -43,7 +42,7 @@ export const openPayload = (
   const header = bytes.subarray(1, 1 + DIGEST_BYTES);
   return bytes[0] === ENCODING_VERSION &&
     header.byteLength === DIGEST_BYTES &&
-    sameBytes(header, accountDigest(account))
+    safeEqual(header, accountDigest(account))
     ? bytes.subarray(1 + DIGEST_BYTES)
     : undefined;
 };

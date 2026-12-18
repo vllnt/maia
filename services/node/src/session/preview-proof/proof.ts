@@ -1,4 +1,6 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+
+import { safeEqual } from "../../safe-equal/index.js";
 
 /** Seals what a preview binds and checks it again at the confirmation. */
 export type PreviewProofs = {
@@ -19,10 +21,7 @@ export const makePreviewProofs = (
 ): PreviewProofs => ({
   matches: (binding, proof) => {
     const expected = sealed(key, binding);
-    return (
-      proof.length === expected.length &&
-      timingSafeEqual(Buffer.from(proof), Buffer.from(expected))
-    );
+    return safeEqual(proof, expected);
   },
   seal: (binding) => sealed(key, binding),
 });

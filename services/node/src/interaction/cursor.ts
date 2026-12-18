@@ -1,10 +1,11 @@
 import { Buffer } from "node:buffer";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 import type { InteractionListParameters } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { safeEqual } from "../safe-equal/index.js";
 import { statementWithBigInts } from "../session/storage/record/index.js";
 
 import { type InteractionStoreContext, nullValue } from "./contract.js";
@@ -48,11 +49,7 @@ const cursorSequence = (
     throw staleInteractionCursor();
   const sequence = BigInt(match[1]);
   const expected = sign(sequence);
-  if (
-    sequence > head ||
-    expected.length !== cursor.length ||
-    !timingSafeEqual(Buffer.from(expected), Buffer.from(cursor))
-  )
+  if (sequence > head || !safeEqual(expected, cursor))
     throw staleInteractionCursor();
   return sequence;
 };
