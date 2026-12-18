@@ -400,6 +400,34 @@ describe("coding Session worktree storage", () => {
     ).rejects.toMatchObject({ code: "storage_conflict" });
   });
 
+  it("clears a switch's fence and moves the stop epoch when it archives a coding Session", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    const raw = new DatabaseSync(current.paths.databasePath);
+    try {
+      raw
+        .prepare(
+          "UPDATE sessions SET switch_fence = 'command_switch', stop_revision = 7 WHERE session_id = ?",
+        )
+        .run(session.id);
+      await run(
+        archive(current, {
+          currentRevision: session.revision,
+          sessionId: session.id,
+        }),
+      );
+      const row = raw
+        .prepare(
+          "SELECT switch_fence AS fence, stop_revision AS epoch FROM sessions WHERE session_id = ?",
+        )
+        .get(session.id);
+      expect(row?.fence).toBeNull();
+      expect(Number(row?.epoch)).toBeGreaterThan(7);
+    } finally {
+      raw.close();
+    }
+  });
+
   it("keeps the caller's summary and transcript path with the archive receipt and replays them", async () => {
     const current = await fixture();
     const { session } = await run(createReadOnly(current));

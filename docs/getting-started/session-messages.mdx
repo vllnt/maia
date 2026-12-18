@@ -154,11 +154,12 @@ in the same operation, clearing an incompatible level. A stale revision is
 refused without replacing the current settings.
 
 While an in-place `maia session switch` stops the Session's runtime and
-relaunches it, the Session takes no other change. A settings change, a
-rename, a message, an interrupt, a resume or a second switch is refused
-with a retryable `storage_conflict` until the switch ends; retry it then.
-A stop or an archive still goes through, and the switch ends without
-changing the Session.
+relaunches it, the Session takes no other change. A start, a settings
+change, a rename, a message, an interrupt, a resume, a usage-limit choice
+or a second switch is refused with a retryable `storage_conflict` until
+the switch ends; retry it then. A snooze that ends meanwhile ends once
+the switch does. A stop or an archive still goes through, and the switch
+ends without changing the Session.
 
 The model list's optional `efforts` field distinguishes unknown support
 (absent, so the executor's levels are offered) from known empty support

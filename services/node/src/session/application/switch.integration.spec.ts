@@ -216,6 +216,30 @@ const counted = (fx: Fixture) => {
   return { calls: () => calls, services };
 };
 
+/** Services whose switch fence, once taken, waits until the test releases it. */
+const pausedFence = (fx: Fixture) =>
+  Effect.gen(function* () {
+    const fenced = yield* Deferred.make<boolean>();
+    const go = yield* Deferred.make<boolean>();
+    const { database } = fx.services;
+    const fence: typeof database.inPlaceSwitch.fence = (input) =>
+      database.inPlaceSwitch
+        .fence(input)
+        .pipe(
+          Effect.tap(() =>
+            Deferred.succeed(fenced, true).pipe(
+              Effect.andThen(Deferred.await(go)),
+            ),
+          ),
+        );
+    const inPlaceSwitch = { ...database.inPlaceSwitch, fence };
+    const services = {
+      ...fx.services,
+      database: { ...database, inPlaceSwitch },
+    };
+    return { fenced, go, services };
+  });
+
 /** A recovery launch that waits in its repository check until released. */
 const pausedRecovery = (fx: Fixture) =>
   Effect.gen(function* () {
@@ -281,6 +305,36 @@ describe("an in-place switch's fence", () => {
         expect(pair(fx)).toEqual({ state, status });
         expect(receipts(fx, ["cmd_a", "cmd_b", "cmd_edit"])).toBe(1);
         expect(stopsAfterSwitch(fx)).toEqual({ stops: 0 });
+      }),
+  );
+
+  it.effect(
+    "releases the fence when the switch is interrupted the moment it takes it",
+    () =>
+      Effect.gen(function* () {
+        const fx = yield* makeInPlaceFixture();
+        const relaunch = yield* mint(fx, "cmd_a", codex(fx));
+        const paused = yield* pausedFence(fx);
+        const switching = yield* Effect.forkChild(
+          submit(paused.services, relaunch),
+        );
+        yield* Deferred.await(paused.fenced);
+        const interrupting = yield* Effect.forkChild(
+          Fiber.interrupt(switching),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(paused.go, true);
+        yield* Fiber.join(interrupting);
+
+        expect(
+          fx.rawDb
+            .prepare(
+              "SELECT switch_fence AS fence FROM sessions WHERE session_id = ?",
+            )
+            .get(fx.sessionId)?.fence,
+        ).toBeNull();
+        expect(pair(fx)).toEqual({ state: "stopped", status: "stopped" });
+        expect(receipts(fx, ["cmd_a"])).toBe(0);
       }),
   );
 
@@ -768,10 +822,10 @@ describe("work that arrives while a relaunch holds the fence", () => {
   );
 
   it.effect(
-    "refuses a start, which needs an idle Session, and the relaunch ends running",
+    "refuses a start of an idle Session, retryably, and the switch ends idle on Codex",
     () =>
       Effect.gen(function* () {
-        const fx = yield* makeInPlaceFixture();
+        const fx = yield* makeInPlaceFixture({ idle: true });
 
         const { relaunched, worked } = yield* whileFenced(fx, () =>
           sessionWrite(fx, "session.start"),
@@ -779,7 +833,12 @@ describe("work that arrives while a relaunch holds the fence", () => {
 
         expect(conflictOf(worked)).toMatchObject(retryableConflict);
         expect(Result.isSuccess(relaunched)).toBe(true);
-        expect(pair(fx)).toEqual({ state: "running", status: "ready" });
+        expect(pair(fx)?.state).toBe("idle");
+        expect(pair(fx)?.status).toBeNull();
+        const { session } = yield* fx.database.showSession(fx.sessionId);
+        expect(session.executor).toMatchObject({ connectionId: fx.codexConn });
+        expect(receipts(fx, ["cmd_a", "cmd_session.start"])).toBe(1);
+        expect(fx.activations).toHaveLength(0);
       }),
   );
 
@@ -871,6 +930,41 @@ describe("a resume's restore of the recovery it cancelled", () => {
       expect(fx.activations).toHaveLength(2);
       expect(pair(fx)).toEqual({ state: "running", status: "ready" });
     }),
+  );
+
+  it.effect(
+    "restores it once when the resume is interrupted after its drain ended it",
+    () =>
+      Effect.gen(function* () {
+        const fx = yield* makeInPlaceFixture();
+        const recovery = yield* pausedRecovery(fx);
+        yield* fx.database.claimReadySessionRecovery(fx.sessionId);
+        const hold = yield* held(fx);
+        const recovering = yield* Effect.forkChild(
+          scheduleResumedSession(recovery.services, fx.sessionId),
+        );
+        yield* Deferred.await(recovery.entered);
+
+        const resuming = yield* Effect.forkChild(
+          lifecycle(
+            fx,
+            { commandId: "cmd_resume", method: "session.resume" },
+            hold.services,
+          ),
+        );
+        yield* Deferred.await(hold.entered);
+        const interrupting = yield* Effect.forkChild(Fiber.interrupt(resuming));
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(hold.release, true);
+        yield* Fiber.join(interrupting);
+        yield* Fiber.join(recovering);
+        yield* TestClock.adjust("60 seconds");
+
+        expect(recovery.cancelled()).toBe(1);
+        expect(receipts(fx, ["cmd_resume"])).toBe(0);
+        expect(fx.activations).toHaveLength(2);
+        expect(pair(fx)).toEqual({ state: "running", status: "ready" });
+      }),
   );
 
   it.effect(

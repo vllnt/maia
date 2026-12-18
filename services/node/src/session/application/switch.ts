@@ -4,7 +4,7 @@ import {
   type Session,
   type SessionResult,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
@@ -93,9 +93,6 @@ type SwitchDatabase = {
   readonly readConnection: (
     connectionId: string,
   ) => Fx<{ readonly executor?: string }>;
-  readonly readSessionStopRevision: (
-    sessionId: string,
-  ) => Fx<string | undefined>;
   readonly showSession: (
     sessionId: string,
   ) => Fx<{ readonly session: Session }>;
@@ -390,35 +387,52 @@ export const previewInPlaceSwitch = Effect.fn("Session.previewInPlaceSwitch")(
 
 /**
  * Fences the Session for this switch, drains its runtime while the switch
- * still holds the fence, and commits. Any failure or interruption after the
- * fence aborts: `Effect.onError` runs that abort uninterruptibly, and it
- * stops the Session while this switch still holds the fence, never after.
+ * still holds the fence, and commits. Taking the fence and arming its abort
+ * are one uninterruptible step, so any failure or interruption after the
+ * fence aborts, and the abort stops the Session while this switch still
+ * holds the fence, never after.
  */
+/** Takes the Session's fence for this switch and names what the switch holds. */
+const takeFence = (
+  services: InPlaceSwitchServices,
+  source: Session,
+  input: InPlaceCommitInput,
+) =>
+  services.database.inPlaceSwitch.fence(input).pipe(
+    Effect.map(({ stopRevision }) => ({
+      commandId: input.commandId,
+      sessionId: source.id,
+      stopRevision,
+    })),
+  );
+
 const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
   services: InPlaceSwitchServices,
   source: Session,
   input: InPlaceCommitInput,
 ) {
   const { inPlaceSwitch } = services.database;
-  const { stopRevision } = yield* inPlaceSwitch.fence(input);
-  const held = {
-    commandId: input.commandId,
-    sessionId: source.id,
-    stopRevision,
-  };
-  const abort = inPlaceSwitch.markStopped(held).pipe(Effect.ignore);
-  return yield* Effect.gen(function* () {
-    yield* drainRuntimeUnder(
-      services.database,
-      (wanted) => services.stopRuntime(source, wanted),
-      {
-        noun: "switch",
-        sessionId: source.id,
-        stillWanted: inPlaceSwitch.holds(held),
-      },
-    );
-    return yield* inPlaceSwitch.commit({ ...input, stopRevision });
-  }).pipe(Effect.onError(() => abort));
+  return yield* Effect.acquireUseRelease(
+    takeFence(services, source, input),
+    (held) =>
+      drainRuntimeUnder(
+        services.database,
+        (wanted) => services.stopRuntime(source, wanted),
+        {
+          noun: "switch",
+          sessionId: source.id,
+          stillWanted: inPlaceSwitch.holds(held),
+        },
+      ).pipe(
+        Effect.andThen(
+          inPlaceSwitch.commit({ ...input, stopRevision: held.stopRevision }),
+        ),
+      ),
+    (held, exit) =>
+      Exit.isFailure(exit)
+        ? inPlaceSwitch.markStopped(held).pipe(Effect.ignore)
+        : Effect.void,
+  );
 });
 
 const launchCommittedSwitch = Effect.fn("Session.launchCommittedSwitch")(

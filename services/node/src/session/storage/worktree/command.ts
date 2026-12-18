@@ -216,6 +216,7 @@ const commitKeep = (
     "archived",
   );
   updateSessionState(database, next, recordedAt);
+  markSessionStopped(database, next);
   markWorktreeArchived(
     database,
     { ...worktree, sessionId: parameters.sessionId },

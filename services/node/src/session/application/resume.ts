@@ -1,5 +1,5 @@
 import type { Session } from "@maiaos/protocol";
-import { Effect, Ref } from "effect";
+import { Effect, Fiber, Ref } from "effect";
 
 import { readAutoResumeLimit } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -104,12 +104,17 @@ export type ResumeRecovery = {
 };
 
 /** The resume that drains nothing restores nothing. */
-export const noResumeRecovery = (
+const noResumeRecovery = (
   database: Pick<RecoveryDatabase, "launches">,
 ): ResumeRecovery => ({
   launches: database.launches,
   restoreOnError: (self) => self,
 });
+
+/** A resume with nothing to drain and no recovery to restore. */
+export const noResumeDrain = (
+  database: Pick<RecoveryDatabase, "launches">,
+) => ({ drain: Effect.void, recovery: noResumeRecovery(database) });
 
 /** The recovery cycle a Session is in: its recovering activation's last write. */
 const recoveryCycle = (database: RecoveryDatabase, sessionId: string) =>
@@ -155,28 +160,40 @@ const stillCurrent = (
     Effect.orElseSucceed(() => false),
   );
 
-/** The Session's launches, noting when a cancel ends one no earlier cancel had. */
+/**
+ * The Session's launches, noting when a cancel ends one no earlier cancel
+ * had. Of the cancel, `unwanted` alone stays interruptible: once the gate
+ * ends a launch, the resume notes it before an interruption lands, so the
+ * restore sees it.
+ */
 const notingLaunches = (
   launches: RecoveryDatabase["launches"],
   ended: Ref.Ref<boolean>,
 ): RecoveryDatabase["launches"] => ({
   ...launches,
   cancel: (sessionId, unwanted) =>
-    launches
-      .cancel(sessionId, unwanted)
-      .pipe(
-        Effect.tap((count) => (count > 0 ? Ref.set(ended, true) : Effect.void)),
-      ),
+    Effect.uninterruptibleMask((restore) =>
+      launches
+        .cancel(sessionId, restore(unwanted))
+        .pipe(
+          Effect.tap((count) =>
+            count > 0 ? Ref.set(ended, true) : Effect.void,
+          ),
+        ),
+    ),
 });
 
 /**
  * Opens a fresh resume's drain. A switch holding the fence refuses it,
  * retryably, before anything stops. The drain's launches note whether it
  * ended a recovery launch no earlier cancel had; when the resume then fails
- * (an edit overtook it, or its drain or commit failed), `restoreOnError`
- * schedules that recovery again while it stays current, so the Session never
- * stays recovering with no launch. The decision runs uninterruptibly; the
- * launch it schedules stays cancellable.
+ * or an interruption ends it (an edit overtook it, or its drain or commit
+ * failed),
+ * `restoreOnError` schedules that recovery again while it stays current, so
+ * the Session never stays recovering with no launch. The decision runs
+ * uninterruptibly; the schedule runs detached and interruptible, off the
+ * failing resume's fiber, so a stop can still cancel the launch it starts,
+ * and the failing resume answers once the schedule ends.
  */
 export const openResumeRecovery = Effect.fn("Session.openResumeRecovery")(
   function* (
@@ -192,12 +209,16 @@ export const openResumeRecovery = Effect.fn("Session.openResumeRecovery")(
     };
     const restore = stillCurrent(database, sessionId, read).pipe(
       Effect.flatMap((current) =>
-        current ? schedule.pipe(Effect.ignore) : Effect.void,
+        current
+          ? Effect.forkDetach(
+              Effect.interruptible(schedule.pipe(Effect.ignore)),
+            ).pipe(Effect.flatMap(Fiber.await), Effect.asVoid)
+          : Effect.void,
       ),
     );
     const recovery: ResumeRecovery = {
       launches: notingLaunches(database.launches, read.ended),
-      restoreOnError: (self) => self.pipe(Effect.tapError(() => restore)),
+      restoreOnError: (self) => self.pipe(Effect.onError(() => restore)),
     };
     return recovery;
   },

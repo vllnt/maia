@@ -385,6 +385,7 @@ const requireStartableSession = (
     );
   }
   requireNotArchived(database, current.id);
+  refuseHeldSwitchFence(database, current.id);
   return current;
 };
 
@@ -434,6 +435,7 @@ const commitSessionStart = (
     database,
     input: makeStartCommand({ command, session }),
     mutate: () => {
+      refuseHeldSwitchFence(database, current.id);
       requireStartCapacity(database, current, capacity);
       insertActivation({
         commandId: parameters.commandId,

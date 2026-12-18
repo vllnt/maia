@@ -52,6 +52,8 @@ export type LaunchMode = "async" | "stall" | "sync" | boolean;
 /** What the in-place fixture can change about its executors. */
 export type InPlaceOptions = {
   readonly failNextLaunch?: () => LaunchMode;
+  /** Leaves the Session idle, never started. */
+  readonly idle?: boolean;
   readonly readOnlyAcp?: boolean;
   readonly stopResult?: () => boolean;
 };
@@ -304,6 +306,7 @@ const servicesFor = (
 const startedSession = (
   services: Effect.Success<ReturnType<typeof servicesFor>>["services"],
   connectionId: string,
+  options?: InPlaceOptions,
 ) =>
   Effect.gen(function* () {
     const created = yield* executeSessionRequest(services, {
@@ -317,6 +320,7 @@ const startedSession = (
     });
     if (created.method !== "session.create")
       return yield* Effect.die("Session create expected.");
+    if (options?.idle === true) return created.session.id;
     yield* executeSessionRequest(services, {
       method: "session.start",
       parameters: {
@@ -349,7 +353,7 @@ export const makeInPlaceNode = (options?: InPlaceOptions) =>
       root,
       options,
     );
-    const sessionId = yield* startedSession(services, claudeConn);
+    const sessionId = yield* startedSession(services, claudeConn, options);
     return {
       activations,
       claudeConn,

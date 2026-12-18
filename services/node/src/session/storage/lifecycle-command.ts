@@ -664,6 +664,7 @@ const changeUsageLimit = (
   const session = { id: sessionId, revision: revision.toString(), usageLimit };
   const retryAt = usageLimitRetryAt(limit, action, now);
   const mutate = () => {
+    refuseHeldSwitchFence(database, sessionId);
     database
       .prepare(
         "UPDATE session_usage_limits SET snoozed = ?, retry_at = ? WHERE session_id = ?",
@@ -822,7 +823,12 @@ const expireUsageLimitSnooze = (
   recordExpiredSnooze(database, { commandId, current, usageLimit }, now);
 };
 
-/** Publish the end of a snooze even when the failed turn needs manual review. */
+/**
+ * Publish the end of a snooze even when the failed turn needs manual review.
+ * A Session under a switch fence waits for a later sweep, since the end moves
+ * its revision; every Node write shares one semaphore, so the fence cannot
+ * open between this read and the write.
+ */
 export const expireUsageLimitSnoozes = (
   database: DatabaseSync,
   now: string,
@@ -831,7 +837,9 @@ export const expireUsageLimitSnoozes = (
     .prepare(
       `SELECT l.session_id AS sessionId, t.command_id AS commandId
        FROM session_usage_limits l JOIN session_turns t ON t.turn_id = l.turn_id
+       JOIN sessions s ON s.session_id = l.session_id
        WHERE (l.snoozed = 1 OR l.replayable = 0) AND l.reset_at <= ?
+         AND s.switch_fence IS NULL
        ORDER BY l.reset_at, l.session_id LIMIT 8`,
     )
     .all(now);

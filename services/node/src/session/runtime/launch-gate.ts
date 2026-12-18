@@ -13,7 +13,8 @@ export type SessionLaunchGate = {
    * durably first, so a launch that registers later finds the Session no
    * longer wanted. A newer activation commits before it registers, so a
    * launch taken here while `unwanted` answers false keeps running. Answers
-   * the count of launches this cancel ended that no earlier cancel had.
+   * the count of launches still running that this cancel ended and no
+   * earlier cancel had; one that ended by itself meanwhile does not count.
    */
   readonly cancel: <TError>(
     sessionId: string,
@@ -46,7 +47,10 @@ const cancelLaunches = <TError>(
     return unwanted.pipe(
       Effect.flatMap((cancel) => {
         if (!cancel) return Effect.succeed(0);
-        const ended = fibers.filter((fiber) => !state.cancelled.has(fiber));
+        const live = state.launches.get(sessionId);
+        const ended = fibers.filter(
+          (fiber) => live?.has(fiber) === true && !state.cancelled.has(fiber),
+        );
         ended.forEach((fiber) => state.cancelled.add(fiber));
         return Fiber.interruptAll(fibers).pipe(Effect.as(ended.length));
       }),
