@@ -8,6 +8,7 @@ import {
   activeEntries,
   currentDate,
   entryField,
+  escapeWorkflowData,
   readEntries,
 } from "../lib/test-quarantine.mjs";
 
@@ -159,6 +160,12 @@ const rulesFor = (entry, context) => {
   ];
 };
 
+/** How a finding or a warning names an entry. @param {unknown} entry @param {number} index */
+const entryLabel = (entry, index) => {
+  const file = entryField(entry, "file");
+  return `entry ${String(index + 1)} (${file === "" ? "no file" : file})`;
+};
+
 /**
  * Pure: every finding, in the order of the entries.
  * @param {Readonly<{ entries: ReadonlyArray<unknown> } & Context>} input
@@ -166,11 +173,34 @@ const rulesFor = (entry, context) => {
  */
 export const checkTestQuarantine = ({ entries, ...context }) =>
   entries.flatMap((entry, index) => {
-    const file = entryField(entry, "file");
-    const label = `entry ${String(index + 1)} (${file === "" ? "no file" : file})`;
+    const label = entryLabel(entry, index);
     return rulesFor(entry, context)
       .filter(([broken]) => broken)
       .map(([, rule, message]) => `${SELF}: [${rule}] ${label}: ${message}`);
+  });
+
+/** The warning windows before checks fail on an entry, widest first. */
+export const EXPIRY_WARNING_DAYS = [7, 3, 1];
+
+/**
+ * Pure: a warning for each entry whose quarantine ends within the widest
+ * window, naming the narrowest window that holds it. Checks fail the day
+ * after `expires`, so that day counts as one day before they fail.
+ * @param {Readonly<{ entries: ReadonlyArray<unknown>; today: string }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+export const expiryWarnings = ({ entries, today }) =>
+  entries.flatMap((entry, index) => {
+    /** @param {string} name */
+    const field = (name) => entryField(entry, name);
+    const left = dayNumber(field("expires")) - dayNumber(today) + 1;
+    const window = EXPIRY_WARNING_DAYS.findLast((days) => left <= days);
+    if (left < 1 || window === undefined) return [];
+    const label = entryLabel(entry, index);
+    const days = left === 1 ? "1 day" : `${String(left)} days`;
+    return [
+      `${SELF}: [expiring] ${label}: the quarantine of "${field("test")}" ends on ${field("expires")}, so checks fail in ${days} (${String(window)}-day warning); fix it under ${field("fix")} (owner ${field("owner")}) and remove the entry`,
+    ];
   });
 
 /** @param {string} path */
@@ -185,14 +215,23 @@ if (isDirectRun(import.meta.url)) {
       console.info(entryField(entry, "test"));
     });
   } else if (option === undefined) {
+    const today = currentDate();
     const findings = checkTestQuarantine({
       entries,
       exists: (path) => existsSync(join(repositoryRoot, path)),
       read: readRepositoryFile,
-      today: currentDate(),
+      today,
     });
     findings.forEach((finding) => {
       console.error(finding);
+    });
+    const annotate = process.env.GITHUB_ACTIONS === "true";
+    expiryWarnings({ entries, today }).forEach((warning) => {
+      console.warn(
+        annotate
+          ? `::warning title=Test quarantine ends soon::${escapeWorkflowData(warning)}`
+          : warning,
+      );
     });
     if (findings.length > 0) process.exitCode = 1;
     else
