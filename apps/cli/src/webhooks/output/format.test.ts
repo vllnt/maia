@@ -30,9 +30,32 @@ void test("a list prints a header and one line per webhook, the secret name neve
     command: "webhooks.list",
     result: { items: [record], method: "webhooks.list" },
   });
-  assert.match(text, /^WEBHOOK +STATE +REVISION +URL +EVENTS\n/u);
+  assert.match(text, /^WEBHOOK +STATE +REVISION +URL +EVENTS +LAST ERROR\n/u);
   assert.match(text, /hook_1 +active +1 +https:\/\/hooks.example.com\/maia/u);
   assert.equal(text.includes("HOOK_SECRET"), false);
+});
+
+void test("a list shows each webhook's last delivery error beside its state, and an empty cell for a healthy one", () => {
+  const parked = {
+    ...record,
+    id: "hook_2",
+    lastErrorClass: "address_refused",
+  } as const;
+  const result = {
+    items: [parked, record],
+    method: "webhooks.list",
+  } as const;
+  const text = formatWebhooksResult({ command: "webhooks.list", result });
+  const [header = "", refused = "", healthy = ""] = text.split("\n");
+  assert.match(header, /^WEBHOOK +STATE +REVISION +URL +EVENTS +LAST ERROR$/u);
+  assert.match(
+    refused,
+    /^hook_2 +active +1 +https:\/\/hooks.example.com\/maia +session.ended +address_refused$/u,
+  );
+  assert.match(
+    healthy,
+    /^hook_1 +active +1 +https:\/\/hooks.example.com\/maia +session.ended *$/u,
+  );
 });
 
 void test("an empty page says so", () => {

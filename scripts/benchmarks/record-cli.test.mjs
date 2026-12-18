@@ -13,7 +13,12 @@ import test from "node:test";
 
 import { runCommand } from "../lib/process.mjs";
 
-import { recorded, worldOf } from "./record-cli.mjs";
+import {
+  recorded,
+  redacted,
+  withoutFakeValues,
+  worldOf,
+} from "./record-cli.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "maia-record-cli-"));
 test.after(() => {
@@ -226,4 +231,15 @@ void test("a call that would take the recording over the total cap fails closed,
   assert.match(calls[4]?.stderr ?? "", /the recording would pass 4 MiB/u);
   save?.();
   assert.equal(recordingIn(records, "node-reach-1").world.length, 4);
+});
+
+void test("a plainly fake secret value never reaches a recording", () => {
+  const value = `fake-header-${"0a".repeat(9)}`;
+  assert.deepEqual(redacted({ body: `{"x-story-key":"${value}"}` }), {
+    body: '{"x-story-key":"[secret]"}',
+  });
+  assert.equal(
+    withoutFakeValues(`a ${value}b ${value}`),
+    "a [secret]b [secret]",
+  );
 });
