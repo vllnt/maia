@@ -11,16 +11,31 @@ import { scriptedProcess } from "./testing/scripted-process.js";
 const HOME = "/srv/maia";
 const FILE = `${HOME}/config.toml`;
 
+const OWN = `${HOME}/profiles/b/config.toml`;
+
 /** Runs a command that reports the log level it sees, under a scripted config.toml. */
-const start = async (config?: string, informational = false) => {
+const start = async (
+  config?: string,
+  informational = false,
+  profile?: {
+    readonly files: Readonly<Record<string, string>>;
+    readonly name: string;
+  },
+) => {
   const reported: string[] = [];
   const levels: string[] = [];
   const panelOrigins: (string | undefined)[] = [];
   const roots: (string | undefined)[] = [];
   const code = await Effect.runPromise(
-    withProcessSettings({ informational }, (message) => {
-      reported.push(message);
-    })(
+    withProcessSettings(
+      {
+        informational,
+        ...(profile === undefined ? {} : { profile: profile.name }),
+      },
+      (message) => {
+        reported.push(message);
+      },
+    )(
       Effect.gen(function* () {
         levels.push(yield* References.MinimumLogLevel);
         panelOrigins.push((yield* CurrentNodeSettings).panelOrigin);
@@ -31,7 +46,10 @@ const start = async (config?: string, informational = false) => {
       Effect.provide(
         scriptedProcess({
           environment: { ["MAIA_HOME"]: HOME },
-          files: config === undefined ? {} : { [FILE]: config },
+          files: {
+            ...(config === undefined ? {} : { [FILE]: config }),
+            ...profile?.files,
+          },
         }),
       ),
     ),
@@ -123,5 +141,37 @@ describe("settings at start", () => {
     expect(printing.code).toBe(0);
     expect(printing.reported).toEqual([]);
     expect(other.code).toBe(70);
+  });
+
+  it("gives a named profile its own config.toml, whole, and warns once when it has none", async () => {
+    const shared = '[log]\nlevel = "warn"\n';
+    const own = await start(shared, false, {
+      files: { [OWN]: '[log]\nlevel = "debug"\n' },
+      name: "b",
+    });
+    expect([own.code, own.levels, own.reported]).toEqual([0, ["Debug"], []]);
+    const fallback = await start(shared, false, { files: {}, name: "b" });
+    expect(fallback.levels).toEqual(["Warn"]);
+    expect(fallback.reported).toEqual([
+      `${OWN} does not exist, so this profile reads ${FILE}; create ${OWN} to give it its own settings.\n`,
+    ]);
+  });
+
+  it("refuses a named profile whose file is broken, naming it, while the default profile still starts", async () => {
+    const shared = '[log]\nlevel = "warn"\n';
+    const broken = await start(shared, false, {
+      files: { [OWN]: '[log]\nlevel = "loud"\n' },
+      name: "b",
+    });
+    expect(broken.code).toBe(70);
+    expect(broken.levels).toEqual([]);
+    expect(broken.reported).toEqual([
+      `${OWN}:2: log.level: Expected "error" | "warn" | "info" | "debug"\n`,
+    ]);
+    const other = await start(shared, false, {
+      files: { [OWN]: '[log]\nlevel = "loud"\n' },
+      name: "default",
+    });
+    expect([other.code, other.levels]).toEqual([0, ["Warn"]]);
   });
 });

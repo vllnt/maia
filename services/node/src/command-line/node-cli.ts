@@ -111,6 +111,8 @@ export type RunNodeCliOptions = {
   readonly io: NodeCliIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
+  /** The profile the start selected (`selectProfile`), for a command line without `--profile`. */
+  readonly profile?: string;
   /** The Maia home `release` commands manage; `MAIA_HOME`, else `~/.maia`. */
   readonly releaseHome?: string;
   /** The `<os>-<arch>` `release install` checks; the running machine when absent. */
@@ -139,7 +141,7 @@ type DesktopArguments = {
 type StateCheckArguments = {
   readonly command: "state-check";
   readonly json: boolean;
-  readonly profile: string;
+  readonly profile?: string;
 };
 
 type ParsedArguments =
@@ -381,7 +383,7 @@ const parseStateCheck = (
     );
   }
   if (option === undefined) {
-    return { command: "state-check", json, profile: DEFAULT_PROFILE };
+    return { command: "state-check", json };
   }
   if (option !== "--profile" || extra.length > 0) {
     return argumentError(
@@ -560,7 +562,9 @@ const desktopRuntimeOptions = (
   ...(options.nodeExecutablePath === undefined
     ? {}
     : { nodeExecutablePath: options.nodeExecutablePath }),
-  ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
+  ...((parsed.profile ?? options.profile) === undefined
+    ? {}
+    : { profile: parsed.profile ?? options.profile }),
   version: options.version,
   ...(options.runtimeRootOverride === undefined
     ? {}
@@ -632,7 +636,7 @@ const runStateCheck = (
   options: RunNodeCliOptions,
 ): Effect.Effect<number> =>
   checkState({
-    profile: parsed.profile,
+    profile: parsed.profile ?? options.profile ?? DEFAULT_PROFILE,
     ...(options.runtimeRootOverride === undefined
       ? {}
       : { runtimeRootOverride: options.runtimeRootOverride }),

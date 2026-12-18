@@ -236,6 +236,7 @@ import {
   makeSessionCredentials,
   type SessionCredentials,
 } from "../session-credential/index.js";
+import { CurrentAgentSettings } from "../settings/index.js";
 import {
   acquireSkillsSync,
   type SkillsSyncService,
@@ -1188,7 +1189,8 @@ const acquireSessionWorktrees = Effect.fn(
 
 const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
   function* (base: LocalPrerequisites) {
-    const store = makeProviderPoolStore();
+    const { model } = yield* CurrentAgentSettings;
+    const store = makeProviderPoolStore(undefined, model);
     const leases =
       base.storage.database.makeProviderCredentialLeaseAuthority(store);
     yield* leases.reconcile;

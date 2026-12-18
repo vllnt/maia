@@ -14,6 +14,7 @@ import {
   type NodeCliIo,
   runNodeCli,
 } from "./node-cli.js";
+import { selectProfile } from "./profile-name.js";
 
 const VERSION = "0.0.0";
 
@@ -154,6 +155,30 @@ describe("maia-node start", () => {
       ]);
     },
   );
+
+  it("takes the profile from MAIA_PROFILE when --profile is absent, as the CLI does", () => {
+    expect(selectProfile(["--desktop"], "b")).toBe("b");
+    expect(selectProfile(["--desktop", "--profile", "a"], "b")).toBe("a");
+    expect(selectProfile(["--desktop"])).toBe("default");
+    expect(selectProfile(["--desktop"], "")).toBe("default");
+    expect(selectProfile(["--desktop"], "../b")).toBeUndefined();
+    const starts: RunDesktopNodeOptions[] = [];
+    const exit = Effect.runSync(
+      runNodeCli(["--desktop"], {
+        dependencies: {
+          startDesktop: (options) =>
+            Effect.sync(() => {
+              starts.push(options);
+            }),
+        },
+        io: createHarness().io,
+        profile: selectProfile(["--desktop"], "b") ?? "default",
+        version: VERSION,
+      }),
+    );
+    expect(exit).toBe(0);
+    expect(starts.map(({ profile }) => profile)).toEqual(["b"]);
+  });
 
   it("rejects duplicate, missing, and out-of-context profile options before startup", () => {
     const invalidArguments = [
