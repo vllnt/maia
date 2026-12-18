@@ -1,0 +1,207 @@
+{
+  "record": {
+    "steps": [
+      {
+        "name": "default policy",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "revision": "0",
+            "value": "automatic",
+            "method": "node.update.policy.get"
+          }
+        }
+      },
+      {
+        "name": "set notify",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.policy.set",
+            "receiptId": "receipt_e1ca14418b844e0cb21af407e201adbd",
+            "replayed": false,
+            "revision": "1",
+            "value": "notify"
+          }
+        }
+      },
+      {
+        "name": "policy after the set",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "revision": "1",
+            "value": "notify",
+            "method": "node.update.policy.get"
+          }
+        }
+      },
+      {
+        "name": "set notify again",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.policy.set",
+            "receiptId": "receipt_f1d9294f2f364dbfbf416d4ee3e1a1c6",
+            "replayed": false,
+            "revision": "2",
+            "value": "notify"
+          }
+        }
+      },
+      {
+        "name": "set manual with a command ID",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.policy.set",
+            "receiptId": "receipt_8ee749d365c640eabbdbd0ec8e653349",
+            "replayed": false,
+            "revision": "3",
+            "value": "manual"
+          }
+        }
+      },
+      {
+        "name": "set manual with that command ID again",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.policy.set",
+            "receiptId": "receipt_8ee749d365c640eabbdbd0ec8e653349",
+            "replayed": true,
+            "revision": "3",
+            "value": "manual"
+          }
+        }
+      },
+      {
+        "name": "policy after the repeated command",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "revision": "3",
+            "value": "manual",
+            "method": "node.update.policy.get"
+          }
+        }
+      },
+      {
+        "name": "policy of a file that names no policy",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "revision": "3",
+            "unreadable": true,
+            "value": "manual",
+            "method": "node.update.policy.get"
+          }
+        }
+      },
+      {
+        "name": "install preview under that policy",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "The update policy file cannot be read; set the policy again first."
+        }
+      },
+      {
+        "name": "set notify over that file",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.policy.set",
+            "receiptId": "receipt_9938c80a01d84583b38596ab43df972f",
+            "replayed": false,
+            "revision": "4",
+            "value": "notify"
+          }
+        }
+      },
+      {
+        "name": "pause",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.pause",
+            "paused": true,
+            "reason": "release freeze",
+            "receiptId": "receipt_f0e70c78a58d42c29c407377e424a62c",
+            "replayed": false,
+            "revision": "1"
+          }
+        }
+      },
+      {
+        "name": "state while paused",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.show",
+            "nodes": [],
+            "paused": true,
+            "reason": "release freeze",
+            "revision": "1"
+          }
+        }
+      },
+      {
+        "name": "install preview while paused",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 70,
+          "message": "Updates are paused; resume updates first."
+        }
+      },
+      {
+        "name": "resume",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "method": "node.update.resume",
+            "paused": false,
+            "receiptId": "receipt_2289dbb6c51d41768bfb41651dd9b6e8",
+            "replayed": false,
+            "revision": "2"
+          }
+        }
+      }
+    ]
+  },
+  "world": [
+    [
+      "node update show",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.update.show",
+            "result": {
+              "method": "node.update.show",
+              "nodes": [],
+              "paused": false,
+              "revision": "2"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "node update policy show",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.update.policy.get",
+            "result": {
+              "revision": "4",
+              "value": "notify",
+              "method": "node.update.policy.get"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}
