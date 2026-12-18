@@ -765,4 +765,24 @@ describe("native process-host standard input", () => {
         }),
       ),
   );
+
+  effectIt.effect(
+    "takes an empty write without a frame and still delivers the next write",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { input, writes } = yield* makeStartedProcessConnection();
+
+          yield* input.write(new Uint8Array(0));
+          expect(sentInput(yield* Ref.get(writes))).toEqual([]);
+
+          yield* input.write(Buffer.from("after-empty\n"));
+          expect(
+            sentInput(yield* Ref.get(writes)).map((frame) =>
+              frame.toString("utf8"),
+            ),
+          ).toEqual(["after-empty\n"]);
+        }),
+      ),
+  );
 });

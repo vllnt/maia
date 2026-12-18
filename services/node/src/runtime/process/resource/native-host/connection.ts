@@ -406,7 +406,8 @@ export class NativeProcessHostConnection {
       this: NativeProcessHostConnection,
       bytes: Uint8Array,
     ): Effect.fn.Return<void, NodeRuntimeError> {
-      if (bytes.byteLength === 0) return yield* Effect.fail(protocolError());
+      // An empty write sends nothing: a stdinData frame is never empty.
+      if (bytes.byteLength === 0) return;
       const frames = inputFrames(
         bytes,
         this.#request.streamLimits.maximumDataChunkBytes,
