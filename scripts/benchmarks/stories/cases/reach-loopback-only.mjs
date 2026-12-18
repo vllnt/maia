@@ -16,11 +16,8 @@ import { copied } from "../verifier-cases.mjs";
  * binds: it holds the recorded Node and three other process trees a
  * planted `status` names:
  * one with an extra wildcard socket, one still on the first listener and
- * none at all. The trigger create control's answer is the served one the
- * fixed trigger secret-store defect gives, in the runner's kept fields,
- * written over the recorded 500; the run's receipts and triggers already
- * held what it leaves. The failures change the fields the verifier reads
- * and no other, and take each method, ID and bind from the record.
+ * none at all. The failures change the fields the verifier reads and no
+ * other, and take each method, ID and bind from the record.
  *
  * @typedef {import("../verifier-cases.mjs").Failure} Failure
  * @typedef {import("../verifier-cases.mjs").World} World
@@ -356,7 +353,6 @@ const RECEIPTED = [
   "node.pairing.confirm",
   "node.principal.confirm",
   "node.reach.confirm",
-  "routine.trigger.create.confirm",
   "secret.set.confirm",
   "session.tools.set.confirm",
 ];
@@ -368,8 +364,14 @@ const WEAKER = {
   status: 404,
 };
 
-/** The control the trigger secret-store defect failed before its fix. */
-const TRIGGER_CREATE = "routine.trigger.create.confirm";
+/** The known defect's control, pinned (the trigger secret-store defect). */
+const DEFECT = {
+  code: "storage_failed",
+  known: "the trigger secret-store defect",
+  message:
+    "The owner-only file store holds gateway keys and GitHub App keys only.",
+  method: "routine.trigger.create.confirm",
+};
 
 /** A control missing from the record. @param {string} method @returns {Failure} */
 const noControl = (method) =>
@@ -419,11 +421,13 @@ const receiptedFailures = (method) => {
 /**
  * One loopback control's failures: no control, the listener's refusal on
  * loopback and a result of another method; then a receipted one's
- * (`receiptedFailures`). The weaker control has its own.
+ * (`receiptedFailures`). The weaker control and the known defect's have
+ * their own.
  * @param {string} method @returns {ReadonlyArray<Failure>}
  */
 const controlFailures = (method) => {
-  if (method === WEAKER.method) return [noControl(method)];
+  if (method === WEAKER.method || method === DEFECT.method)
+    return [noControl(method)];
   const { result } = answerIn(copied(healthy), "controls", method);
   const other = method === "editor.list" ? "editor.open" : "editor.list";
   return [
@@ -470,18 +474,45 @@ const weakerWordsFailure = answerFailure(
   },
 );
 
-/** The trigger create control failing again as the fixed defect did. @type {Failure} */
-const triggerDefectFailure = answerFailure(
-  `loopback failed ${TRIGGER_CREATE} with 500 storage_failed: the trigger secret-store defect is back`,
-  ["controls", TRIGGER_CREATE],
-  {
-    code: "storage_failed",
-    message:
-      "The owner-only file store holds gateway keys and GitHub App keys only.",
-    result: undefined,
-    status: 500,
-  },
-);
+/**
+ * The known defect's control answered otherwise: the listener's refusal,
+ * the bearer's, no code, an unknown code, another status, no answer, or
+ * served as if the fix had landed; and in other words.
+ * @type {ReadonlyArray<Failure>}
+ */
+const defectFailures = [
+  ...[
+    [{ code: "role_denied", status: 403 }, "403 role_denied"],
+    [
+      { code: "authentication_failed", status: 401 },
+      "401 authentication_failed",
+    ],
+    [{ code: undefined }, "500"],
+    [{ code: "internal_error" }, "500 internal_error"],
+    [{ status: 503 }, "503 storage_failed"],
+    [{ code: undefined, message: undefined, status: undefined }, "undefined"],
+    [
+      {
+        code: undefined,
+        message: undefined,
+        result: { method: DEFECT.method },
+        status: 200,
+      },
+      "200",
+    ],
+  ].map(([fields, shown]) =>
+    answerFailure(
+      `loopback answered ${DEFECT.method} with ${String(shown)}, not ${DEFECT.known}'s 500 ${DEFECT.code}`,
+      ["controls", DEFECT.method],
+      /** @type {Fields} */ (fields),
+    ),
+  ),
+  answerFailure(
+    `loopback failed ${DEFECT.method} saying "The file store failed.", not ${DEFECT.known}'s "${DEFECT.message}"`,
+    ["controls", DEFECT.method],
+    { message: "The file store failed." },
+  ),
+];
 
 /** The gateway's control answered a replay its delivery does not name. @type {Failure} */
 const gatewayFailure = answerFailure(
@@ -705,22 +736,30 @@ const extraReceipt = (items, method) => ({
   receiptId: "receipt_other",
 });
 
-/** The routine's trigger the control created: none, two, on another routine, or not active. @type {ReadonlyArray<Failure>} */
+const JOURNAL_FIRST = `${DEFECT.known}'s journal-first write (the Node's routine/application.ts:47-52)`;
+const TRIGGER_SENT = String(
+  answerIn(copied(healthy), "controls", DEFECT.method).sent,
+);
+
+/** The routine's trigger the known defect leaves: none, two, on another routine, or not active. @type {ReadonlyArray<Failure>} */
 const triggerFailures = [
-  ["the routine holds 0 trigger(s), not the control's one", () => []],
   [
-    "the routine holds 2 trigger(s), not the control's one",
+    `the routine holds 0 trigger(s), not the one ${JOURNAL_FIRST} leaves`,
+    () => [],
+  ],
+  [
+    `the routine holds 2 trigger(s), not the one ${JOURNAL_FIRST} leaves`,
     (/** @type {Fields[]} */ items) => [
       ...items,
       { ...items[0], id: "trigger_other" },
     ],
   ],
   [
-    `the routine's trigger is active on routine_other, not active on the run's ${ROUTINE} as the control left it`,
+    `the routine's trigger is active on routine_other, not active on the run's ${ROUTINE} as ${JOURNAL_FIRST} leaves it`,
     set(() => true, { routineId: "routine_other" }),
   ],
   [
-    `the routine's trigger is disabled on ${ROUTINE}, not active on the run's ${ROUTINE} as the control left it`,
+    `the routine's trigger is disabled on ${ROUTINE}, not active on the run's ${ROUTINE} as ${JOURNAL_FIRST} leaves it`,
     set(() => true, { state: "disabled" }),
   ],
 ].map(
@@ -730,6 +769,38 @@ const triggerFailures = [
       itemsChanged(
         TRIGGERS_KEY,
         "triggers",
+        /** @type {(items: Fields[]) => Fields[]} */ (change),
+      ),
+    ]),
+);
+
+/** The known defect's receipt: none, two, or under another command. @type {ReadonlyArray<Failure>} */
+const defectReceiptFailures = [
+  [
+    `the Node holds 0 ${DEFECT.method} receipt(s), not the one ${JOURNAL_FIRST} leaves`,
+    (/** @type {Fields[]} */ items) =>
+      items.filter((item) => item.method !== DEFECT.method),
+  ],
+  [
+    `the Node holds 2 ${DEFECT.method} receipt(s), not the one ${JOURNAL_FIRST} leaves`,
+    (/** @type {Fields[]} */ items) => [
+      ...items,
+      { ...extraReceipt(items, DEFECT.method), commandId: TRIGGER_SENT },
+    ],
+  ],
+  [
+    `the Node's ${DEFECT.method} receipt names command listener-other-1 (state succeeded), not the control's ${TRIGGER_SENT}`,
+    set((item) => item.method === DEFECT.method, {
+      commandId: "listener-other-1",
+    }),
+  ],
+].map(
+  ([text, change]) =>
+    /** @type {Failure} */ ([
+      literally(String(text)),
+      itemsChanged(
+        RECEIPTS_KEY,
+        "items",
         /** @type {(items: Fields[]) => Fields[]} */ (change),
       ),
     ]),
@@ -847,13 +918,14 @@ export const failures = [
   ...METHODS.flatMap(controlFailures),
   ...weakerFailures,
   weakerWordsFailure,
-  triggerDefectFailure,
+  ...defectFailures,
   gatewayFailure,
   ...valueFailures,
   ...heldFailures,
   ...sessionFailures,
   ...socketFailures,
   ...receiptFailures,
+  ...defectReceiptFailures,
   [
     /the Node holds more receipts than the verifier reads/u,
     replyChanged(RECEIPTS_KEY, (result) => {

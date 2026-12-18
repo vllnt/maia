@@ -1839,22 +1839,29 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   the weaker control: it names an editor no machine has, so loopback
   must answer the handler's 404 `resource_not_found` in its words, which come after the parameter
   check and the listener's, and nothing opens.
-  `routine.trigger.create.confirm` is served like the other receipted
-  controls since the Node keeps trigger secrets in its owner-only files.
-  Before that, a default headless Linux Node failed it with 500
-  `storage_failed`; that answer coming back fails the run as "the
-  trigger secret-store defect is back". Reading the Node, the verifier
-  checks one gateway and one GitHub App Connection under the controls'
-  IDs, one MCP server at revision 1, one bot, one pending pairing, the
-  Session's tools saved, exactly one trigger, active on the run's
-  routine, exactly one receipt of each receipted operation and two of
-  `node.reach.confirm`, one under the control's command each, and reach
-  listening on the control's bind, the Node's sockets beyond loopback
-  that bind alone. So no request the listener refused changed the Node,
-  but for `routine.trigger.create.confirm`: the listener and its
-  control send the same command ID, so the Node's state cannot tell
-  which wrote the trigger; the listener's 403 before dispatch is the
-  proof for that method. The verifier reads `/proc`, so it runs on
+  `routine.trigger.create.confirm` is pinned as the known defect
+  of trigger secret storage: on a default headless Linux Node a valid
+  signed-trigger create fails with 500 `storage_failed`, "The owner-only
+  file store holds gateway keys and GitHub App keys only.", because no
+  store holds trigger secrets. The Node writes the trigger first: it
+  journals the trigger, its event and its receipt in one transaction,
+  then the secret put fails (`routine/application.ts`), so the control
+  leaves one active trigger that fails closed, with no secret, and one
+  receipt. When the fix lands, the pin fails and the control moves to
+  served; until then it is no evidence that loopback serves trigger
+  creation. Reading the Node, the verifier checks one gateway and one
+  GitHub App Connection under the controls' IDs, one MCP server at
+  revision 1, one bot, one pending pairing, the Session's tools saved,
+  exactly one trigger, active on the run's routine, exactly one receipt
+  of each receipted operation and of `routine.trigger.create.confirm`
+  and two of `node.reach.confirm`, one under the control's command
+  each, and reach listening on the control's bind, the Node's sockets
+  beyond loopback that bind alone. So no request the listener refused
+  changed the Node, but for `routine.trigger.create.confirm`: the
+  listener and its control send the same command ID and the defect
+  journals the trigger before it fails, so the Node's state cannot tell
+  which wrote it; the listener's 403 before dispatch is the proof for
+  that method. The verifier reads `/proc`, so it runs on
   Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests) and is
   unsupported elsewhere. A host that cannot run the sandbox blocks the
   story with the reason. The listener runs on `127.0.0.2`, so the run
@@ -2315,9 +2322,7 @@ verifier's cases, on the record and replies in
 stand-in `/proc` it writes. The record and every reply the verifier
 read come from a `canary-verify` run with `record` on, on
 0.1.0-canary.458, with the status reply kept to the fields the verifier
-reads, and the trigger create control's answer the served one the fix
-gives, written over the recorded 500; the stand-in `/proc` is written
-by hand on the recorded binds.
+reads; the stand-in `/proc` is written by hand on the recorded binds.
 The verifier passes on them and fails, for its own
 reason, on each of the 19 methods with no probe, a listener answer of
 200, 401 `authentication_failed` or another code, or words naming
@@ -2327,8 +2332,10 @@ each control missing, refused with `role_denied` or answering another
 method's result, and on each receipted control replayed, with no
 receipt of its command or no command; on `editor.open` refused by the
 listener's rule or the bearer's, with another code or none, or in other
-words; on `routine.trigger.create.confirm` failing with 500
-`storage_failed` as the trigger secret-store defect did; on an Invocation attachment the listener served or
+words; on `routine.trigger.create.confirm` refused by the listener's
+rule or the bearer's, with no code, an unknown code, another status or
+no answer, served as if the trigger secret-store defect were fixed, or failed
+in other words; on an Invocation attachment the listener served or
 refused with another code or other words, and one loopback served,
 refused with another code, in other words or in the listener's; on an
 answer that showed a value; on a record missing a field, a bind on
@@ -2337,8 +2344,9 @@ control's bind the listener's; on a second gateway, GitHub App, MCP
 server or
 bot, one under another ID or state, an extra or another pairing, tools
 from the Node's defaults, no trigger, two, one on another routine or
-one not active, a receipt extra or under another command, or more
-receipts than one page; on reach off or on another
+one not active, a receipt extra or under another command, no
+`routine.trigger.create.confirm` receipt, two or one under another
+command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
