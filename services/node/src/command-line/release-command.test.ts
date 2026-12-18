@@ -1100,18 +1100,32 @@ describe("the text of a clean-up", () => {
     version: NIGHTLY_1,
   } as const;
 
-  it("names each failed removal and why nothing was removed", () => {
+  it("names why nothing was removed", () => {
     const text = formatRelease({
       ...install,
       pruned: {
-        failed: [{ error: "Operation not permitted", version: NIGHTLY_2 }],
+        failed: [],
         kept: [],
         removed: [],
         skipped: "The restore point is incomplete. Nothing was removed.",
       },
     });
     expect(text).toBe(
-      `${NIGHTLY_1} is already installed; nothing was changed.\nCould not remove ${NIGHTLY_2}: Operation not permitted\nThe restore point is incomplete. Nothing was removed.\n`,
+      `${NIGHTLY_1} is already installed; nothing was changed.\nThe restore point is incomplete. Nothing was removed.\n`,
+    );
+  });
+
+  it("does not say nothing was changed above a removal that failed partway", () => {
+    const text = formatRelease({
+      ...install,
+      pruned: {
+        failed: [{ error: "Operation not permitted", version: NIGHTLY_2 }],
+        kept: [],
+        removed: [],
+      },
+    });
+    expect(text).toBe(
+      `${NIGHTLY_1} is already installed.\nCould not remove ${NIGHTLY_2}: Operation not permitted\n`,
     );
   });
 });
