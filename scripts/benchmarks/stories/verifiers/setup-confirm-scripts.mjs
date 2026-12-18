@@ -11,7 +11,8 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * dev and teardown scripts unconfirmed under a digest, the second's other
  * than the first's; each confirm exited 0 with a succeeded receipt for its
  * own Session and digest; each Session answered; and, reading the Node,
- * that the public event read holds one succeeded setup outcome for each
+ * that the piped confirm's receipt names its preview's command, and that
+ * the public event read holds one succeeded setup outcome for each
  * Session under the digest confirmed for it, and `session show` holds each
  * setup succeeded.
  * @typedef {Readonly<{ code?: unknown; stderr?: unknown; stdout?: unknown }>} Printed
@@ -199,6 +200,24 @@ const checkConfirm = (printed, { digest, id, what }) => {
   expectReceipt(reading, { id, what });
 };
 
+/**
+ * The piped confirm applied the preview it read: its receipt names the
+ * command the preview named (`commandId` of the protocol's
+ * `sessionSetupPreviewResultEffectSchema`). `--yes` previews again under a
+ * command of its own that it never prints, so the second Session's
+ * recorded `--dry-run` names another command and this check holds the
+ * piped confirm alone.
+ * @param {Readonly<{ confirmed?: Printed; preview?: Printed }>} steps @param {string} what
+ */
+const pipedCommand = ({ confirmed, preview }, what) => {
+  const previewed = readingOf(bodyOf(preview?.stdout)).commandId;
+  const { receipt } = readingOf(bodyOf(confirmed?.stdout));
+  expect(
+    named(previewed) && receipt?.commandId === previewed,
+    `${what}'s receipt names command ${String(receipt?.commandId)}, not the piped preview's ${String(previewed)}`,
+  );
+};
+
 /** The record's two coding Sessions, each named and not the same. @param {Run} run */
 const sessionsOf = ({ a, b }) => {
   expect(named(a), "the record names no first coding Session");
@@ -315,6 +334,10 @@ verify(import.meta.url, () => {
   const digestA = checkSession(
     { confirmed: run.confirmedA, preview: run.previewA, resumed: run.resumedA },
     { ...first, how: "the piped confirm (--confirm-stdin)" },
+  );
+  pipedCommand(
+    { confirmed: run.confirmedA, preview: run.previewA },
+    `the piped confirm (--confirm-stdin) of ${first.what}`,
   );
   const digestB = checkSession(
     { confirmed: run.confirmedB, preview: run.previewB, resumed: run.resumedB },
