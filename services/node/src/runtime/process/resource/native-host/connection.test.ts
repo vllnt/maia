@@ -661,21 +661,24 @@ const processRequest: RegisteredProcessResourceLaunchRequest = {
   },
 };
 
-const makeStartedProcessConnection = Effect.fnUntraced(function* () {
+const makeStartedProcessConnection = Effect.fnUntraced(function* (
+  streamLimits: RegisteredProcessResourceLaunchRequest["streamLimits"] = processRequest.streamLimits,
+) {
+  const launchRequest = { ...processRequest, streamLimits };
   const writes = yield* Ref.make<readonly Buffer[]>([]);
   const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 91);
   const connection = yield* NativeProcessHostConnection.make({
     fibers: yield* FiberSet.make(),
     inputAdmission: yield* Semaphore.make(
-      processRequest.streamLimits.maximumPendingInputBytes,
+      streamLimits.maximumPendingInputBytes,
     ),
     nonce,
     output: yield* makeNativeProcessHostOutput(
-      processRequest.streamLimits.maximumPendingOutputBytes,
+      streamLimits.maximumPendingOutputBytes,
     ),
     protocolAdmission: yield* Semaphore.make(1),
     releaseAdmission: Effect.void,
-    request: processRequest,
+    request: launchRequest,
     serializedInbound: false,
     terminalAdmission: yield* Semaphore.make(1),
     transport: {
@@ -693,7 +696,7 @@ const makeStartedProcessConnection = Effect.fnUntraced(function* () {
   });
   yield* connection.launch({
     body: {
-      ...processRequest,
+      ...launchRequest,
       environment: { ["LANG"]: "C" },
       targetTriple: "darwin-arm64",
     },
@@ -735,7 +738,47 @@ const sentInput = (frames: readonly Buffer[]): readonly Buffer[] =>
       : [];
   });
 
+/** Bytes that differ along the write, so a lost, repeated or moved slice shows. */
+const patterned = (length: number): Buffer =>
+  Buffer.from(Array.from({ length }, (_, index) => (index * 31 + 7) % 251));
+
+/** A pending-input budget smaller than a data frame, as the contract allows. */
+const narrowInputLimits = {
+  ...processRequest.streamLimits,
+  maximumPendingInputBytes: 8 * 1024,
+};
+
 describe("native process-host standard input", () => {
+  effectIt.effect(
+    "frames a write to fit a pending-input budget smaller than a data frame",
+    () =>
+      Effect.scoped(
+        Effect.forEach(
+          [
+            [1, [1]],
+            [8192, [8192]],
+            [8193, [8192, 1]],
+            [16_385, [8192, 8192, 1]],
+          ] as const,
+          ([length, frameLengths]) =>
+            Effect.gen(function* () {
+              const { input, writes } =
+                yield* makeStartedProcessConnection(narrowInputLimits);
+              const bytes = patterned(length);
+
+              yield* input.write(bytes);
+
+              const frames = sentInput(yield* Ref.get(writes));
+              expect(frames.map((frame) => frame.byteLength)).toEqual(
+                frameLengths,
+              );
+              expect(Buffer.concat(frames).equals(bytes)).toBe(true);
+            }),
+          { discard: true },
+        ),
+      ),
+  );
+
   effectIt.effect(
     "takes a write of any length and sends it in frames the host accepts, one write's frames together",
     () =>

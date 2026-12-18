@@ -408,9 +408,13 @@ export class NativeProcessHostConnection {
     ): Effect.fn.Return<void, NodeRuntimeError> {
       // An empty write sends nothing: a stdinData frame is never empty.
       if (bytes.byteLength === 0) return;
+      // A frame takes admission for all its bytes, so it never outgrows the
+      // pending-input budget, which may be smaller than a data frame.
+      const { maximumDataChunkBytes, maximumPendingInputBytes } =
+        this.#request.streamLimits;
       const frames = inputFrames(
         bytes,
-        this.#request.streamLimits.maximumDataChunkBytes,
+        Math.min(maximumDataChunkBytes, maximumPendingInputBytes),
       );
       yield* this.#inputOrder.withPermit(
         Effect.forEach(frames, (frame) => this.#writeInputFrame(frame), {
