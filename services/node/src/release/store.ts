@@ -16,6 +16,10 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import { acquireProcessOwnedLock } from "../runtime/index.js";
+import {
+  isUnreadableFile,
+  readSoleRegularFile,
+} from "../session/worktree/files/index.js";
 
 import {
   compareVersions,
@@ -86,6 +90,40 @@ const readsAsLink = (path: string) =>
 export const isSymlink = (path: string) =>
   readsAsLink(path).pipe(
     Effect.mapError(failedTo(`tell whether ${path} is a link`)),
+  );
+
+/** The most a record Maia reads in its home holds. */
+const HOME_FILE_BYTES = 65_536;
+
+/**
+ * The text of a record in the Maia home, or nothing when none is there. It
+ * opens the file once, never through a link, judges the open file and reads
+ * from it alone. It refuses a link, anything but a regular file, a file
+ * another hard link names, one over 64 KiB, and one whose read returns
+ * another byte count than its size or whose size, link count or change
+ * time on the open file moved during the read; a change that keeps the
+ * length within one clock tick can go unseen. It fails on a file the
+ * system will not open or read. Both name the
+ * file by `label`. It drops a leading UTF-8 signature, as a text read of
+ * the file always did.
+ */
+export const homeFileText = (path: string, label: string) =>
+  readSoleRegularFile(path, HOME_FILE_BYTES).pipe(
+    Effect.mapError((error) =>
+      isUnreadableFile(error)
+        ? makeNodeRuntimeError(
+            "release_failed",
+            `${label} cannot be read: ${error.message}`,
+          )
+        : refuse(
+            `${label} cannot be read safely: ${error.message} Maia reads only a regular file with one name and never follows a link in its home.`,
+          ),
+    ),
+    Effect.map((bytes) =>
+      Option.getOrUndefined(
+        Option.map(bytes, (read) => new TextDecoder().decode(read)),
+      ),
+    ),
   );
 
 const resolved = (
@@ -609,28 +647,38 @@ const leftoversIn = (layout: ReleaseLayout) =>
 const unreadableRestorePoint = (why: string) =>
   Effect.fail(refuse(`The restore point ${LOCAL_RESTORE_POINT} ${why}.`));
 
-/** The text of `.restore-point`, or nothing before the first switch. A link (dangling or not) or anything but a regular file fails. */
+/** The text of `.restore-point`, or nothing before the first switch, read as `homeFileText` reads. */
 const restorePointText = (path: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const inspect = Effect.mapError(failedTo("inspect the restore point"));
-    if (yield* isSymlink(path)) {
-      return yield* unreadableRestorePoint("is a symbolic link");
-    }
-    if (!(yield* inspect(fileSystem.exists(path)))) return;
-    if ((yield* inspect(fileSystem.stat(path))).type !== "File") {
-      return yield* unreadableRestorePoint("is not a regular file");
-    }
-    return yield* fileSystem
-      .readFileString(path)
-      .pipe(Effect.mapError(failedTo("read the restore point")));
-  });
+  homeFileText(path, `The restore point ${LOCAL_RESTORE_POINT}`);
+
+/**
+ * Why the `release=` and `to=` lines of a restore point are ambiguous: a
+ * key written in another case, with spaces or in letters that NFKC
+ * normalization turns into it, or a key given twice. The restore script
+ * reads the first `release=` line spelled as it writes it, and this reader
+ * takes the last of each. Nothing when each key appears once, as written.
+ */
+const keyProblemIn = (lines: readonly string[]) => {
+  const keyed = lines.filter((line) =>
+    /^\s*(?:release|to)\s*=/iu.test(line.normalize("NFKC")),
+  );
+  if (keyed.some((line) => !/^(?:release|to)=/u.test(line))) {
+    return "spells release= or to= another way";
+  }
+  return ["release=", "to="].some(
+    (key) => keyed.filter((line) => line.startsWith(key)).length > 1,
+  )
+    ? "names a release twice"
+    : undefined;
+};
 
 /**
  * The versions `.restore-point` names: the one switched from (none before
  * the first switch), which a switch back restores to, and the one switched
- * to. A file without its `end` line or a name that is not an installable
- * version fails, as `restorePointText` does.
+ * to. A file without its `end` line, with another `end` line or any text
+ * but blank lines after it, with a key `keyProblemIn` finds ambiguous, or
+ * naming something that is not an installable version fails, as
+ * `restorePointText` does.
  */
 const restorePointIn = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
@@ -638,11 +686,20 @@ const restorePointIn = (layout: ReleaseLayout) =>
       join(layout.root, LOCAL_RESTORE_POINT),
     );
     if (text === undefined) return [];
+    const lines = text.split("\n");
     const values = keyValues(text);
     const release = values.get("release");
-    if (!text.split("\n").includes("end") || release === undefined) {
+    if (!lines.includes("end") || release === undefined) {
       return yield* unreadableRestorePoint("is incomplete");
     }
+    if (lines.filter((line) => line === "end").length > 1) {
+      return yield* unreadableRestorePoint("has more than one end line");
+    }
+    if (lines.findLast((line) => line !== "") !== "end") {
+      return yield* unreadableRestorePoint("has text after its end line");
+    }
+    const problem = keyProblemIn(lines);
+    if (problem !== undefined) return yield* unreadableRestorePoint(problem);
     return yield* Effect.forEach(
       [...(release === "" ? [] : [release]), values.get("to") ?? ""],
       (version) =>
