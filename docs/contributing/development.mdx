@@ -185,10 +185,16 @@ a violation and raise the baseline to match. It reads
 `dependency-graph-baseline.json`, `reachable-files-baseline.json` and
 `native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
-never the baseline. A new baseline file passes, and a scriptc upgrade
-re-seeds the native counts. `pnpm check:static` and the quick checks run
-it, with the base the known host failures use. The known host failures and
-the instruction budgets keep their own base checks.
+never the baseline. A new baseline file passes. When the scriptc version
+in `tools/native/package.json` changed since the merge base, the native
+program and package counts re-seed, as `pnpm native:gate --write` allows;
+a scriptc version written in the baseline alone changes nothing, and the
+accepted blockers stay checked. `pnpm check:static` and the quick checks
+run it, with the base the known host failures use. The known host failures
+and the instruction budgets keep their own base checks. The gap lists of
+the headless surface, the add-harness check and the protocol's surface gaps
+are not covered: they grow by design when an executor or an operation
+lands.
 
 ### Lean-development check
 

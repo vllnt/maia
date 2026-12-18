@@ -20,10 +20,13 @@ import { comparisonBase } from "./known-test-failures.mjs";
  */
 
 /**
- * A covered baseline. `upgrade` names the field that records which tool
- * version measured a file's counts: when its values change, an upgrade
- * re-seeded the counts and the check skips the file.
- * @typedef {Readonly<{ path: string; upgrade?: string }>} Baseline
+ * A covered baseline. `reseed` names a tool's pinned version and the
+ * sections that tool measures: when the pin differs from the merge base's,
+ * an upgrade re-seeded those sections and the check skips them. The pin
+ * lives outside the baseline, so an edit to the baseline alone never
+ * skips anything.
+ * @typedef {Readonly<{ dependency: string; pin: string; sections: ReadonlyArray<string> }>} Reseed
+ * @typedef {Readonly<{ path: string; reseed?: Reseed }>} Baseline
  */
 
 /** @type {ReadonlyArray<Baseline>} */
@@ -31,11 +34,23 @@ export const baselines = [
   { path: "scripts/quality/lint-policy-baseline.json" },
   { path: "scripts/quality/dependency-graph-baseline.json" },
   { path: "scripts/quality/reachable-files-baseline.json" },
-  { path: "scripts/quality/native-gate-baselines.json", upgrade: "scriptc" },
+  {
+    path: "scripts/quality/native-gate-baselines.json",
+    // `native-gate --write` re-seeds the counts after a scriptc upgrade;
+    // the accepted blockers stay a reviewed list.
+    reseed: {
+      dependency: "scriptc",
+      pin: "tools/native/package.json",
+      sections: ["packages", "programs"],
+    },
+  },
 ];
 
-/** Fields that describe a file rather than list what it excuses. */
-const ignored = new Set(["schemaVersion"]);
+/**
+ * Fields that describe a file or a program rather than list what it
+ * excuses: a schema version, an entry file and the tool version.
+ */
+const ignored = new Set(["entry", "schemaVersion", "scriptc"]);
 
 /** @param {string} place @param {string} part */
 const under = (place, part) => (place === "" ? part : `${place} › ${part}`);
@@ -72,19 +87,6 @@ export const entriesOf = (document) =>
   );
 
 /**
- * The values of every field named `name`, in order.
- * @param {unknown} value @param {string} name @returns {ReadonlyArray<string>}
- */
-const fieldValues = (value, name) => {
-  if (Array.isArray(value))
-    return value.flatMap((item) => fieldValues(item, name));
-  if (typeof value !== "object" || value === null) return [];
-  return Object.entries(value).flatMap(([key, item]) =>
-    key === name && typeof item === "string" ? [item] : fieldValues(item, name),
-  );
-};
-
-/**
  * Pure: every way a baseline grew since the base, as a message that
  * names the file, the entry and the fix.
  * @param {Baseline} baseline @param {unknown} before the base's document
@@ -92,12 +94,6 @@ const fieldValues = (value, name) => {
  * @returns {ReadonlyArray<string>}
  */
 export const growthOf = (baseline, before, after) => {
-  if (
-    baseline.upgrade !== undefined &&
-    fieldValues(before, baseline.upgrade).join("\n") !==
-      fieldValues(after, baseline.upgrade).join("\n")
-  )
-    return [];
   const old = entriesOf(before);
   const fix =
     "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
@@ -113,6 +109,32 @@ export const growthOf = (baseline, before, after) => {
 };
 
 /**
+ * A development dependency's version in a package manifest's text.
+ * @param {string | undefined} text @param {string} dependency
+ * @returns {unknown}
+ */
+const pinnedVersion = (text, dependency) => {
+  if (text === undefined) return text;
+  const { devDependencies } =
+    /** @type {{ devDependencies?: Record<string, unknown> }} */ (
+      JSON.parse(text)
+    );
+  return devDependencies?.[dependency];
+};
+
+/**
+ * A document without the top-level sections an upgrade re-seeded.
+ * @param {unknown} document @param {ReadonlyArray<string>} sections
+ * @returns {unknown}
+ */
+const without = (document, sections) =>
+  typeof document === "object" && document !== null && !Array.isArray(document)
+    ? Object.fromEntries(
+        Object.entries(document).filter(([key]) => !sections.includes(key)),
+      )
+    : document;
+
+/**
  * Every finding for the working tree against the merge base of `base`.
  * @param {string} root @param {string} base
  * @returns {ReadonlyArray<string>}
@@ -122,14 +144,30 @@ export const checkShrinkOnly = (root, base) => {
   if (mergeBase.status !== 0)
     return [`Shrink-only baselines: no merge base with ${base}; fetch it`];
   const since = mergeBase.stdout.trim();
+  /** @param {string} path the file at the merge base, or undefined */
+  const atBase = (path) => {
+    const shown = runGit(root, ["show", `${since}:${path}`]);
+    return shown.status === 0 ? shown.stdout : undefined;
+  };
+  /** @param {string} path the file in the working tree, or undefined */
+  const inTree = (path) =>
+    existsSync(join(root, path))
+      ? readFileSync(join(root, path), "utf8")
+      : undefined;
   return baselines.flatMap((baseline) => {
-    const shown = runGit(root, ["show", `${since}:${baseline.path}`]);
-    const file = join(root, baseline.path);
-    if (shown.status !== 0 || !existsSync(file)) return [];
+    const before = atBase(baseline.path);
+    const after = inTree(baseline.path);
+    if (before === undefined || after === undefined) return [];
+    const { reseed } = baseline;
+    const upgraded =
+      reseed !== undefined &&
+      pinnedVersion(atBase(reseed.pin), reseed.dependency) !==
+        pinnedVersion(inTree(reseed.pin), reseed.dependency);
+    const skipped = upgraded ? reseed.sections : [];
     return growthOf(
       baseline,
-      JSON.parse(shown.stdout),
-      JSON.parse(readFileSync(file, "utf8")),
+      without(JSON.parse(before), skipped),
+      without(JSON.parse(after), skipped),
     );
   });
 };

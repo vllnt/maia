@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
+import { repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
@@ -125,11 +128,137 @@ void test("the schema version and a reason's text are not entries", () => {
   );
 });
 
-void test("a scriptc upgrade re-seeds the native counts, and nothing else does", () => {
-  const before = { programs: { host: { blockers: 4, scriptc: "0.5.2" } } };
-  const upgraded = { programs: { host: { blockers: 6, scriptc: "0.6.0" } } };
-  assert.deepEqual(growthOf(native, before, upgraded), []);
-  assert.equal(growthOf(lintPolicy, before, upgraded).length, 1);
+void test("a duplicate entry counts twice, so a second copy is growth", () => {
+  assert.deepEqual(
+    growthOf(lintPolicy, { findings: ["a"] }, { findings: ["a", "a"] }),
+    [`${lintPolicy.path}: "findings › a" grew from 1 to 2; ${fix}`],
+  );
+});
+
+/**
+ * Runs `check` in a throwaway repository whose base commit holds `files`;
+ * `write` changes a file in the working tree.
+ * @param {Readonly<Record<string, unknown>>} files
+ * @param {(root: string, write: (path: string, document: unknown) => void) => void} check
+ */
+const inRepository = (files, check) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-shrink-only-"));
+  /** @param {string} path @param {unknown} document */
+  const write = (path, document) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), JSON.stringify(document));
+  };
+  try {
+    initializeFixtureRepository(root);
+    Object.entries(files).forEach(([path, document]) => {
+      write(path, document);
+    });
+    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+    runIsolatedGit({
+      arguments: ["commit", "--quiet", "-m", "base"],
+      cwd: root,
+    });
+    runIsolatedGit({ arguments: ["branch", "base"], cwd: root });
+    check(root, write);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+const pin = "tools/native/package.json";
+/** @param {string} version */
+const pinned = (version) => ({ devDependencies: { scriptc: version } });
+/** @param {number} blockers @param {string} [version] */
+const host = (blockers, version = "0.5.2") => ({
+  blockers,
+  entry: "src/main.ts",
+  scriptc: version,
+});
+const nativeBase = {
+  acceptedBlockers: { "SC1-a": "reviewed" },
+  programs: { host: host(4) },
+};
+const hostGrew = `${native.path}: "programs › host › blockers" grew from 4 to 5; ${fix}`;
+
+void test("a scriptc version changed inside the baseline alone re-seeds nothing", () => {
+  inRepository(
+    { [native.path]: nativeBase, [pin]: pinned("0.5.2") },
+    (root, write) => {
+      write(native.path, {
+        ...nativeBase,
+        programs: { host: host(5, "0.5.3") },
+      });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [hostGrew]);
+    },
+  );
+});
+
+void test("a program added with the same scriptc version keeps the others checked", () => {
+  inRepository(
+    { [native.path]: nativeBase, [pin]: pinned("0.5.2") },
+    (root, write) => {
+      write(native.path, {
+        ...nativeBase,
+        programs: { host: host(5), proxy: host(0) },
+      });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [hostGrew]);
+    },
+  );
+});
+
+void test("reordered programs with mixed scriptc versions stay checked", () => {
+  const mixed = { programs: { host: host(4), proxy: host(1, "0.5.1") } };
+  inRepository(
+    { [native.path]: mixed, [pin]: pinned("0.5.2") },
+    (root, write) => {
+      // Built from entries, so the keys keep this order.
+      const programs = Object.fromEntries([
+        ["proxy", host(1, "0.5.1")],
+        ["host", host(5)],
+      ]);
+      write(native.path, { programs });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [hostGrew]);
+    },
+  );
+});
+
+void test("a scriptc bump in its pin re-seeds the program counts, never the accepted blockers", () => {
+  inRepository(
+    { [native.path]: nativeBase, [pin]: pinned("0.5.2") },
+    (root, write) => {
+      write(pin, pinned("0.6.0"));
+      write(native.path, {
+        ...nativeBase,
+        programs: { host: host(6, "0.6.0") },
+      });
+      assert.deepEqual(checkShrinkOnly(root, "base"), []);
+      write(native.path, {
+        acceptedBlockers: { "SC1-a": "reviewed", "SC2-b": "new" },
+        programs: { host: host(6, "0.6.0") },
+      });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [
+        `${native.path}: "acceptedBlockers › SC2-b" is new since the base; ${fix}`,
+      ]);
+    },
+  );
+});
+
+void test("run directly in CI without its base, the check fails closed", () => {
+  const result = spawnSync(
+    process.execPath,
+    [join(repositoryRoot, "scripts/quality/shrink-only.mjs")],
+    {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ["GITHUB_ACTIONS"]: "true",
+        ["KNOWN_FAILURES_BASE"]: "0".repeat(40),
+      },
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /is not in this clone.*Fetch it\./u);
 });
 
 void test("the check reads each baseline at the merge base and the file in the tree", () => {
