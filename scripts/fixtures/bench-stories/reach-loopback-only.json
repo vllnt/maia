@@ -256,9 +256,16 @@
       {
         "method": "routine.trigger.create.confirm",
         "where": "loopback",
-        "code": "storage_failed",
-        "message": "The owner-only file store holds gateway keys and GitHub App keys only.",
-        "status": 500,
+        "result": {
+          "commandId": "listener-trigger-1",
+          "delivery": "new",
+          "method": "routine.trigger.create.confirm",
+          "receiptCommandId": "listener-trigger-1",
+          "receiptMethod": "routine.trigger.create.confirm",
+          "receiptState": "succeeded",
+          "triggerId": "trigger_18e9fbba5827aae2de907d5db45b87c3"
+        },
+        "status": 200,
         "valueShown": false,
         "sent": "listener-trigger-1"
       },
