@@ -1,0 +1,1293 @@
+{
+  "record": {
+    "held": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3",
+    "session": "session_186629fc2e804763a48202d50e72ba95",
+    "steps": [
+      {
+        "name": "send with no mode",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "7",
+              "commandId": "command_ca3694a2784e46f09f2b0a6f4b986bfd",
+              "createdAt": "2026-12-18T01:30:18.817Z",
+              "eventCursor": "23",
+              "method": "turn.send",
+              "receiptId": "receipt_8e264bec004c4da391f992a2d93b3fa0",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_d8915a6f42c247708e89f715b5bbb893",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:18.817Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_d8915a6f42c247708e89f715b5bbb893"
+          }
+        }
+      },
+      {
+        "name": "send with --queue",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "8",
+              "commandId": "command_69c8c246b4eb41e7ba841924fae689f6",
+              "createdAt": "2026-12-18T01:30:20.168Z",
+              "eventCursor": "24",
+              "method": "turn.send",
+              "receiptId": "receipt_ae428044f2af47e09cad73b5536095ef",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:20.168Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3"
+          }
+        }
+      },
+      {
+        "name": "queue list",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "activeTurn": {
+              "id": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3",
+              "revision": "3",
+              "state": "running"
+            },
+            "method": "turn.queue.list",
+            "queue": [
+              {
+                "createdAt": "2026-12-18T01:30:18.817Z",
+                "id": "turn_d8915a6f42c247708e89f715b5bbb893",
+                "inputPreview": "Then run the tests.",
+                "position": 1,
+                "revision": "1"
+              },
+              {
+                "createdAt": "2026-12-18T01:30:20.168Z",
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "inputPreview": "Then run the lint.",
+                "position": 2,
+                "revision": "1"
+              }
+            ],
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95"
+          }
+        }
+      },
+      {
+        "name": "edit",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_7c687ae836d842f99cae270d70daca98",
+              "createdAt": "2026-12-18T01:30:22.651Z",
+              "eventCursor": "25",
+              "method": "turn.queue.edit",
+              "receiptId": "receipt_e84658778a8b4037993b11c74aaf318e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:22.651Z"
+            },
+            "revision": "2",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3"
+          }
+        }
+      },
+      {
+        "name": "edit at the old revision",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 75,
+          "message": "The turn changed before the edit was accepted: it is now at revision 2; retry at it with the same command id."
+        }
+      },
+      {
+        "name": "cancel",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_d42e1653748d46fa90824e203288e805",
+              "createdAt": "2026-12-18T01:30:25.054Z",
+              "eventCursor": "27",
+              "method": "turn.cancel",
+              "receiptId": "receipt_ed6d5d79d3714effbadc9f475bad48e5",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_d8915a6f42c247708e89f715b5bbb893",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:25.054Z"
+            },
+            "revision": "2",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "failed",
+            "turnId": "turn_d8915a6f42c247708e89f715b5bbb893",
+            "outcome": "cancelled"
+          }
+        }
+      },
+      {
+        "name": "queue list after the cancel",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "activeTurn": {
+              "id": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3",
+              "revision": "3",
+              "state": "running"
+            },
+            "method": "turn.queue.list",
+            "queue": [
+              {
+                "createdAt": "2026-12-18T01:30:20.168Z",
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "inputPreview": "Then run the fast lint.",
+                "position": 1,
+                "revision": "2"
+              }
+            ],
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95"
+          }
+        }
+      },
+      {
+        "name": "promote",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_3f89293ce3e946b0b55d9cc5e81e67ce",
+              "createdAt": "2026-12-18T01:30:27.529Z",
+              "eventCursor": "29",
+              "method": "turn.queue.promote",
+              "receiptId": "receipt_97f9d7b3a18045619ca82b195dd94a6e",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:27.529Z"
+            },
+            "revision": "3",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "completed",
+            "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+            "path": "native",
+            "sourceTurnId": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3",
+            "outcome": "promoted"
+          }
+        }
+      },
+      {
+        "name": "promote again",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_9238d8630a0944c081016325dfa10eae",
+              "createdAt": "2026-12-18T01:30:30.980Z",
+              "eventCursor": "35",
+              "method": "turn.queue.promote",
+              "receiptId": "receipt_55b19023fe3d44b9b34231181ac38799",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:30.980Z"
+            },
+            "revision": "3",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "completed",
+            "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+            "outcome": "already_dispatched"
+          }
+        }
+      },
+      {
+        "name": "cancel after it left the queue",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_78d38161fb57463980fdd7db4b4f1c9a",
+              "createdAt": "2026-12-18T01:30:32.258Z",
+              "eventCursor": "36",
+              "method": "turn.cancel",
+              "receiptId": "receipt_344ff01bd47d4bec9daf6f999c419ecb",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:32.258Z"
+            },
+            "revision": "3",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "completed",
+            "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+            "outcome": "already_dispatched"
+          }
+        }
+      },
+      {
+        "name": "edit after it left the queue",
+        "outcome": {
+          "code": "turn_not_queued",
+          "exit": 70,
+          "message": "The turn is completed, not queued: its text can no longer change."
+        }
+      },
+      {
+        "name": "send a new held turn",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "12",
+              "commandId": "command_9f37602ff8f14cbfb1b52ee8400512b9",
+              "createdAt": "2026-12-18T01:30:34.713Z",
+              "eventCursor": "37",
+              "method": "turn.send",
+              "receiptId": "receipt_1b3848ba9a754f379a571169ced16f96",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_9c47b2a30eaf4378b8b0068a46342551",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:34.713Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_9c47b2a30eaf4378b8b0068a46342551"
+          }
+        }
+      },
+      {
+        "name": "send --now with a file",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "15",
+              "commandId": "command_69d4888c78164b4ea3968e95f3f1eadd",
+              "createdAt": "2026-12-18T01:30:37.168Z",
+              "eventCursor": "42",
+              "method": "turn.send",
+              "receiptId": "receipt_4fd5c76f847144f6b80caa2eccda0cc5",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:37.168Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d",
+            "path": "interrupt-restart",
+            "sourceTurnId": "turn_9c47b2a30eaf4378b8b0068a46342551"
+          }
+        }
+      },
+      {
+        "name": "send to the stopped Session",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "22",
+              "commandId": "session-queue-resume",
+              "createdAt": "2026-12-18T01:30:44.340Z",
+              "eventCursor": "58",
+              "method": "turn.send",
+              "receiptId": "receipt_e9fbab8d718c4e2ea0bededf4c0c3b9f",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_6437d14b7ac240d4bc7dc64accbf7529",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:44.340Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_6437d14b7ac240d4bc7dc64accbf7529"
+          }
+        }
+      },
+      {
+        "name": "send to the stopped Session again",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "duplicate",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "22",
+              "commandId": "session-queue-resume",
+              "createdAt": "2026-12-18T01:30:44.340Z",
+              "eventCursor": "58",
+              "method": "turn.send",
+              "receiptId": "receipt_e9fbab8d718c4e2ea0bededf4c0c3b9f",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_6437d14b7ac240d4bc7dc64accbf7529",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:44.340Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_6437d14b7ac240d4bc7dc64accbf7529"
+          }
+        }
+      },
+      {
+        "name": "send at the revision before the stop",
+        "outcome": {
+          "code": "storage_conflict",
+          "exit": 75,
+          "message": "The session revision changed before the turn was accepted: it is now 26; retry at that revision with the same command id."
+        }
+      },
+      {
+        "name": "send --now to the idle Session",
+        "outcome": {
+          "exit": 0,
+          "result": {
+            "delivery": "new",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "27",
+              "commandId": "command_c320f4b185944794a06c678bb4613918",
+              "createdAt": "2026-12-18T01:30:48.460Z",
+              "eventCursor": "68",
+              "method": "turn.send",
+              "receiptId": "receipt_5e404d18865a40e0bf8ab37c8713e481",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "turn_e2bcaed44a04497dbba2611e2198db57",
+                "type": "turn"
+              },
+              "updatedAt": "2026-12-18T01:30:48.460Z"
+            },
+            "revision": "1",
+            "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+            "state": "queued",
+            "turnId": "turn_e2bcaed44a04497dbba2611e2198db57"
+          }
+        }
+      }
+    ]
+  },
+  "world": [
+    [
+      "session turn show turn_ba4b06cf1cbf433ba23bc53cb50d01b3 --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "createdAt": "2026-12-18T01:30:16.656Z",
+                "id": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3",
+                "input": {
+                  "text": "Hold: keep working until steered.",
+                  "type": "text"
+                },
+                "revision": "4",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "11",
+                "updatedAt": "2026-12-18T01:30:27.569Z",
+                "harness": "codex-cli",
+                "responseText": "Steered: Then run the fast lint.",
+                "state": "completed",
+                "tokenUsage": {
+                  "cachedInputTokens": "<redacted>",
+                  "contextTokens": "<redacted>",
+                  "contextWindow": 200000,
+                  "inputTokens": "<redacted>",
+                  "modelCallCount": 1,
+                  "outputTokens": "<redacted>",
+                  "reasoningOutputTokens": "<redacted>",
+                  "totalTokens": "<redacted>"
+                }
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session turn show turn_e513d3de3196445aa2ff7dafd02c4ee3 --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "createdAt": "2026-12-18T01:30:20.168Z",
+                "id": "turn_e513d3de3196445aa2ff7dafd02c4ee3",
+                "input": {
+                  "text": "Then run the fast lint.",
+                  "type": "text"
+                },
+                "revision": "3",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "10",
+                "updatedAt": "2026-12-18T01:30:27.529Z",
+                "harness": "codex-cli",
+                "responseText": "",
+                "state": "completed"
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session turn show turn_d8915a6f42c247708e89f715b5bbb893 --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "createdAt": "2026-12-18T01:30:18.817Z",
+                "id": "turn_d8915a6f42c247708e89f715b5bbb893",
+                "input": {
+                  "text": "Then run the tests.",
+                  "type": "text"
+                },
+                "revision": "2",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "9",
+                "updatedAt": "2026-12-18T01:30:25.054Z",
+                "failureReason": "turn_rejected",
+                "state": "failed"
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session turn show turn_9c47b2a30eaf4378b8b0068a46342551 --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "createdAt": "2026-12-18T01:30:34.713Z",
+                "id": "turn_9c47b2a30eaf4378b8b0068a46342551",
+                "input": {
+                  "text": "Hold: keep working on the second task.",
+                  "type": "text"
+                },
+                "revision": "4",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "16",
+                "updatedAt": "2026-12-18T01:30:37.192Z",
+                "state": "interrupted"
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session turn show turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "attachments": [
+                  {
+                    "byteLength": 62,
+                    "mediaType": "image/svg+xml",
+                    "name": "drawing.svg",
+                    "sha256": "ffc9f5e4fdeea83920c171e2bd17577127c5d1a2c3c76f07440e10d387132280"
+                  }
+                ],
+                "createdAt": "2026-12-18T01:30:37.168Z",
+                "id": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d",
+                "input": {
+                  "text": "Use the attached drawing instead.",
+                  "type": "text"
+                },
+                "revision": "4",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "19",
+                "updatedAt": "2026-12-18T01:30:37.236Z",
+                "harness": "codex-cli",
+                "responseText": "Heard: Use the attached drawing instead. [files: drawing.svg]",
+                "state": "completed",
+                "tokenUsage": {
+                  "cachedInputTokens": "<redacted>",
+                  "contextTokens": "<redacted>",
+                  "contextWindow": 200000,
+                  "inputTokens": "<redacted>",
+                  "modelCallCount": 1,
+                  "outputTokens": "<redacted>",
+                  "reasoningOutputTokens": "<redacted>",
+                  "totalTokens": "<redacted>"
+                }
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session turn show turn_6437d14b7ac240d4bc7dc64accbf7529 --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "createdAt": "2026-12-18T01:30:44.340Z",
+                "id": "turn_6437d14b7ac240d4bc7dc64accbf7529",
+                "input": {
+                  "text": "Pick the work up again.",
+                  "type": "text"
+                },
+                "revision": "4",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "26",
+                "updatedAt": "2026-12-18T01:30:44.911Z",
+                "harness": "codex-cli",
+                "responseText": "Heard: Pick the work up again.",
+                "state": "completed",
+                "tokenUsage": {
+                  "cachedInputTokens": "<redacted>",
+                  "contextTokens": "<redacted>",
+                  "contextWindow": 200000,
+                  "inputTokens": "<redacted>",
+                  "modelCallCount": 1,
+                  "outputTokens": "<redacted>",
+                  "reasoningOutputTokens": "<redacted>",
+                  "totalTokens": "<redacted>"
+                }
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session turn show turn_e2bcaed44a04497dbba2611e2198db57 --include-content",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.show",
+            "result": {
+              "method": "turn.show",
+              "turn": {
+                "createdAt": "2026-12-18T01:30:48.460Z",
+                "id": "turn_e2bcaed44a04497dbba2611e2198db57",
+                "input": {
+                  "text": "What is left to do?",
+                  "type": "text"
+                },
+                "revision": "4",
+                "schemaVersion": 1,
+                "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                "sessionRevision": "30",
+                "updatedAt": "2026-12-18T01:30:48.509Z",
+                "harness": "codex-cli",
+                "responseText": "Heard: What is left to do?",
+                "state": "completed",
+                "tokenUsage": {
+                  "cachedInputTokens": "<redacted>",
+                  "contextTokens": "<redacted>",
+                  "contextWindow": 200000,
+                  "inputTokens": "<redacted>",
+                  "modelCallCount": 1,
+                  "outputTokens": "<redacted>",
+                  "reasoningOutputTokens": "<redacted>",
+                  "totalTokens": "<redacted>"
+                }
+              },
+              "contentIncluded": true
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session list --all --limit 100",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.list",
+            "result": {
+              "attention": [],
+              "items": [
+                {
+                  "createdAt": "2026-12-18T01:30:15.725Z",
+                  "id": "session_186629fc2e804763a48202d50e72ba95",
+                  "projectId": "project_72e16dbebed94de58d8265060ce75eb7",
+                  "revision": "30",
+                  "state": "running",
+                  "updatedAt": "2026-12-18T01:30:48.509Z",
+                  "workspaceId": "workspace_04d167a81faf46829abd009c3b89de30",
+                  "workspaceRevision": "3",
+                  "activity": "idle",
+                  "executor": {
+                    "connectionId": "connection_47b690c678a349419502d72954ce0d57",
+                    "kind": "codex-cli"
+                  },
+                  "heldTaskCount": 0,
+                  "heldTasks": [],
+                  "latestTurnId": "turn_e2bcaed44a04497dbba2611e2198db57",
+                  "latestTurnState": "completed",
+                  "schemaVersion": 4,
+                  "status": "done",
+                  "title": "Hold: keep working until steered.",
+                  "unread": true,
+                  "wakeOnChildSettle": true,
+                  "worktree": {
+                    "baseRef": "HEAD",
+                    "baseRevision": "52f0ea50c6f06c657043f326e3467b68328c4cd6",
+                    "branch": "maia/workspace_04d167a81faf46829abd009c3b89de30",
+                    "setup": "none",
+                    "skills": [
+                      {
+                        "digest": "24471e20f3d68e2e65cb46662ea191eafb4fd2ccd08cda81fb585624c6e9325b",
+                        "name": "maia-worker"
+                      }
+                    ],
+                    "state": "active"
+                  }
+                }
+              ],
+              "method": "session.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session events list --session session_186629fc2e804763a48202d50e72ba95 --limit 32",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.events.list",
+            "result": {
+              "headSessionCursor": "30",
+              "items": [
+                {
+                  "commandId": "command_7efb14e2c38c4e5584e774020f8a3197",
+                  "globalCursor": "9",
+                  "recordedAt": "2026-12-18T01:30:15.725Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "1",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "session.created",
+                  "payload": {
+                    "executor": {
+                      "connectionId": "connection_47b690c678a349419502d72954ce0d57",
+                      "kind": "codex-cli"
+                    },
+                    "projectId": "project_72e16dbebed94de58d8265060ce75eb7",
+                    "workspaceId": "workspace_04d167a81faf46829abd009c3b89de30",
+                    "workspaceRevision": "3",
+                    "worktree": {
+                      "baseRef": "HEAD",
+                      "baseRevision": "52f0ea50c6f06c657043f326e3467b68328c4cd6",
+                      "branch": "maia/workspace_04d167a81faf46829abd009c3b89de30"
+                    }
+                  }
+                },
+                {
+                  "commandId": "command_ce783f1d092a4807bf12fb3b9a8919dc",
+                  "globalCursor": "12",
+                  "recordedAt": "2026-12-18T01:30:15.780Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "2",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "session.start.requested",
+                  "payload": {}
+                },
+                {
+                  "commandId": "command_ce783f1d092a4807bf12fb3b9a8919dc",
+                  "globalCursor": "15",
+                  "recordedAt": "2026-12-18T01:30:16.252Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "3",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "session.runtime.started",
+                  "payload": {
+                    "executableVersion": "0.153.4"
+                  }
+                },
+                {
+                  "commandId": "command_2d3645958ad7408d81812de067b0fbe3",
+                  "globalCursor": "18",
+                  "recordedAt": "2026-12-18T01:30:16.656Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "4",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "6f500384fa78cb9e1082f00249e4f35de29652c23014441e968e66ac7e931254",
+                    "turnId": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3"
+                  }
+                },
+                {
+                  "commandId": "command_2d3645958ad7408d81812de067b0fbe3",
+                  "globalCursor": "21",
+                  "recordedAt": "2026-12-18T01:30:16.676Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "5",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.dispatching",
+                  "payload": {
+                    "turnId": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3"
+                  }
+                },
+                {
+                  "commandId": "command_2d3645958ad7408d81812de067b0fbe3",
+                  "globalCursor": "22",
+                  "recordedAt": "2026-12-18T01:30:16.710Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "6",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.started",
+                  "payload": {
+                    "turnId": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3"
+                  }
+                },
+                {
+                  "commandId": "command_ca3694a2784e46f09f2b0a6f4b986bfd",
+                  "globalCursor": "23",
+                  "recordedAt": "2026-12-18T01:30:18.817Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "7",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "7290d82c4c68e96e4f60f6c8699e2c61e5047b7f45e72df8d0ade1ea8b58be4f",
+                    "turnId": "turn_d8915a6f42c247708e89f715b5bbb893"
+                  }
+                },
+                {
+                  "commandId": "command_69c8c246b4eb41e7ba841924fae689f6",
+                  "globalCursor": "24",
+                  "recordedAt": "2026-12-18T01:30:20.168Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "8",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "3bc9846ff947980ae0469872fcc9d8a09416ea9b88607a0d706350aaeacb15d2",
+                    "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3"
+                  }
+                },
+                {
+                  "commandId": "command_ca3694a2784e46f09f2b0a6f4b986bfd",
+                  "globalCursor": "26",
+                  "recordedAt": "2026-12-18T01:30:25.054Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "9",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.failed",
+                  "payload": {
+                    "reason": "turn_rejected",
+                    "state": "failed",
+                    "turnId": "turn_d8915a6f42c247708e89f715b5bbb893"
+                  }
+                },
+                {
+                  "commandId": "command_69c8c246b4eb41e7ba841924fae689f6",
+                  "globalCursor": "28",
+                  "recordedAt": "2026-12-18T01:30:27.529Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "10",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.steered",
+                  "payload": {
+                    "sourceTurnId": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3",
+                    "turnId": "turn_e513d3de3196445aa2ff7dafd02c4ee3"
+                  }
+                },
+                {
+                  "commandId": "command_2d3645958ad7408d81812de067b0fbe3",
+                  "globalCursor": "31",
+                  "recordedAt": "2026-12-18T01:30:27.569Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "11",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.completed",
+                  "payload": {
+                    "outputDigest": "d1877737b3e45c5aa3571de0dcbc03086542639fb8b43bc5e269c0ff9588e6c4",
+                    "tokenUsage": {
+                      "cachedInputTokens": "<redacted>",
+                      "contextTokens": "<redacted>",
+                      "contextWindow": 200000,
+                      "inputTokens": "<redacted>",
+                      "modelCallCount": 1,
+                      "outputTokens": "<redacted>",
+                      "reasoningOutputTokens": "<redacted>",
+                      "totalTokens": "<redacted>"
+                    },
+                    "turnId": "turn_ba4b06cf1cbf433ba23bc53cb50d01b3"
+                  }
+                },
+                {
+                  "commandId": "command_9f37602ff8f14cbfb1b52ee8400512b9",
+                  "globalCursor": "37",
+                  "recordedAt": "2026-12-18T01:30:34.713Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "12",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "943da9309d85a7691d050d726d5aa4bba2b8592b76ef66bc73f26d29c8056f52",
+                    "turnId": "turn_9c47b2a30eaf4378b8b0068a46342551"
+                  }
+                },
+                {
+                  "commandId": "command_9f37602ff8f14cbfb1b52ee8400512b9",
+                  "globalCursor": "40",
+                  "recordedAt": "2026-12-18T01:30:34.738Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "13",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.dispatching",
+                  "payload": {
+                    "turnId": "turn_9c47b2a30eaf4378b8b0068a46342551"
+                  }
+                },
+                {
+                  "commandId": "command_9f37602ff8f14cbfb1b52ee8400512b9",
+                  "globalCursor": "41",
+                  "recordedAt": "2026-12-18T01:30:34.752Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "14",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.started",
+                  "payload": {
+                    "turnId": "turn_9c47b2a30eaf4378b8b0068a46342551"
+                  }
+                },
+                {
+                  "commandId": "command_69d4888c78164b4ea3968e95f3f1eadd",
+                  "globalCursor": "42",
+                  "recordedAt": "2026-12-18T01:30:37.168Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "15",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "9895285e21fc821cef826349011263c0b1d996afdde5f78cf96901766b2fc257",
+                    "turnId": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d"
+                  }
+                },
+                {
+                  "commandId": "command_9f37602ff8f14cbfb1b52ee8400512b9",
+                  "globalCursor": "45",
+                  "recordedAt": "2026-12-18T01:30:37.192Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "16",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.interrupted",
+                  "payload": {
+                    "turnId": "turn_9c47b2a30eaf4378b8b0068a46342551"
+                  }
+                },
+                {
+                  "commandId": "command_69d4888c78164b4ea3968e95f3f1eadd",
+                  "globalCursor": "47",
+                  "recordedAt": "2026-12-18T01:30:37.213Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "17",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.dispatching",
+                  "payload": {
+                    "turnId": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d"
+                  }
+                },
+                {
+                  "commandId": "command_69d4888c78164b4ea3968e95f3f1eadd",
+                  "globalCursor": "48",
+                  "recordedAt": "2026-12-18T01:30:37.229Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "18",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.started",
+                  "payload": {
+                    "turnId": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d"
+                  }
+                },
+                {
+                  "commandId": "command_69d4888c78164b4ea3968e95f3f1eadd",
+                  "globalCursor": "49",
+                  "recordedAt": "2026-12-18T01:30:37.236Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "19",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.completed",
+                  "payload": {
+                    "outputDigest": "94d71d3287be579a0073dc9418c1ea49256a7c248a1bbdf33d798e5964bcf01a",
+                    "tokenUsage": {
+                      "cachedInputTokens": "<redacted>",
+                      "contextTokens": "<redacted>",
+                      "contextWindow": 200000,
+                      "inputTokens": "<redacted>",
+                      "modelCallCount": 1,
+                      "outputTokens": "<redacted>",
+                      "reasoningOutputTokens": "<redacted>",
+                      "totalTokens": "<redacted>"
+                    },
+                    "turnId": "turn_c57a7e0b1baa4b3ca0e6eda7d7c73f7d"
+                  }
+                },
+                {
+                  "commandId": "command_0a7445ab166f4c139ad582052d711125",
+                  "globalCursor": "53",
+                  "recordedAt": "2026-12-18T01:30:41.950Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "20",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "session.stopped",
+                  "payload": {}
+                },
+                {
+                  "commandId": "session-queue-resume.resume",
+                  "globalCursor": "56",
+                  "recordedAt": "2026-12-18T01:30:44.309Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "21",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "session.resume.requested",
+                  "payload": {}
+                },
+                {
+                  "commandId": "session-queue-resume",
+                  "globalCursor": "58",
+                  "recordedAt": "2026-12-18T01:30:44.340Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "22",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "01fda49a8a3aaacb87a06ed59efde878644a0948ee7d0fcd9364524b87c395ae",
+                    "turnId": "turn_6437d14b7ac240d4bc7dc64accbf7529"
+                  }
+                },
+                {
+                  "commandId": "command_ce783f1d092a4807bf12fb3b9a8919dc",
+                  "globalCursor": "59",
+                  "recordedAt": "2026-12-18T01:30:44.866Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "23",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "session.runtime.resumed",
+                  "payload": {
+                    "executableVersion": "0.153.4"
+                  }
+                },
+                {
+                  "commandId": "session-queue-resume",
+                  "globalCursor": "62",
+                  "recordedAt": "2026-12-18T01:30:44.880Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "24",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.dispatching",
+                  "payload": {
+                    "turnId": "turn_6437d14b7ac240d4bc7dc64accbf7529"
+                  }
+                },
+                {
+                  "commandId": "session-queue-resume",
+                  "globalCursor": "63",
+                  "recordedAt": "2026-12-18T01:30:44.903Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "25",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.started",
+                  "payload": {
+                    "turnId": "turn_6437d14b7ac240d4bc7dc64accbf7529"
+                  }
+                },
+                {
+                  "commandId": "session-queue-resume",
+                  "globalCursor": "64",
+                  "recordedAt": "2026-12-18T01:30:44.911Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "26",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.completed",
+                  "payload": {
+                    "outputDigest": "9c7d9f85ac825029b97adb20797b93de73482a347e3f38ddddc966d19a62d54d",
+                    "tokenUsage": {
+                      "cachedInputTokens": "<redacted>",
+                      "contextTokens": "<redacted>",
+                      "contextWindow": 200000,
+                      "inputTokens": "<redacted>",
+                      "modelCallCount": 1,
+                      "outputTokens": "<redacted>",
+                      "reasoningOutputTokens": "<redacted>",
+                      "totalTokens": "<redacted>"
+                    },
+                    "turnId": "turn_6437d14b7ac240d4bc7dc64accbf7529"
+                  }
+                },
+                {
+                  "commandId": "command_c320f4b185944794a06c678bb4613918",
+                  "globalCursor": "68",
+                  "recordedAt": "2026-12-18T01:30:48.460Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "27",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.queued",
+                  "payload": {
+                    "inputDigest": "c0ff029bfe1a8daa44814cc5992dad86b6f359b32bbda88a0de5dd45cfbf61ac",
+                    "turnId": "turn_e2bcaed44a04497dbba2611e2198db57"
+                  }
+                },
+                {
+                  "commandId": "command_c320f4b185944794a06c678bb4613918",
+                  "globalCursor": "71",
+                  "recordedAt": "2026-12-18T01:30:48.480Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "28",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.dispatching",
+                  "payload": {
+                    "turnId": "turn_e2bcaed44a04497dbba2611e2198db57"
+                  }
+                },
+                {
+                  "commandId": "command_c320f4b185944794a06c678bb4613918",
+                  "globalCursor": "72",
+                  "recordedAt": "2026-12-18T01:30:48.500Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "29",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.started",
+                  "payload": {
+                    "turnId": "turn_e2bcaed44a04497dbba2611e2198db57"
+                  }
+                },
+                {
+                  "commandId": "command_c320f4b185944794a06c678bb4613918",
+                  "globalCursor": "73",
+                  "recordedAt": "2026-12-18T01:30:48.509Z",
+                  "schemaVersion": 4,
+                  "sessionCursor": "30",
+                  "sessionId": "session_186629fc2e804763a48202d50e72ba95",
+                  "eventType": "turn.completed",
+                  "payload": {
+                    "outputDigest": "4323394286d8b3a9c909e198e5ab791ebab7726869ee806620d20e0cc636bdb5",
+                    "tokenUsage": {
+                      "cachedInputTokens": "<redacted>",
+                      "contextTokens": "<redacted>",
+                      "contextWindow": 200000,
+                      "inputTokens": "<redacted>",
+                      "modelCallCount": 1,
+                      "outputTokens": "<redacted>",
+                      "reasoningOutputTokens": "<redacted>",
+                      "totalTokens": "<redacted>"
+                    },
+                    "turnId": "turn_e2bcaed44a04497dbba2611e2198db57"
+                  }
+                }
+              ],
+              "method": "session.events.list",
+              "sessionId": "session_186629fc2e804763a48202d50e72ba95"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "receipt list --method session.resume --limit 32",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "receipt.list",
+            "count": 1,
+            "items": [
+              {
+                "commandId": "session-queue-resume.resume",
+                "createdAt": "2026-12-18T01:30:44.309Z",
+                "method": "session.resume",
+                "receiptId": "receipt_658778040388452393b8a87cb3a036ac",
+                "state": "succeeded",
+                "target": {
+                  "id": "session_186629fc2e804763a48202d50e72ba95",
+                  "type": "session"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    [
+      "session turn queue list --session session_186629fc2e804763a48202d50e72ba95",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "turn.queue.list",
+            "result": {
+              "method": "turn.queue.list",
+              "queue": [],
+              "sessionId": "session_186629fc2e804763a48202d50e72ba95"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "session list --all --limit 100#2",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "session.list",
+            "result": {
+              "attention": [],
+              "items": [
+                {
+                  "createdAt": "2026-12-18T01:30:15.725Z",
+                  "id": "session_186629fc2e804763a48202d50e72ba95",
+                  "projectId": "project_72e16dbebed94de58d8265060ce75eb7",
+                  "revision": "30",
+                  "state": "running",
+                  "updatedAt": "2026-12-18T01:30:48.509Z",
+                  "workspaceId": "workspace_04d167a81faf46829abd009c3b89de30",
+                  "workspaceRevision": "3",
+                  "activity": "idle",
+                  "executor": {
+                    "connectionId": "connection_47b690c678a349419502d72954ce0d57",
+                    "kind": "codex-cli"
+                  },
+                  "heldTaskCount": 0,
+                  "heldTasks": [],
+                  "latestTurnId": "turn_e2bcaed44a04497dbba2611e2198db57",
+                  "latestTurnState": "completed",
+                  "schemaVersion": 4,
+                  "status": "done",
+                  "title": "Hold: keep working until steered.",
+                  "unread": true,
+                  "wakeOnChildSettle": true,
+                  "worktree": {
+                    "baseRef": "HEAD",
+                    "baseRevision": "52f0ea50c6f06c657043f326e3467b68328c4cd6",
+                    "branch": "maia/workspace_04d167a81faf46829abd009c3b89de30",
+                    "setup": "none",
+                    "skills": [
+                      {
+                        "digest": "24471e20f3d68e2e65cb46662ea191eafb4fd2ccd08cda81fb585624c6e9325b",
+                        "name": "maia-worker"
+                      }
+                    ],
+                    "state": "active"
+                  }
+                }
+              ],
+              "method": "session.list"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}
