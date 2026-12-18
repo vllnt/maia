@@ -749,6 +749,7 @@ static int maia_spawn_terminal_target(maia_host *host) {
   }
   attributes_initialized = true;
   sigemptyset(&default_signals);
+  sigaddset(&default_signals, SIGHUP);
   sigaddset(&default_signals, SIGINT);
   sigaddset(&default_signals, SIGPIPE);
   sigaddset(&default_signals, SIGTERM);
