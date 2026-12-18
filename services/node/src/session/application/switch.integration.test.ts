@@ -37,6 +37,7 @@ import {
 import { sendTurnRequest } from "../turn/application/index.js";
 
 import { executeSessionRequest } from "./requests.js";
+import { switchDigest } from "./switch.js";
 
 const actorId = "actor_local_user";
 const projectId = "project_01";
@@ -956,23 +957,68 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
       });
       if (p.method !== "session.switch.preview")
         return yield* Effect.die("Switch preview expected.");
+      const parameters = { ...confirmation(p), mode: "in-place" as const };
       const c = yield* executeSessionRequest(services, {
         method: "session.switch.confirm",
-        parameters: {
-          commandId: p.commandId,
-          expectedRevision: p.expectedRevision,
-          inputDigest: p.inputDigest,
-          mode: "in-place",
-          proof: p.proof,
-          sessionId: p.sessionId,
-          target: p.target,
-          validUntil: p.validUntil,
-        },
+        parameters,
       });
       if (c.method !== "session.switch.confirm")
         return yield* Effect.die("Switch confirm expected.");
-      return { confirm: c, preview: p };
+      return { confirm: c, parameters, preview: p };
     });
+
+  it.effect(
+    "replays a model switch's receipt, before it reads the Session, after a move to Pi",
+    () =>
+      Effect.gen(function* () {
+        const fx = yield* makeInPlaceFixture();
+        const switched = (commandId: string, target: Target) =>
+          inPlaceSwitch(fx.services, {
+            commandId,
+            sessionId: fx.sessionId,
+            target,
+          });
+        const model = yield* switched("cmd_model", { model: "model-next" });
+        yield* switched("cmd_sw_pi", { executor: EXECUTOR_IDS.pi });
+        yield* TestClock.adjust("31 seconds");
+        const database = {
+          ...fx.database,
+          showSession: () => Effect.die("read"),
+        };
+
+        const replayed = yield* executeSessionRequest(
+          { ...fx.services, database },
+          { method: "session.switch.confirm", parameters: model.parameters },
+        );
+
+        expect(replayed).toMatchObject({
+          delivery: "duplicate",
+          receipt: { receiptId: model.confirm.receipt.receiptId },
+        });
+      }),
+  );
+
+  it.effect("replays a relaunching switch's receipt as a model switch", () =>
+    Effect.gen(function* () {
+      const fx = yield* makeInPlaceFixture();
+      const { confirm, parameters } = yield* inPlaceSwitch(fx.services, {
+        commandId: "cmd_sw_codex",
+        sessionId: fx.sessionId,
+        target: { connectionId: fx.codexConn, executor: EXECUTOR_IDS.codex },
+      });
+
+      const replayed = yield* fx.database.switchSessionModel({
+        actorId,
+        parameters: { ...parameters, model: "model-next" },
+        requestDigest: switchDigest(actorId, parameters),
+      });
+
+      expect(replayed).toMatchObject({
+        delivery: "duplicate",
+        receipt: { receiptId: confirm.receipt.receiptId },
+      });
+    }),
+  );
 
   it.effect(
     "round-trips Claude -> Codex -> Pi -> Claude on one Session with active Goal, DoD evidence, budget, queued turn, secret redaction and zero nesting",

@@ -462,23 +462,30 @@ const modelEditOf = (
     : undefined;
 
 /**
- * An in-place switch. One of the model alone, on the same account, checks
- * its preview, then edits the Session's next turn with no restart; any
- * other drains the Session and relaunches it on the new binding.
+ * An in-place switch. A retry replays its receipt first, whatever executor
+ * the Session has moved to since. One of the model alone, on the same
+ * account, checks its preview, then edits the Session's next turn with no
+ * restart; any other drains the Session and relaunches it on the new
+ * binding.
  */
 export const confirmInPlaceRequest = Effect.fn("Session.confirmInPlaceRequest")(
   function* (
     services: InPlaceSwitchServices & SessionSettingsServices,
     parameters: SwitchConfirmation,
   ) {
-    const { session: source } = yield* services.database.showSession(
-      parameters.sessionId,
-    );
-    const model = modelEditOf(source, parameters.target);
+    const requestDigest = switchDigest(services.actorId, parameters);
+    const { commandId, expectedRevision, sessionId, target } = parameters;
+    const replayed = yield* services.database.inPlaceSwitch.replay({
+      actorId: services.actorId,
+      commandId,
+      requestDigest,
+      sessionId,
+    });
+    if (replayed) return replayed;
+    const { session: source } = yield* services.database.showSession(sessionId);
+    const model = modelEditOf(source, target);
     if (model === undefined)
       return yield* confirmInPlaceSwitch(services, parameters);
-    const requestDigest = switchDigest(services.actorId, parameters);
-    const { commandId, expectedRevision, sessionId } = parameters;
     return yield* confirmModelSwitch(
       services,
       { commandId, expectedRevision, model, sessionId },

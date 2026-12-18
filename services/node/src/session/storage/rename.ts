@@ -97,6 +97,8 @@ type Edit<TResult> = {
   /** The edit's name in an error: "rename" or "pin". */
   readonly noun: string;
   readonly parse: (value: unknown) => TResult;
+  /** The field its receipt keeps the Session under, as every in-place switch does; the bare Session when absent. */
+  readonly sessionField?: "session";
   readonly values: (next: StoredSession) => readonly (number | string)[];
   readonly writeRelated?: (database: DatabaseSync, next: StoredSession) => void;
 };
@@ -122,6 +124,17 @@ const decodeJson = Schema.decodeUnknownSync(
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message, true);
 
+/** The Session an edit's receipt keeps, bare or under its field. */
+const storedSession = (
+  { sessionField }: Pick<Edit<unknown>, "sessionField">,
+  resultJson: string,
+): unknown => {
+  const stored = decodeJson(resultJson);
+  return sessionField === undefined
+    ? stored
+    : Reflect.get(new Object(stored), sessionField);
+};
+
 /** Decodes a stored or replayed edit with its receipt. */
 const resultFromCommand = <TResult>(
   edit: Edit<TResult>,
@@ -133,7 +146,7 @@ const resultFromCommand = <TResult>(
       delivery: result.duplicate ? "duplicate" : "new",
       method: edit.method,
       receipt: commandReceiptFromPersisted(commandId, result),
-      session: projectPersistedSession(decodeJson(result.resultJson)),
+      session: projectPersistedSession(storedSession(edit, result.resultJson)),
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -203,7 +216,11 @@ const commitEdit = <TResult>(step: Step<TResult>): PersistedCommandResult => {
       eventType: edit.event.type,
       method: edit.method,
       requestDigest: input.requestDigest,
-      resultJson: JSON.stringify(projectStoredSession(next)),
+      resultJson: JSON.stringify(
+        edit.sessionField === undefined
+          ? projectStoredSession(next)
+          : { [edit.sessionField]: projectStoredSession(next) },
+      ),
       targetId: next.id,
       targetType: SESSION_AGGREGATE_TYPE,
     },
@@ -402,6 +419,7 @@ export const switchSessionModel = (
           session: Reflect.get(new Object(value), "session"),
           sourceSessionId: input.parameters.sessionId,
         }),
+      sessionField: "session",
     },
     input,
     recordedAt,
