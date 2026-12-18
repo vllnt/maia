@@ -317,7 +317,7 @@ const piRpcRequest = (): PiRpcProbeRequest => ({
     ["PI_TELEMETRY"]: "0",
     ["TMPDIR"]: "/tmp/maia-pi/tmp",
   },
-  executable: "/opt/node-v24.22.1/bin/node",
+  executable: "/opt/node-v24.24.0/bin/node",
   owner: {
     commandId: "command_pi_rpc_probe",
     kind: "pi-rpc-probe",
@@ -335,10 +335,10 @@ const piRpcAuthorizationHooks = (
     entryPath: "/opt/pi/package/dist/cli.js",
     entrySha256:
       "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
-    interpreterPath: "/opt/node-v24.22.1/bin/node",
+    interpreterPath: "/opt/node-v24.24.0/bin/node",
     interpreterSha256:
       "23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef01",
-    interpreterVersion: "24.22.1",
+    interpreterVersion: "24.24.0",
     packageClosureSha256:
       "3456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef012",
     packageName: "@mariozechner/pi-coding-agent",

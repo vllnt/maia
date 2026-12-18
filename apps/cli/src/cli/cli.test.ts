@@ -853,7 +853,7 @@ void test("rejects a Node runtime other than the embedded exact version", async 
     assert.deepEqual(JSON.parse(result.stderr), {
       error: {
         code: "runtime_unsupported",
-        message: "Maia CLI requires Node 24.22.1; received 24.18.0.",
+        message: "Maia CLI requires Node 24.24.0; received 24.18.0.",
         retryable: false,
       },
       ok: false,
@@ -873,7 +873,7 @@ void test("rejects a Node runtime other than the embedded exact version", async 
     assert.equal(text.stdout, "");
     assert.equal(
       text.stderr,
-      "Maia CLI requires Node 24.22.1; received 24.18.0.\n",
+      "Maia CLI requires Node 24.24.0; received 24.18.0.\n",
     );
   } finally {
     await rm(stage, { force: true, recursive: true });

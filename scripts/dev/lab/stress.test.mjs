@@ -341,7 +341,7 @@ const snapshotOf = (values) =>
       cpuModel: "Test CPU",
       loadAverage: [1, 1, 1],
       memoryBytes: 1,
-      node: "v24.22.1",
+      node: "v24.24.0",
       platform: "darwin",
     },
     measurements: stress.measurementsOf(values, {

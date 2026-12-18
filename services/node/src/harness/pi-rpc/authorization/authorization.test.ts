@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../../storage/schema/index.js";
 import { makeMigratedTestDatabase } from "../../../testing/database.js";
 
 import {
@@ -83,7 +88,7 @@ const target = (): PiRpcIntegrationPlanTarget => {
       interpreterIdentity: { device: 19, inode: 20, sizeBytes: 1000 },
       interpreterPath: "/opt/node/bin/node",
       interpreterSha256: digest("node"),
-      interpreterVersion: "24.22.1",
+      interpreterVersion: "24.24.0",
       manifestBytes: Buffer.byteLength(canonical),
       packageManifestSha256: entries[1]?.sha256 ?? digest("package"),
       packageName: "@earendil-works/pi-coding-agent",
@@ -132,6 +137,84 @@ const permitIdentity = (
   interpreterSha256: plan.target.artifact.interpreterSha256,
   policy,
 });
+
+/** Copies rows into a table of another database, column by column. */
+const copyRows = (
+  database: DatabaseSync,
+  table: string,
+  rows: readonly Record<string, SQLOutputValue>[],
+): void => {
+  rows.forEach((row) => {
+    const columns = Object.keys(row);
+    database
+      .prepare(
+        `INSERT INTO ${table}(${columns.join(", ")})
+         VALUES (${columns.map(() => "?").join(", ")})`,
+      )
+      .run(...Object.values(row));
+  });
+};
+
+/** A row with some of its columns replaced. */
+const withColumns = (
+  row: Record<string, SQLOutputValue>,
+  columns: readonly (readonly [string, SQLOutputValue])[],
+): Record<string, SQLOutputValue> =>
+  Object.fromEntries([...Object.entries(row), ...columns]);
+
+/**
+ * A version-157 database, upgraded to the latest schema, that holds the
+ * plan and the active authorization a Node on the previous pin wrote. The
+ * rows are the current writer's with the interpreter version and the plan
+ * digest swapped, which is all that differs between the two releases.
+ */
+const openWithPreviousPinAuthorization = (): DatabaseSync => {
+  const current = makeDatabase();
+  makePlan(current);
+  applyPlan(current);
+  const rowsOf = (table: string) =>
+    current.prepare(`SELECT * FROM ${table}`).all();
+  const [plan] = rowsOf("pi_rpc_authorization_plans");
+  if (plan === undefined) throw new Error("The plan was not stored.");
+  const writtenJson = String(plan.plan_json);
+  const planJson = writtenJson.replace(
+    '"interpreterVersion":"24.24.0"',
+    '"interpreterVersion":"24.22.1"',
+  );
+  expect(planJson).not.toBe(writtenJson);
+  const planDigest = digest(planJson);
+  const previous = new DatabaseSync(":memory:");
+  databases.push(previous);
+  configureDatabase(previous);
+  applyMigrations(previous, 157, recordedAt);
+  copyRows(
+    previous,
+    "pi_rpc_artifact_manifests",
+    rowsOf("pi_rpc_artifact_manifests"),
+  );
+  copyRows(
+    previous,
+    "pi_rpc_artifact_manifest_entries",
+    rowsOf("pi_rpc_artifact_manifest_entries"),
+  );
+  copyRows(previous, "pi_rpc_authorization_plans", [
+    withColumns(plan, [
+      ["interpreter_version", "24.22.1"],
+      ["plan_bytes", Buffer.byteLength(planJson)],
+      ["plan_digest", planDigest],
+      ["plan_json", planJson],
+    ]),
+  ]);
+  copyRows(
+    previous,
+    "pi_rpc_authorization_revisions",
+    rowsOf("pi_rpc_authorization_revisions").map((row) =>
+      withColumns(row, [["plan_digest", planDigest]]),
+    ),
+  );
+  applyMigrations(previous, LATEST_SCHEMA_VERSION, recordedAt);
+  return previous;
+};
 
 const expectRuntimeCode = (operation: () => unknown, code: string): void => {
   try {
@@ -771,5 +854,41 @@ describe("Pi RPC authorization storage", () => {
         )
         .get(),
     ).toBeUndefined();
+  });
+  it("reads the previous Node pin's plan and authorization, and re-plans on the current one", () => {
+    const database = openWithPreviousPinAuthorization();
+    expect(
+      readPiRpcIntegrationPlan(database, "plan_pi_rpc_01")?.target.artifact
+        .interpreterVersion,
+    ).toBe("24.22.1");
+    expect(showPiRpcIntegrationAuthorization(database)).toMatchObject({
+      authorization: {
+        artifact: { interpreterVersion: "24.22.1" },
+        planId: "plan_pi_rpc_01",
+        state: "active",
+      },
+    });
+    const replanned = createPiRpcIntegrationPlan(database, {
+      commandId: "plan_command_02",
+      planId: "plan_pi_rpc_02",
+      recordedAt: later(2000),
+      requestDigest: digest("replan request"),
+      target: target(),
+    });
+    expect(replanned.plan.target.artifact.interpreterVersion).toBe("24.24.0");
+    applyPiRpcIntegrationAuthorization(database, {
+      commandId: "apply_command_02",
+      planId: "plan_pi_rpc_02",
+      policy,
+      recordedAt: later(3000),
+      requestDigest: digest("reapply request"),
+    });
+    expect(showPiRpcIntegrationAuthorization(database)).toMatchObject({
+      authorization: {
+        artifact: { interpreterVersion: "24.24.0" },
+        planId: "plan_pi_rpc_02",
+        state: "active",
+      },
+    });
   });
 });

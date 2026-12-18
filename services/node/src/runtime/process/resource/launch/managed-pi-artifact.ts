@@ -51,7 +51,7 @@ const MANAGED_PI_WORKER_LOADING_FIELDS = [
   "type",
 ] as const;
 const MANAGED_PI_WORKER_MANIFEST = "package.json";
-const NODE_VERSION = "24.22.1";
+const NODE_VERSION = "24.24.0";
 const digestPattern = /^[0-9a-f]{64}$/u;
 const packageVersionPattern =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;

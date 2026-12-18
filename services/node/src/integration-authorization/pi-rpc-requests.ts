@@ -81,7 +81,7 @@ const publicAuthorizationIdentity = (
     authorization.artifact.interpreterIdentity,
   ),
   interpreterSha256: authorization.artifact.interpreterSha256,
-  interpreterVersion: "24.22.1",
+  interpreterVersion: authorization.artifact.interpreterVersion,
   ownerKinds: publicOwnerKinds(authorization.ownerKinds),
   packageClosureBytes: authorization.artifact.totalBytes.toString(),
   packageClosureEntries: authorization.artifact.fileCount,
@@ -116,7 +116,7 @@ const publicPlanTarget = (plan: Planned) => ({
     identity: fileIdentity(plan.target.artifact.interpreterIdentity),
     path: plan.target.artifact.interpreterPath,
     sha256: plan.target.artifact.interpreterSha256,
-    version: "24.22.1" as const,
+    version: "24.24.0" as const,
   },
   ownerKinds: publicOwnerKinds(plan.target.ownerKinds),
   packageClosure: {

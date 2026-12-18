@@ -88,7 +88,7 @@ together and who owns state.
 ## Quick start
 
 The [quick start](./docs/getting-started/quick-start.mdx) takes you from nothing
-to a running Session and explains each step. You need Node.js 24.22.1, pnpm,
+to a running Session and explains each step. You need Node.js 24.24.0, pnpm,
 macOS or Linux, a Git repository, and Claude Code or the Codex CLI installed
 and signed in. In short:
 

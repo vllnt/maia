@@ -44,7 +44,7 @@ const authorizationIdentity = {
     sizeBytes: "104857600",
   },
   interpreterSha256: interpreterDigest,
-  interpreterVersion: "24.22.1",
+  interpreterVersion: "24.24.0",
   ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
   packageClosureBytes: "1048576",
   packageClosureEntries: 128,
@@ -112,7 +112,7 @@ const planResult = {
         },
         path: "/opt/homebrew/opt/node@24/bin/node",
         sha256: interpreterDigest,
-        version: "24.22.1",
+        version: "24.24.0",
       },
       ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
       packageClosure: {
@@ -369,6 +369,42 @@ describe("Pi RPC integration authorization contract", () => {
       integrationStatusPiRpcResultSchema.safeParse({
         ...statusResult,
         releaseQualified: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("names the stored interpreter release of an authorization, and only the pin in a new plan", () => {
+    ["24.19.0", "24.22.1", "24.24.0"].forEach((interpreterVersion) => {
+      expect(
+        piRpcIntegrationAuthorizationSchema.safeParse({
+          ...authorization,
+          interpreterVersion,
+        }).success,
+      ).toBe(true);
+    });
+    ["24.18.0", "24.23.0", "24.24.1", "v24.24.0", ""].forEach(
+      (interpreterVersion) => {
+        expect(
+          piRpcIntegrationAuthorizationSchema.safeParse({
+            ...authorization,
+            interpreterVersion,
+          }).success,
+        ).toBe(false);
+      },
+    );
+    expect(
+      integrationPlanPiRpcResultSchema.safeParse({
+        ...planResult,
+        plan: {
+          ...planResult.plan,
+          target: {
+            ...planResult.plan.target,
+            interpreter: {
+              ...planResult.plan.target.interpreter,
+              version: "24.22.1",
+            },
+          },
+        },
       }).success,
     ).toBe(false);
   });

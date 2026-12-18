@@ -214,7 +214,7 @@ const baseManifest = (id, dependencySpecifier = "workspace:*") => ({
     id === "@maiaos/cli"
       ? Object.fromEntries([[sdkPackage, dependencySpecifier]])
       : {},
-  engines: { node: "24.22.1" },
+  engines: { node: "24.24.0" },
   ...(id === nodePackage ? {} : { exports: packageExports(id) }),
   name: id,
   packageManager: "pnpm@11.20.0",

@@ -5,6 +5,7 @@ import type {
   PiRpcOwnerKind,
   PiRpcPermitState,
   PiRpcPermitTerminalReason,
+  PiRpcStoredInterpreterVersion,
 } from "./contract.js";
 
 export type PiRpcPlanRow = {
@@ -27,7 +28,7 @@ export type PiRpcPlanRow = {
   readonly interpreterPath: string;
   readonly interpreterSha256: string;
   readonly interpreterSizeBytes: number;
-  readonly interpreterVersion: "24.22.1";
+  readonly interpreterVersion: PiRpcStoredInterpreterVersion;
   readonly ownerKindsJson: string;
   readonly packageRootDevice: number;
   readonly packageRootInode: number;

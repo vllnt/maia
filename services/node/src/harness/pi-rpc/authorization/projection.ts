@@ -109,6 +109,7 @@ type ArtifactIdentity = Pick<
   | "interpreterPath"
   | "interpreterSha256"
   | "interpreterSizeBytes"
+  | "interpreterVersion"
 >;
 
 const executableIdentity = (identity: ArtifactIdentity) => ({
@@ -137,7 +138,7 @@ const artifactProjection = (
   ...executableIdentity(identity),
   excludedBinEntryCount: manifest.excludedBinEntryCount,
   fileCount: manifest.fileCount,
-  interpreterVersion: "24.22.1" as const,
+  interpreterVersion: identity.interpreterVersion,
   manifestBytes: manifest.manifestBytes,
   packageManifestSha256: manifest.packageManifestSha256,
   packageName: manifest.packageName,

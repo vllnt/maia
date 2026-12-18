@@ -11,7 +11,7 @@ receipts for swarms of AI coding agents.
 
 ## Requirements
 
-- Node.js 24.22.1.
+- Node.js 24.24.0.
 - macOS on Apple silicon or Linux x64, the platforms whose process host the
   published builds ship (Linux is a source candidate). Windows is unsupported
   and fails with `platform_unsupported`.

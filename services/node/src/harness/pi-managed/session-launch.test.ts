@@ -281,7 +281,7 @@ describe("managed Pi worker launch", () => {
 
     expect(resolved).toMatchObject({
       entryPath: await realpath(entryPath),
-      interpreterVersion: "24.22.1",
+      interpreterVersion: "24.24.0",
       packageName: "@maiaos/agent",
     });
     expect(resolved.entrySha256).toMatch(/^[0-9a-f]{64}$/u);
