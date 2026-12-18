@@ -15,7 +15,7 @@ import { environment, expect, read, sessions, unsupported } from "./verify.mjs";
  * which copies `MAIA_BENCH_EXPECTED` alone, keeps neither.
  * @typedef {Readonly<{ body?: unknown; code?: unknown; commandId?: unknown; name?: unknown; secret?: unknown; status?: unknown }>} Step
  * @typedef {Readonly<{ name: string; request: string; set: string }>} Set
- * @typedef {Readonly<{ echo?: unknown; header?: unknown; hits?: Readonly<{ bound?: unknown; other?: unknown }>; session?: unknown; sets?: ReadonlyArray<Set>; steps?: ReadonlyArray<Step> }>} Run
+ * @typedef {Readonly<{ echo?: unknown; header?: unknown; hits?: Readonly<{ bound?: unknown; landing?: unknown; other?: unknown; untrusted?: unknown }>; received?: Readonly<{ authorization?: unknown; header?: unknown }>; session?: unknown; sets?: ReadonlyArray<Set>; steps?: ReadonlyArray<Step> }>} Run
  * @typedef {Readonly<{ code: string } | { body: RegExp; status: number }>} Expected
  */
 
@@ -29,8 +29,10 @@ const REFUSALS = /** @type {ReadonlyArray<readonly [string, Expected]>} */ ([
 ]);
 
 /**
- * What each step at the echo origin must answer: the echo shows the
- * secret's header with the value masked, and the Node refuses the redirect.
+ * What each step of the secrets-echo story must answer: the echo shows the
+ * secret's header with the value masked; the use at the untrusted origin,
+ * the negative control, fails before it leaves, as the run's authority
+ * trusts the echo's certificate alone; and the Node refuses the redirect.
  * @param {string} header @returns {ReadonlyArray<readonly [string, Expected]>}
  */
 const echoed = (header) => [
@@ -45,6 +47,7 @@ const echoed = (header) => [
       status: 200,
     },
   ],
+  ["the untrusted origin", { code: "transport_failed" }],
   ["the redirect", { code: "secret_origin_refused" }],
 ];
 
@@ -60,6 +63,7 @@ const LEFT = new Set([
   "the echoed use",
   "the loopback use",
   "the redirect",
+  "the untrusted origin",
 ]);
 
 /** A value as JSON text, for a reason. @param {unknown} value */
@@ -265,17 +269,9 @@ const noValueInProcesses = (forms) => {
 };
 
 /** What the run's steps must answer. @param {Run} run @param {boolean} withEcho */
-const expectedSteps = (run, withEcho) => [
-  ...REFUSALS,
-  ...(withEcho ? echoed(String(run.header)) : []),
-  SIBLING,
-];
-
-/**
- * Each tool step answered as the docs say, in the runner's order, and
- * neither loopback origin received a request.
- * @param {Run} run @param {boolean} withEcho
- */
+const expectedSteps = (run, withEcho) =>
+  withEcho ? echoed(String(run.header)) : [...REFUSALS, SIBLING];
+/** Each tool step answered as the docs say, in the runner's order. @param {Run} run @param {boolean} withEcho */
 const checkSteps = (run, withEcho) => {
   const want = expectedSteps(run, withEcho);
   const steps = run.steps ?? [];
@@ -301,9 +297,39 @@ const checkSteps = (run, withEcho) => {
       `${name}'s echo shows no masked secret header`,
     );
   });
+};
+
+/**
+ * What the run's origins saw. On a default Node neither loopback origin
+ * received a request. At the echo origin the runner compared what the
+ * echo received with the values, in memory: each value must have arrived
+ * in its header, and neither the landing origin the redirect names nor
+ * the untrusted origin may have received a request.
+ * @param {Run} run @param {boolean} withEcho
+ */
+const checkOrigins = (run, withEcho) => {
+  if (!withEcho) {
+    expect(
+      run.hits?.bound === 0 && run.hits.other === 0,
+      `the loopback origins received ${shown(run.hits)} requests, not none`,
+    );
+    return;
+  }
   expect(
-    run.hits?.bound === 0 && run.hits.other === 0,
-    `the loopback origins received ${shown(run.hits)} requests, not none`,
+    run.received?.authorization === true,
+    "the echo origin received no request with the secret in authorization",
+  );
+  expect(
+    run.received?.header === true,
+    `the echo origin received no request with the secret in ${String(run.header)}`,
+  );
+  expect(
+    run.hits?.landing === 0,
+    `the landing origin the redirect names received ${shown(run.hits?.landing)} requests, not none`,
+  );
+  expect(
+    run.hits?.untrusted === 0,
+    `the untrusted origin received ${shown(run.hits?.untrusted)} requests, not none`,
   );
 };
 
@@ -400,6 +426,7 @@ export const checkSecrets = (withEcho) => {
       : "the run names an echo origin, which the secrets story never uses",
   );
   checkSteps(run, withEcho);
+  checkOrigins(run, withEcho);
   cardsSettled(run, forms);
   checkReceipts(run, forms);
   sessions().forEach(({ id }) => {

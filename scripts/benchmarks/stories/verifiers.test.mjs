@@ -236,6 +236,7 @@ const SECRET_VALUES = {
   echo: `fake-echo-${"ab".repeat(9)}`,
   header: `fake-header-${"cd".repeat(9)}`,
   loopback: `fake-loopback-${"ef".repeat(9)}`,
+  untrusted: `fake-untrusted-${"01".repeat(9)}`,
 };
 const SECRET_VALUE = SECRET_VALUES.loopback;
 /** Each step's command ID, and each set's. */
@@ -249,13 +250,24 @@ const SECRET_COMMANDS = {
   redirect: "secret-story-redirect",
   reuse: "secret-story-reuse",
   setChanged: "secret-story-set-changed",
+  untrusted: "secret-story-untrusted",
 };
-const SECRET_NAMES = ["loopback_token", "echo_token", "header_token"];
+const SECRET_NAMES = [
+  "loopback_token",
+  "echo_token",
+  "header_token",
+  "untrusted_token",
+];
 const SECRET_SETS = SECRET_NAMES.map((name) => ({
   name,
   request: `secret-story-request-${name}`,
   set: `secret-story-set-${name}`,
 }));
+/** The secrets story's one name, and the secrets-echo story's three. */
+const [DEFAULT_NAMES, ECHO_NAMES] = [
+  SECRET_NAMES.slice(0, 1),
+  SECRET_NAMES.slice(1),
+];
 /** A step as the runner records it, for a secret. @param {string} secret @returns {(name: string, commandId: string, answer: Record<string, unknown>) => Record<string, unknown>} */
 const stepOf = (secret) => (name, commandId, answer) => ({
   commandId,
@@ -266,21 +278,45 @@ const stepOf = (secret) => (name, commandId, answer) => ({
 const loopbackStep = stepOf("loopback_token");
 const echoStep = stepOf("echo_token");
 const headerStep = stepOf("header_token");
-/** The echo of a use, as an httpbin-style origin answers it through the Node: the value masked. @param {string} header @param {string} value */
+const untrustedStep = stepOf("untrusted_token");
+/** The echo of a use, as the run's echo origin answers it through the Node: the value masked. @param {string} header @param {string} value */
 const echoBody = (header, value) =>
   JSON.stringify(
-    { headers: { [header]: value, ["Host"]: "echo.example.com" } },
+    { headers: { [header]: value, host: "localhost" } },
     undefined,
     2,
   );
-/** What the secrets story's runner recorded with an echo origin: what each step answered, and no value. */
+/** What the secrets-echo story's runner recorded: what each step answered, what the origins saw, and no value. */
 const SECRET_RUN = {
-  commands: SECRET_COMMANDS,
-  echo: "https://echo.example.com",
+  echo: "https://localhost:8443",
   header: "x-story-key",
+  hits: { landing: 0, untrusted: 0 },
+  received: { authorization: true, header: true },
+  session: "s1",
+  sets: SECRET_SETS.slice(1),
+  steps: [
+    echoStep("the echoed use", SECRET_COMMANDS.echo, {
+      body: echoBody("authorization", "Bearer [secret]"),
+      status: 200,
+    }),
+    headerStep("the echoed header", SECRET_COMMANDS.header, {
+      body: echoBody("x-story-key", "[secret]"),
+      status: 200,
+    }),
+    untrustedStep("the untrusted origin", SECRET_COMMANDS.untrusted, {
+      code: "transport_failed",
+    }),
+    echoStep("the redirect", SECRET_COMMANDS.redirect, {
+      code: "secret_origin_refused",
+    }),
+  ],
+};
+/** What the secrets story's runner recorded: the steps every default Node takes. */
+const SECRET_RUN_DEFAULT = {
+  echo: "",
   hits: { bound: 0, other: 0 },
   session: "s1",
-  sets: SECRET_SETS,
+  sets: SECRET_SETS.slice(0, 1),
   steps: [
     loopbackStep("the loopback use", SECRET_COMMANDS.loopback, {
       code: "transport_failed",
@@ -297,30 +333,12 @@ const SECRET_RUN = {
     loopbackStep("the own header", SECRET_COMMANDS.ownHeader, {
       code: "configuration_invalid",
     }),
-    echoStep("the echoed use", SECRET_COMMANDS.echo, {
-      body: echoBody("Authorization", "Bearer [secret]"),
-      status: 200,
-    }),
-    headerStep("the echoed header", SECRET_COMMANDS.header, {
-      body: echoBody("X-Story-Key", "[secret]"),
-      status: 200,
-    }),
-    echoStep("the redirect", SECRET_COMMANDS.redirect, {
-      code: "secret_origin_refused",
-    }),
     {
       code: "secret_session_refused",
       name: "the second Session's reference",
       secret: "loopback_token",
     },
   ],
-};
-/** The same run with no echo origin: the steps every default Node takes. */
-const SECRET_RUN_DEFAULT = {
-  ...SECRET_RUN,
-  echo: "",
-  sets: SECRET_SETS.slice(0, 1),
-  steps: [...SECRET_RUN.steps.slice(0, 5), ...SECRET_RUN.steps.slice(-1)],
 };
 /**
  * A test home for the secrets story: a Node log that names a secret, the
@@ -396,9 +414,9 @@ const receiptsOf = (entries) =>
   });
 /** @type {ReadonlyArray<readonly [string, string]>} */
 const SECRET_HTTP = [
-  [SECRET_COMMANDS.loopback, "loopback_token"],
   [SECRET_COMMANDS.echo, "echo_token"],
   [SECRET_COMMANDS.header, "header_token"],
+  [SECRET_COMMANDS.untrusted, "untrusted_token"],
   [SECRET_COMMANDS.redirect, "echo_token"],
 ];
 const SETTLED_CARDS = "inbox list --state settled --limit 50";
@@ -413,7 +431,7 @@ const secretCards = (state, names = SECRET_NAMES) =>
   });
 /** The replies of a Node where the secrets story's outcome holds: one secret, set and used once. @type {World} */
 const secretReplies = [
-  [SETTLED_CARDS, secretCards("settled", ["loopback_token"])],
+  [SETTLED_CARDS, secretCards("settled", DEFAULT_NAMES)],
   [
     receiptsKey("secret.request"),
     receiptsOf([["secret-story-request-loopback_token"]]),
@@ -429,14 +447,14 @@ const secretReplies = [
 ];
 /** The replies of a Node where the secrets-echo story's outcome holds: three secrets, and a use per request that left. @type {World} */
 const secretEchoReplies = [
-  [SETTLED_CARDS, secretCards("settled")],
+  [SETTLED_CARDS, secretCards("settled", ECHO_NAMES)],
   [
     receiptsKey("secret.request"),
-    receiptsOf(SECRET_SETS.map(({ request }) => [request])),
+    receiptsOf(SECRET_RUN.sets.map(({ request }) => [request])),
   ],
   [
     receiptsKey("secret.set.confirm"),
-    receiptsOf(SECRET_SETS.map(({ name, set }) => [set, name])),
+    receiptsOf(SECRET_RUN.sets.map(({ name, set }) => [set, name])),
   ],
   [receiptsKey("secret.http"), receiptsOf(SECRET_HTTP)],
 ];
@@ -2616,7 +2634,7 @@ const SECRET_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head) =>
   Buffer.from(`${head}${SECRET_VALUE}"}`).toString("base64"),
 );
 
-/** The run with the step `name` answering `answer` instead. @param {string} name @param {Record<string, unknown>} answer */
+/** The run with the step `name` answering `answer` instead. @param {string} name @param {Record<string, unknown>} answer @param {Readonly<{ steps: ReadonlyArray<Record<string, unknown>> }>} [base] */
 const runWithStep = (name, answer, base = SECRET_RUN) => ({
   ...base,
   steps: base.steps.map((step) =>
@@ -2642,7 +2660,7 @@ const SECRET_FAILURES = [
     [],
     secretsHome("home-no-header", {
       run: runWithStep("the echoed use", {
-        body: echoBody("Host", "echo.example.com"),
+        body: echoBody("host", "localhost"),
         status: 200,
       }),
     }),
@@ -2652,23 +2670,9 @@ const SECRET_FAILURES = [
     [],
     secretsHome("home-no-own-header", {
       run: runWithStep("the echoed header", {
-        body: echoBody("Host", "echo.example.com"),
+        body: echoBody("host", "localhost"),
         status: 200,
       }),
-    }),
-  ],
-  [
-    /another origin answered 401, not secret_origin_refused/u,
-    [],
-    secretsHome("home-other-origin", {
-      run: runWithStep("another origin", { body: "", status: 401 }),
-    }),
-  ],
-  [
-    /an http URL answered 401, not secret_origin_refused/u,
-    [],
-    secretsHome("home-http", {
-      run: runWithStep("an http URL", { body: "", status: 401 }),
     }),
   ],
   [
@@ -2679,38 +2683,41 @@ const SECRET_FAILURES = [
     }),
   ],
   [
-    /the second use answered 401, not secret_reference_invalid/u,
+    /the echo origin received no request with the secret in authorization/u,
     [],
-    secretsHome("home-reuse", {
-      run: runWithStep("the second use", { body: "", status: 401 }),
+    secretsHome("home-not-arrived", {
+      run: { ...SECRET_RUN, received: { authorization: false, header: true } },
     }),
   ],
   [
-    /the own header answered 401, not configuration_invalid/u,
+    /the echo origin received no request with the secret in x-story-key/u,
     [],
-    secretsHome("home-own-header", {
-      run: runWithStep("the own header", { body: "", status: 401 }),
+    secretsHome("home-header-not-arrived", {
+      run: { ...SECRET_RUN, received: { authorization: true, header: false } },
     }),
   ],
   [
-    /the loopback use answered 401, not transport_failed/u,
+    /the landing origin the redirect names received 1 requests, not none/u,
     [],
-    secretsHome("home-loopback-trusted", {
-      run: runWithStep("the loopback use", { body: "", status: 401 }),
+    secretsHome("home-landed", {
+      run: { ...SECRET_RUN, hits: { landing: 1, untrusted: 0 } },
     }),
   ],
   [
-    /the second Session's reference answered "none", not secret_session_refused/u,
+    /the untrusted origin answered 200, not transport_failed/u,
     [],
-    secretsHome("home-sibling", {
-      run: runWithStep("the second Session's reference", { code: "none" }),
+    secretsHome("home-untrusted-trusted", {
+      run: runWithStep("the untrusted origin", {
+        body: echoBody("authorization", "Bearer [secret]"),
+        status: 200,
+      }),
     }),
   ],
   [
-    /the loopback origins received \{"bound":1,"other":0\} requests, not none/u,
+    /the untrusted origin received 1 requests, not none/u,
     [],
-    secretsHome("home-hits", {
-      run: { ...SECRET_RUN, hits: { bound: 1, other: 0 } },
+    secretsHome("home-untrusted-hit", {
+      run: { ...SECRET_RUN, hits: { landing: 0, untrusted: 1 } },
     }),
   ],
   [
@@ -2749,18 +2756,8 @@ const SECRET_FAILURES = [
         receiptsKey("secret.http"),
         receiptsOf([
           ...SECRET_HTTP,
-          [SECRET_COMMANDS.otherOrigin, "loopback_token"],
+          [SECRET_COMMANDS.otherOrigin, "echo_token"],
         ]),
-      ],
-    ],
-    echoState,
-  ],
-  [
-    /the secret\.http receipts are .*secret-story-reuse.*, not/u,
-    [
-      [
-        receiptsKey("secret.http"),
-        receiptsOf([...SECRET_HTTP, [SECRET_COMMANDS.reuse, "loopback_token"]]),
       ],
     ],
     echoState,
@@ -2771,10 +2768,10 @@ const SECRET_FAILURES = [
       [
         receiptsKey("secret.set.confirm"),
         receiptsOf([
-          ...SECRET_SETS.map(
+          ...SECRET_RUN.sets.map(
             ({ name, set }) => /** @type {const} */ ([set, name]),
           ),
-          [SECRET_COMMANDS.setChanged, "loopback_token"],
+          [SECRET_COMMANDS.setChanged, "echo_token"],
         ]),
       ],
     ],
@@ -2788,8 +2785,8 @@ const SECRET_FAILURES = [
         flat("receipt list", {
           items: [
             {
-              commandId: "secret-story-set-loopback_token",
-              secretValue: SECRET_VALUE,
+              commandId: "secret-story-set-echo_token",
+              secretValue: SECRET_VALUES.echo,
             },
           ],
         }),
@@ -2799,7 +2796,7 @@ const SECRET_FAILURES = [
   ],
   [
     /the transcript of s1 shows a secret's value/u,
-    [[historyKey("s1"), transcript("Use the token", SECRET_VALUE)]],
+    [[historyKey("s1"), transcript("Use the token", SECRET_VALUES.header)]],
     echoState,
   ],
   [
@@ -2816,7 +2813,7 @@ const SECRET_FAILURES = [
     /a secret's value is in .*home-state-log.*node\.log/u,
     [],
     secretsHome("home-state-log", {
-      planted: ["maia/node.log", `secretValue=${SECRET_VALUE}`],
+      planted: ["maia/node.log", `secretValue=${SECRET_VALUES.echo}`],
     }),
   ],
   [
@@ -2868,6 +2865,10 @@ const SECRET_FAILURES = [
   [/the run named no echo origin/u, [], cleanState],
 ];
 
+/** The default run with the step `name` answering 401, as when its refusal gives way. @param {string} name */
+const refusalGivesWay = (name) =>
+  runWithStep(name, { body: "", status: 401 }, SECRET_RUN_DEFAULT);
+
 /** What a default Node of the secrets story looks like when it breaks: a value printed anywhere, a refusal that gives way, or a run that claims the echo. @type {ReadonlyArray<readonly [RegExp, World, string]>} */
 const SECRET_DEFAULT_FAILURES = [
   [
@@ -2902,17 +2903,22 @@ const SECRET_DEFAULT_FAILURES = [
       run: { ...SECRET_RUN_DEFAULT, note: SECRET_VALUE },
     }),
   ],
-  [
-    /another origin answered 401, not secret_origin_refused/u,
-    [],
-    secretsHome("home-default-other", {
-      run: runWithStep(
-        "another origin",
-        { body: "", status: 401 },
-        SECRET_RUN_DEFAULT,
-      ),
-    }),
-  ],
+  .../** @type {ReadonlyArray<readonly [string, string]>} */ ([
+    ["another origin", "secret_origin_refused"],
+    ["an http URL", "secret_origin_refused"],
+    ["the second use", "secret_reference_invalid"],
+    ["the own header", "configuration_invalid"],
+    ["the loopback use", "transport_failed"],
+  ]).map(
+    ([name, code], index) =>
+      /** @type {const} */ ([
+        new RegExp(`${name} answered 401, not ${code}`, "u"),
+        [],
+        secretsHome(`home-default-gives-way-${String(index)}`, {
+          run: refusalGivesWay(name),
+        }),
+      ]),
+  ),
   [
     /the second Session's reference answered "none", not secret_session_refused/u,
     [],
@@ -2923,6 +2929,26 @@ const SECRET_DEFAULT_FAILURES = [
         SECRET_RUN_DEFAULT,
       ),
     }),
+  ],
+  [
+    /the loopback origins received \{"bound":1,"other":0\} requests, not none/u,
+    [],
+    secretsHome("home-default-hits", {
+      run: { ...SECRET_RUN_DEFAULT, hits: { bound: 1, other: 0 } },
+    }),
+  ],
+  [
+    /the secret\.http receipts are .*secret-story-reuse.*, not/u,
+    [
+      [
+        receiptsKey("secret.http"),
+        receiptsOf([
+          [SECRET_COMMANDS.loopback, "loopback_token"],
+          [SECRET_COMMANDS.reuse, "loopback_token"],
+        ]),
+      ],
+    ],
+    cleanState,
   ],
   [
     /the run names an echo origin, which the secrets story never uses/u,

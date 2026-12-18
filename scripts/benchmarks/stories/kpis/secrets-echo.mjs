@@ -1,11 +1,7 @@
 import { MS, p95Of } from "../../kpi-result.mjs";
 import { secretsEcho } from "../../secrets.mjs";
 
-/**
- * The secrets-echo story's KPI: its p95 wall time judged by its budget.
- * It exports no `canary`: it needs an echo origin, so a canary run
- * proves it when a run names it with `--stories`.
- */
+/** The secrets-echo story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {
   budgets: [
     p95Of("secrets-echo", "wallSeconds", {
@@ -17,3 +13,6 @@ export const kpi = {
   runs: 3,
   warmup: 0,
 };
+
+/** A canary run proves the story by default, once: it makes its own origins and certificate authority, on loopback alone. */
+export const canary = ["--runs", "1"];

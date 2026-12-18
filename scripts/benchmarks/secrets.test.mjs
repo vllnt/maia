@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { echoOrigin, storeMissing, toolReply } from "./secrets.mjs";
+import { storeMissing, toolReply } from "./secrets.mjs";
 
 /** The stand-in's reply to a tool the Node refused, as a published canary gave it. @param {string} tool @param {string} code */
 const refused = (tool, code) =>
@@ -52,20 +52,5 @@ void test("only a refusal that names a missing secret store reads as one", () =>
   });
   NOT_STORE_MISSING.forEach((reply) => {
     assert.equal(storeMissing(reply), false, reply.message);
-  });
-});
-
-void test("an echo origin is a bare https origin, or none", () => {
-  assert.equal(echoOrigin(""), "");
-  assert.equal(
-    echoOrigin("https://echo.example.com"),
-    "https://echo.example.com",
-  );
-  [
-    "http://echo.example.com",
-    "https://echo.example.com/anything",
-    "not a URL",
-  ].forEach((named) => {
-    assert.throws(() => echoOrigin(named), named);
   });
 });

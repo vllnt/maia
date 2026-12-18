@@ -843,7 +843,7 @@ pnpm bench:measure backup-and-restore [--runs 1]
 pnpm bench:measure restore-source-stopped [--runs 1]
 pnpm bench:measure sandbox [--runs 3]
 pnpm bench:measure secrets [--runs 3]
-MAIA_BENCH_SECRET_ECHO_ORIGIN=<https origin> pnpm bench:measure secrets-echo [--runs 3]
+pnpm bench:measure secrets-echo [--runs 3]
 pnpm bench:measure session-worktrees [--runs 3]
 pnpm bench:measure fork [--runs 3]
 pnpm bench:measure remote-node [--runs 3]
@@ -1083,14 +1083,26 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
     origin (`secret_origin_refused`), the secret's own header in
     `headers` (`configuration_invalid`) and a second Session in its own
     Workspace (`secret_session_refused`).
-  - `secrets-echo` takes the same steps, then sets two more secrets for
-    an https origin a default Node trusts that echoes the request,
-    named by `MAIA_BENCH_SECRET_ECHO_ORIGIN` (with the httpbin paths).
-    A secret in `authorization` and one in a header of its own (set with
-    `--header`) must come back masked as `[secret]`, and the Node must
-    refuse a redirect to another origin. Without that origin the story
-    blocks before it starts a Session, so it is not in the default
-    plan; name it with `--stories`.
+  - `secrets-echo` proves the use. Its Node differs from a default one
+    in a single process variable, for this run alone, and in no Maia
+    setting: before the Node starts, the runner makes a test
+    certificate authority with `openssl` in the test's home and names
+    it in `NODE_EXTRA_CA_CERTS`. It never changes `network.ca_file`,
+    the Node's config file or TLS verification, and the story's result
+    names that variable. The runner serves a loopback https echo and a
+    landing origin with a certificate that authority signs, and sets
+    two secrets for the echo. A secret in `authorization` and one in a
+    header of its own (set with `--header`) must arrive at the echo
+    with the value and come back masked as `[secret]`, and the Node
+    must refuse a redirect to the landing origin, which must receive
+    nothing. As a negative control, a third secret is set for a
+    loopback origin with a self-signed certificate the authority did
+    not sign: its use must fail before it leaves (`transport_failed`),
+    with that origin receiving nothing. The runner compares what the
+    echo received with the values in memory and records whether each
+    arrived, never the value. The run's end removes the authority with
+    the test's home. No step leaves the host, so the story is in the
+    default canary plan too.
 
   Each verifier reads the settled cards, the receipts (one request and
   one confirmation per name, one use per request that left the Node)

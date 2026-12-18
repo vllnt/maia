@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { join } from "node:path";
-import process from "node:process";
 import { URL } from "node:url";
 import { promisify } from "node:util";
 
@@ -36,13 +35,15 @@ import { verifiedKpi } from "./verified-story.mjs";
  *   (`secret_session_refused`).
  *
  * Those steps and the leak checks are the `secrets` story, which every
- * default Node can run. The use itself needs an https origin a default
- * Node trusts that echoes the request, so a story of its own takes it,
- * `secrets-echo`: `MAIA_BENCH_SECRET_ECHO_ORIGIN` names one with the
- * httpbin paths (`/anything` echoes, `/redirect-to` redirects), and a
- * secret in `authorization` and one in a header of its own must each come
- * back masked, and the Node must refuse a redirect to another origin.
- * Without that origin, `secrets-echo` blocks before it starts a Session.
+ * default Node can run. The use itself needs an https origin the Node
+ * trusts, so a story of its own takes it, `secrets-echo`: the runner makes
+ * a certificate authority for that run alone, starts the Node with it
+ * (`NODE_EXTRA_CA_CERTS`, the story's one setting beyond a user's
+ * default) and serves a loopback echo and a landing origin with a
+ * certificate it signs. A secret in `authorization` and one in a header
+ * of its own must each reach the echo and come back masked, and the Node
+ * must refuse a redirect to the landing origin, which must receive
+ * nothing. The run's end removes the authority with the fixture's root.
  *
  * The values go to a private file (mode 600) the verifier alone reads
  * (`MAIA_BENCH_SECRET_VALUES`); the run's record holds none and goes to the
@@ -63,7 +64,10 @@ const SECRETS = /** @type {const} */ ({
   echo: { name: "echo_token" },
   header: { header: "x-story-key", name: "header_token" },
   loopback: { name: "loopback_token" },
+  untrusted: { name: "untrusted_token" },
 });
+
+/** @typedef {Readonly<{ echo: string; landing: string; untrusted: string }>} Origins the secrets-echo story's three loopback origins */
 
 /** A plainly fake value, unique to the run. @param {string} kind */
 const fakeValue = (kind) => `fake-${kind}-${randomBytes(9).toString("hex")}`;
@@ -79,6 +83,7 @@ const COMMANDS = {
   redirect: "secret-story-redirect",
   reuse: "secret-story-reuse",
   setChanged: "secret-story-set-changed",
+  untrusted: "secret-story-untrusted",
 };
 
 /**
@@ -178,6 +183,17 @@ const reference = async (where, name) =>
     ),
   );
 
+/** Runs `openssl` with its arguments. @param {ReadonlyArray<string>} arguments_ */
+const openssl = (arguments_) => promisify(execFile)("openssl", arguments_);
+
+/** A server listening on a free loopback port, as its `localhost:<port>` host. @param {import("node:https").Server} server @returns {Promise<string>} */
+const listening = (server) =>
+  new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve(`localhost:${String(at(server.address(), ["port"]))}`);
+    });
+  });
+
 /**
  * A self-signed certificate for localhost, which no default Node trusts,
  * made with `openssl` in the fixture's root.
@@ -186,7 +202,7 @@ const reference = async (where, name) =>
 const untrustedCertificate = async (root) => {
   const [key, cert] = [join(root, "loopback.key"), join(root, "loopback.pem")];
   // prettier-ignore
-  await promisify(execFile)("openssl", [
+  await openssl([
     "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
     "-keyout", key, "-out", cert, "-subj", "/CN=localhost",
     "-addext", "subjectAltName=DNS:localhost",
@@ -202,27 +218,141 @@ const untrustedCertificate = async (root) => {
 const loopbackOrigins = async (root) => {
   const tls = await untrustedCertificate(root);
   const hits = { bound: 0, other: 0 };
-  /** @param {"bound" | "other"} which @returns {Promise<import("node:https").Server>} */
-  const serve = (which) =>
-    new Promise((resolve) => {
-      const server = createServer(tls, (_request, response) => {
-        hits[which] += 1;
-        response.writeHead(401).end();
-      });
-      server.listen(0, "127.0.0.1", () => {
-        resolve(server);
-      });
+  /** @param {"bound" | "other"} which */
+  const counting = (which) =>
+    createServer(tls, (_request, response) => {
+      hits[which] += 1;
+      response.writeHead(401).end();
     });
-  const servers = await Promise.all([serve("bound"), serve("other")]);
-  const [bound = "", other = ""] = servers.map(
-    (server) => `localhost:${String(at(server.address(), ["port"]))}`,
-  );
+  const servers = [counting("bound"), counting("other")];
+  const [bound = "", other = ""] = await Promise.all(servers.map(listening));
   return {
     close: () => {
       servers.forEach((server) => server.close());
     },
     hits,
     hosts: { bound, other },
+  };
+};
+
+/** @typedef {"ca" | "caKey" | "extensions" | "key" | "leaf" | "request"} AuthorityFile */
+/**
+ * The files of the certificate authority the secrets-echo story makes for
+ * its run alone, in the fixture's root, and of the localhost certificate
+ * it signs.
+ */
+const AUTHORITY = {
+  ca: "story-ca.pem",
+  caKey: "story-ca.key",
+  extensions: "story-leaf.ext",
+  key: "story-leaf.key",
+  leaf: "story-leaf.pem",
+  request: "story-leaf.csr",
+};
+
+/**
+ * What the secrets-echo story's Node has beyond a default one, for its run
+ * alone: one process variable, and no Maia setting.
+ */
+const RUN_AUTHORITY =
+  "NODE_EXTRA_CA_CERTS names a test certificate authority made for this run alone; no Maia setting changed";
+
+/**
+ * Makes the run's certificate authority and the localhost certificate it
+ * signs, with `openssl`, in the fixture's root, which the run's end
+ * removes.
+ * @param {string} root
+ */
+const runAuthority = async (root) => {
+  const file = (/** @type {AuthorityFile} */ name) =>
+    join(root, AUTHORITY[name]);
+  // prettier-ignore
+  await openssl([
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-keyout", file("caKey"), "-out", file("ca"),
+    "-subj", "/CN=secrets story test authority",
+  ]);
+  // prettier-ignore
+  await openssl([
+    "req", "-newkey", "rsa:2048", "-nodes", "-keyout", file("key"),
+    "-out", file("request"), "-subj", "/CN=localhost",
+  ]);
+  await writeFile(file("extensions"), "subjectAltName=DNS:localhost\n");
+  // prettier-ignore
+  await openssl([
+    "x509", "-req", "-in", file("request"), "-CA", file("ca"),
+    "-CAkey", file("caKey"), "-CAcreateserial", "-out", file("leaf"),
+    "-days", "1", "-extfile", file("extensions"),
+  ]);
+};
+
+/**
+ * The echo's handler, with the httpbin paths: `/anything` answers the
+ * request's headers as JSON, `/redirect-to` answers 302 to its `url`. It
+ * keeps each request's `authorization` and secret header in `received`.
+ * @param {string[]} received @returns {import("node:http").RequestListener}
+ */
+const echoing = (received) => (request, response) => {
+  const url = new URL(request.url ?? "/", "https://localhost");
+  received.push(
+    request.headers.authorization ?? "",
+    String(request.headers[SECRETS.header.header] ?? ""),
+  );
+  if (url.pathname === "/redirect-to") {
+    response.writeHead(302, { location: url.searchParams.get("url") ?? "/" });
+    response.end();
+    return;
+  }
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify({ headers: request.headers }, undefined, 2));
+};
+
+/**
+ * A handler that counts the requests an origin receives in `hits`.
+ * @param {{ landing: number; untrusted: number }} hits @param {"landing" | "untrusted"} which
+ * @returns {import("node:http").RequestListener}
+ */
+const counted = (hits, which) => (_request, response) => {
+  hits[which] += 1;
+  response.writeHead(200).end(which);
+};
+
+/**
+ * Three loopback HTTPS origins: an echo (`echoing`) and a landing origin
+ * with the run's certificate, and, as the negative control, an origin
+ * with a self-signed certificate the run's authority did not sign. The
+ * landing and untrusted origins count the requests they receive. The
+ * header values the echo receives stay in memory alone, for the runner to
+ * compare with the values.
+ * @param {string} root
+ */
+const echoOrigins = async (root) => {
+  const tls = {
+    cert: await readFile(join(root, AUTHORITY.leaf)),
+    key: await readFile(join(root, AUTHORITY.key)),
+  };
+  /** @type {string[]} */
+  const received = [];
+  const hits = { landing: 0, untrusted: 0 };
+  const servers = [
+    createServer(tls, echoing(received)),
+    createServer(tls, counted(hits, "landing")),
+    createServer(await untrustedCertificate(root), counted(hits, "untrusted")),
+  ];
+  const [echo = "", landing = "", untrusted = ""] = await Promise.all(
+    servers.map(listening),
+  );
+  return {
+    close: () => {
+      servers.forEach((server) => server.close());
+    },
+    hits,
+    origins: {
+      echo: `https://${echo}`,
+      landing: `https://${landing}`,
+      untrusted: `https://${untrusted}`,
+    },
+    received,
   };
 };
 
@@ -404,12 +534,13 @@ const refusals = async (where, { bound, other }) => {
 };
 
 /**
- * With an echo origin: a use of a secret in `authorization`, one in a
- * header of its own, and a redirect to another origin.
- * @param {Where} where @param {string} echo @param {string} other the run's loopback origin the redirect names
+ * At the echo origin: a use of a secret in `authorization`, one in a
+ * header of its own; a use at the untrusted origin; and a redirect from
+ * the echo to the landing origin.
+ * @param {Where} where @param {Origins} origins
  * @returns {Promise<Step[]>}
  */
-const echoed = async (where, echo, other) => {
+const echoed = async (where, { echo, landing, untrusted }) => {
   /** @type {ReadonlyArray<Use>} */
   const uses = [
     {
@@ -425,10 +556,16 @@ const echoed = async (where, echo, other) => {
       url: `${echo}/anything`,
     },
     {
+      commandId: COMMANDS.untrusted,
+      name: "the untrusted origin",
+      secret: SECRETS.untrusted.name,
+      url: `${untrusted}/anything`,
+    },
+    {
       commandId: COMMANDS.redirect,
       name: "the redirect",
       secret: SECRETS.echo.name,
-      url: `${echo}/redirect-to?url=${encodeURIComponent(`https://${other}/landed`)}`,
+      url: `${echo}/redirect-to?url=${encodeURIComponent(`${landing}/landed`)}`,
     },
   ];
   return inOrder(where, uses);
@@ -460,79 +597,78 @@ const sibling = async (ready) => {
   };
 };
 
-/** The variable that names the echo origin. */
-const ECHO = "MAIA_BENCH_SECRET_ECHO_ORIGIN";
-
-/**
- * The echo origin a run names (`MAIA_BENCH_SECRET_ECHO_ORIGIN`), or an
- * empty string; anything but a bare https origin throws.
- * @param {string} [named]
- */
-export const echoOrigin = (named = process.env[ECHO] ?? "") => {
-  if (named === "") return "";
-  const url = new URL(named);
-  if (url.protocol !== "https:" || url.origin !== named)
-    throw new Error(`${ECHO} names no https origin`);
-  return url.origin;
-};
-
-/**
- * The secrets asked for and set: the loopback one after a changed
- * confirmation, and both echo ones when the run names an echo origin.
- * @param {Where} where @param {string} bound @param {string} echo
- */
-const setAll = async (where, bound, echo) => {
-  const values = {
-    echo: fakeValue("echo"),
-    header: fakeValue("header"),
-    loopback: fakeValue("loopback"),
-  };
-  const loopback = {
-    ...SECRETS.loopback,
-    origin: `https://${bound}`,
-    value: values.loopback,
-  };
-  await changedRefused(where.fixture, loopback);
-  const echoes =
-    echo === ""
-      ? []
-      : [
-          { ...SECRETS.echo, origin: echo, value: values.echo },
-          { ...SECRETS.header, origin: echo, value: values.header },
-        ];
-  const sets = await echoes.reduce(
-    async (previous, secret) => [
-      ...(await previous),
-      await askAndSet(where, secret),
-    ],
-    askAndSet(where, loopback).then((ids) => [ids]),
-  );
-  return { sets, values };
-};
-
-/**
- * The Session's whole run: the secrets asked for and set, the refusals,
- * the echoed uses when the run names an echo origin, and the second
- * Session.
- * @param {Ready} ready @param {Readonly<{ bound: string; other: string }>} hosts @param {string} echo
- */
-const run = async (ready, hosts, echo) => {
-  const { fixture } = ready;
+/** The Session that asks, after its first answer. @param {Ready} ready @returns {Promise<Where>} */
+const opened = async (ready) => {
   const { session, turn } = await createSession(
     ready,
     "Reply with the single word kumquat.",
   );
   await storyStep(
     "the first answer",
-    recordTime(fixture, session, answerOf(turn)),
+    recordTime(ready.fixture, session, answerOf(turn)),
   );
-  const where = { fixture, session };
-  const { sets, values } = await setAll(where, hosts.bound, echo);
+  return { fixture: ready.fixture, session };
+};
+
+/** Holds the agent in a turn, so it still runs while the verifier reads its environment. @param {Where} where */
+const held = (where) =>
+  sendTurn(where.fixture, where.session, {
+    text: "Hold: keep the agent running.",
+  });
+
+/**
+ * The secrets story's run: the loopback secret after a changed
+ * confirmation, the refusals, and the second Session.
+ * @param {Ready} ready @param {Readonly<{ bound: string; other: string }>} hosts
+ */
+const refusalsRun = async (ready, hosts) => {
+  const where = await opened(ready);
+  const values = { loopback: fakeValue("loopback") };
+  const loopback = {
+    ...SECRETS.loopback,
+    origin: `https://${hosts.bound}`,
+    value: values.loopback,
+  };
+  await changedRefused(ready.fixture, loopback);
+  const sets = [await askAndSet(where, loopback)];
   const steps = await refusals(where, hosts);
-  steps.push(...(echo === "" ? [] : await echoed(where, echo, hosts.other)));
   steps.push(await sibling(ready));
-  await sendTurn(fixture, session, { text: "Hold: keep the agent running." });
-  return { session, sets, steps, values };
+  await held(where);
+  return { session: where.session, sets, steps, values };
+};
+
+/**
+ * The secrets-echo story's run: two secrets set for the echo origin and
+ * one for the untrusted origin, then the uses and the redirect.
+ * @param {Ready} ready @param {Origins} origins
+ */
+const echoRun = async (ready, origins) => {
+  const where = await opened(ready);
+  const values = {
+    echo: fakeValue("echo"),
+    header: fakeValue("header"),
+    untrusted: fakeValue("untrusted"),
+  };
+  const sets = [
+    await askAndSet(where, {
+      ...SECRETS.echo,
+      origin: origins.echo,
+      value: values.echo,
+    }),
+    await askAndSet(where, {
+      ...SECRETS.header,
+      origin: origins.echo,
+      value: values.header,
+    }),
+    await askAndSet(where, {
+      ...SECRETS.untrusted,
+      origin: origins.untrusted,
+      value: values.untrusted,
+    }),
+  ];
+  const steps = await echoed(where, origins);
+  await held(where);
+  return { session: where.session, sets, steps, values };
 };
 
 /**
@@ -555,55 +691,62 @@ const written = async (root, record, values) => {
 };
 
 /**
- * One of the two secrets KPIs, each run on its own fresh root, so a person
- * sets each name once: with `echoed`, the echoed uses too, and a block
- * when the run names no echo origin. The clock runs from the Session's
- * start to the verifier's pass; the verifier reads the run's record
- * (`MAIA_BENCH_SECRETS_RUN`) and its values (`MAIA_BENCH_SECRET_VALUES`).
- * @param {Readonly<{ echoed: boolean; note: string; story: string }>} story
+ * The secrets KPI, on a default Node: the refusals and the leak checks.
+ * Each run takes its own fresh root, so a person sets the name once; the
+ * clock (`secrets`) runs from the Session's start to the verifier's pass.
  */
-const secretsKpi = ({ echoed: withEcho, note, story }) =>
-  verifiedKpi({
-    act: async (/** @type {Ready} */ ready) => {
-      const echo = withEcho ? echoOrigin() : "";
-      if (withEcho && echo === "")
-        throw new Error(
-          `${ECHO} names no echo origin, so the use stays unproven`,
-        );
-      const { root } = ready.fixture;
-      const loopback = await loopbackOrigins(root);
-      try {
-        const { values, ...done } = await run(ready, loopback.hosts, echo);
-        const record = {
-          ...done,
-          echo,
-          header: SECRETS.header.header,
-          hits: loopback.hits,
-        };
-        return await written(root, record, values);
-      } finally {
-        loopback.close();
-      }
-    },
-    note,
-    series: story,
-    story,
-  });
-
-/** The steps every default Node takes, and no value anywhere. */
-const REFUSALS_NOTE =
-  "with plainly fake values: the Session asks for a secret by name; a person sets it for a loopback origin with a certificate no default Node trusts, after a confirmation with a changed digest; its use must fail before it leaves, and the Node must refuse a spent reference, an http URL, another origin, the secret's own header and a second Session in its own Workspace; the verifier then reads the receipts, the settled cards, the transcripts, every file under the test's home, temporary, Maia and XDG folders, and the live agent's environment, for each value in any form";
-
-/** The secrets KPI: the refusals and the leak checks, on any default Node; the use itself is `secretsEcho`. */
-export const secrets = secretsKpi({
-  echoed: false,
-  note: `${REFUSALS_NOTE}; the use itself is the secrets-echo story`,
+export const secrets = verifiedKpi({
+  act: async (/** @type {Ready} */ ready) => {
+    const { root } = ready.fixture;
+    const loopback = await loopbackOrigins(root);
+    try {
+      const { values, ...done } = await refusalsRun(ready, loopback.hosts);
+      const record = { ...done, echo: "", hits: loopback.hits };
+      return await written(root, record, values);
+    } finally {
+      loopback.close();
+    }
+  },
+  note: "with a plainly fake value, on a default Node: the Session asks for a secret by name; a person sets it for a loopback origin with a certificate no default Node trusts, after a confirmation with a changed digest; its use must fail before it leaves, and the Node must refuse a spent reference, an http URL, another origin, the secret's own header and a second Session in its own Workspace; the verifier then reads the receipts, the settled cards, the transcripts, every file under the test's home, temporary, Maia and XDG folders, and the live agent's environment, for the value in any form; the use itself is the secrets-echo story",
+  series: "secrets",
   story: "secrets",
 });
 
-/** The secrets-echo KPI: the same, and the use at the echo origin `MAIA_BENCH_SECRET_ECHO_ORIGIN` names. */
-export const secretsEcho = secretsKpi({
-  echoed: true,
-  note: `${REFUSALS_NOTE}; then two more secrets for the echo origin MAIA_BENCH_SECRET_ECHO_ORIGIN names, one in authorization and one in a header of its own, must each come back masked, and the Node must refuse a redirect; without that origin the story blocks`,
+/**
+ * The secrets-echo KPI: the Node trusts a certificate authority made for
+ * the run alone (`RUN_AUTHORITY`, its one setting beyond a user's
+ * default), so a use reaches the run's loopback echo. The runner compares
+ * what the echo received with the values in memory and records whether
+ * each arrived, never the value; the clock (`secrets-echo`) runs from the Session's
+ * start to the verifier's pass.
+ */
+export const secretsEcho = verifiedKpi({
+  act: async (/** @type {Ready} */ ready) => {
+    ready.settings.push(RUN_AUTHORITY);
+    const { root } = ready.fixture;
+    const echo = await echoOrigins(root);
+    try {
+      const { values, ...done } = await echoRun(ready, echo.origins);
+      const record = {
+        ...done,
+        echo: echo.origins.echo,
+        header: SECRETS.header.header,
+        hits: echo.hits,
+        received: {
+          authorization: echo.received.includes(`Bearer ${values.echo}`),
+          header: echo.received.includes(values.header),
+        },
+      };
+      return await written(root, record, values);
+    } finally {
+      echo.close();
+    }
+  },
+  note: "with plainly fake values, on a Node that differs from a default one in one process variable for the run alone, NODE_EXTRA_CA_CERTS naming a test certificate authority made for the run, and in no Maia setting: a person sets two secrets for the run's loopback echo origin and one for a loopback origin with a self-signed certificate that authority did not sign; a use in authorization and one in a header of its own must reach the echo with the value and come back masked, the use at the untrusted origin must fail before it leaves with that origin receiving nothing, and the Node must refuse a redirect to the run's landing origin, which must receive nothing; the verifier then reads the receipts, the settled cards, the transcripts, every file under the test's home, temporary, Maia and XDG folders, and the live agent's environment, for each value in any form",
+  prepare: async (/** @type {Guarded} */ fixture) => {
+    await runAuthority(fixture.root);
+    fixture.environment.NODE_EXTRA_CA_CERTS = join(fixture.root, AUTHORITY.ca);
+  },
+  series: "secrets-echo",
   story: "secrets-echo",
 });
