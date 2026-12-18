@@ -19,13 +19,13 @@ const realExcept = (
     spawnerLayer,
   );
 
-/** An I/O error as the file system reports it for `path`. */
-const ioError = (path: string) =>
+/** An I/O error as the file system reports it for `method` on `path`. */
+const ioError = (path: string, method: string) =>
   PlatformError.systemError({
     _tag: "Unknown",
     cause: Object.assign(new Error("EIO"), { code: "EIO" }),
     description: "An I/O error",
-    method: "lstat",
+    method,
     module: "FileSystem",
     pathOrDescriptor: path,
   });
@@ -60,24 +60,47 @@ export const swappingUpdates = (
   });
 };
 
+/** How a call on `updates/` goes wrong, at its `first` call or at `every` call. */
+export type UpdatesTrouble = {
+  readonly calls: "every" | "first";
+  readonly ending: "defect" | "error" | "interruption";
+  readonly method: "lstat" | "readDirectory";
+};
+
 /**
- * The real file system, except that inspecting `updates/` fails with an
- * I/O error: the `first` time, or `every` time.
+ * The real file system, except that `trouble.method` on `updates/` ends
+ * in an I/O error, a defect or an interruption, as `trouble` says.
+ * `state.calls` counts the calls on `updates/`.
  */
-export const failingUpdatesInspection = (
+export const troubledUpdates = (
   world: ReleaseWorld,
-  failing: "every" | "first",
-  state: { inspections: number },
-) =>
-  realExcept((real) => ({
-    lstat: (path) => {
-      if (path !== world.layout.updatesDirectory) return real.lstat(path);
-      state.inspections += 1;
-      return failing === "first" && state.inspections > 1
-        ? real.lstat(path)
-        : Effect.fail(ioError(path));
-    },
-  }));
+  trouble: UpdatesTrouble,
+  state: { calls: number },
+) => {
+  const endings = {
+    defect: (_path: string) => Effect.die(new Error("A defect")),
+    error: (path: string) => Effect.fail(ioError(path, trouble.method)),
+    interruption: (_path: string) => Effect.interrupt,
+  };
+  const troubled = <TSuccess>(
+    path: string,
+    real: Effect.Effect<TSuccess, PlatformError.PlatformError>,
+  ) => {
+    if (path !== world.layout.updatesDirectory) return real;
+    state.calls += 1;
+    return trouble.calls === "first" && state.calls > 1
+      ? real
+      : endings[trouble.ending](path);
+  };
+  return realExcept((real): Partial<FileSystem.FileSystem> =>
+    trouble.method === "lstat"
+      ? { lstat: (path) => troubled(path, real.lstat(path)) }
+      : {
+          readDirectory: (path, options) =>
+            troubled(path, real.readDirectory(path, options)),
+        },
+  );
+};
 
 /**
  * The real file system, except that right after the first listing of

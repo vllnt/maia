@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
-import { Effect, Exit, FileSystem, Layer, PlatformError } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, PlatformError } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
@@ -32,8 +32,8 @@ import {
 } from "../testing/release-fixture.js";
 import {
   copyingUpdatesAfterListing,
-  failingUpdatesInspection,
   swappingUpdates,
+  troubledUpdates,
 } from "../testing/updates-file-system.js";
 
 import { FreeSpace } from "./disk/index.js";
@@ -415,11 +415,14 @@ layer(platformLayer)("maia-node release update", (it) => {
   );
 
   it.effect.each([
-    { failing: "first" as const },
-    { failing: "every" as const },
-  ])(
-    "an update whose $failing inspection of updates/ fails removes nothing",
-    ({ failing }) =>
+    { calls: "first", ending: "error", method: "lstat" },
+    { calls: "every", ending: "error", method: "lstat" },
+    { calls: "first", ending: "error", method: "readDirectory" },
+    { calls: "first", ending: "defect", method: "lstat" },
+    { calls: "first", ending: "interruption", method: "lstat" },
+  ] as const)(
+    "an update whose $calls $method of updates/ fails with $ending removes nothing",
+    (trouble) =>
       Effect.gen(function* () {
         const world = yield* selectedAt([NIGHTLY_1, NIGHTLY_2]);
         yield* installRelease({
@@ -434,16 +437,23 @@ layer(platformLayer)("maia-node release update", (it) => {
           Effect.provide(world.configuration),
         );
         const before = yield* names(world.layout.versionsDirectory);
-        const state = { inspections: 0 };
+        const state = { calls: 0 };
 
-        const failure = yield* refusalOf(
+        const exit = yield* Effect.exit(
           updateOn(world)(NIGHTLY_4, yes, {
-            files: failingUpdatesInspection(world, failing, state),
+            files: troubledUpdates(world, trouble, state),
           }),
         );
 
-        expect(failure.message).toContain("inspect updates/");
-        expect(state.inspections).toBeGreaterThan(0);
+        const endedBy = {
+          defect: Cause.hasDies,
+          error: Cause.hasFails,
+          interruption: Cause.hasInterrupts,
+        };
+        expect(
+          Exit.isFailure(exit) && endedBy[trouble.ending](exit.cause),
+        ).toBe(true);
+        expect(state.calls).toBeGreaterThan(0);
         expect(before).toEqual([NIGHTLY_1, NIGHTLY_2, NIGHTLY_3]);
         expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
       }),

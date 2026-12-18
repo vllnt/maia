@@ -384,30 +384,32 @@ const markLanded = (
     };
   });
 
-/** The update records; a failed listing sets `unlisted`, so the clean-up after the attempt removes nothing. */
-const recordsOrUnlisted = (layout: ReleaseLayout, unlisted: Ref.Ref<boolean>) =>
-  listUpdates(layout).pipe(Effect.tapError(() => Ref.set(unlisted, true)));
+/**
+ * Sweeps and lists the update records, then sets `listed`: until both
+ * succeed, a failure, a defect or an interruption leaves it unset, and the
+ * clean-up after the attempt removes nothing.
+ */
+const sweptAndListed = (layout: ReleaseLayout, listed: Ref.Ref<boolean>) =>
+  sweepUpdates(layout).pipe(
+    Effect.andThen(listUpdates(layout)),
+    Effect.tap(() => Ref.set(listed, true)),
+  );
 
 /** Under the install lock, settles unfinished work before anything else resolves or installs. */
-const reconciled = (input: UpdateInput, unlisted: Ref.Ref<boolean>) =>
+const reconciled = (input: UpdateInput, listed: Ref.Ref<boolean>) =>
   Effect.gen(function* () {
     const status = yield* readStatus(input.layout);
     const { installed, selection } = status;
     yield* requireBoundProfile(selection, input.profile);
-    yield* sweepUpdates(input.layout);
-    const listed = yield* recordsOrUnlisted(input.layout, unlisted);
-    const pending = listed.find(({ phase }) => phase === "applying");
+    const found = yield* sweptAndListed(input.layout, listed);
+    const pending = found.find(({ phase }) => phase === "applying");
     if (
       pending !== undefined &&
       !sameSelection(selection, pending.selectionAfter)
     ) {
       return yield* settle(input, pending);
     }
-    const { landed, records } = yield* markLanded(
-      input.layout,
-      listed,
-      pending,
-    );
+    const { landed, records } = yield* markLanded(input.layout, found, pending);
     const { confirmation, request } = input;
     if (confirmation.kind === "id") {
       return yield* confirm(input, confirmation, { ...status, records });
@@ -429,24 +431,25 @@ const reconciled = (input: UpdateInput, unlisted: Ref.Ref<boolean>) =>
  * selects a target that migrates the data after a restore point; data newer
  * than the target reads stays refused, and `release use` is the way back,
  * which restores the migration backup. Every attempt, whatever its outcome,
- * then removes the installs the home no longer keeps (`prunedAfter`), except
- * one that could not list the update records: a later read could miss what
- * the failed one would have kept, so it removes nothing.
+ * then removes the installs the home no longer keeps (`prunedAfter`), once
+ * it has swept and listed the update records: an attempt that ends before
+ * that, by a failure, a defect or an interruption, removes nothing, since a
+ * later read could miss what the failed one would have kept.
  */
 export const updateRelease = (input: UpdateInput) =>
   Effect.gen(function* () {
     yield* requireSupportedPlatform(input.platform);
     const layout = yield* resolveHome(input.layout);
-    const unlisted = yield* Ref.make(false);
+    const listed = yield* Ref.make(false);
     return yield* withInstallLock(
       layout,
-      reconciled({ ...input, layout }, unlisted).pipe(
+      reconciled({ ...input, layout }, listed).pipe(
         prunedAfter(layout, {
           command: (result: UpdateResult) => [result.to],
-          facts: Effect.flatMap(Ref.get(unlisted), (failed) =>
-            failed
-              ? Effect.fail(refuse("Maia could not list its update records."))
-              : homeFacts(layout, listUpdates),
+          facts: Effect.flatMap(Ref.get(listed), (done) =>
+            done
+              ? homeFacts(layout, listUpdates)
+              : Effect.fail(refuse("Maia could not list its update records.")),
           ),
         }),
       ),
