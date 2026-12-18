@@ -119,6 +119,7 @@ const KEPT = /** @type {const} */ ([
   ["receiptCommandId", ["receipt", "commandId"]],
   ["receiptId", ["receiptId"]],
   ["receiptMethod", ["receipt", "method"]],
+  ["receiptReceiptId", ["receipt", "receiptId"]],
   ["receiptState", ["receipt", "state"]],
   ["replayed", ["replayed"]],
   ["triggerId", ["trigger", "id"]],
@@ -136,11 +137,16 @@ const keptOf = (result) =>
 /**
  * One answer as the record holds it: its status, error code and scrubbed
  * message, the kept result fields (`keptOf`), and whether the raw text held
- * one of `values`, checked before the record drops or scrubs anything.
+ * one of `values`, checked before the record drops or scrubs anything. An
+ * answer that held one keeps its status and that flag alone: its code,
+ * message and result could carry the value into the record and the saved
+ * recording, which a failed run uploads too.
  * @param {Readonly<{ status: number; text: string }>} raw @param {ReadonlyArray<string>} values
  * @returns {Answer}
  */
 export const answerFrom = ({ status, text }, values) => {
+  if (values.some((value) => text.includes(value)))
+    return { status, valueShown: true };
   const body = parsed(text);
   const code = at(body, ["payload", "error", "code"]);
   const message = at(body, ["payload", "error", "message"]);
@@ -150,7 +156,22 @@ export const answerFrom = ({ status, text }, values) => {
     ...(typeof message === "string" ? { message: scrubbed(message) } : {}),
     ...(result === undefined ? {} : { result: keptOf(result) }),
     status,
-    valueShown: values.some((value) => text.includes(value)),
+    valueShown: false,
+  };
+};
+
+/**
+ * What the record keeps of the listener's opening: what the piped
+ * confirmation did, and the command its dry-run's preview named
+ * (`previewCommandId`), which that confirmation's receipt must name.
+ * @param {import("./reach-probe.mjs").Ran} previewed the dry-run
+ * @param {import("./reach-probe.mjs").Ran} confirmed the piped confirmation
+ */
+export const openingOf = (previewed, confirmed) => {
+  const previewCommandId = at(previewed.result, ["commandId"]);
+  return {
+    ...confirmed,
+    ...(previewCommandId === undefined ? {} : { previewCommandId }),
   };
 };
 
@@ -158,16 +179,19 @@ export const answerFrom = ({ status, text }, values) => {
  * Opens the listener on `127.0.0.2:<port>` through a dry-run piped to
  * `--confirm-stdin`, and reads the operator's bearer from its
  * owner-private file; resolves with where to send and what the
- * confirmation did.
+ * opening did (`openingOf`).
  * @param {Guarded} fixture
  */
 const opened = async (fixture) => {
   const bind = `${REACH_ADDRESS}:${String(await freePort(REACH_ADDRESS))}`;
-  const { printed } = await reachRun(fixture, ["enable", bind, "--dry-run"]);
-  const reach = await reachCall(
-    fixture,
-    ["enable", "--confirm-stdin"],
-    printed,
+  const { printed, ran } = await reachRun(fixture, [
+    "enable",
+    bind,
+    "--dry-run",
+  ]);
+  const reach = openingOf(
+    ran,
+    await reachCall(fixture, ["enable", "--confirm-stdin"], printed),
   );
   const where = {
     api: await loopbackApi(fixture),
@@ -494,8 +518,8 @@ const targetOf = async ({ project }, made) => {
   };
 };
 
-/** The values a run sends that no answer may show: the operator's bearer, the keys, the secrets and a line of the App key. @param {Target} target @param {string} token */
-const valuesOf = ({ githubKey }, token) => [
+/** The values a run sends that no answer may show: the operator's bearer, the keys, the secrets and a line of the App key. @param {Pick<Target, "githubKey">} target @param {string} token */
+export const valuesOf = ({ githubKey }, token) => [
   token,
   GATEWAY_KEY,
   SECRET_VALUE,

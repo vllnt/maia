@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { Buffer } from "node:buffer";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { runCommand } from "../lib/process.mjs";
 import {
   FEATURE_SOURCE_PATHS,
   listOperationSourcePaths,
@@ -12,13 +23,21 @@ import {
 import {
   answerFrom,
   GATEWAY_KEY,
+  openingOf,
   SECRET_VALUE,
+  valuesOf,
 } from "./reach-loopback-only.mjs";
+import {
+  environment as caseEnvironment,
+  record as healthyRecord,
+  world,
+} from "./stories/cases/reach-loopback-only.mjs";
+import { copied } from "./stories/verifier-cases.mjs";
 
 /**
  * The listener story's own checks: the verifier's literal list of
  * `loopbackOnly` methods against the protocol registry, and how the
- * runner records an answer.
+ * runner records an answer, down to the recording a failed run saves.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -200,7 +219,7 @@ void test("a method dropped from the verifier's literal fails the parity", () =>
   }, /secret\.set\.confirm/u);
 });
 
-void test("a recorded answer says whether it showed a value before the record drops the result's values", () => {
+void test("a recorded answer that showed a value keeps its status and that flag alone", () => {
   const text = JSON.stringify({
     payload: {
       ok: true,
@@ -212,13 +231,74 @@ void test("a recorded answer says whether it showed a value before the record dr
       },
     },
   });
-  const answer = answerFrom({ status: 200, text }, [GATEWAY_KEY, SECRET_VALUE]);
-  assert.equal(answer.valueShown, true);
-  assert.deepEqual(answer.result, {
-    commandId: "listener-gateway-1",
-    method: "connection.gateway.create",
+  assert.deepEqual(
+    answerFrom({ status: 200, text }, [GATEWAY_KEY, SECRET_VALUE]),
+    { status: 200, valueShown: true },
+  );
+});
+
+/** A gateway create's answer with its embedded receipt and a field the record drops. */
+const GATEWAY_ANSWER = JSON.stringify({
+  payload: {
+    ok: true,
+    result: {
+      commandId: "listener-gateway-1",
+      delivery: "new",
+      method: "connection.gateway.create",
+      receipt: {
+        actorId: "actor_fake",
+        commandId: "listener-gateway-1",
+        method: "connection.gateway.create",
+        receiptId: "receipt_fake_gateway",
+        state: "succeeded",
+      },
+      token: "fake-token",
+    },
+  },
+});
+
+void test("a clean answer keeps the result fields the record names, its embedded receipt's ID among them", () => {
+  assert.deepEqual(
+    answerFrom({ status: 200, text: GATEWAY_ANSWER }, [GATEWAY_KEY]),
+    {
+      result: {
+        commandId: "listener-gateway-1",
+        delivery: "new",
+        method: "connection.gateway.create",
+        receiptCommandId: "listener-gateway-1",
+        receiptMethod: "connection.gateway.create",
+        receiptReceiptId: "receipt_fake_gateway",
+        receiptState: "succeeded",
+      },
+      status: 200,
+      valueShown: false,
+    },
+  );
+});
+
+void test("the opening's record names the command its dry-run's preview named, and no more of that preview", () => {
+  const confirmed = {
+    argv: ["enable", "--confirm-stdin"],
+    code: 0,
+    result: { method: "node.reach.confirm", receiptId: "receipt_fake_open" },
+  };
+  const previewed = {
+    argv: ["enable", "127.0.0.2:41000", "--dry-run"],
+    code: 0,
+    result: {
+      commandId: "command_fake_preview",
+      method: "node.reach.preview",
+      proof: "fake-proof",
+    },
+  };
+  assert.deepEqual(openingOf(previewed, confirmed), {
+    ...confirmed,
+    previewCommandId: "command_fake_preview",
   });
-  assert.equal(JSON.stringify(answer).includes(GATEWAY_KEY), false);
+  assert.deepEqual(
+    openingOf({ argv: ["enable", "--dry-run"], code: 64 }, confirmed),
+    confirmed,
+  );
 });
 
 void test("a recorded refusal keeps its status, code and message, and shows no value", () => {
@@ -243,4 +323,199 @@ void test("a recorded refusal keeps its status, code and message, and shows no v
     status: 0,
     valueShown: false,
   });
+});
+
+/** The stand-in CLI the story cases' verifier reads its world through. */
+const FAKE_MAIA = join(root, "scripts/fixtures/bench-stories/fake-maia.sh");
+
+/**
+ * `world` as the stand-in CLI's replies, in a new folder under `folder`.
+ * @param {string} folder @param {ReadonlyArray<readonly [string, { body: unknown; status?: number }]>} replies
+ */
+const repliesIn = (folder, replies) => {
+  const at = join(folder, "replies");
+  mkdirSync(at);
+  replies.forEach(([key, { body, status = 0 }]) => {
+    const file = join(at, key.replaceAll(" ", "_"));
+    writeFileSync(
+      `${file}.json`,
+      typeof body === "string" ? body : JSON.stringify(body),
+    );
+    if (status !== 0) writeFileSync(`${file}.status`, String(status));
+  });
+  return at;
+};
+
+/** A plainly fake value the run sent, which an answer echoes. */
+const MARKER = ["fake", "echo", "marker", "8901"].join("-");
+/** The scratch bearer's shape: 32 bytes in base64url, 43 characters, no digit, which generic redaction keeps. */
+const BEARER_SHAPED = Buffer.alloc(32, 0).toString("base64url");
+/** The values the failed run's answer echoes. */
+const ECHOED = [MARKER, GATEWAY_KEY, BEARER_SHAPED];
+
+/**
+ * The healthy record with the listener's `secret.set.confirm` probe
+ * answered by a 403 whose words echo `ECHOED`, as the runner records it
+ * (`answerFrom` on the run's values, `valuesOf`).
+ */
+const echoingRecord = () => {
+  const values = [
+    MARKER,
+    ...valuesOf({ githubKey: "fake-key-head\nfake-key-line\n" }, BEARER_SHAPED),
+  ];
+  const text = JSON.stringify({
+    payload: {
+      error: {
+        code: "role_denied",
+        message: `secret.set.confirm is not served on the private-network listener; run it from loopback or over SSH. ${ECHOED.join(" ")}`,
+      },
+      ok: false,
+    },
+  });
+  const run = copied(healthyRecord);
+  run.probes = run.probes.map((probe) =>
+    probe.method === "secret.set.confirm"
+      ? {
+          method: probe.method,
+          where: "listener",
+          ...answerFrom({ status: 403, text }, values),
+          sent: probe.sent,
+        }
+      : probe,
+  );
+  return run;
+};
+
+/** The program a child runs: the story's `runVerifier`, printing why it failed. */
+const RUN_VERIFIER = `
+const { runVerifier } = await import(${JSON.stringify(join(here, "verified-story.mjs"))});
+const [environment, own] = JSON.parse(process.argv[1]);
+const fixture = { environment: { PATH: process.env.PATH, ...environment }, repository: ${JSON.stringify(root)} };
+await runVerifier(fixture, "reach-loopback-only", own).then(
+  () => console.log("passed"),
+  (error) => console.log(String(error)),
+);
+`;
+
+/**
+ * Runs the story's verifier as a run does (`runVerifier`), recording into
+ * `records` (`MAIA_BENCH_RECORDS`; an empty name records nothing), on the
+ * cases' world and the record at
+ * `expected`; returns what the child printed.
+ * @param {string} scratch @param {string} records @param {string} expected
+ */
+const recordedVerdict = (scratch, records, expected) => {
+  const cli = join(scratch, "maia");
+  writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${FAKE_MAIA}" "$@"\n`, {
+    mode: 0o755,
+  });
+  const environment = {
+    ["FAKE_MAIA_REPLIES"]: repliesIn(scratch, world),
+    ["MAIA_BENCH_CLI"]: cli,
+    ...caseEnvironment(),
+  };
+  return runCommand({
+    arguments: [
+      "--input-type=module",
+      "--eval",
+      RUN_VERIFIER,
+      JSON.stringify([environment, { ["MAIA_BENCH_EXPECTED"]: expected }]),
+    ],
+    command: process.execPath,
+    cwd: scratch,
+    environment: { ["MAIA_BENCH_RECORDS"]: records },
+    timeoutMilliseconds: 120_000,
+  }).stdout;
+};
+
+/** No echoed value in any text of `saved`, keyed by the place that holds it. @param {Readonly<Record<string, string>>} saved */
+const assertNoEcho = (saved) => {
+  Object.entries(saved).forEach(([where, text]) => {
+    ECHOED.forEach((value, index) => {
+      assert.equal(
+        text.includes(value),
+        false,
+        `${where} holds echo ${String(index)}`,
+      );
+    });
+  });
+};
+
+/** The live receipt rows of the cases' world. */
+const liveRows = () => {
+  const [, reply] =
+    world.find(([key]) => key === "receipt list --limit 32") ?? [];
+  const { items } =
+    /** @type {{ result: { items: Array<Record<string, unknown>> } }} */ (
+      /** @type {{ body: unknown }} */ (reply).body
+    ).result;
+  return items;
+};
+
+/**
+ * The healthy record with the fields a run keeps since the fixture's, right:
+ * the piped preview's command, which the opening receipt names, and each
+ * embedded receipt's ID, its live row's.
+ */
+const keptFieldsRecord = () => {
+  const rows = liveRows();
+  const run = copied(healthyRecord);
+  const opening = rows.find(
+    (row) => row.receiptId === run.reach.result?.receiptId,
+  );
+  run.reach.previewCommandId = opening?.commandId;
+  run.controls = run.controls.map((control) => {
+    const live = rows.find(
+      (row) => row.commandId === control.sent && row.method === control.method,
+    );
+    return control.result?.receiptCommandId === undefined
+      ? control
+      : {
+          ...control,
+          result: { ...control.result, receiptReceiptId: live?.receiptId },
+        };
+  });
+  return run;
+};
+
+void test("the verifier passes a record that keeps the preview's command and each embedded receipt's ID, right", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "maia-reach-kept-"));
+  try {
+    const expected = join(scratch, "reach-loopback-only-run.json");
+    const run = keptFieldsRecord();
+    assert.ok(typeof run.reach.previewCommandId === "string");
+    assert.equal(
+      run.controls.filter((control) => control.result?.receiptReceiptId).length,
+      5,
+    );
+    writeFileSync(expected, JSON.stringify(run), { mode: 0o600 });
+    assert.equal(recordedVerdict(scratch, "", expected).trim(), "passed");
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+void test("a failed run whose answer echoed a sent value saves the value nowhere: not in its record, its recording or its reason", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "maia-reach-recording-"));
+  try {
+    const expected = join(scratch, "reach-loopback-only-run.json");
+    writeFileSync(expected, JSON.stringify(echoingRecord()), { mode: 0o600 });
+    const records = join(scratch, "records");
+    const reason = recordedVerdict(scratch, records, expected);
+    assert.match(
+      reason,
+      /the listener's answer to secret\.set\.confirm showed a value the run sent/u,
+    );
+    assert.deepEqual(readdirSync(records), ["reach-loopback-only-1.json"]);
+    assertNoEcho({
+      reason,
+      record: readFileSync(expected, "utf8"),
+      recording: readFileSync(
+        join(records, "reach-loopback-only-1.json"),
+        "utf8",
+      ),
+    });
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
 });

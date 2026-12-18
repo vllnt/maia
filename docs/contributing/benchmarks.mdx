@@ -1185,8 +1185,12 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   the second other than the first; each confirm exited 0 with nothing on
   standard error and is `session.setup.confirm` of its own Session with
   the digest its preview showed, delivery `new` and a succeeded receipt
-  of that method targeting the Session; the piped confirm's receipt
-  names the command its preview showed; each Session answered once
+  of that method targeting the Session and naming its command and its
+  own receipt ID; the second receipt names neither the first's command
+  nor its receipt ID, so the two confirms are two approvals; the piped
+  confirm's receipt names the command its preview showed (`--yes`
+  previews again under a command it never prints, so the check holds the
+  piped confirm alone); each Session answered once
   resumed; the public event read (`maia events read`) holds one
   succeeded `session.setup.completed` for each Session under the digest
   confirmed for it; and `maia session show`
@@ -1783,10 +1787,13 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   and to loopback. The record keeps each answer's status, error code and
   words, the result fields that name no value, the command ID sent and
   whether the raw answer held a value the run sent, never the bearer, a
-  key, a secret, a pairing code or a bot's token. The verifier
+  key, a secret, a pairing code or a bot's token. An answer that held
+  one keeps its status and that flag alone, so neither the record nor a
+  saved recording of a failed run holds the value. The verifier
   (`stories/verifiers/reach-loopback-only.mjs`) checks that the piped
-  confirmation applied reach and the listener served the bearer alone
-  with 200; that the listener refused the Invocation attachment with 401
+  confirmation applied a fresh `node.reach.confirm` on the confirmed
+  bind under a receipt ID, and the listener served the bearer alone with
+  200 and the result of `node.status`; that the listener refused the Invocation attachment with 401
   `authentication_failed`, saying it takes the operator's bearer alone,
   and loopback refused it with 401 `authentication_failed` in the words
   of its local credential check, "Local authentication failed.", which
@@ -1799,8 +1806,11 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   19 went to the listener once and was refused with 403 `role_denied` in
   words that name it and the private-network listener; that each went
   to loopback once and, but for the two below, answered 200 with its own
-  method's result, each change new, under its command, with a succeeded
-  receipt; and that no answer showed a
+  method's result, each change new, under its command, in the receipt
+  shape its method returns (the receipt's ID for a pairing, a bot and
+  reach, an embedded succeeded receipt of the command for the rest); that
+  the listener's probe and its control sent the same command ID and a
+  result naming a command names that one; and that no answer showed a
   value the run sent, the operator's bearer among them. `editor.open` is
   the weaker control: it names an editor no machine has, so loopback
   must answer the handler's 404 `resource_not_found` in its words, which come after the parameter
@@ -1817,17 +1827,29 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   served; until then it is no evidence that loopback serves trigger
   creation. Reading the Node, the verifier checks one gateway and one
   GitHub App Connection under the controls' IDs, one MCP server at
-  revision 1, one bot, one pending pairing, the Session's tools saved,
+  revision 1, one bot, one pending pairing, the run's Session with
+  `core` and `inbox` saved,
   exactly one trigger, active on the run's routine, exactly one receipt
   of each receipted operation and of `routine.trigger.create.confirm`
   and two of `node.reach.confirm`, one under the control's command
-  each, and reach listening on the control's bind, the Node's sockets
-  beyond loopback that bind alone. So no request the listener refused
+  each; each control's receipt one live row, the one its answer names
+  by ID or the one of its command, of its method, succeeded and
+  targeting what the control changed; the piped confirmation's receipt
+  a distinct live row, a succeeded `node.reach.confirm` on the reach
+  setting under a command other than the control's; and reach listening
+  on the control's bind, the Node's sockets beyond loopback that bind
+  alone. So no request the listener refused
   changed the Node, but for `routine.trigger.create.confirm`: the
   listener and its control send the same command ID and the defect
   journals the trigger before it fails, so the Node's state cannot tell
   which wrote it; the listener's 403 before dispatch is the proof for
-  that method. The verifier reads `/proc`, so it runs on
+  that method. The record also names the command of the piped preview
+  and keeps each embedded receipt's ID; when it holds them, the verifier
+  checks that the opening receipt names that preview's command and that
+  each embedded receipt's ID is its live row's. The story's fixture
+  predates those two fields, so the next recording makes these checks
+  bind; until then the opening receipt is not tied to its preview.
+  The verifier reads `/proc`, so it runs on
   Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests) and is
   unsupported elsewhere. A host that cannot run the sandbox blocks the
   story with the reason. The listener runs on `127.0.0.2`, so the run
@@ -2268,16 +2290,17 @@ another file or listing no digest of its script, or no digest of the
 whole; on a confirm with another exit, with its error's code and words,
 no answer, words on standard error, another method, another or an empty
 Session, another digest, delivery `duplicate`, or a receipt missing,
-failed, of another method or targeting another Session or type; on the
-piped confirm's receipt naming another command than its preview, or a
-preview naming none; on the
+failed, of another method, targeting another Session or type, or naming
+no command or no receipt ID; on the `--yes` receipt naming the piped
+confirm's command or receipt ID; on the piped confirm's receipt naming
+another command than its preview, or a preview naming none; on the
 second preview showing the first's digest; on a resume that did not
 answer; on an event read with no setup outcome of a Session, two of the
 first, one `failed` or under another digest, or a page that is not
 `ok` or does not answer; on a `session show` with a setup `pending` or
 `failed`, no worktree, or no answer; and on a record missing a Session,
 a preview, a confirm or a resume, or naming one Session twice. Removing
-any one of the verifier's 30 checks fails a case.
+any one of the verifier's 34 checks fails a case.
 `cases/reach-loopback-only.mjs` holds the reach-loopback-only
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
@@ -2292,7 +2315,17 @@ another method or the panel's origin; on a probe sent twice, one more
 method, a probe sent to loopback or a control sent to the listener; on
 each control missing, refused with `role_denied` or answering another
 method's result, and on each receipted control replayed, with no
-receipt of its command or no command; on `editor.open` refused by the
+receipt of its command or no command; on a pairing, bot or reach
+control answering another live receipt's ID, a control in another
+method's receipt shape, and each receipted control's live receipt on
+another target; on the piped confirmation answering the control's
+receipt ID, another bind, a replay or another method, or its live
+receipt failed, under the control's command or on another target; on a
+probe sent under another command than its control, a result naming
+another command, a baseline result of another method, and a tools read
+of another Session or with `core` alone saved; on a record naming a
+piped preview command the opening receipt does not name, or an embedded
+receipt ID other than its live row's; on `editor.open` refused by the
 listener's rule or the bearer's, with another code or none, or in other
 words; on `routine.trigger.create.confirm` refused by the listener's
 rule or the bearer's, with no code, an unknown code, another status or
@@ -2312,7 +2345,7 @@ command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 43 checks fails a case.
+verifier's 55 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result

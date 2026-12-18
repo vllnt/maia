@@ -317,6 +317,8 @@ const receiptFailures = (key, { id, what }) => [
         "target",
         { id, type: "workspace" },
       ],
+      [`${what}'s receipt names no command`, "commandId", undefined],
+      [`${what}'s receipt has no receipt ID`, "receiptId", undefined],
     ],
     true,
   ),
@@ -411,13 +413,30 @@ const sessionFailures = [
 
 const COMMAND_A = String(resultOf("previewA").commandId);
 
+const RECEIPT_A = resultOf("confirmedA").receipt;
+
 /**
- * The piped confirm's receipt under another command than its preview's
- * (#638 review): the record's `--yes` receipt names a command of its
- * own, so the check holds the piped confirm alone.
+ * The piped confirm's receipt under another command than its preview's:
+ * the record's `--yes` receipt names a command of its own, so the check
+ * holds the piped confirm alone. Then the `--yes` receipt under the piped
+ * confirm's command or receipt ID: one approval told twice.
  * @type {ReadonlyArray<Failure>}
  */
 const commandFailures = [
+  resultFailure(
+    "confirmedB",
+    `${YES}'s receipt names the first's command ${String(RECEIPT_A.commandId)}`,
+    (result) => {
+      result.receipt.commandId = RECEIPT_A.commandId;
+    },
+  ),
+  resultFailure(
+    "confirmedB",
+    `${YES}'s receipt is the first's receipt ${String(RECEIPT_A.receiptId)}`,
+    (result) => {
+      result.receipt.receiptId = RECEIPT_A.receiptId;
+    },
+  ),
   resultFailure(
     "confirmedA",
     `${PIPED}'s receipt names command command_other, not the piped preview's ${COMMAND_A}`,

@@ -516,7 +516,7 @@ const defectFailures = [
 
 /** The gateway's control answered a replay its delivery does not name. @type {Failure} */
 const gatewayFailure = answerFailure(
-  "loopback created listener-gw with delivery undefined, not new",
+  "loopback answered connection.gateway.create with delivery undefined, replayed false, not a new change",
   ["controls", "connection.gateway.create"],
   {
     result: {
@@ -888,6 +888,243 @@ const receiptFailures = RECEIPTED.flatMap((method) => {
   ]);
 });
 
+/** The receipt a control answered with, by its ID. @param {string} method */
+const receiptIdOf = (method) =>
+  String(answerIn(copied(healthy), "controls", method).result?.receiptId);
+const OPENING_RECEIPT = String(healthy.reach.result?.receiptId);
+const REACH_SENT = String(
+  answerIn(copied(healthy), "controls", "node.reach.confirm").sent,
+);
+
+/** The recorded receipt rows. */
+const ROWS = (() => {
+  const [, reply] = world.find(([key]) => key === RECEIPTS_KEY) ?? [];
+  const { items } = /** @type {{ result: { items: Fields[] } }} */ (
+    /** @type {{ body: unknown }} */ (reply).body
+  ).result;
+  return items;
+})();
+
+/** The recorded receipt row with `id`. @param {string} id @returns {Fields} */
+const rowOf = (id) => {
+  const found = ROWS.find((item) => item.receiptId === id);
+  if (found === undefined) throw new Error(`no receipt ${id}`);
+  return found;
+};
+
+/** A row as the verifier names it. @param {Fields} row @param {Fields} [change] */
+const rowShown = (row, change = {}) => {
+  const shown = { ...row, ...change };
+  return `the ${String(shown.method)} ${String(shown.state)} receipt of command ${String(shown.commandId)}`;
+};
+
+/**
+ * An ID-bearing control answering with another live receipt's ID: each
+ * one a succeeded receipt, but of another operation or command.
+ * @type {ReadonlyArray<Failure>}
+ */
+const receiptIdFailures = /** @type {const} */ ([
+  ["node.pairing.confirm", receiptIdOf("node.principal.confirm")],
+  ["node.principal.confirm", receiptIdOf("node.pairing.confirm")],
+  ["node.reach.confirm", OPENING_RECEIPT],
+]).map(([method, id]) => {
+  const { result = {}, sent } = answerIn(copied(healthy), "controls", method);
+  return answerFailure(
+    `loopback answered ${method} with receipt ${id}, which the Node holds as ${rowShown(rowOf(id))}, not a succeeded ${method} receipt of its command ${String(sent)}`,
+    ["controls", method],
+    { result: { ...result, receiptId: id } },
+  );
+});
+
+/** A control in another method's receipt shape. @type {ReadonlyArray<Failure>} */
+const shapeFailures = [
+  answerFailure(
+    "loopback answered node.pairing.confirm with delivery new, replayed undefined, not a new change",
+    ["controls", "node.pairing.confirm"],
+    {
+      result: {
+        ...answerIn(copied(healthy), "controls", "node.pairing.confirm").result,
+        delivery: "new",
+        replayed: undefined,
+      },
+    },
+  ),
+  answerFailure(
+    "loopback answered secret.set.confirm with no succeeded receipt of its command listener-secret-1",
+    ["controls", "secret.set.confirm"],
+    {
+      result: {
+        ...answerIn(copied(healthy), "controls", "secret.set.confirm").result,
+        receiptId: receiptIdOf("node.pairing.confirm"),
+      },
+    },
+  ),
+];
+
+/** The piped reach confirmation's answer, changed. @param {string} text @param {Fields} fields @returns {Failure} */
+const openingFailure = (text, fields) =>
+  recordFailure(text, (run) => {
+    run.reach.result = { ...run.reach.result, ...fields };
+  });
+
+const OPENING_ROW = rowOf(OPENING_RECEIPT);
+const OPENING_NOT_OWN =
+  "not a succeeded node.reach.confirm receipt of its own command";
+
+/** The opening's own receipt and answer: each one field off. @type {ReadonlyArray<Failure>} */
+const openingReceiptFailures = [
+  openingFailure(
+    `the piped reach confirmation answered receipt ${receiptIdOf("node.reach.confirm")}, which the Node holds as ${rowShown(rowOf(receiptIdOf("node.reach.confirm")))}, ${OPENING_NOT_OWN}`,
+    { receiptId: receiptIdOf("node.reach.confirm") },
+  ),
+  openingFailure(
+    `the piped reach confirmation applied ${CONTROL_BIND}, not the confirmed bind ${BIND}`,
+    {
+      bind: {
+        address: CONTROL_BIND.split(":")[0],
+        port: Number(CONTROL_BIND.split(":")[1]),
+      },
+    },
+  ),
+  openingFailure(
+    `the piped reach confirmation answered replayed true with receipt ${OPENING_RECEIPT}, not a fresh change under a receipt`,
+    { replayed: true },
+  ),
+  openingFailure(
+    "the piped reach confirmation answered node.reach.preview, not node.reach.confirm",
+    { method: "node.reach.preview" },
+  ),
+  [
+    literally(
+      `the piped reach confirmation answered receipt ${OPENING_RECEIPT}, which the Node holds as ${rowShown(OPENING_ROW, { state: "failed" })}, ${OPENING_NOT_OWN}`,
+    ),
+    itemsChanged(
+      RECEIPTS_KEY,
+      "items",
+      set((item) => item.receiptId === OPENING_RECEIPT, { state: "failed" }),
+    ),
+  ],
+  [
+    literally(
+      `the piped reach confirmation answered receipt ${OPENING_RECEIPT}, which the Node holds as ${rowShown(OPENING_ROW, { commandId: REACH_SENT })}, ${OPENING_NOT_OWN}`,
+    ),
+    itemsChanged(
+      RECEIPTS_KEY,
+      "items",
+      set((item) => item.receiptId === OPENING_RECEIPT, {
+        commandId: REACH_SENT,
+      }),
+    ),
+  ],
+  [
+    literally(
+      `the piped reach confirmation's receipt targets node:reach_other, not node:reach`,
+    ),
+    itemsChanged(
+      RECEIPTS_KEY,
+      "items",
+      set((item) => item.receiptId === OPENING_RECEIPT, {
+        target: { id: "reach_other", type: "node" },
+      }),
+    ),
+  ],
+];
+
+/**
+ * The fields a record keeps since the fixture's run, present and wrong:
+ * the piped preview's command, and each embedded receipt's ID. The
+ * fixture predates them, so the healthy record holds neither and these
+ * checks bind from the next recording.
+ * @type {ReadonlyArray<Failure>}
+ */
+const keptFieldFailures = [
+  recordFailure(
+    `the piped reach confirmation's receipt names command ${String(OPENING_ROW.commandId)}, not its preview's command_other`,
+    (run) => {
+      run.reach.previewCommandId = "command_other";
+    },
+  ),
+  ...[
+    "connection.gateway.create",
+    "connection.github.create",
+    "mcp.servers.change.confirm",
+    "secret.set.confirm",
+    "session.tools.set.confirm",
+  ].map((method) => {
+    const { result = {}, sent } = answerIn(copied(healthy), "controls", method);
+    const live = ROWS.find(
+      (item) => item.commandId === sent && item.method === method,
+    );
+    return answerFailure(
+      `loopback answered ${method} with embedded receipt receipt_other, not the Node's ${String(live?.receiptId)} of its command ${String(sent)}`,
+      ["controls", method],
+      { result: { ...result, receiptReceiptId: "receipt_other" } },
+    );
+  }),
+];
+
+/** Each control's live receipt on another target. @type {ReadonlyArray<Failure>} */
+const targetFailures = RECEIPTED.map((method) => {
+  const sent = String(answerIn(copied(healthy), "controls", method).sent);
+  const row = ROWS.find(
+    (item) => item.commandId === sent && item.method === method,
+  );
+  const type = String(/** @type {Fields | undefined} */ (row?.target)?.type);
+  const id = String(/** @type {Fields | undefined} */ (row?.target)?.id);
+  return /** @type {Failure} */ ([
+    literally(
+      `the Node's ${method} receipt of command ${sent} targets ${type}:target_other, not ${type}:${id}`,
+    ),
+    itemsChanged(
+      RECEIPTS_KEY,
+      "items",
+      set((item) => item.commandId === sent && item.method === method, {
+        target: { id: "target_other", type },
+      }),
+    ),
+  ]);
+});
+
+/** The command IDs the record names, the baseline's result, and the Session's saved tools. @type {ReadonlyArray<Failure>} */
+const evidenceFailures = [
+  answerFailure(
+    `the listener's node.reach.confirm sent command listener-other-1, not the control's ${REACH_SENT}`,
+    ["probes", "node.reach.confirm"],
+    { sent: "listener-other-1" },
+  ),
+  answerFailure(
+    "loopback answered connection.gateway.create for command listener-other-1, not its sent listener-gateway-1",
+    ["controls", "connection.gateway.create"],
+    {
+      result: {
+        ...answerIn(copied(healthy), "controls", "connection.gateway.create")
+          .result,
+        commandId: "listener-other-1",
+      },
+    },
+  ),
+  recordFailure(
+    "the listener answered the operator's bearer alone with a result of editor.list, not node.status",
+    (run) => {
+      run.baseline = { ...run.baseline, result: { method: "editor.list" } };
+    },
+  ),
+  [
+    literally(
+      `maia session tools show answered Session session_other, not the run's ${SESSION}`,
+    ),
+    replyChanged(TOOLS_KEY, (result) => {
+      result.sessionId = "session_other";
+    }),
+  ],
+  [
+    literally(`the Session saved ["core"], not the control's ["core","inbox"]`),
+    replyChanged(TOOLS_KEY, (result) => {
+      result.tools = ["core"];
+    }),
+  ],
+];
+
 /** Each live read that does not answer. @type {ReadonlyArray<Failure>} */
 const unansweredFailures = [
   "connection list",
@@ -926,6 +1163,12 @@ export const failures = [
   ...socketFailures,
   ...receiptFailures,
   ...defectReceiptFailures,
+  ...receiptIdFailures,
+  ...shapeFailures,
+  ...openingReceiptFailures,
+  ...targetFailures,
+  ...keptFieldFailures,
+  ...evidenceFailures,
   [
     /the Node holds more receipts than the verifier reads/u,
     replyChanged(RECEIPTS_KEY, (result) => {
