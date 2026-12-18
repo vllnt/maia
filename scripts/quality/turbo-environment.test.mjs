@@ -32,7 +32,7 @@ const readTurboConfiguration = () => {
   return {
     globalEnv: parsed.globalEnv,
     globalPassThroughEnv: parsed.globalPassThroughEnv,
-    tasks: isRecord(parsed.tasks) ? parsed.tasks : {},
+    tasks: parsed.tasks,
   };
 };
 
@@ -74,8 +74,15 @@ void test("passes exact Darwin PTY login environment through Turbo", () => {
 void test("every test task, and each package's override of it, hashes the sentinel's planted switch", () => {
   // A package's `#test` task replaces the generic one, its `env` included.
   const { tasks } = readTurboConfiguration();
-  const unbound = Object.entries(tasks)
-    .filter(([name]) => name === "test" || name.endsWith("#test"))
+  assert.ok(isRecord(tasks), "turbo.json has a tasks object");
+  const testTasks = Object.entries(tasks).filter(
+    ([name]) => name === "test" || name.endsWith("#test"),
+  );
+  assert.ok(
+    testTasks.some(([name]) => name === "test"),
+    "turbo.json has the generic test task",
+  );
+  const unbound = testTasks
     .filter(([, task]) => {
       const names = isRecord(task) ? task.env : undefined;
       return !(

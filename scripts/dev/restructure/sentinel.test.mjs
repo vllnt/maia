@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { sentinelProblems } from "./sentinel.mjs";
+import { repositoryRoot } from "../environment.mjs";
+
+import { runners, sentinelProblems } from "./sentinel.mjs";
 
 // A stand-in for a compiled sentinel: it reports both test names and fails
 // when planted, as the real runners do.
@@ -53,4 +61,26 @@ void test("a stale compiled sentinel does not pass for a build that no longer em
     problems[0] ?? "",
     /^fixture: the sentinel did not run and pass/u,
   );
+});
+
+void test("each runner that builds clears the folder its build writes, and runs from it", () => {
+  const building = runners.filter(({ build }) => build !== undefined);
+  assert.ok(building.length > 0, "a runner builds its tests");
+  building.forEach(({ build, buildOutput, name, run, workspace }) => {
+    const options = build?.arguments ?? [];
+    const project = options[options.indexOf("--project") + 1] ?? "";
+    const { compilerOptions } =
+      /** @type {{ compilerOptions?: { outDir?: string } }} */ (
+        JSON.parse(
+          readFileSync(join(repositoryRoot, workspace, project), "utf8"),
+        )
+      );
+    assert.equal(buildOutput, compilerOptions?.outDir, name);
+    assert.ok(
+      run.arguments.some((argument) =>
+        argument.startsWith(`${buildOutput ?? ""}/`),
+      ),
+      `${name} runs the compiled sentinel from its build output`,
+    );
+  });
 });

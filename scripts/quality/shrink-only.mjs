@@ -172,25 +172,35 @@ export const checkShrinkOnly = (root, base) => {
   });
 };
 
-if (isDirectRun(import.meta.url)) {
-  const { base, required } = comparisonBase(process.env);
-  const readable =
-    runGit(repositoryRoot, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
-  if (readable) {
-    const findings = checkShrinkOnly(repositoryRoot, base);
-    findings.forEach((finding) => {
-      console.error(finding);
-    });
-    if (findings.length > 0) process.exitCode = 1;
-    else
-      console.info(
-        `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}.`,
-      );
-  } else {
+/**
+ * Runs the check the way the command does: prints each finding, or a
+ * summary, and returns the exit code. A base missing from the clone fails
+ * when CI requires the base, and passes with a note otherwise.
+ * @param {string} root
+ * @param {Readonly<{ base: string; required: boolean }>} comparison
+ * @param {Pick<Console, "error" | "info">} [output]
+ * @returns {number}
+ */
+export const runShrinkOnly = (root, { base, required }, output = console) => {
+  if (runGit(root, ["cat-file", "-e", `${base}^{commit}`]).status !== 0) {
     const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines cannot be compared with it.`;
-    if (required) {
-      console.error(`${note} Fetch it.`);
-      process.exitCode = 1;
-    } else console.info(note);
+    if (!required) {
+      output.info(note);
+      return 0;
+    }
+    output.error(`${note} Fetch it.`);
+    return 1;
   }
-}
+  const findings = checkShrinkOnly(root, base);
+  findings.forEach((finding) => {
+    output.error(finding);
+  });
+  if (findings.length > 0) return 1;
+  output.info(
+    `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}.`,
+  );
+  return 0;
+};
+
+if (isDirectRun(import.meta.url))
+  process.exitCode = runShrinkOnly(repositoryRoot, comparisonBase(process.env));

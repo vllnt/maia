@@ -50,7 +50,7 @@ const matchedByTestScript = (workspace, file) => {
 const compiledSentinel = ".test-dist/testing/test/index.test.js";
 
 /** @type {ReadonlyArray<Runner>} */
-const runners = [
+export const runners = [
   {
     // `vitest run <filter>` runs the files its include pattern finds whose
     // path holds the filter, so a finding proves discovery.

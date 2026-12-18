@@ -12,7 +12,12 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { baselines, checkShrinkOnly, growthOf } from "./shrink-only.mjs";
+import {
+  baselines,
+  checkShrinkOnly,
+  growthOf,
+  runShrinkOnly,
+} from "./shrink-only.mjs";
 
 const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
@@ -291,4 +296,34 @@ void test("the check reads each baseline at the merge base and the file in the t
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("a run exits 1 on a grown baseline and 0 on an unchanged one, printing why", () => {
+  inRepository(
+    { [reachable.path]: { unreachable: { "a.ts": "kept" } } },
+    (root, write) => {
+      /** @type {Array<string>} */
+      const errors = [];
+      /** @type {Array<string>} */
+      const notes = [];
+      const output = {
+        /** @param {string} line */
+        error: (line) => errors.push(line),
+        /** @param {string} line */
+        info: (line) => notes.push(line),
+      };
+      const comparison = { base: "base", required: true };
+      assert.equal(runShrinkOnly(root, comparison, output), 0);
+      write(reachable.path, { unreachable: { "a.ts": "kept", "b.ts": "new" } });
+      assert.equal(runShrinkOnly(root, comparison, output), 1);
+      assert.deepEqual(errors, [
+        `${reachable.path}: "unreachable › b.ts" is new since the base; ${fix}`,
+      ]);
+      assert.equal(
+        runShrinkOnly(root, { base: "0".repeat(40), required: false }, output),
+        0,
+      );
+      assert.equal(notes.length, 2);
+    },
+  );
 });
