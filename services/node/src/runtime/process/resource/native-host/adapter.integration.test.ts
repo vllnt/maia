@@ -10,9 +10,13 @@ import {
   collectText,
   fixture,
   noSignal,
+  pidExists,
   request,
   supportsDarwinHost,
+  terminalTargetLayer,
+  terminalTargetRequest,
 } from "../../../../testing/darwin-native-host.js";
+import { readPids } from "../../../../testing/fixture-wait.js";
 
 import { NativeProcessHostAdapter } from "./index.js";
 
@@ -72,4 +76,51 @@ describeDarwin("darwin-arm64 host stdin hold", () => {
       stdout: input.toString("utf8"),
     });
   });
+});
+
+describeDarwin("darwin-arm64 host terminal hangup", () => {
+  it("resets the helper's ignored SIGHUP in the PTY child, so a hangup ends the target", async () => {
+    // The helper ignores SIGHUP itself; with no shell between it and the
+    // target, the helper's reset at spawn is what lets the hangup end it.
+    const terminalId = "terminal_native_direct_hangup";
+    const gate = join(fixture.root, "terminal-direct-hangup");
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        NativeProcessHostAdapter.use((adapter) =>
+          Effect.gen(function* () {
+            const process_ = yield* adapter.launch({
+              registerPrepared: () =>
+                Effect.succeed({ treeId: "darwin_native_direct_hangup" }),
+              request: terminalTargetRequest(terminalId, ["gated", gate, "1"]),
+              targetTriple: "darwin-arm64",
+            });
+            const terminalControl = process_.terminalControl;
+            if (terminalControl === undefined) {
+              return yield* Effect.die(
+                "The interactive Terminal control was not exposed.",
+              );
+            }
+            const [targetPid] = yield* readPids(`${gate}.pid`);
+            const signal = yield* terminalControl.signal({
+              generation: 1,
+              nativeOperationSequence: 2,
+              signal: "hangup",
+              terminalId,
+            });
+            return {
+              exit: yield* process_.exit,
+              signal,
+              targetGone: !pidExists(targetPid ?? 0),
+            };
+          }),
+        ),
+      ).pipe(
+        Effect.provide(terminalTargetLayer()),
+        Effect.timeout("8 seconds"),
+      ),
+    );
+    expect(result.signal).toMatchObject({ operation: "signal" });
+    expect(result.exit).toMatchObject({ signal: "sighup", state: "exited" });
+    expect(result.targetGone).toBe(true);
+  }, 15_000);
 });
