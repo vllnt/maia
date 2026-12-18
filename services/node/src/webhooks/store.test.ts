@@ -124,6 +124,21 @@ describe("webhooks store", () => {
     expect(JSON.stringify(added)).not.toContain("secret-value");
   });
 
+  it("adds a webhook that allows private addresses for the operator on the Node's machine, and keeps that choice", () => {
+    const loopback = {
+      ...spec,
+      allowPrivate: true,
+      url: "http://127.0.0.1:8080/hook",
+    } as const;
+    const shown = preview(database, { kind: "add", spec: loopback });
+    const added = confirmOf(database, shown);
+    expect(added.webhook.spec).toEqual(loopback);
+    expect(added.receipt).toMatchObject({
+      method: "webhooks.change.confirm",
+      target: { id: shown.webhookId, type: "webhook" },
+    });
+  });
+
   it("replays an exact retry as the same receipt", () => {
     const shown = preview(database, { kind: "add", spec });
     const first = confirmOf(database, shown);

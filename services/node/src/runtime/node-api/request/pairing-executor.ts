@@ -133,6 +133,29 @@ const gatewayRefusal = (parameters: object) => {
     : REMOTE_GATEWAY;
 };
 
+const PRIVATE_WEBHOOK =
+  "A paired client adds a webhook that reaches public addresses only. Add one that may reach the Node's loopback or private network on the Node's machine.";
+
+/**
+ * A webhook that allows private addresses makes the Node post to its own
+ * loopback and network, which a client on another machine may not reach
+ * itself. A person on the Node's machine adds one; a paired client never does.
+ */
+export const addsPrivateWebhook = (parameters: object): boolean => {
+  const change: unknown = Reflect.get(parameters, "change");
+  if (typeof change !== "object" || change === null) return false;
+  if (Reflect.get(change, "kind") !== "add") return false;
+  const spec: unknown = Reflect.get(change, "spec");
+  return (
+    typeof spec !== "object" ||
+    spec === null ||
+    Reflect.get(spec, "allowPrivate") !== false
+  );
+};
+
+const webhookRefusal = (parameters: object) =>
+  addsPrivateWebhook(parameters) ? PRIVATE_WEBHOOK : undefined;
+
 /**
  * What a paired client may not ask, by method (D-356), each with its fixed
  * refusal. The executor refuses such a request before any handler runs, and
@@ -140,7 +163,11 @@ const gatewayRefusal = (parameters: object) => {
  */
 const PAIRED_REFUSALS: Readonly<
   Record<string, (parameters: object) => string | undefined>
-> = { "connection.gateway.create": gatewayRefusal };
+> = {
+  "connection.gateway.create": gatewayRefusal,
+  "webhooks.change.confirm": webhookRefusal,
+  "webhooks.change.preview": webhookRefusal,
+};
 
 /** The refusal of a paired request its method's policy forbids. */
 const pairedRefusal = ({ method, parameters }: LocalNodeRequestPayload) => {
