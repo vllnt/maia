@@ -1334,7 +1334,11 @@ canary` installed; that each switch applied and `release status`
   that running turn (`sourceTurnId`) on the `native` path, as the Session
   messages page documents for a `--now` send, so a message that waited
   behind the turn never counts.
-- `session-queue` (row sess.steer): on a default Node with the stand-in,
+- `session-queue` (row sess.steer, a partial proof: it proves the queue
+  and the delivery of a steer, by promote and by `--now`, but not the
+  two-phase steer, `turn.steer.preview` and `turn.steer.confirm`, which
+  stays unproven until its confirm checks the Session's revision): on a
+  default Node with the stand-in,
   the runner (`session-queue.mjs`) holds a Session's turn running
   (`Hold:`), sends one message with no mode and one with `--queue`, lists
   the queue, edits the second at its revision and again at the old one,
