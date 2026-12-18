@@ -88,11 +88,18 @@ const previewOf = (parameters: unknown) => {
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/** The successor (or in-place updated Session) a Node returns for a switch confirmation. */
+/**
+ * The successor (or in-place updated Session) a Node returns for a switch
+ * confirmation. In place, a launch moves the Session a second revision past
+ * its preview; one that launched nothing moves it one.
+ */
 const switchedTo = (
   parameters: unknown,
   delivery: "duplicate" | "new",
-  inPlaceState: "failed" | "idle" | "starting" = "starting",
+  {
+    inPlaceState = "starting",
+    launched = true,
+  }: Pick<Script, "inPlaceState" | "launched">,
 ) => {
   const target = field(parameters, "target");
   const model = text(field(target, "model"));
@@ -111,7 +118,9 @@ const switchedTo = (
     ),
     session: {
       ...successor,
-      ...(inPlace ? { id: sessionId, state: inPlaceState } : {}),
+      ...(inPlace
+        ? { id: sessionId, revision: launched ? "6" : "5", state: inPlaceState }
+        : {}),
       executor: {
         connectionId: text(field(target, "connectionId")) ?? FIRST_ACCOUNT,
         kind: text(field(target, "executor")) ?? EXECUTOR_IDS.codex,
@@ -161,6 +170,8 @@ type Script = {
   readonly expires?: "before-confirm" | "while-prompting";
   readonly inPlaceState?: "failed" | "idle" | "starting";
   readonly input?: string;
+  /** Whether an in-place confirmation launched the Session; it does unless a test says not. */
+  readonly launched?: boolean;
   readonly prompt?: string;
   /** The preview is a bot's proposal. */
   readonly proposal?: boolean;
@@ -236,11 +247,7 @@ const run = async (argv: readonly string[], script: Script = {}) => {
                 ? { commandId: PROPOSED_COMMAND, proposal: PROPOSAL }
                 : {}),
             }
-          : switchedTo(
-              parameters,
-              script.delivery ?? "new",
-              script.inPlaceState,
-            ),
+          : switchedTo(parameters, script.delivery ?? "new", script),
       };
     }),
     getReceipt: (commandId) =>
@@ -566,6 +573,19 @@ void test("a same-account --model confirms through session.switch.confirm, which
   assert.equal(no.code, 1);
   assert.deepEqual(methods(no.log), ["session.switch.preview"]);
   assert.match(no.stderr, /Cancelled; nothing changed\./u);
+});
+
+void test("a model switch of a failed Session that launched nothing keeps it failed and exits 0", async () => {
+  const edited = await run([...SWITCH, "--model", "model-b", "--yes"], {
+    inPlaceState: "failed",
+    launched: false,
+  });
+  assert.equal(edited.code, 0, edited.stderr);
+  assert.deepEqual(methods(edited.log), [
+    "session.switch.preview",
+    "session.switch.confirm",
+  ]);
+  assert.match(edited.stdout, /^Model: +model-b$/mu);
 });
 
 void test("a model-only preview that expires while the prompt waits, or before --yes confirms, changes nothing and exits 70", async () => {

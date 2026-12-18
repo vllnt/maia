@@ -148,13 +148,23 @@ const launchFailedError = (
   ok: false as const,
 });
 
+/**
+ * Whether a launch the confirmation ran left the Session failed. One that
+ * moved it a single revision past its preview launched nothing: it edited
+ * the model of a Session already failed, which it keeps failed.
+ */
+const launchFailed = (switched: Confirmed, expectedRevision: string) =>
+  switched.session.state === "failed" &&
+  BigInt(switched.session.revision) > BigInt(expectedRevision) + 1n;
+
 const finishInPlace = (
   wired: Wired,
   switched: Confirmed,
+  expectedRevision: string,
 ): CliNodeEffect<Switched> =>
   Effect.gen(function* () {
     const { receipt, session } = switched;
-    if (session.state === "failed")
+    if (launchFailed(switched, expectedRevision))
       return launchFailedError(session.id, session.state, receipt.receiptId);
     if (session.state === "starting") {
       const awaited = yield* wired.awaitSessionRunning({
@@ -178,7 +188,9 @@ const confirmInPlace = (
 ): CliNodeEffect<Switched> =>
   Effect.gen(function* () {
     const switched = yield* wired.confirmSessionSwitch(input);
-    return switched.ok ? yield* finishInPlace(wired, switched.value) : switched;
+    return switched.ok
+      ? yield* finishInPlace(wired, switched.value, input.expectedRevision)
+      : switched;
   });
 
 /**

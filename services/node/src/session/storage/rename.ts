@@ -40,6 +40,8 @@ import {
   type PreviewProofs,
 } from "../preview-proof/index.js";
 
+import { readSessionStopRevision } from "./activation-record.js";
+import { sessionHasGoal } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -73,6 +75,15 @@ export type SessionSettingsSetInput = EditInput<SessionSettingsSetParameters>;
  * how the journal names it.
  */
 type Edit<TResult> = {
+  /**
+   * What its receipt keeps beside the Session, which it then keeps under
+   * `session`, as every in-place switch does; absent, the receipt is the
+   * bare Session.
+   */
+  readonly besideSession?: (
+    database: DatabaseSync,
+    next: StoredSession,
+  ) => Readonly<Record<string, unknown>>;
   /** The Session after the edit, before its revision and time move. */
   readonly change: (current: StoredSession) => StoredSession;
   readonly column:
@@ -97,8 +108,8 @@ type Edit<TResult> = {
   /** The edit's name in an error: "rename" or "pin". */
   readonly noun: string;
   readonly parse: (value: unknown) => TResult;
-  /** The field its receipt keeps the Session under, as every in-place switch does; the bare Session when absent. */
-  readonly sessionField?: "session";
+  /** A refusal of the edit on the Session as it stands, inside the edit's transaction. */
+  readonly refuse?: (database: DatabaseSync, current: StoredSession) => void;
   readonly values: (next: StoredSession) => readonly (number | string)[];
   readonly writeRelated?: (database: DatabaseSync, next: StoredSession) => void;
 };
@@ -120,19 +131,25 @@ type Step<TResult> = {
 const decodeJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Unknown),
 );
+const decodeFields = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message, true);
 
-/** The Session an edit's receipt keeps, bare or under its field. */
-const storedSession = (
-  { sessionField }: Pick<Edit<unknown>, "sessionField">,
+/** The Session an edit's receipt keeps and the fields beside it. */
+const storedResult = (
+  { besideSession }: Pick<Edit<unknown>, "besideSession">,
   resultJson: string,
-): unknown => {
-  const stored = decodeJson(resultJson);
-  return sessionField === undefined
-    ? stored
-    : Reflect.get(new Object(stored), sessionField);
+): {
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly session: unknown;
+} => {
+  if (besideSession === undefined)
+    return { fields: {}, session: decodeJson(resultJson) };
+  const { session, ...fields } = decodeFields(resultJson);
+  return { fields, session };
 };
 
 /** Decodes a stored or replayed edit with its receipt. */
@@ -142,11 +159,13 @@ const resultFromCommand = <TResult>(
   result: PersistedCommandResult,
 ): TResult => {
   try {
+    const { fields, session } = storedResult(edit, result.resultJson);
     return edit.parse({
+      ...fields,
       delivery: result.duplicate ? "duplicate" : "new",
       method: edit.method,
       receipt: commandReceiptFromPersisted(commandId, result),
-      session: projectPersistedSession(storedSession(edit, result.resultJson)),
+      session: projectPersistedSession(session),
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -169,6 +188,7 @@ const editedSession = <TResult>({
     throw conflict(
       `The session revision changed before the ${edit.noun}: it is now ${current.revision}; retry at that revision with the same command id.`,
     );
+  edit.refuse?.(database, current);
   return {
     ...edit.change(current),
     revision: advanceSignedSqliteInteger(current.revision).toString(),
@@ -197,6 +217,21 @@ const updateRow = <TResult>(
     throw conflict(`The session changed before the ${edit.noun}.`);
 };
 
+/** The receipt's result: the bare Session, or the Session with the fields beside it. */
+const receiptJson = <TResult>(
+  { besideSession }: Edit<TResult>,
+  database: DatabaseSync,
+  next: StoredSession,
+): string =>
+  JSON.stringify(
+    besideSession === undefined
+      ? projectStoredSession(next)
+      : {
+          ...besideSession(database, next),
+          session: projectStoredSession(next),
+        },
+  );
+
 const commitEdit = <TResult>(step: Step<TResult>): PersistedCommandResult => {
   const { database, edit, input, recordedAt } = step;
   const next = editedSession(step);
@@ -216,11 +251,7 @@ const commitEdit = <TResult>(step: Step<TResult>): PersistedCommandResult => {
       eventType: edit.event.type,
       method: edit.method,
       requestDigest: input.requestDigest,
-      resultJson: JSON.stringify(
-        edit.sessionField === undefined
-          ? projectStoredSession(next)
-          : { [edit.sessionField]: projectStoredSession(next) },
-      ),
+      resultJson: receiptJson(edit, database, next),
       targetId: next.id,
       targetType: SESSION_AGGREGATE_TYPE,
     },
@@ -392,6 +423,45 @@ export const setSessionSettings = (
   });
 
 /**
+ * Refuses a live Session whose stop another switch has fenced and not yet
+ * settled: the fence moves the stop revision up to the Session's revision
+ * without changing it, and its owner then settles the Session, so an edit
+ * now would report a running Session that the owner stops.
+ */
+const refuseFencedStop = (
+  database: DatabaseSync,
+  current: StoredSession,
+): void => {
+  const live =
+    current.state === "running" ||
+    current.state === "starting" ||
+    current.state === "recovering";
+  const stopRevision = readSessionStopRevision(database, current.id) ?? "0";
+  if (live && BigInt(stopRevision) >= BigInt(current.revision))
+    throw conflict(
+      "The Session is stopping for another switch; retry once it settles.",
+    );
+};
+
+/** A model switch's result in the shape of every in-place switch's. */
+const modelSwitchResult = (
+  value: unknown,
+  sessionId: string,
+): SessionSwitchConfirmResult => {
+  const field = (name: string): unknown => Reflect.get(new Object(value), name);
+  return sessionSwitchConfirmResultSchema.parse({
+    delivery: field("delivery"),
+    ...(field("goalCarried") === true ? { goalCarried: true } : {}),
+    method: "session.switch.confirm",
+    mode: "in-place",
+    path: "context-handoff",
+    receipt: field("receipt"),
+    session: field("session"),
+    sourceSessionId: sessionId,
+  });
+};
+
+/**
  * An in-place switch of the model alone, on the same account, that a
  * person confirmed: the
  * settings edit of the Session's next turn, with no restart, under the
@@ -407,19 +477,12 @@ export const switchSessionModel = (
     database,
     edit: {
       ...settingsEdit(input.parameters),
+      besideSession: (database, next) =>
+        sessionHasGoal(database, next.id) ? { goalCarried: true } : {},
       method: "session.switch.confirm",
       noun: "model switch",
-      parse: (value) =>
-        sessionSwitchConfirmResultSchema.parse({
-          delivery: Reflect.get(new Object(value), "delivery"),
-          method: "session.switch.confirm",
-          mode: "in-place",
-          path: "context-handoff",
-          receipt: Reflect.get(new Object(value), "receipt"),
-          session: Reflect.get(new Object(value), "session"),
-          sourceSessionId: input.parameters.sessionId,
-        }),
-      sessionField: "session",
+      parse: (value) => modelSwitchResult(value, input.parameters.sessionId),
+      refuse: refuseFencedStop,
     },
     input,
     recordedAt,
