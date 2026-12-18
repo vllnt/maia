@@ -2,10 +2,11 @@ import { lookup } from "node:dns/promises";
 import { type ClientRequest, request as httpRequest } from "node:http";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
+import { networkInterfaces } from "node:os";
 
 import { Cause, Data, Effect, Exit } from "effect";
 
-import { refusalOf } from "./address.js";
+import { canonicalAddress, refusalOf } from "./address.js";
 
 /** Why a request never reached the receiver or got no answer. */
 export type ConnectorErrorCode =
@@ -33,6 +34,17 @@ const resolveAll: Resolve = (host) =>
     try: () => lookup(host, { all: true, order: "verbatim" }),
   }).pipe(Effect.map((entries) => entries.map((entry) => entry.address)));
 
+/** The addresses of the Node's own interfaces, read at each connect. */
+export type InterfaceAddresses = () => readonly string[];
+
+const hostInterfaceAddresses: InterfaceAddresses = () =>
+  Object.values(networkInterfaces()).flatMap((entries) =>
+    (entries ?? []).map((entry) => entry.address),
+  );
+
+const ownSet = (addresses: InterfaceAddresses): ReadonlySet<string> =>
+  new Set(addresses().flatMap((address) => canonicalAddress(address) ?? []));
+
 const fail = (code: ConnectorErrorCode) =>
   Effect.fail(new ConnectorError({ code }));
 
@@ -45,8 +57,11 @@ type Target = {
 /** Resolves the host once and refuses unless every answer passes the policy. */
 const targetOf = (
   url: URL,
-  allowPrivate: boolean,
-  resolve: Resolve,
+  policy: {
+    readonly allowPrivate: boolean;
+    readonly interfaceAddresses: InterfaceAddresses;
+    readonly resolve: Resolve;
+  },
 ): Effect.Effect<Target, ConnectorError> =>
   Effect.gen(function* () {
     const secure = url.protocol === "https:";
@@ -58,8 +73,12 @@ const targetOf = (
       return yield* fail("invalid_url");
     }
     const host = url.hostname.replaceAll(/^\[|\]$/gu, "");
-    const answers = isIP(host) === 0 ? yield* resolve(host) : [host];
-    const refusal = refusalOf(answers, { allowPrivate, secure });
+    const answers = isIP(host) === 0 ? yield* policy.resolve(host) : [host];
+    const refusal = refusalOf(answers, {
+      allowPrivate: policy.allowPrivate,
+      own: ownSet(policy.interfaceAddresses),
+      secure,
+    });
     if (refusal !== undefined) return yield* fail(refusal);
     return { address: answers[0] ?? "", secure, url };
   });
@@ -153,15 +172,18 @@ export const makePinnedFetch =
   (options: {
     readonly allowPrivate: boolean;
     readonly deadlineMilliseconds?: number;
+    /** Test seam: the Node's own interface addresses; absent, the host's. */
+    readonly interfaceAddresses?: InterfaceAddresses;
     readonly resolve?: Resolve;
   }): typeof globalThis.fetch =>
   (input: Request | string | URL, init?: RequestInit) =>
     Effect.runPromiseExit(
-      targetOf(
-        new URL(input instanceof Request ? input.url : String(input)),
-        options.allowPrivate,
-        options.resolve ?? resolveAll,
-      ).pipe(
+      targetOf(new URL(input instanceof Request ? input.url : String(input)), {
+        allowPrivate: options.allowPrivate,
+        interfaceAddresses:
+          options.interfaceAddresses ?? hostInterfaceAddresses,
+        resolve: options.resolve ?? resolveAll,
+      }).pipe(
         Effect.flatMap((target) => sendTo(target, init)),
         Effect.timeoutOrElse({
           duration:

@@ -109,11 +109,21 @@ export const verifyingStory = (measure) =>
   measure === undefined ? undefined : verifyingStories.get(measure);
 
 /**
+ * Whether a verifier's run keeps its recording: a pass, or a run that sent
+ * no secret value. A pass of a secrets verifier shows that nothing it read
+ * holds a value in any form; a failure may have read one.
+ * @param {number | null} code @param {Readonly<Record<string, string>>} own
+ */
+const keeps = (code, own) =>
+  code === 0 || own.MAIA_BENCH_SECRET_VALUES === undefined;
+
+/**
  * Runs a story's verifier against the fixture's Node, with the fixture's
  * environment, so `MAIA_BENCH_CLI` names its CLI, and the story's own. A
  * failure fails the story; a verifier that cannot judge blocks it. When
  * `MAIA_BENCH_RECORDS` names a folder, the run's record and what the
- * verifier read land there (`recorded`).
+ * verifier read land there (`recorded`), unless the run sent secret
+ * values and its verifier did not pass (`keeps`).
  * @param {Pick<Guarded, "environment" | "repository">} fixture @param {string} story
  * @param {Readonly<Record<string, string>>} [own] @returns {Promise<void>}
  */
@@ -134,7 +144,7 @@ export const runVerifier = (fixture, story, own = {}) => {
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
-          recording.save?.();
+          recording.save?.(keeps(code, own));
           verdictOf(story, {
             code,
             stderr: Buffer.concat(error).toString("utf8"),
