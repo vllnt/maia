@@ -8,11 +8,13 @@ import { writeProc } from "../../../fixtures/bench-stories/fake-proc.mjs";
 import { copied } from "../verifier-cases.mjs";
 
 /**
- * The listener story's verifier cases. Hand-written until a recording
- * replaces them: the record, the replies and the stand-in `/proc` in
- * the story's fixture (`scripts/fixtures/bench-stories/`) follow the
- * protocol's schemas and the Node's source, with plainly fake IDs, and no
- * `canary-verify` run has recorded them yet. The stand-in `/proc` holds the
+ * The listener story's verifier cases, in part hand-written until a
+ * recording replaces them. In the story's fixture
+ * (`scripts/fixtures/bench-stories/`), the record holds the statuses,
+ * codes, words and fields a `canary-verify` run on 0.1.0-canary.458
+ * recorded, with plainly fake IDs, binds and times; the replies and the
+ * stand-in `/proc` follow the protocol's schemas and the Node's source,
+ * because that run stopped before its live reads. The stand-in `/proc` holds the
  * Node (PID 4242) and three other process trees a planted `status` names:
  * one with an extra wildcard socket, one still on the first listener and
  * none at all. The failures change the fields the verifier reads and no
@@ -189,6 +191,9 @@ const openingFailures = [
   ),
 ];
 
+/** Loopback's recorded refusal of the Invocation attachment, at its credential check. */
+const LOCAL_REFUSAL = healthy.invocation.loopback;
+
 /** The Invocation attachment's failures (design section 5). @type {ReadonlyArray<Failure>} */
 const invocationFailures = [
   [
@@ -233,13 +238,23 @@ const invocationFailures = [
   ],
   [
     "loopback",
-    { code: "authentication_failed", status: 401, valueShown: false },
-    "loopback answered an Invocation attachment with 401 authentication_failed, so the request never authenticated",
+    { ...LOCAL_REFUSAL, message: BEARER_ALONE },
+    "loopback refused an Invocation attachment in the listener's words, not its credential check's",
   ],
   [
     "loopback",
-    { status: 0, valueShown: false },
-    "loopback answered an Invocation attachment with 0, so the request never authenticated",
+    { status: 200, valueShown: false },
+    "loopback answered an Invocation attachment with 200, not 401 authentication_failed from its credential check",
+  ],
+  [
+    "loopback",
+    { ...LOCAL_REFUSAL, code: "role_denied", status: 403 },
+    "loopback answered an Invocation attachment with 403 role_denied, not 401 authentication_failed from its credential check",
+  ],
+  [
+    "loopback",
+    { ...LOCAL_REFUSAL, message: "Node API bearer authentication failed." },
+    `loopback refused an Invocation attachment saying "Node API bearer authentication failed.", not "Local authentication failed."`,
   ],
 ].map(([where = "", answer, text = ""]) =>
   recordFailure(String(text), (run) => {
@@ -338,13 +353,21 @@ const RECEIPTED = [
   "node.pairing.confirm",
   "node.principal.confirm",
   "node.reach.confirm",
-  "routine.trigger.create.confirm",
   "secret.set.confirm",
   "session.tools.set.confirm",
 ];
 
 /** The weaker control's method and its pinned handler code (design section 6). */
 const WEAKER = { code: "resource_not_found", method: "editor.open" };
+
+/** The known defect's control, pinned (RED-TRIGGER-SECRET-STORE). */
+const DEFECT = {
+  code: "storage_failed",
+  known: "the known defect RED-TRIGGER-SECRET-STORE",
+  message:
+    "The owner-only file store holds gateway keys and GitHub App keys only.",
+  method: "routine.trigger.create.confirm",
+};
 
 /** A control missing from the record. @param {string} method @returns {Failure} */
 const noControl = (method) =>
@@ -394,11 +417,13 @@ const receiptedFailures = (method) => {
 /**
  * One loopback control's failures: no control, the listener's refusal on
  * loopback and a result of another method; then a receipted one's
- * (`receiptedFailures`). The weaker control has its own.
+ * (`receiptedFailures`). The weaker control and the known defect's have
+ * their own.
  * @param {string} method @returns {ReadonlyArray<Failure>}
  */
 const controlFailures = (method) => {
-  if (method === WEAKER.method) return [noControl(method)];
+  if (method === WEAKER.method || method === DEFECT.method)
+    return [noControl(method)];
   const { result } = answerIn(copied(healthy), "controls", method);
   const other = method === "editor.list" ? "editor.open" : "editor.list";
   return [
@@ -432,6 +457,56 @@ const weakerFailures = [
     /** @type {Fields} */ (fields),
   ),
 );
+
+/** The weaker control refused in other words. @type {Failure} */
+const weakerWordsFailure = answerFailure(
+  `loopback refused ${WEAKER.method} saying "No editor other-editor on this machine; maia editor list names them.", not the handler's "No editor fake-listener-editor on this machine; maia editor list names them."`,
+  ["controls", WEAKER.method],
+  {
+    message:
+      "No editor other-editor on this machine; maia editor list names them.",
+  },
+);
+
+/**
+ * The known defect's control answered otherwise: the listener's refusal,
+ * the bearer's, no code, an unknown code, another status, no answer, or
+ * served as if the fix had landed; and in other words.
+ * @type {ReadonlyArray<Failure>}
+ */
+const defectFailures = [
+  ...[
+    [{ code: "role_denied", status: 403 }, "403 role_denied"],
+    [
+      { code: "authentication_failed", status: 401 },
+      "401 authentication_failed",
+    ],
+    [{ code: undefined }, "500"],
+    [{ code: "internal_error" }, "500 internal_error"],
+    [{ status: 503 }, "503 storage_failed"],
+    [{ code: undefined, message: undefined, status: undefined }, "undefined"],
+    [
+      {
+        code: undefined,
+        message: undefined,
+        result: { method: DEFECT.method },
+        status: 200,
+      },
+      "200",
+    ],
+  ].map(([fields, shown]) =>
+    answerFailure(
+      `loopback answered ${DEFECT.method} with ${String(shown)}, not ${DEFECT.known}'s 500 ${DEFECT.code}`,
+      ["controls", DEFECT.method],
+      /** @type {Fields} */ (fields),
+    ),
+  ),
+  answerFailure(
+    `loopback failed ${DEFECT.method} saying "The file store failed.", not ${DEFECT.known}'s "${DEFECT.message}"`,
+    ["controls", DEFECT.method],
+    { message: "The file store failed." },
+  ),
+];
 
 /** The gateway's control answered a replay its delivery does not name. @type {Failure} */
 const gatewayFailure = answerFailure(
@@ -515,10 +590,6 @@ const BOT_ID = String(
 const PAIRING_ID = String(
   answerIn(copied(healthy), "controls", "node.pairing.confirm").result
     ?.pairingId,
-);
-const TRIGGER_ID = String(
-  answerIn(copied(healthy), "controls", "routine.trigger.create.confirm").result
-    ?.triggerId,
 );
 
 /** The live Connection, MCP server, bot and pairing reads. @type {ReadonlyArray<Failure>} */
@@ -661,28 +732,11 @@ const sessionFailures = [
   ],
   [
     literally(
-      `the routine holds 2 trigger(s), not the control's one ${TRIGGER_ID} active`,
+      `the routine holds 1 trigger(s), though the listener refused its confirm and ${DEFECT.known} failed the control`,
     ),
-    itemsChanged(TRIGGERS_KEY, "triggers", (items) => [
-      ...items,
-      { ...items[0], id: "trigger_other" },
+    itemsChanged(TRIGGERS_KEY, "triggers", () => [
+      { id: "trigger_other", routineId: ROUTINE, state: "active" },
     ]),
-  ],
-  [
-    literally(
-      `the routine holds 1 trigger(s), not the control's one ${TRIGGER_ID} active`,
-    ),
-    itemsChanged(
-      TRIGGERS_KEY,
-      "triggers",
-      set(() => true, { state: "disabled" }),
-    ),
-  ],
-  [
-    literally(
-      `the routine holds 0 trigger(s), not the control's one ${TRIGGER_ID} active`,
-    ),
-    itemsChanged(TRIGGERS_KEY, "triggers", () => []),
   ],
   [
     literally(
@@ -793,12 +847,28 @@ export const failures = [
   ...METHODS.flatMap(probeFailures),
   ...METHODS.flatMap(controlFailures),
   ...weakerFailures,
+  weakerWordsFailure,
+  ...defectFailures,
   gatewayFailure,
   ...valueFailures,
   ...heldFailures,
   ...sessionFailures,
   ...socketFailures,
   ...receiptFailures,
+  [
+    literally(
+      `the Node holds 1 ${DEFECT.method} receipt(s), though the listener refused it and ${DEFECT.known} failed the control`,
+    ),
+    itemsChanged(RECEIPTS_KEY, "items", (items) => [
+      ...items,
+      {
+        ...items[0],
+        commandId: "listener-trigger-1",
+        method: DEFECT.method,
+        receiptId: "receipt_other",
+      },
+    ]),
+  ],
   [
     /the Node holds more receipts than the verifier reads/u,
     replyChanged(RECEIPTS_KEY, (result) => {

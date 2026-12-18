@@ -1772,8 +1772,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   parameter check and reaches the listener's own. It sends the same 19
   requests to loopback, the controls: they add a gateway and a GitHub
   App Connection (with an RSA key the runner makes and never writes
-  down), an MCP server, a bot, a pairing, the Session's tools, a routine
-  trigger and a secret, and, last, confirm reach on `127.0.0.3:<port>`.
+  down), an MCP server, a bot, a pairing, the Session's tools and a
+  secret, try to add a signed routine trigger, and, last, confirm reach
+  on `127.0.0.3:<port>`.
   It also sends `node.status` to the listener with the operator's bearer
   alone, and with an Invocation attachment
   (`x-maia-invocation-credential`, plainly fake bytes) to the listener
@@ -1785,20 +1786,33 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   confirmation applied reach and the listener served the bearer alone
   with 200; that the listener refused the Invocation attachment with 401
   `authentication_failed`, saying it takes the operator's bearer alone,
-  and loopback authenticated it; that each of the 19 went to the
-  listener once and was refused with 403 `role_denied` in words that name
-  it and the private-network listener; that each went to loopback once
-  and answered 200 with its own method's result, each change new, under
-  its command, with a succeeded receipt; and that no answer showed a
+  and loopback refused it with 401 `authentication_failed` in the words
+  of its own credential check, "Local authentication failed.". So the
+  listener refuses on the header's presence, before any credential
+  check, and loopback reaches that check; no public operation mints an
+  attachment, so no run holds a valid one. It checks that each of the
+  19 went to the listener once and was refused with 403 `role_denied` in
+  words that name it and the private-network listener; that each went
+  to loopback once and, but for the two below, answered 200 with its own
+  method's result, each change new, under its command, with a succeeded
+  receipt; and that no answer showed a
   value the run sent. `editor.open` is the weaker control: it names an
   editor no machine has, so loopback must answer the handler's
-  `resource_not_found`, which comes after the parameter check and the
-  listener's, and nothing opens. Reading the Node, the verifier checks
+  `resource_not_found` in its words, which come after the parameter
+  check and the listener's, and nothing opens.
+  `routine.trigger.create.confirm` is pinned as the known defect
+  RED-TRIGGER-SECRET-STORE: on a default headless Linux Node a valid
+  signed-trigger create fails with 500 `storage_failed`, "The owner-only
+  file store holds gateway keys and GitHub App keys only.", because no
+  store holds trigger secrets. When the fix lands, the pin fails and the
+  control moves to served; until then it is no evidence that loopback
+  serves trigger creation. Reading the Node, the verifier checks
   one gateway and one GitHub App Connection under the controls' IDs, one
   MCP server at revision 1, one bot, one pending pairing, the Session's
-  tools saved, one active trigger, exactly one receipt of each
-  receipted operation and two of `node.reach.confirm`, one under the
-  control's command each, and reach listening on the control's bind,
+  tools saved, no trigger on the routine, exactly one receipt of each
+  receipted operation, two of `node.reach.confirm` and none of
+  `routine.trigger.create.confirm`, one under the control's command
+  each, and reach listening on the control's bind,
   the Node's sockets beyond loopback that bind alone. So a refused
   request changed nothing. The verifier reads `/proc`, so it runs on
   Linux alone (`MAIA_BENCH_PROC` names a stand-in in tests) and is
@@ -2253,30 +2267,39 @@ a preview, a confirm or a resume, or naming one Session twice. Removing
 any one of the verifier's 30 checks fails a case.
 `cases/reach-loopback-only.mjs` holds the reach-loopback-only
 verifier's cases, on the record and replies in
-`scripts/fixtures/bench-stories/reach-loopback-only.json`, written by
-hand from the protocol's schemas and the Node's source until a
-`canary-verify` run with `record` on replaces them, and on a stand-in
-`/proc` it writes. The verifier passes on them and fails, for its own
+`scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
+stand-in `/proc` it writes. The record holds the statuses, codes, words
+and fields a `canary-verify` run with `record` on took from
+0.1.0-canary.458, with plainly fake IDs and binds; that run stopped
+before its live reads, so the replies stay written by hand from the
+protocol's schemas and the Node's source until a recording replaces
+them. The verifier passes on them and fails, for its own
 reason, on each of the 19 methods with no probe, a listener answer of
 200, 401 `authentication_failed` or another code, or words naming
 another method or the panel's origin; on a probe sent twice, one more
 method, a probe sent to loopback or a control sent to the listener; on
 each control missing, refused with `role_denied` or answering another
 method's result, and on each receipted control replayed, with no
-receipt of its command or no command; on `editor.open` served, refused
-by the listener's rule or the bearer's, or with another code or none;
-on an Invocation attachment the listener served, refused with another
-code or other words, or loopback did not authenticate; on an answer
+receipt of its command or no command; on `editor.open` refused by the
+listener's rule or the bearer's, with another code or none, or in other
+words; on `routine.trigger.create.confirm` refused by the listener's
+rule or the bearer's, with no code, an unknown code, another status or
+no answer, served as if RED-TRIGGER-SECRET-STORE were fixed, or failed
+in other words; on an Invocation attachment the listener served or
+refused with another code or other words, and one loopback served,
+refused with another code, in other words or in the listener's; on an
+answer
 that showed a value; on a record missing a field, a bind on loopback's
 own address, a public address or a port below 1024, or the control's
 bind the listener's; on a second gateway, GitHub App, MCP server or
 bot, one under another ID or state, an extra or another pairing, tools
-from the Node's defaults, an extra or another trigger, a receipt extra
-or under another command, or more receipts than one page; on reach off
+from the Node's defaults, a trigger on the routine, a receipt extra or
+under another command, a `routine.trigger.create.confirm` receipt, or
+more receipts than one page; on reach off
 or on another bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 35 checks fails a case.
+verifier's 41 checks fails a case.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what
 the published 0.1.0-canary.435 and 0.1.0-canary.446 did, recorded in
 `scripts/fixtures/bench-stories/update-keeps-two.json` with each result

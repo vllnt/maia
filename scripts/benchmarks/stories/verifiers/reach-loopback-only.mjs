@@ -70,20 +70,51 @@ const RECEIPTED = {
   ["node.pairing.confirm"]: 1,
   ["node.principal.confirm"]: 1,
   ["node.reach.confirm"]: 2,
-  ["routine.trigger.create.confirm"]: 1,
   ["secret.set.confirm"]: 1,
   ["session.tools.set.confirm"]: 1,
 };
 
 /**
  * The weaker loopback control: the handler error a method's control must
- * answer on a GitHub runner. `editor.open` names an editor no machine has,
- * so the Node answers `resource_not_found` ("No editor <id> on this
- * machine", `chosenLauncher` of the Node's `editor/application.ts`) after
- * it read the Project's folder, and opens nothing.
- * @type {Readonly<Record<string, string>>}
+ * answer on a GitHub runner, code and words. `editor.open` names an editor
+ * no machine has, so the Node answers `resource_not_found` in the words of
+ * `chosenLauncher` (the Node's `editor/application.ts:184`) after it read
+ * the Project's folder, and opens nothing.
+ * @type {Readonly<Record<string, Readonly<{ code: string; message: string }>>>}
  */
-const WEAKER = { ["editor.open"]: "resource_not_found" };
+const WEAKER = {
+  ["editor.open"]: {
+    code: "resource_not_found",
+    message:
+      "No editor fake-listener-editor on this machine; maia editor list names them.",
+  },
+};
+
+/** The known defect that fails a signed-trigger create on a default Node. */
+const TRIGGER_DEFECT = "RED-TRIGGER-SECRET-STORE";
+
+/**
+ * Known defects a control must answer as pinned, apart from the weaker
+ * controls. RED-TRIGGER-SECRET-STORE: on a default headless Linux Node a
+ * valid signed-trigger create fails with 500 `storage_failed`, because no
+ * store holds trigger secrets (the Node's
+ * `connection/gateway/secret-file.ts:369`). When the fix lands, this pin
+ * fails, and the fix re-pins the control to served. This control is not
+ * evidence that loopback serves trigger creation: it shows the request
+ * passed the parameter check, which runs before the listener's rule, and
+ * the Node created no trigger.
+ * @typedef {Readonly<{ code: string; defect: string; message: string; status: number }>} Defect
+ * @type {Readonly<Record<string, Defect>>}
+ */
+const KNOWN_DEFECTS = {
+  ["routine.trigger.create.confirm"]: {
+    code: "storage_failed",
+    defect: TRIGGER_DEFECT,
+    message:
+      "The owner-only file store holds gateway keys and GitHub App keys only.",
+    status: 500,
+  },
+};
 
 /** The names the runner gives what the controls create. */
 const NAMES = {
@@ -96,6 +127,8 @@ const NAMES = {
 /** The words of the listener's refusal of an Invocation attachment (`requireOperatorBearerAlone` of the Node's `node-api/server.ts`). */
 const BEARER_ALONE =
   "A private-network request carries the operator's bearer or a pairing secret and nothing else.";
+/** The words of loopback's refusal of an Invocation credential it cannot verify (the Node's `runtime/node-api/request/executor.ts:249`). */
+const LOCAL_AUTHENTICATION_FAILED = "Local authentication failed.";
 const LISTENER = "on the private-network listener";
 const AUTHENTICATION_FAILED = "authentication_failed";
 
@@ -177,8 +210,32 @@ const listenerOpened = ({ baseline = {}, reach = {} }) => {
 };
 
 /**
+ * Loopback's answer to the same Invocation attachment: 401
+ * `authentication_failed` in the local credential check's own words, so it
+ * reached that check, where the listener refused on the header's presence
+ * before any credential check. No public operation mints an attachment,
+ * so no run holds a valid one.
+ * @param {Answer} loopback
+ */
+const credentialChecked = ({ code, message, status }) => {
+  expect(
+    status === 401 && code === AUTHENTICATION_FAILED,
+    `loopback answered an Invocation attachment with ${said(status, code)}, not 401 ${AUTHENTICATION_FAILED} from its credential check`,
+  );
+  expect(
+    message !== BEARER_ALONE,
+    "loopback refused an Invocation attachment in the listener's words, not its credential check's",
+  );
+  expect(
+    message === LOCAL_AUTHENTICATION_FAILED,
+    `loopback refused an Invocation attachment saying ${JSON.stringify(message)}, not ${JSON.stringify(LOCAL_AUTHENTICATION_FAILED)}`,
+  );
+};
+
+/**
  * The Invocation attachment: the listener refuses it with the words of
- * the rule, and loopback authenticates the same request.
+ * the bearer-alone rule, and loopback refuses it at its credential check
+ * (`credentialChecked`).
  * @param {Run["invocation"]} invocation
  */
 const invocationRefused = ({ listener = {}, loopback = {} } = {}) => {
@@ -190,12 +247,7 @@ const invocationRefused = ({ listener = {}, loopback = {} } = {}) => {
     listener.message === BEARER_ALONE,
     `the listener refused an Invocation attachment saying ${JSON.stringify(listener.message)}, not that it takes the operator's bearer alone`,
   );
-  expect(
-    typeof loopback.status === "number" &&
-      loopback.status > 0 &&
-      loopback.code !== AUTHENTICATION_FAILED,
-    `loopback answered an Invocation attachment with ${said(loopback.status, loopback.code)}, so the request never authenticated`,
-  );
+  credentialChecked(loopback);
 };
 
 /**
@@ -272,20 +324,46 @@ const applied = ({ result = {}, sent }, method) => {
   );
 };
 
-/** The weaker control: the handler's own pinned error, an answer. @param {Answer} control @param {string} method @param {string} pinned */
-const handlerRefused = ({ code, status }, method, pinned) => {
+/** The weaker control: the handler's own pinned error, code and words. @param {Answer} control @param {string} method @param {Readonly<{ code: string; message: string }>} pinned */
+const handlerRefused = ({ code, message, status }, method, pinned) => {
   expect(
-    typeof status === "number" && status > 0 && code === pinned,
-    `loopback answered ${method} with ${said(status, code)}, not the handler's ${pinned}`,
+    typeof status === "number" && status > 0 && code === pinned.code,
+    `loopback answered ${method} with ${said(status, code)}, not the handler's ${pinned.code}`,
+  );
+  expect(
+    message === pinned.message,
+    `loopback refused ${method} saying ${JSON.stringify(message)}, not the handler's ${JSON.stringify(pinned.message)}`,
   );
 };
 
-/** Each loopback control: served, applied with a receipt, or the pinned handler error. @param {ReadonlyMap<string, Answer>} controls */
+/**
+ * A control a known defect fails: the pinned status, code and words; the
+ * failure names the defect.
+ * @param {Answer} control @param {string} method @param {Defect} pinned
+ */
+const defectPinned = ({ code, message, status }, method, pinned) => {
+  const known = `the known defect ${pinned.defect}`;
+  expect(
+    status === pinned.status && code === pinned.code,
+    `loopback answered ${method} with ${said(status, code)}, not ${known}'s ${said(pinned.status, pinned.code)}`,
+  );
+  expect(
+    message === pinned.message,
+    `loopback failed ${method} saying ${JSON.stringify(message)}, not ${known}'s ${JSON.stringify(pinned.message)}`,
+  );
+};
+
+/** Each loopback control: served, applied with a receipt, the pinned handler error or a pinned known defect. @param {ReadonlyMap<string, Answer>} controls */
 const controlsServed = (controls) => {
   controls.forEach((control, method) => {
-    const pinned = WEAKER[method];
-    if (pinned !== undefined) {
-      handlerRefused(control, method, pinned);
+    const weaker = WEAKER[method];
+    const defect = KNOWN_DEFECTS[method];
+    if (weaker !== undefined) {
+      handlerRefused(control, method, weaker);
+      return;
+    }
+    if (defect !== undefined) {
+      defectPinned(control, method, defect);
       return;
     }
     served(control, method);
@@ -382,8 +460,12 @@ const pairingHeld = (controls) => {
   );
 };
 
-/** The Session's saved tools and the routine's one trigger, read live. @param {ReadonlyMap<string, Answer>} controls @param {Run} run */
-const sessionHeld = (controls, { routine, session }) => {
+/**
+ * The Session's saved tools, and the routine with no trigger: the
+ * listener refused the confirm, and the known defect failed the control.
+ * @param {Run} run
+ */
+const sessionHeld = ({ routine, session }) => {
   const tools = /** @type {{ source?: unknown }} */ (
     read("session", "tools", "show", String(session))
   );
@@ -391,26 +473,20 @@ const sessionHeld = (controls, { routine, session }) => {
     tools.source === "saved",
     `the Session's tools come from ${String(tools.source)}, not the control's saved set`,
   );
-  const id = resultField(
-    controls,
-    "routine.trigger.create.confirm",
-    "triggerId",
-  );
   const { triggers = [] } =
     /** @type {{ triggers?: ReadonlyArray<Fields> }} */ (
       read("routine", "trigger", "list", "--routine", String(routine))
     );
   expect(
-    triggers.length === 1 &&
-      triggers[0]?.id === id &&
-      triggers[0].state === "active",
-    `the routine holds ${String(triggers.length)} trigger(s), not the control's one ${id} active`,
+    triggers.length === 0,
+    `the routine holds ${String(triggers.length)} trigger(s), though the listener refused its confirm and the known defect ${TRIGGER_DEFECT} failed the control`,
   );
 };
 
 /**
  * The receipts the Node holds: for each receipted method, the
- * count the run made, one of them under the control's command.
+ * count the run made, one of them under the control's command; for each
+ * method a known defect fails, none.
  * @param {ReadonlyMap<string, Answer>} controls
  */
 const receiptsHeld = (controls) => {
@@ -427,6 +503,13 @@ const receiptsHeld = (controls) => {
         (item) => item.commandId === sent && item.state === "succeeded",
       ),
       `the Node holds no succeeded ${method} receipt of the control's command ${sent}`,
+    );
+  });
+  Object.entries(KNOWN_DEFECTS).forEach(([method, { defect }]) => {
+    const found = listed.filter((item) => item.method === method);
+    expect(
+      found.length === 0,
+      `the Node holds ${String(found.length)} ${method} receipt(s), though the listener refused it and the known defect ${defect} failed the control`,
     );
   });
 };
@@ -470,9 +553,10 @@ const noValueShown = ({ baseline, invocation }) => {
 
 /**
  * Run against the Node of the listener story: the listener refused every
- * `loopbackOnly` method and the Invocation attachment, loopback served the
- * same requests, and the Node holds the controls'
- * effects alone.
+ * `loopbackOnly` method and the Invocation attachment; loopback served the
+ * same requests, but for the weaker control and a known defect, each
+ * pinned, and refused the attachment at its credential check; and the Node
+ * holds the controls' effects alone.
  */
 verify(import.meta.url, () => {
   const run = recorded();
@@ -487,7 +571,7 @@ verify(import.meta.url, () => {
   connectionsHeld(controls);
   registeredHeld(controls);
   pairingHeld(controls);
-  sessionHeld(controls, run);
+  sessionHeld(run);
   receiptsHeld(controls);
   reachHeld(binds);
 });

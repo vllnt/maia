@@ -1,6 +1,6 @@
 id: reach-loopback-only
 title: The private-network listener refuses every operation the Node keeps to loopback
-intent: Once a person opens the private-network listener, it refuses every operation the protocol keeps to loopback, even with the operator's bearer and a valid request or confirmation, and refuses an Invocation attachment; the same requests on loopback are served, and nothing the listener refused changes the Node.
+intent: Once a person opens the private-network listener, it refuses every operation the protocol keeps to loopback, even with the operator's bearer and a valid request or confirmation, and refuses an Invocation attachment; the same requests on loopback reach their handlers, and nothing the listener refused changes the Node.
 setup:
   - host: Linux, no terminal attached and standard input closed
   - login: an existing sign-in to a supported coding agent on the host

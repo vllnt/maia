@@ -27,6 +27,9 @@
   "record": {
     "api": "127.0.0.1:41001",
     "baseline": {
+      "result": {
+        "method": "node.status"
+      },
       "status": 200,
       "valueShown": false
     },
@@ -139,7 +142,7 @@
         "where": "loopback",
         "result": {
           "commandId": "listener-github-1",
-          "connectionId": "connection_000000000000000000000000000000f6",
+          "connectionId": "githubconn_000000000000000000000000000000f6",
           "delivery": "new",
           "method": "connection.github.create",
           "receiptCommandId": "listener-github-1",
@@ -239,16 +242,9 @@
       {
         "method": "routine.trigger.create.confirm",
         "where": "loopback",
-        "result": {
-          "commandId": "listener-trigger-1",
-          "delivery": "new",
-          "method": "routine.trigger.create.confirm",
-          "receiptCommandId": "listener-trigger-1",
-          "receiptMethod": "routine.trigger.create.confirm",
-          "receiptState": "succeeded",
-          "triggerId": "trigger_000000000000000000000000000000d4"
-        },
-        "status": 200,
+        "code": "storage_failed",
+        "message": "The owner-only file store holds gateway keys and GitHub App keys only.",
+        "status": 500,
         "valueShown": false,
         "sent": "listener-trigger-1"
       },
@@ -273,7 +269,9 @@
         "valueShown": false
       },
       "loopback": {
-        "status": 200,
+        "code": "authentication_failed",
+        "message": "Local authentication failed.",
+        "status": 401,
         "valueShown": false
       }
     },
@@ -459,7 +457,9 @@
           "port": 41002
         },
         "method": "node.reach.confirm",
-        "replayed": false
+        "receiptId": "receipt_00000000000000000000000000000053",
+        "replayed": false,
+        "revision": "1"
       }
     },
     "routine": "routine_000000000000000000000000000000c3",
@@ -477,7 +477,7 @@
               "connections": [
                 {
                   "appId": 1234567,
-                  "connectionId": "connection_000000000000000000000000000000f6",
+                  "connectionId": "githubconn_000000000000000000000000000000f6",
                   "createdAt": "2026-12-18T02:00:00.000Z",
                   "installationId": 7654321,
                   "name": "listener-gh",
@@ -687,7 +687,7 @@
                   "receiptId": "receipt_00000000000000000000000000000055",
                   "state": "succeeded",
                   "target": {
-                    "id": "connection_000000000000000000000000000000f6",
+                    "id": "githubconn_000000000000000000000000000000f6",
                     "type": "github_connection"
                   }
                 },
@@ -758,17 +758,6 @@
                   }
                 },
                 {
-                  "commandId": "listener-trigger-1",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
-                  "method": "routine.trigger.create.confirm",
-                  "receiptId": "receipt_0000000000000000000000000000005a",
-                  "state": "succeeded",
-                  "target": {
-                    "id": "trigger_000000000000000000000000000000d4",
-                    "type": "routine_trigger"
-                  }
-                },
-                {
                   "commandId": "listener-reach-1",
                   "createdAt": "2026-12-18T02:00:00.000Z",
                   "method": "node.reach.confirm",
@@ -795,20 +784,7 @@
             "command": "routine.trigger.list",
             "result": {
               "method": "routine.trigger.list",
-              "triggers": [
-                {
-                  "confirmedBy": "actor_local_user",
-                  "createdAt": "2026-12-18T02:00:00.000Z",
-                  "filters": [],
-                  "id": "trigger_000000000000000000000000000000d4",
-                  "ratePerMinute": 6,
-                  "revision": "1",
-                  "routineId": "routine_000000000000000000000000000000c3",
-                  "schemaVersion": "maia.routine-trigger/v1",
-                  "state": "active",
-                  "updatedAt": "2026-12-18T02:00:00.000Z"
-                }
-              ]
+              "triggers": []
             }
           }
         }
