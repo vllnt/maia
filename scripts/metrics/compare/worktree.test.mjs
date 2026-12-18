@@ -154,3 +154,40 @@ void test("the base install and build run under umask 022, and the caller's umas
   assert.deepEqual(readFileSync(record, "utf8"), "0022\n0022\n");
   assert.equal(process.umask(0o002), 0o002, "the caller's umask");
 });
+
+/** A base checkout that pins `node` with engine-strict on, as the workspace does. @param {import("node:test").TestContext} context @param {string} node */
+const pinnedBase = (context, node) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-base-engine-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  writeFileSync(
+    join(root, "package.json"),
+    `${JSON.stringify({ engines: { node }, name: "fixture", private: true })}\n`,
+  );
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "engineStrict: true\n");
+  return root;
+};
+
+void test("a base that pins another Node installs and builds under the candidate's Node, and says so", (context) => {
+  const root = pinnedBase(context, "0.0.1");
+  const note = prepareBaseWorktree(root, {
+    build: false,
+    cacheDirectory: join(root, ".cache"),
+  });
+  assert.ok(existsSync(join(root, "node_modules")));
+  assert.equal(
+    note,
+    `the base pins Node 0.0.1 and ran under Node ${process.versions.node}, the candidate's, with engine-strict off for its install`,
+  );
+});
+
+void test("a base on the candidate's Node installs with engine-strict on and adds no note", (context) => {
+  const root = pinnedBase(context, process.versions.node);
+  const note = prepareBaseWorktree(root, {
+    build: false,
+    cacheDirectory: join(root, ".cache"),
+  });
+  assert.ok(existsSync(join(root, "node_modules")));
+  assert.equal(note, undefined);
+});

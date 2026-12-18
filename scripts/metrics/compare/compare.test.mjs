@@ -100,6 +100,32 @@ void test("stores the comparison, writes the job summary and fails on a failing 
   );
 });
 
+void test("records that the base ran under the candidate's Node", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-compare-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const summary = join(root, "summary.md");
+  writeFileSync(summary, "");
+  const baseRuntime = "the base pins Node 0.0.1 and ran under Node 24.24.0";
+  const environment = { ["GITHUB_STEP_SUMMARY"]: summary };
+  assert.equal(
+    reportComparison(
+      { ...comparison("unchanged"), baseRuntime },
+      { environment, root },
+    ),
+    0,
+  );
+  const stored = /** @type {{ base: { runtime?: string } }} */ (
+    /** @type {unknown} */ (readStored(root))
+  );
+  assert.equal(stored.base.runtime, baseRuntime);
+  assert.match(
+    readFileSync(summary, "utf8"),
+    /Base: the base pins Node 0\.0\.1/u,
+  );
+});
+
 /** @param {string} key @param {string} metric */
 const row = (key, metric) => ({
   base: 1,

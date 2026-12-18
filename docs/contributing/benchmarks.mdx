@@ -2473,7 +2473,9 @@ A new field or meaning needs `maia.metrics/v2`.
   `--keep-worktree` always measures the base, so the worktree is there to
   inspect. A base worktree is installed and built under umask 022, with group
   and world write access removed after the install, whatever the caller's
-  umask. A run with any other suite never uses it: wall time compares
+  umask. A base whose `engines.node` names another Node installs and runs
+  under this checkout's Node, with engine-strict off for that one install,
+  and the report and its comparison file say so. A run with any other suite never uses it: wall time compares
   on one machine in one run only, and coverage runs tests, whose outcome can
   depend on the host. Deleting the directory loses nothing.
 - **In CI:** each passing `metrics` job of a push to main uploads its
