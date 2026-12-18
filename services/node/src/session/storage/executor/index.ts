@@ -20,4 +20,4 @@ export {
   requireHostAccount,
   selectExecutorConnection,
 } from "./selection.js";
-export { makeInPlaceSwitchOps, sessionHasGoal } from "./switch.js";
+export { makeInPlaceSwitchOps } from "./switch.js";

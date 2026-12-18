@@ -40,8 +40,6 @@ import {
   type PreviewProofs,
 } from "../preview-proof/index.js";
 
-import { readSessionStopRevision } from "./activation-record.js";
-import { sessionHasGoal } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -432,16 +430,31 @@ const refuseFencedStop = (
   database: DatabaseSync,
   current: StoredSession,
 ): void => {
-  const live =
-    current.state === "running" ||
-    current.state === "starting" ||
-    current.state === "recovering";
-  const stopRevision = readSessionStopRevision(database, current.id) ?? "0";
-  if (live && BigInt(stopRevision) >= BigInt(current.revision))
+  const fenced = database
+    .prepare(
+      `SELECT 1 FROM sessions WHERE session_id = ?
+         AND state IN ('running', 'starting', 'recovering')
+         AND COALESCE(stop_revision, 0) >= revision`,
+    )
+    .get(current.id);
+  if (fenced !== undefined)
     throw conflict(
       "The Session is stopping for another switch; retry once it settles.",
     );
 };
+
+/** The Goal a switch carries, as every in-place switch's receipt names it. */
+const goalCarried = (
+  database: DatabaseSync,
+  { id }: StoredSession,
+): Readonly<Record<string, unknown>> =>
+  database
+    .prepare(
+      "SELECT 1 FROM session_goals WHERE session_id = ? AND text IS NOT NULL",
+    )
+    .get(id) === undefined
+    ? {}
+    : { goalCarried: true };
 
 /** A model switch's result in the shape of every in-place switch's. */
 const modelSwitchResult = (
@@ -477,8 +490,7 @@ export const switchSessionModel = (
     database,
     edit: {
       ...settingsEdit(input.parameters),
-      besideSession: (database, next) =>
-        sessionHasGoal(database, next.id) ? { goalCarried: true } : {},
+      besideSession: goalCarried,
       method: "session.switch.confirm",
       noun: "model switch",
       parse: (value) => modelSwitchResult(value, input.parameters.sessionId),

@@ -144,8 +144,7 @@ const grantOf = (s: pr.StoredSession) => ({
   hostAuthority: s.containment !== undefined,
   ...(s.permission ? { permission: s.permission } : {}),
 });
-/** Whether the Session has a Goal, which a switch carries to its next binding. */
-export const sessionHasGoal = (db: Db, id: string): boolean =>
+const hasGoal = (db: Db, id: string) =>
   q1(
     db,
     "SELECT 1 FROM session_goals WHERE session_id=? AND text IS NOT NULL",
@@ -445,7 +444,7 @@ const switchRecord = (
 
 const writeSwitch = (db: Db, input: CommitInput, ctx: Context) => {
   const st = validate(db, input, ctx);
-  const goalCarried = sessionHasGoal(db, st.s.id);
+  const goalCarried = hasGoal(db, st.s.id);
   applyRows(db, input, { ...st, at: ctx.at, deps: ctx.deps });
   const session = pr.projectStoredSession(ctx.deps.readSession(db, st.s.id));
   const record = switchRecord(input, st, { goalCarried, session });
@@ -560,7 +559,7 @@ export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
       }),
     preview: (input: InPlaceSwitchInput) =>
       run("Switch preview failed.", (at) => ({
-        goalCarried: sessionHasGoal(db, validate(db, input, ctx(at)).s.id),
+        goalCarried: hasGoal(db, validate(db, input, ctx(at)).s.id),
       })),
     replay: (input: ReplayInput) =>
       run("Switch replay failed.", () => replayTx(db, input)),
