@@ -95,14 +95,7 @@ const watchedGates = gateJobs.filter((name) => name !== "metrics");
 /** The job that cancels the run when its gate fails, after that gate ends. */
 const watcherJobs = watchedGates.map((name) => `cancel-after-${name}`);
 /** Jobs that run change-scope and so need the history back to the base. */
-const scopedJobs = new Set([
-  "scope",
-  "lint",
-  "quality",
-  "test",
-  "test-node",
-  "test-web",
-]);
+const scopedJobs = new Set(["scope", "lint", "quality", "test", "test-web"]);
 /** The jobs that run package tests, each from its matrix command. */
 const testJobs = ["test", "test-node", "test-web"];
 /**
@@ -1107,7 +1100,7 @@ void test("the Node shards build their packages without the shard argument, then
   // task without its build, so the same job builds the same packages first.
   const job = workflowJob("test-node");
   const build = String(workflowStep(job, "Build the Node's packages").run);
-  assert.equal(build, `${scopeScript} --include @maiaos/node turbo run build`);
+  assert.equal(build, "pnpm exec turbo run build --filter=@maiaos/node");
   assert.equal(
     workflowStep(job, "Run package tests").run,
     "${{ matrix.command }}",
@@ -1120,9 +1113,62 @@ void test("the Node shards build their packages without the shard argument, then
   ];
   assert.deepEqual(stepOrder("test-node", order), order);
   matrixEntries("test-node").forEach(({ command }) => {
-    const [scope, tasks] = String(command).split(" turbo run ");
-    assert.equal(`${String(scope)} turbo run build`, build);
-    assert.match(String(tasks), /^test --only -- --shard=\d+\/\d+$/u);
+    assert.match(
+      String(command),
+      /^pnpm exec turbo run test --only --filter=@maiaos\/node -- --shard=\d+\/\d+$/u,
+    );
+  });
+});
+
+/**
+ * Runs a step's shell command with `pnpm` and `node` replaced by stand-ins
+ * that record their arguments and exit 0, and returns the calls.
+ * @param {ReadonlyArray<string>} commands
+ */
+const dispatchedCalls = (commands) => {
+  const bin = mkdtempSync(`${tmpdir()}/maia-node-shard-`);
+  try {
+    ["node", "pnpm"].forEach((name) => {
+      writeFileSync(
+        `${bin}/${name}`,
+        `#!/bin/sh\nprintf '${name} %s\\n' "$*" >> "${bin}/calls"\n`,
+      );
+      chmodSync(`${bin}/${name}`, 0o755);
+    });
+    return commands.map((command) => {
+      writeFileSync(`${bin}/calls`, "");
+      const result = spawnSync("bash", ["-c", command], {
+        cwd: repositoryRoot,
+        env: { ...env, ["PATH"]: `${bin}:${String(env.PATH)}` },
+      });
+      assert.equal(result.status, 0, command);
+      return readFileSync(`${bin}/calls`, "utf8");
+    });
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
+};
+
+void test("a scheduled Node shard builds and runs its Vitest shard, whatever a second reading of the diff would select", () => {
+  // A failed scope job starts every shard (unknown-scope). A shard that read
+  // the diff again could select nothing and exit 0 before Turbo started, so
+  // the required result counted a shard that ran no test. The stand-in node
+  // exits 0, as change-scope does when it selects nothing; the commands must
+  // still reach Turbo's build and the shard's test task.
+  const build = String(
+    workflowStep(workflowJob("test-node"), "Build the Node's packages").run,
+  );
+  const shards = matrixEntries("test-node");
+  const calls = dispatchedCalls([
+    build,
+    ...shards.map(({ command }) => String(command)),
+  ]);
+  assert.equal(calls[0], "pnpm exec turbo run build --filter=@maiaos/node\n");
+  shards.forEach((_, index) => {
+    assert.equal(
+      calls[index + 1],
+      `pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=${String(index + 1)}/${String(shards.length)}\n`,
+    );
   });
 });
 
@@ -1196,7 +1242,9 @@ void test("the jobs that run change-scope read the base the scope job found", ()
     workflowStep(workflowJob("quality"), "Typecheck and build").env,
     { [baseVariable]: pushBase },
   );
-  ["lint", ...testJobs].forEach((name) => {
+  // The Node shards read no diff: their job's condition decides.
+  assert.equal(workflowJob("test-node").env, undefined);
+  ["lint", "test", "test-web"].forEach((name) => {
     assert.deepEqual(workflowJob(name).env, { [baseVariable]: pushBase });
   });
 });
@@ -1888,7 +1936,7 @@ void test("test shards together run exactly the pnpm test gate", () => {
   nodeShards.forEach((command, index) => {
     assert.equal(
       command,
-      `${scopeScript} --include @maiaos/node turbo run test --only -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
+      `pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
     );
   });
   const shards = testJobs

@@ -581,31 +581,29 @@ jobs:
     # 4 minutes of Vitest time.
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
       # A pull request stops the other shards at the first failure; main runs them all.
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
           - shard: node 1/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=1/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=1/9
           - shard: node 2/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=2/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=2/9
           - shard: node 3/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=3/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=3/9
           - shard: node 4/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=4/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=4/9
           - shard: node 5/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=5/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=5/9
           - shard: node 6/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=6/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=6/9
           - shard: node 7/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=7/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=7/9
           - shard: node 8/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=8/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=8/9
           - shard: node 9/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test --only -- --shard=9/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=9/9
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -668,9 +666,12 @@ jobs:
       # Turbo hashes a run's pass-through arguments into every task of the
       # run, so a build inside the sharded test command would never match
       # the cache (run 50198148957). The packages build here, without them,
-      # and the shard command runs the test task alone (--only).
+      # and the shard command runs the test task alone (--only). Neither
+      # decides the scope again: the job's condition already did, and when
+      # the scope job failed, a second reading of the diff could select
+      # nothing and pass the shard without running Vitest.
       - name: Build the Node's packages
-        run: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run build
+        run: pnpm exec turbo run build --filter=@maiaos/node
       - name: Run package tests
         # The Session browser tests fail instead of skipping without Chromium.
         env:
