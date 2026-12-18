@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import console from "node:console";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -1806,30 +1807,107 @@ void test("the turbo mode runs selected packages and skips an empty selection", 
   }
 });
 
-void test("an unknown scope runs every package the options allow, and refuses options that leave none", (context) => {
+/**
+ * The fixture workspace with probe tasks that append their package's name to
+ * `log`, so a test reads which packages Turbo ran; `failing` names a package
+ * whose probe exits 3.
+ * @param {string} log @param {string} [failing]
+ */
+const createProbeWorkspace = (log, failing = "") => {
   const root = createWorkspace();
-  const messages = collectInfo(context);
+  ["a", "b", "c"].forEach((name) => {
+    const exit = name === failing ? "; process.exit(3)" : "";
+    put(
+      root,
+      `packages/${name}/package.json`,
+      JSON.stringify({
+        dependencies: name === "b" ? { a: "workspace:*" } : {},
+        name,
+        scripts: {
+          probe: `node -e "require('node:fs').appendFileSync('${log}', '${name}.')${exit}"`,
+        },
+        version: "0.0.0",
+      }),
+    );
+  });
+  commitAll(root, "probe");
+  return root;
+};
+
+/**
+ * Runs `change-scope.mjs --base main <options> turbo run probe` in a probe
+ * workspace and returns its exit code and the packages that ran, sorted.
+ * @param {Readonly<{ change?: string; environment: Readonly<NodeJS.ProcessEnv>; failing?: string; options: ReadonlyArray<string> }>} input
+ */
+const probeRun = ({ change, environment, failing, options }) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-probe-log-"));
+  const log = join(directory, "ran");
+  const root = createProbeWorkspace(log, failing);
   try {
-    // Nothing changed since main, so the diff alone selects no package.
-    const run = (/** @type {ReadonlyArray<string>} */ options) =>
-      runChangeScope({
-        arguments_: ["--base", "main", ...options, "turbo", "run", "probe"],
-        environment: { [unknownScopeVariable]: "true" },
-        root,
-      });
-    assert.equal(run(["--exclude", "c"]), 0);
-    assert.doesNotMatch(messages.join("\n"), /Skipping turbo/u);
-    assert.match(
-      messages.join("\n"),
-      /every package \(the scope job did not succeed\)/u,
-    );
-    assert.throws(
-      () => run(["--include", "d"]),
-      /turbo run probe: its --include and --exclude options leave no workspace package/u,
-    );
+    if (change !== undefined) put(root, change, "export {};\n");
+    const status = runChangeScope({
+      arguments_: ["--base", "main", ...options, "turbo", "run", "probe"],
+      environment,
+      root,
+    });
+    const ran = existsSync(log) ? readFileSync(log, "utf8") : "";
+    return { ran: ran.split(".").filter(Boolean).toSorted(), status };
   } finally {
     rmSync(root, { force: true, recursive: true });
+    rmSync(directory, { force: true, recursive: true });
   }
+};
+
+void test("an unknown scope runs Turbo for exactly the packages the options allow, with nothing changed", (context) => {
+  const messages = collectInfo(context);
+  const unknown = { [unknownScopeVariable]: "true" };
+  assert.deepEqual(probeRun({ environment: unknown, options: [] }), {
+    ran: ["a", "b", "c"],
+    status: 0,
+  });
+  assert.deepEqual(
+    probeRun({ environment: unknown, options: ["--exclude", "c"] }),
+    { ran: ["a", "b"], status: 0 },
+  );
+  assert.deepEqual(
+    probeRun({ environment: unknown, options: ["--include", "c"] }),
+    { ran: ["c"], status: 0 },
+  );
+  assert.doesNotMatch(messages.join("\n"), /Skipping turbo/u);
+  assert.match(
+    messages.join("\n"),
+    /every package \(the scope job did not succeed\)/u,
+  );
+});
+
+void test("a known scope runs no task for an empty diff and the changed package alone for a change", (context) => {
+  collectInfo(context);
+  [{}, { [unknownScopeVariable]: "false" }].forEach((environment) => {
+    assert.deepEqual(probeRun({ environment, options: [] }), {
+      ran: [],
+      status: 0,
+    });
+    assert.deepEqual(
+      probeRun({ change: "packages/c/index.js", environment, options: [] }),
+      { ran: ["c"], status: 0 },
+    );
+  });
+});
+
+void test("a failing package task fails the job, and options that leave no package throw", (context) => {
+  collectInfo(context);
+  const unknown = { [unknownScopeVariable]: "true" };
+  const failed = probeRun({
+    environment: unknown,
+    failing: "a",
+    options: ["--exclude", "c"],
+  });
+  assert.notEqual(failed.status, 0);
+  assert.ok(failed.ran.includes("a"), failed.ran.join(", "));
+  assert.throws(
+    () => probeRun({ environment: unknown, options: ["--include", "d"] }),
+    /turbo run probe: its --include and --exclude options leave no workspace package/u,
+  );
 });
 
 void test("every package's scope hands Turbo each allowed package, and no package's scope nothing", () => {

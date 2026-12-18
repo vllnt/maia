@@ -27,15 +27,13 @@ import { titleVariable } from "./change-guard.mjs";
 import {
   baseVariable,
   changedPathsFor,
-  filteredTurboArguments,
   jobScope,
-  listWorkspacePackages,
   mergeGroupBaseVariable,
   parseScopeArguments,
   planForPaths,
+  resolveChangeScope,
   runGit,
   scopedTurboArguments,
-  selectPackages,
   unknownScopeVariable,
 } from "./change-scope.mjs";
 
@@ -1250,6 +1248,60 @@ const turboUnder = ({ command, variables }, result) => {
   };
 };
 
+/**
+ * The workspace's package names, listed by hand from pnpm-workspace.yaml's
+ * globs (apps/*, packages/* and services/* but the two prototypes), so the
+ * expected sets do not come from change-scope's own listing.
+ */
+const handListedPackages = () =>
+  runGit(repositoryRoot, [
+    "ls-files",
+    "--",
+    ":(glob)apps/*/package.json",
+    ":(glob)packages/*/package.json",
+    ":(glob)services/*/package.json",
+  ])
+    .stdout.split("\n")
+    .filter(
+      (path) => path !== "" && !/^services\/[\w-]+-prototype\//u.test(path),
+    )
+    .map((path) =>
+      String(
+        requireRecord(
+          /** @type {unknown} */ (
+            JSON.parse(readFileSync(`${repositoryRoot}/${path}`, "utf8"))
+          ),
+        ).name,
+      ),
+    )
+    .toSorted();
+
+/**
+ * A job's Turbo words and the packages it may run, read by hand from its
+ * command: every package, the `--include` ones, or all but the `--exclude` ones.
+ * @param {string} command @param {ReadonlyArray<string>} packages
+ */
+const expectedRun = (command, packages) => {
+  const words = command.split(" ");
+  const options = words.slice(
+    words.indexOf("scripts/quality/change-scope.mjs") + 1,
+    words.indexOf("turbo"),
+  );
+  const named = (/** @type {string} */ flag) =>
+    options.filter((_, index) => options[index - 1] === flag);
+  const include = named("--include");
+  const exclude = named("--exclude");
+  const filtered = include.length > 0 || exclude.length > 0;
+  return {
+    filters: filtered
+      ? (include.length > 0 ? include : packages)
+          .filter((name) => !exclude.includes(name))
+          .toSorted()
+      : [],
+    tasks: words.slice(words.indexOf("turbo") + 1),
+  };
+};
+
 void test("after a failed scope job, every job that reads the change again runs every package its options allow", () => {
   // Such a job read a diff that could select no package and pass with no
   // task run. MAIA_SCOPE_UNKNOWN makes change-scope select every package.
@@ -1258,26 +1310,68 @@ void test("after a failed scope job, every job that reads the change again runs 
     jobs.map(({ name }) => name),
     ["lint", "lint", "test", "test-web", "quality"],
   );
-  const allNames = listWorkspacePackages(repositoryRoot, []).map(
-    ({ name }) => name,
-  );
+  const packages = handListedPackages();
+  ["@maiaos/cli", "@maiaos/node", "@maiaos/web"].forEach((name) => {
+    assert.ok(packages.includes(name), name);
+  });
   jobs.forEach((job) => {
     // With a scope, the same diff selects nothing: the job skips Turbo.
     assert.equal(turboUnder(job, "success").turbo, undefined, job.command);
-    unknownScopeResults.forEach((result) => {
-      const { options, turbo } = turboUnder(job, result);
-      const every = selectPackages(
-        { kind: "all", reason: "" },
-        { allNames, exclude: options.exclude, include: options.include },
-      );
-      assert.ok(every.all || every.names.length > 0, job.command);
+    const expected = expectedRun(job.command, packages);
+    [...unknownScopeResults, "skipped"].forEach((result) => {
+      const turbo = [...(turboUnder(job, result).turbo ?? [])];
+      const filters = turbo.filter((word) => word.startsWith("--filter="));
       assert.deepEqual(
-        turbo,
-        filteredTurboArguments(options.turboArguments, every),
+        {
+          filters: filters.map((word) => word.slice(9)).toSorted(),
+          tasks: turbo.filter((word) => !filters.includes(word)),
+        },
+        expected,
         `${job.command}: scope ${result}`,
       );
     });
   });
+});
+
+void test("each such job reads the scope job's result: unknown unless it succeeded, and then its base", () => {
+  const base = "c".repeat(40);
+  rescopedCommands().forEach(({ command, variables }) => {
+    const unknown = variables[unknownScopeVariable];
+    [...unknownScopeResults, "skipped", "success"].forEach((result) => {
+      assert.equal(
+        evaluateCondition(unknown, { ["needs.scope.result"]: result }, false),
+        result !== "success",
+        `${command}: scope ${result}`,
+      );
+    });
+    // A merge group's job reuses the base the scope job chose.
+    assert.equal(
+      evaluateEither(
+        String(variables[baseVariable]),
+        baseContext("merge_group", base),
+      ),
+      base,
+      command,
+    );
+  });
+});
+
+void test("after a scope job that succeeded, a job selects what the scope job's plan selects for the same base", () => {
+  const parent = runGit(repositoryRoot, ["rev-parse", "HEAD~1"]);
+  if (parent.status !== 0) return;
+  const environment = {
+    [baseVariable]: parent.stdout.trim(),
+    ["GITHUB_EVENT_NAME"]: "merge_group",
+    [unknownScopeVariable]: "false",
+  };
+  assert.deepEqual(
+    jobScope({
+      changes: changedPathsFor({ environment, root: repositoryRoot }),
+      environment,
+      root: repositoryRoot,
+    }),
+    resolveChangeScope({ environment, root: repositoryRoot }),
+  );
 });
 
 void test("a push to main saves a missed Session browser key from the quality job", () => {
