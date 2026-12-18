@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import { Effect, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, Option, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { refuse, type ReleaseLayout } from "./layout.js";
@@ -85,9 +85,43 @@ const recordText = (path: string) =>
     ),
   );
 
-/** Every update record, oldest expiry first. A missing folder holds none. */
+/**
+ * `updates/` by its device and inode, or "missing" when nothing is there.
+ * A link or anything but a folder fails.
+ */
+const folderMark = (directory: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const found = yield* fileSystem.lstat(directory).pipe(
+      Effect.map(Option.some),
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeedNone
+          : Effect.fail(error),
+      ),
+      Effect.mapError(failedTo("inspect updates/")),
+    );
+    if (Option.isNone(found)) return "missing";
+    const { dev, ino, type } = found.value;
+    if (type !== "Directory" || Option.isNone(ino)) {
+      return yield* Effect.fail(
+        refuse(
+          "updates/ is a symbolic link or not a folder; Maia does not follow links in its home.",
+        ),
+      );
+    }
+    return `${String(dev)}:${String(ino.value)}`;
+  });
+
+/**
+ * Every update record, oldest expiry first. A missing folder holds none.
+ * `updates/` must be the same folder, by device and inode, before its
+ * listing and after it reads its last record, so a folder swapped for a
+ * link meanwhile fails instead of lending its records.
+ */
 export const listUpdates = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
+    const before = yield* folderMark(layout.updatesDirectory);
     const names = (yield* namesIn(layout.updatesDirectory)).filter((name) =>
       RECORD_FILE.test(name),
     );
@@ -96,6 +130,13 @@ export const listUpdates = (layout: ReleaseLayout) =>
         Effect.flatMap(decodeRecord),
       ),
     );
+    if ((yield* folderMark(layout.updatesDirectory)) !== before) {
+      return yield* Effect.fail(
+        refuse(
+          "updates/ changed while Maia read its records; Maia does not follow links in its home.",
+        ),
+      );
+    }
     return records.toSorted(
       (left, right) =>
         left.expiresAt.localeCompare(right.expiresAt) ||

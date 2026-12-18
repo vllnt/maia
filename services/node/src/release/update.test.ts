@@ -46,8 +46,8 @@ import {
 import { type Actor, listUpdates, writeUpdate } from "./update-record.js";
 import { useRelease, withProfileLock } from "./use.js";
 
-// Each test installs and selects a release through real child processes: about 1 s idle, 5 s under gate load.
-vi.setConfig({ testTimeout: 20_000 });
+// Each test installs and selects a release through real child processes: about 1 s idle; the slowest takes about 16 s at load 9.
+vi.setConfig({ testTimeout: 40_000 });
 
 const ACTOR: Actor = { name: "tester", uid: 501 };
 const INTRUDER: Actor = { name: "intruder", uid: 502 };
@@ -218,6 +218,50 @@ const swappingAfterListing = (
     ).pipe(Layer.provide(NodeFileSystem.layer)),
     spawnerLayer,
   );
+
+/**
+ * The real file system, except that `updates/` becomes a link to
+ * `swapTo.outside` at its first listing: `before` the listing reads it,
+ * or `after`.
+ */
+const swappingUpdates = (
+  world: ReleaseWorld,
+  swapTo: { readonly outside: string; readonly when: "after" | "before" },
+  state: { swapped: boolean },
+) => {
+  const updates = world.layout.updatesDirectory;
+  const swap = (real: FileSystem.FileSystem) => {
+    if (state.swapped) return Effect.void;
+    state.swapped = true;
+    return real
+      .rename(updates, join(world.ambientHome, "updates-aside"))
+      .pipe(Effect.andThen(real.symlink(swapTo.outside, updates)));
+  };
+  return Layer.mergeAll(
+    Layer.effect(
+      FileSystem.FileSystem,
+      FileSystem.FileSystem.use((real) =>
+        Effect.succeed<FileSystem.FileSystem>({
+          ...real,
+          readDirectory: (path, options) => {
+            if (path === updates && swapTo.when === "before") {
+              return swap(real).pipe(
+                Effect.andThen(real.readDirectory(path, options)),
+              );
+            }
+            if (path === updates) {
+              return real
+                .readDirectory(path, options)
+                .pipe(Effect.tap(() => swap(real)));
+            }
+            return real.readDirectory(path, options);
+          },
+        }),
+      ),
+    ).pipe(Layer.provide(NodeFileSystem.layer)),
+    spawnerLayer,
+  );
+};
 
 const recordsOf = (world: ReleaseWorld) =>
   listUpdates(world.layout).pipe(Effect.provide(platformLayer));
@@ -445,6 +489,41 @@ layer(platformLayer)("maia-node release update", (it) => {
         expect(report.skipped).toContain(
           "An update record cannot be read safely",
         );
+        expect(report.removed).toEqual([]);
+        expect(before).toContain(NIGHTLY_2);
+        expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
+      }),
+  );
+
+  it.effect.each([{ when: "before" as const }, { when: "after" as const }])(
+    "updates/ swapped for a link $when its listing keeps everything",
+    ({ when }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { world } = yield* abandonedOutside;
+        const empty = join(world.ambientHome, "empty-updates");
+        yield* fileSystem.makeDirectory(empty);
+        const state = { swapped: false };
+        const before = yield* names(world.layout.versionsDirectory);
+
+        const report = yield* pruneVersions(world.layout, {
+          command: [],
+          facts: homeFacts(world.layout, listUpdates),
+        }).pipe(
+          Effect.provide(
+            swappingUpdates(
+              world,
+              {
+                outside: when === "before" ? empty : world.ambientHome,
+                when,
+              },
+              state,
+            ),
+          ),
+        );
+
+        expect(state.swapped).toBe(true);
+        expect(report.skipped).toContain("updates/");
         expect(report.removed).toEqual([]);
         expect(before).toContain(NIGHTLY_2);
         expect(yield* names(world.layout.versionsDirectory)).toEqual(before);
