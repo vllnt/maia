@@ -1103,10 +1103,14 @@ void test("the Node test shards restore the Session browser before they install 
 void test("the Node shards build their packages without the shard argument, then run the test task alone", () => {
   // Turbo hashes a run's pass-through arguments into every task of the run,
   // so a build inside the sharded command never matched the cache the
-  // quality job saves (run 50198148957).
+  // quality job saves (run 50198148957). The shard command runs the test
+  // task without its build, so the same job builds the same packages first.
+  const job = workflowJob("test-node");
+  const build = String(workflowStep(job, "Build the Node's packages").run);
+  assert.equal(build, `${scopeScript} --include @maiaos/node turbo run build`);
   assert.equal(
-    workflowStep(workflowJob("test-node"), "Build the Node's packages").run,
-    `${scopeScript} --include @maiaos/node turbo run build`,
+    workflowStep(job, "Run package tests").run,
+    "${{ matrix.command }}",
   );
   const order = [
     "Restore Turborepo cache",
@@ -1116,7 +1120,9 @@ void test("the Node shards build their packages without the shard argument, then
   ];
   assert.deepEqual(stepOrder("test-node", order), order);
   matrixEntries("test-node").forEach(({ command }) => {
-    assert.match(String(command), / turbo run test --only -- --shard=/u);
+    const [scope, tasks] = String(command).split(" turbo run ");
+    assert.equal(`${String(scope)} turbo run build`, build);
+    assert.match(String(tasks), /^test --only -- --shard=\d+\/\d+$/u);
   });
 });
 
