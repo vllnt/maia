@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, normalize, relative } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 
 /**
  * The pre-commit hook lints the staged files CI lints: those inside a
- * directory that the `lint` script of the file's package passes to ESLint.
+ * target that the `lint` script of the file's package passes to ESLint and
+ * outside its ignore patterns.
  * A file CI never lints (a Vitest config outside `src`, for example) would
  * otherwise fail on rules CI does not apply to it.
  */
@@ -34,42 +35,84 @@ const valueOptions = new Set([
 ]);
 
 /**
- * A target as a directory: quotes and trailing slashes dropped, a glob cut
- * back to the directory before its first pattern segment.
- * @param {string} token
+ * One ESLint command of a lint script: the targets it lints and the
+ * `--ignore-pattern` globs it skips, each relative to the package.
+ * @typedef {Readonly<{ ignores: ReadonlyArray<string>; targets: ReadonlyArray<string> }>} EslintRun
  */
-const targetDirectory = (token) => {
-  const segments = token.replaceAll(/^["']|["']$/gu, "").split("/");
-  const firstPattern = segments.findIndex((segment) => /[*?[{]/u.test(segment));
-  const kept = (
-    firstPattern === -1 ? segments : segments.slice(0, firstPattern)
-  )
-    .filter((segment) => segment.length > 0)
-    .join("/");
-  return kept.length === 0 ? "." : kept;
-};
 
 /**
- * The directories an npm script passes to ESLint; a bare `eslint` lints `.`.
- * @param {string} script
- * @returns {ReadonlyArray<string>}
+ * A target or ignore pattern as ESLint reads it: quotes, a leading `./` and
+ * trailing slashes dropped.
+ * @param {string} token
  */
-export const eslintTargets = (script) =>
+const cleanPattern = (token) => {
+  const bare = token
+    .replaceAll(/^["']|["']$/gu, "")
+    .replace(/^\.\//u, "")
+    .replace(/\/+$/u, "");
+  return bare.length === 0 ? "." : bare;
+};
+
+/** @param {ReadonlyArray<string>} options */
+const ignorePatterns = (options) =>
+  options.flatMap((token, position) => {
+    if (token.startsWith("--ignore-pattern=")) {
+      return [cleanPattern(token.slice("--ignore-pattern=".length))];
+    }
+    return options[position - 1] === "--ignore-pattern"
+      ? [cleanPattern(token)]
+      : [];
+  });
+
+/**
+ * The ESLint commands of an npm script; a bare `eslint` lints `.`.
+ * @param {string} script
+ * @returns {ReadonlyArray<EslintRun>}
+ */
+export const eslintRuns = (script) =>
   script.split(/&&|\|\||[;|]/u).flatMap((command) => {
     const tokens = command.trim().split(/\s+/u);
     const index = tokens.findIndex(
       (token) => token === "eslint" || token.endsWith("/eslint"),
     );
     if (index === -1) return [];
-    const targets = tokens
-      .slice(index + 1)
+    const options = tokens.slice(index + 1);
+    const targets = options
       .filter(
-        (token, position, rest) =>
-          !token.startsWith("-") && !valueOptions.has(rest[position - 1] ?? ""),
+        (token, position) =>
+          !token.startsWith("-") &&
+          !valueOptions.has(options[position - 1] ?? ""),
       )
-      .map((token) => targetDirectory(token));
-    return targets.length === 0 ? ["."] : targets;
+      .map((token) => cleanPattern(token));
+    return [
+      {
+        ignores: ignorePatterns(options),
+        targets: targets.length === 0 ? ["."] : targets,
+      },
+    ];
   });
+
+/**
+ * Whether one ESLint pattern names a package-relative path: a glob that
+ * matches it, or a directory or file that holds it.
+ * @param {string} pattern @param {string} path
+ */
+const patternNames = (pattern, path) =>
+  /[*?[{]/u.test(pattern)
+    ? posix.matchesGlob(path, pattern)
+    : pattern === "." || path === pattern || path.startsWith(`${pattern}/`);
+
+/**
+ * Whether some ESLint command lints a package-relative path: one of its
+ * targets names the path and none of its ignore patterns does.
+ * @param {ReadonlyArray<EslintRun>} runs @param {string} path
+ */
+export const lintRunsCover = (runs, path) =>
+  runs.some(
+    ({ ignores, targets }) =>
+      targets.some((target) => patternNames(target, path)) &&
+      !ignores.some((pattern) => patternNames(pattern, path)),
+  );
 
 /**
  * The repository-relative directory of the nearest package.json above a
@@ -109,12 +152,10 @@ export const isLintedInCi = (root, path, readLintScript) => {
   const directory = owningPackageDirectory(root, path);
   const script = readLintScript(directory);
   if (script === undefined) return false;
-  return eslintTargets(script)
-    .map((target) => normalize(join(directory, target)))
-    .some(
-      (target) =>
-        target === "." || path === target || path.startsWith(`${target}/`),
-    );
+  return lintRunsCover(
+    eslintRuns(script),
+    directory === "" ? path : posix.relative(directory, path),
+  );
 };
 
 /** @param {string} root @param {string} directory @returns {ReadonlyArray<string>} */

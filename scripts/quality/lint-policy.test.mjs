@@ -13,11 +13,16 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { repositoryRoot } from "../dev/environment.mjs";
-import { runCommand, runIsolatedGit } from "../lib/process.mjs";
+import {
+  initializeFixtureRepository,
+  runCommand,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import {
   checkLintCoverage,
   checkLintPolicy,
+  coverageGrowth,
   inspectLintCoverage,
   inspectLintPolicy,
   sourceSizeLimitExceptions,
@@ -197,6 +202,93 @@ void test("names each tracked source that no lint run covers", () => {
     /no required lint run covers this file; add its directory to the lint script in packages\/sdk\/package\.json/u,
   );
   assert.match(findings[3] ?? "", /the lint script in package\.json/u);
+});
+
+const lintRunProbePaths = [
+  "packages/sdk/scripts/a.test.mjs",
+  "packages/sdk/scripts/build.mjs",
+  "packages/sdk/src/index.ts",
+  "packages/sdk/src/secret/bad.ts",
+  "packages/tool/tool.mjs",
+  "packages/tool/src/index.ts",
+  "packages/web/src/page.tsx",
+  "packages/web/build/page.ts",
+  "packages/node/src/a.ts",
+  "packages/node/src/a.test.ts",
+  "packages/node/src/deep/b.test.ts",
+];
+
+const lintRunProbeManifests = [
+  lintManifest("package.json", "eslint scripts --max-warnings 0"),
+  lintManifest(
+    "packages/sdk/package.json",
+    "eslint 'scripts/*.test.mjs' ./src --ignore-pattern 'src/secret/**' --max-warnings 0",
+  ),
+  lintManifest("packages/tool/package.json", "eslint '*.mjs' --max-warnings 0"),
+  lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
+  lintManifest(
+    "packages/node/package.json",
+    "eslint src --ignore-pattern '**/*.test.*' --max-warnings 0 && eslint 'src/**/*.test.*' --max-warnings 0",
+  ),
+];
+
+void test("follows a lint script's globs and ignore patterns", () => {
+  assert.deepEqual(
+    inspectLintCoverage(lintRunProbePaths, lintRunProbeManifests).map(
+      (message) => message.split(":")[0],
+    ),
+    [
+      "packages/sdk/scripts/build.mjs",
+      "packages/sdk/src/secret/bad.ts",
+      "packages/tool/src/index.ts",
+      "packages/web/build/page.ts",
+    ],
+  );
+});
+
+/** @param {string} root @param {Readonly<Record<string, number>>} inlineComments */
+const writeCoverageBaseline = (root, inlineComments) => {
+  mkdirSync(join(root, "scripts", "quality"), { recursive: true });
+  writeFileSync(
+    join(root, "scripts", "quality", "lint-coverage-baseline.json"),
+    JSON.stringify({ inlineComments, unlintedEntryFiles: [] }),
+  );
+};
+
+/** @param {string} base */
+const ciBase = (base) => ({
+  ["GITHUB_ACTIONS"]: "true",
+  ["KNOWN_FAILURES_BASE"]: base,
+});
+
+void test("fails coverage baseline growth and a CI base it cannot read", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-lint-coverage-growth-"));
+  try {
+    initializeFixtureRepository(root);
+    writeCoverageBaseline(root, {});
+    runIsolatedGit({ arguments: ["add", "--", "."], cwd: root });
+    runIsolatedGit({
+      arguments: ["commit", "--quiet", "-m", "base"],
+      cwd: root,
+    });
+    const base = runIsolatedGit({
+      arguments: ["rev-parse", "HEAD"],
+      cwd: root,
+    }).trim();
+    assert.deepEqual(coverageGrowth(root, ciBase(base)).findings, []);
+
+    writeCoverageBaseline(root, { "a.ts": 1 });
+    assert.match(
+      coverageGrowth(root, ciBase(base)).findings.join("\n"),
+      /^scripts\/quality\/lint-coverage-baseline\.json: "inlineComments › a\.ts" is new since the base/u,
+    );
+    assert.match(
+      coverageGrowth(root, ciBase("0".repeat(40))).findings.join("\n"),
+      /^Shrink-only baselines: the base 0{40} is not in this clone/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 /** @param {string} root @param {string} sdkLint */

@@ -22,7 +22,7 @@ import {
   listSourcePaths,
 } from "../eslint/source-organization/index.mjs";
 import { checkTestQuality } from "../eslint/test-quality/index.mjs";
-import { eslintTargets } from "../hooks/lint-coverage.mjs";
+import { eslintRuns, lintRunsCover } from "../hooks/lint-coverage.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -104,7 +104,7 @@ const profileImportPattern =
 const ignoreBlockPattern = /ignores\s*:\s*\[([^\]]*)\]/gu;
 const quotedValuePattern = /["']([^"']+)["']/gu;
 /** Build and test output directories an ESLint config may ignore. */
-const outputDirectories = String.raw`\.artifacts|\.cache|\.expo|\.next|\.next-dev|\.test-dist|dist|node_modules|out|playwright-report|test-results`;
+const outputDirectories = String.raw`\.artifacts|\.cache|\.expo|\.next|\.next-dev|\.test-dist|build|dist|node_modules|out|playwright-report|test-results`;
 /**
  * The tool entry files an ESLint config may ignore, so the lint coverage
  * check lists them: ESLint's and Vitest's own configs and generated framework
@@ -1161,12 +1161,12 @@ export const checkLintPolicy = ({
   );
 
 /**
- * @typedef {Readonly<{ manifest: string; prefix: string; targets: ReadonlyArray<string> }>} LintedPackage
+ * @typedef {Readonly<{ manifest: string; prefix: string; runs: ReadonlyArray<import("../hooks/lint-coverage.mjs").EslintRun> }>} LintedPackage
  */
 
 /**
- * Whether a lint run of the package that owns the path reaches it: under one
- * of its ESLint targets and outside build output.
+ * Whether a lint run of the package that owns the path reaches it: named by
+ * an ESLint target, outside that command's ignore patterns and build output.
  * @param {string} path @param {ReadonlyArray<LintedPackage>} packages
  */
 const lintOwner = (path, packages) => {
@@ -1177,14 +1177,12 @@ const lintOwner = (path, packages) => {
   const linted =
     owner !== undefined &&
     !outputDirectoryPattern.test(local) &&
-    owner.targets.some(
-      (target) => target === "." || local.startsWith(`${target}/`),
-    );
+    lintRunsCover(owner.runs, local);
   return { linted, manifest: owner?.manifest ?? "package.json" };
 };
 
 /**
- * Each package's directory prefix and ESLint targets.
+ * Each package's directory prefix and ESLint commands.
  * @param {ReadonlyArray<PolicyEntry>} manifests @returns {Array<LintedPackage>}
  */
 const lintPackages = (manifests) =>
@@ -1193,7 +1191,7 @@ const lintPackages = (manifests) =>
     return {
       manifest: entry.path,
       prefix: directory === "." ? "" : `${directory}/`,
-      targets: eslintTargets(parseManifest(entry).scripts?.lint ?? ""),
+      runs: eslintRuns(parseManifest(entry).scripts?.lint ?? ""),
     };
   });
 
@@ -1290,12 +1288,15 @@ export const readCoverageBaseline = (root) => {
   if (
     typeof inlineComments !== "object" ||
     inlineComments === null ||
-    !Object.values(inlineComments).every(Number.isInteger) ||
+    Array.isArray(inlineComments) ||
+    !Object.values(inlineComments).every(
+      (count) => Number.isInteger(count) && count > 0,
+    ) ||
     !Array.isArray(unlintedEntryFiles) ||
     !unlintedEntryFiles.every((path) => typeof path === "string")
   ) {
     throw new Error(
-      `${coverageBaselinePath} must hold an inlineComments object of counts and an unlintedEntryFiles array of paths.`,
+      `${coverageBaselinePath} must hold an inlineComments object of positive counts and an unlintedEntryFiles array of paths.`,
     );
   }
   return {
@@ -1401,12 +1402,15 @@ export const checkRuleLedgers = (root) => {
 
 /**
  * The coverage baseline's growth since the comparison base, from the
- * baseline growth check, so an added entry or a raised count fails here too.
- * @param {string} root
+ * baseline growth check, so an added entry or a raised count fails here too,
+ * as does a CI base the clone cannot compare with.
+ * @param {string} root @param {NodeJS.ProcessEnv} [environment]
  */
-const coverageGrowth = (root) => ({
-  findings: checkComparisonBase(root, process.env).findings.filter((message) =>
-    message.startsWith(`${coverageBaselinePath}:`),
+export const coverageGrowth = (root, environment = process.env) => ({
+  findings: checkComparisonBase(root, environment).findings.filter(
+    (message) =>
+      message.startsWith(`${coverageBaselinePath}:`) ||
+      message.startsWith("Shrink-only baselines:"),
   ),
   summary: [],
 });

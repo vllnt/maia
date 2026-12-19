@@ -262,8 +262,9 @@ sources. Do not disable the rules inline, downgrade them or ignore source trees.
 the next lint steps delete: each file's count of inline ESLint comments, so a new
 comment in a listed file fails, and the unlinted tool entry files below.
 
-Every tracked JavaScript and TypeScript file must sit under an ESLint target of
-its package's `lint` script (the root's for `scripts/`) and outside build
+Every tracked JavaScript and TypeScript file must be named by an ESLint target
+(a directory, file or glob) of its package's `lint` script (the root's for
+`scripts/`), outside that command's `--ignore-pattern` globs and outside build
 output. The tool entry files a config may ignore (`eslint.config.mjs`,
 `vitest.config.mjs`, `vitest.runner.mjs` and the generated `expo-env.d.ts` and
 `next-env.d.ts`) count as unlinted, and only those in the baseline's

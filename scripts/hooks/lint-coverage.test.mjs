@@ -13,34 +13,53 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
-  eslintTargets,
+  eslintRuns,
   isLintedInCi,
+  lintRunsCover,
   owningPackageDirectory,
   packageLintScripts,
   unbuiltDependencies,
 } from "./lint-coverage.mjs";
 
-void test("reads the directories a lint script passes to ESLint", () => {
-  assert.deepEqual(eslintTargets("eslint src scripts --max-warnings 0"), [
-    "src",
-    "scripts",
+void test("reads each ESLint command's targets and ignore patterns", () => {
+  assert.deepEqual(eslintRuns("eslint src scripts --max-warnings 0"), [
+    { ignores: [], targets: ["src", "scripts"] },
   ]);
-  assert.deepEqual(eslintTargets("eslint . --max-warnings 0"), ["."]);
   assert.deepEqual(
-    eslintTargets(
+    eslintRuns(
       "pnpm lint:policy && eslint scripts --max-warnings 0 && turbo run lint",
     ),
-    ["scripts"],
+    [{ ignores: [], targets: ["scripts"] }],
   );
-  assert.deepEqual(eslintTargets("node_modules/.bin/eslint --fix"), ["."]);
-  assert.deepEqual(eslintTargets("tsc --noEmit"), []);
+  assert.deepEqual(eslintRuns("node_modules/.bin/eslint --fix"), [
+    { ignores: [], targets: ["."] },
+  ]);
+  assert.deepEqual(eslintRuns("tsc --noEmit"), []);
   assert.deepEqual(
-    eslintTargets(
-      "eslint --max-warnings 0 -c eslint.config.mjs src/ 'lib/**/*.ts'",
+    eslintRuns(
+      "eslint --max-warnings 0 -c eslint.config.mjs ./src/ 'lib/**/*.ts' --ignore-pattern 'src/gen/**' --ignore-pattern=\"*.d.ts\"",
     ),
-    ["src", "lib"],
+    [{ ignores: ["src/gen/**", "*.d.ts"], targets: ["src", "lib/**/*.ts"] }],
   );
-  assert.deepEqual(eslintTargets('eslint "**/*.mjs" --cache'), ["."]);
+});
+
+void test("lints a path some command targets and does not ignore", () => {
+  const runs = eslintRuns(
+    "eslint src --ignore-pattern '**/*.test.*' && eslint 'src/**/*.test.*' 'scripts/*.mjs'",
+  );
+  /** @type {ReadonlyArray<readonly [string, boolean]>} */
+  const cases = [
+    ["src/a.ts", true],
+    ["src/a.test.ts", true],
+    ["src/deep/b.test.ts", true],
+    ["scripts/build.mjs", true],
+    ["scripts/nested/build.mjs", false],
+    ["scripts/build.ts", false],
+    ["vitest.config.mjs", false],
+  ];
+  cases.forEach(([path, linted]) => {
+    assert.equal(lintRunsCover(runs, path), linted, path);
+  });
 });
 
 void test("lints a staged file exactly when CI lints it", () => {
@@ -50,6 +69,7 @@ void test("lints a staged file exactly when CI lints it", () => {
     ["scripts/hooks/pre-commit.mjs", true],
     ["services/node/src/index.ts", true],
     ["services/node/scripts/build.mjs", true],
+    ["services/node/src/index.test.ts", true],
     ["apps/cli/src/bin/maia.ts", true],
     ["apps/client/app.config.ts", true],
     ["packages/protocol/src/index.ts", true],
