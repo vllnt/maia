@@ -13,6 +13,11 @@ tags:
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: "${MAIA_SEND_TEXT}"
+# Fixed fields in the job log, to tell a renderer miss from a Node one.
+- runFlow:
+    file: subflows/send-state.yaml
+    env:
+      SEND_STATE_AT: after-input
 - runFlow:
     when:
       notVisible: "Send message|Steer the running turn"
@@ -22,6 +27,10 @@ tags:
 # While an earlier run's turn still runs, the same button steers it.
 - waitForAnimationToEnd:
     timeout: 2000
+- runFlow:
+    file: subflows/send-state.yaml
+    env:
+      SEND_STATE_AT: before-tap
 - tapOn: "Send message|Steer the running turn"
 # The bubble reads "Sending…" until the Node takes the message, then shows it
 # plainly or says why it refused
