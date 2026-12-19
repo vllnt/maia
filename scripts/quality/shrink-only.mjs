@@ -268,25 +268,31 @@ export const checkShrinkOnly = (root, base) => {
   );
 };
 
-if (isDirectRun(import.meta.url)) {
-  const { base, required } = comparisonBase(process.env);
-  const readable =
-    runGit(repositoryRoot, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
-  if (readable) {
-    const findings = checkShrinkOnly(repositoryRoot, base);
-    findings.forEach((finding) => {
-      console.error(finding);
-    });
-    if (findings.length > 0) process.exitCode = 1;
-    else
-      console.info(
-        `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}.`,
-      );
-  } else {
+/**
+ * The findings against the run's comparison base, and the line to print
+ * when none. A base the clone lacks fails a run that requires its base.
+ * @param {string} root @param {NodeJS.ProcessEnv} environment
+ * @returns {Readonly<{ findings: ReadonlyArray<string>; note: string }>}
+ */
+export const checkComparisonBase = (root, environment) => {
+  const { base, required } = comparisonBase(environment);
+  if (runGit(root, ["cat-file", "-e", `${base}^{commit}`]).status !== 0) {
     const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines cannot be compared with it.`;
-    if (required) {
-      console.error(`${note} Fetch it.`);
-      process.exitCode = 1;
-    } else console.info(note);
+    return required
+      ? { findings: [`${note} Fetch it.`], note }
+      : { findings: [], note };
   }
+  return {
+    findings: checkShrinkOnly(root, base),
+    note: `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}.`,
+  };
+};
+
+if (isDirectRun(import.meta.url)) {
+  const { findings, note } = checkComparisonBase(repositoryRoot, process.env);
+  findings.forEach((finding) => {
+    console.error(finding);
+  });
+  if (findings.length > 0) process.exitCode = 1;
+  else console.info(note);
 }

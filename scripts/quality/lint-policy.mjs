@@ -30,6 +30,7 @@ import { checkDependencyGraph } from "./dependency-graph.mjs";
 import { findFrenchWords } from "./french-words.mjs";
 import { checkPackageOwnership } from "./package-ownership.mjs";
 import { checkReachableFiles } from "./reachable-files.mjs";
+import { checkComparisonBase } from "./shrink-only.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
@@ -362,26 +363,23 @@ const countInlineComments = (content) =>
   [...content.matchAll(directivePattern)].length;
 
 /**
- * One finding per source with inline ESLint comments, and one more when a
- * legacy file holds more of them than the coverage baseline records.
+ * A finding for a source with inline ESLint comments, unless the coverage
+ * baseline's legacy count for the file covers them.
  * @param {PolicyEntry} entry
  * @param {ReadonlyMap<string, number>} inlineComments legacy counts
  * @returns {ReadonlyArray<string>}
  */
 const inspectInlineDirectives = ({ content, path }, inlineComments) => {
   const count = sourcePattern.test(path) ? countInlineComments(content) : 0;
-  if (count === 0) return [];
   const allowed = inlineComments.get(path);
+  if (count === 0 || (allowed !== undefined && count <= allowed)) return [];
   return [
-    finding(path, "inline ESLint configuration comments are forbidden"),
-    ...(allowed !== undefined && count > allowed
-      ? [
-          finding(
-            path,
-            `${String(count)} inline ESLint comments, more than the ${String(allowed)} ${coverageBaselinePath} records; remove the new one`,
-          ),
-        ]
-      : []),
+    finding(
+      path,
+      allowed === undefined
+        ? "inline ESLint configuration comments are forbidden"
+        : `${String(count)} inline ESLint comments, more than the ${String(allowed)} ${coverageBaselinePath} records; remove the new one`,
+    ),
   ];
 };
 
@@ -1401,6 +1399,18 @@ export const checkRuleLedgers = (root) => {
   ];
 };
 
+/**
+ * The coverage baseline's growth since the comparison base, from the
+ * baseline growth check, so an added entry or a raised count fails here too.
+ * @param {string} root
+ */
+const coverageGrowth = (root) => ({
+  findings: checkComparisonBase(root, process.env).findings.filter((message) =>
+    message.startsWith(`${coverageBaselinePath}:`),
+  ),
+  summary: [],
+});
+
 /** @param {boolean} staged @param {CoverageBaseline} coverage */
 const ledgersFor = (staged, coverage) =>
   staged
@@ -1408,6 +1418,7 @@ const ledgersFor = (staged, coverage) =>
     : [
         ...checkRuleLedgers(repositoryRoot),
         checkLintCoverage(repositoryRoot, coverage),
+        coverageGrowth(repositoryRoot),
       ];
 
 const run = () => {

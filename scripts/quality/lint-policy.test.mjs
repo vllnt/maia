@@ -126,14 +126,12 @@ void test("rejects inline suppressions in source", () => {
 void test("fails a legacy file that gains an inline ESLint comment", () => {
   const directive = ["// eslint-", "disable-next-line"].join("");
   const legacy = new Map([["src/example.ts", 1]]);
-  const forbidden =
-    "src/example.ts: inline ESLint configuration comments are forbidden";
   assert.deepEqual(
     inspectLintPolicy(
       [{ content: `${directive}\nconst a = 1;\n`, path: "src/example.ts" }],
       legacy,
     ),
-    [forbidden],
+    [],
   );
   assert.deepEqual(
     inspectLintPolicy(
@@ -146,7 +144,6 @@ void test("fails a legacy file that gains an inline ESLint comment", () => {
       legacy,
     ),
     [
-      forbidden,
       "src/example.ts: 2 inline ESLint comments, more than the 1 scripts/quality/lint-coverage-baseline.json records; remove the new one",
     ],
   );
