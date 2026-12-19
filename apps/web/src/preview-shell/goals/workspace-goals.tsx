@@ -19,6 +19,7 @@ import { TONE_TEXT } from "../settings";
 import {
   acceptOf,
   assignedToMeOf,
+  columnsIn,
   columnsOf,
   declineOf,
   filterGoals,
@@ -44,6 +45,7 @@ import {
   type Goal,
   GOAL_LAYOUTS,
   type GoalColumn,
+  type GoalColumnId,
   type GoalFilter,
   type GoalLayout,
   WORKSPACE_SCOPE,
@@ -77,6 +79,8 @@ export type WorkspaceGoalsProps = {
   readonly initialLayout?: GoalLayout;
   /** The scope to open on: a Project id (from `?project=`); any scope when absent. */
   readonly initialProject?: string;
+  /** The lanes the List and the Board show, in order; the six when absent. */
+  readonly lanes?: readonly GoalColumnId[];
   /** The Workspace's Projects, for the scope filter. */
   readonly projects: readonly { readonly id: string; readonly name: string }[];
   /** The Workspace whose `/preview` routes each goal links to, and whose People, Agents and Teams own its goals. */
@@ -530,7 +534,10 @@ const useTaskAdd = (
 const useWorkspaceGoals = (
   workspaceId: string,
   initialLayout: GoalLayout,
-  initialProject: string | undefined,
+  {
+    initialProject,
+    lanes,
+  }: Pick<WorkspaceGoalsProps, "initialProject" | "lanes">,
 ) => {
   const changes = useTaskChanges(workspaceId);
   const { context, onTask, problem, roster, state } = changes;
@@ -538,10 +545,10 @@ const useWorkspaceGoals = (
   const [filter, setFilter] = useState<GoalFilter>(() =>
     goalFilterOf(initialProject),
   );
-  const columns = useMemo(
-    () => columnsOf(state.goals, filter, state.sessions),
-    [state.goals, filter, state.sessions],
-  );
+  const columns = useMemo(() => {
+    const all = columnsOf(state.goals, filter, state.sessions);
+    return lanes === undefined ? all : columnsIn(all, lanes);
+  }, [state.goals, filter, state.sessions, lanes]);
   const triage = useMemo(
     () => triageQueueOf(state.goals, filter, state.sessions),
     [state.goals, filter, state.sessions],
@@ -627,12 +634,13 @@ export const WorkspaceGoals = ({
   headerStart,
   initialLayout = "list",
   initialProject,
+  lanes,
   projects: given,
   workspaceId,
 }: WorkspaceGoalsProps) => {
   const projects = useGoalProjects(workspaceId, given);
   const { addRef, filtersRef, listRef, setFilter, setLayout, ...page } =
-    useWorkspaceGoals(workspaceId, initialLayout, initialProject);
+    useWorkspaceGoals(workspaceId, initialLayout, { initialProject, lanes });
   const links = previewGoalLinksOf(workspaceId);
   return (
     <div className="flex h-full min-h-0 flex-col bg-[oklch(var(--shell-canvas))]">

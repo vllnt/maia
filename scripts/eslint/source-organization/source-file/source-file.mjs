@@ -103,6 +103,14 @@ export const scopeKey = (source, depth = source.directories.length) =>
 /** @param {SourceFile} source */
 export const fileKey = (source) => `${source.root}/${source.file}`;
 
+/**
+ * A file in an extension's own folder: the lint policy's extension check
+ * (scripts/quality/extension-files.mjs) owns its layout and test pairing,
+ * since an extension's views are JSON its tests sit beside.
+ * @param {SourceFile} source
+ */
+export const isExtensionSource = ({ workspace }) => workspace === "extensions";
+
 /** @param {SourceFile} source */
 export const isFrameworkEntry = ({ file, workspace }) =>
   workspace === "apps/client" && clientRouteEntryPattern.test(file);

@@ -4,6 +4,7 @@ import { policyLink, sourceOrganizationPolicy } from "../policy/index.mjs";
 import {
   fileKey,
   isBootstrap,
+  isExtensionSource,
   isFrameworkEntry,
   isTestSupport,
   unreadableMessage,
@@ -50,6 +51,7 @@ export const isGenericFolderPath = (source) =>
 const pathFindings = ({ source, text }) => [
   ...(isGenericFolderPath(source) ? ["generic"] : []),
   ...(source.directories.length === 0 &&
+  !isExtensionSource(source) &&
   !["index.test.ts", "index.ts"].includes(source.file)
     ? ["flat"]
     : []),
@@ -63,7 +65,8 @@ const needsSiblings = (source) =>
   source.basename !== "index.ts" &&
   !isFrameworkEntry(source) &&
   !isBootstrap(source) &&
-  !isTestSupport(source);
+  !isTestSupport(source) &&
+  !isExtensionSource(source);
 
 /** @param {SourceFile} source @param {ReadonlyArray<SourceFile>} siblings @returns {ReadonlyArray<string>} */
 const siblingFindings = (source, siblings) => {

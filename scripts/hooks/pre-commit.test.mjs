@@ -168,7 +168,11 @@ void test("skips ESLint, with a note, where workspace dependencies are unbuilt",
     "pkgs/a/package.json",
     '{ "dependencies": { "b": "workspace:*" }, "name": "a", "scripts": { "lint": "eslint src" } }\n',
   );
-  put(root, "pkgs/b/package.json", '{ "name": "b" }\n');
+  put(
+    root,
+    "pkgs/b/package.json",
+    '{ "name": "b", "scripts": { "build": "tsc" } }\n',
+  );
   mkdirSync(join(root, "pkgs/a/node_modules"));
   symlinkSync(join(root, "pkgs/b"), join(root, "pkgs/a/node_modules/b"));
   put(root, "pkgs/a/src/index.ts", "export const value = 1;\n");
@@ -206,6 +210,27 @@ const eslintOutput = async (root) => {
   const lint = outcome.steps.find(({ name }) => name === "ESLint");
   return (lint?.problems ?? []).join("\n");
 };
+
+void test("lints a package whose workspace dependency has no build script", async (context) => {
+  const root = createLintedRepository();
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  put(
+    root,
+    "package.json",
+    '{ "dependencies": { "b": "workspace:*" }, "name": "fixture", "private": true, "scripts": { "lint": "eslint src" } }\n',
+  );
+  put(root, "pkgs/b/package.json", '{ "name": "b" }\n');
+  mkdirSync(join(root, "node_modules"));
+  symlinkSync(join(root, "pkgs/b"), join(root, "node_modules/b"));
+  put(root, "src/a.js", badSource);
+  stage(root, ["src/a.js"]);
+  const outcome = await checkStagedFiles(root, noScanner);
+  const lint = outcome.steps.find(({ name }) => name === "ESLint");
+  assert.match((lint?.problems ?? []).join("\n"), /no-var/u);
+  assert.deepEqual(lint?.notes ?? [], []);
+});
 
 void test("ESLint lints what is staged, through its cache", async (context) => {
   const root = createLintedRepository();
