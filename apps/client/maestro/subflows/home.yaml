@@ -38,9 +38,12 @@ appId: dev.maia.mobile
                 when:
                   visible: "Pairing code"
                 file: pair.yaml
+      # Maestro counts a timeout from the last tap or launch, so this ends
+      # 2 minutes after Pair (or after the relaunch), not 2 minutes after
+      # the optional wait above.
       - extendedWaitUntil:
           visible: "Sessions"
-          timeout: 60000
+          timeout: 120000
           label: "Pairing sent, no Sessions after 2 minutes; not retrying a used code"
 - extendedWaitUntil:
     visible: "Sessions"

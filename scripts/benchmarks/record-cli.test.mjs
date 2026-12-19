@@ -276,7 +276,7 @@ const neverRecorded = (cli, values, index) => {
   assert.deepEqual(readdirSync(records), []);
 };
 
-void test("a recording of a secrets run that holds one of its values in any form, a form feed's break included, or whose values cannot be read, is never written", () => {
+void test("a recording of a secrets run that holds one of its values in any form, a form feed's break included, raw or percent-encoded, or whose values cannot be read, is never written", () => {
   const value = `fake-header-${"0b".repeat(9)}`;
   const values = join(scratch, "secret-values.json");
   writeFileSync(values, JSON.stringify({ ["header_token"]: value }), {
@@ -289,10 +289,14 @@ void test("a recording of a secrets run that holds one of its values in any form
   const feed = replying("maia-feed", {
     note: `${value.slice(0, 20)}\f${value.slice(20)}`,
   });
+  const percentFeed = replying("maia-percent-feed", {
+    note: `${value.slice(0, 20)}%0C${value.slice(20)}`,
+  });
   /** @type {ReadonlyArray<readonly [string, string]>} */ ([
     [hex, values],
     [hex, join(scratch, "no-values.json")],
     [feed, values],
+    [percentFeed, values],
   ]).forEach(([cli, path], index) => {
     neverRecorded(cli, path, index);
   });
