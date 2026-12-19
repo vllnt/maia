@@ -74,7 +74,7 @@ export const SettingsPage = ({ page }: { readonly page: SettingsScreen }) => {
 type Route = Extract<Screen, { readonly kind: "route" }>["route"];
 
 /** A Workspace's Tasks board, while the Board extension is active. */
-const BoardScreen = ({
+export const BoardScreen = ({
   query,
   workspaceId,
 }: {
