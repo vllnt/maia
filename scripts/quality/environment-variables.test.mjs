@@ -369,3 +369,22 @@ void test("a planted read of a name without the MAIA_ prefix fails until the pla
     },
   );
 });
+
+void test("the reader finds names in an extension's folder and skips its tests and the package's output", () => {
+  withTree(
+    [
+      ["extensions/maia/board/views/read.ts", '"MAIA_FROM_EXTENSION"\n'],
+      ["extensions/maia/board/views/read.test.ts", '"MAIA_EXTENSION_TEST"\n'],
+      ["extensions/coverage/lcov/report.js", '"MAIA_COVERAGE"\n'],
+      ["extensions/node_modules/dep/index.js", '"MAIA_DEPENDENCY"\n'],
+      ["extensions/maia/board.ts", '"MAIA_BESIDE_EXTENSION"\n'],
+      ["extensions/scripts/tools/helper.mjs", '"MAIA_PACKAGE_TOOLING"\n'],
+    ],
+    (root) => {
+      assert.deepEqual(
+        readShippedVariables(root).map(({ name, where }) => `${where} ${name}`),
+        ["extensions/maia/board/views/read.ts:1 MAIA_FROM_EXTENSION"],
+      );
+    },
+  );
+});

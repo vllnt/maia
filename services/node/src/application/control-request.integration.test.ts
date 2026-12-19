@@ -1816,3 +1816,67 @@ describe("board create through a Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 });
+
+const boardOperator = {
+  actorId: ACTOR,
+  principal: { id: ACTOR, kind: "person" },
+} as const;
+
+describe("board tasks across a Node restart", () => {
+  it.effect(
+    "lists the same tasks with the same ids, titles, states and revisions when the Node restarts over its database file",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* sessionPrincipalFixture;
+        const open = yield* createBoardTask(node, "command_restart_open");
+        const dropped = yield* call(node, {
+          method: "board.task.create",
+          parameters: {
+            commandId: "command_restart_dropped",
+            path: "dev",
+            text: "Drop the legacy login.",
+            workspaceId: node.workspaceId,
+          },
+        });
+        yield* call(node, {
+          method: "board.task.cancel",
+          parameters: {
+            commandId: "command_restart_cancel",
+            expectedRevision: dropped.task.revision,
+            taskId: dropped.task.id,
+          },
+        });
+        const list = {
+          method: "board.task.list",
+          parameters: { workspaceId: node.workspaceId },
+        } as const;
+        const before = yield* call(node, list);
+        expect(
+          before.items.map(({ id, revision, state, title }) => ({
+            id,
+            revision,
+            state,
+            title,
+          })),
+        ).toEqual([
+          {
+            id: open.id,
+            revision: "1",
+            state: "ready",
+            title: "Fix the login.",
+          },
+          {
+            id: dropped.task.id,
+            revision: "2",
+            state: "cancelled",
+            title: "Drop the legacy login.",
+          },
+        ]);
+
+        const restarted = yield* node.restart;
+        expect(yield* restarted.board.read(boardOperator, list)).toEqual(
+          before,
+        );
+      }).pipe(Effect.scoped),
+  );
+});

@@ -164,19 +164,21 @@ const workspaceContainers = ["apps", "packages", "services"];
 
 /**
  * Each workspace package manifest and its parsed content, undefined when it
- * does not parse.
+ * does not parse: each container's packages, and the `extensions` package.
  * @param {string} root
  * @returns {ReadonlyArray<readonly [string, { name?: unknown; private?: unknown } | undefined]>}
  */
 const packageManifests = (root) =>
-  workspaceContainers
-    .flatMap((container) =>
+  [
+    ...workspaceContainers.flatMap((container) =>
       existsSync(resolve(root, container))
         ? readdirSync(resolve(root, container)).map(
             (name) => `${container}/${name}/package.json`,
           )
         : [],
-    )
+    ),
+    "extensions/package.json",
+  ]
     .filter((path) => existsSync(resolve(root, path)))
     .map((path) => {
       try {

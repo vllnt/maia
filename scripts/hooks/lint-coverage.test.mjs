@@ -244,13 +244,13 @@ void test("finds the package that owns a path", () => {
   assert.equal(owningPackageDirectory(repositoryRoot, "README.md"), "");
 });
 
-/** @param {string} root @param {string} name @param {Readonly<Record<string, string>>} dependencies */
+/** A package that builds, as every fixture package does unless a test rewrites its manifest. @param {string} root @param {string} name @param {Readonly<Record<string, string>>} dependencies */
 const workspacePackage = (root, name, dependencies) => {
   const directory = join(root, name);
   mkdirSync(join(directory, "node_modules"), { recursive: true });
   writeFileSync(
     join(directory, "package.json"),
-    JSON.stringify({ dependencies, name }),
+    JSON.stringify({ dependencies, name, scripts: { build: "tsc" } }),
   );
   Object.keys(dependencies).forEach((dependency) => {
     symlinkSync(
@@ -272,5 +272,19 @@ void test("lists the unbuilt workspace packages a package depends on", (context)
   mkdirSync(join(root, "c", "dist"));
   assert.deepEqual(unbuiltDependencies(root, "a"), ["b"]);
   mkdirSync(join(root, "b", "dist"));
+  assert.deepEqual(unbuiltDependencies(root, "a"), []);
+});
+
+void test("a workspace package with no build script never waits for one", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-lint-coverage-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  workspacePackage(root, "data", {});
+  writeFileSync(
+    join(root, "data", "package.json"),
+    JSON.stringify({ name: "data", scripts: { test: "vitest run" } }),
+  );
+  workspacePackage(root, "a", { data: "workspace:*" });
   assert.deepEqual(unbuiltDependencies(root, "a"), []);
 });

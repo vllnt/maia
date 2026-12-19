@@ -46,6 +46,7 @@
     "@json-render/core": "0.23.2",
     "@json-render/react": "0.23.2",
     "@maiaos/client-core": "workspace:*",
+    "@maiaos/extensions": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@tanstack/react-virtual": "3.14.32",

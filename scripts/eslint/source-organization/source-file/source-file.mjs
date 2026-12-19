@@ -57,15 +57,23 @@ export const parseFileName = (basename) => {
 export const subjectOf = (stem) =>
   /^use-./u.test(stem) ? stem.slice("use-".length) : stem;
 
-/** @param {string} filename */
+/**
+ * Where a file sits among the source roots: a package's `src/` under
+ * `apps`, `packages` or `services`, or an extension's own folder,
+ * `extensions/<publisher>/<name>/`, in the `extensions` package.
+ * @param {string} filename
+ */
 export const sourceLocation = (filename) => {
   const normalized = filename.replaceAll("\\", "/");
-  const match = /(?:^|\/)((?:apps|packages|services)\/[^/]+)\/src\/(.+)$/u.exec(
-    normalized,
-  );
+  const match =
+    /(?:^|\/)(?:((?:apps|packages|services)\/[^/]+)\/src|(extensions\/[^/]+\/[^/]+))\/(.+)$/u.exec(
+      normalized,
+    );
   if (!match) return;
-  const workspace = match[1] ?? "";
-  return { file: match[2] ?? "", root: `${workspace}/src`, workspace };
+  const [, packageWorkspace, extension = "", file = ""] = match;
+  return packageWorkspace === undefined
+    ? { file, root: extension, workspace: "extensions" }
+    : { file, root: `${packageWorkspace}/src`, workspace: packageWorkspace };
 };
 
 /** @param {string} filename @returns {SourceFile | undefined} */
@@ -94,6 +102,14 @@ export const scopeKey = (source, depth = source.directories.length) =>
 
 /** @param {SourceFile} source */
 export const fileKey = (source) => `${source.root}/${source.file}`;
+
+/**
+ * A file in an extension's own folder: the lint policy's extension check
+ * (scripts/quality/extension-files.mjs) owns its layout and test pairing,
+ * since an extension's views are JSON its tests sit beside.
+ * @param {SourceFile} source
+ */
+export const isExtensionSource = ({ workspace }) => workspace === "extensions";
 
 /** @param {SourceFile} source */
 export const isFrameworkEntry = ({ file, workspace }) =>

@@ -388,9 +388,11 @@ export const functionName = (node) => {
 export const isTestCode = (source) =>
   source.name.test || source.directories.includes("testing");
 
-/** A workspace `src/` file: not a declaration. @param {SourceFile} source */
+/** A workspace `src/` file, or one in an extension's folder: not a declaration. @param {SourceFile} source */
 const isWorkspaceSource = (source) =>
-  source.root === `${source.workspace}/src` && !source.name.declaration;
+  (source.root === `${source.workspace}/src` ||
+    source.workspace === "extensions") &&
+  !source.name.declaration;
 
 /** Application code: workspace `src/` without tests and test support. @param {SourceFile} source */
 export const isApplicationSource = (source) =>

@@ -447,7 +447,8 @@ Where each check runs in CI:
 So `check:architecture` adds no CI job. A person runs `pnpm public:check` on
 a mirror clone before a visibility change; the
 [native gate](./development.mdx#native-gate) is a source candidate that
-`check:architecture` lists as not run until a package has a baseline. So is
+`check:architecture` lists as not run until the pinned scriptc is
+installed. So is
 the [differential suite](./testing.mdx#differential-suite):
 `check:architecture` lists it as not run until a native build exists, and CI
 runs it against the Node build. The documentation policy keeps this page

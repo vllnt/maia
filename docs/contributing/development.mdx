@@ -477,7 +477,7 @@ coverage gate of the other packages.
 ```sh
 pnpm native:gate @maiaos/protocol          # check one package; @maiaos/ is optional
 pnpm native:gate @maiaos/protocol --write  # seed or lower its baseline
-pnpm native:gate --all                     # every package with a baseline
+pnpm native:gate --all                     # every package and native program with a baseline
 ```
 
 The gate runs `scriptc coverage` on the package's entry, in the package
@@ -559,10 +559,12 @@ fails until a pull request adds it with a reason. The rules:
   under its new id until the upgrade's pull request records it, and an
   entry no run reaches any more is deleted by hand.
 
-`pnpm check:architecture` runs `--all` once a package has a baseline; until
-then it lists the gate as not run, which is not a pass. `--all` covers the
-packages' baselines, not the native programs'. No CI job runs the
-gate: a dedicated job comes with the first baseline. A run analyzes every
+`--all` covers every package and native program that has a baseline, and
+fails when none has one. `pnpm check:architecture` runs `--all` when
+something has a baseline and the pinned scriptc is already installed in
+`scripts/quality/native`; otherwise it lists the gate as not run, which
+is not a pass. No required CI job runs the gate: the native canary's
+pinned dispatch runs it on a branch. A run analyzes every
 dependency the entry reaches: `@maiaos/protocol` takes about 5 minutes and
 1.7 GiB of memory on Linux x64.
 
@@ -713,8 +715,8 @@ coverage --print diagnostics`, in default mode, counts them: blockers as
    upgrade, which re-seeds them.
 
 A run takes about 5 to 7 minutes (a coverage pass, then a build) and up to 1.7 GiB
-of memory a program on Linux x64. No CI job runs it: `check:architecture`'s `--all` leaves it out, and a
-pull request that changes a native program runs it by hand. Measured on 11
+of memory a program on Linux x64. No required CI job runs it: a pull request that changes a native program
+runs it by hand, or through the native canary's pinned dispatch. Measured on 11
 Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
 
 - host: 32.2 MB; it loads `libc.so.6`, `libm.so.6` and
@@ -737,9 +739,8 @@ Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
 `.github/workflows/native-canary.yml` runs `node
 scripts/quality/native-canary.mjs` once a week and when a person starts it.
 A person who starts it with `pinned` set runs the pinned build instead:
-`pnpm native:programs`, then `pnpm native:gate <program>` for each native
-program, from the frozen lockfiles on a hosted runner, failing on any
-failure. It proves the gate on
+`pnpm native:programs`, then `pnpm native:gate --all`, from the frozen
+lockfiles on a hosted runner, failing on any failure. It proves the gate on
 a branch without a local scriptc install.
 It builds both native programs against the latest Effect 4.x (`^4.0.0`) and
 the latest scriptc, in a scratch install outside the repository that keeps
