@@ -259,7 +259,9 @@ const keepHead = (stream: NodeJS.ReadableStream) => {
   return () => Buffer.concat(chunks).subarray(0, NAMING_BYTES).toString("utf8");
 };
 
-const OPERATION_NAME = /^[a-z][\w.]*$/u;
+/** A protocol operation name: lower-case dotted words, hyphens inside a word. */
+const OPERATION_NAME = /^[a-z]+(?:-[a-z]+)*(?:\.[a-z]+(?:-[a-z]+)*)+$/u;
+const OPERATION_NAME_LENGTH = 80;
 
 /** The operation an envelope's payload names, or "?"; never any other field. */
 const operationOf = (body: string) => {
@@ -273,7 +275,9 @@ const operationOf = (body: string) => {
       typeof payload === "object" && payload !== null
         ? Reflect.get(payload, "method")
         : undefined;
-    return typeof method === "string" && OPERATION_NAME.test(method)
+    return typeof method === "string" &&
+      method.length <= OPERATION_NAME_LENGTH &&
+      OPERATION_NAME.test(method)
       ? method
       : "?";
   } catch {
@@ -293,7 +297,10 @@ const noteFailure = (stats: RelayTapStats, key: string) => {
   bump(stats.failures, key);
 };
 
-/** Holds a request open until its answer closes, and notes a slow one by its operation and status. */
+/**
+ * Holds a request open until its answer closes, and notes a slow one by its
+ * operation and status, or "aborted" when it closed before any answer.
+ */
 const trackAnswer = (
   stats: RelayTapStats,
   sent: () => string,
@@ -304,7 +311,10 @@ const trackAnswer = (
   response.once("close", () => {
     stats.open.delete(sent);
     if (Date.now() - since < stats.slowMillis) return;
-    bump(stats.slow, `${operationOf(sent())}/${String(response.statusCode)}`);
+    const status = response.headersSent
+      ? String(response.statusCode)
+      : "aborted";
+    bump(stats.slow, `${operationOf(sent())}/${status}`);
   });
 };
 
@@ -317,7 +327,8 @@ const watchFailure = (
   const status = reply.statusCode ?? 502;
   if (status === 200) return;
   const answered = keepHead(reply);
-  reply.once("end", () => {
+  // "close" also fires for an answer cut off before its end.
+  reply.once("close", () => {
     noteFailure(
       stats,
       `${operationOf(sent())}/${String(status)}/${errorCodeOf(answered())}`,

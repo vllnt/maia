@@ -260,9 +260,13 @@ describe("the loopback relay tap", () => {
   });
 
   it("names the operation and error code of each answer that is not a 200, and nothing else of either body", async () => {
+    // A credential-shaped method, from plainly fake parts, must print as "?".
+    const fakeToken = ["tok", "FAKE", "9A8B"].join("_");
     const answers = new Map([
+      ["presentation.session-list.show", 429],
       ["session.items", 429],
       ["session.send", 504],
+      [fakeToken, 429],
     ]);
     const upstream = createServer((incoming, response) => {
       const chunks: Buffer[] = [];
@@ -271,6 +275,15 @@ describe("the loopback relay tap", () => {
       });
       incoming.once("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
+        if (text.includes("session.cut")) {
+          // An answer cut off before its end still names its code.
+          response.writeHead(504, { "content-length": "100" });
+          response.write('{"error":{"code":"deadline_exceeded"');
+          setTimeout(() => {
+            response.destroy();
+          }, 20);
+          return;
+        }
         const status =
           [...answers].find(([method]) => text.includes(method))?.[1] ?? 200;
         const code = status === 429 ? "saturated" : "deadline_exceeded";
@@ -289,23 +302,35 @@ describe("the loopback relay tap", () => {
     });
     const { port } = upstream.address() as AddressInfo;
     const tap = await startRelayTap(`http://127.0.0.1:${String(port)}`);
-    const post = (body: string) =>
-      fetch(`${tap.origin}/api/v1/operations`, { body, method: "POST" }).then(
-        (reply) => reply.text(),
-      );
+    const post = (body: string, signal?: AbortSignal) =>
+      fetch(`${tap.origin}/api/v1/operations`, {
+        body,
+        method: "POST",
+        ...(signal === undefined ? {} : { signal }),
+      }).then((reply) => reply.text());
+    const cut = new AbortController();
     try {
       await post(envelope("session.items"));
       await post(envelope("session.items"));
       await post(envelope("session.send"));
       await post(envelope("sessions.list"));
       await post("not an envelope session.items");
+      await post(envelope("presentation.session-list.show"));
+      await post(envelope(fakeToken));
+      const cutOff = post(envelope("session.cut"), cut.signal).catch(
+        () => "cut off",
+      );
 
       await expect
         .poll(() => verifySeededRelay(tap.stats, 0).summary)
         .toContain(
-          "failures=[?/429/saturated:1,session.items/429/saturated:2,session.send/504/deadline_exceeded:1]",
+          "failures=[?/429/saturated:2,presentation.session-list.show/429/saturated:1,session.cut/504/deadline_exceeded:1,session.items/429/saturated:2,session.send/504/deadline_exceeded:1]",
         );
-      expect(verifySeededRelay(tap.stats, 0).summary).not.toContain("kept out");
+      const { summary } = verifySeededRelay(tap.stats, 0);
+      expect(summary).not.toContain("kept out");
+      expect(summary).not.toContain("FAKE");
+      cut.abort();
+      await cutOff;
     } finally {
       await tap.close();
       upstream.closeAllConnections();
@@ -317,7 +342,7 @@ describe("the loopback relay tap", () => {
     }
   });
 
-  it("names a slow answer by its operation and status, and a request the Node never answers by its operation", async () => {
+  it("names a slow answer by its operation and status, a request the Node never answers by its operation, and one aborted unanswered as aborted", async () => {
     const upstream = createServer((incoming, response) => {
       const chunks: Buffer[] = [];
       incoming.on("data", (chunk: Buffer) => {
@@ -356,6 +381,7 @@ describe("the loopback relay tap", () => {
     try {
       await post(envelope("sessions.list"));
       await post(envelope("session.send"));
+      const waitSent = Date.now();
       const waiting = post(envelope("session.wait"), hold.signal).catch(
         () => "aborted",
       );
@@ -363,8 +389,17 @@ describe("the loopback relay tap", () => {
       await expect
         .poll(() => verifySeededRelay(tap.stats, 0).summary)
         .toContain("slow=[session.send/200:1] unanswered=[session.wait:1]");
+      // Abort it past the slow threshold, as a client's write deadline does.
+      await new Promise((resolve) => {
+        setTimeout(resolve, Math.max(0, waitSent + 250 - Date.now()));
+      });
       hold.abort();
       await waiting;
+      await expect
+        .poll(() => verifySeededRelay(tap.stats, 0).summary)
+        .toContain(
+          "slow=[session.send/200:1,session.wait/aborted:1] unanswered=[]",
+        );
     } finally {
       await tap.close();
       upstream.closeAllConnections();

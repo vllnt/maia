@@ -24,12 +24,14 @@ const target = harness.parseSeededMaestroCommand(
 );
 /** @type {{ child?: ChildProcess; heartbeat?: NodeJS.Timeout; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
 const state = { signaled: false };
-const stopAll = () =>
-  (state.stopped ??= state.seeded
+const stopAll = () => {
+  clearInterval(state.heartbeat);
+  return (state.stopped ??= state.seeded
     ? Promise.all([state.seeded.tap.close(), state.seeded.node.stop()]).catch(
         Boolean,
       )
     : Promise.resolve());
+};
 /** @param {NodeJS.ProcessEnv} environment */
 const runChild = (environment) =>
   harness.spawnSeededCommand(target, environment, (child) => {
@@ -95,7 +97,6 @@ try {
     process.exitCode = failed ? 1 : status;
   }
 } finally {
-  clearInterval(state.heartbeat);
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
   await stopAll();
