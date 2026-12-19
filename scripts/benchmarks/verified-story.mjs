@@ -109,13 +109,21 @@ export const verifyingStory = (measure) =>
   measure === undefined ? undefined : verifyingStories.get(measure);
 
 /**
- * Whether a verifier's run keeps its recording: a pass, or a run that sent
- * no secret value. A pass of a secrets verifier shows that nothing it read
- * holds a value in any form; a failure may have read one.
- * @param {number | null} code @param {Readonly<Record<string, string>>} own
+ * The stories whose runs send values an answer could echo in a form no
+ * check finds, split or cut short: a failed run of one keeps no recording.
  */
-const keeps = (code, own) =>
-  code === 0 || own.MAIA_BENCH_SECRET_VALUES === undefined;
+const SENDS_VALUES = new Set(["reach-loopback-only"]);
+
+/**
+ * Whether a verifier's run keeps its recording: a pass, or a run that sent
+ * no secret value and is not of a story that sends values
+ * (`SENDS_VALUES`). A pass of a secrets verifier shows that nothing it
+ * read holds a value in any form; a failure may have read one.
+ * @param {number | null} code @param {Readonly<Record<string, string>>} own @param {string} story
+ */
+const keeps = (code, own, story) =>
+  code === 0 ||
+  (own.MAIA_BENCH_SECRET_VALUES === undefined && !SENDS_VALUES.has(story));
 
 /**
  * Runs a story's verifier against the fixture's Node, with the fixture's
@@ -123,7 +131,8 @@ const keeps = (code, own) =>
  * failure fails the story; a verifier that cannot judge blocks it. When
  * `MAIA_BENCH_RECORDS` names a folder, the run's record and what the
  * verifier read land there (`recorded`), unless the run sent secret
- * values and its verifier did not pass (`keeps`).
+ * values or is of a story that sends values, and its verifier did not
+ * pass (`keeps`).
  * @param {Pick<Guarded, "environment" | "repository">} fixture @param {string} story
  * @param {Readonly<Record<string, string>>} [own] @returns {Promise<void>}
  */
@@ -144,7 +153,7 @@ export const runVerifier = (fixture, story, own = {}) => {
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
-          recording.save?.(keeps(code, own));
+          recording.save?.(keeps(code, own, story));
           verdictOf(story, {
             code,
             stderr: Buffer.concat(error).toString("utf8"),

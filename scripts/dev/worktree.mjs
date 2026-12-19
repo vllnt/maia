@@ -7,12 +7,14 @@ import {
   mkdirSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 
 import { describeInstallation, ensureHooks } from "../hooks/install.mjs";
+import { linkedDependencies } from "../hooks/run.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 import { restrictWriteAccess } from "../lib/write-access.mjs";
 
@@ -305,7 +307,9 @@ export const createWorktree = (options) => {
  * `git worktree add`: the shared Turborepo cache, the dependencies, no file
  * that group or others can write and, in a linked worktree, its isolation. A
  * worktree another tool made starts with a private, empty cache, and under a
- * umask of 0002 with files the Node build refuses.
+ * umask of 0002 with files the Node build refuses. Adopt removes a
+ * node_modules link to another checkout's dependencies, never the directory
+ * it points to, and installs this worktree's own.
  * @param {Readonly<{
  *   environment: Readonly<NodeJS.ProcessEnv>;
  *   install?: (worktree: string) => void;
@@ -320,6 +324,13 @@ export const adoptWorktree = ({
   const cache = sharedTurboCacheDirectory(environment);
   linkTurboCache(path, cache);
   const isolation = ensureIsolation(path);
+  const linked = linkedDependencies(path);
+  if (linked !== "") {
+    unlinkSync(join(path, "node_modules"));
+    console.info(
+      `Removed the node_modules link to ${linked}; installing this worktree's own dependencies.`,
+    );
+  }
   install(path);
   restrictWriteAccess(path);
   return { cache, ...(isolation === undefined ? {} : { isolation }), path };

@@ -2,6 +2,7 @@ import console from "node:console";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
+import { parseArgs } from "node:util";
 
 import { CANARY_PLAN } from "../benchmarks/canary-verify.mjs";
 import { KPIS } from "../benchmarks/measure.mjs";
@@ -14,6 +15,7 @@ import {
   parseAcceptances,
 } from "../metrics/verdict/acceptance.mjs";
 
+import { checkSubject, titleVariable } from "./change-guard.mjs";
 import {
   describeScope,
   localChangedPaths,
@@ -28,13 +30,16 @@ import {
 } from "./description-trailers.mjs";
 import { coveringStamp } from "./gate-stamp.mjs";
 import { changeGrowth, failLines } from "./growth.mjs";
+import { draftProblems } from "./public-check/outgoing.mjs";
 
 /**
  * The hygiene a critic would send back, checked before a builder asks for a
  * review and reported all at once: `node scripts/quality/pre-critic.mjs
- * <description-file> [--base <ref>]`, with the pull request description
- * the merge queue squashes with. It checks that the description
- * - names its row (`Row <id>`, or a `No row: <reason>` line) and its proof,
+ * <description-file> [--base <ref>] [--title <title>]`, with the pull
+ * request description the merge queue squashes with. It checks that
+ * - the title passes as the subject that lands on main, and the title and
+ *   description pass the public-data rules (`pnpm public:check-text`);
+ * - the description names its row (`Row <id>`, or a `No row: <reason>` line) and its proof,
  *   a test file or a story;
  * - keeps every acceptance trailer in its last paragraph, which must read
  *   the same to `git interpret-trailers --parse`;
@@ -48,7 +53,9 @@ import { changeGrowth, failLines } from "./growth.mjs";
  * package the change affects, or without one every check `main` requires
  * green on HEAD's exact commit in CI (`gh api --paginate`), and notes how
  * canary verification proves each story the change touches. It builds and
- * measures nothing.
+ * measures nothing. With `--text`, it runs the checks CI runs on the
+ * title and description and no other, before a push, `gh pr
+ * create` or `gh pr edit`: it reads Git and local files, and no CI.
  */
 
 /** @typedef {Readonly<{ key: string; verdict: string }>} Row */
@@ -112,6 +119,21 @@ export const parseTrailers = (description, cwd) =>
   }).stdout;
 
 /**
+ * The acceptance keys whose lines the squash would not keep the way Git
+ * reads them.
+ * @param {string} description
+ * @param {string} parsed `git interpret-trailers --parse` of the description
+ * @returns {ReadonlyArray<string>}
+ */
+const trailerReadFindings = (description, parsed) =>
+  acceptanceKeys
+    .filter((key) => !readsAsWritten(description, parsed, key))
+    .map(
+      (key) =>
+        `git interpret-trailers does not read every ${key} line as written: put them in a trailer-only last paragraph, after a blank line, each wrapped line indented.`,
+    );
+
+/**
  * What the description lacks: its row, its proof, and acceptance trailers
  * the squash keeps the way Git reads them.
  * @param {string} description
@@ -129,12 +151,7 @@ export const descriptionFindings = (description, parsed) => [
     : [
         "Name the proof: a test file (`name.test.ts`) or a story (the `fork` story).",
       ]),
-  ...acceptanceKeys
-    .filter((key) => !readsAsWritten(description, parsed, key))
-    .map(
-      (key) =>
-        `git interpret-trailers does not read every ${key} line as written: put them in a trailer-only last paragraph, after a blank line, each wrapped line indented.`,
-    ),
+  ...trailerReadFindings(description, parsed),
 ];
 
 /**
@@ -519,63 +536,174 @@ const storyNotes = (root, base) => {
 };
 
 /**
- * Every finding for HEAD and the description, and what passed.
- * @param {Readonly<{ base: string; description: string; root: string }>} input
+ * @typedef {Readonly<{
+ *   base: string;
+ *   description: string;
+ *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   root: string;
+ *   title?: string;
+ * }>} Draft
  */
-export const preCritic = ({ base, description, root }) => {
+
+/**
+ * The title's problems as the subject that lands on main, none without one.
+ * @param {string | undefined} title @param {string} root
+ */
+const titleProblems = (title, root) =>
+  title === undefined
+    ? []
+    : checkSubject({
+        environment: {
+          ["GITHUB_EVENT_NAME"]: "pull_request",
+          [titleVariable]: title,
+        },
+        root,
+      }).problems;
+
+/**
+ * The title's problems as the subject that lands on main, the public-data
+ * rules' on the title and description (a note when it read no term list),
+ * and every acceptance the squash needs that the description lacks.
+ * @param {Draft} draft
+ */
+const draftChecks = ({ base, description, environment, root, title }) => {
   const head = git(root, ["rev-parse", "HEAD"]).trim();
   const mergeBase = git(root, ["merge-base", base, "HEAD"]).trim();
-  const parsed = parseTrailers(description, root);
+  const subject = titleProblems(title, root);
+  const text = draftProblems(
+    title === undefined ? description : `${title}\n\n${description}`,
+    { environment, root },
+  );
+  return {
+    acceptance: acceptanceFindings({
+      base,
+      description,
+      head,
+      mergeBase,
+      root,
+    }),
+    head,
+    text: [
+      ...subject.map((problem) => `Fix the title: ${problem}`),
+      ...text.problems.map((problem) => `Remove from the text: ${problem}`),
+    ],
+    unverified: text.notes,
+  };
+};
+
+/**
+ * What CI's checks of a pull request's title and description would fail,
+ * from Git and local files alone: no CI, `gh` or network.
+ * @param {Draft} draft
+ */
+export const textFindings = (draft) => {
+  const { acceptance, text, unverified } = draftChecks(draft);
+  return {
+    findings: [
+      ...text,
+      ...trailerReadFindings(
+        draft.description,
+        parseTrailers(draft.description, draft.root),
+      ),
+      ...acceptance,
+    ],
+    unverified,
+  };
+};
+
+/**
+ * Every finding for HEAD and the description, and what passed.
+ * @param {Draft} draft
+ */
+export const preCritic = (draft) => {
+  const { base, description, root } = draft;
+  const { acceptance, head, text, unverified } = draftChecks(draft);
   const gate = gateFindings({ base, head, root });
   return {
     findings: [
-      ...descriptionFindings(description, parsed),
-      ...acceptanceFindings({ base, description, head, mergeBase, root }),
+      ...descriptionFindings(description, parseTrailers(description, root)),
+      ...text,
+      ...acceptance,
       ...gate.findings,
       ...generatedFindings(root),
     ],
     passed: [...gate.passed, ...storyNotes(root, base)],
+    unverified,
   };
 };
 
+const usage =
+  "Usage: node scripts/quality/pre-critic.mjs <description-file> [--base <ref>] [--title <title>] [--text]";
+
 /** @param {ReadonlyArray<string>} arguments_ */
 const parseArguments = (arguments_) => {
-  const [file, option, base, ...rest] = arguments_;
-  if (
-    file !== undefined &&
-    !file.startsWith("--") &&
-    rest.length === 0 &&
-    (option === undefined || (option === "--base" && base !== undefined))
-  ) {
-    return { base, file };
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    args: [...arguments_],
+    options: {
+      base: { type: "string" },
+      text: { type: "boolean" },
+      title: { type: "string" },
+    },
+  });
+  const [file, ...rest] = positionals;
+  if (file === undefined || rest.length > 0) throw new Error(usage);
+  return { ...values, file };
+};
+
+/**
+ * Prints the verdict and returns the exit code: 1 on a finding, 2 when it read
+ * no term list (`pnpm public:check-text`'s code), 0 when ready.
+ * @param {Readonly<{ findings: ReadonlyArray<string>; passed?: ReadonlyArray<string>; textOnly: boolean; unverified: ReadonlyArray<string> }>} verdict
+ */
+const report = ({ findings, passed = [], textOnly, unverified }) => {
+  passed.forEach((line) => {
+    console.info(`ok ${line}`);
+  });
+  unverified.forEach((line) => {
+    console.warn(`unverified ${line}`);
+  });
+  findings.forEach((line) => {
+    console.error(`FIX ${line}`);
+  });
+  const ready = textOnly
+    ? "The title and description pass the checks CI runs on them."
+    : "Ready for a critic.";
+  if (findings.length > 0) {
+    console.info(
+      `${String(findings.length)} finding(s) to fix before ${textOnly ? "posting the text" : "asking for a critic"}.`,
+    );
+    return 1;
   }
-  throw new Error(
-    "Usage: node scripts/quality/pre-critic.mjs <description-file> [--base <ref>]",
-  );
+  if (unverified.length > 0) {
+    console.info(
+      "Unverified: name the term list in MAIA_GEN_DENYLIST_FILE and run again.",
+    );
+    return 2;
+  }
+  console.info(ready);
+  return 0;
 };
 
 if (isDirectRun(import.meta.url)) {
   try {
-    const { base = defaultBase(repositoryRoot), file } = parseArguments(
-      process.argv.slice(2),
-    );
-    const { findings, passed } = preCritic({
+    const {
+      base = defaultBase(repositoryRoot),
+      file,
+      text: textOnly = false,
+      title,
+    } = parseArguments(process.argv.slice(2));
+    const draft = {
       base,
       description: readFileSync(file, "utf8"),
+      environment: process.env,
       root: repositoryRoot,
+      ...(title === undefined ? {} : { title }),
+    };
+    process.exitCode = report({
+      ...(textOnly ? textFindings(draft) : preCritic(draft)),
+      textOnly,
     });
-    passed.forEach((line) => {
-      console.info(`ok ${line}`);
-    });
-    findings.forEach((line) => {
-      console.error(`FIX ${line}`);
-    });
-    console.info(
-      findings.length === 0
-        ? "Ready for a critic."
-        : `${String(findings.length)} finding(s) to fix before asking for a critic.`,
-    );
-    process.exitCode = findings.length === 0 ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

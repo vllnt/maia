@@ -34,6 +34,7 @@ import {
   type SessionItemSink,
   utf8Prefix,
 } from "../../session/stream/index.js";
+import type { AcpEntry } from "../acp-entry/index.js";
 import type {
   ConversationPromptRun,
   ConversationSettlement,
@@ -43,7 +44,6 @@ import type {
   WorkerApprovalOutcome,
   WorkerApprovals,
 } from "../conversation/index.js";
-import type { AcpEntry } from "../registry/index.js";
 
 import { type AcpPeer, connectAcpClient } from "./client.js";
 import {
