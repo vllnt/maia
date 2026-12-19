@@ -1,9 +1,9 @@
 import { it } from "@effect/vitest";
-import { parseMaiaConfig } from "@maiaos/sdk/config";
 import {
   MAX_TURN_ATTACHMENT_BYTES,
   TURN_ATTACHMENT_MEDIA_TYPES,
 } from "@maiaos/protocol";
+import { parseMaiaConfig } from "@maiaos/sdk/config";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
