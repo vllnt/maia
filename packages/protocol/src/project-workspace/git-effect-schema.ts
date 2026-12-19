@@ -64,7 +64,7 @@ export const workspaceBranchesListParametersEffectSchema = Schema.Struct({
  * branch the checkout has checked out; `upstream` is the remote-tracking
  * branch a local branch follows; `committedAt` is its tip's committer date.
  */
-export const workspaceBranchEffectSchema = Schema.Struct({
+const workspaceBranchEffectSchema = Schema.Struct({
   committedAt: Schema.optional(recordedAtEffectSchema),
   current: Schema.Boolean,
   headRevision: gitRevisionEffectSchema,

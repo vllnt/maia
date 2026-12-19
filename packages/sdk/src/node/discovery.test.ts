@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 
 import { MaiaClientError } from "../index.js";
 
-import { localNodeFolders } from "./effect.js";
+import { discoveryFailureOf, localNodeFolders } from "./effect.js";
 import { connectNodeApi } from "./index.js";
 import {
   closeServer,
@@ -181,7 +181,7 @@ void test(
 );
 
 void test(
-  "an explicit root wins over the platform folder for the default profile",
+  "an explicit root wins over the platform folder and an unread config.toml",
   { skip: process.platform === "win32" },
   () =>
     withMachine(async ({ defaultNode, scratch, workNode }) => {
@@ -194,10 +194,12 @@ void test(
         }),
       );
       try {
-        const connection = await connectNodeApi({
-          runtimeRootOverride: otherRoot,
+        await withConfig("config.toml", "[runtime\nroot = \n", async () => {
+          const connection = await connectNodeApi({
+            runtimeRootOverride: otherRoot,
+          });
+          assert.equal(connection.descriptor.endpoint.origin, otherNode.origin);
         });
-        assert.equal(connection.descriptor.endpoint.origin, otherNode.origin);
         assert.equal(otherNode.requests(), 1);
         assert.equal(defaultNode.requests(), 0);
         assert.equal(workNode.requests(), 0);
@@ -215,6 +217,31 @@ void test(
       await assert.rejects(
         connectNodeApi({ profile: "work" }),
         isNoNodeForProfile,
+      );
+      assert.equal(defaultNode.requests(), 0);
+      assert.equal(workNode.requests(), 0);
+    }),
+);
+
+void test(
+  "an invalid profile name fails as unresolved before config or any Node",
+  { skip: process.platform === "win32" },
+  () =>
+    withMachine(async ({ defaultNode, workNode }) => {
+      await assert.rejects(
+        connectNodeApi({ profile: "Not A Profile" }),
+        (error: unknown) => {
+          assert.ok(error instanceof MaiaClientError);
+          assert.deepEqual(discoveryFailureOf(error), {
+            message: "The Maia local profile could not be resolved.",
+            reason: "profile_invalid",
+          });
+          return true;
+        },
+      );
+      assert.equal(
+        await Effect.runPromise(localNodeFolders({ profile: "Not A Profile" })),
+        undefined,
       );
       assert.equal(defaultNode.requests(), 0);
       assert.equal(workNode.requests(), 0);

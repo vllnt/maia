@@ -97,9 +97,7 @@ export const BOARD_TASK_PRIORITIES = [
   "normal",
   "low",
 ] as const;
-export const boardTaskPriorityEffectSchema = Schema.Literals(
-  BOARD_TASK_PRIORITIES,
-);
+const boardTaskPriorityEffectSchema = Schema.Literals(BOARD_TASK_PRIORITIES);
 
 /**
  * Who holds a claimed or in-review task, since when, and how the claim ends.
@@ -187,7 +185,7 @@ export const boardTaskSummaryEffectSchema = Schema.Struct(summaryFields).check(
 );
 
 /** What a change to a task did, oldest first; `fields` names what an update changed. */
-export const BOARD_TASK_ACTIVITY_KINDS = [
+const BOARD_TASK_ACTIVITY_KINDS = [
   "assigned",
   "cancelled",
   "claimed",

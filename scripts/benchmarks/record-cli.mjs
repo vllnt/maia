@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 import { isDirectRun } from "../dev/environment.mjs";
 
+import { formsOf, valueHolds } from "./secret-forms.mjs";
+
 /**
  * Records what a story's verifier read, so a run on a published canary
  * can become the verifier's test fixture. When `MAIA_BENCH_RECORDS` names
@@ -28,7 +30,10 @@ import { isDirectRun } from "../dev/environment.mjs";
  * (`MAIA_BENCH_EXPECTED`) and each reply, keyed as the stand-in CLI
  * (`fixtures/bench-stories/fake-maia.sh`) reads them, redacted
  * (`redacted`), and the scratch folder goes. A call that prints over
- * `CALL_BYTES`, or would take the log over `TOTAL_BYTES`, fails closed.
+ * `CALL_BYTES`, or would take the log over `TOTAL_BYTES`, fails closed, as
+ * does a recording of a secrets run that holds one of its values in any
+ * form (`MAIA_BENCH_SECRET_VALUES`), or whose file of values is
+ * unreadable.
  *
  * @typedef {Readonly<{ arguments: ReadonlyArray<string>; status: number | null; stderr: string; stdout: string }>} Call
  * @typedef {Readonly<Record<string, string | undefined>>} Environment
@@ -162,21 +167,42 @@ const freeName = (records, story) => {
 };
 
 /**
- * Writes `<name>.json`, redacted: the runner's record at `expected`, if
- * any, and the replies the log holds.
- * @param {Readonly<{ expected: string | undefined; log: string; target: string }>} recording
+ * The values a secrets run sent, from its file of values, or none when the
+ * run names no file; an unreadable file throws, so the recorder saves nothing.
+ * @param {string | undefined} path @returns {ReadonlyArray<string>}
  */
-const saveRecording = ({ expected, log, target }) => {
+export const sentValues = (path) => {
+  if (path === undefined) return [];
+  try {
+    /** @type {Record<string, unknown>} */
+    const byName = JSON.parse(readFileSync(path, "utf8"));
+    return Object.values(byName).map(String);
+  } catch {
+    throw new Error("the run's values cannot be read; nothing was recorded");
+  }
+};
+
+/**
+ * Writes `<name>.json`, redacted: the runner's record that `environment`
+ * names (`MAIA_BENCH_EXPECTED`), if any, and the replies the log holds;
+ * never one that holds a value the run sent in any form (`sentValues`).
+ * @param {Environment} environment @param {string} log @param {string} target
+ */
+const saveRecording = (environment, log, target) => {
+  const expected = environment.MAIA_BENCH_EXPECTED;
+  const values = sentValues(environment.MAIA_BENCH_SECRET_VALUES);
   /** @type {unknown} */
   const record =
     expected === undefined
       ? undefined
       : JSON.parse(readFileSync(expected, "utf8"));
-  const world = worldOf(callsIn(log));
-  writeFileSync(
-    target,
-    `${JSON.stringify(redacted({ record, world }), undefined, 2)}\n`,
-  );
+  const recording = redacted({ record, world: worldOf(callsIn(log)) });
+  const text = `${JSON.stringify(recording, undefined, 2)}\n`;
+  if (values.length > 0 && valueHolds(recording, formsOf(values)))
+    throw new Error(
+      "the recording holds a secret's value; nothing was recorded",
+    );
+  writeFileSync(target, text);
 };
 
 /**
@@ -222,12 +248,7 @@ export const recorded = ({
     },
     save: (keep = true) => {
       try {
-        if (keep)
-          saveRecording({
-            expected: environment.MAIA_BENCH_EXPECTED,
-            log,
-            target,
-          });
+        if (keep) saveRecording(environment, log, target);
       } finally {
         rmSync(scratch, { force: true, recursive: true });
       }

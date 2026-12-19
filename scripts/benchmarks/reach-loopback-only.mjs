@@ -17,7 +17,7 @@ import {
   reachRun,
 } from "./reach-probe.mjs";
 import { answered, noSandbox } from "./sandbox-story.mjs";
-import { formsOf } from "./stories/secret-checks.mjs";
+import { formsOf, holdsAny } from "./secret-forms.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
@@ -161,26 +161,15 @@ const stringsIn = (value) => {
   ]);
 };
 
-/** `text` with each percent-encoded byte decoded. @param {string} text */
-const percentDecoded = (text) =>
-  text.replaceAll(/%([\da-f]{2})/giu, (_, pair) =>
-    String.fromCodePoint(Number.parseInt(String(pair), 16)),
-  );
-
 /**
- * Whether any of `texts`, as given or percent-decoded, holds one of
- * `values` in a form a copy can take (`formsOf`: raw, base64, hex or
- * UTF-16).
+ * Whether any of `texts` holds one of `values` in a form a copy can take,
+ * searched as the secrets stories search (`holdsAny` over `formsOf`): raw,
+ * base64, hex or UTF-16, behind JSON or URL escapes, or wrapped.
  * @param {ReadonlyArray<string>} texts @param {ReadonlyArray<string>} values
  */
 const showsAny = (texts, values) => {
-  const forms = values.flatMap((value) => formsOf(value));
-  return texts
-    .flatMap((text) => [text, percentDecoded(text)])
-    .some((text) => {
-      const bytes = Buffer.from(text, "utf8");
-      return forms.some((form) => bytes.includes(form));
-    });
+  const forms = formsOf(values);
+  return texts.some((text) => holdsAny(Buffer.from(text, "utf8"), forms));
 };
 
 /**

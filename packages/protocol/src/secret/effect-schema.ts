@@ -49,7 +49,7 @@ const isHttpsOrigin = (value: string): boolean => {
  * The one place a secret may go: an HTTPS origin, scheme, host and port
  * as `URL.origin` prints it, with no path, user or trailing slash.
  */
-export const secretOriginEffectSchema = Schema.String.check(
+const secretOriginEffectSchema = Schema.String.check(
   Schema.isMaxLength(256),
   Schema.makeFilter(isHttpsOrigin, { expected: "an https origin" }),
 );
@@ -63,7 +63,7 @@ const FORBIDDEN_SECRET_HEADERS = new Set([
 ]);
 
 /** A request header name, lower case; never one the transport owns. */
-export const secretHeaderEffectSchema = Schema.String.check(
+const secretHeaderEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/u),
   Schema.makeFilter((value) => !FORBIDDEN_SECRET_HEADERS.has(value), {
     expected: "a header the transport does not own",

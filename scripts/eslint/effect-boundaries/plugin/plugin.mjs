@@ -19,6 +19,7 @@ import { recursiveLoop } from "../recursive-loop/index.mjs";
 import { restrictedImports } from "../restricted-imports/index.mjs";
 import { sqlRowAssertion } from "../sql-row-assertion/index.mjs";
 import { sqliteImport, sqliteTypeImport } from "../sqlite-import/index.mjs";
+import { writeMask } from "../write-mask/index.mjs";
 
 /**
  * @typedef {import("../../source-organization/plugin/plugin.mjs").Ruleset} Ruleset
@@ -43,6 +44,7 @@ export const effectRules = Object.freeze([
   sqliteTypeImport,
   eventJournalReads,
   harnessLiteral,
+  writeMask,
 ]);
 
 /** @type {Ruleset} */

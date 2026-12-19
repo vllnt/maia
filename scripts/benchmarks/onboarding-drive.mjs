@@ -241,6 +241,9 @@ const installEnvironment = (root, bin) => ({
   ["XDG_DATA_HOME"]: join(root, "data"),
 });
 
+/** The stand-in Codex a fixture's Node runs as its agent, under its root. @param {string} root */
+export const standInAgentOf = (root) => join(root, "bin", "codex");
+
 /**
  * The Node's environment: everything it and the CLI write sits under the
  * root, and its PATH finds the stand-in Codex first.
@@ -251,7 +254,7 @@ const environmentOf = (root, bin, source) => ({
   ["HOME"]: root,
   ["LANG"]: "C.UTF-8",
   ["MAIA_HOME"]: join(root, "maia-home"),
-  ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: join(root, "bin", "codex"),
+  ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: standInAgentOf(root),
   ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
     .update(source)
     .digest("hex"),
@@ -305,7 +308,7 @@ const writeFixture = async (root, bin, { headroom, install }) => {
     ),
   );
   const source = `#!${process.execPath}\n${onboardingCodex()}`;
-  await writeFile(join(root, "bin", "codex"), source, { mode: 0o700 });
+  await writeFile(standInAgentOf(root), source, { mode: 0o700 });
   await writePrograms(bin, install);
   const node = [
     ...(headroom ? [] : [NO_LOAD_LIMIT]),
@@ -688,21 +691,27 @@ const matchIn = (lines, matches) =>
     .find(matches);
 
 /**
- * Follows the Session's stream until its first answer item, or the first
- * record that `matches`, and resolves with that record.
- * @param {string} session @param {Fixture} fixture @param {(record: unknown) => boolean} [matches]
+ * Reads a Session's stream as it comes: `seen` holds what each of its
+ * streams printed so far, and `found` resolves with the first record of a
+ * complete line that `matches`, or rejects once the stream ends first.
+ * @param {ChildProcess} child @param {(record: unknown) => boolean} matches
  */
-export const firstAnswer = (session, fixture, matches = isAnswer) => {
-  const child = cliJson(["session", "attach", session], fixture);
-  const buffer = { text: "" };
+const followStream = (child, matches) => {
+  const seen = { error: "", text: "" };
+  child.stderr?.on("data", (/** @type {Buffer} */ chunk) => {
+    seen.error += chunk.toString("utf8");
+  });
   /** @type {Promise<unknown>} */
-  const answered = new Promise((resolve, reject) => {
-    child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
-      const lines = (buffer.text + chunk.toString("utf8")).split("\n");
-      buffer.text = lines.pop() ?? "";
+  const found = new Promise((resolve, reject) => {
+    child.stdout?.on("data", (/** @type {Buffer} */ chunk) => {
+      const done = seen.text.length;
+      seen.text += chunk.toString("utf8");
       try {
-        const found = matchIn(lines, matches);
-        if (found !== undefined) resolve(found);
+        const start = seen.text.lastIndexOf("\n", done - 1) + 1;
+        const lines = seen.text.slice(start).split("\n");
+        lines.pop();
+        const record = matchIn(lines, matches);
+        if (record !== undefined) resolve(record);
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -715,6 +724,31 @@ export const firstAnswer = (session, fixture, matches = isAnswer) => {
       );
     });
   });
+  return { found, seen };
+};
+
+/**
+ * Follows the Session's stream until its first answer item, or the first
+ * record that `matches`, and resolves with that record. With `watch`, the
+ * stream stops at that record, or when it ends without one, then `watch`
+ * sees both streams it printed, and a throw rejects with that error.
+ * @param {string} session @param {Fixture} fixture
+ * @param {Readonly<{ matches?: (record: unknown) => boolean; watch?: (texts: ReadonlyArray<string>) => void }>} [options]
+ */
+export const firstAnswer = (session, fixture, options = {}) => {
+  const { matches = isAnswer, watch } = options;
+  const child = cliJson(["session", "attach", session], fixture);
+  const closed = new Promise((resolve) => {
+    child.once("close", resolve);
+  });
+  const { found, seen } = followStream(child, matches);
+  /** Stops the stream, then has `watch` see both streams it printed. */
+  const watched = async () => {
+    child.kill("SIGTERM");
+    await closed;
+    watch?.([seen.text, seen.error]);
+  };
+  const answered = watch === undefined ? found : found.finally(watched);
   return withinTime(answered, "the first answer", () =>
     child.kill("SIGKILL"),
   ).finally(() => {

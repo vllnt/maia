@@ -46,7 +46,7 @@ const position = {
  * last event returned, or after the last one examined when a filter matched
  * nothing.
  */
-export const eventsReadPageEffectSchema = Schema.Struct({
+const eventsReadPageEffectSchema = Schema.Struct({
   ...position,
   events: Schema.Array(eventEnvelopeEffectSchema),
   next: eventCursorEffectSchema,
@@ -72,7 +72,7 @@ export const eventsReadResetEffectSchema = Schema.Struct({
 });
 
 /** The cursor is not one this Node issued for this filter. */
-export const eventsReadInvalidCursorEffectSchema = Schema.Struct({
+const eventsReadInvalidCursorEffectSchema = Schema.Struct({
   method: Schema.Literal("events.read"),
   status: Schema.Literal("invalid_cursor"),
 });
