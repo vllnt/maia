@@ -296,6 +296,62 @@ describe("connection.system preview and confirm", () => {
     proof,
   } as const;
 
+  const withPi = (item: object) =>
+    previewResult.parse({
+      ...preview,
+      includeIntegrations: true,
+      integrations: [{ executor: "pi", ...item }],
+    });
+
+  it("plans pi's approval alone, never an account, when a client asks", () => {
+    const asked = { commandId: "command_setup", includeIntegrations: true };
+    expect(previewParameters.parse(asked)).toEqual(asked);
+    const pi = { executable: { action: "approve", path: "/usr/local/bin/pi" } };
+    expect(withPi(pi).integrations).toEqual([{ executor: "pi", ...pi }]);
+    expect(withPi({ reason: "missing" }).integrations).toEqual([
+      { executor: "pi", reason: "missing" },
+    ]);
+    expect(() => withPi({})).toThrow();
+    expect(() => withPi({ ...pi, reason: "missing" })).toThrow();
+    expect(() => withPi({ reason: "signed-out" })).toThrow();
+    expect(() => withPi({ ...pi, executor: "codex-cli" })).toThrow();
+    expect(() =>
+      previewResult.parse({
+        ...preview,
+        integrations: [{ executor: "pi", ...pi }],
+      }),
+    ).toThrow();
+    expect(() =>
+      previewResult.parse({ ...preview, includeIntegrations: true }),
+    ).toThrow();
+    expect(
+      detectResult.parse({
+        executors: [claude, codex],
+        integrations: [
+          {
+            binary: { found: false },
+            executableApproved: false,
+            executor: "pi",
+          },
+        ],
+        method: "connection.detect",
+      }).integrations,
+    ).toEqual([
+      { binary: { found: false }, executableApproved: false, executor: "pi" },
+    ]);
+    expect(
+      confirmResult.parse({
+        actorId: "actor_local_user",
+        commandId: "command_setup",
+        delivery: "new",
+        inputDigest,
+        integrations: [{ executor: "pi" }],
+        items: [],
+        method: "connection.system.confirm",
+      }).integrations,
+    ).toEqual([{ executor: "pi" }]);
+  });
+
   it("binds a plan to a proof, digest and expiry", () => {
     expect(
       previewParameters.parse({
