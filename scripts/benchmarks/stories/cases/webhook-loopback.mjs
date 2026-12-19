@@ -749,6 +749,49 @@ const lastFailures = [
       items[0] = { ...items[0], eventId: eventOf(ALLOWED) };
     }),
   ],
+  [
+    /the allowed test's receipt committed revision "1", not one after the add's "2"/u,
+    [],
+    changed((run) => {
+      const added = /** @type {Result} */ (
+        outcomeIn(run, "add allowed").result
+      );
+      const tested = /** @type {Result} */ (
+        outcomeIn(run, "test allowed").result
+      );
+      [added.receipt, tested.receipt] = [tested.receipt, added.receipt];
+      [added.commandId, tested.commandId] = [tested.commandId, added.commandId];
+    }),
+  ],
+  [
+    /the allowed add and test named the receipts "receipt_\w+" and nothing, not one each/u,
+    [],
+    resultWith("test allowed", (result) => {
+      result.receipt = Object.fromEntries(
+        Object.entries(/** @type {Result} */ (result.receipt)).filter(
+          ([key]) => key !== "receiptId",
+        ),
+      );
+    }),
+  ],
+  [
+    /the owner's adds and tests named the commands \[.*\] and the receipts \[.*\], not six distinct of each/u,
+    [],
+    changed((run) => {
+      const other = /** @type {Result & { receipt: Result }} */ (
+        outcomeIn(run, "test localhost").result
+      );
+      const tested = /** @type {Result & { receipt: Result }} */ (
+        outcomeIn(run, "test allowed").result
+      );
+      tested.commandId = other.commandId;
+      tested.receipt = {
+        ...tested.receipt,
+        commandId: other.receipt.commandId,
+        receiptId: other.receipt.receiptId,
+      };
+    }),
+  ],
 ];
 
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */

@@ -55,14 +55,17 @@ const standInAccount = (connection) =>
  * (getting-started/quick-start.mdx, step 3): its turn answered with text,
  * it belongs to a Project the Node lists, and it runs the stand-in's
  * executor on an enabled account of that executor, which holds an active
- * grant to that Project.
+ * grant to that Project. The drive asks for the stand-in in place of the
+ * quick start's harness, so the harness the Node reports for the turn must
+ * be the executor the Session asked for, not merely one that answered.
  * @param {import("../verify.mjs").Row} session
  */
 const setUpSession = (session) => {
   const { executor, id, projectId } = session;
-  const { responseText } = /** @type {{ responseText?: string }} */ (
-    latestTurn(session, true)
-  );
+  const { harness, responseText } =
+    /** @type {{ harness?: string; responseText?: string }} */ (
+      latestTurn(session, true)
+    );
   expect((responseText ?? "").trim() !== "", `${id} has no answer with text`);
   expect(
     read("project", "list").items.some((project) => project.id === projectId),
@@ -71,6 +74,10 @@ const setUpSession = (session) => {
   expect(
     executor?.kind === STAND_IN,
     `${id} runs ${String(executor?.kind)}, not ${STAND_IN}`,
+  );
+  expect(
+    harness === executor?.kind,
+    `${id} answered on ${harness ?? "no harness the Node names"}, not the ${STAND_IN} it asked for`,
   );
   const connection = executor?.connectionId;
   expect(

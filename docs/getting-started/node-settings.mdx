@@ -226,15 +226,23 @@ port_range = "47200-47209"
 root = "/srv/maia-dev2"
 ```
 
-For this canary only, a profile with no file of its own reads
-`<home>/config.toml`, and its Node warns once at start, naming the file to
-create; a later canary removes the fallback and stops such a profile, so
-create the file now. On a first install, `maia-node remote install` gives a
-new named profile an empty file of its own, private to you, when the
-profile has no state and the install root has no `config.toml`; it never
-replaces a file at that name. When the profile's file goes away or becomes
-a link before the release switches, the install refuses, switches nothing
-and leaves a running Node running. A file that exists but cannot be
+A profile with no file of its own still reads `<home>/config.toml`, and its
+Node warns once at start, naming the file to create; a later release stops
+such a profile, so create the file now. On a first install, `maia-node remote
+install` gives a new named profile an empty file of its own, private to you,
+when the profile has no state and the install root has no `config.toml`; it
+never replaces a file at that name. When the profile's file goes away or
+becomes a link before the release switches, the install refuses, switches
+nothing and leaves a running Node running. `pnpm dev:worktree` and the lab
+scripts write each worktree's and lab Node's own file while it is absent,
+private to you, as a copy of every byte of the home's `config.toml`, or
+empty when the home has none; they refuse a home file they cannot read,
+and create nothing then. When they later set a key, they edit the file the
+system reads for the profile's name, through every link, and rename a
+complete new file over it, so a failed write changes none of it. They
+refuse a link to a missing file, a file with a second name, one you cannot
+write, one that is not a regular file, such as a FIFO, which they never
+read, and one that is not valid UTF-8. A file that exists but cannot be
 read, or that the schema refuses, stops that profile's Node and commands at
 start with exit code 70 and a message that names the file; other profiles
 keep working. `maia-node` and `maia` choose the profile the same way, at

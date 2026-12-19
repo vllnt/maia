@@ -166,19 +166,27 @@ const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
   return value(["webhook", "spec", "url"]);
 };
 
-/** An owner step's command ID and receipt ID. @param {ReadonlyMap<string, Outcome>} steps @param {string} step */
+/** An owner step's command ID, receipt ID and the revision its receipt committed. @param {ReadonlyMap<string, Outcome>} steps @param {string} step */
 const confirmationOf = (steps, step) => {
   const result = steps.get(step)?.result;
   return {
     command: fieldAt(result, ["commandId"]),
     receipt: fieldAt(result, ["receipt", "receiptId"]),
+    revision: fieldAt(result, ["receipt", "aggregateRevision"]),
   };
 };
 
+/** A decimal-string revision as a number; anything else as undefined. @param {unknown} revision */
+const revisionOf = (revision) =>
+  typeof revision === "string" && /^(?:0|[1-9]\d*)$/u.test(revision)
+    ? BigInt(revision)
+    : undefined;
+
 /**
  * The owner's test of `name`: a confirmed test of the added webhook, by
- * its own command and receipt, not the add's, which returns the webhook
- * at the add's URL.
+ * its own command and receipt, not the add's, committed at a later
+ * revision of that webhook than the add, which returns the webhook at the
+ * add's URL. Resolves with the add's and the test's confirmations.
  * @param {ReadonlyMap<string, Outcome>} steps @param {string} name @param {Readonly<{ allowPrivate: boolean; url: unknown; webhook: unknown }>} added
  */
 const checkTested = (steps, name, { allowPrivate, url, webhook }) => {
@@ -194,9 +202,22 @@ const checkTested = (steps, name, { allowPrivate, url, webhook }) => {
   const added = confirmationOf(steps, `add ${name}`);
   const own = confirmationOf(steps, `test ${name}`);
   expect(
-    own.command !== added.command && own.receipt !== added.receipt,
-    `the ${name} test's confirmation ${shown(own)} is not its own, apart from the add's ${shown(added)}`,
+    [added.receipt, own.receipt].every(
+      (receipt) => typeof receipt === "string" && receipt !== "",
+    ),
+    `the ${name} add and test named the receipts ${shown(added.receipt)} and ${shown(own.receipt)}, not one each`,
   );
+  expect(
+    own.command !== added.command && own.receipt !== added.receipt,
+    `the ${name} test's confirmation ${shown({ command: own.command, receipt: own.receipt })} is not its own, apart from the add's ${shown({ command: added.command, receipt: added.receipt })}`,
+  );
+  const addedAt = revisionOf(added.revision);
+  const testedAt = revisionOf(own.revision);
+  expect(
+    addedAt !== undefined && testedAt !== undefined && testedAt > addedAt,
+    `the ${name} test's receipt committed revision ${shown(own.revision)}, not one after the add's ${shown(added.revision)}`,
+  );
+  return [added, own];
 };
 
 /**
@@ -226,14 +247,19 @@ const madeBy = (steps, name, allowPrivate) => {
     kind: "add",
     webhook,
   });
-  checkTested(steps, name, { allowPrivate, url, webhook });
-  return { delivery, url, webhook };
+  const confirmations = checkTested(steps, name, {
+    allowPrivate,
+    url,
+    webhook,
+  });
+  return { confirmations, delivery, url, webhook };
 };
 
 /**
- * Each of the owner's webhooks and deliveries is its own: three distinct
- * webhooks and three distinct deliveries.
- * @param {ReadonlyArray<{ delivery: string; webhook: string }>} made
+ * Each of the owner's webhooks, deliveries and confirmations is its own:
+ * three distinct webhooks and deliveries, and six distinct command IDs
+ * and receipt IDs across the six adds and tests.
+ * @param {ReadonlyArray<{ confirmations: ReadonlyArray<{ command: unknown; receipt: unknown }>; delivery: string; webhook: string }>} made
  */
 const checkDistinct = (made) => {
   const webhooks = new Set(made.map(({ webhook }) => webhook));
@@ -241,6 +267,14 @@ const checkDistinct = (made) => {
   expect(
     webhooks.size === made.length && deliveries.size === made.length,
     `the owner's adds and tests named the webhooks ${shown(made.map(({ webhook }) => webhook))} and the deliveries ${shown(made.map(({ delivery }) => delivery))}, not three distinct of each`,
+  );
+  const confirmations = made.flatMap(({ confirmations }) => confirmations);
+  const commands = confirmations.map(({ command }) => command);
+  const receipts = confirmations.map(({ receipt }) => receipt);
+  expect(
+    new Set(commands).size === commands.length &&
+      new Set(receipts).size === receipts.length,
+    `the owner's adds and tests named the commands ${shown(commands)} and the receipts ${shown(receipts)}, not six distinct of each`,
   );
 };
 
