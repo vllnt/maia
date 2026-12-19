@@ -186,7 +186,7 @@ a violation and raise the baseline to match. It reads
 `native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. When the scriptc version
-in `tools/native/package.json` changed since the merge base, the native
+in `scripts/quality/native/package.json` changed since the merge base, the native
 program and package counts re-seed, as `pnpm native:gate --write` allows;
 a scriptc version written in the baseline alone changes nothing, and the
 accepted blockers stay checked. A lint rule that the merge base neither
@@ -618,7 +618,7 @@ in 4.1.0, and `@maiaos/protocol` does not compile natively on 4.0.0 either.
 So the pin is scoped:
 
 - Each native program is its own install root, outside the workspace, like
-  `tools/native`: a `pnpm-workspace.yaml` whose catalog pins `effect` and
+  `scripts/quality/native`: a `pnpm-workspace.yaml` whose catalog pins `effect` and
   `@effect/*` exactly at 4.0.0, and its own lockfile. The root
   `pnpm-workspace.yaml` excludes each folder.
 - A native program imports no `@maiaos/*` package, whose Effect is newer,
@@ -674,7 +674,7 @@ report names (owner decision, 11 Dec 2026). The gate code is
 
 1. No libnode pack is resolvable: no `@scriptc/libnode-*` package, installed
    or in pnpm's store, in a `node_modules` folder of the program, of
-   `tools/native` or of any folder above them.
+   `scripts/quality/native` or of any folder above them.
 2. clang is on `PATH`: `scriptc build` links with it, and the gate says how
    to install it before it builds anything.
 3. `scriptc build src/bin/main.ts` (default mode, Node islands allowed)
@@ -760,18 +760,18 @@ reaches `effect/PlatformError`, a Node island. When both candidates pass,
 the programs' Effect pin can move in a pull request.
 
 scriptc stays out of the repository's install: the compiler packages take
-about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
+about 0.8 GB on Linux x64. `scripts/quality/native` is its own install root, outside the
 pnpm workspace, with `scriptc` pinned exactly in its `package.json` and its own
 lockfile. The first `pnpm native:gate` run installs it with
-`pnpm --dir tools/native install --frozen-lockfile`, says it is a one-time
+`pnpm --dir scripts/quality/native install --frozen-lockfile`, says it is a one-time
 download, and no other command installs it. A run installs again when the
 installed compiler's version differs from the pin, and it checks the package
 names before it installs anything. The install script of `scriptc`
 copies the compiler from the matching `@scriptc/cli-<platform>` optional
 package into its own `bin` folder and downloads nothing; `allowBuilds` in
-`tools/native/pnpm-workspace.yaml` lets it run. An upgrade is a pull request
+`scripts/quality/native/pnpm-workspace.yaml` lets it run. An upgrade is a pull request
 that changes that pin and re-seeds the baselines, so its diff shows what
-moved. `tools/native` keeps the repository's dependency policy: a code owner
+moved. `scripts/quality/native` keeps the repository's dependency policy: a code owner
 reviews it, Dependabot proposes its updates, and a version installs 7 days
 after its release, except scriptc and its `@scriptc/*` packages, which the
 operator takes without the wait (approved 11 Dec 2026).
