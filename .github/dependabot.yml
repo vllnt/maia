@@ -18,6 +18,16 @@ updates:
         update-types:
           - minor
           - patch
+        # Each of these gets its own pull request, so one that needs code
+        # changes does not hold back the rest of the group. Remove an entry
+        # once its own pull request merges.
+        # - Pi 1.10 no longer exports `Type` from pi-ai, which
+        #   @maiaos/agent imports.
+        # - @vllnt/eslint-config 2.5 fails the Expo client's tsconfig,
+        #   which turns off five @vllnt/typescript base settings.
+        exclude-patterns:
+          - "@earendil-works/*"
+          - "@vllnt/eslint-config"
   # The native compiler's own install root, outside the workspace. The
   # operator takes scriptc releases without the wait (11 Dec 2026).
   - package-ecosystem: npm
