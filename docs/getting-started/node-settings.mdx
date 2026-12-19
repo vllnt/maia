@@ -229,7 +229,12 @@ root = "/srv/maia-dev2"
 For this canary only, a profile with no file of its own reads
 `<home>/config.toml`, and its Node warns once at start, naming the file to
 create; a later canary removes the fallback and stops such a profile, so
-create the file now. A file that exists but cannot be
+create the file now. On a first install, `maia-node remote install` gives a
+new named profile an empty file of its own, private to you, when the
+profile has no state and the install root has no `config.toml`; it never
+replaces a file at that name. When the profile's file goes away or becomes
+a link before the release switches, the install refuses, switches nothing
+and leaves a running Node running. A file that exists but cannot be
 read, or that the schema refuses, stops that profile's Node and commands at
 start with exit code 70 and a message that names the file; other profiles
 keep working. `maia-node` and `maia` choose the profile the same way, at
