@@ -7,7 +7,7 @@ import { Buffer } from "node:buffer";
  * hex digits, whole: raw or in hex in any case, in standard or URL-safe
  * base64 at any offset of a longer encoding, or in UTF-16 of either byte
  * order. The search also reads the bytes with their whitespace removed,
- * so a wrapped encoding counts; with JSON `\u00XX`, `\n`, `\r` and `\t`
+ * so a wrapped encoding counts; with JSON `\u00XX`, `\f`, `\n`, `\r` and `\t`
  * escapes behind any number of backslashes and URL `%` escapes decoded,
  * so JSON inside JSON counts; and as UTF-16 text of either byte order
  * with its whitespace removed, so wrapped UTF-16 counts, its escapes
@@ -65,9 +65,9 @@ export const formsOf = (values) => {
   };
 };
 
-/** Bytes without ASCII whitespace. @param {Buffer} bytes */
+/** Bytes without ASCII whitespace: tab, line feed, vertical tab, form feed, carriage return and space. @param {Buffer} bytes */
 const unwrapped = (bytes) =>
-  Buffer.from(bytes.filter((byte) => ![9, 10, 13, 32].includes(byte)));
+  Buffer.from(bytes.filter((byte) => (byte < 9 || byte > 13) && byte !== 32));
 
 /** Bytes with ASCII letters in lowercase. @param {Buffer} bytes */
 const lowered = (bytes) =>
@@ -76,23 +76,23 @@ const lowered = (bytes) =>
   );
 
 /**
- * A JSON `\u00XX` escape of one byte or a JSON `\n`, `\r` or `\t`, behind
+ * A JSON `\u00XX` escape of one byte or a JSON `\f`, `\n`, `\r` or `\t`, behind
  * any number of backslashes, as JSON inside JSON escapes it again; or a
  * URL `%XX` escape.
  */
-const ESCAPE = /\\+(u00[\da-f]{2}|[nrt])|%([\da-f]{2})/giu;
+const ESCAPE = /\\+(u00[\da-f]{2}|[fnrt])|%([\da-f]{2})/giu;
 
-/** The character a JSON `\n`, `\r` or `\t` stands for. */
-const CONTROL = { n: "\n", r: "\r", t: "\t" };
+/** The character a JSON `\f`, `\n`, `\r` or `\t` stands for. */
+const CONTROL = { f: "\f", n: "\n", r: "\r", t: "\t" };
 
-/** Bytes with JSON `\u00XX`, `\n`, `\r` and `\t` and URL `%XX` escapes decoded, nested ones too. @param {Buffer} bytes */
+/** Bytes with JSON `\u00XX`, `\f`, `\n`, `\r` and `\t` and URL `%XX` escapes decoded, nested ones too. @param {Buffer} bytes */
 const unescaped = (bytes) =>
   Buffer.from(
     bytes.toString("latin1").replaceAll(ESCAPE, (_, json, url) => {
       const code = String(json ?? `u00${String(url)}`).toLowerCase();
       return code.startsWith("u00")
         ? String.fromCodePoint(Number.parseInt(code.slice(3), 16))
-        : CONTROL[/** @type {"n" | "r" | "t"} */ (code)];
+        : CONTROL[/** @type {"f" | "n" | "r" | "t"} */ (code)];
     }),
     "latin1",
   );

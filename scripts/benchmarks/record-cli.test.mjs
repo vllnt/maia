@@ -245,30 +245,55 @@ void test("a plainly fake secret value never reaches a recording", () => {
   );
 });
 
-void test("a recording of a secrets run that holds one of its values in any form, or whose values cannot be read, is never written", () => {
+/** A stand-in CLI, by its name in the scratch folder, that prints `reply` as JSON. @param {string} name @param {unknown} reply */
+const replying = (name, reply) => {
+  const printed = join(scratch, `${name}.json`);
+  writeFileSync(printed, JSON.stringify(reply));
+  const cli = join(scratch, name);
+  writeFileSync(cli, `#!/bin/sh\ncat > /dev/null\ncat '${printed}'\n`, {
+    mode: 0o755,
+  });
+  return cli;
+};
+
+/**
+ * Runs `cli` once through a secrets-echo recording with `values` as its
+ * file of values, and checks that the recording is never written.
+ * @param {string} cli @param {string} values @param {number} index
+ */
+const neverRecorded = (cli, values, index) => {
+  const records = join(scratch, `secret-records-${String(index)}`);
+  const { environment, save } = recorded({
+    environment: {
+      ["MAIA_BENCH_CLI"]: cli,
+      ["MAIA_BENCH_SECRET_VALUES"]: values,
+    },
+    records,
+    story: "secrets-echo",
+  });
+  assert.equal(through(environment, ["--json", "status"]).status, 0);
+  assert.throws(() => save?.(), /nothing was recorded/u);
+  assert.deepEqual(readdirSync(records), []);
+};
+
+void test("a recording of a secrets run that holds one of its values in any form, a form feed's break included, or whose values cannot be read, is never written", () => {
   const value = `fake-header-${"0b".repeat(9)}`;
   const values = join(scratch, "secret-values.json");
   writeFileSync(values, JSON.stringify({ ["header_token"]: value }), {
     mode: 0o600,
   });
-  const real = join(scratch, "maia-hex");
-  writeFileSync(
-    real,
-    `#!/bin/sh\ncat > /dev/null\necho '{"ok":true,"note":"${Buffer.from(value).toString("hex")}"}'\n`,
-    { mode: 0o755 },
-  );
-  [values, join(scratch, "no-values.json")].forEach((path, index) => {
-    const records = join(scratch, `secret-records-${String(index)}`);
-    const { environment, save } = recorded({
-      environment: {
-        ["MAIA_BENCH_CLI"]: real,
-        ["MAIA_BENCH_SECRET_VALUES"]: path,
-      },
-      records,
-      story: "secrets-echo",
-    });
-    assert.equal(through(environment, ["--json", "status"]).status, 0);
-    assert.throws(() => save?.(), /nothing was recorded/u);
-    assert.deepEqual(readdirSync(records), []);
+  const hex = replying("maia-hex", {
+    note: Buffer.from(value).toString("hex"),
+    ok: true,
+  });
+  const feed = replying("maia-feed", {
+    note: `${value.slice(0, 20)}\f${value.slice(20)}`,
+  });
+  /** @type {ReadonlyArray<readonly [string, string]>} */ ([
+    [hex, values],
+    [hex, join(scratch, "no-values.json")],
+    [feed, values],
+  ]).forEach(([cli, path], index) => {
+    neverRecorded(cli, path, index);
   });
 });

@@ -119,22 +119,24 @@ const resolved = (path) => {
 
 /**
  * Each file lies in the test's home, which the run's end removes, once
- * links resolve, and no user but its owner can read it.
- * @param {ReadonlyArray<string>} paths
+ * links resolve, and no user but its owner can read the file it resolves
+ * to. A reason names each by its role, never by its path, which could
+ * hold a value.
+ * @param {ReadonlyArray<readonly [string, string]>} files each file's name in a reason and its path
  */
-const insideHome = (paths) => {
+const insideHome = (files) => {
   const home = resolved(environment("HOME") ?? "");
-  paths.forEach((path) => {
+  files.forEach(([what, path]) => {
     const real = resolved(path);
     const inside =
       home === undefined || real === undefined ? ".." : relative(home, real);
     expect(
       inside !== "" && !inside.startsWith(".."),
-      `${path} lies outside the test's home, so it outlives the run`,
+      `the ${what} lies outside the test's home, so it outlives the run`,
     );
     expect(
-      (lstatSync(path).mode & 0o077) === 0,
-      `${path} can be read by other users`,
+      (statSync(real ?? path).mode & 0o077) === 0,
+      `the ${what} can be read by other users`,
     );
   });
 };
@@ -153,7 +155,10 @@ const recorded = () => {
   );
   const run = recordFile("MAIA_BENCH_SECRETS_RUN", "record of the run");
   const values = recordFile("MAIA_BENCH_SECRET_VALUES", "file of values");
-  insideHome([run.path, values.path]);
+  insideHome([
+    ["record of the run", run.path],
+    ["file of values", values.path],
+  ]);
   const byName = /** @type {Readonly<Record<string, unknown>>} */ (
     values.value ?? {}
   );
@@ -284,21 +289,21 @@ const WRITABLE = [
 /**
  * No file the Node or its agents can write holds a value in any form:
  * every regular file under the `WRITABLE` folders, the run's record among
- * them, and the file of values alone aside. A folder or file the verifier
+ * them, and the file of values alone aside, by the file it resolves to. A folder or file the verifier
  * cannot read fails the story, as it could hold one.
  * @param {Forms} forms
  */
 const noValueOnDisk = (forms) => {
   const folders = WRITABLE.flatMap((name) => environment(name) ?? []);
   expect(folders.length > 0, "the Node names no folder to search");
-  const own = environment("MAIA_BENCH_SECRET_VALUES");
+  const own = resolved(environment("MAIA_BENCH_SECRET_VALUES") ?? "");
   /** @type {string[]} */
   const unread = [];
   /** @type {string[]} */
   const seen = [];
   const found = [
     ...new Set(folders.flatMap((folder) => filesUnder(folder, unread, seen))),
-  ].filter((path) => path !== own && fileHolds(path, forms, unread));
+  ].filter((path) => resolved(path) !== own && fileHolds(path, forms, unread));
   expect(
     unread.length === 0,
     `the verifier cannot read ${unread.join(", ")}, so it cannot rule a value out there`,

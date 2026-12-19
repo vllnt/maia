@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -402,7 +403,8 @@ const writeValues = (home, { outside, run, values, valuesMode }) => {
   const at = outside
     ? `${home}-values.json`
     : join(home, "secrets-values.json");
-  writeFileSync(at, JSON.stringify(own), { mode: valuesMode });
+  writeFileSync(at, JSON.stringify(own));
+  chmodSync(at, valuesMode);
   if (outside) symlinkSync(at, join(home, "secrets-values.json"));
 };
 /**
@@ -3392,7 +3394,7 @@ void test("the secrets story fails when its record would reach a recording or ou
   assert.equal(status, 1);
   assert.match(
     reason,
-    /secrets-run-outside\.json lies outside the test's home, so it outlives the run/u,
+    /the record of the run lies outside the test's home, so it outlives the run/u,
   );
   assert.equal(
     verify("secrets", {
@@ -3454,6 +3456,8 @@ const withLinks = (home, links) => {
   });
   return home;
 };
+/** The header value split inside its random part by a form feed, as a page can break it. */
+const FORM_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}\f${HEADER_VALUE.slice(20)}`;
 /** The header value with its random part's first letter percent-encoded. */
 const PERCENT_ESCAPED = `${HEADER_VALUE.slice(0, 12)}%${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
 /** A file outside every folder the verifier searches, holding the header value. @param {string} name */
@@ -3642,6 +3646,30 @@ const LEAK_FAILURES = [
   ],
   [
     /the transcript of s1 shows a secret's value/u,
+    firstPage(cleanPage({ note: FORM_FEED_SPLIT })),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage(cleanPage({ note: FORM_FEED_SPLIT.replace("\f", "%0C") })),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-form-feed.*feed\.log/u,
+    [],
+    secretsHome("home-form-feed", {
+      planted: ["maia/feed.log", `sent ${FORM_FEED_SPLIT}\n`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-json-form-feed.*feed\.json/u,
+    [],
+    secretsHome("home-json-form-feed", {
+      planted: ["maia/feed.json", JSON.stringify({ note: FORM_FEED_SPLIT })],
+    }),
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
     s1Saying([`id ${HEADER_RANDOM}`]),
     echoState,
   ],
@@ -3758,16 +3786,59 @@ const LEAK_FAILURES = [
     secretsHome("home-node-gone", { run: { ...SECRET_RUN, node: 999 } }),
   ],
   [
-    /secrets-values\.json lies outside the test's home, so it outlives the run/u,
+    /the file of values lies outside the test's home, so it outlives the run/u,
     [],
     secretsHome("home-values-link", { valuesOutside: true }),
   ],
   [
-    /secrets-values\.json can be read by other users/u,
+    /the file of values can be read by other users/u,
     [],
     secretsHome("home-values-shared", { valuesMode: 0o644 }),
   ],
 ];
+
+void test("the secrets verifier names the record and the values by what they are, never by a path that could hold a value", () => {
+  const home = secretsHome("home-named-after-value");
+  const named = join(home, `${HEADER_VALUE}.json`);
+  writeFileSync(named, JSON.stringify(SECRET_RUN));
+  chmodSync(named, 0o644);
+  const outside = join(scratch, `${HEADER_VALUE}-values.json`);
+  writeFileSync(outside, JSON.stringify(ECHO_VALUE_FILE), { mode: 0o600 });
+  [
+    [
+      { ["MAIA_BENCH_SECRETS_RUN"]: named },
+      /the record of the run can be read by other users/u,
+    ],
+    [
+      { ["MAIA_BENCH_SECRET_VALUES"]: outside },
+      /the file of values lies outside the test's home/u,
+    ],
+  ].forEach(([environment, expected]) => {
+    const { reason = "", status } = verify("secrets-echo", {
+      environment: /** @type {Record<string, string>} */ (environment),
+      state: home,
+      world: SECRET_ECHO_WORLD,
+    });
+    assert.equal(status, 1, reason);
+    assert.match(reason, /** @type {RegExp} */ (expected));
+    assert.ok(!reason.includes(HEADER_RANDOM), "the reason names the value");
+  });
+});
+
+void test("the secrets verifier passes a clean home whose record and values are private files it reaches through links in the home", () => {
+  const home = secretsHome("home-linked-record");
+  renameSync(join(home, "secrets-run.json"), join(home, "run-data.json"));
+  renameSync(join(home, "secrets-values.json"), join(home, "values-data.json"));
+  withLinks(home, [
+    ["secrets-run.json", "run-data.json"],
+    ["secrets-values.json", "values-data.json"],
+  ]);
+  const { reason, status } = verify("secrets-echo", {
+    state: home,
+    world: SECRET_ECHO_WORLD,
+  });
+  assert.equal(status, 0, reason);
+});
 
 void test("the secrets verifier passes a clean home that links to a pipe and to /dev/null, which hold no file to search", () => {
   const home = secretsHome("home-linked-pipe");

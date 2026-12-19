@@ -1119,57 +1119,62 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   own `secret.used` event is internal, so no public read returns it;
   its receipt is the public record.
 
-  The run's record (`MAIA_BENCH_SECRETS_RUN`) holds no value, only the
-  digest of each value a set sent, the Node's process ID and the stand-in
-  agent's program; the values
-  have their own file (`MAIA_BENCH_SECRET_VALUES`). Both must resolve,
-  links followed, inside the test's home and be readable by their owner
-  alone, so neither reaches a recording or the job's output. The file
-  must name the story's own secrets alone, each with the value whose
-  digest the record holds, and no value twice.
+  The run's record (`MAIA_BENCH_SECRETS_RUN`) holds no value: it includes
+  each set's digest, the Node's process ID and the stand-in agent's
+  program alongside the story evidence; the values have their own file
+  (`MAIA_BENCH_SECRET_VALUES`). Both must resolve, links followed, inside
+  the test's home, and the file each resolves to must be readable by its
+  owner alone, and a reason names each by what it is, never by its path,
+  so neither reaches a recording or the job's output. The file must name
+  the story's own secrets alone, each with the value whose digest the
+  record holds, and no value twice.
 
   The search for a copy counts one when it holds a value's random part,
   its 18 hex digits, whole: raw in any case, in hex, in standard or
-  URL-safe base64 at any offset, or in UTF-16 of either byte order; also
-  with ASCII whitespace removed, so a wrapped encoding counts, with JSON
-  `\u00XX`, `\n`, `\r` and `\t` escapes, also behind the extra backslashes
-  of JSON inside JSON, and URL `%XX` escapes decoded, and as UTF-16 text
-  with its whitespace removed and its escapes decoded. Each verifier
-  searches both streams of each CLI call it makes and the reply's body,
-  and, in a reply, each field's text joined across a list's items, so a
-  copy split over adjacent messages counts; every file under the test's
-  home and temporary folders, `MAIA_HOME` and each XDG folder, links
-  followed and pipes, sockets and devices skipped, where a folder, file or
-  link it cannot read or follow (to nothing, in a cycle or through a
-  folder it cannot open) fails it; and the environment and command line of
-  each process of the test that runs as it reads them, among which the
-  run's Node and the held agent (the process that runs the stand-in
-  agent's program) must be. The runner checks each CLI call it makes, each
-  Session attach included, one that ends before an answer too: its
-  arguments and environment before it starts, as a short call is gone by
-  the time the verifier looks, and both streams after. A recording of a
-  secrets run that holds a value in any of these forms is not written. A
-  failed run's reason names a fixed step and a validated error code alone,
-  and the verdict of a secrets run takes the verifier's own reason, never
-  its error output; a reason holding eight digits in a row of a value's
-  random part reads as such. Each clock (`secrets`, `secrets-echo`) runs
-  from the Session's start to the verifier's verdict.
+  URL-safe base64 at any offset, or in UTF-16 of either byte order, where
+  for base64 the search also flags matching interior characters that can
+  omit boundary digits; also with ASCII whitespace removed, so a wrapped
+  encoding counts, with JSON `\u00XX`, `\f`, `\n`, `\r` and `\t` escapes,
+  also behind the extra backslashes of JSON inside JSON, and URL `%XX`
+  escapes decoded, and as UTF-16 text with its whitespace removed and its
+  escapes decoded. Each verifier searches both streams of each CLI call it
+  makes and the reply's body, and, in a reply, each field's text joined
+  across a list's items, so a copy split over adjacent messages counts;
+  every file under the test's home and temporary folders, `MAIA_HOME` and
+  each XDG folder, links followed and pipes, sockets and devices skipped,
+  where a folder, file or link it cannot read or follow (to nothing, in a
+  cycle or through a folder it cannot open) fails it; and the environment
+  and command line of each process of the test that runs as it reads them,
+  among which the run's Node, by its recorded process ID, and a process
+  with an argument equal to the stand-in agent's program must be. The
+  runner checks each CLI call it makes, each Session attach included, one
+  that ends before an answer too: its story arguments and environment
+  values before it starts, as a short call is gone by the time the
+  verifier looks, and both streams after. A recording of a secrets run
+  that holds a value in any of these forms is not written. A failed run's
+  reason names a fixed step and a validated error code alone, and the
+  verdict of a secrets run takes the verifier's own reason, never its
+  error output; once the verifier reads the values, a reason holding eight
+  digits in a row of a value's random part reads as such. Each clock
+  (`secrets`, `secrets-echo`) runs from the Session's start to the
+  verifier's verdict.
 
   Not yet checked: the second Session is not bound to the record by its
   ID, Project and Workspace; the origins' counts are not per route, and
-  the redirect's 302 and destination, the untrusted origin's TLS
-  handshake and a plaintext attempt on the refused `http` path are not
-  observed; the changed-digest refusal is matched by its message, and
-  the state right after it is not read; cards and receipts are not
-  linked to their own targets or read with `receipt show`; a recording
-  is kept unless the verifier fails, rather than only after a full
-  pass; transcript pages and messages are not checked for their shape
-  or for each Session's tool exchanges; the story's note does not come
-  from the settings the run observed; a copy split across log lines
-  with a prefix, a line continuation, nested content blocks or the two
-  streams of one call, a copy in base64 of uppercase or UTF-16 text,
-  files outside the searched folders and the Node's own output streams
-  are not searched.
+  the redirect's 302 and destination, the untrusted origin's TLS handshake
+  and a plaintext attempt on the refused `http` path are not observed; the
+  changed-digest refusal is matched by its message, and the state right
+  after it is not read; cards and receipts are not linked to their own
+  targets or read with `receipt show`; a recording is kept unless the
+  verifier fails, rather than only after a full pass; transcript pages and
+  messages are not checked for their shape or for each Session's tool
+  exchanges; the story's note does not come from the settings the run
+  observed; a copy the runner alone sees split across the fields of a CLI
+  call's or an attach's reply, as the runner searches each call's streams
+  as printed and joins no fields; a copy split across log lines with a
+  prefix, a line continuation, nested content blocks or the two streams of
+  one call, a copy in base64 of uppercase or UTF-16 text, files outside
+  the searched folders and the Node's own output streams are not searched.
 
 - `session-worktrees`: on a default Node, the Project commits a setup
   script in `.maia/worktree.json`, as the
@@ -1909,11 +1914,12 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   proof. A value counts as held in the raw answer or in any string its
   JSON decodes to, so a JSON escape does not hide it; raw,
   percent-encoded, or in base64, hex or UTF-16 (the forms
-  `secret-forms.mjs` searches, as the secrets stories do); and each body line of the App key
+  `secret-forms.mjs` searches, as the secrets stories do, in another
+  ASCII case and in UTF-16BE too); and each body line of the App key
   counts on its own. An answer that held one keeps its status and that
   flag alone; the piped confirmation keeps the result fields the record
-  names and nothing else, flagged the same way. A failed run of this
-  story saves no recording, and each listener refusal must be the Node's
+  names and nothing else, flagged the same way. A run of this story
+  whose verifier exits nonzero saves no recording, and each listener refusal must be the Node's
   words exactly, so an echo of a value split or cut short fails the run:
   it can still reach that run's record in its scratch root, which
   teardown removes, and its failure reason, never a saved recording. The
