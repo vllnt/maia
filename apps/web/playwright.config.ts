@@ -1,8 +1,39 @@
+import { readFileSync } from "node:fs";
+
 import { defineConfig, devices } from "@playwright/test";
 
 import { webPorts } from "./scripts/ports.ts";
 
 const { next } = webPorts().e2e;
+
+/** A spec file's excluded tests, by title path, each with its cause and owner. */
+type Exclusions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+const escaped = (text: string) =>
+  text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+
+/**
+ * The tests CI leaves out, each with its cause and owner: a failing test
+ * stays on this list until it passes, and local runs still run it. The
+ * list never grows (development.mdx#baselines-never-grow), and
+ * `e2e/ci-exclusions.test.ts` fails on an entry whose test no spec has.
+ * Playwright matches `grepInvert` against the project, the file and each
+ * title of the path followed by its own tags, joined by spaces.
+ */
+const CI_EXCLUDED = Object.entries(
+  JSON.parse(
+    readFileSync(
+      new URL("playwright.ci-exclusions.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Exclusions,
+).flatMap(([file, tests]) =>
+  Object.keys(tests).map((title) => {
+    const tags = String.raw`(?: @\S+)*`;
+    const path = [file, ...title.split(" › ")].map(escaped);
+    return new RegExp(` ${path.join(`${tags} `)}${tags}$`, "u");
+  }),
+);
 
 /**
  * What the phone width skips besides the export's specs: the specs that
@@ -43,6 +74,7 @@ export default defineConfig({
   fullyParallel: false,
   // One seeded stack for the shell specs (`e2e/stack.ts`); the older specs start their own.
   globalSetup: "./e2e/global-setup.ts",
+  grepInvert: process.env.CI === "true" ? CI_EXCLUDED : undefined,
   outputDir: "../../.artifacts/playwright/web",
   projects: [
     {
