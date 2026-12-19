@@ -182,8 +182,9 @@ holds the code to the baseline, and `node scripts/quality/shrink-only.mjs`
 holds the baseline to its version at the merge base, so a change cannot add
 a violation and raise the baseline to match. It reads
 `lint-policy-baseline.json` (its findings and rule ledgers),
-`dependency-graph-baseline.json`, `reachable-files-baseline.json` and
-`native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
+`dependency-graph-baseline.json`, `reachable-files-baseline.json`,
+`type-escapes-baseline.json` and `native-gate-baselines.json` under
+`scripts/quality/`. A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. When the scriptc version
 in `tools/native/package.json` changed since the merge base, the native
@@ -195,6 +196,22 @@ and the instruction budgets keep their own base checks. The gap lists of
 the headless surface, the add-harness check and the protocol's surface gaps
 are not covered: they grow by design when an executor or an operation
 lands.
+
+### Type escapes
+
+A type escape tells the compiler to stop checking: `x as unknown as T`,
+`as any`, an explicit `any`, and the `@ts-ignore`, `@ts-expect-error` and
+`@ts-nocheck` comments. `node scripts/quality/type-escapes.mjs` parses every
+`.ts`, `.tsx`, `.mts` and `.cts` file with the TypeScript parser and counts
+them per file, so a comment or a string that names one never counts. Each
+count is held to `scripts/quality/type-escapes-baseline.json`: a file above
+its count fails, and so does a baseline entry dropped while its escape stays.
+Decode an untyped value with an Effect Schema or a typed guard, or build the
+real value, instead of casting it. A baseline count above the code's fails
+too; `node scripts/quality/type-escapes.mjs --prune` lowers it, and refuses
+while a file holds a new escape. The [shrink-only check](#baselines-never-grow)
+keeps the baseline from growing. `pnpm check:static` and the quick checks run
+it.
 
 ### Lean-development check
 
@@ -1643,6 +1660,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
 | Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
 | Shrink-only baselines ([baselines never grow](#baselines-never-grow))                                          | -            | yes                   | static checks                                                                      |
+| Type escapes ([check](#type-escapes))                                                                          | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
 | Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |

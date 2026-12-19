@@ -34,6 +34,7 @@ export const baselines = [
   { path: "scripts/quality/lint-policy-baseline.json" },
   { path: "scripts/quality/dependency-graph-baseline.json" },
   { path: "scripts/quality/reachable-files-baseline.json" },
+  { path: "scripts/quality/type-escapes-baseline.json" },
   {
     path: "scripts/quality/native-gate-baselines.json",
     // `native-gate --write` re-seeds the counts after a scriptc upgrade;
