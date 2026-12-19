@@ -82,11 +82,10 @@
 
 - [README](README.md): status by area, a quick start and the repository map
 - [Repository rules](AGENTS.md): the rules of every change, with the documentation and component maps
-- [Architecture](ARCHITECTURE.md): a one-page map of the pieces, state ownership and folders
-- [Contributing](CONTRIBUTING.md): set up, checks and pull requests
-- [Code of conduct](CODE_OF_CONDUCT.md): expected behaviour and how to report
-- [Support](SUPPORT.md): where to ask a question or report a bug
-- [Security](SECURITY.md): reporting and security guarantees
+- [Contributing](.github/CONTRIBUTING.md): set up, checks and pull requests
+- [Code of conduct](.github/CODE_OF_CONDUCT.md): expected behaviour and how to report
+- [Support](.github/SUPPORT.md): where to ask a question or report a bug
+- [Security](.github/SECURITY.md): reporting and security guarantees
 - [Changelog](CHANGELOG.md): notable changes, by canary release
 - [License](LICENSE): the MIT License
 
@@ -103,3 +102,4 @@
 - [packages/client-core](packages/client-core/README.md): `@maiaos/client-core`: client use cases between renderers and the SDK
 - [packages/web-ui](packages/web-ui/README.md): `@maiaos/web-ui`: shared web screens
 - [services/node](services/node/README.md): `@maiaos/node`: Maia Node, the local authority
+- [scripts](scripts/README.md): Repository tooling, quality checks and release scripts

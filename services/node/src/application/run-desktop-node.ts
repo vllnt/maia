@@ -134,8 +134,8 @@ import {
 } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
+  configuredProviderPoolStore,
   makeProviderPoolService,
-  makeProviderPoolStore,
   type ProviderPoolService,
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
@@ -197,6 +197,7 @@ import {
   secretStoreLayer,
   type SecretStoreService,
   systemdCredsStoreFor,
+  triggerSecretsDirectory,
 } from "../secret-store/index.js";
 import {
   type HostCapacity,
@@ -1005,7 +1006,10 @@ const selectSecrets = Effect.fn("DesktopNode.selectSecrets")(
     const accountsDirectory = connectionAccountsDirectory(
       input.paths.stateDirectory,
     );
-    const local = yield* makeGatewayFileSecretStore(accountsDirectory);
+    const local = yield* makeGatewayFileSecretStore(
+      accountsDirectory,
+      triggerSecretsDirectory(input.paths.stateDirectory),
+    );
     return yield* SecretStore.pipe(
       Effect.provide(
         secretStoreLayer({
@@ -1188,7 +1192,7 @@ const acquireSessionWorktrees = Effect.fn(
 
 const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
   function* (base: LocalPrerequisites) {
-    const store = makeProviderPoolStore();
+    const store = yield* configuredProviderPoolStore;
     const leases =
       base.storage.database.makeProviderCredentialLeaseAuthority(store);
     yield* leases.reconcile;

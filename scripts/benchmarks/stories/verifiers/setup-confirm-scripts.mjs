@@ -10,11 +10,13 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * words of its refusal. The verifier checks each preview shows the setup,
  * dev and teardown scripts unconfirmed under a digest, the second's other
  * than the first's; each confirm exited 0 with a succeeded receipt for its
- * own Session and digest; each Session answered; and, reading the Node,
+ * own Session and digest, under a command and receipt ID of its own; each
+ * Session answered; and, reading the Node,
  * that the piped confirm's receipt names its preview's command, and that
  * the public event read holds one succeeded setup outcome for each
- * Session under the digest confirmed for it, and `session show` holds each
- * setup succeeded.
+ * Session under the digest confirmed for it, `session show` holds each
+ * setup succeeded, and `receipt show` of each confirm's command holds the
+ * receipt the confirm printed and the confirm's Session and digest.
  * @typedef {Readonly<{ code?: unknown; stderr?: unknown; stdout?: unknown }>} Printed
  * @typedef {Readonly<Record<string, unknown>>} Fields
  * @typedef {Readonly<{ command?: unknown; files?: unknown }>} Script
@@ -150,7 +152,8 @@ const checkPreview = (printed, { id, what }) => {
 
 /**
  * A confirm's receipt (`commandReceiptEffectSchema`): succeeded, of
- * `session.setup.confirm`, for the Session.
+ * `session.setup.confirm`, for the Session, naming its command and its own
+ * ID, both of which the schema requires.
  * @param {Reading} reading @param {Coder} coder
  */
 const expectReceipt = ({ receipt }, { id, what }) => {
@@ -167,6 +170,8 @@ const expectReceipt = ({ receipt }, { id, what }) => {
     receipt.target?.type === "session" && receipt.target.id === id,
     `${what}'s receipt targets ${String(receipt.target?.type)}:${String(receipt.target?.id)}, not session:${id}`,
   );
+  expect(named(receipt.commandId), `${what}'s receipt names no command`);
+  expect(named(receipt.receiptId), `${what}'s receipt has no receipt ID`);
 };
 
 /**
@@ -215,6 +220,69 @@ const pipedCommand = ({ confirmed, preview }, what) => {
   expect(
     named(previewed) && receipt?.commandId === previewed,
     `${what}'s receipt names command ${String(receipt?.commandId)}, not the piped preview's ${String(previewed)}`,
+  );
+};
+
+/**
+ * The two confirms are two approvals: the second's receipt names neither
+ * the first's command nor the first's receipt ID. The Node keys a command
+ * by its ID, so a shared command ID would be one approval told twice.
+ * @param {Run} run @param {string} what how a failure names the second
+ */
+const distinctReceipts = ({ confirmedA, confirmedB }, what) => {
+  const first = readingOf(bodyOf(confirmedA?.stdout)).receipt;
+  const second = readingOf(bodyOf(confirmedB?.stdout)).receipt;
+  expect(
+    second?.commandId !== first?.commandId,
+    `${what}'s receipt names the first's command ${String(first?.commandId)}`,
+  );
+  expect(
+    second?.receiptId !== first?.receiptId,
+    `${what}'s receipt is the first's receipt ${String(first?.receiptId)}`,
+  );
+};
+
+/** The fields of a printed receipt the Node's stored receipt must hold as printed. */
+const STORED = /** @type {const} */ ([
+  "receiptId",
+  "commandId",
+  "actorId",
+  "createdAt",
+  "updatedAt",
+  "method",
+  "state",
+]);
+
+/**
+ * The receipt the Node stores under a confirm's command (`receipt show`,
+ * as `verifiers/audit-trail.mjs` reads it) is the one the confirm
+ * printed: the same ID, command, actor, timestamps, method, state and
+ * target, and its stored result the confirm's Session and digest. A
+ * printed receipt that names another change's ID or command, or another
+ * actor or time, disagrees with the Node's.
+ * @param {Printed | undefined} printed @param {Coder & Readonly<{ digest: string }>} expected
+ */
+const storedReceipt = (printed, { digest, id, what }) => {
+  const shown = readingOf(bodyOf(printed?.stdout)).receipt ?? {};
+  const command = String(shown.commandId);
+  const { receipt = {}, result = {} } =
+    /** @type {{ receipt?: Reading["receipt"] & {}; result?: Fields }} */ (
+      /** @type {unknown} */ (read("receipt", "show", command))
+    );
+  STORED.forEach((field) => {
+    expect(
+      receipt[field] === shown[field],
+      `the Node's receipt of command ${command} holds ${field} ${String(receipt[field])}, not ${what}'s ${String(shown[field])}`,
+    );
+  });
+  expect(
+    receipt.target?.type === shown.target?.type &&
+      receipt.target?.id === shown.target?.id,
+    `the Node's receipt of command ${command} targets ${String(receipt.target?.type)}:${String(receipt.target?.id)}, not ${what}'s ${String(shown.target?.type)}:${String(shown.target?.id)}`,
+  );
+  expect(
+    result.sessionId === id && result.setupDigest === digest,
+    `the Node's receipt of command ${command} stores Session ${String(result.sessionId)} under digest ${String(result.setupDigest)}, not ${what}'s ${id} under ${digest}`,
   );
 };
 
@@ -324,25 +392,25 @@ const checkSession = ({ confirmed, preview, resumed }, { how, id, what }) => {
  * showed the three scripts unconfirmed, the piped confirm and `--yes` each
  * confirmed their own Session's digest, the changed script changed the
  * digest, each Session answered, and the Node holds each setup succeeded
- * under the digest confirmed for it.
+ * under the digest confirmed for it and each confirm's receipt as printed.
  */
 verify(import.meta.url, () => {
   const run = recorded();
   const { a, b } = sessionsOf(run);
   const first = { id: a, what: "the first coding Session" };
   const second = { id: b, what: "the second coding Session" };
+  const piped = `the piped confirm (--confirm-stdin) of ${first.what}`;
+  const yes = `--yes of ${second.what}`;
   const digestA = checkSession(
     { confirmed: run.confirmedA, preview: run.previewA, resumed: run.resumedA },
     { ...first, how: "the piped confirm (--confirm-stdin)" },
   );
-  pipedCommand(
-    { confirmed: run.confirmedA, preview: run.previewA },
-    `the piped confirm (--confirm-stdin) of ${first.what}`,
-  );
+  pipedCommand({ confirmed: run.confirmedA, preview: run.previewA }, piped);
   const digestB = checkSession(
     { confirmed: run.confirmedB, preview: run.previewB, resumed: run.resumedB },
     { ...second, how: "--yes" },
   );
+  distinctReceipts(run, yes);
   expect(
     digestB !== digestA,
     `the second coding Session's preview shows the first's digest ${digestA}, though its setup script changed`,
@@ -353,4 +421,6 @@ verify(import.meta.url, () => {
   ]);
   shownSetUp(first);
   shownSetUp(second);
+  storedReceipt(run.confirmedA, { ...first, digest: digestA, what: piped });
+  storedReceipt(run.confirmedB, { ...second, digest: digestB, what: yes });
 });

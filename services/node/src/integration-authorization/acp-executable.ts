@@ -8,8 +8,8 @@ import { Duration, Effect, FileSystem, Layer, Option } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import type { AcpEntry } from "../harness/acp-entry/index.js";
 import { resolveHarnessExecutable } from "../harness/installed/index.js";
-import type { AcpEntry } from "../harness/registry/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 const MACHO = /^(?:bebafeca|cafebabe|cefaedfe|cffaedfe|feedface|feedfacf)$/u;

@@ -12,9 +12,12 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CurrentAgentSettings } from "../settings/index.js";
 
 import {
+  configuredProviderPoolStore,
   defaultProviderPoolUserRoot,
   makeProviderPoolStore,
 } from "./pool-store.js";
@@ -49,6 +52,7 @@ const fixture = async () => {
 };
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
   );
@@ -66,13 +70,8 @@ describe("provider pool store from Maia auth.json", () => {
 
   it("projects OAuth providers and ignores API keys", async () => {
     const target = await fixture();
-    await writeFile(
-      join(target.userRoot, "config.toml"),
-      'schema_version = 1\n[agent]\nmodel = "openai-codex/gpt-5.6-luna"\n',
-      { mode: 0o644 },
-    );
     const pools = await Effect.runPromise(
-      makeProviderPoolStore(target.userRoot).list,
+      makeProviderPoolStore(target.userRoot, "openai-codex/gpt-5.6-luna").list,
     );
     expect(pools).toEqual([
       {
@@ -148,28 +147,37 @@ describe("provider pool store from Maia auth.json", () => {
     expect(failure.message).not.toContain("private-access");
   });
 
-  it.each([
-    "[agent]\nextra = true\n",
-    '[agent]\nthinking = "max"\n',
-    "[agent]\nmodel = 5\n",
-    "[bogus]\n",
-  ])(
-    "fails generically for a config.toml the schema refuses: %j",
-    async (config) => {
-      const target = await fixture();
-      await writeFile(join(target.userRoot, "config.toml"), config, {
+  it("takes agent.model from the start and never reads config.toml itself", async () => {
+    const target = await fixture();
+    await writeFile(
+      join(target.userRoot, "config.toml"),
+      "[agent]\nmodel = 5\n",
+      {
         mode: 0o644,
-      });
-      const failure = await Effect.runPromise(
-        makeProviderPoolStore(target.userRoot).list.pipe(Effect.flip),
-      );
-      expect(failure).toMatchObject({
-        code: "configuration_invalid",
-        message: "The Maia provider pool store is unavailable.",
-      });
-      expect(failure.message).not.toContain(target.root);
-    },
-  );
+      },
+    );
+    const pools = await Effect.runPromise(
+      makeProviderPoolStore(target.userRoot, "openai-codex/gpt-5.6-luna").list,
+    );
+    expect(pools.map(({ model }) => model)).toEqual([
+      "openai-codex/gpt-5.6-luna",
+    ]);
+  });
+
+  it("the configured store takes agent.model from the profile's settings", async () => {
+    const target = await fixture();
+    vi.stubEnv("MAIA_HOME", target.userRoot);
+    const pools = await Effect.runPromise(
+      Effect.flatMap(configuredProviderPoolStore, (store) => store.list).pipe(
+        Effect.provideService(CurrentAgentSettings, {
+          model: "openai-codex/gpt-5.6-luna",
+        }),
+      ),
+    );
+    expect(pools.map(({ model }) => model)).toEqual([
+      "openai-codex/gpt-5.6-luna",
+    ]);
+  });
 
   it("rejects symlinks and multiply-linked regular files", async () => {
     const target = await fixture();

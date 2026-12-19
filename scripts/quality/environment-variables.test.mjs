@@ -170,7 +170,7 @@ void test("a name under a listed family passes, and fails without the family", (
   const line = 'const example = "MAIA_WEBHOOK_SECRET_EXAMPLE";';
   assert.deepEqual(findingsOfLine(line, ENVIRONMENT_VARIABLE_FAMILIES), []);
   assert.deepEqual(findingsOfLine(line, []), [
-    `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_SECRET_EXAMPLE is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
+    `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_SECRET_EXAMPLE is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
   ]);
 });
 
@@ -181,7 +181,7 @@ void test("a name under no family still fails, and the finding names the family 
       ENVIRONMENT_VARIABLE_FAMILIES,
     ),
     [
-      `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_KEY is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test; a name a person picks for one of their own things starts with a listed family prefix (MAIA_WEBHOOK_SECRET_).`,
+      `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_KEY is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test; a name a person picks for one of their own things starts with a listed family prefix (MAIA_WEBHOOK_SECRET_).`,
     ],
   );
 });
@@ -253,7 +253,7 @@ void test("a variable that no list holds fails naming the file, the line and the
       registry: { user: ["MAIA_HOME"] },
     }),
     [
-      `packages/agent/src/read.ts:12: [unclassified] MAIA_NEW_SETTING is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
+      `packages/agent/src/read.ts:12: [unclassified] MAIA_NEW_SETTING is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
     ],
   );
 });
@@ -317,7 +317,7 @@ void test("a planted variable in a source tree fails the check end to end", () =
           registry: {},
         }),
         [
-          `packages/agent/src/read.ts:1: [unclassified] MAIA_PLANTED is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
+          `packages/agent/src/read.ts:1: [unclassified] MAIA_PLANTED is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
         ],
       );
     },
@@ -339,7 +339,7 @@ void test("a planted process.env read of a new name fails, and the finding names
           registry: {},
         }),
         [
-          `services/node/src/runtime/planted.ts:1: [unclassified] MAIA_FOO is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
+          `services/node/src/runtime/planted.ts:1: [unclassified] MAIA_FOO is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}, and a test hook under test.`,
         ],
       );
     },
@@ -357,7 +357,7 @@ void test("a planted read of a name without the MAIA_ prefix fails until the pla
     (root) => {
       const reads = readShippedVariables(root);
       assert.deepEqual(checkEnvironmentVariables({ reads, registry: {} }), [
-        `services/node/native/process-host/planted.c:1: [unclassified] NEW_KNOB is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}, and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it.`,
+        `services/node/native/process-host/planted.c:1: [unclassified] NEW_KNOB is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}, and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it.`,
       ]);
       assert.deepEqual(
         checkEnvironmentVariables({

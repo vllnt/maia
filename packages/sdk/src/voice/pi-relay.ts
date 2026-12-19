@@ -8,15 +8,11 @@ import type {
 } from "@maiaos/protocol/voice-pi-relay";
 
 import {
-  fromPromiseRequester,
   fromPromiseTransport,
   makeLocalNodeEffectRequester,
   toPromiseClient,
 } from "../request/effect.js";
-import type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "../request/index.js";
+import type { LocalNodeRequestOptions } from "../request/index.js";
 import { MaiaClientError, type MaiaTransport } from "../request/index.js";
 
 import { makeVoicePiRelayOperations } from "./effect.js";
@@ -37,14 +33,6 @@ export type VoicePiRelayClient = {
 };
 
 export type InvalidVoicePiRelayResponse = () => never;
-
-export const makeVoicePiRelayClient = (
-  request: LocalNodeRequester,
-  invalidResponse: InvalidVoicePiRelayResponse,
-): VoicePiRelayClient =>
-  toPromiseClient<VoicePiRelayClient>(
-    makeVoicePiRelayOperations(fromPromiseRequester(request), invalidResponse),
-  );
 
 const invalidVoicePiRelayResponse = (): never => {
   throw new MaiaClientError(

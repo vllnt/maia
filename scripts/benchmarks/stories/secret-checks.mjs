@@ -145,7 +145,7 @@ const base64Cores = (raw, alphabet) =>
  * hex and in UTF-16.
  * @param {string} value @returns {Buffer[]}
  */
-const formsOf = (value) => {
+export const formsOf = (value) => {
   const raw = Buffer.from(value, "utf8");
   return [
     raw,
