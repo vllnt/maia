@@ -17,7 +17,7 @@ import {
   watchCli,
 } from "./measure-node.mjs";
 import { at, standInAgentOf, StoryFailure } from "./onboarding-drive.mjs";
-import { formsOf, holdsAny, partOfValue } from "./secret-forms.mjs";
+import { formsOf, holdsAny, partOfValue, valueHolds } from "./secret-forms.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
@@ -125,14 +125,55 @@ const labelled = (label, step, fails = false) =>
   });
 
 /**
+ * `text` as one JSON object, list or string, or nothing.
+ * @param {string} text @returns {unknown[]}
+ */
+const parsedJson = (text) => {
+  try {
+    const value = /** @type {unknown} */ (JSON.parse(text));
+    return typeof value === "string" ||
+      (value !== null && typeof value === "object")
+      ? [value]
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * What a stream printed as JSON, to read as a reply: the whole stream as
+ * one reply, or else its JSON lines as one list and the records of its
+ * Session attach frames as another, so a value split over consecutive
+ * lines or frames joins.
+ * @param {string} text @returns {unknown[]}
+ */
+const printedValues = (text) => {
+  const whole = parsedJson(text);
+  if (whole.length > 0) return whole;
+  const lines = text.split("\n").flatMap(parsedJson);
+  const records = lines.flatMap((line) => {
+    const frame = at(line, ["data", "records"]);
+    return Array.isArray(frame) ? /** @type {unknown[]} */ (frame) : [];
+  });
+  return [lines, records].filter((list) => list.length > 0);
+};
+
+/**
  * Has each later CLI call of the run fail the story when its arguments,
- * its environment or either stream it printed holds a value in any form.
+ * its environment or either stream it printed holds a value in any form,
+ * or a reply or record it printed holds one split over its fields.
  * @param {Readonly<{ fixture: Fixture }>} ready @param {ReadonlyArray<string>} values
  */
 export const watchValues = (ready, values) => {
   const forms = formsOf(values);
   watchCli(ready.fixture, (texts) => {
-    if (texts.some((text) => holdsAny(Buffer.from(text), forms)))
+    if (
+      texts.some(
+        (text) =>
+          holdsAny(Buffer.from(text), forms) ||
+          printedValues(text).some((value) => valueHolds(value, forms)),
+      )
+    )
       throw Object.assign(
         new StoryFailure("a CLI call of the run held a secret's value"),
         { step: "a CLI call of the run held a secret's value" },

@@ -529,6 +529,64 @@ void test("connection SDK maps detect and system setup and checks their echoes",
   );
 });
 
+void test("connection SDK asks for pi and refuses a confirmation that drops it", async () => {
+  const pi = {
+    binary: { found: true, onNodePath: true, path: "/usr/local/bin/pi" },
+    executableApproved: false,
+    executor: "pi",
+  } as const;
+  const seen: unknown[] = [];
+  const withPi = { ...detected, integrations: [pi] };
+  assert.deepEqual(
+    await clientFor(withPi, seen).detectConnections(
+      { includeIntegrations: true },
+      options,
+    ),
+    withPi,
+  );
+  const preview = {
+    ...setupPreview,
+    includeIntegrations: true,
+    integrations: [
+      {
+        executable: { action: "approve", path: pi.binary.path },
+        executor: "pi",
+      },
+    ],
+  } as const;
+  const asked = { commandId: "command_setup", includeIntegrations: true };
+  assert.deepEqual(
+    await clientFor(preview, seen).previewSystemConnections(asked, options),
+    preview,
+  );
+  const confirmation = {
+    ...asked,
+    inputDigest: digest,
+    proof: setupPreview.proof,
+  };
+  const confirmed = {
+    ...setupConfirmed,
+    integrations: [{ executor: "pi" }],
+  } as const;
+  assert.deepEqual(
+    await clientFor(confirmed, seen).confirmSystemConnections(
+      confirmation,
+      options,
+    ),
+    confirmed,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.detect", parameters: { includeIntegrations: true } },
+    { method: "connection.system.preview", parameters: asked },
+    { method: "connection.system.confirm", parameters: confirmation },
+  ]);
+  await assert.rejects(
+    clientFor(setupConfirmed).confirmSystemConnections(confirmation, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+});
+
 const upkeepInput = {
   commandId: "command_upkeep",
   executor: "claude-code",

@@ -12,7 +12,12 @@ import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import { appendEvent } from "./append.js";
 import { filterDigest, mintCursor } from "./cursor.js";
-import { type EventsReadContext, readEvents, SCAN_WINDOW } from "./read.js";
+import {
+  type EventsReadContext,
+  readEvents,
+  readEventsPage,
+  SCAN_WINDOW,
+} from "./read.js";
 import { pruneOldest } from "./retention/index.js";
 
 const at = "2026-10-30T10:00:00.250Z";
@@ -255,6 +260,22 @@ describe("cursor validity", () => {
     );
     expect(result.reason).toBe("cursor_expired");
     expect(result.oldest).toBe("1");
+  });
+
+  it("tells its caller where an expired cursor stood, only when that still fits the journal", () => {
+    const database = openJournal();
+    seed(database);
+    const later = context(undefined, { now: "2026-12-01T10:00:00.000Z" });
+    const pageAfter = (since: string) =>
+      readEventsPage(database, later, { since }).after;
+    expect(pageAfter(cursorAt(database, 2))).toBe(2n);
+    expect(pageAfter(cursorAt(database, 2, { epoch: "epoch_other" }))).toBe(
+      undefined,
+    );
+    expect(pageAfter(cursorAt(database, 99))).toBe(undefined);
+    expect(
+      readEvents(database, later, { since: cursorAt(database, 2) }),
+    ).not.toHaveProperty("after");
   });
 
   it("does not widen what a less privileged request sees", () => {

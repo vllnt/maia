@@ -301,3 +301,78 @@ void test("a watched run's CLI call fails the story when its reply holds a value
     }),
   );
 });
+
+/** A value's random part split over two adjacent messages of a reply, beside its normal result. */
+const SPLIT_REPLY = {
+  ok: true,
+  result: {
+    command: "secret set",
+    messages: [{ text: VALUE.slice(0, -10) }, { text: VALUE.slice(-10) }],
+    result: { set: true },
+  },
+};
+
+void test("a watched run's CLI call fails the story when its reply splits a value over adjacent fields", async () => {
+  const fixture = loudFixture("warning: slow disk");
+  const reply = join(fixture.root, "split.json");
+  writeFileSync(reply, `${JSON.stringify(SPLIT_REPLY)}\n`);
+  writeFileSync(
+    join(fixture.root, "maia"),
+    `#!/bin/sh\ncat > /dev/null\ncat '${reply}'\n`,
+    { mode: 0o700 },
+  );
+  watchValues({ fixture }, [VALUE]);
+  await assert.rejects(
+    cli(fixture, ["secret", "set", "--confirm-stdin"]),
+    (error) => error instanceof StoryFailure,
+  );
+});
+
+void test("a watched run's Session stream fails the story when its records split a value over adjacent fields", async () => {
+  const stream = attachFixture(
+    "warning: slow disk",
+    JSON.stringify({
+      data: {
+        records: [
+          { text: VALUE.slice(0, -10), type: "debug.event" },
+          { text: VALUE.slice(-10), type: "debug.event" },
+        ],
+      },
+    }),
+  );
+  watchValues({ fixture: stream }, [VALUE]);
+  await assert.rejects(
+    recordTime(stream, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+});
+
+/** Two JSON lines that split a value, each built by `line` from one part. @param {(part: string) => unknown} line */
+const splitLines = (line) =>
+  [VALUE.slice(0, -10), VALUE.slice(-10)]
+    .map((part) => JSON.stringify(line(part)))
+    .join("\n");
+
+/** Fails unless a watched attach that prints `before` fails the story. @param {string} before */
+const failsWhenPrinted = async (before) => {
+  const stream = attachFixture("warning: slow disk", before);
+  watchValues({ fixture: stream }, [VALUE]);
+  await assert.rejects(
+    recordTime(stream, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+};
+
+void test("a watched run's Session stream fails the story when two consecutive frames split a value", () =>
+  failsWhenPrinted(
+    splitLines((delta) => ({
+      data: { records: [{ delta, itemId: "item_1", type: "item.delta" }] },
+      kind: "records",
+    })),
+  ));
+
+void test("a watched run's Session stream fails the story when two consecutive JSON lines split a value", () =>
+  failsWhenPrinted(splitLines((text) => ({ text, type: "debug.event" }))));
+
+void test("a watched run's Session stream fails the story when two consecutive JSON string lines split a value", () =>
+  failsWhenPrinted(splitLines((part) => part)));

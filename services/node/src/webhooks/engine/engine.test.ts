@@ -1,13 +1,18 @@
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 
 import { WEBHOOK_SECRET_ENV_PREFIX } from "@maiaos/protocol";
 import { Duration, Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { makeJournalReader } from "../../events/index.js";
 import { createSession, readSession } from "../../session/storage/index.js";
 import { sessionCreateRequestDigest } from "../../session/storage/record/index.js";
 import { appendDerivedEvent } from "../../storage/journal/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+} from "../../storage/schema/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 import { SOURCE_KINDS } from "../hook/index.js";
@@ -27,6 +32,7 @@ import {
   listActiveHooks,
   MAX_ATTEMPTS,
   recoverInFlight,
+  setCursor,
 } from "./queue.js";
 import { sendDelivery } from "./send.js";
 
@@ -930,5 +936,63 @@ describe("webhook signing variable (WEBHOOK-SECRETENV)", () => {
     expect(calls[0]?.headers["maia-signature"]).toBe(
       "v1=cfe570966e27bf0cd9946d8c7285f159c7c1a13801bc41b462c178509420f049",
     );
+  });
+});
+
+/** The hook's cursor after it read the whole journal, minted `ago` milliseconds back. */
+const cursorFrom = (ago: number) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.now() - ago);
+      return yield* input().store.reader.readPage({
+        kinds: [...SOURCE_KINDS],
+        limit: 100,
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+describe("a hook upgraded to version 158 with an expired cursor", () => {
+  it("sends nothing for a stop it sent before the upgrade, and once for the next episode", async () => {
+    database.close();
+    database = new DatabaseSync(":memory:");
+    configureDatabase(database);
+    applyMigrations(database, 157, "2026-10-01T10:00:00.000Z");
+    hasHook();
+    sessionEvent("session.runtime.started");
+    sessionEvent("session.stopped");
+    const stop = database
+      .prepare(
+        "SELECT event_id AS id FROM domain_events ORDER BY global_sequence DESC LIMIT 1",
+      )
+      .get();
+    // Version 157 sent this stop's session.ended a month ago.
+    enqueueDelivery(database, {
+      bodyJson: "{}",
+      deliveryId: `delivery_${"0".repeat(32)}`,
+      eventId: String(stop?.id),
+      kind: "session.ended",
+      now: "2026-10-01T10:00:00.000Z",
+      webhookId: hookId,
+    });
+    database.exec("UPDATE webhook_deliveries SET state = 'delivered'");
+    const read = await cursorFrom(31 * 24 * 60 * 60 * 1000);
+    if (read.result.status !== "ok") throw new Error(read.result.status);
+    setCursor(database, {
+      cursor: read.result.next,
+      now: "2026-10-01T10:00:00.000Z",
+      webhookId: hookId,
+    });
+    applyMigrations(database, 158, "2026-11-03T10:00:00.000Z");
+    await tick();
+    // The settled row aged out, and the old stop is not sent again.
+    expect(calls).toEqual([]);
+    expect(rows()).toEqual([]);
+    sessionEvent("session.runtime.resumed");
+    sessionEvent("session.stopped");
+    await tick();
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+      event: { kind: "session.ended" },
+    });
   });
 });

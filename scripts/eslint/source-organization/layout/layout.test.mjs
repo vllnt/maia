@@ -157,6 +157,22 @@ void test("detached test-only directories fail while sibling scope tests pass", 
   }
 });
 
+void test("an extension's root manifest test and its view tests are not flat or orphaned", async () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-layout-extension-"));
+  try {
+    const eslint = lint(root);
+    const manifestTest = put(root, "extensions/maia/board/extension.test.js");
+    const viewTest = put(root, "extensions/maia/board/views/board.test.js");
+    put(root, "extensions/maia/board/views/board.json", "{}\n");
+    assert.deepEqual(await messages(eslint, manifestTest), []);
+    assert.deepEqual(await messages(eslint, viewTest), []);
+    const generic = put(root, "extensions/maia/board/utils/read.js");
+    assert.deepEqual(await messages(eslint, generic), ["generic"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("tests are directly colocated, generic directories are rejected at every depth", async () => {
   const root = mkdtempSync(join(tmpdir(), "maia-layout-"));
   try {

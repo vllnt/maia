@@ -2,6 +2,7 @@
 
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 
+import { useBoardLanes } from "../extensions";
 import {
   CentreSkeleton,
   ChatView,
@@ -72,6 +73,32 @@ export const SettingsPage = ({ page }: { readonly page: SettingsScreen }) => {
 
 type Route = Extract<Screen, { readonly kind: "route" }>["route"];
 
+/**
+ * A Workspace's Tasks page, as an active extension's page view declares
+ * it: the view's lanes, in its order. With no such view, the page does not
+ * exist.
+ */
+export const BoardScreen = ({
+  query,
+  workspaceId,
+}: {
+  readonly query: URLSearchParams;
+  readonly workspaceId: string;
+}) => {
+  const lanes = useBoardLanes();
+  const project = query.get("project");
+  return lanes === undefined ? (
+    <NotFoundPanel homeHref={HOME} />
+  ) : (
+    <LiveGoals
+      creating={query.get("new") === "1"}
+      {...(project === null ? {} : { initialProject: project })}
+      lanes={lanes}
+      workspaceId={workspaceId}
+    />
+  );
+};
+
 /** A Workspace's page; the query names a list's tab, filter or new line. */
 const RouteScreen = ({
   query,
@@ -87,16 +114,8 @@ const RouteScreen = ({
       return <LiveAgents workspaceId={route.workspaceId} />;
     case "new":
       return <LiveNewSession workspaceId={route.workspaceId} />;
-    case "goals": {
-      const project = query.get("project");
-      return (
-        <LiveGoals
-          creating={query.get("new") === "1"}
-          {...(project === null ? {} : { initialProject: project })}
-          workspaceId={route.workspaceId}
-        />
-      );
-    }
+    case "goals":
+      return <BoardScreen query={query} workspaceId={route.workspaceId} />;
     case "goal":
       return <GoalPage goalId={route.goalId} workspaceId={route.workspaceId} />;
     case "inbox": {

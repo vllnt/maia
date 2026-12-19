@@ -676,6 +676,14 @@ void test("home Maestro flow pairs again only when a validation alert proves the
     /timeout: 60000\n\s+optional: true/u,
     "expected a 60 s wait for Sessions after Pair",
   );
+  // Maestro counts a wait's timeout from the last tap or launch, not from
+  // when the wait starts: after the optional 60 s wait, a 120 s timeout is
+  // what makes the labelled wait end 2 minutes after Pair.
+  assert.match(
+    afterFirstPair,
+    /timeout: 120000\n\s+label: "Pairing sent, no Sessions after 2 minutes/u,
+    "expected the labelled wait to end 2 minutes after Pair",
+  );
 });
 
 /** What would put a value, UI text or a picture in the public job log. */

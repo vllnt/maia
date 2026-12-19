@@ -102,4 +102,5 @@
 - [packages/client-core](packages/client-core/README.md): `@maiaos/client-core`: client use cases between renderers and the SDK
 - [packages/web-ui](packages/web-ui/README.md): `@maiaos/web-ui`: shared web screens
 - [services/node](services/node/README.md): `@maiaos/node`: Maia Node, the local authority
+- [extensions](extensions/README.md): `@maiaos/extensions`: the default extensions, UI specs over the catalog
 - [scripts](scripts/README.md): Repository tooling, quality checks and release scripts

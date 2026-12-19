@@ -186,7 +186,7 @@ a violation and raise the baseline to match. It reads
 `native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. When the scriptc version
-in `tools/native/package.json` changed since the merge base, the native
+in `scripts/quality/native/package.json` changed since the merge base, the native
 program and package counts re-seed, as `pnpm native:gate --write` allows;
 a scriptc version written in the baseline alone changes nothing, and the
 accepted blockers stay checked. A lint rule that the merge base neither
@@ -477,7 +477,7 @@ coverage gate of the other packages.
 ```sh
 pnpm native:gate @maiaos/protocol          # check one package; @maiaos/ is optional
 pnpm native:gate @maiaos/protocol --write  # seed or lower its baseline
-pnpm native:gate --all                     # every package with a baseline
+pnpm native:gate --all                     # every package and native program with a baseline
 ```
 
 The gate runs `scriptc coverage` on the package's entry, in the package
@@ -559,10 +559,12 @@ fails until a pull request adds it with a reason. The rules:
   under its new id until the upgrade's pull request records it, and an
   entry no run reaches any more is deleted by hand.
 
-`pnpm check:architecture` runs `--all` once a package has a baseline; until
-then it lists the gate as not run, which is not a pass. `--all` covers the
-packages' baselines, not the native programs'. No CI job runs the
-gate: a dedicated job comes with the first baseline. A run analyzes every
+`--all` covers every package and native program that has a baseline, and
+fails when none has one. `pnpm check:architecture` runs `--all` when
+something has a baseline and the pinned scriptc is already installed in
+`scripts/quality/native`; otherwise it lists the gate as not run, which
+is not a pass. No required CI job runs the gate: the native canary's
+pinned dispatch runs it on a branch. A run analyzes every
 dependency the entry reaches: `@maiaos/protocol` takes about 5 minutes and
 1.7 GiB of memory on Linux x64.
 
@@ -618,7 +620,7 @@ in 4.1.0, and `@maiaos/protocol` does not compile natively on 4.0.0 either.
 So the pin is scoped:
 
 - Each native program is its own install root, outside the workspace, like
-  `tools/native`: a `pnpm-workspace.yaml` whose catalog pins `effect` and
+  `scripts/quality/native`: a `pnpm-workspace.yaml` whose catalog pins `effect` and
   `@effect/*` exactly at 4.0.0, and its own lockfile. The root
   `pnpm-workspace.yaml` excludes each folder.
 - A native program imports no `@maiaos/*` package, whose Effect is newer,
@@ -674,7 +676,7 @@ report names (owner decision, 11 Dec 2026). The gate code is
 
 1. No libnode pack is resolvable: no `@scriptc/libnode-*` package, installed
    or in pnpm's store, in a `node_modules` folder of the program, of
-   `tools/native` or of any folder above them.
+   `scripts/quality/native` or of any folder above them.
 2. clang is on `PATH`: `scriptc build` links with it, and the gate says how
    to install it before it builds anything.
 3. `scriptc build src/bin/main.ts` (default mode, Node islands allowed)
@@ -713,8 +715,8 @@ coverage --print diagnostics`, in default mode, counts them: blockers as
    upgrade, which re-seeds them.
 
 A run takes about 5 to 7 minutes (a coverage pass, then a build) and up to 1.7 GiB
-of memory a program on Linux x64. No CI job runs it: `check:architecture`'s `--all` leaves it out, and a
-pull request that changes a native program runs it by hand. Measured on 11
+of memory a program on Linux x64. No required CI job runs it: a pull request that changes a native program
+runs it by hand, or through the native canary's pinned dispatch. Measured on 11
 Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
 
 - host: 32.2 MB; it loads `libc.so.6`, `libm.so.6` and
@@ -736,6 +738,10 @@ Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
 
 `.github/workflows/native-canary.yml` runs `node
 scripts/quality/native-canary.mjs` once a week and when a person starts it.
+A person who starts it with `pinned` set runs the pinned build instead:
+`pnpm native:programs`, then `pnpm native:gate --all`, from the frozen
+lockfiles on a hosted runner, failing on any failure. It proves the gate on
+a branch without a local scriptc install.
 It builds both native programs against the latest Effect 4.x (`^4.0.0`) and
 the latest scriptc, in a scratch install outside the repository that keeps
 the dependency policy (7 days of release age, Effect and scriptc exempt),
@@ -760,18 +766,18 @@ reaches `effect/PlatformError`, a Node island. When both candidates pass,
 the programs' Effect pin can move in a pull request.
 
 scriptc stays out of the repository's install: the compiler packages take
-about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
+about 0.8 GB on Linux x64. `scripts/quality/native` is its own install root, outside the
 pnpm workspace, with `scriptc` pinned exactly in its `package.json` and its own
 lockfile. The first `pnpm native:gate` run installs it with
-`pnpm --dir tools/native install --frozen-lockfile`, says it is a one-time
+`pnpm --dir scripts/quality/native install --frozen-lockfile`, says it is a one-time
 download, and no other command installs it. A run installs again when the
 installed compiler's version differs from the pin, and it checks the package
 names before it installs anything. The install script of `scriptc`
 copies the compiler from the matching `@scriptc/cli-<platform>` optional
 package into its own `bin` folder and downloads nothing; `allowBuilds` in
-`tools/native/pnpm-workspace.yaml` lets it run. An upgrade is a pull request
+`scripts/quality/native/pnpm-workspace.yaml` lets it run. An upgrade is a pull request
 that changes that pin and re-seeds the baselines, so its diff shows what
-moved. `tools/native` keeps the repository's dependency policy: a code owner
+moved. `scripts/quality/native` keeps the repository's dependency policy: a code owner
 reviews it, Dependabot proposes its updates, and a version installs 7 days
 after its release, except scriptc and its `@scriptc/*` packages, which the
 operator takes without the wait (approved 11 Dec 2026).
@@ -1084,7 +1090,11 @@ directory that predates the hand-over (for example a bare clone's leftover
   (`pnpm --filter <package> build`). Integration tests, tests that name
   `../dist/`, and the packages that compile their tests first (agent,
   client-core, sdk, cli) run in CI; the CLI's script tests (the command
-  tree's `--check`) run in the quick checks. Without a merge base with the base
+  tree's `--check`) run in the quick checks. A remote host script
+  (`services/node/src/remote/host/`) renders the shell an install runs, which
+  only built tests execute, so for its change the hook also prints the
+  command that builds the Node and runs the related built tests under
+  `services/node/src/remote/`, to run before pushing. It builds nothing. Without a merge base with the base
   branch (a shallow clone), the change is unknown and no test runs; CI runs
   them all. The tests run with two Vitest workers and take no host lock, so
   two pushes at once on a loaded host each take longer, not one after the

@@ -266,7 +266,7 @@ describeDarwin("darwin-arm64 native process host", () => {
         }),
       ).pipe(Effect.provide(repositoryLayer)),
     );
-    const handshake = await Effect.runPromise(
+    const [, handshake] = await Effect.runPromise(
       ProcessResourceManager.use((manager) =>
         Effect.scoped(
           withCodexIntegrationAuthorization({

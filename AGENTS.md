@@ -48,7 +48,7 @@ changing its scope:
 
 - [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md), [panel](./apps/panel/README.md) and [web](./apps/web/README.md)
 - [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [web UI](./packages/web-ui/README.md)
-- [node service](./services/node/README.md), and the [host](./services/host-prototype/README.md) and [model proxy](./services/model-proxy-prototype/README.md) prototypes
+- [node service](./services/node/README.md), the [host](./services/host-prototype/README.md) and [model proxy](./services/model-proxy-prototype/README.md) prototypes, and the [extensions](./extensions/README.md)
 
 ## Scope and evidence
 
@@ -287,11 +287,11 @@ it.
   operation, following the [testing policy](./docs/contributing/testing.mdx).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
 - Before handoff, run the lint, typecheck and tests of the packages you
-  changed, `pnpm check:changed --quick` (the pre-push checks) and
-  `pnpm check:architecture`. CI runs every check the change can affect and is
-  the merge gate; never skip a hook. `pnpm check` runs everything
-  ([development](./docs/contributing/development.mdx)). Net source growth stays
-  within the [growth budget](./docs/contributing/development.mdx#growth-budget)
+  changed, `pnpm check:changed --quick` (the pre-push checks), the built tests
+  it prints for a remote host script change, and `pnpm check:architecture`.
+  CI runs every check the change can affect and is the merge gate; never skip
+  a hook. `pnpm check` runs everything ([development](./docs/contributing/development.mdx)).
+  Net source growth stays within the [growth budget](./docs/contributing/development.mdx#growth-budget)
   or the commit says why. Each `AGENTS.md` has a line budget that only goes
   down ([instruction budgets](./docs/contributing/development.mdx#instruction-budgets)).
 - Run the web app's dev server with `pnpm --silent dev:web start --json` and end it with

@@ -21,6 +21,16 @@ import {
   validTerminalShellArguments,
 } from "./terminal-launch.js";
 
+/**
+ * How long a Node waits for a native helper's cleanup proof once it asks the
+ * tree to stop: the helper's own cleanup deadline (`MAIA_CLEANUP_MILLISECONDS`,
+ * 3000 ms on Darwin and Linux) plus one 100 ms poll. A Darwin helper spends
+ * its first second on SIGTERM grace, so a shorter wait killed helpers whose
+ * clean proof was still on time. The tree keeps its admission until a clean
+ * proof; an unknown proof, a lost helper or no proof by then still fences it.
+ */
+const hostCleanupWaitMilliseconds = 3100;
+
 export const processResourcePolicy = {
   admissionWarningAvailableTrees: 8,
   cleanupDeadlineMilliseconds: 2000,
@@ -33,6 +43,7 @@ export const processResourcePolicy = {
   helperLeaseDefaultMilliseconds: 10 * 60 * 1000,
   helperLeaseMaximumMilliseconds: 60 * 60 * 1000,
   helperLeaseMinimumMilliseconds: 1000,
+  hostCleanupWaitMilliseconds,
   launchAcknowledgementDeadline: "2 seconds",
   maximumActiveTrees: 128,
   maximumArgumentBytes: 64 * 1024,
@@ -66,6 +77,12 @@ export const processResourcePolicy = {
   maximumWallTimeMilliseconds: 7 * 24 * 60 * 60 * 1000,
   sampleInterval: "1 second",
   samplerDeadline: "500 millis",
+  /**
+   * How long a Session stop waits for its worker's activation to end: the
+   * host wait plus 100 ms for the finalizers that close the worker's scope
+   * before its process tree stops. A stuck finalizer still answers false.
+   */
+  sessionStopWaitMilliseconds: hostCleanupWaitMilliseconds + 100,
   streamOfferDeadline: "250 millis",
   terminalAcknowledgementDeadline: "2 seconds",
   terminalCloseAcknowledgementDeadline: "4 seconds",

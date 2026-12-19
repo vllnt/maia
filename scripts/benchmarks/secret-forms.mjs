@@ -5,8 +5,9 @@ import { Buffer } from "node:buffer";
  * (`fake-<kind>-<18 hex>`), shared by the verifier, the runner and the
  * recorder. A copy counts when it holds the value's random part, the 18
  * hex digits, whole: raw or in hex in any case, in standard or URL-safe
- * base64 at any offset of a longer encoding, or in UTF-16 of either byte
- * order. The search also reads the bytes with their whitespace removed,
+ * base64 at any offset of a longer encoding, of the part unchanged, in
+ * uppercase or in UTF-16 of either byte order, or in UTF-16 of either
+ * byte order. The search also reads the bytes with their whitespace removed,
  * so a wrapped encoding counts; with JSON `\u00XX`, `\f`, `\n`, `\r` and `\t`
  * escapes behind any number of backslashes and URL `%` escapes decoded,
  * so JSON inside JSON counts; and as UTF-16 text of either byte order
@@ -55,11 +56,15 @@ export const formsOf = (values) => {
     ]),
     exact: parts.flatMap((raw) => {
       const wide = Buffer.from(raw.toString("utf8"), "utf16le");
+      const wideBig = Buffer.from(wide).swap16();
+      const upper = Buffer.from(raw.toString("utf8").toUpperCase());
       return [
-        ...base64Cores(raw, "base64"),
-        ...base64Cores(raw, "base64url"),
+        ...[raw, upper, wide, wideBig].flatMap((source) => [
+          ...base64Cores(source, "base64"),
+          ...base64Cores(source, "base64url"),
+        ]),
         wide,
-        Buffer.from(wide).swap16(),
+        wideBig,
       ];
     }),
   };

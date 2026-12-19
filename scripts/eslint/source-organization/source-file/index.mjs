@@ -5,6 +5,7 @@ export {
   fileKey,
   implementationStems,
   isBootstrap,
+  isExtensionSource,
   isFrameworkEntry,
   isImplementation,
   isRouteSegment,

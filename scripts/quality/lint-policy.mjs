@@ -26,6 +26,7 @@ import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
 import { checkDependencyGraph } from "./dependency-graph.mjs";
+import { checkExtensionFiles } from "./extension-files.mjs";
 import { findFrenchWords } from "./french-words.mjs";
 import { checkPackageOwnership } from "./package-ownership.mjs";
 import { checkReachableFiles } from "./reachable-files.mjs";
@@ -33,18 +34,19 @@ import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
 const sourcePattern = /\.(?:[cm]?[jt]sx?)$/u;
-const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
+const manifestPattern =
+  /^(?:(?:apps|packages|services)\/[^/]+|extensions)\/package\.json$/u;
 const projectConfigPattern = /(?:^|\/)tsconfig(?:\.[a-z]+)?\.json$/u;
 const disabledTypeCheckPattern =
   /"(exactOptionalPropertyTypes|noFallthroughCasesInSwitch|noImplicitOverride|noImplicitReturns)"\s*:\s*false/gu;
 const workflowPattern = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const actionManifestPattern = /(?:^|\/)action\.ya?ml$/u;
 const genericSourceRootPattern =
-  /^(?:apps|packages|services)\/[^/]+\/src\/(?:common|constants|helpers|shared|types|utils)(?:\/.*)?(?:\.d)?\.(?:[cm]?[jt]sx?)$/iu;
+  /^(?:(?:apps|packages|services)\/[^/]+\/src|extensions\/[^/]+\/[^/]+)\/(?:common|constants|helpers|shared|types|utils)(?:\/.*)?(?:\.d)?\.(?:[cm]?[jt]sx?)$/iu;
 const protocolRuntimeSourcePattern =
   /^packages\/protocol\/src\/(?!.*\.(?:spec|test)\.)[^/].*\.(?:[cm]?[jt]s)$/u;
 const workspaceSourcePattern =
-  /^(?:apps|packages|services)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?)$/u;
+  /^(?:(?:apps|packages|services)\/[^/]+\/src|extensions\/[^/]+\/[^/]+)\/.*\.(?:[cm]?[jt]sx?)$/u;
 const clientRendererSourcePattern =
   /^apps\/client\/src\/.*\.(?:[cm]?[jt]sx?)$/u;
 const clientDesktopEdgeSourcePattern =
@@ -1093,17 +1095,20 @@ export const checkLintPolicy = ({
   root = repositoryRoot,
   staged = false,
 } = {}) =>
-  inspectLintPolicy(
-    staged
-      ? readStagedFiles(root, {
+  staged
+    ? inspectLintPolicy(
+        readStagedFiles(root, {
           include: isPolicyPath,
           maximumBytes: maximumPolicyBytes,
           maximumBytesForPath: maximumBytesForPolicyPath,
           maximumFiles: maximumStagedPolicyFiles,
           maximumTotalBytes: maximumStagedPolicyTotalBytes,
-        })
-      : readWorkingEntries(root),
-  );
+        }),
+      )
+    : [
+        ...inspectLintPolicy(readWorkingEntries(root)),
+        ...checkExtensionFiles(root),
+      ];
 
 const baselinePath = "scripts/quality/lint-policy-baseline.json";
 

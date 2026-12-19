@@ -90,11 +90,18 @@ const nodeLocal = <TValue extends { readonly path: string }>(
   pathScope: "node-local" as const,
 });
 
+const markBinary = <
+  TItem extends { readonly binary: DetectedExecutor["binary"] },
+>(
+  item: TItem,
+) => (item.binary.found ? { ...item, binary: nodeLocal(item.binary) } : item);
+
 const markDetected = (detected: ConnectionDetectResult) => ({
   ...detected,
-  executors: detected.executors.map((item) =>
-    item.binary.found ? { ...item, binary: nodeLocal(item.binary) } : item,
-  ),
+  executors: detected.executors.map(markBinary),
+  ...(detected.integrations === undefined
+    ? {}
+    : { integrations: detected.integrations.map(markBinary) }),
 });
 
 /**
@@ -106,13 +113,21 @@ type SetupPlan = ConnectionSystemPreviewResult & {
   readonly plan: FilePlan;
 };
 
+const markExecutable = <
+  TItem extends { readonly executable?: { readonly path: string } },
+>(
+  item: TItem,
+) =>
+  item.executable === undefined
+    ? item
+    : { ...item, executable: nodeLocal(item.executable) };
+
 const markPreview = (preview: SetupPlan) => ({
   ...preview,
-  items: preview.items.map((item) =>
-    item.executable === undefined
-      ? item
-      : { ...item, executable: nodeLocal(item.executable) },
-  ),
+  items: preview.items.map(markExecutable),
+  ...(preview.integrations === undefined
+    ? {}
+    : { integrations: preview.integrations.map(markExecutable) }),
 });
 
 const signIn = (item: DetectedExecutor): string => {
@@ -204,6 +219,29 @@ const detectedText = (item: DetectedExecutor, standing: Standing): string => {
   ].join("\n");
 };
 
+type DetectedIntegration = NonNullable<
+  ConnectionDetectResult["integrations"]
+>[number];
+
+/** pi signs in through a gateway account, so its line names the binary and its approval alone. */
+const integrationText = ({
+  binary,
+  executableApproved,
+  executor,
+}: DetectedIntegration): string =>
+  binary.found
+    ? `${executor} ${binary.path}${binary.onNodePath ? "" : " (not on the Node's PATH)"}: executable ${executableApproved ? "approved" : "not approved"}; signs in through a gateway account\n`
+    : `${executor}: not installed\n`;
+
+const detectionText = (
+  detected: ConnectionDetectResult,
+  standing: Standing,
+): string =>
+  [
+    ...detected.executors.map((item) => detectedText(item, standing)),
+    ...(detected.integrations ?? []).map(integrationText),
+  ].join("");
+
 /** Asks the registry first; for a CLI it does not answer, detection shows the last answer. */
 const refreshNewest = (context: CommandContext) =>
   required(context.dependencies.refreshConnectionUpkeep?.({})).pipe(
@@ -239,7 +277,10 @@ export const runConnectionDetect = (
     requirePositionals(parsed.positionals, 0);
     if (parsed.flags.has("--refresh")) yield* refreshNewest(context);
     const detected: ConnectionDetectResult = yield* required(
-      context.dependencies.detectConnections?.({ upkeep: true }),
+      context.dependencies.detectConnections?.({
+        includeIntegrations: true,
+        upkeep: true,
+      }),
     );
     // The status reads the account a Session would run on, as web does.
     const { items: accounts } = yield* required(
@@ -253,12 +294,15 @@ export const runConnectionDetect = (
     write(
       context,
       { command: "connection.detect", result: markDetected(detected) },
-      detected.executors.map((item) => detectedText(item, standing)).join(""),
+      detectionText(detected, standing),
     );
     return 0;
   }).pipe(Effect.catch(reportSetupFailure(context)));
 
 type SetupItem = ConnectionSystemPreviewResult["items"][number];
+type IntegrationItem = NonNullable<
+  ConnectionSystemPreviewResult["integrations"]
+>[number];
 
 const SKIPPED = new Map<NonNullable<SetupItem["reason"]>, string>([
   ["approval-unavailable", "this Node cannot approve vendor executables"],
@@ -280,15 +324,20 @@ const SKIPPED = new Map<NonNullable<SetupItem["reason"]>, string>([
   ["signed-out", "signed out; sign in with the CLI itself first"],
 ]);
 
-const skipText = (item: SetupItem): string =>
-  `${SKIPPED.get(item.reason ?? "missing") ?? ""}${item.endpoint?.hint === undefined ? "" : `; ${item.endpoint.hint}`}`;
+const skipText = (item: IntegrationItem | SetupItem): string => {
+  const hint = "endpoint" in item ? item.endpoint?.hint : undefined;
+  return `${SKIPPED.get(item.reason ?? "missing") ?? ""}${hint === undefined ? "" : `; ${hint}`}`;
+};
 
 /**
  * Why setup skipped a CLI, with the command its plan step names for a
  * person (`claude auth login`, say), so a `--json` refusal says what to run
  * as the text plan does.
  */
-const withCommand = (plan: FilePlan, item: SetupItem): string => {
+const withCommand = (
+  plan: FilePlan,
+  item: IntegrationItem | SetupItem,
+): string => {
   const said = skipText(item);
   const command = plan.steps.find(
     (step) => step.executor === item.executor,
@@ -314,11 +363,17 @@ const itemText = (item: SetupItem): string => {
   return `  ${executor} ${executable?.version ?? ""}: ${account}; ${approval}${through}\n`;
 };
 
+const integrationItemText = (item: IntegrationItem): string => {
+  if (item.executable === undefined)
+    return `  ${item.executor}: skipped, ${skipText(item)}\n`;
+  return `  ${item.executor}: ${item.executable.action === "approve" ? `approve ${item.executable.path}` : "executable already approved"}\n`;
+};
+
 const hasWork = (preview: SetupPlan): boolean =>
   preview.plan.steps.some((step) => step.state === "change");
 
 const previewText = (preview: SetupPlan): string =>
-  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}${planText(preview.plan)}`;
+  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.integrations ?? []).map(integrationItemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}${planText(preview.plan)}`;
 
 /**
  * Writes the result. When the file lists a CLI that waits for a person, the
@@ -380,6 +435,11 @@ const confirmedText = ({ project, result }: Applied, plan?: FilePlan): string =>
       (item) =>
         `${item.executor}: account ${item.connection.name} (${item.connection.connectionId})${item.connectionReceipt === undefined ? "" : ", created"}${item.approvalReceipt === undefined ? "" : ", executable approved"}\n`,
     )
+    .join("")}${(result.integrations ?? [])
+    .map(
+      (item) =>
+        `${item.executor}: executable ${item.approvalReceipt === undefined ? "already approved" : "approved"}\n`,
+    )
     .join(
       "",
     )}${project === undefined || plan === undefined ? "" : projectAppliedText(plan, project)}` ||
@@ -425,7 +485,7 @@ const confirm = (context: CommandContext, preview: object, plan?: FilePlan) =>
     const parameters = yield* confirmParameters(
       connectionSystemConfirmParametersSchema,
       preview,
-      ["items", "notes", "plan"],
+      ["integrations", "items", "notes", "plan"],
     );
     const hint =
       plan === undefined
@@ -458,6 +518,8 @@ const preview = (
     const plan = yield* required(
       context.dependencies.previewSystemConnections?.({
         commandId,
+        // A setup file names vendor CLIs alone, so a run from one approves no pi.
+        ...(file === undefined ? { includeIntegrations: true } : {}),
         ...(sessions === undefined ? {} : { maxConcurrentSessions: sessions }),
       }),
     );
@@ -484,7 +546,9 @@ const preview = (
 const settled = (context: CommandContext, plan: SetupPlan): number => {
   if (
     plan.plan.file !== undefined ||
-    plan.items.some((item) => item.reason === undefined)
+    [...plan.items, ...(plan.integrations ?? [])].some(
+      (item) => item.reason === undefined,
+    )
   ) {
     const waits = personError(plan.plan) !== undefined;
     return finish(
@@ -497,7 +561,7 @@ const settled = (context: CommandContext, plan: SetupPlan): number => {
     );
   }
   if (!context.json) context.io.stdout(previewText(plan));
-  const reasons = plan.items
+  const reasons = [...plan.items, ...(plan.integrations ?? [])]
     .map((item) => `${item.executor} ${withCommand(plan.plan, item)}`)
     .join("; ");
   return reportError(

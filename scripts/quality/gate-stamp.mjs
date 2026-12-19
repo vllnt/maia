@@ -203,7 +203,7 @@ const environmentDigest = (root, rev, environment) => {
 
 /** Exact globs checked by `pnpm format:check` in package.json (excludes e.g. `plugins/`). */
 const formatCheckPattern =
-  /^(?:[^/]+\.(?:cjs|cts|js|json|jsonc|md|mjs|mts|ts|tsx|txt|ya?ml)|(?:\.github|apps|docs|packages|scripts|services)\/.+)$/u;
+  /^(?:[^/]+\.(?:cjs|cts|js|json|jsonc|md|mjs|mts|ts|tsx|txt|ya?ml)|(?:\.github|apps|docs|extensions|packages|scripts|services)\/.+)$/u;
 /** Exact runner glob of `pnpm test:tooling` in package.json (`scripts/**`). */
 const toolingTestPattern = /^scripts\/.+\.test\.mjs$/u;
 

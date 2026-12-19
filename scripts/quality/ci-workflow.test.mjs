@@ -87,6 +87,7 @@ const workflowJobs = [
   "web-e2e",
   "native-host-linux",
   "native-host-macos",
+  "desktop-native",
   "cli-diff",
   "release-tarballs",
   "metrics",
@@ -113,6 +114,7 @@ const testJobs = ["test", "test-node", "test-web"];
  */
 const gatedJobs = {
   ["cli-diff"]: "cli",
+  ["desktop-native"]: "desktop",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
   ["release-tarballs"]: "node",
@@ -512,6 +514,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-web-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
+    "cancel-after-desktop-native",
     "cancel-after-cli-diff",
     "cancel-after-release-tarballs",
   ]);
@@ -624,6 +627,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "web-e2e",
     "native-host-linux",
     "native-host-macos",
+    "desktop-native",
     "cli-diff",
     "release-tarballs",
     "metrics",
@@ -1277,14 +1281,16 @@ const turboUnder = ({ command, variables }, result) => {
 
 /**
  * The workspace's package names, listed by hand from pnpm-workspace.yaml's
- * globs (apps/*, packages/* and services/* but the two prototypes), so the
- * expected sets do not come from change-scope's own listing.
+ * entries (apps/*, packages/* and services/* but the two prototypes, and
+ * extensions), so the expected sets do not come from change-scope's own
+ * listing.
  */
 const handListedPackages = () =>
   runGit(repositoryRoot, [
     "ls-files",
     "--",
     ":(glob)apps/*/package.json",
+    "extensions/package.json",
     ":(glob)packages/*/package.json",
     ":(glob)services/*/package.json",
   ])
@@ -1962,6 +1968,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan`,
     `${scopeScript} --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan`,
+    `${scopeScript} --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output desktop plan`,
     `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1988,6 +1995,7 @@ void test("exactly the test jobs carry the tested-tree condition", () => {
   const skipped = Object.keys(gatedJobs).toSorted();
   assert.deepEqual(skipped, [
     "cli-diff",
+    "desktop-native",
     "native-host-linux",
     "native-host-macos",
     "release-tarballs",
@@ -2449,20 +2457,78 @@ void test("the native canary runs weekly, holds no secret, and is no required ch
   );
 });
 
-void test("the native canary reports only, on a hosted runner, with ci.yml's pinned actions", () => {
-  assert.deepEqual(Object.keys(requireRecord(nativeCanary.jobs)), [
-    "native-canary",
-  ]);
-  const job = requireRecord(requireRecord(nativeCanary.jobs)["native-canary"]);
-  assert.equal(job["runs-on"], hosted);
-  const steps = workflowSteps(job);
-  assert.deepEqual(
-    steps.flatMap((step) =>
+/** The native canary's jobs: the weekly canary and the dispatched pinned build. */
+const nativeCanaryJobs = requireRecord(nativeCanary.jobs);
+
+/**
+ * What a job of the native canary runs: when, where, and each command with
+ * whether its failure passes.
+ * @param {unknown} value
+ */
+const canaryJobRun = (value) => {
+  const job = requireRecord(value);
+  return [
+    job.if,
+    job["runs-on"],
+    workflowSteps(job).flatMap((step) =>
       step.run === undefined ? [] : [[step.run, step["continue-on-error"]]],
     ),
-    [["node scripts/quality/native-canary.mjs", true]],
-    "the one command reports and never fails the job",
+  ];
+};
+
+void test("a person can dispatch the native canary as the pinned build", () => {
+  assert.deepEqual(
+    requireRecord(requireRecord(nativeCanary.on).workflow_dispatch).inputs,
+    {
+      pinned: {
+        default: false,
+        description:
+          "Run the pinned native gate instead of the latest releases",
+        type: "boolean",
+      },
+    },
   );
+});
+
+void test("the pinned dispatch runs the pinned gate alone; the schedule and the default run the canary", () => {
+  assert.deepEqual(
+    Object.entries(nativeCanaryJobs).map(([name, job]) => [
+      name,
+      ...canaryJobRun(job),
+    ]),
+    [
+      [
+        "native-canary",
+        "${{ !inputs.pinned }}",
+        hosted,
+        [["node scripts/quality/native-canary.mjs", true]],
+      ],
+      [
+        "native-gate-pinned",
+        "${{ inputs.pinned }}",
+        hosted,
+        [
+          ["pnpm native:programs", undefined],
+          ["pnpm native:gate --all", undefined],
+        ],
+      ],
+    ],
+    "the canary reports and never fails its job; the pinned build fails on any failure",
+  );
+});
+
+void test("a pinned dispatch queues apart from the weekly canary, and no job widens the read-only token", () => {
+  assert.deepEqual(nativeCanary.concurrency, {
+    "cancel-in-progress": false,
+    group:
+      "${{ inputs.pinned && format('native-gate-pinned-{0}', github.ref) || 'native-canary' }}",
+  });
+  Object.entries(nativeCanaryJobs).forEach(([name, job]) => {
+    assert.equal(requireRecord(job).permissions, undefined, name);
+  });
+});
+
+void test("the native canary's jobs use ci.yml's pinned actions", () => {
   const pinned = new Set(
     jobNames.flatMap((name) =>
       workflowJob(name).steps === undefined
@@ -2470,11 +2536,13 @@ void test("the native canary reports only, on a hosted runner, with ci.yml's pin
         : workflowSteps(workflowJob(name)).map((step) => step.uses),
     ),
   );
-  steps.forEach(({ uses }) => {
-    assert.ok(
-      uses === undefined || pinned.has(uses),
-      `${String(uses)} as in ci.yml`,
-    );
+  Object.values(nativeCanaryJobs).forEach((job) => {
+    workflowSteps(requireRecord(job)).forEach(({ uses }) => {
+      assert.ok(
+        uses === undefined || pinned.has(uses),
+        `${String(uses)} as in ci.yml`,
+      );
+    });
   });
 });
 
@@ -3006,4 +3074,112 @@ void test("the daily workflow runs the same CLI differential suite on every cell
     nightlySteps,
     workflowSteps({ steps }).filter(({ uses }) => uses !== unknownScopeAction),
   );
+});
+
+const desktopTestStep = () =>
+  workflowStep(workflowJob("desktop-native"), "Test the Desktop crate");
+
+/** Each `#[test]` function's name in Rust `source`, past other attributes and comments. @param {string} source */
+const rustTests = (source) =>
+  source
+    .split("\n")
+    .map((line) => line.trim())
+    .reduce(
+      (
+        /** @type {{ names: ReadonlyArray<string>; open: boolean }} */ state,
+        line,
+      ) => {
+        if (line === "#[test]") return { ...state, open: true };
+        if (!state.open || line === "" || /^(?:#\[|\/\/)/u.test(line))
+          return state;
+        const name = /^(?:pub(?:\([a-z]*\))? )?fn ([a-z0-9_]+)\(/u.exec(
+          line,
+        )?.[1];
+        return {
+          names: name === undefined ? state.names : [...state.names, name],
+          open: false,
+        };
+      },
+      { names: [], open: false },
+    ).names;
+
+/** The profile config tests the Desktop crate job requires, as its step lists them. */
+const requiredDesktopTests = () =>
+  (/for name in ([^;]*); do/u.exec(String(desktopTestStep().run))?.[1] ?? "")
+    .split(" ")
+    .filter(Boolean);
+
+void test("the Desktop crate job requires each test of the profile config module, and no other", () => {
+  assert.deepEqual(
+    rustTests(
+      '#[test]\n#[ignore = "later"]\n// why\n\npub fn alpha() {}\n    #[test]\n    fn beta() {}\n',
+    ),
+    ["alpha", "beta"],
+  );
+  const source = readFileSync(
+    new URL(
+      "../../apps/desktop/src-tauri/src/profile_config.rs",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.deepEqual(
+    requiredDesktopTests().toSorted(),
+    rustTests(source).toSorted(),
+  );
+});
+
+void test("the Desktop crate job builds the real web export before Cargo and writes no stand-in", () => {
+  const runs = workflowSteps(workflowJob("desktop-native")).map(({ run }) =>
+    String(run ?? ""),
+  );
+  const renderer = runs.findIndex((run) =>
+    run.includes("pnpm --filter @maiaos/desktop build:renderer"),
+  );
+  const cargo = runs.findIndex((run) => run.includes("cargo test"));
+  assert.ok(renderer !== -1 && renderer < cargo, "the export comes first");
+  assert.ok(
+    runs.every((run) => !run.includes("apps/web/out")),
+    "no step writes the export itself",
+  );
+});
+
+/** A cargo log line for each named profile config test that passed. @param {ReadonlyArray<string>} names */
+const passedTests = (names) =>
+  names.map((name) => `test profile_config::tests::${name} ... ok`);
+
+/** The Desktop test step's exit status with a stand-in `cargo` in `bin` that prints `output`. @param {string} bin @param {ReadonlyArray<string>} output */
+const desktopStepStatus = (bin, output) =>
+  spawnSync("bash", ["-e", "-c", String(desktopTestStep().run)], {
+    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    encoding: "utf8",
+    env: {
+      ["CARGO_OUTPUT"]: output.join("\n"),
+      ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+      ["RUNNER_TEMP"]: bin,
+    },
+  }).status;
+
+void test("the Desktop crate job passes only when each listed test passed, and none was ignored", (context) => {
+  const bin = mkdtempSync(`${tmpdir()}/desktop-tests-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  writeFileSync(`${bin}/cargo`, '#!/bin/sh\nprintf "%s\\n" "$CARGO_OUTPUT"\n');
+  chmodSync(`${bin}/cargo`, 0o755);
+  const status = (/** @type {ReadonlyArray<string>} */ output) =>
+    desktopStepStatus(bin, output);
+  const names = requiredDesktopTests();
+  assert.ok(names.length >= 7, names.join(", "));
+  assert.equal(status(passedTests(names)), 0);
+  const [first = "", ...rest] = names;
+  assert.equal(status(passedTests(rest)), 1, "one listed test did not run");
+  // The same count of passes, one from another test, still fails.
+  assert.equal(status(passedTests([...rest, "another_test"])), 1);
+  const ignored = `test profile_config::tests::${first} ... ignored`;
+  assert.equal(status([...passedTests(rest), ignored]), 1);
+  // Every listed test passed, and cargo ignored another, with or without a reason.
+  const extra = `test profile_config::tests::extra ... ignored`;
+  assert.equal(status([...passedTests(names), extra]), 1);
+  assert.equal(status([...passedTests(names), `${extra}, later`]), 1);
 });

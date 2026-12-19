@@ -552,6 +552,7 @@ describe("Codex item adapter through the app-server transport", () => {
       ),
       throughAppServer("message", false),
     ]);
+    expect(sessionStreamOrderingViolations(transported)).toEqual([]);
     expect(shapes(transported)).toEqual(shapes(direct));
     expect(streamedTexts(transported)).toEqual(streamedTexts(direct));
     expect(completedItems(transported).map((record) => record.item)).toEqual(

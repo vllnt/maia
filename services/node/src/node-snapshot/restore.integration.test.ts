@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import { openApproval } from "../approval/index.js";
+import type { BoardStore } from "../board/index.js";
 import { postInboxItem } from "../inbox/index.js";
 import type { ResolvedProfilePaths } from "../runtime/index.js";
 import { listSessionEvents, stopSession } from "../session/storage/index.js";
@@ -206,6 +207,39 @@ const servicesOf = (
   profile: "test",
 });
 
+const boardOperator = {
+  actorId,
+  principal: { id: actorId, kind: "person" },
+} as const;
+
+/** A task the operator creates on Workspace `workspace_01`'s board. */
+const createTask = (board: BoardStore, commandId: string, text: string) =>
+  Effect.map(
+    board.mutate(boardOperator, {
+      method: "board.task.create",
+      parameters: { commandId, path: "dev", text, workspaceId: "workspace_01" },
+    }),
+    (result) => {
+      if (result.method !== "board.task.create")
+        throw new TypeError("expected a created task");
+      return result.task;
+    },
+  );
+
+/** The tasks of Workspace `workspace_01`, as the Node's `board.task.list` reads them. */
+const listTasks = (board: BoardStore) =>
+  Effect.map(
+    board.read(boardOperator, {
+      method: "board.task.list",
+      parameters: { workspaceId: "workspace_01" },
+    }),
+    (result) => {
+      if (result.method !== "board.task.list")
+        throw new TypeError("expected a task list");
+      return result;
+    },
+  );
+
 describe("Node snapshot restore onto a fresh Node (IR-6)", () => {
   effectIt.effect(
     "restores Node A's Sessions, approval and inbox onto Node B, stopped, with 0 turns replayed",
@@ -368,6 +402,100 @@ describe("Node snapshot restore onto a fresh Node (IR-6)", () => {
             ),
           ).toBe(1);
         });
+        yield* restarted.release;
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    120_000,
+  );
+
+  effectIt.effect(
+    "restores Node A's board tasks onto Node B: board.task.list reads the same ids, titles, states and revisions",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* scopedDirectory;
+        const pathsA = pathsIn(join(root, "a"));
+        const pathsB = pathsIn(join(root, "b"));
+        const path = join(root, "node-a.maia-snapshot");
+
+        const nodeA = yield* acquire(pathsA);
+        withRaw(pathsA.databasePath, (database) => {
+          seedSessionTestWorkspace(database, {
+            projectId: "project_01",
+            revision: 2n,
+            workspaceId: "workspace_01",
+          });
+        });
+        const open = yield* createTask(
+          nodeA.board,
+          "command_restore_board_open",
+          "Fix the login.",
+        );
+        const dropped = yield* createTask(
+          nodeA.board,
+          "command_restore_board_dropped",
+          "Drop the legacy login.",
+        );
+        yield* nodeA.board.mutate(boardOperator, {
+          method: "board.task.cancel",
+          parameters: {
+            commandId: "command_restore_board_cancel",
+            expectedRevision: dropped.revision,
+            taskId: dropped.id,
+          },
+        });
+        const listedOnA = yield* listTasks(nodeA.board);
+        expect(
+          listedOnA.items.map(({ id, revision, state, title }) => ({
+            id,
+            revision,
+            state,
+            title,
+          })),
+        ).toEqual([
+          {
+            id: open.id,
+            revision: "1",
+            state: "ready",
+            title: "Fix the login.",
+          },
+          {
+            id: dropped.id,
+            revision: "2",
+            state: "cancelled",
+            title: "Drop the legacy login.",
+          },
+        ]);
+        yield* executeNodeSnapshotRequest(servicesOf(nodeA), {
+          method: "node.snapshot.create",
+          parameters: { path },
+        });
+        yield* nodeA.release;
+
+        const nodeB = yield* acquire(pathsB);
+        expect((yield* listTasks(nodeB.board)).items).toEqual([]);
+        const previewed = yield* executeNodeSnapshotRequest(servicesOf(nodeB), {
+          method: "node.snapshot.restore.preview",
+          parameters: { commandId: "command_restore_board_b", path },
+        });
+        if (previewed.method !== "node.snapshot.restore.preview")
+          throw new TypeError("expected a preview");
+        const { commandId, digest, inputDigest, proof, revision, validUntil } =
+          previewed;
+        yield* executeNodeSnapshotRequest(servicesOf(nodeB), {
+          method: "node.snapshot.restore.confirm",
+          parameters: {
+            commandId,
+            digest,
+            inputDigest,
+            path,
+            proof,
+            revision,
+            validUntil,
+          },
+        });
+        yield* nodeB.release;
+
+        const restarted = yield* acquire(pathsB);
+        expect(yield* listTasks(restarted.board)).toEqual(listedOnA);
         yield* restarted.release;
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
     120_000,

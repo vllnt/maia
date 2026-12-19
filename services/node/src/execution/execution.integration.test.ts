@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
+  readFile,
   rename,
   rm,
   symlink,
@@ -190,6 +191,38 @@ const runCli = (node: RunningNode, arguments_: readonly string[]) => {
 };
 
 const parseJson = (text: string): unknown => JSON.parse(text.trim());
+
+/**
+ * How long a test re-sends a timed-out command for its settled state. The CLI
+ * gives up at its 5 s request deadline first: the Node's 5 s command deadline
+ * starts later, at launch, and the Node records `outcome_unknown` once it
+ * kills the process group. A loaded host widens that gap.
+ */
+const SETTLE_WAIT_MS = 30_000;
+const SETTLE_POLL_MS = 100;
+
+const operationState = (value: unknown): unknown =>
+  Predicate.isObject(value) &&
+  Predicate.isObject(value.result) &&
+  Predicate.isObject(value.result.result) &&
+  Predicate.isObject(value.result.result.operation)
+    ? value.result.result.operation.state
+    : undefined;
+
+/** Re-sends the same command ID until its operation is no longer running. */
+const replayUntilSettled = async (
+  node: RunningNode,
+  arguments_: readonly string[],
+  deadline = Date.now() + SETTLE_WAIT_MS,
+): Promise<unknown> => {
+  const replayed = runCli(node, arguments_);
+  expect(replayed.code, replayed.stderr).toBe(0);
+  const value = parseJson(replayed.stdout);
+  if (operationState(value) !== "running" || Date.now() >= deadline)
+    return value;
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+  return replayUntilSettled(node, arguments_, deadline);
+};
 
 type ProcessRow = {
   readonly command: string;
@@ -996,9 +1029,13 @@ it.skipIf(process.platform !== "linux")(
     await writeFile(
       driver,
       `import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 const keys = Object.keys(process.env).sort();
 if (JSON.stringify(keys) !== JSON.stringify(["LANG", "LC_ALL", "NO_COLOR", "PATH"])) process.exit(2);
-const delay = process.argv.includes("--hang") ? 30_000 : 50;
+const hang = process.argv.includes("--hang");
+appendFileSync(join(import.meta.dirname, "driver-starts.log"), hang ? "hang\\n" : "ok\\n");
+const delay = hang ? 30_000 : 50;
 const child = spawn(process.execPath, ["-e", \`setTimeout(() => process.exit(0), \${delay})\`], { stdio: "ignore" });
 child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); else process.exit(3); });
 `,
@@ -1135,10 +1172,11 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     });
     expect(interrupted.stdout).not.toContain(secret);
     expect(interrupted.stderr).not.toContain(secret);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const interruptedRecovered = runCli(node, deadlineArguments);
-    expect(interruptedRecovered.code, interruptedRecovered.stderr).toBe(0);
-    expect(parseJson(interruptedRecovered.stdout)).toMatchObject({
+    const interruptedRecovered = await replayUntilSettled(
+      node,
+      deadlineArguments,
+    );
+    expect(interruptedRecovered).toMatchObject({
       result: {
         result: {
           delivery: "duplicate",
@@ -1146,6 +1184,11 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
         },
       },
     });
+    const settledReplay = runCli(node, deadlineArguments);
+    expect(settledReplay.code, settledReplay.stderr).toBe(0);
+    expect(parseJson(settledReplay.stdout)).toEqual(interruptedRecovered);
+    const driverStarts = join(root, "driver-starts.log");
+    expect(await readFile(driverStarts, "utf8")).toBe("ok\nhang\n");
     expect(nodeDescendants(node)).toEqual(descendantsBefore);
     expect(sentinel.exitCode).toBeNull();
 
@@ -1184,6 +1227,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
       },
     });
     expectNoDescendants(restarted);
+    expect(await readFile(driverStarts, "utf8")).toBe("ok\nhang\n");
     expect(sentinel.exitCode).toBeNull();
     const restartedConnection = await connectNodeApi({
       profile: "default",
