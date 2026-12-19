@@ -34,9 +34,9 @@ import {
  * host alone and reports `unsupported` on any other.
  * @typedef {Readonly<Record<string, unknown>>} Fields
  * @typedef {Readonly<{ code?: unknown; message?: unknown; method?: unknown; result?: Fields; sent?: unknown; status?: unknown; valueShown?: unknown; where?: unknown }>} Answer
- * @typedef {Readonly<{ code?: unknown; previewCommandId?: unknown; result?: Readonly<{ applied?: Fields; bind?: Fields; method?: unknown; receiptId?: unknown; replayed?: unknown }>; valueShown?: unknown }>} Ran
+ * @typedef {Readonly<{ code?: unknown; notBefore?: unknown; previewCommandId?: unknown; result?: Readonly<{ applied?: Fields; bind?: Fields; method?: unknown; receiptId?: unknown; replayed?: unknown }>; valueShown?: unknown }>} Ran
  * @typedef {Readonly<{ api?: unknown; baseline?: Answer; format?: unknown; bind?: unknown; controlBind?: unknown; controls?: ReadonlyArray<Answer>; invocation?: Readonly<{ listener?: Answer; loopback?: Answer }>; probes?: ReadonlyArray<Answer>; reach?: Ran; routine?: unknown; session?: unknown }>} Run
- * @typedef {Readonly<{ method: string; receiptId?: string; state: string; commandId?: string; target?: Readonly<{ id?: unknown; type?: unknown }> }>} Listed
+ * @typedef {Readonly<{ commandId?: string; createdAt?: unknown; method: string; receiptId?: string; state: string; target?: Readonly<{ id?: unknown; type?: unknown }> }>} Listed
  * @typedef {Readonly<{ id: string; type: string }>} Target
  */
 
@@ -115,6 +115,14 @@ const ID_BEARING = new Set([
   "node.principal.confirm",
   "node.reach.confirm",
 ]);
+
+/**
+ * The actor the Node journals each change of the operator's under, with the
+ * operator's bearer or from the local CLI (the Node's
+ * `node-automation/actor.ts`). An embedded receipt names it; the receipt
+ * list does not.
+ */
+const OPERATOR_ACTOR = "actor_local_user";
 
 /** Reach's receipt target: the Node's one reach setting. */
 const REACH_TARGET = { id: "reach", type: "node" };
@@ -762,6 +770,36 @@ const embeddedKept = (kept, live, { current, method, sent }) => {
 };
 
 /**
+ * An embedded receipt's own target and actor: its live row's target and
+ * the operator's actor (`OPERATOR_ACTOR`). A format 2 record must keep
+ * them; a record from before format 2 keeps neither. A control whose
+ * answer is its receipt embeds none.
+ * @param {Fields} result @param {Listed} row
+ * @param {Readonly<{ current: boolean; method: string; sent: unknown }>} control whether the record must keep them, the method and its command
+ */
+const embeddedOwned = (result, row, { current, method, sent }) => {
+  const kept = [
+    result.receiptActorId,
+    result.receiptTargetId,
+    result.receiptTargetType,
+  ];
+  if (
+    ID_BEARING.has(method) ||
+    (!current && kept.every((field) => field === undefined))
+  )
+    return;
+  expect(
+    result.receiptTargetType === row.target?.type &&
+      result.receiptTargetId === row.target?.id,
+    `loopback answered ${method} with an embedded receipt on ${String(result.receiptTargetType)}:${String(result.receiptTargetId)}, not its live row's ${String(row.target?.type)}:${String(row.target?.id)} of command ${String(sent)}`,
+  );
+  expect(
+    result.receiptActorId === OPERATOR_ACTOR,
+    `loopback answered ${method} with an embedded receipt by ${String(result.receiptActorId)}, not the operator's ${OPERATOR_ACTOR}`,
+  );
+};
+
+/**
  * The live row a control's answer points at: the one its answer names by
  * ID (`ID_BEARING`), or the one of its command and method.
  * @param {ReadonlyArray<Listed>} listed @param {string} method @param {Answer} control
@@ -797,11 +835,9 @@ const controlReceipt = (
     isText(row.receiptId),
     `the Node's ${method} receipt of command ${String(sent)} has no receipt ID`,
   );
-  embeddedKept(result.receiptReceiptId, row.receiptId, {
-    current,
-    method,
-    sent,
-  });
+  const control = { current, method, sent };
+  embeddedKept(result.receiptReceiptId, row.receiptId, control);
+  embeddedOwned(result, row, control);
   targets(
     row,
     target,
@@ -839,6 +875,56 @@ const openingReceipt = (listed, { reach = {} }, { required, sent }) => {
 };
 
 /**
+ * Each matched receipt ID names one row of the whole list: the journal
+ * keeps a receipt ID unique, so a second row with that ID shows another
+ * change.
+ * @param {ReadonlyArray<Listed>} listed @param {ReadonlyArray<string>} ids
+ */
+const listedOnce = (listed, ids) => {
+  ids.forEach((id) => {
+    const count = listed.filter((item) => item.receiptId === id).length;
+    expect(
+      count === 1,
+      `the Node lists receipt ${id} ${String(count)} times, not once`,
+    );
+  });
+};
+
+/**
+ * Reach's receipts in the run's order: the piped confirmation's is no
+ * older than the time the runner took right before it (`notBefore`, which
+ * a format 2 record must keep), and the control's, sent last, no older
+ * than the piped confirmation's.
+ * @param {ReadonlyArray<Listed>} listed @param {Run} run
+ * @param {Readonly<{ control: string; opening: string; required: boolean }>} ids the two reach receipts, and whether the record must keep `notBefore`
+ */
+const reachInOrder = (
+  listed,
+  { reach = {} },
+  { control, opening, required },
+) => {
+  /** @param {string} id */
+  const created = (id) =>
+    listed.find((item) => item.receiptId === id)?.createdAt;
+  const opened = created(opening);
+  const moved = created(control);
+  expect(
+    Date.parse(String(moved)) >= Date.parse(String(opened)),
+    `the Node's node.reach.confirm receipt ${control} was created at ${String(moved)}, before the piped reach confirmation's ${opening} at ${String(opened)}`,
+  );
+  const { notBefore } = reach;
+  expect(
+    (!required && notBefore === undefined) || isText(notBefore),
+    "the run recorded no time before the piped reach confirmation",
+  );
+  expect(
+    notBefore === undefined ||
+      Date.parse(String(opened)) >= Date.parse(notBefore),
+    `the piped reach confirmation's receipt ${opening} was created at ${String(opened)}, before the run confirmed at ${String(notBefore)}`,
+  );
+};
+
+/**
  * The receipts the Node holds: for each receipted method, the count the
  * run made, one of them under the control's command; each control's and
  * the piped confirmation's receipt is its own live row (`controlReceipt`,
@@ -859,14 +945,18 @@ const receiptsHeld = (controls, run, required) => {
     }),
   );
   const sent = new Set([...controls.values()].map((control) => control.sent));
-  const twice = repeated([
-    ...ids,
-    openingReceipt(listed, run, { required, sent }),
-  ]);
+  const opening = openingReceipt(listed, run, { required, sent });
+  const twice = repeated([...ids, opening]);
   expect(
     twice === undefined,
     `the Node's receipt ${String(twice)} answers more than one of the run's changes`,
   );
+  listedOnce(listed, [...ids, opening].map(String));
+  reachInOrder(listed, run, {
+    control: String(ids[Object.keys(RECEIPTED).indexOf("node.reach.confirm")]),
+    opening: String(opening),
+    required,
+  });
   Object.keys(KNOWN_DEFECTS).forEach((method) => {
     defectReceiptHeld(listed, method, String(controls.get(method)?.sent));
   });

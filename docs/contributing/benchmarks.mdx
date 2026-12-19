@@ -1227,8 +1227,11 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   piped confirm alone); each Session answered once
   resumed; the public event read (`maia events read`) holds one
   succeeded `session.setup.completed` for each Session under the digest
-  confirmed for it; and `maia session show`
-  holds each setup `succeeded`. It proves the CLI confirm the
+  confirmed for it; `maia session show`
+  holds each setup `succeeded`; and `maia receipt show` of each
+  confirm's command holds the receipt that confirm printed, with the same
+  ID, command, actor, timestamps, method, state and target, and stores
+  the confirm's Session and digest as its result. It proves the CLI confirm the
   preview-stop story steps around. Not proven here, left to #620's unit
   tests: `session fork` and `session switch` refusing a bot's proposal,
   and `connection update` confirming against its own schema. A host that
@@ -1834,8 +1837,10 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   it can still reach that run's record in its scratch root, which
   teardown removes, and its failure reason, never a saved recording. The
   record is format 2 (`format`): it also names the command of the piped
-  preview (`""` when the preview named none) and, for each answer that
-  embeds a receipt, that receipt's ID (`""` when it has none). The verifier
+  preview (`""` when the preview named none), the time the run took just
+  before the piped confirmation (`notBefore`) and, for each answer that
+  embeds a receipt, that receipt's ID, actor and target (each `""` when
+  it has none). The verifier
   (`stories/verifiers/reach-loopback-only.mjs`) checks that the piped
   confirmation applied a fresh `node.reach.confirm` on the confirmed
   bind under a receipt ID, and the listener served the bearer alone with
@@ -1886,7 +1891,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   targeting what the control changed; the piped confirmation's receipt
   a distinct live row, a succeeded `node.reach.confirm` on the reach
   setting under a command no control sent; those nine rows are nine
-  different receipts; and reach listening
+  different receipts, each listed once in the whole list; the control's
+  reach receipt no older than the piped confirmation's, and that one no
+  older than `notBefore`; and reach listening
   on the control's bind, the Node's sockets beyond loopback that bind
   alone. So no request the listener refused
   changed the Node, but for `routine.trigger.create.confirm`: the
@@ -1895,7 +1902,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   which wrote it; the listener's 403 before dispatch is the proof for
   that method. A format 2 record must hold both fields, each a non-empty
   string: the opening receipt must name the preview's command, and each
-  embedded receipt's ID must be its live row's; every live row the
+  embedded receipt's ID and target must be its live row's and its actor
+  the operator's (`actor_local_user`); every live row the
   verifier matches must name its command and its receipt ID. A record of
   any other format fails, and so does one with no format, but for one:
   the committed fixture, recorded before format 2, which the verifier
@@ -2339,7 +2347,10 @@ does a stop that goes out once the start failed on its own.
 `cases/setup-confirm-scripts.mjs` holds the setup-confirm-scripts
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/setup-confirm-scripts.json`, which a
-`canary-verify` run with `record` on took from 0.1.0-canary.453. The
+`canary-verify` run with `record` on took from 0.1.0-canary.453. That
+run predates the `receipt show` check, so the cases add its two replies
+by hand: each the receipt its confirm printed, with the stored result of
+its Session and digest. The
 verifier passes on them and fails, for its own reason, on a run
 before #620: each confirm exited 64 with "The piped preview is
 invalid", each resume refused, each setup `pending` and
@@ -2359,8 +2370,12 @@ answer; on an event read with no setup outcome of a Session, two of the
 first, one `failed` or under another digest, or a page that is not
 `ok` or does not answer; on a `session show` with a setup `pending` or
 `failed`, no worktree, or no answer; and on a record missing a Session,
-a preview, a confirm or a resume, or naming one Session twice. Removing
-any one of the verifier's 34 checks fails a case.
+a preview, a confirm or a resume, or naming one Session twice; and on a
+`--yes` receipt printed with the reach story's receipt ID, under that
+story's command, by another actor or with older timestamps, each while
+the Node's stored receipt stays as it was, and a stored receipt on
+another target, storing another Session or digest, or not answering.
+Removing any one of the verifier's 37 checks fails a case.
 `cases/reach-loopback-only.mjs` holds the reach-loopback-only
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
@@ -2390,7 +2405,11 @@ empty one; on a preview command the opening receipt does not
 name, or an embedded receipt ID other than its live row's; on an
 opening row with no command or an empty one, and an embedded receipt's
 row with no receipt ID or an empty one; on an embedded receipt replayed,
-of another method or failed; on `editor.open` or `secret.set.preview`
+of another method or failed, on another target or by another actor; on
+a matched receipt ID a second row of the list also holds; on the
+control's reach receipt older than the piped confirmation's, and on
+that one older than the run's `notBefore` or a format 2 record with
+none; on `editor.open` or `secret.set.preview`
 sent with no command ID; on the opening receipt under another control's
 command, two controls sent under one command, and two controls'
 receipts one row; on a piped confirmation that showed a value, and a
@@ -2414,9 +2433,10 @@ command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 63 checks fails a case, or, for the two checks of the fixture
+verifier's 69 checks fails a case, or, for the two checks of the fixture
 mode, the story's own test. That test shows a run's
-record with no format or format 1 fails, the committed fixture passes
+record with no format or format 1 fails, an embedded receipt on another
+Session or by another actor kept by the runner fails, the committed fixture passes
 only in the fixture mode, a changed fixture named there fails, and that
 only the verifier, its cases and that test name the fixture mode.
 `update-keeps-two.test.mjs` runs the update-keeps-two verifier on what

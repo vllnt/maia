@@ -127,10 +127,11 @@ const KEPT = /** @type {const} */ ([
 
 /**
  * The fields of a result the record keeps (`KEPT`). A result that embeds a
- * receipt always names that receipt's ID (`receiptReceiptId`), `""`
- * when the receipt has none: a key holding `undefined` leaves the JSON,
- * and the verifier tells a missing ID from a record that predates the
- * field.
+ * receipt always names that receipt's ID (`receiptReceiptId`), actor
+ * (`receiptActorId`) and target (`receiptTargetType`,
+ * `receiptTargetId`), each `""` when the receipt has none: a key holding
+ * `undefined` leaves the JSON, and the verifier tells a missing field from
+ * a record that predates it.
  * @param {unknown} result @returns {Fields}
  */
 const keptOf = (result) => ({
@@ -142,7 +143,12 @@ const keptOf = (result) => ({
   ),
   ...(at(result, ["receipt"]) === undefined
     ? {}
-    : { receiptReceiptId: at(result, ["receipt", "receiptId"]) ?? "" }),
+    : {
+        receiptActorId: at(result, ["receipt", "actorId"]) ?? "",
+        receiptReceiptId: at(result, ["receipt", "receiptId"]) ?? "",
+        receiptTargetId: at(result, ["receipt", "target", "id"]) ?? "",
+        receiptTargetType: at(result, ["receipt", "target", "type"]) ?? "",
+      }),
 });
 
 /** Every string a JSON value holds, its keys among them. @param {unknown} value @returns {string[]} */
@@ -245,7 +251,9 @@ export const openingOf = (previewed, confirmed, values) => {
 /**
  * The format of the record a run writes. A record with no `format`, as
  * the story's fixture, predates the fields format 2 adds: the opening's
- * `previewCommandId` and each embedded receipt's `receiptReceiptId`. The
+ * `previewCommandId` and `notBefore`, and each embedded receipt's
+ * `receiptReceiptId`, `receiptActorId`, `receiptTargetType` and
+ * `receiptTargetId`. The
  * verifier's `RECORD_FORMAT` names the same number.
  */
 export const RECORD_FORMAT = 2;
@@ -256,9 +264,10 @@ export const recordOf = (parts) => ({ format: RECORD_FORMAT, ...parts });
 /**
  * Opens the listener on `127.0.0.2:<port>` through a dry-run piped to
  * `--confirm-stdin`, and reads the operator's bearer from its
- * owner-private file; resolves with where to send, and the dry-run and
- * the confirmation, which the record keeps through `openingOf` once the
- * run knows the values no answer may show.
+ * owner-private file; resolves with where to send, and the dry-run, the
+ * time right before the confirmation (`notBefore`, which no receipt of it
+ * may predate) and the confirmation, which the record keeps through
+ * `openingOf` once the run knows the values no answer may show.
  * @param {Guarded} fixture
  */
 const opened = async (fixture) => {
@@ -268,8 +277,10 @@ const opened = async (fixture) => {
     bind,
     "--dry-run",
   ]);
+  const notBefore = new Date().toISOString();
   const opening = {
     confirmed: await reachCall(fixture, ["enable", "--confirm-stdin"], printed),
+    notBefore,
     previewed: ran,
   };
   const where = {
@@ -641,7 +652,10 @@ const steps = async (ready) => {
     controlBind: target.controlBind,
     controls,
     probes,
-    reach: openingOf(opening.previewed, opening.confirmed, values),
+    reach: {
+      ...openingOf(opening.previewed, opening.confirmed, values),
+      notBefore: opening.notBefore,
+    },
     routine,
     session,
   });

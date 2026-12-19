@@ -253,13 +253,14 @@ const GATEWAY_ANSWER = JSON.stringify({
         method: "connection.gateway.create",
         receiptId: "receipt_fake_gateway",
         state: "succeeded",
+        target: { id: "connection_fake_gateway", type: "connection" },
       },
       token: "fake-token",
     },
   },
 });
 
-void test("a clean answer keeps the result fields the record names, its embedded receipt's ID among them", () => {
+void test("a clean answer keeps the result fields the record names, its embedded receipt's ID, actor and target among them", () => {
   assert.deepEqual(
     answerFrom({ status: 200, text: GATEWAY_ANSWER }, [GATEWAY_KEY]),
     {
@@ -267,10 +268,13 @@ void test("a clean answer keeps the result fields the record names, its embedded
         commandId: "listener-gateway-1",
         delivery: "new",
         method: "connection.gateway.create",
+        receiptActorId: "actor_fake",
         receiptCommandId: "listener-gateway-1",
         receiptMethod: "connection.gateway.create",
         receiptReceiptId: "receipt_fake_gateway",
         receiptState: "succeeded",
+        receiptTargetId: "connection_fake_gateway",
+        receiptTargetType: "connection",
       },
       status: 200,
       valueShown: false,
@@ -278,17 +282,26 @@ void test("a clean answer keeps the result fields the record names, its embedded
   );
 });
 
-void test("an embedded receipt with no ID is kept as the empty string, and a result with no receipt keeps no receipt ID", () => {
+void test("an embedded receipt with no ID, actor or target keeps each as the empty string, and a result with no receipt keeps none", () => {
   const withoutId =
     /** @type {{ payload: { result: Record<string, unknown> & { receipt: Record<string, unknown> } } }} */ (
       JSON.parse(GATEWAY_ANSWER)
     );
-  Reflect.deleteProperty(withoutId.payload.result.receipt, "receiptId");
+  ["receiptId", "actorId", "target"].forEach((field) => {
+    Reflect.deleteProperty(withoutId.payload.result.receipt, field);
+  });
   const kept = answerFrom({ status: 200, text: JSON.stringify(withoutId) }, [
     GATEWAY_KEY,
   ]).result;
-  assert.equal(kept?.receiptReceiptId, "");
-  assert.ok(JSON.stringify(kept).includes('"receiptReceiptId":""'));
+  [
+    "receiptReceiptId",
+    "receiptActorId",
+    "receiptTargetId",
+    "receiptTargetType",
+  ].forEach((field) => {
+    assert.equal(kept?.[field], "");
+    assert.ok(JSON.stringify(kept).includes(`"${field}":""`));
+  });
   Reflect.deleteProperty(withoutId.payload.result, "receipt");
   const bare = answerFrom({ status: 200, text: JSON.stringify(withoutId) }, [
     GATEWAY_KEY,
@@ -643,9 +656,31 @@ const liveRows = () => {
 };
 
 /**
+ * What a format 2 run keeps of a control's embedded receipt: its live
+ * row's receipt ID and target, and the operator's actor.
+ * @param {ReadonlyArray<Record<string, unknown>>} rows @param {Readonly<{ method?: unknown; sent?: unknown }>} control
+ */
+const ownedOf = (rows, control) => {
+  const live = rows.find(
+    (row) => row.commandId === control.sent && row.method === control.method,
+  );
+  const target = /** @type {{ id?: unknown; type?: unknown }} */ (
+    live?.target ?? {}
+  );
+  return {
+    receiptActorId: "actor_local_user",
+    receiptReceiptId: live?.receiptId,
+    receiptTargetId: target.id,
+    receiptTargetType: target.type,
+  };
+};
+
+/**
  * The healthy record as a run of format 2 writes it: the format, the piped
- * preview's command, which the opening receipt names, the opening answer's
- * `valueShown` false, and each embedded receipt's ID, its live row's.
+ * preview's command, which the opening receipt names, the time before the
+ * confirmation (the opening receipt's own), the opening answer's
+ * `valueShown` false, and each embedded receipt's ID and target, its live
+ * row's, and actor, the operator's.
  */
 const formatTwoRecord = () => {
   const rows = liveRows();
@@ -654,18 +689,16 @@ const formatTwoRecord = () => {
     (row) => row.receiptId === run.reach.result?.receiptId,
   );
   run.reach.previewCommandId = opening?.commandId;
+  run.reach.notBefore = opening?.createdAt;
   run.reach.valueShown = false;
-  run.controls = run.controls.map((control) => {
-    const live = rows.find(
-      (row) => row.commandId === control.sent && row.method === control.method,
-    );
-    return control.result?.receiptCommandId === undefined
+  run.controls = run.controls.map((control) =>
+    control.result?.receiptCommandId === undefined
       ? control
       : {
           ...control,
-          result: { ...control.result, receiptReceiptId: live?.receiptId },
-        };
-  });
+          result: { ...control.result, ...ownedOf(rows, control) },
+        },
+  );
   return run;
 };
 
@@ -693,6 +726,54 @@ void test("a run's format 2 record that keeps the preview's command and each emb
     5,
   );
   assert.equal(verdictOn(run), "passed");
+});
+
+/**
+ * The format 2 record with the tools control as the runner records an
+ * answer whose embedded receipt, under the control's own command and live
+ * receipt ID, names `fields` instead; the receipt list stays unchanged.
+ * @param {Record<string, unknown>} fields
+ */
+const toolsAnswered = (fields) => {
+  const run = formatTwoRecord();
+  const live = liveRows().find(
+    (row) => row.method === "session.tools.set.confirm",
+  );
+  const receipt = {
+    actorId: "actor_local_user",
+    commandId: live?.commandId,
+    method: live?.method,
+    receiptId: live?.receiptId,
+    state: "succeeded",
+    target: live?.target,
+    ...fields,
+  };
+  const text = JSON.stringify({
+    payload: {
+      ok: true,
+      result: { delivery: "new", method: live?.method, receipt },
+    },
+  });
+  run.controls = run.controls.map((control) =>
+    control.method === live?.method
+      ? { ...control, ...answerFrom({ status: 200, text }, []) }
+      : control,
+  );
+  return run;
+};
+
+void test("an embedded receipt on another Session or by another actor reaches the verifier through the runner and fails it", () => {
+  assert.equal(verdictOn(toolsAnswered({})), "passed");
+  assert.match(
+    verdictOn(
+      toolsAnswered({ target: { id: "session_other", type: "session" } }),
+    ),
+    /loopback answered session\.tools\.set\.confirm with an embedded receipt on session:session_other, not its live row's session:session_\w+ of command listener-tools-1/u,
+  );
+  assert.match(
+    verdictOn(toolsAnswered({ actorId: "actor_other" })),
+    /loopback answered session\.tools\.set\.confirm with an embedded receipt by actor_other, not the operator's actor_local_user/u,
+  );
 });
 
 void test("a live run's record with its format removed, or with format 1, fails: only the committed fixture is exempt", () => {

@@ -1057,19 +1057,35 @@ const liveOf = (method) => {
   return { id: String(row?.receiptId), sent };
 };
 
+/** The operator's actor, which every embedded receipt names. */
+const OPERATOR_ACTOR = "actor_local_user";
+
+/** A control's live receipt row's target. @param {string} method @returns {Fields} */
+const liveTarget = (method) =>
+  /** @type {Fields} */ (rowOf(liveOf(method).id).target);
+
 /**
  * `run` as a run of the runner's record format 2 writes it: the format,
- * the opening's preview command (the one its receipt names) and each
- * embedded receipt's ID (its live row's).
+ * the opening's preview command (the one its receipt names) and the time
+ * before it (the opening receipt's own, the latest a run can take), and
+ * each embedded receipt's ID and target (its live row's) and actor (the
+ * operator's).
  * @param {Run} run
  */
 const formatTwo = (run) => {
   run.format = 2;
   run.reach.previewCommandId = OPENING_ROW.commandId;
+  run.reach.notBefore = OPENING_ROW.createdAt;
   run.reach.valueShown = false;
   EMBEDDED.forEach((method) => {
     const answer = answerIn(run, "controls", method);
-    answer.result = { ...answer.result, receiptReceiptId: liveOf(method).id };
+    answer.result = {
+      ...answer.result,
+      receiptActorId: OPERATOR_ACTOR,
+      receiptReceiptId: liveOf(method).id,
+      receiptTargetId: liveTarget(method).id,
+      receiptTargetType: liveTarget(method).type,
+    };
   });
 };
 
@@ -1393,6 +1409,71 @@ const unansweredFailures = [
     ]),
 );
 
+const TOOLS = "session.tools.set.confirm";
+const REACH_ID = receiptIdOf("node.reach.confirm");
+
+/** `method`'s embedded receipt kept with `fields`. @param {string} method @param {Fields} fields */
+const embeddedAs = (method, fields) => (/** @type {Run} */ run) => {
+  const answer = answerIn(run, "controls", method);
+  answer.result = { ...answer.result, ...fields };
+};
+
+/**
+ * Evidence that names another change: an embedded receipt on another
+ * target or by another actor, which the list never shows; a matched
+ * receipt ID a later row also holds; a reach control receipt older than
+ * the opening; and an opening receipt older than the run's confirmation.
+ * @type {ReadonlyArray<Failure>}
+ */
+const ownershipFailures = [
+  formatTwoFailure(
+    `loopback answered ${TOOLS} with an embedded receipt on session:session_other, not its live row's session:${String(liveTarget(TOOLS).id)} of command ${liveOf(TOOLS).sent}`,
+    embeddedAs(TOOLS, { receiptTargetId: "session_other" }),
+  ),
+  formatTwoFailure(
+    `loopback answered ${TOOLS} with an embedded receipt by actor_other, not the operator's ${OPERATOR_ACTOR}`,
+    embeddedAs(TOOLS, { receiptActorId: "actor_other" }),
+  ),
+  formatTwoFailure(
+    `loopback answered ${SECRET} with an embedded receipt by , not the operator's ${OPERATOR_ACTOR}`,
+    embeddedAs(SECRET, { receiptActorId: "" }),
+  ),
+  formatTwoFailure(
+    `the Node lists receipt ${REACH_ID} 2 times, not once`,
+    unchanged,
+    itemsChanged(RECEIPTS_KEY, "items", (items) =>
+      items.map((item) =>
+        item.method === "routine.create.confirm"
+          ? { ...item, receiptId: REACH_ID }
+          : item,
+      ),
+    ),
+  ),
+  formatTwoFailure(
+    `the Node's node.reach.confirm receipt ${REACH_ID} was created at 2026-12-17T00:00:00.000Z, before the piped reach confirmation's ${OPENING_RECEIPT} at ${String(OPENING_ROW.createdAt)}`,
+    unchanged,
+    itemsChanged(RECEIPTS_KEY, "items", (items) => [
+      ...items.filter((item) => item.receiptId !== REACH_ID),
+      {
+        ...items.find((item) => item.receiptId === REACH_ID),
+        createdAt: "2026-12-17T00:00:00.000Z",
+      },
+    ]),
+  ),
+  formatTwoFailure(
+    `the piped reach confirmation's receipt ${OPENING_RECEIPT} was created at ${String(OPENING_ROW.createdAt)}, before the run confirmed at 2027-01-01T00:00:00.000Z`,
+    (run) => {
+      run.reach.notBefore = "2027-01-01T00:00:00.000Z";
+    },
+  ),
+  formatTwoFailure(
+    "the run recorded no time before the piped reach confirmation",
+    (run) => {
+      Reflect.deleteProperty(run.reach, "notBefore");
+    },
+  ),
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...recordFailures,
@@ -1420,6 +1501,7 @@ export const failures = [
   ...embeddedFailures,
   ...distinctFailures,
   ...evidenceFailures,
+  ...ownershipFailures,
   [
     /the Node holds more receipts than the verifier reads/u,
     replyChanged(RECEIPTS_KEY, (result) => {
