@@ -427,13 +427,17 @@ export class NativeProcessHostConnection {
    * Ends a stop that has no proof by its deadline: every outcome still
    * pending fails before the Node aborts the helper, so none waits on output
    * the helper may end after the reader has ended, and a proof that comes
-   * later releases nothing. It aborts the helper itself rather than through
-   * the terminal fence, whose own input close could hold it past the wait.
+   * later releases nothing. The connection aborts an ordinary tree's helper
+   * directly, not through the terminal fence, whose own input close could
+   * hold it past the wait. A Terminal's fence owns its abort: its input close sends an
+   * adopted Terminal's fallback stop, which an earlier abort would cut off.
    */
   get #giveUpOnHelper(): Effect.Effect<void> {
-    return this.#state
-      .failClosed(protocolError())
-      .pipe(Effect.andThen(this.#transport.abortHelper));
+    return this.#request.owner.kind === "interactive-terminal"
+      ? this.#failClosed(protocolError())
+      : this.#state
+          .failClosed(protocolError())
+          .pipe(Effect.andThen(this.#transport.abortHelper));
   }
 
   /**

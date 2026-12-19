@@ -80,6 +80,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
   const aborted = yield* Deferred.make<true>();
   const closes = yield* Ref.make(0);
   const closed = yield* Deferred.make<true>();
+  const transportEvents = yield* Ref.make<readonly ("abort" | "close")[]>([]);
   const terminalDispatched = yield* Deferred.make<true>();
   const nextTerminalDispatched = yield* Deferred.make<true>();
   const writes = yield* Ref.make<readonly Buffer[]>([]);
@@ -90,10 +91,16 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
   const helperGone = yield* Deferred.make<true>();
   const transport: NativeProcessHostTransport = {
     abortHelper: Ref.update(aborts, (value) => value + 1).pipe(
+      Effect.andThen(
+        Ref.update(transportEvents, (all) => [...all, "abort" as const]),
+      ),
       Effect.andThen(Deferred.succeed(aborted, true)),
       Effect.asVoid,
     ),
     closeInput: Ref.update(closes, (value) => value + 1).pipe(
+      Effect.andThen(
+        Ref.update(transportEvents, (all) => [...all, "close" as const]),
+      ),
       Effect.andThen(Deferred.succeed(closed, true)),
       Effect.asVoid,
     ),
@@ -187,6 +194,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
     nonce,
     terminalAdmission,
     terminalDispatched,
+    transportEvents,
     writes,
   };
 });
@@ -1036,7 +1044,9 @@ const stopThenAnswer = (
   });
 
 /** How the tree's cleanup has settled so far, without waiting for it. */
-const cleanupNow = (fixture: DarwinConnection) =>
+const cleanupNow = (fixture: {
+  readonly connection: NativeProcessHostConnection;
+}) =>
   Effect.raceFirst(
     Effect.result(fixture.connection.cleanup).pipe(
       Effect.map((result) => result._tag),
@@ -1273,6 +1283,29 @@ describe("native process-host scope cleanup of a Darwin known-descendant tree", 
     blockCloseInput: true,
     outputEndsOnAbort: false,
   };
+  effectIt.effect(
+    "lets a Terminal's fence close its input before a stop that got no proof aborts the helper",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // An adopted Terminal's input close sends the helper its fallback
+          // stop; aborting first would detach it before the stop arrives.
+          const fixture = yield* makeStartedTerminalConnection();
+          const stopping = yield* Effect.result(
+            fixture.connection.terminate,
+          ).pipe(Effect.forkChild({ startImmediately: true }));
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds,
+          );
+          yield* Fiber.join(stopping);
+          expect({
+            cleanup: yield* cleanupNow(fixture),
+            transport: yield* Ref.get(fixture.transportEvents),
+          }).toEqual({ cleanup: "Failure", transport: ["close", "abort"] });
+        }),
+      ),
+  );
+
   effectIt.effect.each([
     {
       end: scopeClose,
