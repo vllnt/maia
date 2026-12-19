@@ -1,4 +1,1 @@
-export {
-  makeProviderPoolClient,
-  type ProviderPoolClient,
-} from "./provider-pool.js";
+export type { ProviderPoolClient } from "./provider-pool.js";
