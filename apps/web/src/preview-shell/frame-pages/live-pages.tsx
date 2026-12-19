@@ -8,7 +8,7 @@ import {
   WorkspaceAgents,
 } from "../agents";
 import { agentsOf, pathOf, type Route, usePreviewStore } from "../frame";
-import { WorkspaceGoals } from "../goals";
+import { type GoalColumnId, WorkspaceGoals } from "../goals";
 import {
   ShellRedirect,
   useNavigate,
@@ -228,19 +228,22 @@ export const LiveRoutine = ({
   );
 };
 
-/** The organisation's goals, as a list or a board. */
+/** The organisation's goals, as a list or a board, in the lanes given. */
 export const LiveGoals = ({
   creating,
   initialProject,
+  lanes,
   workspaceId,
 }: {
   readonly creating: boolean;
   readonly initialProject?: string;
+  readonly lanes: readonly GoalColumnId[];
   readonly workspaceId: string;
 }) => (
   <WorkspaceGoals
     creating={creating}
     initialProject={initialProject}
+    lanes={lanes}
     projects={useProjects()}
     workspaceId={workspaceId}
   />

@@ -1,6 +1,8 @@
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+import board from "@maiaos/extensions/maia/board/extension.json";
+import boardView from "@maiaos/extensions/maia/board/views/board.json";
 import { describe, expect, it } from "vitest";
 
 import { readSpec } from "../spec";
@@ -8,8 +10,12 @@ import { readSpec } from "../spec";
 import {
   activeExtensions,
   BOARD_EXTENSION,
+  boardLanesOf,
   DISABLED_EXTENSIONS,
+  extensionOf,
+  pageLanesOf,
   SHELL_EXTENSIONS,
+  type ShellExtension,
 } from "./registry";
 
 const EXTENSIONS = resolve(import.meta.dirname, "../../../../extensions");
@@ -48,10 +54,114 @@ describe("the shell's extension registry", () => {
   });
 
   it("keeps every extension active unless the disabled list names it", () => {
+    const notes: ShellExtension = {
+      id: "maia.notes",
+      title: "Notes",
+      views: {},
+    };
+    const registry = [...SHELL_EXTENSIONS, notes];
+    const idsWithout = (disabled: readonly string[]) =>
+      activeExtensions(registry, disabled).map(({ id }) => id);
     expect(DISABLED_EXTENSIONS).toEqual([]);
-    expect(activeExtensions(SHELL_EXTENSIONS, [])).toEqual(SHELL_EXTENSIONS);
+    expect(idsWithout([])).toEqual([BOARD_EXTENSION, "maia.notes"]);
+    expect(idsWithout([BOARD_EXTENSION])).toEqual(["maia.notes"]);
+    expect(idsWithout(["maia.notes"])).toEqual([BOARD_EXTENSION]);
+    expect(idsWithout([BOARD_EXTENSION, "maia.notes"])).toEqual([]);
+  });
+});
+
+const SIX = [
+  "triage",
+  "backlog",
+  "in-progress",
+  "in-review",
+  "done",
+  "cancelled",
+];
+
+/** The Board's view with `lanes` and no other lane, in that order. */
+const viewWith = (lanes: readonly string[]) => {
+  const keys = lanes.map((lane) => `lane-${lane}`);
+  return {
+    ...boardView,
+    elements: {
+      ...Object.fromEntries(
+        Object.entries(boardView.elements).filter(([key]) =>
+          keys.includes(key),
+        ),
+      ),
+      board: { ...boardView.elements.board, children: keys },
+    },
+  };
+};
+
+describe("the Tasks page's lanes, from the Board's declaration", () => {
+  it("are the lanes of the view the manifest declares, in its order", () => {
+    expect(boardLanesOf(SHELL_EXTENSIONS)).toEqual(SIX);
     expect(
-      activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION]).map(({ id }) => id),
-    ).toEqual([]);
+      boardLanesOf([
+        extensionOf(board, {
+          "views/board.json": viewWith(["done", "triage"]),
+        }),
+      ]),
+    ).toEqual(["done", "triage"]);
+  });
+
+  it("follow the declaration when it renames the view", () => {
+    expect(
+      boardLanesOf([
+        extensionOf(
+          { ...board, views: ["views/tasks.json"] },
+          { "views/tasks.json": boardView },
+        ),
+      ]),
+    ).toEqual(SIX);
+  });
+
+  it("are none when the view is not declared, is missing, is refused or its extension is off", () => {
+    const files = { "views/board.json": boardView };
+    expect(
+      boardLanesOf([extensionOf({ ...board, views: [] }, files)]),
+    ).toBeUndefined();
+    expect(
+      boardLanesOf([
+        extensionOf({ ...board, views: ["views/tasks.json"] }, files),
+      ]),
+    ).toBeUndefined();
+    expect(
+      boardLanesOf([
+        extensionOf(board, {
+          "views/board.json": { ...boardView, slot: "nowhere" },
+        }),
+      ]),
+    ).toBeUndefined();
+    expect(
+      boardLanesOf(activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION])),
+    ).toBeUndefined();
+  });
+});
+
+describe("a page view's lanes", () => {
+  it("are none unless the view's root is a Tasks board", () => {
+    const read = readSpec(boardView);
+    if (read._tag !== "Read") throw new Error(read.reason);
+    expect(pageLanesOf(read.spec)).toEqual(SIX);
+    expect(pageLanesOf({ ...read.spec, root: "lane-done" })).toBeUndefined();
+  });
+
+  it("skip a child that is not a lane", () => {
+    const read = readSpec(boardView);
+    if (read._tag !== "Read") throw new Error(read.reason);
+    const { board: root, ...lanes } = read.spec.elements;
+    if (root === undefined) throw new Error("The Board's view has no root.");
+    expect(
+      pageLanesOf({
+        ...read.spec,
+        elements: {
+          ...lanes,
+          board: { ...root, children: ["lane-done", "board"] },
+        },
+      }),
+    ).toEqual(["done"]);
   });
 });

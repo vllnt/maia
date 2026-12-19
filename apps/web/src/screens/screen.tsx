@@ -2,7 +2,7 @@
 
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 
-import { ActiveExtension, BOARD_EXTENSION } from "../extensions";
+import { useBoardLanes } from "../extensions";
 import {
   CentreSkeleton,
   ChatView,
@@ -73,7 +73,11 @@ export const SettingsPage = ({ page }: { readonly page: SettingsScreen }) => {
 
 type Route = Extract<Screen, { readonly kind: "route" }>["route"];
 
-/** A Workspace's Tasks board, while the Board extension is active. */
+/**
+ * A Workspace's Tasks page, as an active extension's page view declares
+ * it: the view's lanes, in its order. With no such view, the page does not
+ * exist.
+ */
 export const BoardScreen = ({
   query,
   workspaceId,
@@ -81,18 +85,17 @@ export const BoardScreen = ({
   readonly query: URLSearchParams;
   readonly workspaceId: string;
 }) => {
+  const lanes = useBoardLanes();
   const project = query.get("project");
-  return (
-    <ActiveExtension
-      fallback={<NotFoundPanel homeHref={HOME} />}
-      id={BOARD_EXTENSION}
-    >
-      <LiveGoals
-        creating={query.get("new") === "1"}
-        {...(project === null ? {} : { initialProject: project })}
-        workspaceId={workspaceId}
-      />
-    </ActiveExtension>
+  return lanes === undefined ? (
+    <NotFoundPanel homeHref={HOME} />
+  ) : (
+    <LiveGoals
+      creating={query.get("new") === "1"}
+      {...(project === null ? {} : { initialProject: project })}
+      lanes={lanes}
+      workspaceId={workspaceId}
+    />
   );
 };
 

@@ -4,6 +4,8 @@ import { createContext, type ReactNode, use } from "react";
 
 import {
   activeExtensions,
+  type BoardLane,
+  boardLanesOf,
   DISABLED_EXTENSIONS,
   SHELL_EXTENSIONS,
   type ShellExtension,
@@ -35,3 +37,7 @@ export const ActiveExtension = ({
   use(ActiveContext).some((extension) => extension.id === id)
     ? children
     : fallback;
+
+/** The Tasks page's lanes, from the views the active extensions declare; none when no active extension declares the page. */
+export const useBoardLanes = (): readonly BoardLane[] | undefined =>
+  boardLanesOf(use(ActiveContext));

@@ -1,14 +1,25 @@
+import board from "@maiaos/extensions/maia/board/extension.json";
+import boardView from "@maiaos/extensions/maia/board/views/board.json";
 import { Effect, Layer } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Connection, makeConnection } from "../connection";
 import {
   activeExtensions,
   ActiveExtensionsProvider,
   BOARD_EXTENSION,
+  extensionOf,
   SHELL_EXTENSIONS,
+  type ShellExtension,
 } from "../extensions";
+import type { PreviewData } from "../preview-shell";
+import { PreviewStoreProvider } from "../preview-shell/frame";
+import {
+  type Goal,
+  type GoalSource,
+  GoalSourceProvider,
+} from "../preview-shell/goals";
 import { makeReadCache, readSnapshot } from "../shell-data";
 import {
   failedWith,
@@ -121,5 +132,122 @@ describe("the Board extension turned off", () => {
     expect(off.tasks).toEqual(TASKS);
     expect(off).toEqual(on);
     expect(off.operations).toEqual(["board.task.list"]);
+  });
+});
+
+/** A Workspace with no Project: the page reads its tasks from the goal source. */
+const DATA: PreviewData = {
+  conversations: {},
+  picker: { effort: "High", model: "Model" },
+  projects: [],
+  usage: [],
+};
+
+/** A goal in `state`, titled after it. */
+const goalIn = (state: Goal["state"]): Goal => ({
+  activity: [],
+  createdAt: AT,
+  description: "",
+  id: `task_${state}`,
+  labels: [],
+  needs: [],
+  path: "goals",
+  priority: "normal",
+  projectId: "project_one",
+  sessionIds: [],
+  state,
+  title: `A ${state} task`,
+  updatedAt: AT,
+});
+
+const SOURCE: GoalSource = {
+  boardOf: () => ({
+    goals: [goalIn("triage"), goalIn("ready"), goalIn("completed")],
+    now: AT,
+    sessions: {},
+  }),
+  change: () => {
+    // These tests read the page and send no change.
+  },
+  projectsOf: () => [],
+};
+
+/** The Tasks page with these extensions active, and the lane headings it shows. */
+const tasksPageWith = (active: readonly ShellExtension[]) => {
+  const html = renderToStaticMarkup(
+    <PreviewStoreProvider
+      store={{
+        data: DATA,
+        drafts: { read: () => "", write: vi.fn() },
+        openLauncher: vi.fn(),
+        panelOpen: false,
+        send: vi.fn(),
+        togglePanel: vi.fn(),
+      }}
+    >
+      <GoalSourceProvider source={SOURCE}>
+        <ActiveExtensionsProvider active={active}>
+          <BoardScreen
+            query={new URLSearchParams()}
+            workspaceId="workspace_one"
+          />
+        </ActiveExtensionsProvider>
+      </GoalSourceProvider>
+    </PreviewStoreProvider>,
+  );
+  return {
+    html,
+    lanes: [...html.matchAll(/<h2 aria-label="([^"]+)"/gu)].map(
+      ([, label]) => label,
+    ),
+  };
+};
+
+/** The Board's view declaring `lanes` and no other lane, in that order. */
+const viewWith = (lanes: readonly string[]) => {
+  const keys = lanes.map((lane) => `lane-${lane}`);
+  return {
+    ...boardView,
+    elements: {
+      ...Object.fromEntries(
+        Object.entries(boardView.elements).filter(([key]) =>
+          keys.includes(key),
+        ),
+      ),
+      board: { ...boardView.elements.board, children: keys },
+    },
+  };
+};
+
+describe("the Tasks page follows the Board's declaration", () => {
+  it("shows the lanes the declared view names, in its order", () => {
+    expect(tasksPageWith(SHELL_EXTENSIONS).lanes).toEqual([
+      "Triage, 1",
+      "Backlog, 1",
+      "Done, 1",
+    ]);
+    expect(
+      tasksPageWith([
+        extensionOf(board, {
+          "views/board.json": viewWith(["done", "triage"]),
+        }),
+      ]).lanes,
+    ).toEqual(["Done, 1", "Triage, 1"]);
+  });
+
+  it("stays when the declaration renames the view, and goes when it drops the view", () => {
+    expect(
+      tasksPageWith([
+        extensionOf(
+          { ...board, views: ["views/tasks.json"] },
+          { "views/tasks.json": boardView },
+        ),
+      ]).lanes,
+    ).toEqual(["Triage, 1", "Backlog, 1", "Done, 1"]);
+    const dropped = tasksPageWith([
+      extensionOf({ ...board, views: [] }, { "views/board.json": boardView }),
+    ]);
+    expect(dropped.lanes).toEqual([]);
+    expect(dropped.html).toContain("Nothing here");
   });
 });
