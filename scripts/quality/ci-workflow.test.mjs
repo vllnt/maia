@@ -3019,11 +3019,27 @@ const desktopTestStep = () =>
 
 /** Each `#[test]` function's name in Rust `source`, past other attributes and comments. @param {string} source */
 const rustTests = (source) =>
-  [
-    ...source.matchAll(
-      /#\[test\](?:\s*(?:#\[[^\]]*\]|\/\/[^\n]*))*\s*(?:pub(?:\([^)]*\))?\s+)?fn ([a-z0-9_]+)\(/gu,
-    ),
-  ].map(([, name]) => String(name));
+  source
+    .split("\n")
+    .map((line) => line.trim())
+    .reduce(
+      (
+        /** @type {{ names: ReadonlyArray<string>; open: boolean }} */ state,
+        line,
+      ) => {
+        if (line === "#[test]") return { ...state, open: true };
+        if (!state.open || line === "" || /^(?:#\[|\/\/)/u.test(line))
+          return state;
+        const name = /^(?:pub(?:\([a-z]*\))? )?fn ([a-z0-9_]+)\(/u.exec(
+          line,
+        )?.[1];
+        return {
+          names: name === undefined ? state.names : [...state.names, name],
+          open: false,
+        };
+      },
+      { names: [], open: false },
+    ).names;
 
 /** The profile config tests the Desktop crate job requires, as its step lists them. */
 const requiredDesktopTests = () =>
