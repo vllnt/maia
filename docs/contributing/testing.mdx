@@ -439,7 +439,9 @@ for it; fix a flaky test there.
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
 pre-push hook runs it. It fails on a malformed entry, on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the
-test, its owner and its fix row. An expired entry also stops excusing its
+test, its owner and its fix row. Before that, it warns on every run from 7
+days before checks fail on an entry, in 7-, 3- and 1-day windows, naming the
+test, the day, its fix row and its owner, as a `::warning` in CI. An expired entry also stops excusing its
 test, so the test fails the run again. To clear it, fix the test under its
 row and remove the entry, or delete the test.
 

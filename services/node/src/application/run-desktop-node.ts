@@ -197,6 +197,7 @@ import {
   secretStoreLayer,
   type SecretStoreService,
   systemdCredsStoreFor,
+  triggerSecretsDirectory,
 } from "../secret-store/index.js";
 import {
   type HostCapacity,
@@ -1005,7 +1006,10 @@ const selectSecrets = Effect.fn("DesktopNode.selectSecrets")(
     const accountsDirectory = connectionAccountsDirectory(
       input.paths.stateDirectory,
     );
-    const local = yield* makeGatewayFileSecretStore(accountsDirectory);
+    const local = yield* makeGatewayFileSecretStore(
+      accountsDirectory,
+      triggerSecretsDirectory(input.paths.stateDirectory),
+    );
     return yield* SecretStore.pipe(
       Effect.provide(
         secretStoreLayer({
