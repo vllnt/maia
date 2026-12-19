@@ -8,6 +8,7 @@ import { fileURLToPath, URL } from "node:url";
 import { parse } from "yaml";
 
 import { planGate } from "./check-changed.mjs";
+import { toolsPath } from "./native-gate.mjs";
 
 /**
  * The guardrail map (docs/contributing/development.mdx#guardrail-map): CI is
@@ -317,7 +318,7 @@ void test("the owners file names an owner for each path that gates or ships a ch
       "/scripts/quality/",
       "/scripts/eslint/",
       "/pnpm-workspace.yaml",
-      "/tools/native/",
+      "/scripts/quality/native/",
       "/services/host-prototype/pnpm-workspace.yaml",
       "/services/model-proxy-prototype/pnpm-workspace.yaml",
       "/.github/SECURITY.md",
@@ -348,7 +349,7 @@ void test("a new dependency version waits 7 days, and only the approved packages
 void test("the native compiler's install root keeps the same policy: 7 days, only scriptc skips the wait, only scriptc builds", () => {
   const workspace =
     /** @type {{ allowBuilds: unknown; minimumReleaseAge: number; minimumReleaseAgeExclude: ReadonlyArray<string> }} */ (
-      parse(read("tools/native/pnpm-workspace.yaml"))
+      parse(read(`${toolsPath}/pnpm-workspace.yaml`))
     );
   assert.equal(workspace.minimumReleaseAge, 7 * 24 * 60, "minutes");
   // Approved by the operator on 11 Dec 2026, next to the entry in the file.
@@ -357,4 +358,26 @@ void test("the native compiler's install root keeps the same policy: 7 days, onl
     "@scriptc/*",
   ]);
   assert.deepEqual(workspace.allowBuilds, { scriptc: true });
+});
+
+void test("Dependabot and the owners file watch the native compiler's install root where the native gate installs it", () => {
+  assert.ok(existsSync(`${root}/${toolsPath}/pnpm-lock.yaml`), toolsPath);
+  const { updates } =
+    /** @type {{ updates: ReadonlyArray<{ directory?: string; "package-ecosystem": string }> }} */ (
+      parse(read(".github/dependabot.yml"))
+    );
+  assert.ok(
+    updates.some(
+      (update) =>
+        update["package-ecosystem"] === "npm" &&
+        update.directory === `/${toolsPath}`,
+    ),
+    `Dependabot updates /${toolsPath}`,
+  );
+  assert.ok(
+    read(".github/CODEOWNERS")
+      .split("\n")
+      .some((line) => line.startsWith(`/${toolsPath}/ `)),
+    `a code owner reviews /${toolsPath}/`,
+  );
 });
