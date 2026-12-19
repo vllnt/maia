@@ -657,11 +657,29 @@ export const runProgram = (
   return printed;
 };
 
+/** The longest reason a failed command's first line gives a story. */
+const MAX_REASON = 400;
+
+/**
+ * The first line of `text` with words on it, cut to `MAX_REASON` with
+ * `...`: a CLI states its reason first, so a long one keeps its start.
+ * @param {string} text
+ */
+const firstLine = (text) => {
+  const line = (
+    text.split("\n").find((each) => each.trim() !== "") ?? ""
+  ).trim();
+  return line.length > MAX_REASON
+    ? `${line.slice(0, MAX_REASON - 3)}...`
+    : line;
+};
+
 /**
  * Starts the fixture's Node the documented way, `maia node start`, which
  * returns once the Node answers ready, and keeps the PID its status names;
  * `profile` starts that profile's Node instead of the default one.
- * A non-zero exit fails the story with the command's own words.
+ * A non-zero exit fails the story with the first line of the command's
+ * own words (`firstLine`).
  * @param {Guarded} fixture @param {string} [profile] @returns {Promise<RunningNode>}
  */
 export const startDocumented = async (fixture, profile) => {
@@ -675,7 +693,7 @@ export const startDocumented = async (fixture, profile) => {
   ]);
   if (code !== 0)
     throw new StoryFailure(
-      `maia node start exited ${String(code)}: ${`${stderr}${stdout}`.trim().slice(-400)}`,
+      `maia node start exited ${String(code)}: ${firstLine(`${stderr}\n${stdout}`)}`,
     );
   const pid = at(await cli(fixture, [...chosen, "status"]), ["pid"]);
   if (typeof pid !== "number")
