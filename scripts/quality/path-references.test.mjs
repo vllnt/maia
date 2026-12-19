@@ -162,3 +162,20 @@ void test("a path into an extension's folder is a source path", () => {
     ["extensions/maia/board/views/board.ts"],
   );
 });
+
+void test("a file beside an extension, or the extensions package's output and tooling, is not a source path", () => {
+  assert.deepEqual(
+    referencesIn(
+      "turbo.json",
+      [
+        "extensions/maia/board",
+        "extensions/maia/board.ts",
+        "extensions/dist/index.js",
+        "extensions/coverage/lcov.info",
+        "extensions/node_modules/dep/index.js",
+        "extensions/scripts/build.mjs",
+      ].join(", "),
+    ).map(({ path }) => path),
+    ["extensions/maia/board"],
+  );
+});
