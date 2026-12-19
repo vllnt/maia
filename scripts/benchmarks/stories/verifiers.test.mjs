@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
@@ -86,10 +87,21 @@ const caseRecord = (id, record, name) => {
   return path;
 };
 
-/** The record a cases module gives its verifier, if any. @param {string} id */
+/** @type {Map<string, string | undefined>} */
+const writtenRecords = new Map();
+
+/**
+ * The record a cases module gives its verifier, if any, written once: a
+ * rewrite could empty the file under a verifier that reads it at the same
+ * time. @param {string} id
+ */
 const casesExpected = (id) => {
+  if (writtenRecords.has(id)) return writtenRecords.get(id);
   const record = CASES.get(id)?.record;
-  return record === undefined ? undefined : caseRecord(id, record, "record");
+  const path =
+    record === undefined ? undefined : caseRecord(id, record, "record");
+  writtenRecords.set(id, path);
+  return path;
 };
 /** What a published canary's CLI answered the audit-trail verifier, recorded after the story's changes. @type {World} */
 const auditTrail = /** @type {World} */ (
@@ -1779,12 +1791,16 @@ const RECORDS = {
 };
 
 /**
- * Runs one verifier and returns its JSON line and exit status. An explicit
- * `fixture: undefined` runs without a fixture.
- * @param {string} id
- * @param {{ cli?: string; environment?: Readonly<Record<string, string | undefined>>; expected?: string; faults?: string; fixture?: string; sandbox?: SandboxWorld; state?: string; world?: World }} [overrides]
+ * What one verifier run overrides. An explicit `fixture: undefined` runs
+ * without a fixture.
+ * @typedef {{ cli?: string; environment?: Readonly<Record<string, string | undefined>>; expected?: string; faults?: string; fixture?: string; sandbox?: SandboxWorld; state?: string; world?: World }} Overrides
  */
-const verify = (id, overrides = {}) => {
+
+/**
+ * The fake CLI's replies folder for one verifier run, and the environment
+ * that names it. @param {string} id @param {Overrides} overrides
+ */
+const verifierRun = (id, overrides) => {
   const options = {
     cli,
     expected: RECORDS[id] ?? casesExpected(id),
@@ -1796,10 +1812,7 @@ const verify = (id, overrides = {}) => {
     ...overrides,
   };
   const replies = repliesOf(options.world);
-  const { status, stdout } = runCommand({
-    arguments: [join(verifiers, `${id}.mjs`)],
-    command: process.execPath,
-    cwd: scratch,
+  return {
     environment: {
       ["FAKE_MAIA_REPLIES"]: replies,
       ["MAIA_BENCH_CLI"]: options.cli,
@@ -1808,12 +1821,132 @@ const verify = (id, overrides = {}) => {
       ["MAIA_BENCH_FIXTURE"]: options.fixture,
       ...storyEnvironment(id, options),
     },
-    timeoutMilliseconds: 120_000,
-  });
+    replies,
+  };
+};
+
+/** @typedef {{ reason?: string; result: string; status: number; story: string }} Verdict */
+
+/**
+ * A verifier run's JSON line and exit status; it removes the run's replies
+ * first. @param {string} replies @param {number} status @param {string} stdout
+ * @returns {Verdict}
+ */
+const verdictOf = (replies, status, stdout) => {
   rmSync(replies, { force: true, recursive: true });
   /** @type {{ reason?: string; result: string; story: string }} */
   const line = JSON.parse(stdout);
   return { ...line, status };
+};
+
+const verifierTimeoutMilliseconds = 120_000;
+
+/**
+ * Runs one verifier and returns its JSON line and exit status.
+ * @param {string} id @param {Overrides} [overrides]
+ */
+const verify = (id, overrides = {}) => {
+  const { environment, replies } = verifierRun(id, overrides);
+  const { status, stdout } = runCommand({
+    arguments: [join(verifiers, `${id}.mjs`)],
+    command: process.execPath,
+    cwd: scratch,
+    environment,
+    timeoutMilliseconds: verifierTimeoutMilliseconds,
+  });
+  return verdictOf(replies, status, stdout);
+};
+
+/**
+ * A verifier child's JSON line and exit status. A child ended by a signal,
+ * its timeout included, has no verdict, even after it printed one: like
+ * `verify`, the run fails instead.
+ * @param {string} id @param {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, null>} child
+ * @param {string} replies @returns {Promise<Verdict>}
+ */
+const verdictOfChild = (id, child, replies) => {
+  const stdout = child.stdout.toArray();
+  return new Promise((resolve, reject) => {
+    stdout.catch(reject);
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      if (signal !== null) {
+        rmSync(replies, { force: true, recursive: true });
+        reject(new Error(`${id} ended on signal ${signal}`));
+        return;
+      }
+      stdout
+        .then((chunks) => {
+          resolve(
+            verdictOf(
+              replies,
+              code ?? -1,
+              Buffer.concat(chunks).toString("utf8"),
+            ),
+          );
+        })
+        .catch(reject);
+    });
+  });
+};
+
+/**
+ * `verify` without blocking, so verifiers can run side by side.
+ * @param {string} id @param {Overrides} overrides @returns {Promise<Verdict>}
+ */
+const verifyInBackground = (id, overrides) => {
+  const { environment, replies } = verifierRun(id, overrides);
+  const child = spawn(process.execPath, [join(verifiers, `${id}.mjs`)], {
+    cwd: scratch,
+    env: { ...process.env, ...environment },
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: verifierTimeoutMilliseconds,
+  });
+  return verdictOfChild(id, child, replies);
+};
+
+/**
+ * The number of verifiers a test runs at once. A run spends its time
+ * starting Node and the fake CLI's shell calls, so four at once share the
+ * cores, while the related-tests step runs two test files side by side.
+ */
+const verifierConcurrency = 4;
+
+/**
+ * Runs `work` on each item, at most `limit` at once, and resolves with the
+ * results in the items' order. After a rejection no item starts; it waits
+ * for the items already running, then rejects with the first error.
+ * @template T, R
+ * @param {ReadonlyArray<T>} items @param {number} limit
+ * @param {(item: T) => Promise<R>} work @returns {Promise<Array<R>>}
+ */
+const inTurns = async (items, limit, work) => {
+  /** @type {Array<R>} */
+  const results = [];
+  const queue = items.map(
+    (item, index) => /** @type {const} */ ([item, index]),
+  );
+  /** @returns {Promise<void>} */
+  const worker = async () => {
+    const next = queue.shift();
+    if (next === undefined) return;
+    const [item, index] = next;
+    try {
+      results[index] = await work(item);
+    } catch (error) {
+      queue.length = 0;
+      throw error;
+    }
+    await worker();
+  };
+  const settled = await Promise.allSettled(
+    Array.from({ length: limit }, worker),
+  );
+  const failures = settled.flatMap((result) =>
+    result.status === "rejected" ? [result] : [],
+  );
+  if (failures[0] !== undefined) throw failures[0].reason;
+  return results;
 };
 
 /**
@@ -2546,10 +2679,13 @@ void test("without a CLI only the uninstall story passes", () => {
 
 /**
  * The verifier's record for a failure that gives one in place of the
- * story's. @param {string} id @param {unknown} record
+ * story's, in a file of its own so failures can run at once.
+ * @param {string} id @param {unknown} record @param {number} [index]
  */
-const recordOf = (id, record) =>
-  record === undefined ? {} : { expected: caseRecord(id, record, "failure") };
+const recordOf = (id, record, index = 0) =>
+  record === undefined
+    ? {}
+    : { expected: caseRecord(id, record, `failure-${String(index)}`) };
 
 /** The built-in mutations, then each cases module's first failure, each with the record its verifier reads in place of the story's. @type {ReadonlyArray<readonly [string, World, Readonly<{ expected?: string }>]>} */
 const EVERY_MUTATION = [
@@ -3974,32 +4110,93 @@ void test("the parallel-sessions replies recorded from a canary pass, and fail o
   assert.deepEqual(missed, []);
 });
 
-void test("each story's own cases pass on their world and fail each planted change for its named reason", () => {
-  CASES.forEach(({ failures, passes = [], world }, id) => {
-    const { reason, status } = verify(id, { world });
-    assert.equal(status, 0, `${id}: ${reason ?? "no reason"}`);
-    passes.forEach((record, index) => {
-      const passed = verify(id, {
-        expected: caseRecord(id, record, `pass-${String(index)}`),
-        world,
-      });
-      assert.equal(
-        passed.status,
-        0,
-        `${id} pass ${String(index)}: ${passed.reason ?? "no reason"}`,
-      );
-    });
-    const missed = failures.flatMap(([expected, replies, record]) => {
-      const { reason: said = "", status: code } = verify(id, {
-        world: patched(world, replies),
-        ...recordOf(id, record),
-      });
-      return code === 1 && expected.test(said)
-        ? []
-        : [`${id} ${String(expected)}: exit ${String(code)}, ${said}`];
-    });
-    assert.deepEqual(missed, []);
+/**
+ * One story's verifier runs: its world, each record it must pass on, and
+ * each planted failure with the reason it must give.
+ * @param {string} id @param {import("./verifier-cases.mjs").StoryCases} cases
+ * @returns {Array<{ expected?: RegExp; id: string; label: string; overrides: Overrides }>}
+ */
+const caseRuns = (id, { failures, passes = [], world }) => [
+  { id, label: id, overrides: { world } },
+  ...passes.map((record, index) => ({
+    id,
+    label: `${id} pass ${String(index)}`,
+    overrides: {
+      expected: caseRecord(id, record, `pass-${String(index)}`),
+      world,
+    },
+  })),
+  ...failures.map(([expected, replies, record], index) => ({
+    expected,
+    id,
+    label: `${id} ${String(expected)}`,
+    overrides: {
+      world: patched(world, replies),
+      ...recordOf(id, record, index),
+    },
+  })),
+];
+
+void test("each story's own cases pass on their world and fail each planted change for its named reason", async () => {
+  const runs = [...CASES].flatMap(([id, cases]) => caseRuns(id, cases));
+  const verdicts = await inTurns(runs, verifierConcurrency, (run) =>
+    verifyInBackground(run.id, run.overrides),
+  );
+  const missed = runs.flatMap(({ expected, label }, index) => {
+    const { reason, status } = verdicts[index] ?? { status: -1 };
+    if (expected === undefined) {
+      return status === 0 ? [] : [`${label}: ${reason ?? "no reason"}`];
+    }
+    return status === 1 && expected.test(reason ?? "")
+      ? []
+      : [`${label}: exit ${String(status)}, ${reason ?? ""}`];
   });
+  assert.deepEqual(missed, []);
+});
+
+void test("a verifier ended by a signal has no verdict, even after it printed a fail line", async () => {
+  const line = JSON.stringify({
+    reason: "planted",
+    result: "fail",
+    story: "signal",
+  });
+  const replies = mkdtempSync(join(scratch, "replies-"));
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      `console.log(${JSON.stringify(line)}); process.kill(process.pid, "SIGTERM");`,
+    ],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  await assert.rejects(
+    verdictOfChild("signal", child, replies),
+    /signal ended on signal SIGTERM/u,
+  );
+  assert.equal(existsSync(replies), false);
+});
+
+void test("the verifier pool starts nothing after a rejection and keeps the items' order", async () => {
+  /** @type {Array<number>} */
+  const started = [];
+  await assert.rejects(
+    inTurns([1, 2, 3, 4, 5, 6], 2, async (item) => {
+      started.push(item);
+      await Promise.resolve();
+      if (item === 2) throw new Error("planted");
+      return item;
+    }),
+    /planted/u,
+  );
+  await delay(20);
+  assert.deepEqual(started, [1, 2, 3]);
+  assert.deepEqual(
+    await inTurns([3, 1, 2], 2, async (item) => {
+      await delay(item);
+      return item * 10;
+    }),
+    [30, 10, 20],
+  );
 });
 
 void test("a story keeps its cases in one place: a cases module or this file's built-in maps", () => {

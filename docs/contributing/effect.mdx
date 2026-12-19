@@ -14,7 +14,8 @@ instead.
 **Scope.** Application code: every file in a workspace `src/` (`apps/*`,
 `packages/*`, `services/*`) except tests (`*.test.*`, `*.spec.*`), `testing/`
 support and declaration files. The two [SQLite import](#sqlite-imports) rules
-cover `services/node/src` alone, and `testing/` support there too. Package
+and the [write-mask](#write-masks) rule cover `services/node/src` alone, and
+`testing/` support there too. Package
 `scripts/` and
 repository tooling are out of scope (Effect applies there only to scripts that
 orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
@@ -35,6 +36,7 @@ orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
 | `event-journal-reads`   | a string or template literal naming `domain_events` or `event_journal_meta`                             | the events module: `listAggregateEvents`, `listObservationRecords`, `readEventJournalSnapshot`, the journal reader        |
 | `harness-literal`       | a string or template literal that is exactly `claude-code`, `codex-cli`, `maia-agent` or `pi`           | the executor registry and `EXECUTOR_IDS`; an adapter keeps its literals inside `harness/<name>/`                          |
 | `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
+| `write-mask`            | a group or other write mask (`0o022`, `0o020`, `0o002`) tested with `&`                                 | `ownershipProblem()` from `runtime/process/resource/launch/private-group.ts`                                              |
 
 Floating promises are already an error in every package through the shared
 profile's `@typescript-eslint/no-floating-promises` (`strictTypeChecked`); no
@@ -186,6 +188,26 @@ a local re-export of a value the file already imported, so a new barrel needs
 review. Script text that another runtime runs (a string holding
 `require("node:sqlite")`) is not a load and does not count.
 
+## Write masks
+
+In the Node, `ownershipProblem()` in
+`services/node/src/runtime/process/resource/launch/private-group.ts` is the one
+rule for who may write a path: the owner must be the user or root, and nobody
+else may write it but the user's private group. Ubuntu's user-private groups
+(umask 002) leave a user's files at 775; an inline `mode & 0o022` refuses them
+while a copy that tests `0o002` alone accepts any group, and the copies drift.
+
+`write-mask` reports `0o022`, `0o020` or `0o002`, as a number or a bigint
+(`0o022n`, which Node's bigint stats need), written in octal as an operand of
+`&` or `&=`, and the same values in another base only against a `.mode` read
+(`x.mode`, `x["mode"]`, `Number(x.mode)` or `BigInt(x.mode)`). It sees through
+parentheses, `as`, `satisfies`, `<T>` and `!`, and resolves a name through the
+nearest scope that declares it, so a `const` reports at its literal only when
+that is the binding a `&` uses. It does not report private-file masks
+(`0o077`, `0o777`, `0o111`, the sticky bit `0o1000`), a different rule. The
+rule reads syntax: it misses a mask built from parts or imported from another
+module. Existing copies sit in the [baseline](#baseline) and only shrink.
+
 ## Event journal
 
 Only the events module (`services/node/src/events`) reads or writes the
@@ -238,6 +260,9 @@ every other rule still applies to it.
 - **Store SQLite adapter:** `transaction.ts` and `before-commit.ts` in
   `services/node/src/storage/transaction` import the `node:sqlite` types; a
   test pins the list to those two files.
+- **Private-group write rule:** `private-group.ts` in
+  `services/node/src/runtime/process/resource/launch` holds the group and
+  other write masks behind `ownershipProblem()`.
 - **Secure filesystem:** `restricted-imports` counts each `node:fs` name
   apart. The primitives Effect's `FileSystem` lacks (a no-follow `open` and
   its raw descriptors, `lstat`, bigint descriptor identity through `fstat`,

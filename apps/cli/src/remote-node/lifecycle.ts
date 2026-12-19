@@ -161,9 +161,28 @@ const launchOnce = (lifecycle: LocalLifecycle) =>
     }),
   );
 
+/** The longest message a protocol error holds (`protocolErrorSchema`). */
+const MAX_MESSAGE = 1024;
+
+/**
+ * The reason a Node wrote, after the words that say it did not start. A
+ * message past the protocol's limit keeps its start up to the limit, never
+ * half of a surrogate pair, and ends in `...`, which tells the person the
+ * rest is missing.
+ */
+const notStarted = (reason: string): string => {
+  const message = `The Node did not start: ${reason}`;
+  if (message.length <= MAX_MESSAGE) return message;
+  const kept = message
+    .slice(0, MAX_MESSAGE - 3)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+  return `${kept}...`;
+};
+
 /**
  * A Node that ended before readiness: the reason it wrote, as `maia-node`
- * prints it, or, when it wrote none, its exit code and where to look.
+ * prints it (`notStarted`), or, when it wrote none, its exit code and where
+ * to look.
  */
 const exitedEarly = (profile: string | undefined, { code, error }: NodeExit) =>
   error === undefined
@@ -172,11 +191,7 @@ const exitedEarly = (profile: string | undefined, { code, error }: NodeExit) =>
         `The Node did not start: maia-node exited with code ${String(code)} before it was ready. Run '${withProfile("maia-node", profile)}' to see why.`,
         true,
       )
-    : fail(
-        "node_unavailable",
-        `The Node did not start: ${error.message}`.slice(0, 1024),
-        error.retryable,
-      );
+    : fail("node_unavailable", notStarted(error.message), error.retryable);
 
 /**
  * A user's home folder at the start of a path: its last part names the
