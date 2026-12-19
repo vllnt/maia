@@ -437,11 +437,7 @@ const inputDigestOf = (
     ]),
   )}`;
 
-/**
- * pi's plan, when the request asks for the integration executors, and the
- * SHA-256 of the binary it approves or keeps. The digest binds that hash, so
- * a binary replaced or retargeted after the preview refuses the confirmation.
- */
+/** pi's plan when the request asks, with the SHA-256 the digest binds, so the confirmation refuses a binary changed after the preview. */
 type PlannedIntegrations = {
   readonly executableSha256?: string;
   readonly integrations?: readonly [IntegrationItem];
@@ -662,10 +658,7 @@ const commandIdsOf = (
   plan: derivedCommandId(commandId, executor, "plan"),
 });
 
-/**
- * Plans and applies the executable approval, as `maia integration apply
- * <executor>` would. pi needs the hash its preview bound, so here it fails.
- */
+/** Plans and applies the approval as `maia integration apply <executor>` would; pi needs its previewed hash, so it fails here. */
 export const approve = (
   services: SystemSetupServices,
   commandId: string,
@@ -832,9 +825,14 @@ const runPlan = Effect.fn("Connection.runSystemSetup")(function* (
   });
 });
 
-const replayed = (resultJson: string) =>
+/** A stored result replays to a retry that asks for the same integrations. */
+const replayed = (resultJson: string, includeIntegrations: boolean) =>
   decodeConfirmed(resultJson).pipe(
     Effect.mapError(unexpectedAnswer),
+    Effect.filterOrFail(
+      (stored) => (stored.integrations !== undefined) === includeIntegrations,
+      changedSincePreview,
+    ),
     Effect.flatMap((stored) =>
       parsed(connectionSystemConfirmResultSchema, {
         ...stored,
@@ -863,7 +861,11 @@ export const confirmSystemConnections = Effect.fn(
     inputDigest: parameters.inputDigest,
     proof: parameters.proof,
   });
-  if (preview.state === "confirmed") return yield* replayed(preview.resultJson);
+  if (preview.state === "confirmed")
+    return yield* replayed(
+      preview.resultJson,
+      parameters.includeIntegrations === true,
+    );
   const result = yield* runPlan(services, actorId, parameters);
   yield* services.database.systemSetup.recordResult(
     parameters.proof,

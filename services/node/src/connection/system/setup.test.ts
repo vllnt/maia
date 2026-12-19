@@ -24,6 +24,7 @@ import {
 } from "../testing/vendor-fakes.js";
 
 import {
+  approve,
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,
@@ -203,6 +204,22 @@ describe("setup of pi", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("approves no pi whose hash no preview bound", () =>
+    Effect.gen(function* () {
+      const { services } = yield* withPi;
+      const refused = yield* Effect.flip(
+        approve(services, "command_direct_pi", "pi"),
+      );
+      const after = yield* detectSystemConnections(services, {
+        includeIntegrations: true,
+      });
+      expect([
+        refused.code,
+        after.integrations?.[0].executableApproved,
+      ]).toEqual(["storage_conflict", false]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("leaves pi out unless asked, and skips a missing pi", () =>
     Effect.gen(function* () {
       const { services } = yield* withPi;
@@ -231,6 +248,30 @@ describe("setup of pi", () => {
         confirmationOf(preview),
       );
       expect(confirmed.integrations).toEqual([]);
+
+      // A retry with another flag than the confirmation's gets no replay.
+      const retries = [
+        [services, confirmationOf(plain), { includeIntegrations: true }],
+        [missing, confirmationOf(preview), { includeIntegrations: undefined }],
+        [missing, confirmationOf(preview), { includeIntegrations: false }],
+      ] as const;
+      const codes = yield* Effect.forEach(retries, ([setup, base, flag]) =>
+        Effect.flip(
+          confirmSystemConnections(setup, ACTOR, { ...base, ...flag }),
+        ),
+      );
+      expect(codes.map((failure) => failure.code)).toEqual([
+        "storage_conflict",
+        "storage_conflict",
+        "storage_conflict",
+      ]);
+      expect(
+        yield* confirmSystemConnections(
+          missing,
+          ACTOR,
+          confirmationOf(preview),
+        ),
+      ).toEqual({ ...confirmed, delivery: "duplicate" });
     }).pipe(Effect.scoped),
   );
 });
