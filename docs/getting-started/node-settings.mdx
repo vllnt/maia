@@ -237,7 +237,13 @@ switches nothing and leaves a running Node running; a change after the last
 check is not detected. The install writes the file through a draft,
 `config.toml.maia-new`, and refuses when anything but its own draft is at
 that name; a file put there right as the install removes its draft, after
-its last look, is deleted. `pnpm dev:worktree` and the lab
+its last look, is deleted. An install stopped while its draft is open, by a kill or
+a crash, leaves the draft behind, and the next run refuses with "The
+profile's config.toml.maia-new is not a draft Maia can remove". On the
+remote host, check that `<home>/profiles/<name>/config.toml.maia-new`
+holds nothing of yours, move it out of the profile folder, for example
+with `mv <home>/profiles/<name>/config.toml.maia-new ~/`, and run
+`maia-node remote install` again. `pnpm dev:worktree` and the lab
 scripts write each worktree's and lab Node's own file while it is absent,
 private to you, as a copy of every byte of the home's `config.toml`, or
 empty when the home has none; they refuse a home file they cannot read,

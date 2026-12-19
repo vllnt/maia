@@ -666,8 +666,8 @@ exit $linked
     });
   });
 
-  it("an activation killed while its draft is open leaves no config.toml and switches nothing", async () => {
-    const { refusal, ...left } = await firstInstallOver((root, profile) =>
+  it("on a disk file system, an activation killed while its draft is open leaves no config.toml and switches nothing", async () => {
+    const { refusal, ...left } = await firstInstallIn(DISK)((root, profile) =>
       atDraft(root, profile, 'kill -9 "$PPID"'),
     );
     expect(left).toEqual({
@@ -677,6 +677,18 @@ exit $linked
       switched: false,
     });
     expect(refusal).not.toBe("none");
+  });
+
+  it("on a disk file system, the run after an activation killed while its draft is open refuses with the draft's sentence and keeps it", async () => {
+    const { first, ...left } = await firstInstallIn(DISK)(
+      (root, profile) => atDraft(root, profile, 'kill -9 "$PPID"'),
+      () => Promise.resolve(),
+    );
+    expect(left).toEqual({
+      ...refused(DRAFT_FOREIGN),
+      drafts: ["config.toml.maia-new"],
+    });
+    expect(first).not.toBe("none");
   });
 
   it("a profile the step skips still refuses a draft at the name and keeps it", async () => {
