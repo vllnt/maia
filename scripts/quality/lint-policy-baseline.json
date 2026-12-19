@@ -642,6 +642,7 @@
       "services/node/src/webhooks/record.ts": 1
     },
     "maia-effect/write-mask": {
+      "services/node/src/execution/worktree-git-adapter.ts": 1,
       "services/node/src/harness/gateway/proxy.ts": 1,
       "services/node/src/harness/worker-mcp/launch.ts": 2,
       "services/node/src/remote/update/lock.ts": 1,

@@ -196,3 +196,70 @@ void test("ESLint reports a new inline mask with the fix named", () =>
       "Call ownershipProblem() from runtime/process/resource/launch/private-group.ts to decide who may write a path; an inline group/other write mask drifts from it (umask 002 private groups) (docs/contributing/effect.mdx#write-masks).",
     );
   }));
+
+void test("reports a bigint write mask, as Node's bigint stats read modes", () => {
+  assert.deepEqual(
+    masks(`const a = (metadata.mode & 0o022n) === 0n;
+const b = (metadata.mode & 18n) !== 0n;
+const c = (BigInt(metadata.mode) & 0x12n) !== 0n;
+const MASK = 0o002n;
+const d = (metadata.mode & MASK) === 0n;
+const e = (metadata.mode & 0o077n) === 0n;
+`),
+    ["inlineMask@1", "inlineMask@2", "inlineMask@3", "inlineMask@4"],
+  );
+});
+
+void test("resolves a const mask through the nearest scope that declares it", () => {
+  assert.deepEqual(
+    masks(`export const setUmask = () => {
+  const mask = 0o022;
+  return process.umask(mask);
+};
+export const isPrivate = (stat: { mode: number }) => {
+  const mask = 0o077;
+  return (stat.mode & mask) === 0;
+};
+const MASK = 0o022;
+export const hasBits = (stat: { mode: number }, MASK: number) =>
+  (stat.mode & MASK) !== 0;
+const checkA = (info: { mode: number }) => {
+  const shared = 0o022;
+  return (info.mode & shared) !== 0;
+};
+const checkB = (info: { mode: number }) => {
+  const shared = 0o002;
+  return (info.mode & shared) !== 0;
+};
+const unrelated = () => {
+  const shared = 2;
+  return shared;
+};
+`),
+    ["inlineMask@13", "inlineMask@17"],
+  );
+});
+
+void test("sees through as, satisfies, <T>, ! and &=", () => {
+  assert.deepEqual(
+    masks(`const AS_CONST = 0o022 as const;
+const a = (info.mode & AS_CONST) !== 0;
+const b = (info.mode & (0o020 satisfies number)) !== 0;
+const c = (info.mode! & 18) !== 0;
+const d = ((info.mode as number) & 0x12) !== 0;
+const e = (Number(info.mode!) & 18) !== 0;
+const f = (info["mode"] & 2) !== 0;
+let bits = info.mode;
+bits &= 0o002;
+`),
+    [
+      "inlineMask@1",
+      "inlineMask@3",
+      "inlineMask@4",
+      "inlineMask@5",
+      "inlineMask@6",
+      "inlineMask@7",
+      "inlineMask@9",
+    ],
+  );
+});
