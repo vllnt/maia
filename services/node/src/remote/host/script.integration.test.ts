@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmod,
   link,
@@ -398,7 +399,31 @@ const roots: readonly (readonly [string, Prepare, Outcome])[] = [
     async (_root, profile) => {
       await mkdir(join(profile, "config.toml.maia-new"), { recursive: true });
     },
-    { ...refused(NOT_CREATED), drafts: ["config.toml.maia-new"] },
+    { ...refused(DRAFT_FOREIGN), drafts: ["config.toml.maia-new"] },
+  ],
+  [
+    "an empty draft an earlier attempt left, with no file yet",
+    async (_root, profile) => {
+      await mkdir(profile, { recursive: true });
+      await writeFile(join(profile, "config.toml.maia-new"), "");
+    },
+    started(""),
+  ],
+  [
+    "a file with settings at the draft's name",
+    async (_root, profile) => {
+      await mkdir(profile, { recursive: true });
+      await writeFile(join(profile, "config.toml.maia-new"), SETTINGS);
+    },
+    { ...refused(DRAFT_FOREIGN), drafts: ["config.toml.maia-new"] },
+  ],
+  [
+    "a FIFO at the draft's name",
+    async (_root, profile) => {
+      await mkdir(profile, { recursive: true });
+      execFileSync("mkfifo", [join(profile, "config.toml.maia-new")]);
+    },
+    { ...refused(DRAFT_FOREIGN), drafts: ["config.toml.maia-new"] },
   ],
   [
     "a host where the file goes away after it is made",
