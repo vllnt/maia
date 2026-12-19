@@ -1,4 +1,4 @@
-import { Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
+import { Clock, Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -160,6 +160,8 @@ export class NativeProcessHostConnection {
    * granted: the helper refuses an attach without a live lease.
    */
   #lease: "granted" | "kept" | "none";
+  /** When the one wait for the helper's cleanup proof ends, once it started. */
+  #cleanupWaitDeadline?: number;
   #pendingTerminal?: Deferred.Deferred<
     ProcessHostTerminalAcknowledgement,
     NodeRuntimeError
@@ -367,15 +369,19 @@ export class NativeProcessHostConnection {
   }
 
   get terminate(): Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError> {
-    return this.#sendIfAccepted({
-      body: "manual",
-      type: processHostMessageType.terminate,
-    }).pipe(
-      Effect.andThen(this.cleanup),
-      Effect.timeoutOrElse({
-        duration: processResourcePolicy.hostCleanupWaitMilliseconds,
-        orElse: () => Effect.fail(protocolError()),
-      }),
+    return this.#cleanupWaitLeft.pipe(
+      Effect.flatMap((waitLeft) =>
+        this.#sendIfAccepted({
+          body: "manual",
+          type: processHostMessageType.terminate,
+        }).pipe(
+          Effect.andThen(this.cleanup),
+          Effect.timeoutOrElse({
+            duration: waitLeft,
+            orElse: () => Effect.fail(protocolError()),
+          }),
+        ),
+      ),
       Effect.tapError(() => this.#transport.abortHelper),
     );
   }
@@ -384,20 +390,34 @@ export class NativeProcessHostConnection {
     if (this.#request.owner.kind === "interactive-terminal") {
       return this.#fenceTerminalAuthority().pipe(Effect.ignore);
     }
-    return this.#sendIfAccepted({
-      body: "manager_scope_closed",
-      type: processHostMessageType.terminate,
-    }).pipe(
-      Effect.andThen(this.#transport.closeInput),
-      Effect.andThen(
-        this.cleanup.pipe(
-          Effect.timeoutOption(
-            processResourcePolicy.hostCleanupWaitMilliseconds,
-          ),
+    return this.#cleanupWaitLeft.pipe(
+      Effect.flatMap((waitLeft) =>
+        this.#sendIfAccepted({
+          body: "manager_scope_closed",
+          type: processHostMessageType.terminate,
+        }).pipe(
+          Effect.andThen(this.#transport.closeInput),
+          Effect.andThen(this.cleanup.pipe(Effect.timeoutOption(waitLeft))),
         ),
       ),
       Effect.andThen(this.#transport.abortHelper),
       Effect.ignore,
+    );
+  }
+
+  /**
+   * The time left to wait for the helper's cleanup proof. The first stop or
+   * scope close starts one wait of `hostCleanupWaitMilliseconds`; a scope
+   * close that interrupted a stop, or a later stop, waits out the rest of it,
+   * so an outer deadline never adds a second wait.
+   */
+  get #cleanupWaitLeft(): Effect.Effect<number> {
+    return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Effect.sync(() => {
+        this.#cleanupWaitDeadline ??=
+          now + processResourcePolicy.hostCleanupWaitMilliseconds;
+        return Math.max(0, this.#cleanupWaitDeadline - now);
+      }),
     );
   }
 

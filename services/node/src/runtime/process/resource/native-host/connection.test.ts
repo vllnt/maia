@@ -1102,4 +1102,49 @@ describe("native process-host scope cleanup of a Darwin known-descendant tree", 
       }),
     ),
   );
+
+  effectIt.effect(
+    "ends a stop that a shorter outer deadline interrupts within the one wait",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedDarwinConnection();
+          const finished = yield* Deferred.make<true>();
+          // A caller's own 2 s deadline around a stop whose scope then
+          // closes, uninterruptibly, as the process adapter closes it.
+          const stopping = yield* fixture.connection.terminate.pipe(
+            Effect.onExit(() => fixture.connection.scopeCleanup),
+            Effect.timeoutOption(2000),
+            Effect.andThen(Deferred.succeed(finished, true)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const observe = Effect.all({
+            aborts: Ref.get(fixture.aborts),
+            finished: Deferred.isDone(finished),
+          });
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds - 1,
+          );
+          const beforeWaitEnds = yield* observe;
+          yield* TestClock.adjust(1);
+          const whenWaitEnds = yield* observe;
+          // A second, fresh wait would end here instead.
+          yield* TestClock.adjust(2000);
+          yield* Fiber.join(stopping);
+          expect({
+            beforeWaitEnds,
+            cleanup: (yield* Effect.result(fixture.connection.cleanup))._tag,
+            releases: yield* Ref.get(fixture.releases),
+            whenWaitEnds,
+          }).toEqual({
+            beforeWaitEnds: { aborts: 0, finished: false },
+            cleanup: "Failure",
+            releases: 0,
+            // The scope close's abort, then the reader's once the helper's
+            // output ends, as for any silent helper: the stop adds none.
+            whenWaitEnds: { aborts: 2, finished: true },
+          });
+        }),
+      ),
+  );
 });
