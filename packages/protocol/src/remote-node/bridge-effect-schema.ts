@@ -69,20 +69,20 @@ const bridgeVersionSchema = Schema.String.check(
  */
 export const MAX_BRIDGE_STREAMS = 4;
 
-export const bridgeReadyFrameEffectSchema = Schema.Struct({
+const bridgeReadyFrameEffectSchema = Schema.Struct({
   protocol: Schema.Literal(BRIDGE_PROTOCOL),
   status: objectSchema,
   type: Schema.Literal("ready"),
   version: bridgeVersionSchema,
 });
 
-export const bridgeSubscribeFrameEffectSchema = Schema.Struct({
+const bridgeSubscribeFrameEffectSchema = Schema.Struct({
   envelope: envelopeWith("messageId"),
   principal: Schema.optional(Schema.Literal(NODE_API_COORDINATOR_PRINCIPAL)),
   type: Schema.Literal("subscribe"),
 });
 
-export const bridgeUnsubscribeFrameEffectSchema = Schema.Struct({
+const bridgeUnsubscribeFrameEffectSchema = Schema.Struct({
   messageId: messageIdSchema,
   type: Schema.Literal("unsubscribe"),
 });
@@ -93,7 +93,7 @@ export const bridgeClientFrameEffectSchema = Schema.Union([
   bridgeUnsubscribeFrameEffectSchema,
 ]);
 
-export const bridgeItemFrameEffectSchema = Schema.Struct({
+const bridgeItemFrameEffectSchema = Schema.Struct({
   frame: objectSchema,
   messageId: messageIdSchema,
   type: Schema.Literal("item"),
@@ -105,7 +105,7 @@ export const bridgeItemFrameEffectSchema = Schema.Struct({
  * resubscribes after its cursor. `failure`: the bridge refused or could not
  * open the stream, with a code.
  */
-export const bridgeEndFrameEffectSchema = Schema.Union([
+const bridgeEndFrameEffectSchema = Schema.Union([
   Schema.Struct({
     messageId: messageIdSchema,
     reason: Schema.Literals(["completed", "lost", "unsubscribed"]),
@@ -119,19 +119,19 @@ export const bridgeEndFrameEffectSchema = Schema.Union([
   }),
 ]);
 
-export const bridgeUnavailableFrameEffectSchema = Schema.Struct({
+const bridgeUnavailableFrameEffectSchema = Schema.Struct({
   message: Schema.String.check(Schema.isMaxLength(1024)),
   protocol: Schema.Literal(BRIDGE_PROTOCOL),
   reason: Schema.Literals(["credential_unavailable", "node_unavailable"]),
   type: Schema.Literal("unavailable"),
 });
 
-export const bridgeResponseFrameEffectSchema = Schema.Struct({
+const bridgeResponseFrameEffectSchema = Schema.Struct({
   envelope: envelopeWith("correlationId"),
   type: Schema.Literal("response"),
 });
 
-export const bridgeFailureFrameEffectSchema = Schema.Struct({
+const bridgeFailureFrameEffectSchema = Schema.Struct({
   code: Schema.String.check(Schema.isPattern(/^[a-z][a-z_]{0,63}$/u)),
   message: Schema.String.check(Schema.isMaxLength(1024)),
   messageId: messageIdSchema,

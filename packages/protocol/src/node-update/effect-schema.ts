@@ -97,7 +97,7 @@ const confirmation = {
 /** The exact action an update confirmation repeats: one Node moves from the version the preview saw to the release it named. */
 const applyConfirmation = { ...confirmation, to: version };
 
-export const nodeUpdateShowParametersEffectSchema = Schema.Record(
+const nodeUpdateShowParametersEffectSchema = Schema.Record(
   Schema.String,
   Schema.Never,
 );

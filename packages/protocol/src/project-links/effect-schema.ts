@@ -24,10 +24,10 @@ const proof = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
 
 /** A Project's ID as its Node minted it; the Node refuses any other form before it reads. */
-export const projectLinkProjectIdEffectSchema = id.check(
+const projectLinkProjectIdEffectSchema = id.check(
   Schema.isPattern(/^project_[A-Za-z0-9_-]+$/u),
 );
-export const projectLinkIdEffectSchema = id.check(
+const projectLinkIdEffectSchema = id.check(
   Schema.isPattern(/^link_[a-f0-9]{32}$/u),
 );
 

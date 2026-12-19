@@ -41,7 +41,7 @@ const tokenCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const truncated = Schema.optional(Schema.Literal(true));
 
 /** An owner sequence of one Session: positive and exact in a JSON number. */
-export const sessionStreamSequenceEffectSchema = Schema.Int.check(
+const sessionStreamSequenceEffectSchema = Schema.Int.check(
   Schema.isGreaterThan(0),
   Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
 );

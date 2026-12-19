@@ -35,7 +35,7 @@ const instantEffectSchema = recordedAtEffectSchema.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
 );
 
-export const triggerIdEffectSchema = Schema.String.check(
+const triggerIdEffectSchema = Schema.String.check(
   Schema.isPattern(TRIGGER_ID_PATTERN),
 );
 
@@ -75,7 +75,7 @@ const sessionTargetEffectSchema = Schema.Struct({ sessionId: id });
 const pullRequestTargetEffectSchema = Schema.Struct({ linkId: id });
 
 /** When a `time` trigger is due: at one instant, or every `everyMinutes` from its create. */
-export const triggerScheduleEffectSchema = Schema.Union([
+const triggerScheduleEffectSchema = Schema.Union([
   Schema.Struct({ at: instantEffectSchema }),
   Schema.Struct({ everyMinutes: everyMinutesEffectSchema }),
 ]);

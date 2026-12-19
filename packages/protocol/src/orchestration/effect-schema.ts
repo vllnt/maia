@@ -8,9 +8,6 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
-  DEFAULT_ORCHESTRATION_CHECK_PAGE_SIZE,
-  DEFAULT_ORCHESTRATION_LIST_PAGE_SIZE,
-  DEFAULT_ORCHESTRATION_TASK_LIST_PAGE_SIZE,
   MAX_ORCHESTRATION_CHECK_PAGE_SIZE,
   MAX_ORCHESTRATION_DIRECT_DEPENDENCIES,
   MAX_ORCHESTRATION_LIST_PAGE_SIZE,
@@ -919,9 +916,3 @@ export const orchestrationSuccessResultEffectSchema = Schema.Union([
   orchestrationQuestionCancelResultEffectSchema,
   orchestrationDispatchSettleTerminalResultEffectSchema,
 ]);
-
-export const orchestrationDefaults = {
-  checkPageSize: DEFAULT_ORCHESTRATION_CHECK_PAGE_SIZE,
-  listPageSize: DEFAULT_ORCHESTRATION_LIST_PAGE_SIZE,
-  taskListPageSize: DEFAULT_ORCHESTRATION_TASK_LIST_PAGE_SIZE,
-} as const;

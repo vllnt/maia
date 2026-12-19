@@ -26,7 +26,7 @@ export const sessionToolsShowParametersEffectSchema = Schema.Struct({
 });
 
 /** The groups a Session starts from: its saved selection, or the Node's defaults without one. */
-export const sessionToolsSourceEffectSchema = Schema.Literals([
+const sessionToolsSourceEffectSchema = Schema.Literals([
   "node-defaults",
   "saved",
 ]);
