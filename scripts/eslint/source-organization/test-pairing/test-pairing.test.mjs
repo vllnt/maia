@@ -52,3 +52,15 @@ void test("a test without its implementation names the missing sibling and the s
     putAll(root, [declaration]);
     assert.equal(checkFile(testPairing, { file: declaration, root }).length, 1);
   }));
+
+void test("an extension's tests verify the JSON beside them, which the lint policy pairs", () =>
+  withFixture((root) => {
+    const tests = [
+      "extensions/maia/board/extension.test.ts",
+      "extensions/maia/board/views/board.test.ts",
+    ];
+    putAll(root, tests);
+    tests.forEach((file) => {
+      assert.deepEqual(checkFile(testPairing, { file, root }), [], file);
+    });
+  }));

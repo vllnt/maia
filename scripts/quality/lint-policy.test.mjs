@@ -1137,3 +1137,18 @@ void test("an extension's folder and the extensions manifest are held to the wor
     ],
   );
 });
+
+void test("the working policy refuses a file an extension does not declare; the staged one leaves it to the full run", () => {
+  const root = createRepository();
+  try {
+    const folder = join(root, "extensions/maia/board");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "stray.ts"), "export {};\n");
+    assert.deepEqual(checkLintPolicy({ root }), [
+      "extensions/maia/board/extension.json: is missing; add it with the extension's id and the views it declares",
+    ]);
+    assert.deepEqual(checkLintPolicy({ root, staged: true }), []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});

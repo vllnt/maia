@@ -79,6 +79,7 @@ peerDependencyRules:
 
 packages:
   - apps/*
+  - extensions
   - packages/*
   - services/*
   # The native programs are their own install roots, on Effect 4.0.0 (owner

@@ -37,11 +37,19 @@ export const bundledDevelopmentDependencies = [
   ],
 ];
 
-/** The workspaces each layer may import, in delivery order: protocol, sdk, then the rest. */
+/**
+ * The workspaces each layer may import, in delivery order: protocol, sdk,
+ * then the rest. Extensions read the protocol's catalog alone: they reach no
+ * client, SDK or Node, so they hold no authority of their own.
+ */
 export const layerRules = new Map([
+  ["extensions", ["packages/protocol"]],
   ["packages/protocol", /** @type {Array<string>} */ ([])],
   ["packages/sdk", ["packages/protocol"]],
 ]);
+
+/** The one product UI renders the extensions; no other workspace imports them. */
+const extensionHosts = new Set(["apps/web"]);
 
 const hostLayers = /^(?:apps|services)\//u;
 
@@ -63,6 +71,7 @@ const isBundled = (directory, name) =>
 /** Whether the delivery order forbids the import. @param {string} from @param {string} to */
 const forbidden = (from, to) => {
   if (from.startsWith("packages/") && hostLayers.test(to)) return true;
+  if (to === "extensions" && !extensionHosts.has(from)) return true;
   const allowed = layerRules.get(from);
   return allowed !== undefined && !allowed.includes(to);
 };

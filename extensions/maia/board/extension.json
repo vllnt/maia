@@ -1,0 +1,6 @@
+{
+  "id": "maia.board",
+  "title": "Tasks",
+  "description": "A Workspace's board: its tasks in six lanes, read through board.task.list and changed through the board operations.",
+  "views": ["views/board.json"]
+}

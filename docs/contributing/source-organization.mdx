@@ -213,7 +213,8 @@ The [`maia-source` rules](https://github.com/vllnt/maia/blob/main/scripts/eslint
 are exported through [an export-only entry](https://github.com/vllnt/maia/blob/main/scripts/eslint/source-organization/index.mjs)
 and composed at error severity in `eslint.config.mjs`
 and `apps/client/eslint.config.mjs`. They cover JavaScript and TypeScript under
-`apps/*/src`, `packages/*/src` and `services/*/src`. Each rule lives in its own
+`apps/*/src`, `packages/*/src` and `services/*/src`, and each extension's
+own folder, `extensions/<publisher>/<name>/`. Each rule lives in its own
 folder with passing and failing fixtures, and each message names the fix and an
 anchor of this document.
 
@@ -251,6 +252,11 @@ Each exemption covers only the rules named, never neighboring helpers:
   exempt.
 - **Platform variants:** `.web`, `.native`, `.ios` and `.android` files count as
   one module and pair with that module's tests.
+- **Extensions:** an extension's folder holds its `extension.json` and
+  `extension.test.ts` at its root and JSON views with their tests beside
+  them, so `layout` and `test-pairing` leave it to the lint policy, which
+  refuses a file the extension does not declare and a view without its test
+  (`extensions/README.md`).
 - **Outside the source roots:** `e2e/` journeys, package `scripts/`, native code
   and build output.
 

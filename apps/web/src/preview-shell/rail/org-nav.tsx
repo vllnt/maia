@@ -2,6 +2,8 @@ import { cn } from "@vllnt/ui";
 import { Bot, Inbox, ListTodo, Repeat, SquarePen } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ActiveExtension, BOARD_EXTENSION } from "../../extensions";
+
 import { useRailActions } from "./actions";
 import { RailItem, type RailNav } from "./item";
 import { handleRailKey } from "./keys";
@@ -154,14 +156,20 @@ const OrgRow = ({
       );
     case "goals":
       return (
-        <li>
-          <RailItem className={ROW_TALL} nav={nav} target={{ kind: "goals" }}>
-            <Glyph>
-              <ListTodo aria-hidden="true" className={ICON} strokeWidth={1.5} />
-            </Glyph>
-            <span className={NAME}>Tasks</span>
-          </RailItem>
-        </li>
+        <ActiveExtension id={BOARD_EXTENSION}>
+          <li>
+            <RailItem className={ROW_TALL} nav={nav} target={{ kind: "goals" }}>
+              <Glyph>
+                <ListTodo
+                  aria-hidden="true"
+                  className={ICON}
+                  strokeWidth={1.5}
+                />
+              </Glyph>
+              <span className={NAME}>Tasks</span>
+            </RailItem>
+          </li>
+        </ActiveExtension>
       );
     case "inbox":
       return (
