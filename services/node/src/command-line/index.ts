@@ -8,6 +8,7 @@ export {
   type NodeHelpResult,
   type NodeVersionResult,
   ownProfileOption,
+  refusesOwnCommandLine,
   runNodeCli,
   type RunNodeCliOptions,
   writeInvalidProfile,

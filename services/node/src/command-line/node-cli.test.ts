@@ -13,6 +13,7 @@ import {
   isInformationalCommand,
   type NodeCliIo,
   ownProfileOption,
+  refusesOwnCommandLine,
   runNodeCli,
   writeInvalidProfile,
 } from "./node-cli.js";
@@ -194,6 +195,31 @@ describe("maia-node start", () => {
     const human = createHarness();
     writeInvalidProfile([], human.io);
     expect(human.stderr.join("")).toMatch(/^maia-node: Profile names must/u);
+  });
+
+  it("refuses the start's and state check's malformed command lines before any config read, and leaves groups to parse their own", () => {
+    [
+      ["--profile"],
+      ["--profile", "../bad"],
+      ["--profile", "a", "--profile", "b"],
+      ["--desktop", "--profile", "a", "--profile", "b", "--json"],
+      ["--version", "--profile", "a"],
+      ["state", "check", "--profile", "../bad"],
+      ["--json", "state", "check", "--profile", "a", "--profile", "b"],
+    ].forEach((line) => {
+      expect(refusesOwnCommandLine(line), JSON.stringify(line)).toBe(true);
+    });
+    [
+      [],
+      ["--profile", "a"],
+      ["--desktop", "--profile", "a", "--json"],
+      ["state", "check", "--profile", "a"],
+      ["--json", "--help"],
+      ["remote", "install", "--local", "--profile", "../bad"],
+      ["--json", "release", "status", "--profile", "a"],
+    ].forEach((line) => {
+      expect(refusesOwnCommandLine(line), JSON.stringify(line)).toBe(false);
+    });
   });
 
   it("takes the profile from MAIA_PROFILE when --profile is absent, as the CLI does", () => {

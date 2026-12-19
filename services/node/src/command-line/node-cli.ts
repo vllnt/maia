@@ -557,6 +557,18 @@ export const ownProfileOption = (
   return flag === -1 ? undefined : (arguments_[flag + 1] ?? "");
 };
 
+/**
+ * Whether `runNodeCli` refuses the start's or `state check`'s command line,
+ * such as an invalid or repeated `--profile`: the process then reads no
+ * config and reports the refusal alone. A command group parses its own.
+ */
+export const refusesOwnCommandLine = (given: readonly string[]): boolean => {
+  const arguments_ = jsonAfterGroup(given);
+  const first = arguments_[0] ?? "";
+  if (first !== "state" && COMMAND_GROUPS.has(first)) return false;
+  return !("command" in parseArguments(arguments_));
+};
+
 /** The refusal of a profile name the naming rule refuses, as JSON under `--json`. */
 export const writeInvalidProfile = (
   arguments_: readonly string[],

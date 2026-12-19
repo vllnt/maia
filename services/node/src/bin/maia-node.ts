@@ -10,6 +10,7 @@ import { readHeadlessApprovals } from "../approval/index.js";
 import {
   isInformationalCommand,
   ownProfileOption,
+  refusesOwnCommandLine,
   selectProfile,
   writeInvalidProfile,
 } from "../command-line/index.js";
@@ -140,8 +141,9 @@ if (process.versions.node === runtime.nodeVersion) {
       });
     });
   // Resolve the profile once, here: its config.toml gives the settings, and
-  // the command line runs for it.
+  // the command line runs for it. A refused command line reads no config.
   const start = Effect.flatMap(profileVariable, (variable) => {
+    if (refusesOwnCommandLine(arguments_)) return main("default");
     const profile = selectProfile(ownProfileOption(arguments_), variable);
     if (profile === undefined && !informational)
       return Effect.sync(() => {
