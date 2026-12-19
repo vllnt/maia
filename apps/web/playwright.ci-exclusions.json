@@ -3,6 +3,7 @@
     "About in a Nightly app names its channel, the app's version and build, and the Node's": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop"],
       "why": "times out waiting for the seeded Node state an earlier spec changed"
     }
   },
@@ -10,6 +11,7 @@
     "a working Session's background jobs › the row counts the running jobs, and the Session tab lists them and stops one after a confirmation": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop"],
       "why": "the right panel has no Session tab after earlier specs; passes at phone width"
     }
   },
@@ -17,41 +19,49 @@
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Changes": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Checks": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Files": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Logs": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Pull request": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Terminal": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the tools' keys and the panel's shortcuts › Mod+\\ toggles the right panel and Mod+Shift+M maximizes it": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop"],
       "why": "a sandboxed about:srcdoc frame without allow-scripts logs a console error"
     },
     "the tools' keys and the panel's shortcuts › a tool's key opens its pane outside a text field and types inside one": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "the srcdoc console error; at phone width the Linked pull requests tab is missing"
     }
   },
@@ -59,6 +69,7 @@
     "finds and highlights older history from the Session header": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "the highlighted older history is not scrolled into the viewport"
     }
   },
@@ -66,11 +77,13 @@
     "Fork, retry or edit at any turn › edits a prompt and sends the edited text in a fork": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "Edit and send again is disabled at phone width: the Node cannot name the fork"
     },
     "Fork, retry or edit at any turn › forks from an earlier reply, with the conversation up to it alone": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "the fork shows no reply with the conversation up to the chosen turn"
     }
   },
@@ -78,11 +91,13 @@
     "Add a Project from GitHub › New Project searches GitHub; the repository on this machine adds its folder with the keyboard": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "text is cut off without its full value at phone width"
     },
     "Add a Project from GitHub › with gh signed out, one line says so and its link opens the fix in Settings": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "text is cut off without its full value at phone width"
     }
   },
@@ -90,21 +105,25 @@
     "Back and Forward on the seeded Node › a Session's back arrow goes back to its Project: Back and Forward never reopen the Session": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "the seeded Session to review is missing from the Project after earlier specs"
     },
     "Back and Forward on the seeded Node › on a phone, a move from the bottom panel's sheet closes it, and Back returns to the page under it": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["mobile"],
       "why": "Back lands on another page after earlier specs changed the seeded Node"
     },
     "Back and Forward on the seeded Node › on a phone, hiding the right panel over the bottom panel's sheet keeps the sheet and its entry": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["mobile"],
       "why": "the bottom panel sheet is missing after earlier specs changed the seeded Node"
     },
     "Back and Forward on the seeded Node › on a phone, the sidebar drawer giving way to the right panel's keeps the panel open, and Back closes it": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["mobile"],
       "why": "the right panel is missing after earlier specs changed the seeded Node"
     }
   },
@@ -112,6 +131,7 @@
     "New Project from the sidebar › a folder the Node refuses says why, and the form stays to fix it": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "the sidebar New Project button is too narrow at phone width"
     }
   },
@@ -119,11 +139,13 @@
     "every page keeps its layout at this viewport › load-agents: nothing overflows, nothing fails": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "elements overflow their box or text is cut off"
     },
     "every page keeps its layout at this viewport › load-project: nothing overflows, nothing fails": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop"],
       "why": "elements overflow their box or text is cut off"
     }
   },
@@ -131,6 +153,7 @@
     "a Project's links in its Settings › a folder links on the Node's machine through a preview, a confirm and a receipt, then unlinks": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["mobile"],
       "why": "times out on the seeded Project after earlier specs"
     }
   },
@@ -138,41 +161,49 @@
     "a Project on the seeded Node › Home lists every seeded Session of the Project once": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "the seeded Session to review is missing after earlier specs"
     },
     "a Project on the seeded Node › a Session row opens the Session and its back link returns to the Project": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "times out opening a seeded Session row after earlier specs"
     },
     "a Project on the seeded Node › a Session the Node recovers reads Recovering, and needs you once the Node stopped retrying": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "the seeded recovering Session row changed after earlier specs"
     },
     "a Project on the seeded Node › a Session the Node turned away keeps its whole line on hover": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "the seeded turned-away Session row changed after earlier specs"
     },
     "a Project on the seeded Node › a status group folds and opens from its heading, by mouse or keyboard, and this browser remembers it": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "text is cut off without its full value at phone width"
     },
     "a Project on the seeded Node › each row's status line says where the Session stands": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "a seeded row reads another status after earlier specs"
     },
     "a Project on the seeded Node › the Automation tab lists the Project's seeded Agents and Routines, and Home no longer does": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["mobile"],
       "why": "times out on the seeded Agents and Routines after earlier specs"
     },
     "a Project on the seeded Node › the centre is the Project chat and the right panel opens on Home": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "text is cut off without its full value at phone width"
     }
   },
@@ -180,6 +211,7 @@
     "A Session's card › a long press on a touch screen shows the card, not the row menu": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "the card is not fully in the viewport after a long press at phone width"
     }
   },
@@ -187,11 +219,13 @@
     "A listed Session's goal and sub-agents › Home marks the parent's goal and counts its working child, in the dark theme": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "text is cut off without its full value at phone width"
     },
     "A listed Session's goal and sub-agents › Home marks the parent's goal and counts its working child, in the light theme": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["mobile"],
       "why": "text is cut off without its full value at phone width"
     }
   },
@@ -199,6 +233,7 @@
     "Settings on the seeded Node › Usage renders its heading, nothing overflows, nothing fails": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
+      "projects": ["desktop", "mobile"],
       "why": "session.history.read answers 404 for a seeded Session after earlier specs"
     }
   },
@@ -206,6 +241,7 @@
     "the Updates page on a test Node › previews a rollback, asks for a confirmation, then shows the Node's receipt": {
       "cause": "product",
       "owner": "web app",
+      "projects": ["desktop", "mobile"],
       "why": "axe reports a color-contrast violation in the rollback preview"
     }
   }

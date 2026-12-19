@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 type Entry = {
   readonly cause: unknown;
   readonly owner: unknown;
+  readonly projects: unknown;
   readonly why: unknown;
 };
 type Exclusions = Readonly<Record<string, Readonly<Record<string, Entry>>>>;
@@ -23,6 +24,8 @@ const EXCLUSIONS = JSON.parse(
   readFileSync(join(E2E, "../playwright.ci-exclusions.json"), "utf8"),
 ) as Exclusions;
 const CAUSES = new Set(["product", "seeded-order", "test-drift"]);
+/** The projects the web E2E job runs (`.github/workflows/ci.yml`). */
+const CI_PROJECTS = ["desktop", "mobile"];
 const DESCRIBE = /^test\.describe(?:\.(?:fixme|only|parallel|serial|skip))?$/u;
 const TEST = /^test(?:\.(?:fail|fixme|only|skip|slow))?$/u;
 
@@ -94,6 +97,20 @@ describe("the tests CI leaves out (playwright.ci-exclusions.json)", () => {
           entry.why === "",
       ).map(({ file, title }) => `${file} › ${title}`),
       "an entry needs a cause (product, seeded-order or test-drift), an owner and why",
+    ).toStrictEqual([]);
+  });
+
+  it("each names the CI projects its test fails in, and no other", () => {
+    expect(
+      ENTRIES.filter(({ entry: { projects } }) => {
+        const named = Array.isArray(projects) ? projects.map(String) : [];
+        return (
+          named.length === 0 ||
+          named.join(",") !==
+            CI_PROJECTS.filter((project) => named.includes(project)).join(",")
+        );
+      }).map(({ file, title }) => `${file} › ${title}`),
+      "projects lists desktop, mobile or both, in that order, where the test fails",
     ).toStrictEqual([]);
   });
 
