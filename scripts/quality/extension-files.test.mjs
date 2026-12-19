@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { isLintedInCi, packageLintScripts } from "../hooks/lint-coverage.mjs";
 
 import { checkExtensionFiles, extensionFindings } from "./extension-files.mjs";
 
@@ -135,4 +142,30 @@ void test("the check walks every extension and skips the package's own files and
 
 void test("the repository's extensions hold what they declare", () => {
   assert.deepEqual(checkExtensionFiles(repositoryRoot), []);
+});
+
+void test("the extensions package lints and tests every publisher's folder, not a list", () => {
+  const readLintScript = packageLintScripts(repositoryRoot);
+  const skipped = [
+    "extensions/maia/board/views/board.test.ts",
+    "extensions/example/demo/views/demo.test.ts",
+  ].filter((path) => !isLintedInCi(repositoryRoot, path, readLintScript));
+  assert.deepEqual(
+    skipped,
+    [],
+    'the lint script skips these files; lint "." in extensions/package.json',
+  );
+  const manifest = /** @type {{ scripts: { test: string } }} */ (
+    JSON.parse(
+      readFileSync(join(repositoryRoot, "extensions/package.json"), "utf8"),
+    )
+  );
+  assert.deepEqual(
+    manifest.scripts.test
+      .split(/\s+/u)
+      .slice(2)
+      .filter((word) => !word.startsWith("-")),
+    [],
+    "the test script names folders; run vitest over the whole package",
+  );
 });
