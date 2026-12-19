@@ -234,7 +234,10 @@ when the profile has no state and the install root has no `config.toml`; it
 never replaces a file at that name. When the profile's file goes away or
 becomes a link before the install's last check, the install refuses,
 switches nothing and leaves a running Node running; a change after the last
-check is not detected. `pnpm dev:worktree` and the lab
+check is not detected. The install writes the file through a draft,
+`config.toml.maia-new`, and refuses when anything but its own draft is at
+that name; a file put there right as the install removes its draft, after
+its last look, is deleted. `pnpm dev:worktree` and the lab
 scripts write each worktree's and lab Node's own file while it is absent,
 private to you, as a copy of every byte of the home's `config.toml`, or
 empty when the home has none; they refuse a home file they cannot read,

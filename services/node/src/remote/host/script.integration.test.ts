@@ -275,23 +275,33 @@ const shimScript = async (root: string, command: string, script: string) => {
 };
 
 /**
- * Writes the test home's `ls`: at the draft's first identity check it puts a
- * file of its own at the draft's name, once, and with `mine` a `config.toml`
- * too, then lists the name.
+ * Runs `act` in the test home's `ls` and `ln`, once, when either runs while
+ * the draft exists: the first command after the draft opens, so before any
+ * identity check of the draft.
  */
-const replaceDraftAtFirstCheck = (root: string, mine: boolean) =>
-  shimScript(
-    root,
-    "ls",
-    `#!/bin/sh
-for last; do :; done
-case "$1 $last" in
-"-di "*/config.toml.maia-new) if [ ! -e "\${0%/*}/ls.replaced" ]; then
-  : > "\${0%/*}/ls.replaced"; /bin/rm -f "$last"; printf 'theirs\\n' > "$last"${mine ? `; printf 'mine\\n' > "\${last%.maia-new}"` : ""}
-fi ;;
-esac
-exec /bin/ls "$@"
+const atDraft = async (root: string, profile: string, act: string) => {
+  const shim = (command: string) =>
+    shimScript(
+      root,
+      command,
+      `#!/bin/sh
+draft='${join(profile, "config.toml.maia-new")}'
+if [ -e "$draft" ] && [ ! -e "\${0%/*}/draft.acted" ]; then
+  : > "\${0%/*}/draft.acted"; ${act}
+fi
+exec /bin/${command} "$@"
 `,
+    );
+  await shim("ln");
+  await shim("ls");
+};
+
+/** Puts a file of its own at the draft's name, and with `mine` a `config.toml` too. */
+const replaceDraft = (root: string, profile: string, { mine = false } = {}) =>
+  atDraft(
+    root,
+    profile,
+    `/bin/rm -f "$draft"; printf 'theirs\\n' > "$draft"${mine ? `; printf 'mine\\n' > "\${draft%.maia-new}"` : ""}`,
   );
 
 /** The file at the draft's name, or `absent`. */
@@ -631,7 +641,7 @@ exit $linked
   it("on a disk file system, a file put at the draft's name before its first identity check is kept, and refuses", async () => {
     expect(
       await firstInstallIn(DISK)(
-        (root) => replaceDraftAtFirstCheck(root, false),
+        (root, profile) => replaceDraft(root, profile),
         undefined,
         draftText,
       ),
@@ -645,7 +655,7 @@ exit $linked
   it("on a disk file system, a file put at the draft's name before its first identity check, with a config.toml made meanwhile, keeps both, and refuses", async () => {
     expect(
       await firstInstallIn(DISK)(
-        (root) => replaceDraftAtFirstCheck(root, true),
+        (root, profile) => replaceDraft(root, profile, { mine: true }),
         undefined,
         draftText,
       ),
@@ -654,6 +664,19 @@ exit $linked
       drafts: ["config.toml.maia-new"],
       inspected: "theirs\n",
     });
+  });
+
+  it("an activation killed while its draft is open leaves no config.toml and switches nothing", async () => {
+    const { refusal, ...left } = await firstInstallOver((root, profile) =>
+      atDraft(root, profile, 'kill -9 "$PPID"'),
+    );
+    expect(left).toEqual({
+      config: "absent",
+      drafts: ["config.toml.maia-new"],
+      restarted: false,
+      switched: false,
+    });
+    expect(refusal).not.toBe("none");
   });
 
   it("a profile the step skips still refuses a draft at the name and keeps it", async () => {

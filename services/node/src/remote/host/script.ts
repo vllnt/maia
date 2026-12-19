@@ -658,7 +658,10 @@ const PROFILE_CONFIG_NOT_FILE: RefusalId = "profileConfigNotFile";
  * gone. A draft an earlier attempt could not remove is the file's other
  * name, and goes. Any other entry at the draft's name, even an empty
  * file, may not be Maia's: the script refuses and leaves it in place. It
- * writes its own draft where the name is free, with `noclobber`. When `ls`
+ * writes its own draft where the name is free, with `noclobber`, holds it
+ * open, and before the link and the removal requires the name to hold that
+ * file (`-ef` with descriptor 3; never without /proc). `rm` works by name,
+ * so it takes a file put there after that last check. When `ls`
  * cannot list the state folder, a draft step fails or the name holds no
  * regular file, the script refuses before it switches the release; so
  * does a folder, link or other non-regular file already at the name,
@@ -677,27 +680,28 @@ const profileConfig = (
   profile === DEFAULT_INSTALL_PROFILE
     ? []
     : [
-        `config=${shellQuote(`${service.workingDirectory}/config.toml`)}`,
+        `config=${shellQuote(`${service.workingDirectory}/config.toml`)}; pdraft="$config.maia-new"`,
         `profile_state=${shellQuote(`${service.workingDirectory}/state`)}`,
-        'no_link "$config" "$config.maia-new"',
+        'no_link "$config" "$pdraft"',
         `profile_config=skip; profile_config_refusal=${PROFILE_CONFIG_NOT_FILE}`,
         'profile_config_ok() { [ ! -L "$config" ] && { [ -f "$config" ] || { [ "$profile_config" = skip ] && [ ! -e "$config" ]; }; }; }',
         'if [ -e "$config" ]; then profile_config=kept; fi',
-        `if [ "$profile_config" = skip ] && { [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; }; then ${refuse("profileConfigDraft")}; fi`,
-        `if [ "$profile_config" = kept ] && [ -e "$config.maia-new" ]; then { [ -f "$config.maia-new" ] && [ "$config.maia-new" -ef "$config" ] && rm -f "$config.maia-new" 2>/dev/null; } || ${refuse("profileConfigDraft")}; fi`,
+        `if [ "$profile_config" = skip ] && { [ -e "$pdraft" ] || [ -L "$pdraft" ]; }; then ${refuse("profileConfigDraft")}; fi`,
+        `if [ "$profile_config" = kept ] && [ -e "$pdraft" ]; then { [ -f "$pdraft" ] && [ "$pdraft" -ef "$config" ] && rm -f "$pdraft" 2>/dev/null; } || ${refuse("profileConfigDraft")}; fi`,
         'if [ "$profile_config" = skip ] && [ ! -e "$root/config.toml" ]; then',
         // The marker keeps an entry named by newlines from reading as none.
         `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
         '  if [ "$entries" = . ]; then',
         `    profile_config=new; profile_config_refusal=${PROFILE_CONFIG_FAILED}`,
-        // `command` keeps a failed redirection from ending the script, so it refuses. File
-        // descriptor 3 holds the draft open until its check, so no other file can reuse its
-        // inode number, as ext4 does for a freed one.
-        `    set -C; { command exec 3> "$config.maia-new"; } 2>/dev/null || { set +C; ${refuse("profileConfigFailed")}; }; set +C`,
-        `    draft_id=$(ls -di "$config.maia-new") || ${refuse("profileConfigFailed")}`,
-        '    if ln --version >/dev/null 2>&1; then ln -T "$config.maia-new" "$config"; else ln "$config.maia-new" "$config"; fi 2>/dev/null || :',
+        // `command` turns a failed redirection into a refusal. While descriptor 3 holds the
+        // draft, ext4 cannot give its inode number to another file.
+        `    set -C; { command exec 3> "$pdraft"; } 2>/dev/null || { set +C; ${refuse("profileConfigFailed")}; }; set +C`,
+        "    if ln --version >/dev/null 2>&1; then link_flag=-T; else link_flag=; fi",
+        '    draft_held() { [ ! -L "$pdraft" ] && [ -f "$pdraft" ] && [ "$pdraft" -ef /proc/self/fd/3 ]; }',
+        `    if [ -e "$pdraft" ] || [ -L "$pdraft" ]; then draft_held || ${refuse("profileConfigDraft")}; else ${refuse("profileConfigFailed")}; fi`,
+        '    ln $link_flag "$pdraft" "$config" 2>/dev/null || :',
         // Anything else at the draft's name now is not this attempt's: it stays, and refuses.
-        `    if [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; then { [ ! -L "$config.maia-new" ] && [ -f "$config.maia-new" ] && [ "$(ls -di "$config.maia-new" 2>/dev/null)" = "$draft_id" ]; } || ${refuse("profileConfigDraft")}; rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}; fi`,
+        `    if [ -e "$pdraft" ] || [ -L "$pdraft" ]; then draft_held || ${refuse("profileConfigDraft")}; rm -f "$pdraft" 2>/dev/null || ${refuse("profileConfigFailed")}; fi`,
         "    exec 3>&-",
         "  fi",
         "fi",
