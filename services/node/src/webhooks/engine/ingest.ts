@@ -17,15 +17,15 @@ import {
 
 import {
   type ActiveHook,
+  advanceRunningThrough,
   countOpen,
-  dropRunningNotes,
   enqueueDelivery,
   isHookActive,
   isNotedRunning,
   MAX_PENDING,
   noteGap,
   noteLifecycle,
-  seedRunningNotes,
+  runningThrough,
   setCursor,
 } from "./queue.js";
 
@@ -78,9 +78,10 @@ const approvalSeen = (
   ) === 0;
 
 /**
- * A later stop of an episode the hook already heard ended. The hook's own
- * note says whether the Session ran, so the answer survives the journal
- * pruning the event that started it.
+ * A stop the hook judged before a cursor reset, or a later stop of an
+ * episode the hook already heard ended. The hook's own note says whether the
+ * Session ran, so the answer survives the journal pruning the event that
+ * started it.
  */
 const repeatsEnd = (
   database: DatabaseSync,
@@ -88,10 +89,11 @@ const repeatsEnd = (
   input: {
     readonly draft: NonNullable<ReturnType<typeof projectHookEvent>>;
     readonly event: EventEnvelope;
+    readonly judged: boolean;
   },
 ): boolean =>
   input.draft.kind === "session.ended" &&
-  !isNotedRunning(database, hook.id, input.event.subject.id);
+  (input.judged || !isNotedRunning(database, hook.id, input.event.subject.id));
 
 /** Registration marks the journal position; earlier events are history, whatever their timestamps say. */
 const predatesHook = (
@@ -117,8 +119,9 @@ const repeatsApproval = (
 const deliverable = (
   database: DatabaseSync,
   hook: ActiveHook,
-  event: EventEnvelope,
+  input: { readonly event: EventEnvelope; readonly judged: boolean },
 ) => {
+  const { event } = input;
   // One journal event feeds one hook kind per hook: the fleet kinds come first, so an approval a hook asked for by kind is not taken for a blocked Session.
   const draft = [projectFleetHookEvent(event), projectHookEvent(event)].find(
     (candidate) =>
@@ -126,7 +129,7 @@ const deliverable = (
   );
   if (draft === undefined) return;
   if (predatesHook(database, hook, event)) return;
-  return repeatsEnd(database, hook, { draft, event }) ? undefined : draft;
+  return repeatsEnd(database, hook, { draft, ...input }) ? undefined : draft;
 };
 
 const enqueueEvent = (
@@ -134,12 +137,13 @@ const enqueueEvent = (
   hook: ActiveHook,
   at: {
     readonly event: EventEnvelope;
+    readonly judged: boolean;
     readonly now: string;
     readonly readSession: IngestStore["readSession"];
   },
 ): void => {
-  const { event, now, readSession } = at;
-  const draft = deliverable(database, hook, event);
+  const { event, judged, now, readSession } = at;
+  const draft = deliverable(database, hook, { event, judged });
   if (draft === undefined) return;
   const deliveryId = `delivery_${randomBytes(16).toString("hex")}`;
   const context = contextOf(readSession, database, draft.sessionId);
@@ -184,11 +188,39 @@ const roomLeft = (store: IngestStore, webhookId: string) =>
     Math.min(PAGE_LIMIT, MAX_PENDING - countOpen(database, webhookId)),
   );
 
+/**
+ * Judges a page's events against the hook's notes. The hook judged every
+ * event up to its mark before a cursor reset sent it back, so those move no
+ * note.
+ */
+const judgeEvents = (
+  database: DatabaseSync,
+  hook: ActiveHook,
+  page: {
+    readonly after: bigint;
+    readonly events: readonly EventEnvelope[];
+    readonly now: string;
+    readonly readSession: IngestStore["readSession"];
+  },
+): void => {
+  const { after, events, now, readSession } = page;
+  const through = runningThrough(database, hook.id, after);
+  events.forEach((event) => {
+    const judged = BigInt(event.seq) <= through;
+    enqueueEvent(database, hook, { event, judged, now, readSession });
+    if (!judged) noteLifecycle(database, hook.id, event);
+  });
+  const last = events.at(-1);
+  if (last !== undefined)
+    advanceRunningThrough(database, hook.id, BigInt(last.seq));
+};
+
 /** Writes a page and its cursor together; false when a user send filled the queue since the read, so the cursor stays and the next pass reads the page again. */
 const storePage = (
   database: DatabaseSync,
   hook: ActiveHook,
   page: {
+    readonly after?: bigint;
     readonly events: readonly EventEnvelope[];
     readonly lostFrom?: string;
     readonly next: string;
@@ -197,18 +229,14 @@ const storePage = (
   },
 ): boolean => {
   const { id: webhookId } = hook;
-  const { events, lostFrom, next, now, readSession } = page;
+  const { after, events, lostFrom, next, now, readSession } = page;
   // A removal that committed since the read leaves no note and no row behind.
   if (!isHookActive(database, webhookId)) return false;
   if (events.length > MAX_PENDING - countOpen(database, webhookId))
     return false;
-  // A reset page holds no events and moves the cursor back; the page after it seeds.
-  if (lostFrom === undefined)
-    seedRunningNotes(database, webhookId, events[0]?.seq);
-  events.forEach((event) => {
-    enqueueEvent(database, hook, { event, now, readSession });
-    noteLifecycle(database, webhookId, event);
-  });
+  // A reset page holds no events; it moves the cursor and keeps the notes.
+  if (after !== undefined)
+    judgeEvents(database, hook, { after, events, now, readSession });
   if (lostFrom !== undefined)
     noteGap(database, { now, oldest: lostFrom, webhookId });
   setCursor(database, { cursor: next, now, webhookId });
@@ -225,11 +253,10 @@ const ingestPage = (
     const room = yield* roomLeft(store, webhookId);
     // A hook at the cap keeps its cursor; the journal holds what it has not read.
     if (room <= 0) return;
-    const { caughtUp, result } = yield* readOnce(store, hook, room);
+    const { after, caughtUp, result } = yield* readOnce(store, hook, room);
     if (result.status === "invalid_cursor") {
+      // The hook reads again from the oldest event; its notes and mark stay.
       yield* store.atLock((database, now) => {
-        // The hook reads again from the oldest event, so its notes start over.
-        dropRunningNotes(database, webhookId);
         setCursor(database, { cursor: "", now, webhookId });
       });
       return;
@@ -237,6 +264,7 @@ const ingestPage = (
     const { next, ...page } = pageOf(result);
     const stored = yield* store.atLock((database, now) =>
       storePage(database, hook, {
+        ...(after === undefined ? {} : { after }),
         next,
         now,
         readSession: store.readSession,

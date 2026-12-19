@@ -36,19 +36,19 @@ const note = (database: DatabaseSync, sessionId: string) =>
     )
     .run(hookId, sessionId);
 
-const seededOf = (database: DatabaseSync) =>
+const markOf = (database: DatabaseSync) =>
   database
-    .prepare("SELECT running_seeded AS seeded, cursor FROM webhooks")
+    .prepare("SELECT running_through IS NULL AS unmarked, cursor FROM webhooks")
     .all();
 
 describe(`migration ${String(VERSION)} webhook running notes`, () => {
-  it("keeps every hook and its cursor, unseeded, with no notes", () => {
+  it("keeps every hook and its cursor, with no mark and no notes", () => {
     using database = openAt(VERSION - 1);
     addHook(database);
     expect(storageCompatibilityOf(database).verdict).toBe("migrates");
     applyMigrations(database, VERSION, now);
     expect(storageCompatibilityOf(database).schemaVersion).toBe(VERSION);
-    expect(seededOf(database)).toEqual([{ cursor: "ev1.cursor", seeded: 0 }]);
+    expect(markOf(database)).toEqual([{ cursor: "ev1.cursor", unmarked: 1 }]);
     expect(
       database
         .prepare("SELECT count(*) AS n FROM webhook_session_running")
@@ -65,7 +65,7 @@ describe(`migration ${String(VERSION)} webhook running notes`, () => {
       schemaVersion: VERSION,
       verdict: "readable",
     });
-    expect(seededOf(database)).toEqual([{ cursor: "ev1.cursor", seeded: 0 }]);
+    expect(markOf(database)).toEqual([{ cursor: "ev1.cursor", unmarked: 1 }]);
     expect(
       database
         .prepare("SELECT session_id AS id FROM webhook_session_running")
@@ -87,7 +87,7 @@ describe(`migration ${String(VERSION)} webhook running notes`, () => {
         .run(),
     ).toThrow(/FOREIGN KEY/u);
     expect(() =>
-      database.prepare("UPDATE webhooks SET running_seeded = 2").run(),
+      database.prepare("UPDATE webhooks SET running_through = -1").run(),
     ).toThrow(/CHECK/u);
   });
 });

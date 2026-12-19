@@ -330,8 +330,9 @@ const positionOf = (journal: Journal) =>
     oldest: journal.oldest.toString(),
   }) as const;
 
-/** What a read answered, and whether its cursor reached the journal head. */
+/** What a read answered, whether its cursor reached the journal head, and, for a page of events, the sequence it read after. */
 export type EventsPage = {
+  readonly after?: bigint;
   readonly caughtUp: boolean;
   readonly result: EventsReadResult;
 };
@@ -379,6 +380,7 @@ const answer = ({
       ? examined(journal)
       : BigInt(last.seq);
   return {
+    after: start.after ?? 0n,
     caughtUp: resumeAt >= journal.head,
     result: { ...position, events, next: cursorAt(resumeAt), status: "ok" },
   };
