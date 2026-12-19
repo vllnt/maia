@@ -110,20 +110,30 @@ operator without an Invocation attachment may call these operations.
   Codex also carries an optional `workerPrompt` (`ok`, `failed` or
   `inconclusive`): whether its prompt render still drops the sections the
   worker launch keys remove. It extends `v1alpha1` the same way.
-- `connection.system.preview` takes a `commandId` and an optional
-  `maxConcurrentSessions` and returns per executor either a skip `reason` or
+  `includeIntegrations: true` adds `integrations`, the executors setup approves
+  but gives no Connection: today `pi` alone, with its `binary` and
+  `executableApproved`. pi takes its model from a gateway Connection, so
+  the account schema stays the two vendor CLIs.
+- `connection.system.preview` takes a `commandId`, an optional
+  `maxConcurrentSessions` and an optional `includeIntegrations` flag and returns
+  per executor either a skip `reason` or
   the planned `connection` (`create` with name and cap, or `existing` with
   its ID, name and current cap) and `executable` (`approve` or `existing`),
   with a one-minute `proof`, the `inputDigest`, the actor, the expiry and,
   when the request gave one, the same `maxConcurrentSessions`, so a piped
-  preview carries every field its confirmation repeats.
+  preview carries every field its confirmation repeats. With
+  `includeIntegrations: true` it repeats that flag and returns `integrations`: for `pi` either a
+  skip `reason` (`missing`, `not-on-node-path` or `approval-unavailable`)
+  or the planned `executable`, and the digest covers it.
 - `connection.system.confirm` repeats `commandId`, `maxConcurrentSessions`,
-  `inputDigest` and `proof`. Node claims the proof once, re-detects and
+  `includeIntegrations`, `inputDigest` and `proof`. Node claims the proof once, re-detects and
   refuses any change to the previewed steps, then for each executor approves
   the executable with `integration.plan`/`apply` and creates or reads its
   Connection, under command ids derived from the setup command. An approval
   counts only for the binary installed now. The result lists each used
-  Connection with the receipts this command caused; repeating the confirmed
+  Connection with the receipts this command caused and, when asked, each
+  `integrations` executor it approved or kept, with the `integration.apply`
+  receipt of an approval it applied; repeating the confirmed
   proof replays it as `duplicate`, and a proof another confirmation claimed
   fails retryably, so setup previews again.
 

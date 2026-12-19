@@ -148,6 +148,18 @@ export const detectedExecutorEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * An integration executor: one setup approves but never signs in or gives a
+ * Connection. pi reaches a model through a gateway Connection of its own.
+ */
+const integrationExecutorEffectSchema = Schema.Literal(EXECUTOR_IDS.pi);
+/** What the Node found for one integration executor: its binary and whether its approval holds. */
+const detectedIntegrationEffectSchema = Schema.Struct({
+  binary: binaryEffectSchema,
+  executableApproved: Schema.Boolean,
+  executor: integrationExecutorEffectSchema,
+});
+
 const executorPair = <TItem extends Schema.Top>(item: TItem) =>
   Schema.Tuple([item, item]);
 const orderedExecutors = (value: {
@@ -162,6 +174,8 @@ const orderedExecutors = (value: {
 };
 
 export const connectionDetectParametersEffectSchema = Schema.Struct({
+  /** Asks for `integrations`, the integration executors, as the flags below ask for theirs. */
+  includeIntegrations: Schema.optional(Schema.Boolean),
   /**
    * Asks for the keeping-current facts. A client that predates them decodes
    * detection strictly and would refuse a response that carries them, so the
@@ -191,6 +205,9 @@ const sessionCliEffectSchema = Schema.Union([
 ]);
 export const connectionDetectResultEffectSchema = Schema.Struct({
   executors: executorPair(detectedExecutorEffectSchema),
+  integrations: Schema.optional(
+    Schema.Tuple([detectedIntegrationEffectSchema]),
+  ),
   method: Schema.Literal("connection.detect"),
   sessionCli: Schema.optional(sessionCliEffectSchema),
 }).check(Schema.makeFilter(orderedExecutors));
@@ -241,9 +258,25 @@ const setupItemEffectSchema = Schema.Struct({
     { expected: "a planned item or a skip reason" },
   ),
 );
+/** One integration executor in a setup plan: the approval confirming applies or keeps, or why setup leaves it. */
+const setupIntegrationEffectSchema = Schema.Struct({
+  executable: Schema.optional(plannedExecutableEffectSchema),
+  executor: integrationExecutorEffectSchema,
+  reason: Schema.optional(
+    Schema.Literals(["approval-unavailable", "missing", "not-on-node-path"]),
+  ),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.reason === undefined) === (value.executable !== undefined),
+    { expected: "a planned approval or a skip reason" },
+  ),
+);
 
 const setupInput = {
   commandId: id,
+  /** Plans the integration executors too; the confirmation repeats it. */
+  includeIntegrations: Schema.optional(Schema.Boolean),
   /** Slots for a Connection this setup creates; Node defaults to 2. */
   maxConcurrentSessions: Schema.optional(connectionSessionLimitEffectSchema),
 };
@@ -258,7 +291,10 @@ export const connectionSystemPreviewResultEffectSchema = Schema.Struct({
   actorId: id,
   commandId: id,
   expiresAt: recordedAtEffectSchema,
+  /** The flag the request gave, which its confirmation repeats. */
+  includeIntegrations: Schema.optional(Schema.Boolean),
   inputDigest: digestEffectSchema,
+  integrations: Schema.optional(Schema.Tuple([setupIntegrationEffectSchema])),
   issuedAt: recordedAtEffectSchema,
   items: executorPair(setupItemEffectSchema),
   /** The slot cap the caller requested, which its confirmation repeats. */
@@ -269,6 +305,12 @@ export const connectionSystemPreviewResultEffectSchema = Schema.Struct({
   Schema.makeFilter(orderedExecutors),
   Schema.makeFilter(
     (value) => Date.parse(value.issuedAt) < Date.parse(value.expiresAt),
+  ),
+  Schema.makeFilter(
+    (value) =>
+      (value.includeIntegrations === true) ===
+      (value.integrations !== undefined),
+    { expected: "integrations exactly when the request asked" },
   ),
 );
 
@@ -295,6 +337,15 @@ export const connectionSystemConfirmResultEffectSchema = Schema.Struct({
   commandId: id,
   delivery: Schema.Literals(["duplicate", "new"]),
   inputDigest: digestEffectSchema,
+  /** Each integration executor setup approved or kept, with the receipt of an approval this command applied. */
+  integrations: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        approvalReceipt: Schema.optional(commandReceiptEffectSchema),
+        executor: integrationExecutorEffectSchema,
+      }),
+    ).check(Schema.isMaxLength(1)),
+  ),
   items: Schema.Array(confirmedItemEffectSchema).check(Schema.isMaxLength(2)),
   method: Schema.Literal("connection.system.confirm"),
 }).check(
