@@ -43,6 +43,11 @@
       "import": "./dist/browser/effect.js",
       "default": "./dist/browser/effect.js"
     },
+    "./config": {
+      "types": "./dist/config/index.d.ts",
+      "import": "./dist/config/index.js",
+      "default": "./dist/config/index.js"
+    },
     "./executor": {
       "types": "./dist/executor/index.d.ts",
       "import": "./dist/executor/index.js",
@@ -106,6 +111,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
+    "@effect/platform-node-shared": "catalog:",
     "@maiaos/protocol": "workspace:*",
     "effect": "catalog:"
   }

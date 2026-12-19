@@ -2,7 +2,7 @@ import {
   type MaiaConfig,
   type NodeSettings,
   parseMaiaConfig,
-} from "@maiaos/agent/config";
+} from "@maiaos/sdk/config";
 import { Context } from "effect";
 
 /** Every `[node]` key at its default, from the one schema. */

@@ -1,9 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  DEFAULT_PROFILE,
-  minimumLogLevel,
-  readProfileConfig,
-} from "@maiaos/agent/config";
+import { minimumLogLevel } from "@maiaos/agent/config";
+import { DEFAULT_PROFILE, readProfileConfig } from "@maiaos/sdk/config";
 import * as Effect from "effect/Effect";
 import type { LogLevel } from "effect/LogLevel";
 
@@ -18,8 +15,8 @@ export type ConfiguredLogLevel =
 
 /**
  * `log.level` of the profile's `config.toml`, info when the file sets none.
- * The standalone CLI bundles `@maiaos/agent/config` and keeps the rest of the
- * agent package external, so the config reader runs with nothing installed
+ * The standalone CLI bundles `@maiaos/agent/config` and `@maiaos/sdk/config`
+ * and keeps the rest of the agent package external, so the config reader runs with nothing installed
  * beside the executable (a managed install places the executable beside the
  * agent package alone, without its dependencies). The first Node-backed command
  * loads this module and `help` or `version` never do.

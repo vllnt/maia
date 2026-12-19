@@ -1,4 +1,4 @@
-import { type NodeSettings, parseMaiaConfig } from "@maiaos/agent/config";
+import { type NodeSettings, parseMaiaConfig } from "@maiaos/sdk/config";
 import { MAX_PORT_LEASE_PORT, MIN_PORT_LEASE_PORT } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";

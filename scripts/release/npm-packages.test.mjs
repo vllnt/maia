@@ -110,6 +110,7 @@ const protocolModules = [
 const sdkModules = [
   { modulePath: "browser/index", subpath: "browser" },
   { modulePath: "browser/effect", subpath: "browser/effect" },
+  { modulePath: "config/index", subpath: "config" },
   { modulePath: "executor/index", subpath: "executor" },
   { modulePath: "node/index", subpath: "node" },
   { modulePath: "node/effect", subpath: "node/effect" },
