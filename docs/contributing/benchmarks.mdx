@@ -2074,8 +2074,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   - each add and test is a succeeded confirmation of its own kind by the
     person on the Node's machine, for the webhook it returns, with the
     scenario's permission; the three webhooks and the three deliveries
-    are distinct, and each test has its own command and receipt, not its
-    add's;
+    are distinct, and each test's command ID and receipt ID differ from
+    its add's;
   - the reach's answer reads the bind its command asked for; the client
     redeemed an operator code at that origin as `story-client` and
     `story-node`, the Node minted that code as a pending operator
@@ -2115,10 +2115,13 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   receiver took all three tests and the operator's preview and
   confirmation both succeeded, which added its webhook; it fails the
   verifier. Not checked yet: which pairing made the operator's public
-  preview, as a preview's answer names none; and whether the Node listens
+  preview, as a preview's answer names none; whether the Node listens
   where the reach's answer says, as the verifier does not read
   `maia node reach show`, so another run's reach and redeem origin
-  together pass. The clock (`webhook-loopback`) runs from when both Nodes
+  together pass; and whether each test's confirmation is its own, so an
+  add and its test that swap their whole confirmations, a test answer
+  without a receipt ID, or a test that reuses another test's command and
+  receipt pass. The clock (`webhook-loopback`) runs from when both Nodes
   are ready, before the receiver starts, to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
