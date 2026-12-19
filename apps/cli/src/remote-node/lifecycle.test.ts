@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -32,6 +32,20 @@ test.after(() => {
 const nothingThere = await runWithCliServices(
   Effect.flip(connectLocalNode({ runtimeRootOverride: EMPTY_RUNTIME })),
 );
+
+/**
+ * The SDK's failure for a runtime root no Node can create, from a real
+ * discovery: a part of its path is a regular file.
+ */
+const unusableRoot = await (() => {
+  const blocker = join(EMPTY_RUNTIME, "blocker");
+  writeFileSync(blocker, "");
+  return runWithCliServices(
+    Effect.flip(
+      connectLocalNode({ runtimeRootOverride: join(blocker, "root") }),
+    ),
+  );
+})();
 
 /**
  * The SDK's failure for a Node that answers before its identity checks out,
@@ -122,9 +136,12 @@ const fakeMachine = (
     readonly silentReads?: number;
     readonly slowRead?: Duration.Input;
     readonly startingReads?: number;
+    /** The runtime root is a path under a regular file. */
+    readonly unusable?: boolean;
   } = {},
 ) => {
   const state = {
+    discoveries: 0,
     instance: input.running === true ? 1 : 0,
     launched: [] as (string | undefined)[],
     reads: 0,
@@ -134,6 +151,8 @@ const fakeMachine = (
   };
   const transport = scriptedTransport(() => ({ ok: true, result: {} }));
   const discover = () => {
+    state.discoveries += 1;
+    if (input.unusable === true) return Effect.fail(unusableRoot);
     if (state.startingReads > 0) {
       state.startingReads -= 1;
       if (state.startingReads === 0) {
@@ -289,6 +308,20 @@ void test("node start keeps a live Node that gave no answer: the launch beside i
   assert.match(result.stdout, /"instanceId":"instance_1"/u);
   assert.match(result.stdout, /"started":false/u);
   assert.equal(machine.state.instance, 1);
+});
+
+void test("node start refuses at once a runtime root no Node can create, and launches nothing", async () => {
+  const machine = fakeMachine({ unusable: true });
+  const result = await run(["--json", "node", "start"], machine);
+  assert.deepEqual(machine.state.launched, []);
+  assert.equal(machine.state.discoveries, 1, "one look, no wait");
+  const { error } = JSON.parse(result.stderr) as {
+    error: { code: string; message: string; retryable: boolean };
+  };
+  assert.equal(error.code, "node_unavailable");
+  assert.equal(error.retryable, false);
+  assert.match(error.message, /runtime\.root/u);
+  assert.equal(result.code, 69);
 });
 
 void test("node start waits for a Node that is starting and launches none beside it", async () => {

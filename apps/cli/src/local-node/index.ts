@@ -13,6 +13,7 @@ export {
   commandIdentifier,
   connectLocalNode,
   discoveryError,
+  discoveryFolderUnusable,
   discoveryOptionsFor,
   discoveryReason,
   fillCommandIdentifier,

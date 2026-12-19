@@ -9,6 +9,7 @@ import * as Schedule from "effect/Schedule";
 
 import {
   discoveryError,
+  discoveryFolderUnusable,
   discoveryReason,
   outcomeCanBeAmbiguous,
 } from "../local-node/index.js";
@@ -78,7 +79,9 @@ type Presence =
  * `discovery_invalid` comes from a Node that answers with an identity that
  * does not check out yet (it starts or stops) or from a descriptor folder
  * that is unsafe; neither is a stale descriptor, so the start waits for it
- * to settle, within its deadline, and launches nothing beside it.
+ * to settle, within its deadline, and launches nothing beside it. A
+ * descriptor folder that a file in its path keeps from ever existing is no
+ * Node to wait for: the start refuses at once, naming the runtime root.
  */
 const observe = (lifecycle: LocalLifecycle) =>
   readStatus(lifecycle).pipe(
@@ -90,6 +93,10 @@ const observe = (lifecycle: LocalLifecycle) =>
     Effect.catch((error) => {
       const reason = discoveryReason(error);
       const refusal = discoveryError(error);
+      if (discoveryFolderUnusable(error) && refusal !== undefined)
+        return Effect.fail(
+          new LifecycleError({ error: { ...refusal, retryable: false } }),
+        );
       if (reason === "transport_failed" || outcomeCanBeAmbiguous(error))
         return Effect.succeed<Presence>({ tag: "absent" });
       if (reason !== "discovery_invalid" && refusal !== undefined)

@@ -134,6 +134,8 @@ export const connectLocalNode: CliNodeConnector = (options) =>
  */
 export class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
   readonly error: ProtocolError;
+  /** The SDK found a folder no Node can ever create (`NodeDiscoveryFailure`). */
+  readonly folderUnusable?: true;
   readonly reason?: NodeDiscoveryFailure["reason"];
 }> {}
 
@@ -294,6 +296,10 @@ const startNode = (profile: string | undefined): string =>
 const startInBackground = (profile: string | undefined): string =>
   `maia${profileOption(profile)} node start`;
 
+/** What to fix when no Node can create its folder: the root the profile names. */
+const unusableRoot = (profile: string | undefined): string =>
+  `Set runtime.root in the profile's config.toml to a folder Maia can create, then check: maia${profileOption(profile)} doctor`;
+
 /**
  * The one command a person types after a discovery failure, per SDK reason.
  * With nothing running, `maia node start` starts the Node in the background
@@ -327,7 +333,7 @@ export const discoveryUnavailable = (
   profile: string | undefined,
 ): ProtocolError => ({
   code: "node_unavailable",
-  message: `The local Maia node is unavailable: ${failure.message} ${nextCommand(failure.reason, profile)}`,
+  message: `The local Maia node is unavailable: ${failure.message} ${failure.folderUnusable === true ? unusableRoot(profile) : nextCommand(failure.reason, profile)}`,
   retryable: true,
 });
 
@@ -341,6 +347,9 @@ const explained = (error: unknown, profile: string | undefined) =>
         ? error
         : new CliLocalNodeError({
             error: discoveryUnavailable(failure, profile),
+            ...(failure.folderUnusable === true
+              ? { folderUnusable: true }
+              : {}),
             reason: failure.reason,
           });
     },
@@ -359,6 +368,10 @@ export const discoveryError = (error: unknown): ProtocolError | undefined =>
   error instanceof CliLocalNodeError && error.error.code === "node_unavailable"
     ? error.error
     : undefined;
+
+/** Whether a failed local discovery found a folder no Node can ever create. */
+export const discoveryFolderUnusable = (error: unknown): boolean =>
+  error instanceof CliLocalNodeError && error.folderUnusable === true;
 
 /** The SDK's reason for a failed local discovery, if `error` is one. */
 export const discoveryReason = (
