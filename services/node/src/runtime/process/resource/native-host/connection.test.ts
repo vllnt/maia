@@ -29,6 +29,7 @@ import {
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLease,
+  type ProcessHostMessage,
   processHostMessageType,
 } from "./protocol/index.js";
 
@@ -827,5 +828,278 @@ describe("native process-host standard input", () => {
           ).toEqual(["after-empty\n"]);
         }),
       ),
+  );
+});
+
+/**
+ * A Darwin tree in a known-descendant tier, as a Codex read runs: the helper
+ * proves its cleanup with `cooperative_known_descendants_absent`. Aborting
+ * the helper ends its output, as killing the real helper does, so the reader
+ * then fails every outcome that has not arrived.
+ */
+const makeStartedDarwinConnection = Effect.fnUntraced(function* () {
+  const launchRequest: RegisteredProcessResourceLaunchRequest = {
+    ...processRequest,
+    owner: { commandId: "discovery.codex", kind: "git-inspection" },
+    selectedTier: "cooperative_multi_pgid",
+  };
+  const aborts = yield* Ref.make(0);
+  const releases = yield* Ref.make(0);
+  const closed = yield* Deferred.make<true>();
+  const helperGone = yield* Deferred.make<true>();
+  const writes = yield* Ref.make<readonly Buffer[]>([]);
+  const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 92);
+  const connection = yield* NativeProcessHostConnection.make({
+    fibers: yield* FiberSet.make(),
+    inputAdmission: yield* Semaphore.make(
+      launchRequest.streamLimits.maximumPendingInputBytes,
+    ),
+    nonce,
+    output: yield* makeNativeProcessHostOutput(
+      launchRequest.streamLimits.maximumPendingOutputBytes,
+    ),
+    protocolAdmission: yield* Semaphore.make(1),
+    releaseAdmission: Ref.update(releases, (count) => count + 1),
+    request: launchRequest,
+    serializedInbound: false,
+    terminalAdmission: yield* Semaphore.make(1),
+    transport: {
+      abortHelper: Ref.update(aborts, (count) => count + 1).pipe(
+        Effect.andThen(Deferred.succeed(helperGone, true)),
+        Effect.asVoid,
+      ),
+      closeInput: Deferred.succeed(closed, true).pipe(Effect.asVoid),
+      exit: Effect.never,
+      read: Stream.fromEffectDrain(Deferred.await(helperGone)),
+      write: (bytes) =>
+        Ref.update(writes, (frames) => [...frames, Buffer.from(bytes)]),
+    },
+  });
+  yield* connection.launch({
+    body: {
+      ...launchRequest,
+      environment: { ["LANG"]: "C" },
+      targetTriple: "darwin-arm64",
+    },
+    type: processHostMessageType.launch,
+  });
+  const [launchFrame] = yield* Ref.get(writes);
+  if (launchFrame === undefined) return yield* Effect.die("missing launch");
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: {
+        capabilityBitmap: 1n << 3n,
+        receipt: makeProcessHostPreparedReceipt(
+          nonce,
+          launchFrame.subarray(PROCESS_HOST_FRAME_HEADER_BYTES),
+        ),
+        selectedTier: "cooperative_multi_pgid",
+        targetTriple: "darwin-arm64",
+      },
+      type: processHostMessageType.prepared,
+    }),
+  );
+  yield* connection.sendStart;
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: { monotonicTimeNanoseconds: 1n },
+      type: processHostMessageType.started,
+    }),
+  );
+  yield* Effect.forkChild(connection.runReader);
+  return { aborts, closed, connection, helperGone, nonce, releases };
+});
+
+type DarwinConnection = Effect.Success<
+  ReturnType<typeof makeStartedDarwinConnection>
+>;
+
+/** How the helper answers a stop, `afterMilliseconds` after it. */
+type HelperAnswer =
+  | {
+      readonly kind: "contained";
+      readonly proof:
+        "cleanup_unknown" | "cooperative_known_descendants_absent";
+    }
+  | { readonly kind: "containment_lost"; readonly proof: "cleanup_unknown" }
+  | { readonly kind: "helper_lost" }
+  | { readonly kind: "silent" };
+
+const knownDescendantsAbsent = {
+  kind: "contained",
+  proof: "cooperative_known_descendants_absent",
+} as const;
+
+const frame = (fixture: DarwinConnection, message: ProcessHostMessage) =>
+  fixture.connection.acceptChunk(
+    encodeProcessHostMessage(fixture.nonce, message),
+  );
+
+/** The target's exit, killed, or the helper's report that it lost the tree. */
+const terminalFrame = (fixture: DarwinConnection, answer: HelperAnswer) =>
+  frame(
+    fixture,
+    answer.kind === "containment_lost"
+      ? {
+          body: {
+            code: "internal",
+            diagnostic: "containment_lost",
+            phase: "cleanup",
+          },
+          type: processHostMessageType.failed,
+        }
+      : {
+          body: { code: JSON.parse("null") as null, signal: "sigkill" },
+          type: processHostMessageType.exit,
+        },
+  );
+
+/** A helper the Node already killed sends nothing more: its output has ended. */
+const answer = Effect.fnUntraced(function* (
+  fixture: DarwinConnection,
+  reply: HelperAnswer,
+) {
+  if (yield* Deferred.isDone(fixture.helperGone)) return;
+  if (reply.kind === "helper_lost") {
+    yield* Deferred.succeed(fixture.helperGone, true);
+    return;
+  }
+  if (reply.kind === "silent") return;
+  yield* Effect.ignore(
+    frame(fixture, { body: reply.proof, type: processHostMessageType.cleanup }),
+  );
+});
+
+/**
+ * Stops the tree (`stop`: the scope of a read closing at its deadline, or a
+ * manual stop), then the helper answers after `afterMilliseconds`.
+ */
+const stopThenAnswer = (
+  stop: (connection: NativeProcessHostConnection) => Effect.Effect<unknown>,
+  afterMilliseconds: number,
+  reply: HelperAnswer,
+) =>
+  Effect.gen(function* () {
+    const fixture = yield* makeStartedDarwinConnection();
+    const stopping = yield* stop(fixture.connection).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Effect.yieldNow;
+    yield* terminalFrame(fixture, reply);
+    yield* TestClock.adjust(afterMilliseconds);
+    const before = {
+      aborts: yield* Ref.get(fixture.aborts),
+      releases: yield* Ref.get(fixture.releases),
+    };
+    yield* answer(fixture, reply);
+    yield* TestClock.adjust(processResourcePolicy.hostCleanupWaitMilliseconds);
+    yield* Fiber.join(stopping);
+    return {
+      before,
+      cleanup: yield* Effect.result(fixture.connection.cleanup),
+      releases: yield* Ref.get(fixture.releases),
+    };
+  });
+
+const scopeClose = (connection: NativeProcessHostConnection) =>
+  connection.scopeCleanup;
+const manualStop = (connection: NativeProcessHostConnection) =>
+  Effect.result(connection.terminate);
+
+const settledClean = {
+  before: { aborts: 0, releases: 0 },
+  cleanup: {
+    _tag: "Success",
+    success: { proof: "cooperative_known_descendants_absent", state: "clean" },
+  },
+  releases: 1,
+};
+
+/** A fenced tree: no clean proof reached the Node, and it kept the tree's admission. */
+const expectFenced = (
+  result: Effect.Success<ReturnType<typeof stopThenAnswer>>,
+) => {
+  expect(result.releases).toBe(0);
+  expect(
+    result.cleanup._tag === "Success" &&
+      result.cleanup.success.state === "clean",
+  ).toBe(false);
+};
+
+describe("native process-host scope cleanup of a Darwin known-descendant tree", () => {
+  effectIt.effect.each([
+    { afterMilliseconds: 1500, name: "the scope closes", stop: scopeClose },
+    { afterMilliseconds: 2500, name: "the scope closes", stop: scopeClose },
+    { afterMilliseconds: 2500, name: "a manual stop", stop: manualStop },
+  ])(
+    "settles clean, keeping admission until the proof, when $name and the proof comes at $afterMilliseconds ms",
+    ({ afterMilliseconds, stop }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          expect(
+            yield* stopThenAnswer(
+              stop,
+              afterMilliseconds,
+              knownDescendantsAbsent,
+            ),
+          ).toMatchObject(settledClean);
+        }),
+      ),
+  );
+
+  effectIt.effect.each([
+    {
+      afterMilliseconds: 2500,
+      name: "the helper kept the tree but proves nothing",
+      reply: { kind: "contained", proof: "cleanup_unknown" } as const,
+    },
+    {
+      afterMilliseconds: 2500,
+      name: "the helper reports lost containment",
+      reply: { kind: "containment_lost", proof: "cleanup_unknown" } as const,
+    },
+    {
+      afterMilliseconds: 0,
+      name: "no proof ever comes",
+      reply: { kind: "silent" } as const,
+    },
+    {
+      afterMilliseconds:
+        processResourcePolicy.hostCleanupWaitMilliseconds + 100,
+      name: "the proof comes after the wait",
+      reply: knownDescendantsAbsent,
+    },
+    {
+      afterMilliseconds: 1000,
+      name: "the helper is lost before a proof",
+      reply: { kind: "helper_lost" } as const,
+    },
+  ])("fences the tree when $name", ({ afterMilliseconds, reply }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        expectFenced(
+          yield* stopThenAnswer(scopeClose, afterMilliseconds, reply),
+        );
+      }),
+    ),
+  );
+
+  effectIt.effect("aborts a silent helper once the wait ends, not before", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makeStartedDarwinConnection();
+        const stopping = yield* fixture.connection.scopeCleanup.pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(fixture.closed);
+        yield* TestClock.adjust(
+          processResourcePolicy.hostCleanupWaitMilliseconds - 1,
+        );
+        expect(yield* Ref.get(fixture.aborts)).toBe(0);
+        yield* TestClock.adjust(1);
+        yield* Fiber.join(stopping);
+        expect(yield* Ref.get(fixture.aborts)).toBeGreaterThan(0);
+      }),
+    ),
   );
 });

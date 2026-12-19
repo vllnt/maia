@@ -373,7 +373,7 @@ export class NativeProcessHostConnection {
     }).pipe(
       Effect.andThen(this.cleanup),
       Effect.timeoutOrElse({
-        duration: processResourcePolicy.cleanupDeadlineMilliseconds,
+        duration: processResourcePolicy.hostCleanupWaitMilliseconds,
         orElse: () => Effect.fail(protocolError()),
       }),
       Effect.tapError(() => this.#transport.abortHelper),
@@ -392,7 +392,7 @@ export class NativeProcessHostConnection {
       Effect.andThen(
         this.cleanup.pipe(
           Effect.timeoutOption(
-            processResourcePolicy.cleanupDeadlineMilliseconds,
+            processResourcePolicy.hostCleanupWaitMilliseconds,
           ),
         ),
       ),

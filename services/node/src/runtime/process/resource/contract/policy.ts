@@ -33,6 +33,16 @@ export const processResourcePolicy = {
   helperLeaseDefaultMilliseconds: 10 * 60 * 1000,
   helperLeaseMaximumMilliseconds: 60 * 60 * 1000,
   helperLeaseMinimumMilliseconds: 1000,
+  /**
+   * How long a Node waits for a native helper's cleanup proof once it asks
+   * the tree to stop: the helper's own cleanup deadline
+   * (`MAIA_CLEANUP_MILLISECONDS`, 3000 ms on Darwin and Linux) plus one
+   * 100 ms poll. A Darwin helper spends its first second on SIGTERM grace,
+   * so a shorter wait killed helpers whose clean proof was still on time.
+   * The tree keeps its admission until a clean proof; an unknown proof, a
+   * lost helper or no proof by then still fences it.
+   */
+  hostCleanupWaitMilliseconds: 3100,
   launchAcknowledgementDeadline: "2 seconds",
   maximumActiveTrees: 128,
   maximumArgumentBytes: 64 * 1024,
