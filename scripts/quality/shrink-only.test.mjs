@@ -331,9 +331,10 @@ const kept = { "maia-effect/kept": { "a.ts": 1 } };
 const seeded = { ...kept, "maia-effect/fresh": { "b.ts": 2 } };
 
 void test("a lint rule the base neither lists nor defines seeds its first counts", () => {
+  // The base names `fresh-later`, a longer name: a match needs the whole name.
   const { define, root, write } = lintFixture(
     { effectBoundaries: kept, schemaVersion: 1 },
-    ["kept"],
+    ["kept", "fresh-later"],
   );
   try {
     // The change defines its rules beside their first counts: the base,
