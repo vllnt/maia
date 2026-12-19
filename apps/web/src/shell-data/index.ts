@@ -7,7 +7,7 @@ export { routineBoardOf, scheduleOf } from "./entries";
 export { LiveShellProvider } from "./live-shell";
 export { LiveSessionCardNode } from "./machines";
 export { GATEWAY_EXECUTOR, listsModels, type ModelLists } from "./models";
-export { listContainers } from "./read";
+export { listContainers, makeReadCache, readSnapshot } from "./read";
 export { LiveRequestBook } from "./requests";
 export { LiveReviewBook } from "./review";
 export { glyphOf } from "./rows";

@@ -131,6 +131,14 @@ const workspaceDependencies = (root, directory) => {
   );
 };
 
+/** Whether a workspace package builds at all: one with no `build` script has no `dist/` to wait for. @param {string} root @param {string} directory */
+const builds = (root, directory) => {
+  const manifest = /** @type {{ scripts?: Record<string, string> }} */ (
+    JSON.parse(readFileSync(join(root, directory, "package.json"), "utf8"))
+  );
+  return manifest.scripts?.build !== undefined;
+};
+
 /** @param {string} root @param {string} directory @param {string} name */
 const installedDirectory = (root, directory, name) => {
   const link = join(root, directory, "node_modules", name);
@@ -143,7 +151,7 @@ const installedDirectory = (root, directory, name) => {
 
 /**
  * Workspace packages, direct or transitive, that a package depends on and
- * that have no `dist/` yet. Typed lint rules read their declarations, so
+ * that build but have no `dist/` yet. Typed lint rules read their declarations, so
  * linting before a build reports errors CI never sees: CI builds
  * dependencies before it lints.
  * @param {string} root @param {string} directory
@@ -161,7 +169,8 @@ export const unbuiltDependencies = (root, directory) => {
         }
         if (state.seen.has(target)) return state;
         const nested = visit(target, new Set([...state.seen, target]));
-        const built = existsSync(join(root, target, "dist"));
+        const built =
+          !builds(root, target) || existsSync(join(root, target, "dist"));
         return {
           seen: nested.seen,
           unbuilt: [

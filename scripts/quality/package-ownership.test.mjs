@@ -149,6 +149,45 @@ void test("a package never imports an app or a service", () => {
   assert.match(findings.join("\n"), /may not depend on/u);
 });
 
+void test("only the web app imports the extensions", () => {
+  const extensions =
+    '{"exports":{"./maia/board/extension.json":"./maia/board/extension.json"},"name":"@maiaos/extensions"}';
+  const owners = withMember("extensions", extensions)
+    .set(
+      "apps/web",
+      member(
+        '{"dependencies":{"@maiaos/extensions":"1"},"name":"@maiaos/web"}',
+      ),
+    )
+    .set(
+      "apps/cli",
+      member(
+        '{"dependencies":{"@maiaos/extensions":"1"},"name":"@maiaos/cli"}',
+      ),
+    );
+  const board = 'import "@maiaos/extensions/maia/board/extension.json";';
+  assert.deepEqual(inspect("apps/web/src/a.ts", board, owners), []);
+  assert.match(
+    inspect("apps/cli/src/a.ts", board, owners).join("\n"),
+    /imports extensions, which apps\/cli may not depend on/u,
+  );
+});
+
+void test("extensions import only the protocol", () => {
+  const sdkOwners = withMember(
+    "extensions",
+    '{"dependencies":{"@maiaos/sdk":"1"},"name":"@maiaos/extensions"}',
+  );
+  assert.match(
+    inspect(
+      "extensions/maia/board/a.ts",
+      'import "@maiaos/sdk";',
+      sdkOwners,
+    ).join("\n"),
+    /imports packages\/sdk, which extensions may not depend on/u,
+  );
+});
+
 void test("a tsconfig alias to a package-shaped name fails", () => {
   const owners = new Map(members).set(
     "packages/sdk",

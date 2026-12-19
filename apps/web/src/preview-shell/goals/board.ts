@@ -173,6 +173,13 @@ export const columnsOf = (
   }));
 };
 
+/** The lanes `lanes` names, in its order; a lane it does not name does not show. */
+export const columnsIn = (
+  columns: readonly GoalColumn[],
+  lanes: readonly GoalColumnId[],
+): readonly GoalColumn[] =>
+  lanes.flatMap((id) => columns.filter((column) => column.id === id));
+
 /** The Triage view's queue: the filtered tasks that wait on a person, by priority. */
 export const triageQueueOf = (
   goals: readonly Goal[],

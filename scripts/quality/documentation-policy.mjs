@@ -32,6 +32,7 @@ const importantFolders = [
   ".github",
   ".githooks",
   "apps",
+  "extensions",
   "packages",
   "scripts",
   "services",
