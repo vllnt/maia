@@ -148,35 +148,39 @@ const without = (document, sections) =>
       )
     : document;
 
-/** @param {unknown} value @returns {Readonly<Record<string, unknown>>} */
-const objectOf = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? /** @type {Readonly<Record<string, unknown>>} */ (value)
-    : {};
+/**
+ * @param {unknown} value
+ * @returns {value is Readonly<Record<string, unknown>>}
+ */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * The working tree's document without the new rules of each rule section,
  * which seed their first counts. A rule the base lists, or one it defines
- * (`definedAtBase`), is not new.
+ * (`definedAtBase`), is not new. A document or section that is no object
+ * stays whole, for the comparison to judge.
  * @param {unknown} before @param {unknown} after
  * @param {Readonly<{ definedAtBase: (rule: string) => boolean; sections: ReadonlyArray<string> }>} rules
  * @returns {unknown}
  */
 export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
-  const base = objectOf(before);
-  const tree = objectOf(after);
+  if (!isRecord(after)) return after;
+  const base = isRecord(before) ? before : {};
   return sections.reduce((document, section) => {
-    if (!(section in document)) return document;
-    const known = objectOf(base[section]);
+    const rules = document[section];
+    if (!isRecord(rules)) return document;
+    const listed = base[section];
+    const known = isRecord(listed) ? listed : {};
     return {
       ...document,
       [section]: Object.fromEntries(
-        Object.entries(objectOf(document[section])).filter(
-          ([rule]) => rule in known || definedAtBase(rule),
+        Object.entries(rules).filter(
+          ([rule]) => Object.hasOwn(known, rule) || definedAtBase(rule),
         ),
       ),
     };
-  }, tree);
+  }, after);
 };
 
 /**
@@ -215,6 +219,29 @@ const findingsOf = (baseline, base, inTree) => {
 };
 
 /**
+ * Whether the commit `since` names a rule (`maia-effect/x` as "x") in its
+ * rule sources. A search that ran cleanly over sources the commit holds,
+ * and found nothing, says no; a missing folder, a git failure or a signal
+ * counts as yes, so a seed fails closed.
+ * @param {string} root @param {string} since
+ * @returns {(sources: string, rule: string) => boolean}
+ */
+const definesAt = (root, since) => (sources, rule) => {
+  const held = runGit(root, ["cat-file", "-e", `${since}:${sources}`]);
+  if (held.signal !== null || held.status !== 0) return true;
+  const searched = runGit(root, [
+    "grep",
+    "--quiet",
+    "--fixed-strings",
+    `"${rule.split("/").at(-1) ?? rule}"`,
+    since,
+    "--",
+    sources,
+  ]);
+  return searched.signal !== null || searched.status !== 1;
+};
+
+/**
  * Every finding for the working tree against the merge base of `base`.
  * @param {string} root @param {string} base
  * @returns {ReadonlyArray<string>}
@@ -234,21 +261,7 @@ export const checkShrinkOnly = (root, base) => {
     existsSync(join(root, path))
       ? readFileSync(join(root, path), "utf8")
       : undefined;
-  /**
-   * Whether the base names a rule (`maia-effect/x` as "x") in its rule
-   * sources. Any git failure counts as yes, so a seed fails closed.
-   * @param {string} sources @param {string} rule
-   */
-  const defines = (sources, rule) =>
-    runGit(root, [
-      "grep",
-      "--quiet",
-      "--fixed-strings",
-      `"${rule.split("/").at(-1) ?? rule}"`,
-      since,
-      "--",
-      sources,
-    ]).status !== 1;
+  const defines = definesAt(root, since);
   return baselines.flatMap((baseline) =>
     findingsOf(baseline, { defines, read: atBase }, inTree),
   );
