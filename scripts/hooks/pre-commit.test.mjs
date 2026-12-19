@@ -168,7 +168,11 @@ void test("skips ESLint, with a note, where workspace dependencies are unbuilt",
     "pkgs/a/package.json",
     '{ "dependencies": { "b": "workspace:*" }, "name": "a", "scripts": { "lint": "eslint src" } }\n',
   );
-  put(root, "pkgs/b/package.json", '{ "name": "b" }\n');
+  put(
+    root,
+    "pkgs/b/package.json",
+    '{ "name": "b", "scripts": { "build": "tsc" } }\n',
+  );
   mkdirSync(join(root, "pkgs/a/node_modules"));
   symlinkSync(join(root, "pkgs/b"), join(root, "pkgs/a/node_modules/b"));
   put(root, "pkgs/a/src/index.ts", "export const value = 1;\n");
