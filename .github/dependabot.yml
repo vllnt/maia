@@ -14,11 +14,15 @@ updates:
       exclude:
         - "@vllnt/*"
     groups:
+      # Pi's packages release together, so they update in one pull request.
+      pi:
+        patterns:
+          - "@earendil-works/*"
       minor-and-patch:
         update-types:
           - minor
           - patch
-        # Each of these gets its own pull request, so one that needs code
+        # These update in their own pull request, so one that needs code
         # changes does not hold back the rest of the group. Remove an entry
         # once its own pull request merges.
         # - Pi 1.10 no longer exports `Type` from pi-ai, which
