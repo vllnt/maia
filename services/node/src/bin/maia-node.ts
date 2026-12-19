@@ -8,10 +8,10 @@ import { Config, Effect, Option } from "effect";
 import { readDevelopmentCheckout } from "../application/index.js";
 import { readHeadlessApprovals } from "../approval/index.js";
 import {
-  INVALID_PROFILE_MESSAGE,
   isInformationalCommand,
   ownProfileOption,
   selectProfile,
+  writeInvalidProfile,
 } from "../command-line/index.js";
 import {
   runDesktopNode,
@@ -145,7 +145,7 @@ if (process.versions.node === runtime.nodeVersion) {
     const profile = selectProfile(ownProfileOption(arguments_), variable);
     if (profile === undefined && !informational)
       return Effect.sync(() => {
-        io.stderr(`${INVALID_PROFILE_MESSAGE}\n`);
+        writeInvalidProfile(arguments_, io);
         return EXIT_USAGE;
       });
     return withProcessSettings(

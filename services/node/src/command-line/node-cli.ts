@@ -538,21 +538,31 @@ const parseArguments = (
 };
 
 /**
- * The `--profile` a command line gives this process: the Node start's or
- * `state check`'s. A command group's `--profile`, such as `remote install
- * --profile <name>`, names the group's target, so it gives none.
+ * The `--profile` a command line gives this process, as typed: the Node
+ * start's or `state check`'s, even a name the naming rule refuses, so the
+ * start refuses it before reading any config. A command group's
+ * `--profile`, such as `remote install --profile <name>`, names the group's
+ * target, so it gives none.
  */
 export const ownProfileOption = (
   given: readonly string[],
 ): string | undefined => {
   const arguments_ = jsonAfterGroup(given);
   const first = arguments_[0] ?? "";
-  if (first !== "state" && COMMAND_GROUPS.has(first)) return undefined;
-  const parsed = parseArguments(arguments_);
-  return "command" in parsed &&
-    (parsed.command === "desktop" || parsed.command === "state-check")
-    ? parsed.profile
-    : undefined;
+  const own =
+    first === "" ||
+    first.startsWith("-") ||
+    (first === "state" && arguments_[1] === "check");
+  const flag = own ? arguments_.indexOf("--profile") : -1;
+  return flag === -1 ? undefined : (arguments_[flag + 1] ?? "");
+};
+
+/** The refusal of a profile name the naming rule refuses, as JSON under `--json`. */
+export const writeInvalidProfile = (
+  arguments_: readonly string[],
+  io: NodeCliIo,
+): void => {
+  writeError(invalidProfileError(), arguments_.includes("--json"), io);
 };
 
 type ErrorReport = {

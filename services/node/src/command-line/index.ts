@@ -10,7 +10,8 @@ export {
   ownProfileOption,
   runNodeCli,
   type RunNodeCliOptions,
+  writeInvalidProfile,
 } from "./node-cli.js";
-export { INVALID_PROFILE_MESSAGE, selectProfile } from "./profile-name.js";
+export { selectProfile } from "./profile-name.js";
 export { type NodeReleaseResult } from "./release-command.js";
 export { type NodeStateCheckResult } from "./state-check.js";

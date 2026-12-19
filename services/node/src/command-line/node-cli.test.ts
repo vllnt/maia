@@ -14,6 +14,7 @@ import {
   type NodeCliIo,
   ownProfileOption,
   runNodeCli,
+  writeInvalidProfile,
 } from "./node-cli.js";
 import { selectProfile } from "./profile-name.js";
 
@@ -173,6 +174,26 @@ describe("maia-node start", () => {
     expect(
       ownProfileOption(["service", "install", "--profile", "a"]),
     ).toBeUndefined();
+  });
+
+  it("gives an invalid own --profile as typed, so the start refuses it before reading any config", () => {
+    expect(ownProfileOption(["--profile", "../bad"])).toBe("../bad");
+    expect(ownProfileOption(["state", "check", "--profile", "../bad"])).toBe(
+      "../bad",
+    );
+    expect(ownProfileOption(["--profile"])).toBe("");
+    expect(selectProfile(ownProfileOption(["--profile", "../bad"]), "b")).toBe(
+      undefined,
+    );
+    const json = createHarness();
+    writeInvalidProfile(["--json"], json.io);
+    expect(JSON.parse(json.stderr.join(""))).toMatchObject({
+      error: { code: "invalid_argument" },
+      ok: false,
+    });
+    const human = createHarness();
+    writeInvalidProfile([], human.io);
+    expect(human.stderr.join("")).toMatch(/^maia-node: Profile names must/u);
   });
 
   it("takes the profile from MAIA_PROFILE when --profile is absent, as the CLI does", () => {
