@@ -14,9 +14,14 @@ const manifestTest = "extension.test.ts";
 /** @param {string} view */
 const testOf = (view) => view.replace(/\.[^./]+$/u, ".test.ts");
 
-/** A view is a `.json` file in the extension's own folder, never its manifest. @param {string} view */
+/**
+ * A view is a `.json` file in the extension's own folder, never its
+ * manifest in any case: a case-insensitive file system holds one of them.
+ * @param {string} view
+ */
 const isViewPath = (view) =>
-  view !== manifestFile && /^(?:[\w-]+\/)*[\w-]+\.json$/u.test(view);
+  view.toLowerCase() !== manifestFile &&
+  /^(?:[\w-]+\/)*[\w-]+\.json$/u.test(view);
 
 /** The package's dot folders, dependencies and coverage report. @param {string} name */
 const isSkipped = (name) =>

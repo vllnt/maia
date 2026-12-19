@@ -44,15 +44,18 @@ void test("a view path without the .json extension fails and names the fix", () 
   );
 });
 
-void test("the manifest listed as its own view fails and names the fix", () => {
+void test("the manifest listed as its own view, in any case, fails and names the fix", () => {
+  const views = ["extension.json", "Extension.json"];
   assert.deepEqual(
-    findings({
-      files: ["extension.json", "extension.test.ts"],
-      manifest: JSON.stringify({ id: "maia.board", views: ["extension.json"] }),
-    }),
-    [
-      `${folder}/extension.json: declares the view "extension.json"; name a .json file in the extension's folder other than extension.json`,
-    ],
+    views.map((view) =>
+      findings({
+        files: ["extension.json", "extension.test.ts"],
+        manifest: JSON.stringify({ id: "maia.board", views: [view] }),
+      }),
+    ),
+    views.map((view) => [
+      `${folder}/extension.json: declares the view "${view}"; name a .json file in the extension's folder other than extension.json`,
+    ]),
   );
 });
 

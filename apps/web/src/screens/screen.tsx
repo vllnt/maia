@@ -100,21 +100,30 @@ export const BoardScreen = ({
 };
 
 /**
- * One task's page, opened from the Tasks page or by its address. Without
- * the Tasks page's declared view, it does not exist either.
+ * A task's page or drawer: without the Tasks page's declared view, it
+ * does not exist either.
  */
-export const GoalScreen = ({
-  goalId,
-  workspaceId,
-}: {
+const WithBoard = ({ children }: { readonly children: ReactNode }) =>
+  useBoardLanes() === undefined ? <NotFoundPanel homeHref={HOME} /> : children;
+
+type TaskAddress = {
   readonly goalId: string;
   readonly workspaceId: string;
-}) =>
-  useBoardLanes() === undefined ? (
-    <NotFoundPanel homeHref={HOME} />
-  ) : (
+};
+
+/** One task's page, opened by its address. */
+export const GoalScreen = ({ goalId, workspaceId }: TaskAddress) => (
+  <WithBoard>
     <GoalPage goalId={goalId} workspaceId={workspaceId} />
-  );
+  </WithBoard>
+);
+
+/** One task in the drawer over the page that opened it. */
+export const TaskPanel = ({ goalId, workspaceId }: TaskAddress) => (
+  <WithBoard>
+    <ShellSlot id="panel.task" props={{ goalId, workspaceId }} />
+  </WithBoard>
+);
 
 /** A Workspace's page; the query names a list's tab, filter or new line. */
 const RouteScreen = ({
@@ -234,7 +243,7 @@ const settingsFailure = (retry: () => void) => (
 const centreFailure = (retry: () => void) => <ErrorPanel onRetry={retry} />;
 
 /** One address's screen, inside its error boundary. */
-const AddressScreen = ({ address }: { readonly address: string }) => {
+export const AddressScreen = ({ address }: { readonly address: string }) => {
   const { path, query } = splitAddress(address);
   const screen = screenOf(shellSegmentsOf(path));
   const inSettings = screen.kind === "settings";
@@ -284,10 +293,7 @@ const ShownScreen = () => {
       <AddressScreen address={shown.backdrop ?? address} />
       {goal === undefined ? null : (
         <GoalDrawer title="Task">
-          <ShellSlot
-            id="panel.task"
-            props={{ goalId: goal.goalId, workspaceId: goal.workspaceId }}
-          />
+          <TaskPanel goalId={goal.goalId} workspaceId={goal.workspaceId} />
         </GoalDrawer>
       )}
     </>

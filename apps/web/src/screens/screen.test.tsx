@@ -1,6 +1,7 @@
 import board from "@maiaos/extensions/maia/board/extension.json";
 import boardView from "@maiaos/extensions/maia/board/views/board.json";
 import { Effect, Layer } from "effect";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,7 +30,7 @@ import {
   type Sent,
 } from "../testing/fake-page";
 
-import { BoardScreen, GoalScreen } from "./screen";
+import { AddressScreen, BoardScreen, TaskPanel } from "./screen";
 
 const AT = "2026-11-23T08:00:00.000Z";
 
@@ -135,14 +136,21 @@ describe("the Board extension turned off", () => {
   });
 
   it("answers a task's address with the same fallback", () => {
-    const page = renderToStaticMarkup(
-      <ActiveExtensionsProvider
-        active={activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION])}
-      >
-        <GoalScreen goalId="goal_one" workspaceId="workspace_one" />
-      </ActiveExtensionsProvider>,
-    );
-    expect(page).toContain("Nothing here");
+    expect(
+      renderedWith(
+        activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION]),
+        <AddressScreen address={TASK_ADDRESS} />,
+      ),
+    ).toContain("Nothing here");
+  });
+
+  it("shows the same fallback in a task's drawer", () => {
+    expect(
+      renderedWith(
+        activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION]),
+        <TaskPanel goalId="task_triage" workspaceId="workspace_one" />,
+      ),
+    ).toContain("Nothing here");
   });
 });
 
@@ -183,9 +191,9 @@ const SOURCE: GoalSource = {
   projectsOf: () => [],
 };
 
-/** The Tasks page with these extensions active, and the lane headings it shows. */
-const tasksPageWith = (active: readonly ShellExtension[]) => {
-  const html = renderToStaticMarkup(
+/** `screen` rendered with these extensions active, over a Workspace with no Project. */
+const renderedWith = (active: readonly ShellExtension[], screen: ReactNode) =>
+  renderToStaticMarkup(
     <PreviewStoreProvider
       store={{
         data: DATA,
@@ -198,13 +206,20 @@ const tasksPageWith = (active: readonly ShellExtension[]) => {
     >
       <GoalSourceProvider source={SOURCE}>
         <ActiveExtensionsProvider active={active}>
-          <BoardScreen
-            query={new URLSearchParams()}
-            workspaceId="workspace_one"
-          />
+          {screen}
         </ActiveExtensionsProvider>
       </GoalSourceProvider>
     </PreviewStoreProvider>,
+  );
+
+/** The address of the triage task's page. */
+const TASK_ADDRESS = "/preview/w/workspace_one/tasks/task_triage";
+
+/** The Tasks page with these extensions active, and the lane headings it shows. */
+const tasksPageWith = (active: readonly ShellExtension[]) => {
+  const html = renderedWith(
+    active,
+    <BoardScreen query={new URLSearchParams()} workspaceId="workspace_one" />,
   );
   return {
     html,
@@ -231,6 +246,15 @@ const viewWith = (lanes: readonly string[]) => {
 };
 
 describe("the Tasks page follows the Board's declaration", () => {
+  it("opens a task's page by its address while the Board is on", () => {
+    const page = renderedWith(
+      SHELL_EXTENSIONS,
+      <AddressScreen address={TASK_ADDRESS} />,
+    );
+    expect(page).toContain("A triage task");
+    expect(page).not.toContain("Nothing here");
+  });
+
   it("shows the lanes the declared view names, in its order", () => {
     expect(tasksPageWith(SHELL_EXTENSIONS).lanes).toEqual([
       "Triage, 1",
