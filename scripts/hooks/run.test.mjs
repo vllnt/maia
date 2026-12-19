@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import console from "node:console";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -87,4 +94,26 @@ void test("missing dependencies or an unknown hook fail with the fix", async (co
   assert.match(errors[0] ?? "", /run pnpm dev:setup[\s\S]*--no-verify/u);
   assert.equal(errors[1], 'Unknown Git hook "post-merge".');
   assert.match(errors[2] ?? "", /Git runs Node 20\.11\.0 from its PATH/u);
+});
+
+void test("dependencies linked from another checkout fail with the fix, before any hook runs pnpm", async (context) => {
+  const errors = capture(context);
+  const shared = createRoot(context, true);
+  const root = createRoot(context, false);
+  symlinkSync(join(shared, "node_modules"), join(root, "node_modules"));
+  const code = await runGitHook({
+    arguments_: ["pre-push"],
+    environment: {},
+    load: { ["pre-push"]: () => Promise.reject(new Error("loaded")) },
+    root,
+  });
+  assert.equal(code, 1);
+  assert.match(
+    errors[0] ?? "",
+    /node_modules links to [\s\S]*another checkout's[\s\S]*worktree\.mjs adopt[\s\S]*pnpm install --offline --frozen-lockfile/u,
+  );
+  assert.ok(
+    existsSync(join(shared, "node_modules", ".modules.yaml")),
+    "the shared dependencies stay as they were",
+  );
 });
