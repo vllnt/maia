@@ -30,8 +30,6 @@ const rootSteps = new Set([
 ]);
 /** A cache path: no leading `-` and no `..` segment. */
 const cachePath = /^(?!-)(?!(?:.*\/)?\.\.(?:\/|$))[\w.@/-]+$/u;
-/** The one ignore pattern: test files, single-quoted. */
-const testFilesIgnore = "'**/*.test.*'";
 /** Each option that takes a value, and the values it accepts. */
 const optionValues = new Map([
   ["--cache-location", cachePath],
@@ -72,7 +70,7 @@ const readWord = (run, word, next) => {
         unreadable: [...run.unreadable, `${word} ${next ?? ""}`.trim()],
       };
     }
-    return next === testFilesIgnore
+    return word === "--ignore-pattern"
       ? { ...run, ignores: [...run.ignores, "**/*.test.*"], skip: true }
       : { ...run, skip: true };
   }
