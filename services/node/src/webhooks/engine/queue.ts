@@ -7,7 +7,14 @@ import {
 } from "@maiaos/protocol";
 
 import { decodeJsonObject } from "../../canonical-json/index.js";
-import { cursorPosition, latestKindsIn } from "../../events/index.js";
+import {
+  cursorPosition,
+  foldRunningSessions,
+  journalHead,
+  latestKindsIn,
+  listRunningSessions,
+  runningSessionsMark,
+} from "../../events/index.js";
 import { SOURCE_KINDS } from "../hook/index.js";
 
 /** Parked deliveries a hook keeps; older ones drop and `droppedParked` counts them. */
@@ -422,6 +429,44 @@ const RUNNING_KINDS = new Set([
 ]);
 const ENDING_KINDS = new Set(["session.archived", "session.stopped"]);
 
+/** Hands each Session's latest lifecycle event in (after, through] to `apply`: true for a start or resume, false for a stop or archive. */
+const foldLatest = (
+  database: DatabaseSync,
+  range: { readonly after: bigint; readonly through: bigint },
+  apply: (sessionId: string, running: boolean) => void,
+): void => {
+  latestKindsIn(database, {
+    ...range,
+    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
+  }).forEach(({ id, kind }) => {
+    apply(id, RUNNING_KINDS.has(kind));
+  });
+};
+
+/**
+ * Seeds a new hook: the Sessions the Node's running set holds, then the
+ * journal's events after that set's mark, through the head. The notes match
+ * what reading the whole journal would give, also after a prune, and the
+ * mark sits at the head, where the hook starts.
+ */
+export const seedNewHook = (
+  database: DatabaseSync,
+  webhookId: string,
+): void => {
+  const mark = runningSessionsMark(database);
+  const insert = database.prepare(
+    "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
+  );
+  listRunningSessions(database).forEach((sessionId) => {
+    insert.run(webhookId, sessionId);
+  });
+  database
+    .prepare("UPDATE webhooks SET running_through = ? WHERE webhook_id = ?")
+    .run(mark, webhookId);
+  const head = journalHead(database);
+  foldRunningThrough(database, webhookId, head > mark ? head : mark);
+};
+
 /** The hook's mark, or nothing for a hook not seeded yet. */
 export const markOf = (
   database: DatabaseSync,
@@ -454,12 +499,8 @@ export const foldRunningThrough = (
   const remove = database.prepare(
     "DELETE FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
   );
-  latestKindsIn(database, {
-    after: mark ?? 0n,
-    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
-    through,
-  }).forEach(({ id, kind }) => {
-    (RUNNING_KINDS.has(kind) ? insert : remove).run(webhookId, id);
+  foldLatest(database, { after: mark ?? 0n, through }, (id, running) => {
+    (running ? insert : remove).run(webhookId, id);
   });
   database
     .prepare("UPDATE webhooks SET running_through = ? WHERE webhook_id = ?")
@@ -545,7 +586,8 @@ const readPosition = (
  * event afterwards. A hook not seeded yet, such as one the engine never
  * reached or whose spec no longer parses, seeds through the later of its
  * read position and `through`; a seeded hook folds its notes forward to
- * `through`. A hook does not send the events it had not read when they
+ * `through`. The Node's own running set moves first, for hooks added
+ * later. A hook does not send the events it had not read when they
  * went; its next read reports the gap.
  */
 export const prepareHooksForPrune = (
@@ -553,6 +595,11 @@ export const prepareHooksForPrune = (
   key: Buffer,
   through: bigint,
 ): void => {
+  foldRunningSessions(database, {
+    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
+    starts: RUNNING_KINDS,
+    through,
+  });
   database
     .prepare(
       "SELECT webhook_id AS id, cursor FROM webhooks WHERE state = 'active' ORDER BY sequence",

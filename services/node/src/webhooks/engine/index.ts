@@ -11,5 +11,6 @@ export {
   isHookActive,
   MAX_PENDING,
   prepareHooksForPrune,
+  seedNewHook,
 } from "./queue.js";
 export { type SendServices } from "./send.js";

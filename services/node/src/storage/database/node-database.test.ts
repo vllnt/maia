@@ -486,6 +486,27 @@ describe("NodeDatabase", () => {
       await expect(
         Effect.runPromise(resource.journalReader.read({})),
       ).rejects.toThrow(/cursor key/u);
+      const rows = () => {
+        const reader = new DatabaseSync(paths.databasePath, { readOnly: true });
+        try {
+          return reader.prepare("SELECT count(*) AS n FROM domain_events").get()
+            ?.n;
+        } finally {
+          reader.close();
+        }
+      };
+      const before = rows();
+      // A prune cannot ready the webhooks without the key, so it deletes nothing.
+      await expect(
+        Effect.runPromise(
+          resource.pruneEventJournalBatch({
+            cutoffMs: Date.now() + 60_000,
+            limit: 1000,
+            maxBytes: 0,
+          }),
+        ),
+      ).rejects.toThrow(/cursor key/u);
+      expect(rows()).toBe(before);
     } finally {
       await release(resource);
     }

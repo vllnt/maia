@@ -58,9 +58,10 @@ What a deletion changes:
 - An `events read` cursor older than the oldest kept event gets
   `cursor_reset_required` with the reason `position_pruned`, and reads on
   from the oldest event left.
-- Before each deletion, every active webhook, a hook with no delivery yet
-  included, records the Sessions still running, so a later stop still sends
-  one `session.ended`.
+- Before each deletion, the Node and every active webhook, a hook with no
+  delivery yet included, record the Sessions still running, so a later stop
+  still sends one `session.ended`. A webhook added after a deletion starts
+  from the Node's record.
 - A webhook does not send the events it had not read when they were
   deleted. It counts that gap, and the oldest event left, in its status.
 

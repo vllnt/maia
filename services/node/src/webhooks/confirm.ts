@@ -16,7 +16,7 @@ import {
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
 
-import { countOpen, MAX_PENDING } from "./engine/index.js";
+import { countOpen, MAX_PENDING, seedNewHook } from "./engine/index.js";
 import {
   changeBinding,
   type ChangeConfirmRequest,
@@ -164,6 +164,8 @@ const addWebhook = (
       now,
       now,
     );
+  // The notes start complete, so a Session that started before a prune still ends once.
+  seedNewHook(database, input.webhookId);
   return { webhookId: input.webhookId };
 };
 

@@ -584,3 +584,56 @@ export const cursorPosition = (
     ? after
     : undefined;
 };
+
+/** The last journal sequence the Node's set of running Sessions accounts for. */
+export const runningSessionsMark = (database: DatabaseSync): bigint => {
+  const select = database.prepare(
+    "SELECT running_through AS through FROM event_journal_meta",
+  );
+  select.setReadBigInts(true);
+  const { through } = select.get() ?? {};
+  return typeof through === "bigint" ? through : 0n;
+};
+
+/** The Sessions the journal left running at the set's mark. */
+export const listRunningSessions = (database: DatabaseSync): string[] =>
+  database
+    .prepare(
+      "SELECT session_id AS id FROM journal_running_sessions ORDER BY session_id",
+    )
+    .all()
+    .map((row) => String(row.id));
+
+/**
+ * Moves the Node's set of running Sessions forward through `through`: each
+ * Session's latest event of `kinds` after the mark adds it when that kind is
+ * one of `starts`, and removes it otherwise. A prune runs it before each
+ * delete, so the set keeps a Session whose start the delete takes.
+ */
+export const foldRunningSessions = (
+  database: DatabaseSync,
+  input: {
+    readonly kinds: readonly string[];
+    readonly starts: ReadonlySet<string>;
+    readonly through: bigint;
+  },
+): void => {
+  const mark = runningSessionsMark(database);
+  if (mark >= input.through) return;
+  const insert = database.prepare(
+    "INSERT OR IGNORE INTO journal_running_sessions(session_id) VALUES (?)",
+  );
+  const remove = database.prepare(
+    "DELETE FROM journal_running_sessions WHERE session_id = ?",
+  );
+  latestKindsIn(database, {
+    after: mark,
+    kinds: input.kinds,
+    through: input.through,
+  }).forEach(({ id, kind }) => {
+    (input.starts.has(kind) ? insert : remove).run(id);
+  });
+  database
+    .prepare("UPDATE event_journal_meta SET running_through = ?")
+    .run(input.through);
+};

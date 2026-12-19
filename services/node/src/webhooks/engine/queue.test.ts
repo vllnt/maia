@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { Effect } from "effect";
+import { WEBHOOK_SECRET_ENV_PREFIX } from "@maiaos/protocol";
+import { Effect, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,6 +14,7 @@ import { appendDerivedEvent } from "../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 import { SOURCE_KINDS } from "../hook/index.js";
+import { makeWebhooksDatabaseOperations } from "../index.js";
 
 import { ingestHook, type IngestStore } from "./ingest.js";
 import { listActiveHooks, prepareHooksForPrune } from "./queue.js";
@@ -103,6 +105,53 @@ const storeOf = (database: DatabaseSync): IngestStore => ({
   }),
   readSession,
 });
+
+/** Adds a hook the way the Node does, through its webhook operations: preview, then confirm. Returns its ID. */
+const addConfirmed = (database: DatabaseSync): Promise<string> =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const operations = makeWebhooksDatabaseOperations(
+        database,
+        yield* Semaphore.make(1),
+      );
+      const shown = yield* operations.executeWebhooksRequest(
+        "actor_local_user",
+        {
+          method: "webhooks.change.preview",
+          parameters: {
+            change: {
+              kind: "add",
+              spec: {
+                allowPrivate: false,
+                events: ["session.ended"],
+                filters: [],
+                secretEnv: `${WEBHOOK_SECRET_ENV_PREFIX}HOOK`,
+                url: "https://receiver.example/hook",
+              },
+            },
+            commandId: "command_hook_add",
+          },
+        },
+      );
+      if (shown.method !== "webhooks.change.preview")
+        throw new Error("preview");
+      const added = yield* operations.executeWebhooksRequest(
+        "actor_local_user",
+        {
+          method: "webhooks.change.confirm",
+          parameters: {
+            change: shown.change,
+            commandId: shown.commandId,
+            inputDigest: shown.inputDigest,
+            proof: shown.proof,
+          },
+        },
+      );
+      if (added.method !== "webhooks.change.confirm")
+        throw new Error("confirm");
+      return added.webhook.id;
+    }),
+  );
 
 const ingest = (
   database: DatabaseSync,
@@ -239,6 +288,22 @@ describe("hooks before a prune", () => {
     expect(notesOf(database, hookA)).toEqual(before);
   });
 
+  it("seeds a hook not seeded yet through its signed cursor when that stands past the prune", async () => {
+    using database = makeSessionTestDatabase();
+    addHook(database, hookA);
+    const started = sessionEvent(database, "session.runtime.started");
+    const stopped = sessionEvent(database, "session.stopped");
+    await ingest(database, hookA);
+    // As a hook from before the notes: a cursor past both events, no mark, no notes.
+    database.prepare("UPDATE webhooks SET running_through = NULL").run();
+    database.prepare("DELETE FROM webhook_session_running").run();
+    pruneThrough(database, started);
+    expect(notesOf(database, hookA)).toEqual({
+      mark: Number(stopped),
+      running: [],
+    });
+  });
+
   it("reads a page a prune overtook again, so the gap shows", async () => {
     using database = makeSessionTestDatabase();
     addHook(database, hookA);
@@ -272,5 +337,52 @@ describe("the latest kind per identity in a range", () => {
     expect(
       latestKindsIn(database, { after: stopped, kinds, through: stopped }),
     ).toEqual([]);
+  });
+});
+
+describe("hooks added after a prune", () => {
+  it("ends once a Session whose start a prune deleted before the hook was added", async () => {
+    using database = makeSessionTestDatabase();
+    pruneThrough(database, sessionEvent(database, "session.runtime.started"));
+    const added = await addConfirmed(database);
+    const stop = sessionEvent(database, "session.stopped");
+    await ingest(database, added);
+    expect(sentEvents(database, added)).toEqual([eventIdAt(database, stop)]);
+    expect(gapResets(database, added)).toBe(0);
+  });
+
+  it("notes, on a journal never pruned, what reading the whole journal gives", async () => {
+    using database = makeSessionTestDatabase();
+    addHook(database, hookA);
+    sessionEvent(database, "session.runtime.started");
+    sessionEvent(database, "session.runtime.started", "session_2");
+    sessionEvent(database, "session.stopped", "session_2");
+    sessionEvent(database, "session.runtime.started", "session_3");
+    sessionEvent(database, "session.runtime.failed", "session_3");
+    sessionEvent(database, "session.runtime.started", "session_4");
+    sessionEvent(database, "session.stopped", "session_4");
+    sessionEvent(database, "session.runtime.resumed", "session_4");
+    const added = await addConfirmed(database);
+    // The hook that reads the whole journal starts where the added one does.
+    database
+      .prepare("UPDATE webhooks SET start_sequence = ? WHERE webhook_id = ?")
+      .run(head(database), hookA);
+    await ingest(database, hookA);
+    await ingest(database, added);
+    expect(notesOf(database, added).running).toEqual([
+      "session_1",
+      "session_3",
+      "session_4",
+    ]);
+    expect(notesOf(database, added).running).toEqual(
+      notesOf(database, hookA).running,
+    );
+    ["session_1", "session_2", "session_3", "session_4"].forEach((id) =>
+      sessionEvent(database, "session.stopped", id),
+    );
+    await ingest(database, hookA);
+    await ingest(database, added);
+    expect(sentEvents(database, added)).toHaveLength(3);
+    expect(sentEvents(database, added)).toEqual(sentEvents(database, hookA));
   });
 });

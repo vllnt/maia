@@ -22,11 +22,14 @@ export {
   cursorPosition,
   type EventsPage,
   type EventsReadContext,
+  foldRunningSessions,
   journalHead,
   type LatestKind,
   latestKindsIn,
+  listRunningSessions,
   readEvents,
   readJournalNodeId,
+  runningSessionsMark,
   sequenceOfId,
 } from "./read.js";
 export { type JournalReader, makeJournalReader } from "./reader.js";
