@@ -98,11 +98,14 @@ const validated = (input: PruneInput): void => {
  * counter triggers all run under the write lock, so the counters stay equal to
  * the journal and a failure rolls everything back. The retained rows stay a
  * contiguous suffix by sequence; `sqlite_sequence` and `last_event_id` keep the
- * head and the ID watermark.
+ * head and the ID watermark. `beforeDelete` lets the readers that keep state
+ * derived from the journal catch up first; a throw rolls the batch back.
  */
 export const pruneOldest = (
   database: DatabaseSync,
   input: PruneInput,
+  /** Runs in the same transaction, before the delete, with the last sequence it removes. */
+  beforeDelete?: (through: bigint) => void,
 ): PruneResult => {
   validated(input);
   return inImmediateTransaction(database, () => {
@@ -112,6 +115,7 @@ export const pruneOldest = (
     const batch = rows.slice(0, input.limit);
     const last = batch.at(-1);
     if (last === undefined) return { bySize, deleted: 0, more: false };
+    beforeDelete?.(last.seq);
     const { changes } = database
       .prepare("DELETE FROM domain_events WHERE global_sequence <= ?")
       .run(last.seq);

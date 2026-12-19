@@ -215,7 +215,12 @@ const judgeEvents = (
     advanceRunningThrough(database, hook.id, BigInt(last.seq));
 };
 
-/** Writes a page and its cursor together; false when a user send filled the queue since the read, so the cursor stays and the next pass reads the page again. */
+/**
+ * Writes a page and its cursor together. False when a user send filled the
+ * queue since the read, or a prune since the read deleted the page's first
+ * event: the cursor stays, and the next pass reads the page again or reports
+ * the gap.
+ */
 const storePage = (
   database: DatabaseSync,
   hook: ActiveHook,
@@ -233,6 +238,10 @@ const storePage = (
   // A removal that committed since the read leaves no note and no row behind.
   if (!isHookActive(database, webhookId)) return false;
   if (events.length > MAX_PENDING - countOpen(database, webhookId))
+    return false;
+  // The prune folded this hook's notes past those events, so judging them again would skip their stops.
+  const first = events[0];
+  if (first !== undefined && sequenceOfId(database, first.id) === undefined)
     return false;
   // A reset page holds no events; it keeps the notes, and an expired cursor's position seeds a hook with none.
   if (after !== undefined)

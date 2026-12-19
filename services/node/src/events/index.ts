@@ -19,10 +19,12 @@ export {
   readLatestAggregateEvent,
 } from "./list.js";
 export {
+  cursorPosition,
   type EventsPage,
   type EventsReadContext,
-  identitiesLatestIn,
   journalHead,
+  type LatestKind,
+  latestKindsIn,
   readEvents,
   readJournalNodeId,
   sequenceOfId,

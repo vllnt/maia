@@ -25,6 +25,7 @@ import {
 } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { appendEvent } from "../../events/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
@@ -391,6 +392,62 @@ describe("NodeDatabase", () => {
       expect(health.integrity).toBe("unavailable");
       expect(health.events).toBeUndefined();
       expect(resource.health().integrity).toBe("ok");
+    } finally {
+      await release(resource);
+    }
+  });
+
+  it("readies every webhook in a prune batch's transaction before the batch deletes", async () => {
+    const paths = await makePaths();
+    const resource = await acquire(paths);
+    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const webhookId = `hook_${"a".repeat(32)}`;
+    try {
+      const other = new DatabaseSync(paths.databasePath);
+      other
+        .prepare(
+          `INSERT INTO webhooks(webhook_id, actor_id, spec_json, state, revision, cursor, created_at, updated_at)
+           VALUES (?, 'actor_local_user', '{}', 'active', 1, '', ?, ?)`,
+        )
+        .run(webhookId, old, old);
+      const started = appendEvent(other, {
+        aggregateId: "session_1",
+        aggregateSequence: 1n,
+        aggregateType: "session",
+        kind: "session.runtime.started",
+        payloadJson: "{}",
+        recordedAt: old,
+        version: 1,
+      });
+      other.close();
+      const batch = await Effect.runPromise(
+        resource.pruneEventJournalBatch({
+          cutoffMs: Date.parse(old) + 1,
+          limit: 1000,
+          maxBytes: Number.MAX_SAFE_INTEGER,
+        }),
+      );
+      expect(batch.deleted).toBeGreaterThan(0);
+      const check = new DatabaseSync(paths.databasePath, { readOnly: true });
+      try {
+        expect(
+          check
+            .prepare(
+              "SELECT running_through AS mark FROM webhooks WHERE webhook_id = ?",
+            )
+            .get(webhookId)?.mark,
+        ).toBeGreaterThanOrEqual(Number(started.sequence));
+        expect(
+          check
+            .prepare(
+              "SELECT session_id AS id FROM webhook_session_running WHERE webhook_id = ?",
+            )
+            .all(webhookId)
+            .map((row) => row.id),
+        ).toEqual(["session_1"]);
+      } finally {
+        check.close();
+      }
     } finally {
       await release(resource);
     }

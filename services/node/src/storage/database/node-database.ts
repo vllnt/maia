@@ -487,6 +487,7 @@ import {
 import {
   makeWebhookEngineStore,
   makeWebhooksDatabaseOperations,
+  prepareHooksForPrune,
   SOURCE_KINDS,
   type WebhookEngineStore,
   type WebhooksDatabaseOperations,
@@ -3243,6 +3244,20 @@ const keepCursorSecret = (
     ),
   );
 
+/** The journal's prune and checkpoint; each batch readies every webhook before it deletes. */
+const eventJournal = (input: {
+  readonly cursorKey: Effect.Effect<Buffer, NodeRuntimeError>;
+  readonly database: DatabaseSync;
+  readonly semaphore: Semaphore.Semaphore;
+  readonly status: EventJournalStatus;
+}) =>
+  makeEventJournalDatabaseOperations(input.database, input.semaphore, {
+    beforeDelete: Effect.map(input.cursorKey, (key) => (through: bigint) => {
+      prepareHooksForPrune(input.database, key, through);
+    }),
+    status: input.status,
+  });
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -3268,7 +3283,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     journalReader: makeJournalReader({ database, key: cursorKey }),
     turnAttachmentLimits: settings.attachmentLimits,
     webhookEngineStore: makeEngineStore(database, cursorKey, semaphore),
-    ...makeEventJournalDatabaseOperations(database, semaphore, eventStatus),
+    ...eventJournal({ cursorKey, database, semaphore, status: eventStatus }),
     ...makeContextOperations(database, semaphore, configuration),
   } satisfies NodeDatabaseResource;
 });

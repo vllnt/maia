@@ -35,6 +35,34 @@ port_range = "42000-42499"
 | `compile_cache`                 | `true` or `false`                                                                                     | `true`                                                                | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `editor_command`                | a command on the Node's `PATH`, or an absolute path                                                   | unset                                                                 | The editor the Node opens a Session's worktree or a Project's folder in; see [open a Session in your editor](./open-in-editor.mdx).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `editor_arguments`              | words split on spaces, one holding `{path}`                                                           | `"{path}"`                                                            | The words passed to `editor_command`: `{path}` becomes the folder or file, `{line}` the line. No shell reads them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `event_retention`               | `"keep"` or `"prune"`                                                                                 | `"keep"`                                                              | `"prune"` deletes old journal events for good. Read [Delete old events](#delete-old-events) before you set it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+## Delete old events
+
+**A deletion cannot be undone.** No command brings a deleted event back,
+and a backup taken earlier is the only copy of what it held.
+
+The Node keeps every journal event by default (`event_retention = "keep"`),
+also after an upgrade. With `event_retention = "prune"`, it deletes the
+events older than 14 days, oldest first, and while the journal is larger
+than 64 MiB it deletes the oldest events whatever their age. The Node reads
+the setting at start, so a restart applies it.
+
+```toml
+[node]
+event_retention = "prune"
+```
+
+What a deletion changes:
+
+- An `events read` cursor older than the oldest kept event gets
+  `cursor_reset_required` with the reason `position_pruned`, and reads on
+  from the oldest event left.
+- Before each deletion, every active webhook, a hook with no delivery yet
+  included, records the Sessions still running, so a later stop still sends
+  one `session.ended`.
+- A webhook does not send the events it had not read when they were
+  deleted. It counts that gap, and the oldest event left, in its status.
 
 ## Check Node pressure
 
