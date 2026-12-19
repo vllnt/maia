@@ -30,7 +30,7 @@ import { publishedChannelOf } from "./version.mjs";
  * @typedef {Readonly<{ body: import("node:buffer").Buffer; header: import("node:buffer").Buffer; headerPath: string; paddedEnd: number; size: number; type: string }>} RawTarEntry
  */
 
-export const REQUIRED_NODE_VERSION = "24.22.1";
+export const REQUIRED_NODE_VERSION = "24.24.0";
 export const REQUIRED_PNPM_VERSION = "11.20.0";
 
 /**

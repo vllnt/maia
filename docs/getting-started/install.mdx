@@ -9,7 +9,7 @@ Maia is pre-release: it publishes `canary` builds to npm only, and `latest` foll
 
 ## Before you start
 
-- Node.js 24.22.1.
+- Node.js 24.24.0.
 - macOS on Apple silicon, or Linux x64. Windows is not supported. A canary built without a macOS runner carries the Linux process host alone, so it does not run on macOS.
 - pnpm, with its global bin directory on your `PATH`. If pnpm says that directory is not in `PATH`, run `pnpm setup`.
 - A supported coding-agent CLI, if you want the Node to run workers. The Node starts without one.
@@ -106,6 +106,8 @@ The release's project keeps the repository's `pnpm-workspace.yaml` overrides, so
 
 `maia-node release use` selects a version that reads the profile's data or migrates it at its first start, after a backup. Switching back to a version that cannot read the migrated data restores that backup first, and refuses without changing anything when no backup applies (see [switch back after a migration](./control-updates.mdx#switch-back-after-a-migration)).
 
+A release that moves the Node.js pin changes the Pi RPC integration contract with it, so upgrade your clients and the Node together: a new plan names only the new Node.js release (24.24.0 today), and a client built for the previous release refuses that plan. An authorization stored by an earlier release (24.19.0 or 24.22.1) stays readable, names the release that planned it, and can still be removed, but it cannot start a process on the new Node.js. Before the next launch, plan again with a new command (`integration.plan.pi-rpc`) and apply that plan on the new release (`integration.apply.pi-rpc`); a plan that names an earlier release is refused.
+
 Each version lives in `versions/<version>/` of the Maia home and takes about 0.6 GB. After every `release install` and `release update`, whether it succeeds or fails, and every `release use` that switches, Maia removes each installed version it does not keep. It keeps:
 
 - the selected version, and the previous one that `release use previous` switches back to;
@@ -176,6 +178,17 @@ Maia Nightly runs beside the `Maia` app (the Stable identity, which has no relea
 The Node printed `The managed Pi worker package is writable by group or others` and exited, or `maia node start` said `The Node did not start:` with that sentence. The package was installed under a umask of `002`, so other members of your group could rewrite it. The message ends with the one command that removes that access, `chmod -R go-w '<folder>' …`. It names, by their real paths, the folder of that package, the Node's own package folder, and the folders of the bundled Skills CLI and its dependencies, which the same umask left writable, and no folder other software shares. Run it, then start the Node again.
 
 Installing again does not help: pnpm reuses the copies it already made, with the same access. For the next release, install under `umask 022` (step 1).
+
+### The Node stops with "The Node.js runtime … is writable by group or others"
+
+The Node checks the Node.js it runs on before it starts the managed Pi worker, and refuses one that another user could change. The message names the runtime by its real path and the fix:
+
+- `is writable by group or others`: run the `chmod go-w '<path>'` the message ends with, or use a Node.js installation that only you or root can write. A shared tool cache, such as a CI runner's, can leave it writable.
+- `belongs to another user`: use a Node.js installation that you or root own.
+- `has more than one hard link`: use a Node.js installation whose `node` file has one link, such as a copy of it.
+- `The Node runs on Node.js <version>, and this release needs Node.js <version>`: start the Node with the version the message names.
+
+The check covers the `node` file itself, not the folders above it, so keep Node.js in a folder that other users cannot rename or replace.
 
 ### The Node stops with "no longer matches the fingerprint"
 

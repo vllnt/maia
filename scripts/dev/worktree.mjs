@@ -198,7 +198,7 @@ const assertToolchain = (root) => {
   const actual = installedPnpmVersion(root);
   if (!supportsNodeVersion(process.versions.node)) {
     throw new Error(
-      `Node 24.22.1 is required; found ${process.versions.node}.`,
+      `Node 24.24.0 is required; found ${process.versions.node}.`,
     );
   }
   if (actual !== expected) {

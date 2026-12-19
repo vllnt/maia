@@ -11,7 +11,7 @@ terminal, a script or another agent.
 
 ## Requirements
 
-- Node.js 24.22.1.
+- Node.js 24.24.0.
 - A running [Maia Node](https://github.com/vllnt/maia/blob/main/services/node/README.md).
 - Claude Code or the Codex CLI, for workers.
 

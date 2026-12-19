@@ -17,6 +17,7 @@ import {
 import type { IntegrationAuthorizationApplication } from "./application.js";
 import {
   applyPiRpcIntegration,
+  currentPiRpcPlanInterpreterVersion,
   planPiRpcIntegration,
   removePiRpcIntegration,
   requirePiRpcIntegrationPlatform,
@@ -81,7 +82,7 @@ const publicAuthorizationIdentity = (
     authorization.artifact.interpreterIdentity,
   ),
   interpreterSha256: authorization.artifact.interpreterSha256,
-  interpreterVersion: "24.22.1",
+  interpreterVersion: authorization.artifact.interpreterVersion,
   ownerKinds: publicOwnerKinds(authorization.ownerKinds),
   packageClosureBytes: authorization.artifact.totalBytes.toString(),
   packageClosureEntries: authorization.artifact.fileCount,
@@ -102,7 +103,7 @@ type PlanRequest = Extract<
 
 type Planned = Effect.Success<ReturnType<typeof planPiRpcIntegration>>;
 
-const publicPlanTarget = (plan: Planned) => ({
+const publicPlanTarget = (plan: Planned, version: "24.24.0") => ({
   adapter: "pi-rpc" as const,
   adapterVersion: plan.target.adapterVersion,
   conversationPolicyRevision: plan.target.conversationPolicyRevision,
@@ -116,7 +117,7 @@ const publicPlanTarget = (plan: Planned) => ({
     identity: fileIdentity(plan.target.artifact.interpreterIdentity),
     path: plan.target.artifact.interpreterPath,
     sha256: plan.target.artifact.interpreterSha256,
-    version: "24.22.1" as const,
+    version,
   },
   ownerKinds: publicOwnerKinds(plan.target.ownerKinds),
   packageClosure: {
@@ -132,14 +133,14 @@ const publicPlanTarget = (plan: Planned) => ({
   vouchPolicyRevision: plan.target.vouchPolicyRevision,
 });
 
-const publicPlan = (plan: Planned) => ({
+const publicPlan = (plan: Planned, version: "24.24.0") => ({
   createdAt: plan.createdAt,
   expiresAt: plan.expiresAt,
   integration: "pi-rpc" as const,
   planBytes: plan.planBytes,
   planDigest: plan.planDigest,
   planId: plan.planId,
-  target: publicPlanTarget(plan),
+  target: publicPlanTarget(plan, version),
 });
 
 const executePlan = Effect.fn("IntegrationAuthorization.executePiRpcPlan")(
@@ -155,10 +156,11 @@ const executePlan = Effect.fn("IntegrationAuthorization.executePiRpcPlan")(
         requestDigest: requestDigest(request),
       }),
     );
+    const version = yield* currentPiRpcPlanInterpreterVersion(plan);
     return {
       ...resultIdentity,
       method: "integration.plan.pi-rpc",
-      plan: publicPlan(plan),
+      plan: publicPlan(plan, version),
     };
   },
 );

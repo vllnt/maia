@@ -125,7 +125,7 @@ describe("Pi RPC artifact resolver", () => {
       excludedBinEntryCount: 1,
       fileCount: 5,
       interpreterPath: process.execPath,
-      interpreterVersion: "24.22.1",
+      interpreterVersion: "24.24.0",
       packageName: "@earendil-works/pi-coding-agent",
       packageRootPath: realpathSync.native(fixture.packageRoot),
       packageVersion: "0.84.2",
