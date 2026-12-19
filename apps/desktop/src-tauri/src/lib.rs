@@ -32,15 +32,18 @@ fn provision_profile(
     profile: &node_bridge::DesktopNodeProfile,
     instance_profile: &str,
 ) {
-    let Some(home) = std::env::var_os("MAIA_HOME") else {
+    // The home Node setup uses, so a relative or empty `MAIA_HOME` names none.
+    let Some(home) =
+        node_lifecycle::maia_home(std::env::var_os("MAIA_HOME"), std::env::var_os("HOME"))
+    else {
         node_setup::log(
             instance_profile,
-            "no MAIA_HOME: the profile's config.toml was not checked",
+            "no absolute Maia home: the profile's config.toml was not checked",
         );
         return;
     };
     match profile_config::ensure_channel_profile(
-        std::path::Path::new(&home),
+        &home,
         &channel.profile,
         profile.name.as_deref(),
         !channel.home.is_empty(),

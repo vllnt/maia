@@ -1,8 +1,9 @@
 //! Gives the channel's own named profile its `config.toml` before Desktop
-//! runs any Node command. A named profile reads only
-//! `<MAIA_HOME>/profiles/<name>/config.toml`, and its Node refuses to start
-//! without one. Nightly and Dev read their home's `config.toml` before
-//! that, so the new file starts as a copy of it, which keeps their
+//! runs any Node command. A named profile reads
+//! `<MAIA_HOME>/profiles/<name>/config.toml`; without one it still falls
+//! back to the home's `config.toml`, which a later release stops. Nightly
+//! and Dev read their home's file today, so the new file starts as a copy
+//! of it, which keeps their
 //! effective settings (`runtime.root` among them); a fresh install gets an
 //! empty file, the defaults. The file is created private to the user and
 //! only while absent: an existing one, valid or not, stays as it is, for
@@ -28,14 +29,20 @@ pub(crate) enum ProfileFile {
 
 /// Creates `<home>/profiles/<channel_profile>/config.toml` when Desktop is a
 /// listed channel (`listed`), the profile it serves (`served`) is that
-/// channel's own named profile, and the file does not exist yet.
+/// channel's own named profile, and the file does not exist yet. A home
+/// that is not absolute names none, so nothing is written under the
+/// launch directory.
 pub(crate) fn ensure_channel_profile(
     home: &Path,
     channel_profile: &str,
     served: Option<&str>,
     listed: bool,
 ) -> io::Result<ProfileFile> {
-    if !listed || channel_profile == "default" || served != Some(channel_profile) {
+    if !home.is_absolute()
+        || !listed
+        || channel_profile == "default"
+        || served != Some(channel_profile)
+    {
         return Ok(ProfileFile::NotManaged);
     }
     let folder = home.join("profiles").join(channel_profile);
@@ -212,5 +219,24 @@ mod tests {
         );
         assert!(!home.join("profiles").exists());
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_relative_or_empty_home_is_not_provisioned() {
+        let profile = "relative-home-test";
+        for home in ["", "relative-home-test-root"] {
+            let result = ensure_channel_profile(Path::new(home), profile, Some(profile), true);
+            let written = Path::new(home).join("profiles").join(profile);
+            let leaked = written.exists();
+            let _ = fs::remove_dir_all(if home.is_empty() {
+                written
+            } else {
+                PathBuf::from(home)
+            });
+            // Left only when the guard failed, and removed only while empty.
+            let _ = fs::remove_dir("profiles");
+            assert_eq!(result.unwrap(), ProfileFile::NotManaged, "home {home:?}");
+            assert!(!leaked, "home {home:?} wrote under the launch directory");
+        }
     }
 }

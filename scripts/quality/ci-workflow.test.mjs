@@ -919,12 +919,9 @@ void test("every job that installs pnpm does it through the one local action, af
       String(step.uses ?? "").includes("pnpm"),
     ),
   );
-  // The Desktop crate job runs cargo alone and installs no pnpm.
   assert.deepEqual(
     installing,
-    workflowJobs.filter(
-      (name) => !unscopedJobs.has(name) && name !== "desktop-native",
-    ),
+    workflowJobs.filter((name) => !unscopedJobs.has(name)),
   );
   installing.forEach((name) => {
     const steps = workflowSteps(workflowJob(name));
@@ -1969,7 +1966,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan`,
     `${scopeScript} --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan`,
-    `${scopeScript} --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --github-output desktop plan`,
+    `${scopeScript} --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output desktop plan`,
     `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -3015,4 +3012,66 @@ void test("the daily workflow runs the same CLI differential suite on every cell
     nightlySteps,
     workflowSteps({ steps }).filter(({ uses }) => uses !== unknownScopeAction),
   );
+});
+
+const desktopTestStep = () =>
+  workflowStep(workflowJob("desktop-native"), "Test the Desktop crate");
+
+/** Each `#[test]` of the Desktop profile config module, by name. */
+const profileConfigTests = () =>
+  [
+    ...readFileSync(
+      new URL(
+        "../../apps/desktop/src-tauri/src/profile_config.rs",
+        import.meta.url,
+      ),
+      "utf8",
+    ).matchAll(/#\[test\]\s+fn ([a-z_]+)\(/gu),
+  ].map(([, name]) => String(name));
+
+void test("the Desktop crate job builds the real web export before Cargo and writes no stand-in", () => {
+  const runs = workflowSteps(workflowJob("desktop-native")).map(({ run }) =>
+    String(run ?? ""),
+  );
+  const renderer = runs.findIndex((run) =>
+    run.includes("pnpm --filter @maiaos/desktop build:renderer"),
+  );
+  const cargo = runs.findIndex((run) => run.includes("cargo test"));
+  assert.ok(renderer !== -1 && renderer < cargo, "the export comes first");
+  assert.ok(
+    runs.every((run) => !run.includes("apps/web/out")),
+    "no step writes the export itself",
+  );
+});
+
+/** A cargo log line for each named profile config test that passed. @param {ReadonlyArray<string>} names */
+const passedTests = (names) =>
+  names.map((name) => `test profile_config::tests::${name} ... ok`);
+
+void test("the Desktop crate job passes only when each test the module defines passed, by name", (context) => {
+  const bin = mkdtempSync(`${tmpdir()}/desktop-tests-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  writeFileSync(`${bin}/cargo`, '#!/bin/sh\nprintf "%s\\n" "$CARGO_OUTPUT"\n');
+  chmodSync(`${bin}/cargo`, 0o755);
+  const run = String(desktopTestStep().run);
+  const names = profileConfigTests();
+  assert.ok(names.length >= 6, names.join(", "));
+  const status = (/** @type {ReadonlyArray<string>} */ output) =>
+    spawnSync("bash", ["-e", "-c", run], {
+      cwd: fileURLToPath(new URL("../..", import.meta.url)),
+      encoding: "utf8",
+      env: {
+        ["CARGO_OUTPUT"]: output.join("\n"),
+        ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+        ["RUNNER_TEMP"]: bin,
+      },
+    }).status;
+  assert.equal(status(passedTests(names)), 0);
+  const [first = "", ...rest] = names;
+  // The same count of passes, one from another test, still fails.
+  assert.equal(status(passedTests([...rest, "another_test"])), 1);
+  const ignored = `test profile_config::tests::${first} ... ignored`;
+  assert.equal(status([...passedTests(rest), ignored]), 1);
 });

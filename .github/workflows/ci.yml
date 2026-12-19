@@ -121,7 +121,7 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan
           node scripts/quality/change-scope.mjs --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan
-          node scripts/quality/change-scope.mjs --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --github-output desktop plan
+          node scripts/quality/change-scope.mjs --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output desktop plan
           node scripts/quality/change-scope.mjs --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -1033,20 +1033,33 @@ jobs:
         uses: ./.github/actions/unknown-scope
         with:
           result: ${{ needs.scope.result }}
-      - name: Stand in for the web export the crate embeds
-        run: |
-          mkdir -p apps/web/out
-          printf '<!doctype html><title>Maia</title>\n' > apps/web/out/index.html
-      # From the root, so rustup takes the root rust-toolchain.toml. The
-      # profile config tests must be among those that ran, not only pass.
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      # The web app, what it builds from, and Desktop for its script.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/web..." --filter @maiaos/desktop
+      # The crate embeds the real export (apps/desktop/AGENTS.md), which
+      # must exist before Cargo expands tauri::generate_context!.
+      - name: Build the web export the crate embeds
+        run: pnpm --filter @maiaos/desktop build:renderer
+      # From the root, so rustup takes the root rust-toolchain.toml. Each
+      # test of profile_config.rs must pass, by name.
       - name: Test the Desktop crate
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/desktop-tests.log"
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml 2>&1 | tee "$log"
-          ran=$(grep -cE '^test profile_config::tests::[a-z_]+ \.\.\. ok$' "$log" || true)
-          echo "profile_config tests that passed: $ran"
-          [ "$ran" -ge 5 ] || { echo "::error::The profile_config tests did not all run: $ran passed, 5 expected."; exit 1; }
+          names=$(awk '/#\[test\]/ { getline; sub(/^ *fn /, ""); sub(/\(.*/, ""); print }' apps/desktop/src-tauri/src/profile_config.rs)
+          [ -n "$names" ] || { echo "::error::No profile_config test found."; exit 1; }
+          for name in $names; do
+            grep -qxF "test profile_config::tests::$name ... ok" "$log" || { echo "::error::profile_config test $name did not pass."; exit 1; }
+          done
 
   # The differential suite (docs/contributing/testing.mdx#differential-suite)
   # against the JavaScript Node and CLI build, the build that ships, on macOS

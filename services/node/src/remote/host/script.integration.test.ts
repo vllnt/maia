@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
@@ -105,13 +105,29 @@ const failFirstUpload = Effect.gen(function* () {
 
 type Prepare = (root: string, profile: string) => Promise<void>;
 
+/** The profile's own `config.toml`; `absent` when it has none, and any other failure fails the test. */
+const readConfig = (profile: string) =>
+  readFile(join(profile, "config.toml"), "utf8").catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return "absent";
+    throw error;
+  });
+
+/** Whether a path exists, without following a link. @param path */
+const exists = (path: string) =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
 /**
- * The profile's own `config.toml` after a first install on a host of its
- * own: a failed upload leaves the seed manifest, `prepare` changes the
- * root, then the install runs again and starts the release. `absent` when
- * the install wrote none.
+ * A first install on a host of its own: a failed upload leaves the seed
+ * manifest, `prepare` changes the root, then the install runs again and
+ * activates the release. Answers Maia's refusal (`none` on success),
+ * whether `current` names a release, whether systemd restarted the Node,
+ * and the profile's own file.
  */
-const profileConfigAfter = async (prepare: Prepare) => {
+const firstInstallOver = async (prepare: Prepare) => {
   const fresh = await makeTestHome();
   const root = join(fresh.home, ".maia");
   const profile = join(root, "profiles", PROFILE);
@@ -123,31 +139,79 @@ const profileConfigAfter = async (prepare: Prepare) => {
         yield* Effect.promise(() => prepare(root, profile));
         const plan = yield* planFirstInstall;
         expect(plan.mode).toBe("install");
-        yield* withInstallLock({ ...plan.lock, root: plan.root }, (nonce) =>
-          uploadRelease(plan, nonce).pipe(
-            Effect.andThen(verifyRelease(plan, nonce)),
-            Effect.andThen(activateRelease(plan, nonce)),
-          ),
+        const refusal = yield* withInstallLock(
+          { ...plan.lock, root: plan.root },
+          (nonce) =>
+            uploadRelease(plan, nonce).pipe(
+              Effect.andThen(verifyRelease(plan, nonce)),
+              Effect.andThen(activateRelease(plan, nonce)),
+            ),
+        ).pipe(
+          Effect.match({
+            onFailure: (error) => error.detail,
+            onSuccess: () => "none",
+          }),
         );
-        return yield* Effect.promise(() =>
-          readFile(join(profile, "config.toml"), "utf8").catch(() => "absent"),
-        );
+        return yield* Effect.promise(async () => {
+          const calls = await readFile(
+            join(fresh.home, "systemctl.log"),
+            "utf8",
+          ).catch(() => "");
+          return {
+            config: await readConfig(profile),
+            refusal,
+            restarted: calls.includes("restart"),
+            switched: await exists(join(root, "current")),
+          };
+        });
       }),
     );
   } finally {
+    // The unreadable-state case leaves a folder rm cannot list.
+    await chmod(join(profile, "state"), 0o700).catch(() => false);
     await removeTestHome(fresh);
   }
 };
 
+const UNREADABLE =
+  "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.";
+const NOT_CREATED =
+  "The new profile's config.toml could not be created; the release was not switched.";
+
+/** A host whose `ln` cannot make a profile's `config.toml`, as on a file system without hard links. */
+const FAILING_LN = `#!/bin/sh
+for last; do :; done
+case "$last" in */config.toml) exit 1 ;; esac
+exec /bin/ln "$@"
+`;
+
+type Outcome = Awaited<ReturnType<typeof firstInstallOver>>;
+
+/** A first install that switched and restarted, leaving `config`. */
+const started = (config: string): Outcome => ({
+  config,
+  refusal: "none",
+  restarted: true,
+  switched: true,
+});
+
+/** A first install that refused before the switch, leaving no file. */
+const refused = (refusal: string): Outcome => ({
+  config: "absent",
+  refusal,
+  restarted: false,
+  switched: false,
+});
+
 /** What a root may hold before a first install. */
-const roots: readonly (readonly [string, Prepare, string])[] = [
-  ["nothing", () => Promise.resolve(), ""],
+const roots: readonly (readonly [string, Prepare, Outcome])[] = [
+  ["nothing", () => Promise.resolve(), started("")],
   [
     "an interrupted first install's empty state folder",
     async (_root, profile) => {
       await mkdir(join(profile, "state"), { mode: 0o700, recursive: true });
     },
-    "",
+    started(""),
   ],
   [
     "a home config.toml whose settings the profile may be reading",
@@ -157,7 +221,7 @@ const roots: readonly (readonly [string, Prepare, string])[] = [
         '[runtime]\nroot = "/srv/maia"\n',
       );
     },
-    "absent",
+    started("absent"),
   ],
   [
     "a profile that ran",
@@ -165,7 +229,7 @@ const roots: readonly (readonly [string, Prepare, string])[] = [
       await mkdir(join(profile, "state", "maia"), { recursive: true });
       await writeFile(join(profile, "state", "maia", "node.sqlite"), "");
     },
-    "absent",
+    started("absent"),
   ],
   [
     "the profile's own file, which is not valid TOML",
@@ -173,15 +237,33 @@ const roots: readonly (readonly [string, Prepare, string])[] = [
       await mkdir(profile, { mode: 0o700, recursive: true });
       await writeFile(join(profile, "config.toml"), "not toml [");
     },
-    "not toml [",
+    started("not toml ["),
+  ],
+  [
+    "a state folder that cannot be listed, holding a hidden file",
+    async (_root, profile) => {
+      await mkdir(join(profile, "state"), { mode: 0o700, recursive: true });
+      await writeFile(join(profile, "state", ".history"), "");
+      await chmod(join(profile, "state"), 0o111);
+    },
+    refused(UNREADABLE),
+  ],
+  [
+    "a host where the file cannot be linked in",
+    async (root) => {
+      const ln = join(dirname(root), "bin", "ln");
+      await writeFile(ln, FAILING_LN);
+      await chmod(ln, 0o755);
+    },
+    refused(NOT_CREATED),
   ],
 ];
 
 describe("remote install and a named profile's config.toml", () => {
   it.each(roots)(
-    "a first install over %s leaves the profile's file as expected",
+    "a first install over %s ends as expected",
     async (_name, prepare, expected) => {
-      expect(await profileConfigAfter(prepare)).toBe(expected);
+      expect(await firstInstallOver(prepare)).toEqual(expected);
     },
   );
 });

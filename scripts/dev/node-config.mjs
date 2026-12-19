@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   linkSync,
   mkdirSync,
+  openSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -68,12 +70,16 @@ export const ensureProfileConfig = (target) => {
   if (target.profile === "default" || existsSync(path)) return path;
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
   const home = join(target.maiaHome, "config.toml");
+  const text = existsSync(home) ? readFileSync(home, "utf8") : "";
   const draft = `${path}.${randomBytes(6).toString("hex")}.draft`;
-  writeFileSync(draft, existsSync(home) ? readFileSync(home, "utf8") : "", {
-    flag: "wx",
-    mode: 0o600,
-  });
+  // Opened here, so the cleanup below removes this call's draft alone.
+  const descriptor = openSync(draft, "wx", 0o600);
   try {
+    try {
+      writeFileSync(descriptor, text);
+    } finally {
+      closeSync(descriptor);
+    }
     linkSync(draft, path);
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))

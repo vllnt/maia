@@ -76,6 +76,10 @@ const REFUSALS = {
   lockNotHeld: "This install no longer holds the install lock.",
   manifestChanged:
     "install.json changed since the probe; run the command again.",
+  profileConfigFailed:
+    "The new profile's config.toml could not be created; the release was not switched.",
+  profileStateUnreadable:
+    "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.",
   releaseCorrupt:
     "A file of the release is missing or does not match its SHA-256.",
   releaseMismatch: "The release holds different SHA256SUMS than the plan.",
@@ -631,12 +635,15 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
 
 /**
  * Gives a new named profile its own empty `config.toml`, private to the
- * user (the prologue's umask). A profile is new while its state folder is
- * empty and the home has no `config.toml` whose settings, such as another
- * `runtime.root`, the profile could be reading: an upgrade, a reinstall, a
- * rollback or a profile that ever ran gets nothing, and a retry after an
- * interruption still finds the profile new. The link in fails when a file
- * holds the name, so an existing one is never replaced.
+ * user (the prologue's umask). A profile is new while its state folder
+ * lists empty and the home has no `config.toml` whose settings, such as
+ * another `runtime.root`, the profile could be reading. The test reads
+ * state, not the plan's mode: a profile that ever ran gets nothing in any
+ * mode, and a retry after an interruption still finds the profile new. The
+ * link in fails when a file holds the name, so an existing one is never
+ * replaced; a concurrent writer's file counts as made. When `ls` cannot
+ * list the state folder, or `ln` cannot make the file, the script refuses
+ * before it switches the release.
  */
 const profileConfig = (
   service: ServiceLocation,
@@ -646,8 +653,17 @@ const profileConfig = (
     ? []
     : [
         `config=${shellQuote(`${service.workingDirectory}/config.toml`)}`,
+        `profile_state=${shellQuote(`${service.workingDirectory}/state`)}`,
         'no_link "$config" "$config.maia-new"',
-        `if [ ! -e "$config" ] && [ ! -e "$root/config.toml" ] && [ -z "$(ls -A ${shellQuote(`${service.workingDirectory}/state`)})" ]; then rm -f "$config.maia-new"; : > "$config.maia-new"; ln "$config.maia-new" "$config" 2>/dev/null || true; rm -f "$config.maia-new"; fi`,
+        'if [ ! -e "$config" ] && [ ! -e "$root/config.toml" ]; then',
+        `  entries=$(ls -A "$profile_state") || ${refuse("profileStateUnreadable")}`,
+        '  if [ -z "$entries" ]; then',
+        '    rm -f "$config.maia-new"',
+        '    : > "$config.maia-new"',
+        `    ln "$config.maia-new" "$config" 2>/dev/null || { [ -f "$config" ] && [ ! -L "$config" ]; } || { rm -f "$config.maia-new"; ${refuse("profileConfigFailed")}; }`,
+        '    rm -f "$config.maia-new"',
+        "  fi",
+        "fi",
       ];
 
 /**
