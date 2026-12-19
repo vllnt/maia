@@ -87,6 +87,7 @@ const workflowJobs = [
   "web-e2e",
   "native-host-linux",
   "native-host-macos",
+  "desktop-native",
   "cli-diff",
   "release-tarballs",
   "metrics",
@@ -113,6 +114,7 @@ const testJobs = ["test", "test-node", "test-web"];
  */
 const gatedJobs = {
   ["cli-diff"]: "cli",
+  ["desktop-native"]: "desktop",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
   ["release-tarballs"]: "node",
@@ -512,6 +514,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-web-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
+    "cancel-after-desktop-native",
     "cancel-after-cli-diff",
     "cancel-after-release-tarballs",
   ]);
@@ -624,6 +627,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "web-e2e",
     "native-host-linux",
     "native-host-macos",
+    "desktop-native",
     "cli-diff",
     "release-tarballs",
     "metrics",
@@ -915,9 +919,12 @@ void test("every job that installs pnpm does it through the one local action, af
       String(step.uses ?? "").includes("pnpm"),
     ),
   );
+  // The Desktop crate job runs cargo alone and installs no pnpm.
   assert.deepEqual(
     installing,
-    workflowJobs.filter((name) => !unscopedJobs.has(name)),
+    workflowJobs.filter(
+      (name) => !unscopedJobs.has(name) && name !== "desktop-native",
+    ),
   );
   installing.forEach((name) => {
     const steps = workflowSteps(workflowJob(name));
@@ -1962,6 +1969,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan`,
     `${scopeScript} --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan`,
+    `${scopeScript} --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --github-output desktop plan`,
     `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1988,6 +1996,7 @@ void test("exactly the test jobs carry the tested-tree condition", () => {
   const skipped = Object.keys(gatedJobs).toSorted();
   assert.deepEqual(skipped, [
     "cli-diff",
+    "desktop-native",
     "native-host-linux",
     "native-host-macos",
     "release-tarballs",
