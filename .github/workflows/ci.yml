@@ -1041,11 +1041,9 @@ jobs:
       # profile config tests must be among those that ran, not only pass.
       - name: Test the Desktop crate
         run: |
+          set -o pipefail
           log="$RUNNER_TEMP/desktop-tests.log"
-          status=0
-          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml > "$log" 2>&1 || status=$?
-          cat "$log"
-          [ "$status" = 0 ] || exit "$status"
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml 2>&1 | tee "$log"
           ran=$(grep -cE '^test profile_config::tests::[a-z_]+ \.\.\. ok$' "$log" || true)
           echo "profile_config tests that passed: $ran"
           [ "$ran" -ge 5 ] || { echo "::error::The profile_config tests did not all run: $ran passed, 5 expected."; exit 1; }
