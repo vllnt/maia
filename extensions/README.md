@@ -34,25 +34,41 @@ extensions statically; nothing loads at runtime.
 
 1. Add its folder, `extensions/<publisher>/<name>/`, with `extension.json`
    (`id` is `<publisher>.<name>`), each view it declares under `views`,
-   and a test beside the manifest and each view.
-2. Add one line to `SHELL_EXTENSIONS` in
+   and a test beside the manifest and each view. Each declared view is a
+   `.json` file in the extension's folder, other than `extension.json`.
+2. Add the manifest's and each view's path to `exports` in
+   `extensions/package.json`, for example
+   `"./<publisher>/<name>/extension.json": "./<publisher>/<name>/extension.json"`;
+   the shell imports nothing else.
+3. Add one line to `SHELL_EXTENSIONS` in
    `apps/web/src/extensions/registry.ts`:
    `extensionOf(manifest, { "views/<view>.json": view })`, importing the
    manifest and each view from `@maiaos/extensions`. `extensionOf` keeps
    only the views the manifest declares.
-3. Run the focused checks below. The registry test fails until the
+4. Run the focused checks below. The registry test fails until the
    registry lists exactly the folders under `extensions/`.
 
 ## Turn an extension off
 
 1. Add its id to `DISABLED_EXTENSIONS` in
    `apps/web/src/extensions/registry.ts`, for example `"maia.board"`.
-2. Run the focused checks. With the Board off, the Tasks page shows
-   "Nothing here" and the rail drops its Tasks row. The Node keeps every
-   task: `maia board tasks list --workspace <workspace-id>` lists them
-   as before, and the shell's read of `board.task.list` returns the same
+2. Three web tests check the shipped default, every extension on, and
+   fail until they expect the new one. Turning the Board off, change:
+   - `apps/web/src/extensions/registry.test.ts`, "keeps every
+     extension active unless the disabled list names it": expect
+     `DISABLED_EXTENSIONS` to equal `["maia.board"]`.
+   - `apps/web/src/extensions/active.test.tsx`, "shows an extension the
+     registry keeps active, with no provider": expect its fallback,
+     `<i>gone</i>`, rather than `<b>board</b>`.
+   - `apps/web/src/preview-shell/rail/org-nav.test.tsx`, "shows while
+     the Board extension is active": expect no `>Tasks</span>`.
+3. Run the focused checks. With the Board off, the Tasks page and each
+   task's address show "Nothing here", and the rail drops its Tasks row.
+   The Node keeps every task:
+   `maia board tasks list --workspace <workspace-id>` lists them as
+   before, and the shell's read of `board.task.list` returns the same
    tasks.
-3. Remove the id to turn it back on.
+4. Remove the id, and revert the three tests, to turn it back on.
 
 ## Focused checks
 
@@ -61,7 +77,7 @@ pnpm --filter @maiaos/extensions lint
 pnpm --filter @maiaos/extensions typecheck
 pnpm --filter @maiaos/extensions test
 pnpm lint:policy
-pnpm --filter @maiaos/web exec vitest run src/extensions src/screens
+pnpm --filter @maiaos/web exec vitest run src/extensions src/screens src/preview-shell/rail
 ```
 
 The extensions test run measures coverage of every TypeScript file an
