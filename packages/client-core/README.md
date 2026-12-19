@@ -125,5 +125,5 @@ its index load here; see the
 
 - [Desktop and mobile client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture)
 - [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md)
-- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/.github/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)
