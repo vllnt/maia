@@ -2842,7 +2842,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
  tooling lint                    cache)          any package)     changed)
  and types)
    ┌───────────────┬───────────────┼───────────────┬────────────────┐
- test: web       web E2E: 3      Linux process   macOS process    release tarballs
+ test: web       web E2E: 12     Linux process   macOS process    release tarballs
  (web            browser shards  host (native    host (Node       (Node changed:
  changed)        + primitives    sources, CI)    changed)         no test switch)
 
@@ -2980,8 +2980,9 @@ newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
 the first attempt fails, so one dropped connection does not fail the job. The
-web E2E job (`web-e2e`) runs in four parts: three Playwright shards of the
-browser flows, split by test count, and the agent collaboration primitives,
+web E2E job (`web-e2e`) runs in thirteen parts: twelve Playwright shards of
+every browser flow in the web config at the desktop and phone widths, split
+by test count, and the agent collaboration primitives,
 which need neither the browser nor the web build. Each browser shard installs
 the browser while the web app, the Node and the CLI build; the install ends
 first, so caching it would not shorten the job. The tooling and package tests
