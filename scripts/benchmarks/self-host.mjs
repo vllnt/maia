@@ -238,6 +238,37 @@ const unapprovedRun = async (fixture, session) => {
 };
 
 /**
+ * The restored Session right after the restart, before any fence check:
+ * a Node that brings it back `failed` lost it in the restore, and a failure
+ * the fence causes later would hide that. Resolves with the failure, if any.
+ * @param {Guarded} fixture @param {string} session
+ * @returns {Promise<string[]>}
+ */
+const restartedSession = async (fixture, session) => {
+  try {
+    const shown = await cli(fixture, ["session", "show", session]);
+    const state = String(at(shown, ["session", "state"]));
+    return state === "failed"
+      ? [`${session} is failed right after the restored Node's restart`]
+      : [];
+  } catch (error) {
+    return [`the restored Session's read: ${messageOf(error)}`];
+  }
+};
+
+/**
+ * The restored Node before any approval, in the backup page's order: the
+ * Session it restored is not failed, then the agent stays fenced
+ * (`unapprovedRun`). Resolves with the failures.
+ * @param {Guarded} fixture @param {string} session
+ * @returns {Promise<string[]>}
+ */
+export const beforeApproval = async (fixture, session) => [
+  ...(await restartedSession(fixture, session)),
+  ...(await unapprovedRun(fixture, session)),
+];
+
+/**
  * `maia integration remove codex`, the first step of the documented
  * approval; a remove that settles `cleanup_unknown` again restarts the Node
  * and removes once more, as the backup page says.
@@ -364,7 +395,8 @@ const sourceRecord = async (fixture, { session, turn, working }) => {
 /**
  * The checks on the restored Node, in the order the backup page gives
  * them, each judged on its own so one run names every broken promise: the
- * agent stays fenced before any approval, the documented approval
+ * restored Session is not failed and the agent stays fenced before any
+ * approval (`beforeApproval`), the documented approval
  * succeeds, the story's verifier then finds what Node A held
  * (`sourceRecord`) and the transcript, and the Session answers. Resolves
  * with the milliseconds from `began` to the verifier's verdict.
@@ -374,7 +406,7 @@ const sourceRecord = async (fixture, { session, turn, working }) => {
 const judgeRestored = async ({ a, b }, restored) => {
   const { began, expected, id, restart, session } = restored;
   const failures = [
-    ...(await unapprovedRun(b, session)),
+    ...(await beforeApproval(b, session)),
     ...(await reapproval(b, restart)),
   ];
   await carryAccountFolder(a.root, b.root);
