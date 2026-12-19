@@ -3558,30 +3558,46 @@ void test("the parallel-sessions replies recorded from a canary pass, and fail o
   assert.deepEqual(missed, []);
 });
 
+/**
+ * One story's verifier runs: its world, each record it must pass on, and
+ * each planted failure with the reason it must give.
+ * @param {string} id @param {import("./verifier-cases.mjs").StoryCases} cases
+ * @returns {Array<{ expected?: RegExp; id: string; label: string; overrides: Overrides }>}
+ */
+const caseRuns = (id, { failures, passes = [], world }) => [
+  { id, label: id, overrides: { world } },
+  ...passes.map((record, index) => ({
+    id,
+    label: `${id} pass ${String(index)}`,
+    overrides: {
+      expected: caseRecord(id, record, `pass-${String(index)}`),
+      world,
+    },
+  })),
+  ...failures.map(([expected, replies, record], index) => ({
+    expected,
+    id,
+    label: `${id} ${String(expected)}`,
+    overrides: {
+      world: patched(world, replies),
+      ...recordOf(id, record, index),
+    },
+  })),
+];
+
 void test("each story's own cases pass on their world and fail each planted change for its named reason", async () => {
-  /** @type {Array<{ expected?: RegExp; id: string; overrides: Overrides }>} */
-  const runs = [...CASES].flatMap(([id, { failures, world }]) => [
-    { id, overrides: { world } },
-    ...failures.map(([expected, replies, record], index) => ({
-      expected,
-      id,
-      overrides: {
-        world: patched(world, replies),
-        ...recordOf(id, record, index),
-      },
-    })),
-  ]);
+  const runs = [...CASES].flatMap(([id, cases]) => caseRuns(id, cases));
   const verdicts = await inTurns(runs, verifierConcurrency, (run) =>
     verifyInBackground(run.id, run.overrides),
   );
-  const missed = runs.flatMap(({ expected, id }, index) => {
+  const missed = runs.flatMap(({ expected, label }, index) => {
     const { reason, status } = verdicts[index] ?? { status: -1 };
     if (expected === undefined) {
-      return status === 0 ? [] : [`${id}: ${reason ?? "no reason"}`];
+      return status === 0 ? [] : [`${label}: ${reason ?? "no reason"}`];
     }
     return status === 1 && expected.test(reason ?? "")
       ? []
-      : [`${id} ${String(expected)}: exit ${String(status)}, ${reason ?? ""}`];
+      : [`${label}: exit ${String(status)}, ${reason ?? ""}`];
   });
   assert.deepEqual(missed, []);
 });

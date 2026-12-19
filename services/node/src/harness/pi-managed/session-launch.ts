@@ -315,15 +315,7 @@ const dispatchWorkerOperation = Effect.fn("ManagedPi.dispatchOperation")(
     const input = state.process.standardInput;
     if (input === undefined)
       return yield* Effect.fail(transportError("Managed Pi input is closed."));
-    // One frame owns stdin across all chunks; ordinary commands cannot interleave.
-    yield* Effect.forEach(
-      Array.from(
-        { length: Math.ceil(bytes.byteLength / (16 * 1024)) },
-        (_, index) => index * 16 * 1024,
-      ),
-      (offset) => input.write(bytes.subarray(offset, offset + 16 * 1024)),
-      { discard: true },
-    ).pipe(state.inputPermit.withPermit);
+    yield* input.write(bytes).pipe(state.inputPermit.withPermit);
   },
   (effect, state) =>
     Effect.raceFirst(effect, Deferred.await(state.failure)).pipe(

@@ -39,7 +39,7 @@ Read the smallest document that owns your change.
   [Benchmarks](./docs/contributing/benchmarks.mdx): metrics, comparisons, regression policy.
 - [Source organization](./docs/contributing/source-organization.mdx): folder, export and
   test layout.
-- [Security](./SECURITY.md): reporting and security guarantees.
+- [Security](./.github/SECURITY.md): reporting and security guarantees.
 
 ## Component map
 
@@ -277,7 +277,7 @@ it.
   on a change's commits and fails closed; `pnpm public:check` scans all
   history. Never bypass or weaken a hook or guard; rewrite the change instead.
 - If something private is published, report it privately as the
-  [security policy](./SECURITY.md) describes, and revoke a leaked secret at
+  [security policy](./.github/SECURITY.md) describes, and revoke a leaked secret at
   once. A force-push does not undo a leak: `main` refuses one, and copies
   already fetched keep it.
 
