@@ -99,6 +99,23 @@ export const BoardScreen = ({
   );
 };
 
+/**
+ * One task's page, opened from the Tasks page or by its address. Without
+ * the Tasks page's declared view, it does not exist either.
+ */
+export const GoalScreen = ({
+  goalId,
+  workspaceId,
+}: {
+  readonly goalId: string;
+  readonly workspaceId: string;
+}) =>
+  useBoardLanes() === undefined ? (
+    <NotFoundPanel homeHref={HOME} />
+  ) : (
+    <GoalPage goalId={goalId} workspaceId={workspaceId} />
+  );
+
 /** A Workspace's page; the query names a list's tab, filter or new line. */
 const RouteScreen = ({
   query,
@@ -117,7 +134,9 @@ const RouteScreen = ({
     case "goals":
       return <BoardScreen query={query} workspaceId={route.workspaceId} />;
     case "goal":
-      return <GoalPage goalId={route.goalId} workspaceId={route.workspaceId} />;
+      return (
+        <GoalScreen goalId={route.goalId} workspaceId={route.workspaceId} />
+      );
     case "inbox": {
       const filter = query.get("filter") ?? undefined;
       return (

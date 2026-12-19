@@ -29,7 +29,7 @@ import {
   type Sent,
 } from "../testing/fake-page";
 
-import { BoardScreen } from "./screen";
+import { BoardScreen, GoalScreen } from "./screen";
 
 const AT = "2026-11-23T08:00:00.000Z";
 
@@ -132,6 +132,17 @@ describe("the Board extension turned off", () => {
     expect(off.tasks).toEqual(TASKS);
     expect(off).toEqual(on);
     expect(off.operations).toEqual(["board.task.list"]);
+  });
+
+  it("answers a task's address with the same fallback", () => {
+    const page = renderToStaticMarkup(
+      <ActiveExtensionsProvider
+        active={activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION])}
+      >
+        <GoalScreen goalId="goal_one" workspaceId="workspace_one" />
+      </ActiveExtensionsProvider>,
+    );
+    expect(page).toContain("Nothing here");
   });
 });
 
