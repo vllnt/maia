@@ -11,6 +11,8 @@ import {
   checkDependencyGraph,
   compareGraphs,
   installedIn,
+  isGraphSource,
+  packageDirectory,
   readPaths,
   readSpecifiers,
 } from "./dependency-graph.mjs";
@@ -385,4 +387,36 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
 
 void test("the current tree matches the committed baseline", () => {
   assert.deepEqual(checkDependencyGraph({ root: repositoryRoot }).findings, []);
+});
+
+void test("an extension's own files are graph sources; its tests and the package's configs are not", () => {
+  assert.deepEqual(
+    [
+      "extensions/maia/board/views/board.ts",
+      "extensions/maia/board/views/board.test.ts",
+      "extensions/vitest.config.mjs",
+      "extensions/maia/board.ts",
+    ].map((path) => isGraphSource(path)),
+    [true, false, false, false],
+  );
+});
+
+void test("an extension's file belongs to the extensions package: its installs and its tsconfig", () => {
+  assert.deepEqual(
+    ["extensions/maia/board/views/board.ts", "packages/sdk/src/index.ts"].map(
+      (path) => packageDirectory(path),
+    ),
+    ["extensions", "packages/sdk"],
+  );
+  const root = mkdtempSync(join(tmpdir(), "graph-extensions-"));
+  mkdirSync(join(root, "extensions", "node_modules", "some-dependency"), {
+    recursive: true,
+  });
+  assert.equal(
+    installedIn(root)(
+      "extensions/maia/board/views/board.ts",
+      "some-dependency",
+    ),
+    true,
+  );
 });

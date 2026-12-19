@@ -486,6 +486,10 @@ const fullGateCovers = (need, have = {}) =>
 
 void test("coverage restricts format:all, tooling:*, and cached lint to what those runners check", () => {
   assert.equal(fullGateCovers({}), true);
+  assert.equal(
+    fullGateCovers({ format: ["extensions/maia/board/views/board.json"] }),
+    true,
+  );
   assert.equal(fullGateCovers({ format: ["plugins/maia/.mcp.json"] }), false);
   assert.equal(
     fullGateCovers({ tests: ["apps/desktop/scripts/channel-build.test.mjs"] }),

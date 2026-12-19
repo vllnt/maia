@@ -233,6 +233,21 @@ void test("application and test sources split one workspace src tree", () => {
   assert.equal(isTestSource(source("packages/x/src/a/b.ts")), false);
 });
 
+void test("an extension's folder splits into application and test sources too", () => {
+  assert.equal(
+    isApplicationSource(source("extensions/maia/board/views/board.ts")),
+    true,
+  );
+  assert.equal(
+    isTestSource(source("extensions/maia/board/views/board.test.ts")),
+    true,
+  );
+  assert.equal(
+    isApplicationSource(source("extensions/maia/board/extension.d.ts")),
+    false,
+  );
+});
+
 void test("owned modules are relative, @/ aliases or Maia workspaces", () => {
   ["./a.js", "../b", "@/lib/c", "@maiaos/sdk"].forEach((specifier) => {
     assert.equal(isOwnedModule(specifier), true, specifier);

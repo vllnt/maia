@@ -23,6 +23,23 @@ void test("normalizes Windows and absolute workspace paths without matching unre
   assert.equal(sourceLocation("/repo/apps/docs/content/page.mdx"), undefined);
 });
 
+void test("an extension's own folder is a source root of the extensions package", () => {
+  assert.deepEqual(
+    sourceLocation("/repo/extensions/maia/board/views/board.test.ts"),
+    {
+      file: "views/board.test.ts",
+      root: "extensions/maia/board",
+      workspace: "extensions",
+    },
+  );
+  assert.equal(
+    describeSourceFile("extensions/maia/board/extension.test.ts")?.sourceRoot,
+    "extensions/maia/board",
+  );
+  assert.equal(sourceLocation("extensions/vitest.config.mjs"), undefined);
+  assert.equal(sourceLocation("extensions/maia/board.ts"), undefined);
+});
+
 void test("file names separate stem, platform variant, test kind and declarations", () => {
   assert.deepEqual(parseFileName("voice-session.web.test.tsx"), {
     declaration: false,

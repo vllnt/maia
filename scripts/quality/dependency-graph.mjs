@@ -76,7 +76,7 @@ export const computedImportProblems = (path, line) =>
       ];
 
 const sourcePattern =
-  /^(?:apps|packages|services)\/[^/]+\/src\/.+\.[cm]?[jt]sx?$/u;
+  /^(?:(?:apps|packages|services)\/[^/]+\/src|extensions\/[^/]+\/[^/]+)\/.+\.[cm]?[jt]sx?$/u;
 const excludedPattern = /\.(?:spec|test)\.|\/testing\/|\.d\.ts$/u;
 
 /** @param {string} path */
@@ -598,12 +598,22 @@ const declaredByOwnInstallRoot = (root, directory, name) => {
 };
 
 /**
+ * The folder of the package a source path belongs to: `extensions` for an
+ * extension's file, else its workspace folder (`packages/sdk`).
+ * @param {string} path @returns {string}
+ */
+export const packageDirectory = (path) =>
+  path.startsWith("extensions/")
+    ? "extensions"
+    : path.split("/").slice(0, 2).join("/");
+
+/**
  * Whether an installed module of that name serves the importer's package, or
  * the package's own install root declares it.
  * @param {string} root @returns {Environment["isExternal"]}
  */
 export const installedIn = (root) => (importer, name) => {
-  const directory = importer.split("/").slice(0, 2).join("/");
+  const directory = packageDirectory(importer);
   return (
     [directory, "."].some((candidate) =>
       existsSync(resolve(root, candidate, "node_modules", name)),
@@ -614,11 +624,7 @@ export const installedIn = (root) => (importer, name) => {
 /** @param {string} root @returns {ReadonlyMap<string, Workspace>} */
 const readWorkspaces = (root) => {
   const directories = [
-    ...new Set(
-      listSourcePaths(root).map((path) =>
-        path.split("/").slice(0, 2).join("/"),
-      ),
-    ),
+    ...new Set(listSourcePaths(root).map((path) => packageDirectory(path))),
   ].filter((directory) => existsSync(resolve(root, directory, "package.json")));
   return new Map(
     directories.flatMap((directory) => {

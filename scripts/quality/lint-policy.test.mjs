@@ -1112,3 +1112,28 @@ void test("the legacy baseline only shrinks", async () => {
     [],
   );
 });
+
+void test("an extension's folder and the extensions manifest are held to the workspace rules", () => {
+  assert.deepEqual(
+    inspectLintPolicy([
+      { content: "export {};", path: "extensions/maia/board/utils/index.ts" },
+      { content: "export {};", path: "extensions/maia/board/views/board.ts" },
+      {
+        content: "x".repeat(65 * 1024),
+        path: "extensions/maia/board/views/large.ts",
+      },
+      {
+        content: JSON.stringify({ name: "@maiaos/extensions", private: true }),
+        path: "extensions/package.json",
+      },
+      { content: "x".repeat(65 * 1024), path: "extensions/maia/loose.ts" },
+      { content: "export {};", path: "extensions/maia/utils/index.ts" },
+      { content: "{}", path: "extensions/maia/board/package.json" },
+    ]),
+    [
+      "extensions/maia/board/utils/index.ts: source-root dumping grounds are forbidden; use the semantic owner",
+      "extensions/maia/board/views/large.ts: workspace source exceeds the 64 KiB policy limit",
+      "extensions/package.json: must define a lint script",
+    ],
+  );
+});
