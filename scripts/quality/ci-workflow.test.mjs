@@ -2507,13 +2507,23 @@ void test("the pinned dispatch runs the pinned gate alone; the schedule and the 
         hosted,
         [
           ["pnpm native:programs", undefined],
-          ["pnpm native:gate @maiaos/host-prototype", undefined],
-          ["pnpm native:gate @maiaos/model-proxy-prototype", undefined],
+          ["pnpm native:gate --all", undefined],
         ],
       ],
     ],
     "the canary reports and never fails its job; the pinned build fails on any failure",
   );
+});
+
+void test("a pinned dispatch queues apart from the weekly canary, and no job widens the read-only token", () => {
+  assert.deepEqual(nativeCanary.concurrency, {
+    "cancel-in-progress": false,
+    group:
+      "${{ inputs.pinned && format('native-gate-pinned-{0}', github.ref) || 'native-canary' }}",
+  });
+  Object.entries(nativeCanaryJobs).forEach(([name, job]) => {
+    assert.equal(requireRecord(job).permissions, undefined, name);
+  });
 });
 
 void test("the native canary's jobs use ci.yml's pinned actions", () => {
