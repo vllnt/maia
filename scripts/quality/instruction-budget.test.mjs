@@ -301,6 +301,17 @@ void test("a missing, drifted or extra CLAUDE.md fails and names the fix", () =>
   });
 });
 
+void test("an extension's guide needs its copy like any other scope", () => {
+  const guide = "extensions/maia/board/AGENTS.md";
+  withFiles({ ...paired, [guide]: lines(3) }, (root) => {
+    assert.deepEqual(checkGuidePairs(root), [
+      `extensions/maia/board/CLAUDE.md: missing; it is the copy of ${guide}, so run ${guidesCommand}`,
+    ]);
+    writeGuidePairs(root);
+    assert.deepEqual(checkGuidePairs(root), []);
+  });
+});
+
 void test("the writer makes each copy exact and leaves an extra CLAUDE.md for a person", () => {
   const planted = {
     "AGENTS.md": lines(10),
