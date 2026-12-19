@@ -213,9 +213,14 @@ void test("a Vitest package's tests are the related tests under its roots", () =
   );
 });
 
-/** @param {string} name @param {Record<string, string>} [dependencies] */
-const manifest = (name, dependencies = {}) =>
-  JSON.stringify({ dependencies, name });
+const BUILDS = { build: "tsc" };
+
+/**
+ * A workspace manifest that builds, unless `scripts` says otherwise.
+ * @param {string} name @param {Record<string, string>} [dependencies] @param {Record<string, string>} [scripts]
+ */
+const manifest = (name, dependencies = {}, scripts = BUILDS) =>
+  JSON.stringify({ dependencies, name, scripts });
 
 const workspace = {
   "packages/protocol/dist/index.js": "",
@@ -261,6 +266,22 @@ void test("a workspace dependency, direct or not, is stale when its dist is miss
     assert.deepEqual(staleDependencies(root, "services/node", trackedSources), [
       "@maiaos/protocol",
     ]);
+  });
+});
+
+void test("a workspace dependency with no build script is never stale: its consumers read its files as they are", () => {
+  const files = {
+    "apps/web/package.json": manifest("@maiaos/web", {
+      ["@maiaos/extensions"]: "workspace:*",
+    }),
+    "extensions/maia/board/extension.json": "{}",
+    "extensions/package.json": manifest("@maiaos/extensions", {}, {}),
+  };
+  withRepository(files, (root) => {
+    assert.deepEqual(
+      staleDependencies(root, "apps/web", Object.keys(files)),
+      [],
+    );
   });
 });
 
@@ -529,4 +550,17 @@ void test("a change to a file the CLI's generator names runs the CLI script test
       assert.equal(runRelatedTests({ base: "main", root }), 1);
     },
   );
+});
+
+void test("the extensions package is a Vitest package too", () => {
+  const files = {
+    "extensions/package.json": JSON.stringify({
+      scripts: { test: "vitest run maia" },
+    }),
+  };
+  withRepository(files, (root) => {
+    assert.deepEqual(vitestPackages(root, Object.keys(files)), [
+      { directory: "extensions", roots: ["maia"] },
+    ]);
+  });
 });
