@@ -188,33 +188,43 @@ const setRangeIn = (home) =>
   `import { writeNodePortRange } from ${JSON.stringify(WRITER)};
 writeNodePortRange({ maiaHome: ${JSON.stringify(home)}, profile: "default" }, ${JSON.stringify(RANGE)});`;
 
-void test("a write that fails partway leaves the file's every byte and no draft", () => {
-  const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
-  try {
-    const home = join(root, "maia-home");
-    mkdirSync(home, { mode: 0o700 });
-    const path = join(home, "config.toml");
-    const settings = `[runtime]\nroot = "/srv/project"\n# ${"x".repeat(4096)}\n`;
-    writeFileSync(path, settings, { mode: 0o600 });
-    // A file size limit of one block makes the write fail with EFBIG.
-    const failed = spawnSync(
-      "/bin/sh",
-      [
-        "-c",
-        `trap '' XFSZ; ulimit -f 1; exec "$0" --input-type=module -e "$1"`,
-        process.execPath,
-        setRangeIn(home),
-      ],
-      { encoding: "utf8" },
-    );
-    assert.notEqual(failed.status, 0);
-    assert.match(failed.stderr, /EFBIG/u);
-    assert.equal(readFileSync(path, "utf8"), settings);
-    assert.deepEqual(readdirSync(home), ["config.toml"]);
-  } finally {
-    rmSync(root, { force: true, recursive: true });
-  }
-});
+/** Whether `prlimit` can run a command under a file size limit here (util-linux). */
+const hasPrlimit = spawnSync("prlimit", ["--version"]).status === 0;
+
+void test(
+  "a write that fails partway leaves the file's every byte and no draft",
+  {
+    skip: hasPrlimit ? false : "needs prlimit",
+  },
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
+    try {
+      const home = join(root, "maia-home");
+      mkdirSync(home, { mode: 0o700 });
+      const path = join(home, "config.toml");
+      const settings = `[runtime]\nroot = "/srv/project"\n# ${"x".repeat(4096)}\n`;
+      writeFileSync(path, settings, { mode: 0o600 });
+      // A 1 KiB file size limit, with SIGXFSZ ignored, fails the write with EFBIG.
+      const failed = spawnSync(
+        "prlimit",
+        [
+          "--fsize=1024",
+          process.execPath,
+          "--input-type=module",
+          "-e",
+          `process.on("SIGXFSZ", () => {});\n${setRangeIn(home)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      assert.notEqual(failed.status, 0);
+      assert.match(failed.stderr, /EFBIG/u);
+      assert.equal(readFileSync(path, "utf8"), settings);
+      assert.deepEqual(readdirSync(home), ["config.toml"]);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  },
+);
 
 /** A writer of `home`'s default profile started while another holds the lock. @param {string} home */
 const writerBehindLock = (home) => {
