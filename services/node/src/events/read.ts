@@ -12,6 +12,7 @@ import {
 import { Schema } from "effect";
 
 import {
+  authenticClaims,
   type CursorFilter,
   filterDigest,
   mintCursor,
@@ -118,7 +119,11 @@ export const journalHead = (database: DatabaseSync): bigint => {
 /** Where the read starts, resolved before the journal bounds come back. */
 type Start =
   | { readonly after: bigint; readonly claims?: ClaimedPosition }
-  | { readonly after?: undefined; readonly fault: "cursor_expired" | "invalid" }
+  | {
+      readonly after?: undefined;
+      readonly expired?: ClaimedPosition & { readonly after: bigint };
+      readonly fault: "cursor_expired" | "invalid";
+    }
   | { readonly after?: undefined };
 type ClaimedPosition = { readonly epoch: string; readonly node: string };
 
@@ -127,6 +132,31 @@ const filterOf = (parameters: EventsReadParameters): CursorFilter => ({
   ...(parameters.subject === undefined ? {} : { subject: parameters.subject }),
 });
 
+/** Where a cursor starts a read; an expired one keeps its position aside, since its time alone ran out. */
+const cursorStart = (
+  context: EventsReadContext,
+  since: string,
+  digest: string,
+): Start => {
+  const check = verifyCursor(context.key, since, { digest, now: context.now });
+  if (check.ok) {
+    const { epoch, node, seq } = check.claims;
+    return { after: BigInt(seq), claims: { epoch, node } };
+  }
+  if (check.reason === "invalid_cursor") return { fault: "invalid" };
+  const claims = authenticClaims(context.key, since, digest);
+  return claims === undefined
+    ? { fault: check.reason }
+    : {
+        expired: {
+          after: BigInt(claims.seq),
+          epoch: claims.epoch,
+          node: claims.node,
+        },
+        fault: check.reason,
+      };
+};
+
 const startOf = (
   database: DatabaseSync,
   context: EventsReadContext,
@@ -134,18 +164,8 @@ const startOf = (
 ): Start => {
   const { since } = parameters;
   if (since === undefined) return {};
-  if (since.startsWith(EVENT_CURSOR_PREFIX)) {
-    const check = verifyCursor(context.key, since, {
-      digest: filterDigest(filterOf(parameters)),
-      now: context.now,
-    });
-    if (!check.ok)
-      return {
-        fault: check.reason === "cursor_expired" ? check.reason : "invalid",
-      };
-    const { epoch, node, seq } = check.claims;
-    return { after: BigInt(seq), claims: { epoch, node } };
-  }
+  if (since.startsWith(EVENT_CURSOR_PREFIX))
+    return cursorStart(context, since, filterDigest(filterOf(parameters)));
   if (since.startsWith("event_")) {
     const seq = sequenceOfId(database, since);
     return seq === undefined ? { fault: "invalid" } : { after: seq };
@@ -330,10 +350,28 @@ const positionOf = (journal: Journal) =>
     oldest: journal.oldest.toString(),
   }) as const;
 
-/** What a read answered, and whether its cursor reached the journal head. */
+/** What a read answered, whether its cursor reached the journal head, and the sequence it read after: for a reset, the one an expired cursor held, when it fits. */
 export type EventsPage = {
+  readonly after?: bigint;
   readonly caughtUp: boolean;
   readonly result: EventsReadResult;
+};
+
+/**
+ * The position an expired cursor held, when it still fits this journal: the
+ * same Node and epoch, and not past the head. The read still resets; a
+ * caller that tracks its own progress can trust this position.
+ */
+const expiredPosition = (
+  start: Start,
+  journal: Journal,
+): bigint | undefined => {
+  const held = "expired" in start ? start.expired : undefined;
+  return held?.epoch === journal.epoch &&
+    held.node === journal.nodeId &&
+    held.after <= journal.head
+    ? held.after
+    : undefined;
 };
 
 const resetPage = ({
@@ -341,20 +379,26 @@ const resetPage = ({
   journal,
   position,
   reason,
+  start,
 }: {
   readonly cursorAt: (seq: bigint) => string;
   readonly journal: Journal;
   readonly position: ReturnType<typeof positionOf>;
   readonly reason: NonNullable<ReturnType<typeof resetReason>>;
-}): EventsPage => ({
-  caughtUp: false,
-  result: {
-    ...position,
-    next: cursorAt(journal.oldest - 1n),
-    reason,
-    status: "cursor_reset_required",
-  },
-});
+  readonly start: Start;
+}): EventsPage => {
+  const after = expiredPosition(start, journal);
+  return {
+    ...(after === undefined ? {} : { after }),
+    caughtUp: false,
+    result: {
+      ...position,
+      next: cursorAt(journal.oldest - 1n),
+      reason,
+      status: "cursor_reset_required",
+    },
+  };
+};
 
 /** A reset when the cursor does not fit the journal, else the page. */
 const answer = ({
@@ -370,7 +414,7 @@ const answer = ({
   const position = positionOf(journal);
   const reason = resetReason(start, journal);
   if (reason !== undefined)
-    return resetPage({ cursorAt, journal, position, reason });
+    return resetPage({ cursorAt, journal, position, reason, start });
   const { cut, events } = takeEvents(rows, journal.nodeId);
   // A page that is not full has met every matching event up to the range read.
   const last = events.at(-1);
@@ -379,6 +423,7 @@ const answer = ({
       ? examined(journal)
       : BigInt(last.seq);
   return {
+    after: start.after ?? 0n,
     caughtUp: resumeAt >= journal.head,
     result: { ...position, events, next: cursorAt(resumeAt), status: "ok" },
   };
@@ -472,26 +517,31 @@ export const readJournalNodeId = (database: DatabaseSync): string => {
   return typeof row?.nodeId === "string" ? row.nodeId : "";
 };
 
+const marksFor = (kinds: readonly string[]): string =>
+  kinds.map(() => "?").join(", ");
+
 /**
- * The latest of the given kinds that an identity recorded before a sequence,
- * or undefined. Hooks use it to tell a stop of a running Session from one of a
- * Session that was not running.
+ * The identities whose latest event of the given kinds before a sequence is
+ * one of `latest`. Hooks seed their notes of running Sessions with it.
  */
-export const previousKindOf = (
+export const identitiesLatestIn = (
   database: DatabaseSync,
   input: {
-    readonly aggregateId: string;
-    readonly before: string;
+    readonly before: bigint;
     readonly kinds: readonly string[];
+    readonly latest: readonly string[];
   },
-): string | undefined => {
-  const marks = input.kinds.map(() => "?").join(", ");
-  const row = database
+): string[] => {
+  // SQLite takes a bare column from the row that holds MAX().
+  return database
     .prepare(
-      `SELECT event_type AS kind FROM domain_events
-       WHERE aggregate_id = ? AND global_sequence < ? AND event_type IN (${marks})
-       ORDER BY global_sequence DESC LIMIT 1`,
+      `SELECT latest.aggregate_id AS id FROM (
+         SELECT aggregate_id, event_type, MAX(global_sequence) FROM domain_events
+         WHERE event_type IN (${marksFor(input.kinds)}) AND global_sequence < ?
+         GROUP BY aggregate_id
+       ) AS latest WHERE latest.event_type IN (${marksFor(input.latest)})
+       ORDER BY latest.aggregate_id`,
     )
-    .get(input.aggregateId, BigInt(input.before), ...input.kinds);
-  return typeof row?.kind === "string" ? row.kind : undefined;
+    .all(...input.kinds, input.before, ...input.latest)
+    .map((row) => String(row.id));
 };

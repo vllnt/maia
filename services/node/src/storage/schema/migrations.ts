@@ -190,6 +190,7 @@ import {
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 import {
+  migrationOneHundredFiftyEightSql,
   migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
   migrationOneHundredFiftyOneSql,
@@ -1163,6 +1164,12 @@ const migrations: readonly Migration[] = [
     name: "worktree-live-identity",
     sql: migrationOneHundredFiftySevenSql,
     version: 157,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyEightSql),
+    name: "webhook-session-running",
+    sql: migrationOneHundredFiftyEightSql,
+    version: 158,
   },
 ];
 
