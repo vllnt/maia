@@ -1131,6 +1131,17 @@ describe("native process-host scope cleanup of a Darwin known-descendant tree", 
           // A second, fresh wait would end here instead.
           yield* TestClock.adjust(2000);
           yield* Fiber.join(stopping);
+          // The baseline: a plain scope close of a silent helper.
+          const plain = yield* makeStartedDarwinConnection();
+          const closing = yield* plain.connection.scopeCleanup.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds,
+          );
+          yield* Fiber.join(closing);
+          const plainCloseAborts = yield* Ref.get(plain.aborts);
+          expect(plainCloseAborts).toBeGreaterThan(0);
           expect({
             beforeWaitEnds,
             cleanup: (yield* Effect.result(fixture.connection.cleanup))._tag,
@@ -1140,9 +1151,9 @@ describe("native process-host scope cleanup of a Darwin known-descendant tree", 
             beforeWaitEnds: { aborts: 0, finished: false },
             cleanup: "Failure",
             releases: 0,
-            // The scope close's abort, then the reader's once the helper's
-            // output ends, as for any silent helper: the stop adds none.
-            whenWaitEnds: { aborts: 2, finished: true },
+            // The interrupted stop aborts the helper no more than a plain
+            // scope close does.
+            whenWaitEnds: { aborts: plainCloseAborts, finished: true },
           });
         }),
       ),
