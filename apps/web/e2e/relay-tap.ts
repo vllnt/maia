@@ -14,6 +14,7 @@ import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 
+import { NODE_API_HTTP_OPERATION_IDS } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 
 import { authorizeCodex } from "./codex.ts";
@@ -263,11 +264,10 @@ const keepHead = (stream: NodeJS.ReadableStream) => {
   return () => Buffer.concat(chunks).subarray(0, NAMING_BYTES).toString("utf8");
 };
 
-/** A protocol operation name: lower-case dotted words, hyphens inside a word. */
-const OPERATION_NAME = /^[a-z]+(?:-[a-z]+)*(?:\.[a-z]+(?:-[a-z]+)*)+$/u;
-const OPERATION_NAME_LENGTH = 80;
+/** The operations the protocol registry exposes over HTTP; the tap prints no other name. */
+const OPERATIONS: ReadonlySet<string> = new Set(NODE_API_HTTP_OPERATION_IDS);
 
-/** The operation an envelope's payload names, or "?"; never any other field. */
+/** The registry operation an envelope's payload names, or "?"; never any other field. */
 const operationOf = (body: string) => {
   try {
     const envelope: unknown = JSON.parse(body);
@@ -279,19 +279,24 @@ const operationOf = (body: string) => {
       typeof payload === "object" && payload !== null
         ? Reflect.get(payload, "method")
         : undefined;
-    return typeof method === "string" &&
-      method.length <= OPERATION_NAME_LENGTH &&
-      OPERATION_NAME.test(method)
-      ? method
-      : "?";
+    return typeof method === "string" && OPERATIONS.has(method) ? method : "?";
   } catch {
     return "?";
   }
 };
 
-/** The first snake_case error code in an answer, which names no secret, or "?". */
-const errorCodeOf = (body: string) =>
-  /"code"\s*:\s*"([a-z]+(?:_[a-z]+)*)"/u.exec(body)?.[1] ?? "?";
+const ENVELOPE_ERROR_CODE =
+  /"error"\s*:\s*\{[^{}]*?"code"\s*:\s*"([a-z]+(?:_[a-z]+)*)"/u;
+
+/**
+ * The error envelope's own `error.code`, a snake_case word of at most 64
+ * characters, or "?". A code nested deeper, such as under `details`, never
+ * counts. It also reads an answer cut off after its code.
+ */
+const errorCodeOf = (body: string) => {
+  const code = ENVELOPE_ERROR_CODE.exec(body)?.[1];
+  return code !== undefined && code.length <= 64 ? code : "?";
+};
 
 const bump = (counts: Map<string, number>, key: string) => {
   counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -302,8 +307,10 @@ const noteFailure = (stats: RelayTapStats, key: string) => {
 };
 
 /**
- * Holds a request open until its answer closes, and notes a slow one by its
- * operation and status, or "aborted" when it closed before any answer.
+ * Holds a request open until the Node's answer closes, whole or cut off, or
+ * the client gives up first, and notes a slow one by its operation and
+ * status, or "aborted" when it closed before any answer. Returns the
+ * settle step for the Node's answer.
  */
 const trackAnswer = (
   stats: RelayTapStats,
@@ -312,14 +319,16 @@ const trackAnswer = (
 ) => {
   const since = Date.now();
   stats.open.add(sent);
-  response.once("close", () => {
-    stats.open.delete(sent);
+  const settle = () => {
+    if (!stats.open.delete(sent)) return;
     if (Date.now() - since < stats.slowMillis) return;
     const status = response.headersSent
       ? String(response.statusCode)
       : "aborted";
     bump(stats.slow, `${operationOf(sent())}/${status}`);
-  });
+  };
+  response.once("close", settle);
+  return settle;
 };
 
 /** Notes an answer that is not a 200 by its operation, status and error code once it ends. */
@@ -360,7 +369,7 @@ const forwardHttp = (
   const { ["x-maia-relay-ack"]: ackHeader, ...restHeaders } = incoming.headers;
   recordAcks(stats, ackHeader);
   const sent = keepHead(incoming);
-  trackAnswer(stats, sent, response);
+  const settle = trackAnswer(stats, sent, response);
   const options = {
     headers: { ...restHeaders, host: target.host },
     host: target.hostname,
@@ -372,6 +381,7 @@ const forwardHttp = (
     const status = reply.statusCode ?? 502;
     stats.httpStatuses.set(status, (stats.httpStatuses.get(status) ?? 0) + 1);
     watchFailure(stats, sent, reply);
+    reply.once("close", settle);
     const headers = { ...reply.headers, ["x-maia-relay-tap"]: "1" };
     response.writeHead(status, headers);
     reply.pipe(response);
@@ -431,8 +441,9 @@ const resourceCount = (
   answer: unknown,
   key: "cleanupUnknownTrees" | "fencedTrees",
 ) => {
-  const resources = (answer as { processResources?: Record<string, unknown> })
-    .processResources;
+  const resources = (
+    answer as null | { processResources?: Record<string, unknown> }
+  )?.processResources;
   const count = resources?.[key];
   return Number.isSafeInteger(count) && Number(count) >= 0
     ? String(count)
@@ -609,7 +620,7 @@ const treeOf = (line: string) => /"treeId":"([^"]+)"/u.exec(line)?.[1];
 /**
  * Why the Node first fenced a process tree, from its own log, as a fixed
  * word: `none`, `settlement_failed` (the tree ended cleanly but recording
- * its permit failed, `tree_settled_clean`) or `host_cleanup_unresolved`
+ * its permit failed, `tree_settled_clean`, for that same tree) or `host_cleanup_unresolved`
  * (the host could not prove the tree ended). Either fences the approval the
  * tree ran under. It returns nothing else of the log.
  */
@@ -624,7 +635,8 @@ export const fenceCause = (log: string) => {
       (line) =>
         line.includes(SETTLEMENT_FAILED) &&
         line.includes('"tree_settled_clean"') &&
-        (tree === undefined || treeOf(line) === tree),
+        tree !== undefined &&
+        treeOf(line) === tree,
     )
     ? "settlement_failed"
     : "host_cleanup_unresolved";

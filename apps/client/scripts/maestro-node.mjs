@@ -24,13 +24,15 @@ const target = harness.parseSeededMaestroCommand(
 );
 /** @type {{ child?: ChildProcess; heartbeat?: NodeJS.Timeout; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
 const state = { signaled: false };
+// Caches the stop once the seeded Node exists, not before, so a signal
+// during seeding still stops the Node that seeding returns.
 const stopAll = () => {
   clearInterval(state.heartbeat);
-  return (state.stopped ??= state.seeded
-    ? Promise.all([state.seeded.tap.close(), state.seeded.node.stop()]).catch(
-        Boolean,
-      )
-    : Promise.resolve());
+  if (!state.seeded) return Promise.resolve();
+  return (state.stopped ??= Promise.all([
+    state.seeded.tap.close(),
+    state.seeded.node.stop(),
+  ]).catch(Boolean));
 };
 /** @param {NodeJS.ProcessEnv} environment */
 const runChild = (environment) =>
@@ -60,11 +62,15 @@ try {
     ? 0
     : await runChild({ ...process.env, ...harness.BOOT_MAESTRO_ENV });
   if (!state.signaled) {
-    const seeded = await harness.startSeededMobileNode(
+    const minted = await harness.startSeededMobileNode(
       harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE,
     );
-    state.seeded = seeded;
-    if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
+    state.seeded = minted;
+    if (process.env.CI) process.stdout.write(`::add-mask::${minted.code}\n`);
+  }
+  // A signal during seeding skips the flows; the cleanup below stops the Node.
+  const seeded = state.signaled ? undefined : state.seeded;
+  if (seeded) {
     // A step timeout kills this process before its last line, so the relay
     // line also goes out every minute while the flows run, with the host's
     // load, one node.status probe sent to the Node directly, and why the
@@ -112,10 +118,13 @@ try {
       target.expectedTurns,
     );
     const failed = status === 0 && target.verifyRelay && !relay.ok;
-    (failed ? process.stderr : process.stdout).write(
-      `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
-    );
-    process.exitCode = failed ? 1 : status;
+    // After a signal, its own summary and exit code stand.
+    if (!state.signaled) {
+      (failed ? process.stderr : process.stdout).write(
+        `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
+      );
+      process.exitCode = failed ? 1 : status;
+    }
   }
 } finally {
   process.off("SIGINT", onSignal);

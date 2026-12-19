@@ -279,13 +279,15 @@ describe("the loopback relay tap", () => {
     }
   });
 
-  it("names the operation and error code of each answer that is not a 200, and nothing else of either body", async () => {
-    // A credential-shaped method, from plainly fake parts, must print as "?".
+  it("names the registry operation and the envelope's error code of each answer that is not a 200, and nothing else of either body", async () => {
+    // A credential-shaped method, from plainly fake parts, and a method the
+    // registry does not hold must print as "?".
     const fakeToken = ["tok", "FAKE", "9A8B"].join("_");
     const answers = new Map([
       ["presentation.session-list.show", 429],
-      ["session.items", 429],
-      ["session.send", 504],
+      ["private.note", 429],
+      ["session.list", 429],
+      ["turn.send", 504],
       [fakeToken, 429],
     ]);
     const upstream = createServer((incoming, response) => {
@@ -295,7 +297,15 @@ describe("the loopback relay tap", () => {
       });
       incoming.once("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
-        if (text.includes("session.cut")) {
+        if (text.includes("private.note")) {
+          // The envelope's own error code counts, never a nested one.
+          response.writeHead(429, { "content-type": "application/json" });
+          response.end(
+            '{"details":{"code":"private_note"},"error":{"code":"saturated"}}',
+          );
+          return;
+        }
+        if (text.includes("session.history.read")) {
           // An answer cut off before its end still names its code.
           response.writeHead(504, { "content-length": "100" });
           response.write('{"error":{"code":"deadline_exceeded"');
@@ -330,25 +340,29 @@ describe("the loopback relay tap", () => {
       }).then((reply) => reply.text());
     const cut = new AbortController();
     try {
-      await post(envelope("session.items"));
-      await post(envelope("session.items"));
-      await post(envelope("session.send"));
+      await post(envelope("session.list"));
+      await post(envelope("session.list"));
+      await post(envelope("turn.send"));
       await post(envelope("sessions.list"));
-      await post("not an envelope session.items");
+      await post("not an envelope session.list");
       await post(envelope("presentation.session-list.show"));
       await post(envelope(fakeToken));
-      const cutOff = post(envelope("session.cut"), cut.signal).catch(
+      await post(envelope("private.note"));
+      const cutOff = post(envelope("session.history.read"), cut.signal).catch(
         () => "cut off",
       );
 
       await expect
         .poll(() => verifySeededRelay(tap.stats, 0).summary)
         .toContain(
-          "failures=[?/429/saturated:2,presentation.session-list.show/429/saturated:1,session.cut/504/deadline_exceeded:1,session.items/429/saturated:2,session.send/504/deadline_exceeded:1]",
+          "failures=[?/429/saturated:3,presentation.session-list.show/429/saturated:1,session.history.read/504/deadline_exceeded:1,session.list/429/saturated:2,turn.send/504/deadline_exceeded:1]",
         );
       const { summary } = verifySeededRelay(tap.stats, 0);
+      // The tap settles the cut-off answer when the Node closes it, before the client gives up.
+      expect(summary).toContain("unanswered=[]");
       expect(summary).not.toContain("kept out");
       expect(summary).not.toContain("FAKE");
+      expect(summary).not.toContain("private");
       cut.abort();
       await cutOff;
     } finally {
@@ -376,7 +390,7 @@ describe("the loopback relay tap", () => {
             response.writeHead(200, { "content-type": "application/json" });
             response.end('{"ok":true}');
           },
-          text.includes("session.send") ? 300 : 0,
+          text.includes("turn.send") ? 300 : 0,
         );
       });
     });
@@ -400,25 +414,25 @@ describe("the loopback relay tap", () => {
     const hold = new AbortController();
     try {
       await post(envelope("sessions.list"));
-      await post(envelope("session.send"));
-      const waitSent = Date.now();
+      await post(envelope("turn.send"));
       const waiting = post(envelope("session.wait"), hold.signal).catch(
         () => "aborted",
       );
 
       await expect
         .poll(() => verifySeededRelay(tap.stats, 0).summary)
-        .toContain("slow=[session.send/200:1] unanswered=[session.wait:1]");
-      // Abort it past the slow threshold, as a client's write deadline does.
+        .toContain("slow=[turn.send/200:1] unanswered=[session.wait:1]");
+      // Abort it past the slow threshold, as a client's write deadline does,
+      // counted from when the tap holds it, so its own clock passes 200 ms.
       await new Promise((resolve) => {
-        setTimeout(resolve, Math.max(0, waitSent + 250 - Date.now()));
+        setTimeout(resolve, 250);
       });
       hold.abort();
       await waiting;
       await expect
         .poll(() => verifySeededRelay(tap.stats, 0).summary)
         .toContain(
-          "slow=[session.send/200:1,session.wait/aborted:1] unanswered=[]",
+          "slow=[session.wait/aborted:1,turn.send/200:1] unanswered=[]",
         );
     } finally {
       await tap.close();
@@ -494,11 +508,19 @@ describe("the loopback relay tap", () => {
         }),
       "probe_6",
     );
+    // A JSON null answer, as a Node could send one.
+    const empty = await hostReading(
+      () => Promise.resolve(JSON.parse("null") as unknown),
+      "probe_7",
+    );
 
     expect(fenced).toMatch(
       /^host=\[load\/cpu:\d+\.\d{2} status:\d+ms fenced:1 cleanup_unknown:2\]$/u,
     );
     expect(odd).toMatch(
+      /^host=\[load\/cpu:\d+\.\d{2} status:\d+ms fenced:\? cleanup_unknown:\?\]$/u,
+    );
+    expect(empty).toMatch(
       /^host=\[load\/cpu:\d+\.\d{2} status:\d+ms fenced:\? cleanup_unknown:\?\]$/u,
     );
   });
@@ -530,6 +552,14 @@ describe("the loopback relay tap", () => {
           unknown("tree_a"),
           settlement("tree_settled_clean", "tree_b"),
           unknown("tree_b"),
+        ),
+      ),
+    ).toBe("host_cleanup_unresolved");
+    expect(
+      fenceCause(
+        log(
+          settlement("tree_settled_clean", "tree_a"),
+          line("process_resource_cleanup_unknown", { reason: "exited" }),
         ),
       ),
     ).toBe("host_cleanup_unresolved");

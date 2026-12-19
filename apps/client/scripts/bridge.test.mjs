@@ -751,6 +751,28 @@ void test("maestro-node.mjs probes the Node directly each minute and appends the
   );
 });
 
+void test("maestro-node.mjs stops a Node seeded during a signal, runs no flow after it and keeps the signal's exit code", () => {
+  const script = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  assert.match(
+    script,
+    /if \(!state\.seeded\) return Promise\.resolve\(\);\s*return \(state\.stopped \?\?=/u,
+    "a stop before seeding is not cached, so the finally stops the seeded Node",
+  );
+  assert.ok(
+    script.indexOf("state.signaled ? undefined : state.seeded") <
+      script.indexOf("setInterval("),
+    "no heartbeat or flow after a signal during seeding",
+  );
+  assert.match(
+    script,
+    /if \(!state\.signaled\) \{\s*\(failed \? process\.stderr : process\.stdout\)\.write\([^]*?process\.exitCode = failed \? 1 : status;\s*\}/u,
+    "a child exiting after a signal prints no second summary and keeps 130 or 143",
+  );
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),
