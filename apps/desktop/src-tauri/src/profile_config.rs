@@ -37,8 +37,10 @@ pub(crate) enum ProfileFile {
 /// that is not absolute names none, so nothing is written under the
 /// launch directory. Every step below the home goes through folder handles
 /// opened without following a link, so a `profiles` or profile folder that
-/// is a link, or becomes one meanwhile, never puts the file outside the
-/// home.
+/// is a link is refused, and a link put in its place later receives
+/// nothing. Right before the draft, both folders must still be at their
+/// names, so one moved after the checks is refused; one moved after that
+/// is not detected, and the file follows it.
 pub(crate) fn ensure_channel_profile(
     home: &Path,
     channel_profile: &str,
@@ -76,6 +78,15 @@ pub(crate) fn ensure_channel_profile(
     if let Some(change) = MEANWHILE.with(std::cell::Cell::take) {
         change(home);
     }
+    // A checked folder moved since, out of the home or not, is refused; one
+    // moved after this point is not detected.
+    still_there(&home_folder, OsStr::new("profiles"), &profiles, home)?;
+    still_there(
+        &profiles,
+        OsStr::new(channel_profile),
+        &folder,
+        &home.join("profiles"),
+    )?;
     let draft = CString::new(format!(
         ".config.toml.{}.{}.draft",
         std::process::id(),
@@ -182,6 +193,39 @@ fn child_folder(parent: &OwnedFd, name: &OsStr, shown: &Path) -> io::Result<Owne
             error
         }
     })
+}
+
+/// Refuses unless `name` in `parent` is, without following a link, still
+/// the folder `held` was opened on. `shown` is the parent's path, for the
+/// message.
+fn still_there(parent: &OwnedFd, name: &OsStr, held: &OwnedFd, shown: &Path) -> io::Result<()> {
+    let c = c_name(name)?;
+    // SAFETY: zeroed is a valid `stat`.
+    let (mut now, mut open) = unsafe {
+        (
+            std::mem::zeroed::<libc::stat>(),
+            std::mem::zeroed::<libc::stat>(),
+        )
+    };
+    // SAFETY: a NUL-terminated name in an open folder, and an open handle.
+    done(unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            c.as_ptr(),
+            &mut now,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    })?;
+    // SAFETY: an open handle.
+    done(unsafe { libc::fstat(held.as_raw_fd(), &mut open) })?;
+    if (now.st_dev, now.st_ino) == (open.st_dev, open.st_ino) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "{} moved while its config.toml was made",
+            shown.join(name).display()
+        )))
+    }
 }
 
 /// Whether anything, a link included, is at `name` in `folder`.
@@ -502,24 +546,42 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&home);
         let _ = fs::remove_dir_all(&elsewhere);
-        // A profile folder replaced by a link after the checks: the file
-        // still lands in the folder that was checked, inside the home.
-        let home = scratch("swapped");
-        fs::create_dir(elsewhere_of(&home)).unwrap();
-        fs::write(home.join("config.toml"), "[log]\nlevel = \"warn\"\n").unwrap();
-        MEANWHILE.with(|change| change.set(Some(swap_profile_folder)));
-        assert!(ensure_channel_profile(&home, "nightly", Some("nightly"), true).is_ok());
-        assert_eq!(
-            fs::read_dir(elsewhere_of(&home)).unwrap().count(),
-            0,
-            "nothing written through the new link"
-        );
-        assert_eq!(
-            fs::read_to_string(home.join("moved").join("config.toml")).unwrap(),
-            "[log]\nlevel = \"warn\"\n"
-        );
-        let _ = fs::remove_dir_all(elsewhere_of(&home));
-        let _ = fs::remove_dir_all(&home);
+        // A checked folder moved away after the checks, a link in its place:
+        // refused, and nothing is written where either now is.
+        for swap in [swap_profile_folder as fn(&Path), swap_profiles_folder] {
+            let home = scratch("swapped");
+            fs::create_dir(elsewhere_of(&home)).unwrap();
+            fs::write(home.join("config.toml"), "[log]\nlevel = \"warn\"\n").unwrap();
+            MEANWHILE.with(|change| change.set(Some(swap)));
+            assert!(ensure_channel_profile(&home, "nightly", Some("nightly"), true).is_err());
+            for folder in [elsewhere_of(&home), moved_of(&home)] {
+                let left: Vec<_> = walk(&folder);
+                assert_eq!(left, Vec::<PathBuf>::new(), "nothing written in {folder:?}");
+            }
+            let _ = fs::remove_dir_all(elsewhere_of(&home));
+            let _ = fs::remove_dir_all(moved_of(&home));
+            let _ = fs::remove_dir_all(&home);
+        }
+    }
+
+    /// The files under `folder`, at any depth.
+    fn walk(folder: &Path) -> Vec<PathBuf> {
+        fs::read_dir(folder)
+            .unwrap()
+            .flat_map(|entry| {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path)
+                } else {
+                    vec![path]
+                }
+            })
+            .collect()
+    }
+
+    /// Where a swap moves the checked folder, beside the home.
+    fn moved_of(home: &Path) -> PathBuf {
+        PathBuf::from(format!("{}-moved", home.display()))
     }
 
     /// The folder a swap points the profile folder at, beside the home.
@@ -527,10 +589,19 @@ mod tests {
         PathBuf::from(format!("{}-elsewhere", home.display()))
     }
 
-    /// Moves the checked profile folder aside and puts a link in its place.
+    /// Moves the checked profile folder out of the home and puts a link in
+    /// its place.
     fn swap_profile_folder(home: &Path) {
         let folder = home.join("profiles").join("nightly");
-        fs::rename(&folder, home.join("moved")).unwrap();
+        fs::rename(&folder, moved_of(home)).unwrap();
+        std::os::unix::fs::symlink(elsewhere_of(home), &folder).unwrap();
+    }
+
+    /// Moves the checked `profiles` folder out of the home and puts a link
+    /// in its place.
+    fn swap_profiles_folder(home: &Path) {
+        let folder = home.join("profiles");
+        fs::rename(&folder, moved_of(home)).unwrap();
         std::os::unix::fs::symlink(elsewhere_of(home), &folder).unwrap();
     }
 }
