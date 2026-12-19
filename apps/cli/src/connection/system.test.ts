@@ -420,6 +420,27 @@ void test("setup on a Node whose usable executor is an approved pi alone is alre
   assert.match(done.out.join(""), /Already set up\.\n$/u);
 });
 
+void test("setup with no usable executor names why it skipped pi too", async () => {
+  const none = fixture({
+    ["connection.system.preview"]: {
+      ...previewOf({ auth: "none", reason: "signed-out" }),
+      includeIntegrations: true,
+      integrations: [{ executor: "pi", reason: "not-on-node-path" }],
+    },
+  });
+  assert.equal(
+    await none.run(["--json", "setup", "--command-id", "command_setup"]),
+    66,
+  );
+  const { error } = JSON.parse(none.errors.join("")) as {
+    readonly error: { readonly message: string };
+  };
+  assert.match(
+    error.message,
+    /; pi not on the Node's PATH; start the Node from a shell that finds it\.$/u,
+  );
+});
+
 void test("connection detect lists pi, and setup plans and confirms its approval", async () => {
   const detect = fixture({
     ["connection.detect"]: {
