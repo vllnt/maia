@@ -86,10 +86,12 @@ try {
           `heartbeat_${String(beats)}`,
         )
         .then((host) => {
+          if (state.stopped) return;
           process.stdout.write(
             `maestro-node.mjs: relay at ${String(seconds)}s (${relay.summary}) ${host}\n`,
           );
         })
+        .catch(Boolean)
         .finally(() => {
           probing = false;
         });

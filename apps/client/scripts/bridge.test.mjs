@@ -679,6 +679,9 @@ void test("home Maestro flow pairs again only when a validation alert proves the
 });
 
 /** The send-state fields: the subflow prints these and no other text. */
+/** What would put a value, UI text or a picture in the public job log. */
+const SEND_STATE_FORBIDDEN =
+  /MAIA_|takeScreenshot|inputText|evalScript|runScript|copyTextFrom/u;
 const SEND_STATE_FIELDS = [
   "Send or Steer button present",
   "Send or Steer button enabled",
@@ -707,7 +710,7 @@ void test("send-message Maestro flow logs fixed send-state fields after input an
   const hide = flow.indexOf("- hideKeyboard");
   const tap = flow.indexOf('- tapOn: "Send message|Steer the running turn"');
   assert.ok(input < state("after-input") && state("after-input") < hide);
-  assert.ok(hide < state("before-tap"));
+  assert.ok(hide < state("before-tap") && state("before-tap") < tap);
   assert.doesNotMatch(
     flow.slice(state("before-tap"), tap),
     /\n- (?!tapOn)/u,
@@ -724,7 +727,7 @@ void test("send-message Maestro flow logs fixed send-state fields after input an
     labels,
     SEND_STATE_FIELDS.map((field) => `send state \${SEND_STATE_AT}: ${field}`),
   );
-  assert.doesNotMatch(subflow, /MAIA_|takeScreenshot|inputText|evalScript/u);
+  assert.doesNotMatch(subflow, SEND_STATE_FORBIDDEN);
 });
 
 void test("maestro-node.mjs probes the Node directly each minute and appends the host reading to the relay line", () => {
@@ -740,6 +743,11 @@ void test("maestro-node.mjs probes the Node directly each minute and appends the
   assert.match(
     script,
     /relay at \$\{String\(seconds\)\}s \(\$\{relay\.summary\}\) \$\{host\}/u,
+  );
+  assert.match(
+    script,
+    /if \(state\.stopped\) return;\s*process\.stdout\.write\(\s*`maestro-node\.mjs: relay at[^`]*`,\s*\);\s*\}\)\s*\.catch\(Boolean\)\s*\.finally\(/u,
+    "no line after the Node stops, and no unhandled rejection",
   );
 });
 

@@ -422,9 +422,11 @@ const PROBE_TIMEOUT_MILLIS = 30_000;
 
 /**
  * The host's one-minute load per CPU and how long the Node took to answer
- * one node.status, as fixed numbers: `host=[load/cpu:0.85 status:12ms]`, or
- * `status:timeout` and `status:failed`. The probe goes to the Node directly,
- * not through the tap, so the relay's counts never include it.
+ * one node.status, as fixed numbers: `host=[load/cpu:0.85 status:12ms]`,
+ * `status:failed:5003ms` (the SDK gives up on node.status after 5 s) or
+ * `status:timeout`. It never rejects, even when `status` throws. The probe
+ * goes to the Node directly, not through the tap, so the relay's counts
+ * never include it.
  */
 export const hostReading = async (
   status: (options: { readonly messageId: string }) => Promise<unknown>,
@@ -433,19 +435,22 @@ export const hostReading = async (
 ) => {
   const load = (loadavg()[0] ?? 0) / availableParallelism();
   const started = performance.now();
+  const elapsed = () => `${String(Math.round(performance.now() - started))}ms`;
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<string>((resolve) => {
     timer = setTimeout(() => {
       resolve("timeout");
-    }, timeoutMillis);
+    }, timeoutMillis).unref();
   });
-  const answered = status({ messageId }).then(
-    () => `${String(Math.round(performance.now() - started))}ms`,
-    () => "failed",
-  );
-  const probe = await Promise.race([answered, timedOut]);
-  clearTimeout(timer);
-  return `host=[load/cpu:${load.toFixed(2)} status:${probe}]`;
+  const answered = Promise.resolve()
+    .then(() => status({ messageId }))
+    .then(elapsed, () => `failed:${elapsed()}`);
+  try {
+    const probe = await Promise.race([answered, timedOut]);
+    return `host=[load/cpu:${load.toFixed(2)} status:${probe}]`;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export const verifySeededRelay = (

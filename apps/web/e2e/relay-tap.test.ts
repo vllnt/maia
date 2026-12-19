@@ -412,23 +412,31 @@ describe("the loopback relay tap", () => {
     }
   });
 
-  it("reads the host's load per CPU and the Node's node.status latency as fixed numbers, and a probe that never answers as a timeout", async () => {
+  it("reads the host's load per CPU and the Node's node.status latency as fixed numbers, a failed or throwing probe with its time, and a probe that never answers as a timeout", async () => {
     const answered = await hostReading(() => Promise.resolve({}), "probe_1");
     const failed = await hostReading(
       () => Promise.reject(new Error("kept out")),
       "probe_2",
     );
+    const thrown = await hostReading(() => {
+      throw new Error("kept out too");
+    }, "probe_3");
     const silent = await hostReading(
       () =>
         new Promise(() => {
           // Never settles, like a Node that stops answering.
         }),
-      "probe_3",
+      "probe_4",
       50,
     );
 
     expect(answered).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:\d+ms\]$/u);
-    expect(failed).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:failed\]$/u);
+    expect(failed).toMatch(
+      /^host=\[load\/cpu:\d+\.\d{2} status:failed:\d+ms\]$/u,
+    );
+    expect(thrown).toMatch(
+      /^host=\[load\/cpu:\d+\.\d{2} status:failed:\d+ms\]$/u,
+    );
     expect(silent).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:timeout\]$/u);
   });
 
