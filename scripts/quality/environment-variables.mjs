@@ -150,6 +150,7 @@ const SOURCE_FOLDERS = ["native", "src", "src-tauri/src"];
 const SKIPPED_FOLDERS = new Set([
   ".test-dist",
   "__fixtures__",
+  "coverage",
   "__tests__",
   "dist",
   "fixtures",
@@ -186,16 +187,24 @@ const sourceFiles = (root, relative) => {
   });
 };
 
-/** @param {string} root @returns {ReadonlyArray<string>} */
+/**
+ * A package's source folders, and every extension's own folder under its
+ * publisher, `extensions/<publisher>/<name>`.
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
 const shippedSourcePaths = (root) => [
-  ...["apps", "packages", "services"].flatMap((group) =>
+  ...["apps", "extensions", "packages", "services"].flatMap((group) =>
     existsSync(join(root, group))
       ? readdirSync(join(root, group), { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
+          .filter(
+            (entry) => entry.isDirectory() && !SKIPPED_FOLDERS.has(entry.name),
+          )
           .flatMap((entry) =>
-            SOURCE_FOLDERS.flatMap((folder) =>
-              sourceFiles(root, `${group}/${entry.name}/${folder}`),
-            ),
+            group === "extensions"
+              ? sourceFiles(root, `${group}/${entry.name}`)
+              : SOURCE_FOLDERS.flatMap((folder) =>
+                  sourceFiles(root, `${group}/${entry.name}/${folder}`),
+                ),
           )
       : [],
   ),

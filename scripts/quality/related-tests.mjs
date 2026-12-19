@@ -53,7 +53,8 @@ const testPattern = /\.test\.(?:[cm]?[jt]sx?)$/u;
 const toolingTestPattern =
   /^(?:scripts\/.+|apps\/(?:cli|client|desktop)\/scripts\/[^/]+)\.test\.mjs$/u;
 const builtOutputPattern = /["'`](?:\.\.\/)+dist\//u;
-const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
+const manifestPattern =
+  /^(?:(?:apps|packages|services)\/[^/]+|extensions)\/package\.json$/u;
 const importPattern =
   /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.{1,2}\/[^"'\n]+)["']/gu;
 const literalPattern =

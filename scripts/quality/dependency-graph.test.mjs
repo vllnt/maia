@@ -11,6 +11,7 @@ import {
   checkDependencyGraph,
   compareGraphs,
   installedIn,
+  isGraphSource,
   readPaths,
   readSpecifiers,
 } from "./dependency-graph.mjs";
@@ -385,4 +386,15 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
 
 void test("the current tree matches the committed baseline", () => {
   assert.deepEqual(checkDependencyGraph({ root: repositoryRoot }).findings, []);
+});
+
+void test("an extension's own files are graph sources; its tests and the package's configs are not", () => {
+  assert.deepEqual(
+    [
+      "extensions/maia/board/views/board.ts",
+      "extensions/maia/board/views/board.test.ts",
+      "extensions/vitest.config.mjs",
+    ].map((path) => isGraphSource(path)),
+    [true, false, false],
+  );
 });

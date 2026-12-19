@@ -494,3 +494,16 @@ void test("a change to a file the CLI's generator names runs the CLI script test
     },
   );
 });
+
+void test("the extensions package is a Vitest package too", () => {
+  const files = {
+    "extensions/package.json": JSON.stringify({
+      scripts: { test: "vitest run maia" },
+    }),
+  };
+  withRepository(files, (root) => {
+    assert.deepEqual(vitestPackages(root, Object.keys(files)), [
+      { directory: "extensions", roots: ["maia"] },
+    ]);
+  });
+});

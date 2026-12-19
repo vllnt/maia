@@ -152,3 +152,13 @@ void test("a workspace's own tooling tests are rewritten by a move, and only gua
   assert.ok(isRewritten("apps/web/scripts/spec-boundary.test.ts"));
   assert.ok(!isRewritten("scripts/quality/path-references.test.mjs"));
 });
+
+void test("a path into an extension's folder is a source path", () => {
+  assert.deepEqual(
+    referencesIn(
+      "docs/extensions.mdx",
+      "extensions/maia/board/views/board.ts, extensions/vitest.config.mjs",
+    ).map(({ path }) => path),
+    ["extensions/maia/board/views/board.ts"],
+  );
+});

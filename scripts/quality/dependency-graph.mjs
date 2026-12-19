@@ -76,7 +76,7 @@ export const computedImportProblems = (path, line) =>
       ];
 
 const sourcePattern =
-  /^(?:apps|packages|services)\/[^/]+\/src\/.+\.[cm]?[jt]sx?$/u;
+  /^(?:(?:apps|packages|services)\/[^/]+\/src|extensions\/[^/]+\/[^/]+)\/.+\.[cm]?[jt]sx?$/u;
 const excludedPattern = /\.(?:spec|test)\.|\/testing\/|\.d\.ts$/u;
 
 /** @param {string} path */
