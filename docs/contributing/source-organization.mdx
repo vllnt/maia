@@ -263,9 +263,12 @@ the next lint steps delete: each file's count of inline ESLint comments, so a ne
 comment in a listed file fails, and the unlinted tool entry files below.
 
 Every tracked JavaScript and TypeScript file must be named by an ESLint target
-(a directory, file or glob) of its package's `lint` script (the root's for
-`scripts/`), outside that command's `--ignore-pattern` globs and outside build
-output. The tool entry files a config may ignore (`eslint.config.mjs`,
+of its package's `lint` script (the root's for `scripts/`) and sit outside build
+output. lint:policy reads a lint script through a closed grammar, so it knows
+exactly what ESLint lints: targets are plain file or directory paths, and the
+only globs are the test-file split, `'<directory>/**/*.test.*'` as a target and
+`--ignore-pattern '**/*.test.*'`. Any other word fails with its fix: put
+exclusions in `eslint.config` ignores, which lint:policy checks. The tool entry files a config may ignore (`eslint.config.mjs`,
 `vitest.config.mjs`, `vitest.runner.mjs` and the generated `expo-env.d.ts` and
 `next-env.d.ts`) count as unlinted, and only those in the baseline's
 `unlintedEntryFiles` list pass. `pnpm lint:policy` names each uncovered file and

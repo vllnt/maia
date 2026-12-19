@@ -11,58 +11,64 @@ import { dirname, join, posix, relative } from "node:path";
 
 /** @typedef {(directory: string) => string | undefined} LintScriptReader */
 
-/** ESLint options whose value is the next word. */
+/**
+ * The closed grammar of an ESLint command in a lint script, so the coverage
+ * check knows what ESLint lints, word for word. Anything else is unreadable and
+ * fails lint:policy: exclusions belong in eslint.config ignores.
+ */
+const flagOptions = new Set(["--cache"]);
 const valueOptions = new Set([
   "--cache-location",
   "--cache-strategy",
-  "--config",
-  "--env",
-  "--ext",
-  "--format",
-  "--global",
-  "--ignore-path",
   "--ignore-pattern",
   "--max-warnings",
-  "--output-file",
-  "--parser",
-  "--parser-options",
-  "--plugin",
-  "--rule",
-  "--rulesdir",
-  "-c",
-  "-f",
-  "-o",
 ]);
+/** A file or directory path: no glob, quote, `./`, `..` or trailing slash. */
+const plainPath = /^(?:\.|[\w@-][\w.@-]*(?:\/(?!\.\.?(?:\/|$))[\w.@-]+)*)$/u;
+/** The one target glob: a plain directory's test files, single-quoted. */
+const testFilesTarget =
+  /^'((?:[\w@-][\w.@-]*\/)*[\w@-][\w.@-]*\/\*\*\/\*\.test\.\*)'$/u;
+/** The one ignore pattern: test files, single-quoted. */
+const testFilesIgnore = "'**/*.test.*'";
 
 /**
- * One ESLint command of a lint script: the targets it lints and the
- * `--ignore-pattern` globs it skips, each relative to the package.
- * @typedef {Readonly<{ ignores: ReadonlyArray<string>; targets: ReadonlyArray<string> }>} EslintRun
+ * One ESLint command of a lint script: the targets it lints, the test-file
+ * globs it skips, and each word outside the grammar.
+ * @typedef {Readonly<{ ignores: ReadonlyArray<string>; targets: ReadonlyArray<string>; unreadable: ReadonlyArray<string> }>} EslintRun
  */
 
 /**
- * A target or ignore pattern as ESLint reads it: quotes, a leading `./` and
- * trailing slashes dropped.
- * @param {string} token
+ * @typedef {Readonly<{ ignores: ReadonlyArray<string>; skip: boolean; targets: ReadonlyArray<string>; unreadable: ReadonlyArray<string> }>} RunParse
  */
-const cleanPattern = (token) => {
-  const bare = token
-    .replaceAll(/^["']|["']$/gu, "")
-    .replace(/^\.\//u, "")
-    .replace(/\/+$/u, "");
-  return bare.length === 0 ? "." : bare;
+
+/**
+ * Reads one word of an ESLint command into the run so far.
+ * @param {RunParse} run @param {string} word @param {string | undefined} next
+ * @returns {RunParse}
+ */
+const readWord = (run, word, next) => {
+  if (run.skip) return { ...run, skip: false };
+  if (flagOptions.has(word)) return run;
+  if (word === "--ignore-pattern") {
+    return next === testFilesIgnore
+      ? { ...run, ignores: [...run.ignores, "**/*.test.*"], skip: true }
+      : {
+          ...run,
+          skip: true,
+          unreadable: [...run.unreadable, `${word} ${next ?? ""}`],
+        };
+  }
+  if (valueOptions.has(word)) {
+    return next === undefined
+      ? { ...run, unreadable: [...run.unreadable, word] }
+      : { ...run, skip: true };
+  }
+  if (plainPath.test(word)) return { ...run, targets: [...run.targets, word] };
+  const glob = testFilesTarget.exec(word)?.[1];
+  return glob === undefined
+    ? { ...run, unreadable: [...run.unreadable, word] }
+    : { ...run, targets: [...run.targets, glob] };
 };
-
-/** @param {ReadonlyArray<string>} options */
-const ignorePatterns = (options) =>
-  options.flatMap((token, position) => {
-    if (token.startsWith("--ignore-pattern=")) {
-      return [cleanPattern(token.slice("--ignore-pattern=".length))];
-    }
-    return options[position - 1] === "--ignore-pattern"
-      ? [cleanPattern(token)]
-      : [];
-  });
 
 /**
  * The ESLint commands of an npm script; a bare `eslint` lints `.`.
@@ -76,42 +82,74 @@ export const eslintRuns = (script) =>
       (token) => token === "eslint" || token.endsWith("/eslint"),
     );
     if (index === -1) return [];
-    const options = tokens.slice(index + 1);
-    const targets = options
-      .filter(
-        (token, position) =>
-          !token.startsWith("-") &&
-          !valueOptions.has(options[position - 1] ?? ""),
-      )
-      .map((token) => cleanPattern(token));
+    const words = tokens.slice(index + 1);
+    /** @type {RunParse} */
+    const empty = { ignores: [], skip: false, targets: [], unreadable: [] };
+    const { ignores, targets, unreadable } = words.reduce(
+      (run, word, position) => readWord(run, word, words[position + 1]),
+      empty,
+    );
     return [
-      {
-        ignores: ignorePatterns(options),
-        targets: targets.length === 0 ? ["."] : targets,
-      },
+      { ignores, targets: targets.length === 0 ? ["."] : targets, unreadable },
     ];
   });
 
+/** The words of a lint script outside the grammar the coverage check reads. @param {string} script */
+export const unreadableLintWords = (script) =>
+  eslintRuns(script).flatMap(({ unreadable }) => unreadable);
+
+const leadingDot = /(^|\/)\./gu;
 /**
- * Whether one ESLint pattern names a package-relative path: a glob that
- * matches it, or a directory or file that holds it.
- * @param {string} pattern @param {string} path
+ * Stands in for a name's leading dot, which ESLint's `*` and `**` reach:
+ * U+E000, a private-use character no path holds.
  */
-const patternNames = (pattern, path) =>
-  /[*?[{]/u.test(pattern)
-    ? posix.matchesGlob(path, pattern)
-    : pattern === "." || path === pattern || path.startsWith(`${pattern}/`);
+const dotStandIn = `$1${String.fromCodePoint(57_344)}`;
 
 /**
- * Whether some ESLint command lints a package-relative path: one of its
- * targets names the path and none of its ignore patterns does.
+ * Whether a glob matches a path as ESLint 9 matches it: `*` and `**` reach
+ * names that start with a dot.
+ * @param {string} path @param {string} glob
+ */
+const globMatches = (path, glob) =>
+  posix.matchesGlob(
+    path.replaceAll(leadingDot, dotStandIn),
+    glob.replaceAll(leadingDot, dotStandIn),
+  );
+
+/**
+ * Whether a target names a package-relative path: the test-file glob, or
+ * a directory or file that holds it.
+ * @param {string} target @param {string} path
+ */
+const targetNames = (target, path) =>
+  target.includes("*")
+    ? globMatches(path, target)
+    : target === "." || path === target || path.startsWith(`${target}/`);
+
+/**
+ * Whether the test-file ignore skips a package-relative path: ESLint skips
+ * a matching file and everything under a matching directory.
+ * @param {string} glob @param {string} path
+ */
+const ignoreNames = (glob, path) => {
+  const segments = path.split("/");
+  return segments.some((_, index) =>
+    globMatches(segments.slice(0, index + 1).join("/"), glob),
+  );
+};
+
+/**
+ * Whether some ESLint command lints a package-relative path: a command the
+ * grammar reads whole, one of whose targets names the path and whose
+ * ignore pattern does not skip it.
  * @param {ReadonlyArray<EslintRun>} runs @param {string} path
  */
 export const lintRunsCover = (runs, path) =>
   runs.some(
-    ({ ignores, targets }) =>
-      targets.some((target) => patternNames(target, path)) &&
-      !ignores.some((pattern) => patternNames(pattern, path)),
+    ({ ignores, targets, unreadable }) =>
+      unreadable.length === 0 &&
+      targets.some((target) => targetNames(target, path)) &&
+      !ignores.some((glob) => ignoreNames(glob, path)),
   );
 
 /**

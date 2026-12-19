@@ -205,43 +205,60 @@ void test("names each tracked source that no lint run covers", () => {
 });
 
 const lintRunProbePaths = [
-  "packages/sdk/scripts/a.test.mjs",
-  "packages/sdk/scripts/build.mjs",
-  "packages/sdk/src/index.ts",
-  "packages/sdk/src/secret/bad.ts",
-  "packages/tool/tool.mjs",
-  "packages/tool/src/index.ts",
-  "packages/web/src/page.tsx",
-  "packages/web/build/page.ts",
-  "packages/node/src/a.ts",
+  "packages/glob/scripts/a.test.mjs",
+  "packages/node/src/.hidden/b.test.ts",
   "packages/node/src/a.test.ts",
+  "packages/node/src/a.ts",
   "packages/node/src/deep/b.test.ts",
+  "packages/sdk/scripts/build.mjs",
+  "packages/sdk/scripts/other.mjs",
+  "packages/sdk/src/index.ts",
+  "packages/web/build/page.ts",
+  "packages/web/src/page.tsx",
 ];
 
 const lintRunProbeManifests = [
   lintManifest("package.json", "eslint scripts --max-warnings 0"),
   lintManifest(
-    "packages/sdk/package.json",
-    "eslint 'scripts/*.test.mjs' ./src --ignore-pattern 'src/secret/**' --max-warnings 0",
+    "packages/glob/package.json",
+    "eslint 'scripts/*.test.mjs' --max-warnings 0",
   ),
-  lintManifest("packages/tool/package.json", "eslint '*.mjs' --max-warnings 0"),
-  lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
   lintManifest(
     "packages/node/package.json",
     "eslint src --ignore-pattern '**/*.test.*' --max-warnings 0 && eslint 'src/**/*.test.*' --max-warnings 0",
   ),
+  lintManifest(
+    "packages/sdk/package.json",
+    "eslint src scripts/build.mjs --max-warnings 0",
+  ),
+  lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
 ];
 
-void test("follows a lint script's globs and ignore patterns", () => {
+void test("reads coverage from the lint script grammar alone", () => {
   assert.deepEqual(
     inspectLintCoverage(lintRunProbePaths, lintRunProbeManifests).map(
       (message) => message.split(":")[0],
     ),
     [
-      "packages/sdk/scripts/build.mjs",
-      "packages/sdk/src/secret/bad.ts",
-      "packages/tool/src/index.ts",
+      "packages/glob/package.json",
+      "packages/sdk/scripts/other.mjs",
       "packages/web/build/page.ts",
+    ],
+  );
+});
+
+void test("names a lint script word outside the grammar and its fix", () => {
+  const findings = inspectLintPolicy([
+    lintManifest(
+      "packages/sdk/package.json",
+      "eslint src '--ignore-pattern' 'src/secret/**' --max-warnings 0",
+    ),
+  ]);
+  assert.deepEqual(
+    findings.filter((message) => message.includes("cannot read exactly")),
+    [
+      "packages/sdk/package.json: lint passes '--ignore-pattern' to ESLint, which lint:policy cannot read exactly; use plain path targets and put exclusions in eslint.config ignores, which lint:policy checks",
+      "packages/sdk/package.json: lint passes 'src/secret/**' to ESLint, which lint:policy cannot read exactly; use plain path targets and put exclusions in eslint.config ignores, which lint:policy checks",
     ],
   );
 });

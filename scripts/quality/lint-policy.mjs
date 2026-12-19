@@ -22,7 +22,11 @@ import {
   listSourcePaths,
 } from "../eslint/source-organization/index.mjs";
 import { checkTestQuality } from "../eslint/test-quality/index.mjs";
-import { eslintRuns, lintRunsCover } from "../hooks/lint-coverage.mjs";
+import {
+  eslintRuns,
+  lintRunsCover,
+  unreadableLintWords,
+} from "../hooks/lint-coverage.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -599,6 +603,12 @@ const inspectLintScript = (path, script) => {
     ...(bypassPattern.test(script)
       ? [finding(path, "lint contains a forbidden bypass")]
       : []),
+    ...unreadableLintWords(script).map((word) =>
+      finding(
+        path,
+        `lint passes ${word} to ESLint, which lint:policy cannot read exactly; use plain path targets and put exclusions in eslint.config ignores, which lint:policy checks`,
+      ),
+    ),
   ];
 };
 
@@ -1178,7 +1188,11 @@ const lintOwner = (path, packages) => {
     owner !== undefined &&
     !outputDirectoryPattern.test(local) &&
     lintRunsCover(owner.runs, local);
-  return { linted, manifest: owner?.manifest ?? "package.json" };
+  return {
+    linted,
+    manifest: owner?.manifest ?? "package.json",
+    readable: owner?.runs.every(({ unreadable }) => unreadable.length === 0),
+  };
 };
 
 /**
@@ -1194,6 +1208,21 @@ const lintPackages = (manifests) =>
       runs: eslintRuns(parseManifest(entry).scripts?.lint ?? ""),
     };
   });
+
+/**
+ * One finding per package whose lint script the grammar cannot read; no
+ * file under it counts as linted.
+ * @param {ReadonlyArray<LintedPackage>} packages
+ */
+const unreadableManifests = (packages) =>
+  packages
+    .filter(({ runs }) => runs.some((run) => run.unreadable.length > 0))
+    .map(({ manifest }) =>
+      finding(
+        manifest,
+        "lint:policy cannot read its lint script exactly, so no file under it counts as linted; use plain path targets and put exclusions in eslint.config ignores",
+      ),
+    );
 
 /**
  * The exceptions to lint coverage, which never grow: each legacy file's
@@ -1217,10 +1246,11 @@ export const inspectLintCoverage = (
   unlintedEntryFiles = new Set(),
 ) => {
   const packages = lintPackages(manifests);
-  return paths
+  const files = paths
     .filter((path) => sourcePattern.test(path) && !unlintedEntryFiles.has(path))
     .flatMap((path) => {
-      const { linted, manifest } = lintOwner(path, packages);
+      const { linted, manifest, readable } = lintOwner(path, packages);
+      if (readable === false) return [];
       if (unlintedEntryPattern.test(path)) {
         return [
           finding(
@@ -1238,6 +1268,7 @@ export const inspectLintCoverage = (
             ),
           ];
     });
+  return [...unreadableManifests(packages), ...files];
 };
 
 /**

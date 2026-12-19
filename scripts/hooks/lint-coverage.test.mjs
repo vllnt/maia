@@ -7,10 +7,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { runCommand } from "../lib/process.mjs";
 
 import {
   eslintRuns,
@@ -21,45 +23,143 @@ import {
   unbuiltDependencies,
 } from "./lint-coverage.mjs";
 
-void test("reads each ESLint command's targets and ignore patterns", () => {
+void test("reads each ESLint command's targets and ignore pattern", () => {
   assert.deepEqual(eslintRuns("eslint src scripts --max-warnings 0"), [
-    { ignores: [], targets: ["src", "scripts"] },
+    { ignores: [], targets: ["src", "scripts"], unreadable: [] },
   ]);
   assert.deepEqual(
     eslintRuns(
-      "pnpm lint:policy && eslint scripts --max-warnings 0 && turbo run lint",
+      "pnpm lint:policy && eslint scripts --max-warnings 0 --cache && turbo run lint",
     ),
-    [{ ignores: [], targets: ["scripts"] }],
+    [{ ignores: [], targets: ["scripts"], unreadable: [] }],
   );
-  assert.deepEqual(eslintRuns("node_modules/.bin/eslint --fix"), [
-    { ignores: [], targets: ["."] },
+  assert.deepEqual(eslintRuns("node_modules/.bin/eslint --max-warnings 0"), [
+    { ignores: [], targets: ["."], unreadable: [] },
   ]);
   assert.deepEqual(eslintRuns("tsc --noEmit"), []);
   assert.deepEqual(
     eslintRuns(
-      "eslint --max-warnings 0 -c eslint.config.mjs ./src/ 'lib/**/*.ts' --ignore-pattern 'src/gen/**' --ignore-pattern=\"*.d.ts\"",
+      "eslint src --ignore-pattern '**/*.test.*' && eslint 'src/**/*.test.*'",
     ),
-    [{ ignores: ["src/gen/**", "*.d.ts"], targets: ["src", "lib/**/*.ts"] }],
+    [
+      { ignores: ["**/*.test.*"], targets: ["src"], unreadable: [] },
+      { ignores: [], targets: ["src/**/*.test.*"], unreadable: [] },
+    ],
   );
 });
 
-void test("lints a path some command targets and does not ignore", () => {
-  const runs = eslintRuns(
-    "eslint src --ignore-pattern '**/*.test.*' && eslint 'src/**/*.test.*' 'scripts/*.mjs'",
-  );
-  /** @type {ReadonlyArray<readonly [string, boolean]>} */
-  const cases = [
-    ["src/a.ts", true],
-    ["src/a.test.ts", true],
-    ["src/deep/b.test.ts", true],
-    ["scripts/build.mjs", true],
-    ["scripts/nested/build.mjs", false],
-    ["scripts/build.ts", false],
-    ["vitest.config.mjs", false],
-  ];
-  cases.forEach(([path, linted]) => {
-    assert.equal(lintRunsCover(runs, path), linted, path);
+/**
+ * Every lint script a review showed ESLint reading differently from a
+ * glob or shell emulation: the grammar rejects each.
+ */
+const outsideGrammar = [
+  "eslint 'scripts/*.test.mjs'",
+  "eslint 'src/**/*.test.ts'",
+  "eslint 'scripts/*.mjs'",
+  "eslint '*.mjs'",
+  "eslint 'src/?.ts' --no-error-on-unmatched-pattern",
+  "eslint ./src",
+  "eslint src/",
+  "eslint src --ignore-pattern 'src/secret/**'",
+  "eslint scripts --ignore-pattern scripts/ignored-probe.mjs",
+  "eslint src --ignore-pattern '**/secret/'",
+  "eslint src --ignore-pattern='**/secret/'",
+  "eslint src --ignore-pattern '**/secret'",
+  "eslint src --ignore-pattern 'src/s*/'",
+  "eslint src --ignore-pattern 'src/s*'",
+  "eslint src --ignore-pattern 'src/{secret,nested}/'",
+  "eslint src --ignore-pattern 'src/[s]ecret/'",
+  "eslint src --ignore-pattern 'src/secret/*'",
+  "eslint src --ignore-pattern 'src/**/deep'",
+  "eslint . --ignore-pattern '*.ts'",
+  "eslint src --ignore-pattern '**/.*'",
+  "eslint src --ignore-pattern 'src/*/bad.ts'",
+  'eslint src "--ignore-pattern=src/secret/**"',
+  "eslint src '--ignore-pattern=src/secret/**'",
+  "eslint src '--ignore-pattern' 'src/secret/**'",
+  'eslint src --ignore-pattern "**/*.test.*"',
+  "eslint src --ignore-pattern '**/secret/' && eslint src/a.ts",
+];
+
+void test("covers nothing a command outside the grammar names", () => {
+  outsideGrammar.forEach((script) => {
+    const runs = eslintRuns(`${script} --max-warnings 0`);
+    assert.notDeepEqual(
+      runs.flatMap(({ unreadable }) => unreadable),
+      [],
+      script,
+    );
+    assert.equal(lintRunsCover(runs.slice(0, 1), "src/secret/bad.ts"), false);
   });
+});
+
+/** Files ESLint 9 and the coverage check must agree on, dot names included. */
+const differentialFiles = [
+  ".dot.mjs",
+  "other/o.mjs",
+  "scripts/.s.test.mjs",
+  "scripts/deep/t.test.mjs",
+  "scripts/s.mjs",
+  "src/.hidden/b.mjs",
+  "src/.hidden/b.test.mjs",
+  "src/a.mjs",
+  "src/a.test.mjs",
+  "src/x.test.d/inner.mjs",
+  "top.mjs",
+];
+
+const differentialScripts = [
+  "eslint src scripts --ignore-pattern '**/*.test.*' --max-warnings 0 && eslint 'src/**/*.test.*' 'scripts/**/*.test.*' --max-warnings 0",
+  "eslint . --max-warnings 0",
+  "eslint src top.mjs --max-warnings 0",
+];
+
+const eslintBin = join(
+  repositoryRoot,
+  "node_modules",
+  "eslint",
+  "bin",
+  "eslint.js",
+);
+
+/** @param {string} root @param {string} script @returns {Array<string>} */
+const eslintLintedFiles = (root, script) =>
+  script.split("&&").flatMap((command) => {
+    const shell = `${command.trim().replace(/^eslint\b/u, `"${process.execPath}" "${eslintBin}"`)} --format json`;
+    const result = runCommand({
+      arguments: ["-c", shell],
+      command: "/bin/sh",
+      cwd: root,
+      timeoutMilliseconds: 60_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = /** @type {Array<{ filePath: string }>} */ (
+      JSON.parse(result.stdout)
+    );
+    return report.map(({ filePath }) => relative(root, filePath));
+  });
+
+void test("agrees with ESLint 9 on the files each accepted script lints", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-lint-differential-"));
+  try {
+    writeFileSync(join(root, "eslint.config.mjs"), "export default [{}];\n");
+    differentialFiles.forEach((path) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), "export {};\n");
+    });
+    differentialScripts.forEach((script) => {
+      const linted = new Set(eslintLintedFiles(root, script));
+      assert.deepEqual(
+        differentialFiles.filter((path) => linted.has(path)),
+        differentialFiles.filter((path) =>
+          lintRunsCover(eslintRuns(script), path),
+        ),
+        script,
+      );
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 void test("lints a staged file exactly when CI lints it", () => {
