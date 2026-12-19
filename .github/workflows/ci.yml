@@ -1014,9 +1014,7 @@ jobs:
   # The Desktop crate's own tests, on macOS, where its build script also
   # compiles the Objective-C helpers Linux skips. The root Cargo workspace
   # excludes the crate, so no other job builds it before a release. It runs
-  # when the crate, the Rust toolchain or this file change, Desktop alone
-  # too. The context the crate compiles embeds the web export, which no
-  # test reads: a placeholder page stands in for it.
+  # when the crate, the Rust toolchain or this file change.
   desktop-native:
     name: Desktop crate tests (macOS)
     needs: scope
@@ -1055,8 +1053,9 @@ jobs:
           set -o pipefail
           log="$RUNNER_TEMP/desktop-tests.log"
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml 2>&1 | tee "$log"
-          names=$(awk '/#\[test\]/ { getline; sub(/^ *fn /, ""); sub(/\(.*/, ""); print }' apps/desktop/src-tauri/src/profile_config.rs)
+          names=$(awk '/^ *#\[test\]/ { t = 1 } t && /^ *fn / { sub(/^ *fn /, ""); sub(/\(.*/, ""); print; t = 0 }' apps/desktop/src-tauri/src/profile_config.rs)
           [ -n "$names" ] || { echo "::error::No profile_config test found."; exit 1; }
+          ! grep -E '^test profile_config::.* ignored$' "$log" || { echo "::error::A profile_config test was ignored."; exit 1; }
           for name in $names; do
             grep -qxF "test profile_config::tests::$name ... ok" "$log" || { echo "::error::profile_config test $name did not pass."; exit 1; }
           done

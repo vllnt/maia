@@ -64,10 +64,7 @@ pub(crate) fn ensure_channel_profile(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos())
     ));
-    if let Err(error) = write_private(&draft, &text) {
-        let _ = fs::remove_file(&draft);
-        return Err(error);
-    }
+    write_private(&draft, &text)?;
     // Linking fails when the name was taken meanwhile, so a file another
     // process wrote first is kept, never overwritten.
     let linked = fs::hard_link(&draft, &path);
@@ -99,8 +96,13 @@ fn write_private(path: &Path, text: &[u8]) -> io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    file.write_all(text)?;
-    file.sync_all()
+    // Only a draft this call created is removed: a name taken before the
+    // open belongs to someone else.
+    file.write_all(text)
+        .and_then(|()| file.sync_all())
+        .inspect_err(|_| {
+            let _ = fs::remove_file(path);
+        })
 }
 
 #[cfg(test)]
@@ -223,20 +225,20 @@ mod tests {
 
     #[test]
     fn a_relative_or_empty_home_is_not_provisioned() {
-        let profile = "relative-home-test";
-        for home in ["", "relative-home-test-root"] {
-            let result = ensure_channel_profile(Path::new(home), profile, Some(profile), true);
-            let written = Path::new(home).join("profiles").join(profile);
+        // A profile name and a folder this run alone owns: a failed guard
+        // writes only there, so the cleanup never touches anything else.
+        let profile = format!("relative-home-test-{}", std::process::id());
+        let target = scratch("relative-home");
+        let relative = PathBuf::from("../".repeat(64)).join(target.strip_prefix("/").unwrap());
+        assert!(relative.is_relative());
+        for home in [PathBuf::new(), relative] {
+            let result = ensure_channel_profile(&home, &profile, Some(&profile), true);
+            let written = home.join("profiles").join(&profile);
             let leaked = written.exists();
-            let _ = fs::remove_dir_all(if home.is_empty() {
-                written
-            } else {
-                PathBuf::from(home)
-            });
-            // Left only when the guard failed, and removed only while empty.
-            let _ = fs::remove_dir("profiles");
+            let _ = fs::remove_dir_all(&written);
             assert_eq!(result.unwrap(), ProfileFile::NotManaged, "home {home:?}");
-            assert!(!leaked, "home {home:?} wrote under the launch directory");
+            assert!(!leaked, "home {home:?} wrote a profile folder");
         }
+        let _ = fs::remove_dir_all(&target);
     }
 }

@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -105,29 +105,50 @@ const failFirstUpload = Effect.gen(function* () {
 
 type Prepare = (root: string, profile: string) => Promise<void>;
 
-/** The profile's own `config.toml`; `absent` when it has none, and any other failure fails the test. */
-const readConfig = (profile: string) =>
-  readFile(join(profile, "config.toml"), "utf8").catch((error: unknown) => {
+/** `fallback` when the error says the path is missing; any other failure fails the test. */
+const whenMissing =
+  <T>(fallback: T) =>
+  (error: unknown): T => {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return "absent";
+      return fallback;
     throw error;
-  });
+  };
+
+/** The profile's own `config.toml`: `absent` when missing, `a folder` when a folder holds the name. */
+const readConfig = (profile: string) =>
+  readFile(join(profile, "config.toml"), "utf8").catch((error: unknown) =>
+    error instanceof Error && "code" in error && error.code === "EISDIR"
+      ? "a folder"
+      : whenMissing("absent")(error),
+  );
 
 /** Whether a path exists, without following a link. @param path */
 const exists = (path: string) =>
-  lstat(path).then(
-    () => true,
-    () => false,
+  lstat(path).then(() => true, whenMissing(false));
+
+/** Uploads, verifies and activates `plan`, answering Maia's refusal or `none`. */
+const install = (plan: Effect.Success<typeof planFirstInstall>) =>
+  withInstallLock({ ...plan.lock, root: plan.root }, (nonce) =>
+    uploadRelease(plan, nonce).pipe(
+      Effect.andThen(verifyRelease(plan, nonce)),
+      Effect.andThen(activateRelease(plan, nonce)),
+    ),
+  ).pipe(
+    Effect.match({
+      onFailure: (error) => error.detail,
+      onSuccess: () => "none",
+    }),
   );
 
 /**
  * A first install on a host of its own: a failed upload leaves the seed
  * manifest, `prepare` changes the root, then the install runs again and
- * activates the release. Answers Maia's refusal (`none` on success),
- * whether `current` names a release, whether systemd restarted the Node,
- * and the profile's own file.
+ * activates the release. With `again`, a reinstall of the same release
+ * follows over what `again` leaves. Answers the last activation's refusal
+ * (`none` on success), whether `current` names a release, whether systemd
+ * restarted the Node, and the profile's own file.
  */
-const firstInstallOver = async (prepare: Prepare) => {
+const firstInstallOver = async (prepare: Prepare, again?: Prepare) => {
   const fresh = await makeTestHome();
   const root = join(fresh.home, ".maia");
   const profile = join(root, "profiles", PROFILE);
@@ -139,24 +160,22 @@ const firstInstallOver = async (prepare: Prepare) => {
         yield* Effect.promise(() => prepare(root, profile));
         const plan = yield* planFirstInstall;
         expect(plan.mode).toBe("install");
-        const refusal = yield* withInstallLock(
-          { ...plan.lock, root: plan.root },
-          (nonce) =>
-            uploadRelease(plan, nonce).pipe(
-              Effect.andThen(verifyRelease(plan, nonce)),
-              Effect.andThen(activateRelease(plan, nonce)),
-            ),
-        ).pipe(
-          Effect.match({
-            onFailure: (error) => error.detail,
-            onSuccess: () => "none",
-          }),
-        );
+        const first = yield* install(plan);
+        const refusal =
+          again === undefined
+            ? first
+            : yield* Effect.gen(function* () {
+                expect(first).toBe("none");
+                yield* Effect.promise(() => again(root, profile));
+                const next = yield* planFirstInstall;
+                expect(next.mode).toBe("reinstall");
+                return yield* install(next);
+              });
         return yield* Effect.promise(async () => {
           const calls = await readFile(
             join(fresh.home, "systemctl.log"),
             "utf8",
-          ).catch(() => "");
+          ).catch(whenMissing(""));
           return {
             config: await readConfig(profile),
             refusal,
@@ -167,7 +186,7 @@ const firstInstallOver = async (prepare: Prepare) => {
       }),
     );
   } finally {
-    // The unreadable-state case leaves a folder rm cannot list.
+    // The unreadable-state cases leave a folder rm cannot list.
     await chmod(join(profile, "state"), 0o700).catch(() => false);
     await removeTestHome(fresh);
   }
@@ -177,6 +196,8 @@ const UNREADABLE =
   "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.";
 const NOT_CREATED =
   "The new profile's config.toml could not be created; the release was not switched.";
+const NOT_FILE =
+  "The profile's config.toml is not a regular file, so its Node could not read it; the release was not switched.";
 
 /** A host whose `ln` cannot make a profile's `config.toml`, as on a file system without hard links. */
 const FAILING_LN = `#!/bin/sh
@@ -184,6 +205,27 @@ for last; do :; done
 case "$last" in */config.toml) exit 1 ;; esac
 exec /bin/ln "$@"
 `;
+
+/** A host where a folder takes the name of a profile's `config.toml` right before the link, which then lands inside it. */
+const FOLDER_FIRST_LN = `#!/bin/sh
+for last; do :; done
+case "$last" in */config.toml) mkdir "$last" ;; esac
+exec /bin/ln "$@"
+`;
+
+/** Writes `script` as the test home's `ln`, first on its PATH. */
+const shimLn = async (root: string, script: string) => {
+  const ln = join(dirname(root), "bin", "ln");
+  await writeFile(ln, script);
+  await chmod(ln, 0o755);
+};
+
+/** A state folder the profile's user cannot list, holding a hidden file. */
+const unlistableState: Prepare = async (_root, profile) => {
+  await mkdir(join(profile, "state"), { mode: 0o700, recursive: true });
+  await writeFile(join(profile, "state", ".history"), "");
+  await chmod(join(profile, "state"), 0o111);
+};
 
 type Outcome = Awaited<ReturnType<typeof firstInstallOver>>;
 
@@ -195,9 +237,9 @@ const started = (config: string): Outcome => ({
   switched: true,
 });
 
-/** A first install that refused before the switch, leaving no file. */
-const refused = (refusal: string): Outcome => ({
-  config: "absent",
+/** A first install that refused before the switch, leaving `config`. */
+const refused = (refusal: string, config = "absent"): Outcome => ({
+  config,
   refusal,
   restarted: false,
   switched: false,
@@ -240,26 +282,50 @@ const roots: readonly (readonly [string, Prepare, Outcome])[] = [
     started("not toml ["),
   ],
   [
-    "a state folder that cannot be listed, holding a hidden file",
+    "a state folder whose one entry is named by a newline",
     async (_root, profile) => {
       await mkdir(join(profile, "state"), { mode: 0o700, recursive: true });
-      await writeFile(join(profile, "state", ".history"), "");
-      await chmod(join(profile, "state"), 0o111);
+      await writeFile(join(profile, "state", "\n"), "");
     },
+    started("absent"),
+  ],
+  [
+    "a state folder that cannot be listed, holding a hidden file",
+    unlistableState,
     refused(UNREADABLE),
   ],
   [
     "a host where the file cannot be linked in",
-    async (root) => {
-      const ln = join(dirname(root), "bin", "ln");
-      await writeFile(ln, FAILING_LN);
-      await chmod(ln, 0o755);
-    },
+    (root) => shimLn(root, FAILING_LN),
     refused(NOT_CREATED),
+  ],
+  [
+    "a folder already at the file's name",
+    async (_root, profile) => {
+      await mkdir(join(profile, "config.toml"), { recursive: true });
+    },
+    refused(NOT_FILE, "a folder"),
+  ],
+  [
+    "a host where a folder takes the file's name before the link",
+    (root) => shimLn(root, FOLDER_FIRST_LN),
+    refused(NOT_CREATED, "a folder"),
   ],
 ];
 
 describe("remote install and a named profile's config.toml", () => {
+  it("a reinstall over a state folder that cannot be listed seeds nothing and succeeds, as an upgrade or a rollback would", async () => {
+    expect(
+      await firstInstallOver(
+        () => Promise.resolve(),
+        async (root, profile) => {
+          await rm(join(profile, "config.toml"));
+          await unlistableState(root, profile);
+        },
+      ),
+    ).toEqual(started("absent"));
+  });
+
   it.each(roots)(
     "a first install over %s ends as expected",
     async (_name, prepare, expected) => {

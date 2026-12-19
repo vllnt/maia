@@ -2,14 +2,20 @@ import { randomBytes } from "node:crypto";
 import {
   closeSync,
   existsSync,
+  fchmodSync,
   linkSync,
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+
+import { withLock } from "./ports.mjs";
 
 /** @typedef {Readonly<{ maiaHome: string; profile: string }>} ProfileHome a Maia home and the profile a dev or lab Node runs as */
 
@@ -90,15 +96,42 @@ export const ensureProfileConfig = (target) => {
   return path;
 };
 
-/** Sets one `[node]` key of the profile's `config.toml` to a TOML literal, creating what is missing (`ensureProfileConfig`); answers whether the file changed, since a Node reads it at start. @param {ProfileHome} target @param {string} key @param {string} value */
+/**
+ * Sets one `[node]` key of the profile's `config.toml` to a TOML literal,
+ * creating what is missing (`ensureProfileConfig`); answers whether the file
+ * changed, since a Node reads it at start. Under the file's lock it reads the
+ * file afresh, so two writers never lose each other's keys, and renames a
+ * complete draft over it, so a failed write changes no byte of it. The file
+ * keeps its mode; a new one is private to the user.
+ * @param {ProfileHome} target @param {string} key @param {string} value
+ * @returns {boolean}
+ */
 export const writeNodeSetting = (target, key, value) => {
   mkdirSync(target.maiaHome, { mode: 0o700, recursive: true });
   const path = ensureProfileConfig(target);
-  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-  const next = withNodeSetting(text, key, value);
-  if (next === text) return false;
-  writeFileSync(path, next, { mode: 0o600 });
-  return true;
+  return withLock(`${path}.lock`, (held) => {
+    const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const next = withNodeSetting(text, key, value);
+    if (next === text) return false;
+    // The real file, so a linked config.toml stays a link.
+    const file = existsSync(path) ? realpathSync(path) : path;
+    const draft = `${file}.${randomBytes(6).toString("hex")}.draft`;
+    const descriptor = openSync(draft, "wx", 0o600);
+    try {
+      try {
+        if (existsSync(file))
+          fchmodSync(descriptor, statSync(file).mode & 0o7777);
+        writeFileSync(descriptor, next);
+      } finally {
+        closeSync(descriptor);
+      }
+      if (!held()) return writeNodeSetting(target, key, value);
+      renameSync(draft, file);
+      return true;
+    } finally {
+      rmSync(draft, { force: true });
+    }
+  });
 };
 
 /**

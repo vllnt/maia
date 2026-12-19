@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -10,7 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, URL } from "node:url";
 
 import {
   ensureProfileConfig,
@@ -170,6 +176,85 @@ void test("a profile's existing file is never replaced, valid or not, and the de
       join(home, "config.toml"),
     );
     assert.deepEqual(readdirSync(join(home, "profiles")), ["dev"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const WRITER = fileURLToPath(new URL("node-config.mjs", import.meta.url));
+
+/** A Node program that sets `port_range` in `home`'s default profile. @param {string} home */
+const setRangeIn = (home) =>
+  `import { writeNodePortRange } from ${JSON.stringify(WRITER)};
+writeNodePortRange({ maiaHome: ${JSON.stringify(home)}, profile: "default" }, ${JSON.stringify(RANGE)});`;
+
+void test("a write that fails partway leaves the file's every byte and no draft", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
+  try {
+    const home = join(root, "maia-home");
+    mkdirSync(home, { mode: 0o700 });
+    const path = join(home, "config.toml");
+    const settings = `[runtime]\nroot = "/srv/project"\n# ${"x".repeat(4096)}\n`;
+    writeFileSync(path, settings, { mode: 0o600 });
+    // A file size limit of one block makes the write fail with EFBIG.
+    const failed = spawnSync(
+      "/bin/sh",
+      [
+        "-c",
+        `trap '' XFSZ; ulimit -f 1; exec "$0" --input-type=module -e "$1"`,
+        process.execPath,
+        setRangeIn(home),
+      ],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /EFBIG/u);
+    assert.equal(readFileSync(path, "utf8"), settings);
+    assert.deepEqual(readdirSync(home), ["config.toml"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** A writer of `home`'s default profile started while another holds the lock. @param {string} home */
+const writerBehindLock = (home) => {
+  const path = join(home, "config.toml");
+  mkdirSync(`${path}.lock`);
+  const writer = spawn(
+    process.execPath,
+    ["--input-type=module", "-e", setRangeIn(home)],
+    { stdio: "inherit" },
+  );
+  return { exited: once(writer, "exit"), writer };
+};
+
+void test("a writer waits for another's lock, then keeps its keys and the file's mode", async () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
+  try {
+    const home = join(root, "maia-home");
+    mkdirSync(home, { mode: 0o700 });
+    const path = join(home, "config.toml");
+    writeFileSync(path, "[node]\nmax_load_per_cpu = 1\n");
+    chmodSync(path, 0o640);
+    const { exited, writer } = writerBehindLock(home);
+    await delay(1500);
+    assert.notEqual(
+      typeof writer.exitCode,
+      "number",
+      "the writer waits for the lock",
+    );
+    assert.equal(readFileSync(path, "utf8"), "[node]\nmax_load_per_cpu = 1\n");
+    // The holder's own update, then its unlock.
+    writeFileSync(path, '[node]\nmax_load_per_cpu = 1\npanel_origin = "x"\n');
+    rmSync(`${path}.lock`, { recursive: true });
+    const [code] = await exited;
+    assert.equal(code, 0);
+    assert.equal(
+      readFileSync(path, "utf8"),
+      `[node]\n${LINE}\nmax_load_per_cpu = 1\npanel_origin = "x"\n`,
+    );
+    assert.equal(statSync(path).mode & 0o777, 0o640);
+    assert.deepEqual(readdirSync(home), ["config.toml"]);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -3026,7 +3027,7 @@ const profileConfigTests = () =>
         import.meta.url,
       ),
       "utf8",
-    ).matchAll(/#\[test\]\s+fn ([a-z_]+)\(/gu),
+    ).matchAll(/#\[test\]\s+fn ([a-z0-9_]+)\(/gu),
   ].map(([, name]) => String(name));
 
 void test("the Desktop crate job builds the real web export before Cargo and writes no stand-in", () => {
@@ -3074,4 +3075,37 @@ void test("the Desktop crate job passes only when each test the module defines p
   assert.equal(status(passedTests([...rest, "another_test"])), 1);
   const ignored = `test profile_config::tests::${first} ... ignored`;
   assert.equal(status([...passedTests(rest), ignored]), 1);
+  // Every named test passed, and cargo ignored one the module does not name.
+  const extra = "test profile_config::tests::extra ... ignored";
+  assert.equal(status([...passedTests(names), extra]), 1);
+});
+
+/** Runs the Desktop test step in `root`, with a stand-in `cargo` printing `output`. @param {string} root @param {ReadonlyArray<string>} output */
+const desktopStepIn = (root, output) => {
+  writeFileSync(`${root}/cargo`, '#!/bin/sh\nprintf "%s\\n" "$CARGO_OUTPUT"\n');
+  chmodSync(`${root}/cargo`, 0o755);
+  return spawnSync("bash", ["-e", "-c", String(desktopTestStep().run)], {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      ["CARGO_OUTPUT"]: output.join("\n"),
+      ["PATH"]: `${root}:${env.PATH ?? ""}`,
+      ["RUNNER_TEMP"]: root,
+    },
+  }).status;
+};
+
+void test("the Desktop crate job finds a test's name past its other attributes and comments", (context) => {
+  const root = mkdtempSync(`${tmpdir()}/desktop-names-`);
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const source = `${root}/apps/desktop/src-tauri/src`;
+  mkdirSync(source, { recursive: true });
+  writeFileSync(
+    `${source}/profile_config.rs`,
+    "#[test]\n#[allow(dead_code)]\n// why\n\nfn alpha() {}\n\n    #[test]\n    fn beta() {}\n",
+  );
+  assert.equal(desktopStepIn(root, passedTests(["alpha", "beta"])), 0);
+  assert.equal(desktopStepIn(root, passedTests(["beta"])), 1);
 });

@@ -78,6 +78,8 @@ const REFUSALS = {
     "install.json changed since the probe; run the command again.",
   profileConfigFailed:
     "The new profile's config.toml could not be created; the release was not switched.",
+  profileConfigNotFile:
+    "The profile's config.toml is not a regular file, so its Node could not read it; the release was not switched.",
   profileStateUnreadable:
     "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.",
   releaseCorrupt:
@@ -634,16 +636,19 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
 ];
 
 /**
- * Gives a new named profile its own empty `config.toml`, private to the
- * user (the prologue's umask). A profile is new while its state folder
- * lists empty and the home has no `config.toml` whose settings, such as
- * another `runtime.root`, the profile could be reading. The test reads
- * state, not the plan's mode: a profile that ever ran gets nothing in any
- * mode, and a retry after an interruption still finds the profile new. The
- * link in fails when a file holds the name, so an existing one is never
- * replaced; a concurrent writer's file counts as made. When `ls` cannot
- * list the state folder, or `ln` cannot make the file, the script refuses
- * before it switches the release.
+ * Gives the named profile of a first install its own empty `config.toml`,
+ * private to the user (the prologue's umask), so an upgrade, a reinstall
+ * or a rollback never runs it and its refusals never reach their recovery.
+ * The profile is new while its state folder lists empty and the home has
+ * no `config.toml` whose settings, such as another `runtime.root`, the
+ * profile could be reading; a retry after an interrupted first install
+ * still finds it new. The link in fails when a file holds the name, so an
+ * existing one is never replaced. Whatever the link did, the name has to
+ * hold a regular file, a concurrent writer's counting as made. When `ls`
+ * cannot list the state folder, or the name holds no regular file, the
+ * script refuses before it switches the release; so does a folder or
+ * other non-regular file already at the name, which its Node could not
+ * read.
  */
 const profileConfig = (
   service: ServiceLocation,
@@ -656,14 +661,17 @@ const profileConfig = (
         `profile_state=${shellQuote(`${service.workingDirectory}/state`)}`,
         'no_link "$config" "$config.maia-new"',
         'if [ ! -e "$config" ] && [ ! -e "$root/config.toml" ]; then',
-        `  entries=$(ls -A "$profile_state") || ${refuse("profileStateUnreadable")}`,
-        '  if [ -z "$entries" ]; then',
+        // The marker keeps an entry named by newlines from reading as none.
+        `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
+        '  if [ "$entries" = . ]; then',
         '    rm -f "$config.maia-new"',
         '    : > "$config.maia-new"',
-        `    ln "$config.maia-new" "$config" 2>/dev/null || { [ -f "$config" ] && [ ! -L "$config" ]; } || { rm -f "$config.maia-new"; ${refuse("profileConfigFailed")}; }`,
+        '    ln "$config.maia-new" "$config" 2>/dev/null || :',
+        `    { [ -f "$config" ] && [ ! -L "$config" ]; } || { rm -f "$config.maia-new"; ${refuse("profileConfigFailed")}; }`,
         '    rm -f "$config.maia-new"',
         "  fi",
         "fi",
+        `{ [ ! -e "$config" ] || [ -f "$config" ]; } || ${refuse("profileConfigNotFile")}`,
       ];
 
 /**
@@ -671,14 +679,10 @@ const profileConfig = (
  * restart. It stays until a restart succeeds, so a retry after a failure
  * between the change and the restart still restarts the Node.
  */
-const restartState = (
-  service: ServiceLocation,
-  profile: string,
-): readonly string[] => [
+const restartState = (service: ServiceLocation): readonly string[] => [
   `no_link "$root/profiles" ${shellQuote(service.workingDirectory)} ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `mkdir -p ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `chmod 700 ${shellQuote(service.workingDirectory)} "$root/run"`,
-  ...profileConfig(service, profile),
   `pending=${shellQuote(`${service.workingDirectory}/.restart-pending`)}`,
   `ledger=${shellQuote(`${service.workingDirectory}/${CRASH_LEDGER}`)}`,
   'no_link "$pending"',
@@ -768,6 +772,16 @@ const knownReleases = (
   ]),
 ];
 
+/** What an activation needs: the locked install, its manifest and unit, and the release running now. */
+type ActivateStep = LockedStep & {
+  readonly description: string;
+  /** A first install's activation, the one that may seed the profile's `config.toml`. */
+  readonly firstInstall?: boolean;
+  readonly manifest: InstallManifest;
+  readonly running?: RunningRelease;
+  readonly service: ServiceDefinition;
+};
+
 /**
  * Points the service at one release in three stages, so the unit, the bridge
  * and `current` never name different releases:
@@ -785,14 +799,7 @@ const knownReleases = (
  * run with the same release changes nothing; a running helper unit keeps
  * running, and a stopped one starts.
  */
-export const renderActivateScript = (
-  step: LockedStep & {
-    readonly description: string;
-    readonly manifest: InstallManifest;
-    readonly running?: RunningRelease;
-    readonly service: ServiceDefinition;
-  },
-): string => {
+export const renderActivateScript = (step: ActivateStep): string => {
   const release = activeRelease(step.manifest);
   const running = step.running ?? { id: release.id, service: step.service };
   return [
@@ -800,7 +807,10 @@ export const renderActivateScript = (
     ...verifyInstalled(release),
     ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),
-    ...restartState(step.service, step.manifest.profile),
+    ...restartState(step.service),
+    ...(step.firstInstall === true
+      ? profileConfig(step.service, step.manifest.profile)
+      : []),
     ...writeHelperUnit(step.service, step.description),
     ...writeReleaseLaunch(running.service, running.id),
     ...startLink(running.id),
