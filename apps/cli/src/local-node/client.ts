@@ -120,20 +120,20 @@ const testDiscoveryOptions = (
  * the profile's Node keeps its socket, token and descriptor, and the test
  * options of `testDiscoveryOptions`.
  */
-const cliDiscoveryOptions: Effect.Effect<
-  NodeApiEffectDiscoveryOptions,
-  unknown
-> = Effect.promise(() => import("./runtime-root.js")).pipe(
-  Effect.flatMap((module) => module.configuredRuntimeRoot),
-  Effect.flatMap((runtimeRoot) =>
-    Effect.map(testDiscoveryOptions(runtimeRoot), (options) => ({
-      ...options,
-      ...(runtimeRoot === undefined
-        ? {}
-        : { runtimeRootOverride: runtimeRoot }),
-    })),
-  ),
-);
+const cliDiscoveryOptions = (
+  profile?: string,
+): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
+  Effect.promise(() => import("./runtime-root.js")).pipe(
+    Effect.flatMap((module) => module.configuredRuntimeRoot(profile)),
+    Effect.flatMap((runtimeRoot) =>
+      Effect.map(testDiscoveryOptions(runtimeRoot), (options) => ({
+        ...options,
+        ...(runtimeRoot === undefined
+          ? {}
+          : { runtimeRootOverride: runtimeRoot }),
+      })),
+    ),
+  );
 
 /** The SDK's discovery of this machine's Node. */
 export const connectLocalNode: CliNodeConnector = (options) =>
@@ -650,7 +650,7 @@ const completeOperation = <TValue>(
 const discoveryOptionsOf = (
   source: CliNodeOperationsOptions["discoveryOptions"],
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> => {
-  if (source === undefined) return cliDiscoveryOptions;
+  if (source === undefined) return cliDiscoveryOptions();
   return Effect.isEffect(source) ? source : Effect.succeed(source);
 };
 
@@ -871,7 +871,7 @@ export const makeCliNodeOperations = (
 export const discoveryOptionsFor = (
   profile: string | undefined,
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
-  Effect.map(cliDiscoveryOptions, (options) => ({
+  Effect.map(cliDiscoveryOptions(profile), (options) => ({
     ...options,
     ...(profile === undefined ? {} : { profile }),
   }));

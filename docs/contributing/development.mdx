@@ -309,7 +309,7 @@ any name (`process.env.X`, `process.env["X"]`, `Config.*("X")`, Rust
 `env::var("X")` and C `getenv("X")`). It compares each with the lists in the
 script. A finding names the file, the line and the rule, and an unclassified
 read names the fix: add a config key in `packages/agent/src/config/schema.ts`
-and read it with `readMaiaConfig`.
+and read it with `readProfileConfig`.
 
 | Rule                | What the check requires                                                                                                                                                                                                                                           |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

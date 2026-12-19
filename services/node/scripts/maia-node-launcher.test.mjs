@@ -50,17 +50,21 @@ const writeConfig = ({ root }, text) => {
   writeFileSync(join(home, "config.toml"), text);
 };
 
-/** @param {{ root: string; state: string }} staged @param {Record<string, string>} [extra] */
-const start = ({ root, state }, extra = {}) => {
-  const result = spawnSync(process.execPath, [join(root, "maia-node.mjs")], {
-    encoding: "utf8",
-    env: {
-      ...extra,
-      ["HOME"]: join(root, "home"),
-      ["PATH"]: process.env.PATH ?? "",
-      ["XDG_STATE_HOME"]: state,
+/** @param {{ root: string; state: string }} staged @param {Record<string, string>} [extra] @param {ReadonlyArray<string>} [arguments_] */
+const start = ({ root, state }, extra = {}, arguments_ = []) => {
+  const result = spawnSync(
+    process.execPath,
+    [join(root, "maia-node.mjs"), ...arguments_],
+    {
+      encoding: "utf8",
+      env: {
+        ...extra,
+        ["HOME"]: join(root, "home"),
+        ["PATH"]: process.env.PATH ?? "",
+        ["XDG_STATE_HOME"]: state,
+      },
     },
-  });
+  );
   return {
     cache: result.stdout.trim(),
     status: result.status,
@@ -116,6 +120,33 @@ test("runtime.root moves the cache into that folder, as the Node keeps every fil
   expect(run).toMatchObject({ status: 0, stderr: "" });
   expect(run.cache.startsWith(join(root, "compile-cache"))).toBe(true);
   expect(() => statSync(staged.cache)).toThrow();
+});
+
+test("a named profile's own runtime.root moves the cache, and one without a file keeps the home's", () => {
+  const staged = stage();
+  const shared = join(staged.root, "shared-root");
+  const own = join(staged.root, "own-root");
+  writeConfig(staged, `[runtime]\nroot = ${JSON.stringify(shared)}\n`);
+  const profile = join(staged.root, "home", ".maia", "profiles", "b");
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(
+    join(profile, "config.toml"),
+    `[runtime]\nroot = ${JSON.stringify(own)}\n`,
+  );
+  const ownCache = join(own, "compile-cache");
+  expect(start(staged, {}, ["--profile", "b"]).cache).toMatch(
+    new RegExp(`^${ownCache}`, "u"),
+  );
+  expect(start(staged, { ["MAIA_PROFILE"]: "b" }).cache).toMatch(
+    new RegExp(`^${ownCache}`, "u"),
+  );
+  expect(start(staged, {}, ["--profile", "c"]).cache).toMatch(
+    new RegExp(`^${join(shared, "compile-cache")}`, "u"),
+  );
+  // remote install's --profile names the remote target, not this process.
+  expect(
+    start(staged, {}, ["remote", "install", "--local", "--profile", "b"]).cache,
+  ).toMatch(new RegExp(`^${join(shared, "compile-cache")}`, "u"));
 });
 
 test.each([

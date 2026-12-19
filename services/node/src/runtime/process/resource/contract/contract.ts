@@ -562,7 +562,8 @@ export type RegisteredProcessResourceLaunchRequest =
 
 export type ManagedProcessInput = {
   readonly close: Effect.Effect<void, NodeRuntimeError>;
-  readonly write: (chunk: Uint8Array) => Effect.Effect<void, NodeRuntimeError>;
+  /** Takes bytes of any length; another write never lands between them. */
+  readonly write: (bytes: Uint8Array) => Effect.Effect<void, NodeRuntimeError>;
 };
 
 export type ManagedTerminalIdentity = {
