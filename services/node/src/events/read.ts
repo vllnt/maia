@@ -12,6 +12,7 @@ import {
 import { Schema } from "effect";
 
 import {
+  authenticClaims,
   type CursorFilter,
   filterDigest,
   mintCursor,
@@ -131,6 +132,31 @@ const filterOf = (parameters: EventsReadParameters): CursorFilter => ({
   ...(parameters.subject === undefined ? {} : { subject: parameters.subject }),
 });
 
+/** Where a cursor starts a read; an expired one keeps its position aside, since its time alone ran out. */
+const cursorStart = (
+  context: EventsReadContext,
+  since: string,
+  digest: string,
+): Start => {
+  const check = verifyCursor(context.key, since, { digest, now: context.now });
+  if (check.ok) {
+    const { epoch, node, seq } = check.claims;
+    return { after: BigInt(seq), claims: { epoch, node } };
+  }
+  if (check.reason === "invalid_cursor") return { fault: "invalid" };
+  const claims = authenticClaims(context.key, since, digest);
+  return claims === undefined
+    ? { fault: check.reason }
+    : {
+        expired: {
+          after: BigInt(claims.seq),
+          epoch: claims.epoch,
+          node: claims.node,
+        },
+        fault: check.reason,
+      };
+};
+
 const startOf = (
   database: DatabaseSync,
   context: EventsReadContext,
@@ -138,22 +164,8 @@ const startOf = (
 ): Start => {
   const { since } = parameters;
   if (since === undefined) return {};
-  if (since.startsWith(EVENT_CURSOR_PREFIX)) {
-    const check = verifyCursor(context.key, since, {
-      digest: filterDigest(filterOf(parameters)),
-      now: context.now,
-    });
-    if (!check.ok) {
-      if (check.reason === "invalid_cursor") return { fault: "invalid" };
-      const { epoch, node, seq } = check.claims;
-      return {
-        expired: { after: BigInt(seq), epoch, node },
-        fault: check.reason,
-      };
-    }
-    const { epoch, node, seq } = check.claims;
-    return { after: BigInt(seq), claims: { epoch, node } };
-  }
+  if (since.startsWith(EVENT_CURSOR_PREFIX))
+    return cursorStart(context, since, filterDigest(filterOf(parameters)));
   if (since.startsWith("event_")) {
     const seq = sequenceOfId(database, since);
     return seq === undefined ? { fault: "invalid" } : { after: seq };

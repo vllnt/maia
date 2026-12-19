@@ -3,7 +3,12 @@ import { randomBytes } from "node:crypto";
 import type { EventCursorClaims } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { filterDigest, mintCursor, verifyCursor } from "./cursor.js";
+import {
+  authenticClaims,
+  filterDigest,
+  mintCursor,
+  verifyCursor,
+} from "./cursor.js";
 
 const key = randomBytes(32);
 const now = "2026-10-31T10:00:00.000Z";
@@ -88,10 +93,23 @@ describe("event cursors", () => {
   it("reports an expired cursor as expired, not invalid", () => {
     const token = mintCursor(key, { ...claims, expiresAt: now });
     expect(verifyCursor(key, token, input)).toEqual({
-      claims: { ...claims, expiresAt: now },
       ok: false,
       reason: "cursor_expired",
     });
+  });
+
+  it("keeps an expired cursor's claims for the reader, and none for a forged or foreign one", () => {
+    const token = mintCursor(key, { ...claims, expiresAt: now });
+    expect(authenticClaims(key, token, input.digest)).toEqual({
+      ...claims,
+      expiresAt: now,
+    });
+    expect(authenticClaims(randomBytes(32), token, input.digest)).toBe(
+      undefined,
+    );
+    expect(authenticClaims(key, token, filterDigest({ kinds: ["a.y"] }))).toBe(
+      undefined,
+    );
   });
 
   it("digests a filter by content, not by the order of its kinds", () => {
