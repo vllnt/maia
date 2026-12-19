@@ -7,6 +7,7 @@ export {
 } from "./lease-authority.js";
 export { type PrivateProviderCredential } from "./pool-file.js";
 export {
+  configuredProviderPoolStore,
   defaultProviderPoolUserRoot,
   makeProviderPoolStore,
   type ProviderPoolStore,

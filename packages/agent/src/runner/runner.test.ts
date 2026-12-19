@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -293,14 +299,27 @@ void test("--extension loads the typed path alone, with and without --no-extensi
   });
 });
 
-const startWithConfig = async (text?: string) => {
+const startWithConfig = async (
+  text?: string,
+  profile?: { readonly name: string; readonly text: string },
+) => {
   const home = mkdtempSync(join(tmpdir(), "maia-agent-config-"));
   try {
     if (text !== undefined) writeFileSync(join(home, "config.toml"), text);
+    if (profile !== undefined) {
+      mkdirSync(join(home, "profiles", profile.name), { recursive: true });
+      writeFileSync(
+        join(home, "profiles", profile.name, "config.toml"),
+        profile.text,
+      );
+    }
     const stderr: string[] = [];
     const stdout: string[] = [];
     const code = await runMaiaAgent(["--help"], {
-      env: Object.fromEntries([["MAIA_HOME", home]]),
+      env: Object.fromEntries([
+        ["MAIA_HOME", home],
+        ...(profile === undefined ? [] : [["MAIA_PROFILE", profile.name]]),
+      ]),
       io: {
         stderr: (chunk) => stderr.push(chunk),
         stdout: (chunk) => stdout.push(chunk),
@@ -328,5 +347,24 @@ void test("an invalid config.toml fails the start, naming the key and the line",
       `maia agent: ${join(home, "config.toml")}:3: agent.thinking: Expected "off"`,
     ),
     stderr,
+  );
+});
+
+void test("MAIA_PROFILE names the profile whose config.toml the agent reads, alone", async () => {
+  const healthy = await startWithConfig('[agent]\nthinking = "max"\n', {
+    name: "b",
+    text: '[log]\nlevel = "debug"\n',
+  });
+  assert.equal(healthy.code, 0, healthy.stderr);
+  const broken = await startWithConfig('[log]\nlevel = "warn"\n', {
+    name: "b",
+    text: '[agent]\nthinking = "max"\n',
+  });
+  assert.equal(broken.code, 2);
+  assert.ok(
+    broken.stderr.startsWith(
+      `maia agent: ${join(broken.home, "profiles", "b", "config.toml")}:2: agent.thinking: Expected "off"`,
+    ),
+    broken.stderr,
   );
 });
