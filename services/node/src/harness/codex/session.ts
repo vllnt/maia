@@ -401,6 +401,8 @@ export type TurnState = {
   ended: boolean;
   /** The failure Codex reported before it ended the turn. */
   failure?: FailureDetail;
+  /** The error Maia stopped the worker with once the stop window ran out. */
+  forcedStop?: NodeRuntimeError;
   /** Requests waiting on a person; while one waits, no retry window runs. */
   held: number;
   lastText: string;
@@ -1145,6 +1147,7 @@ const stopExpired = (
   Effect.suspend(() =>
     Deferred.isDoneUnsafe(state.stopped)
       ? Effect.sync(() => {
+          state.forcedStop ??= error;
           context.channel.end(error);
         }).pipe(Effect.andThen(context.stopWorker), Effect.uninterruptible)
       : Effect.void,
@@ -1154,7 +1157,12 @@ const stopExpired = (
 const settledInWindow = (turn: ReturnType<typeof startTurn>) =>
   stopWindowLeft(turn.state).pipe(
     Effect.flatMap((left) =>
-      Deferred.await(turn.deferreds.settled).pipe(Effect.timeoutOption(left)),
+      Deferred.await(turn.deferreds.settled).pipe(
+        Effect.timeoutOption(left),
+        // A worker that exits because Maia stopped it ends the turn with
+        // Maia's stop, not a transport failure, whichever wait sees it first.
+        Effect.mapError((error) => turn.state.forcedStop ?? error),
+      ),
     ),
   );
 
