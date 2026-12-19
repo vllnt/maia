@@ -249,6 +249,37 @@ void test(
 );
 
 void test(
+  "a root under a file is marked as a folder no Node can create, and an absent root is not",
+  { skip: process.platform === "win32" },
+  () =>
+    withMachine(async ({ scratch }) => {
+      await writeFile(join(scratch, "blocker"), "");
+      await assert.rejects(
+        connectNodeApi({
+          profile: "work",
+          runtimeRootOverride: join(scratch, "blocker", "root"),
+        }),
+        (error: unknown) => {
+          const failure = discoveryFailureOf(error);
+          assert.equal(failure?.reason, "discovery_invalid");
+          assert.equal(failure.folderUnusable, true);
+          return true;
+        },
+      );
+      await assert.rejects(
+        connectNodeApi({
+          profile: "work",
+          runtimeRootOverride: join(scratch, "absent-root"),
+        }),
+        (error: unknown) => {
+          assert.equal(discoveryFailureOf(error)?.folderUnusable, undefined);
+          return true;
+        },
+      );
+    }),
+);
+
+void test(
   "bare discovery follows runtime.root in the default profile's config.toml",
   { skip: process.platform === "win32" },
   () =>
