@@ -16,17 +16,19 @@ appId: dev.maia.mobile
       visible: "Pairing code"
     commands:
       - runFlow: pair.yaml
-      # On a loaded simulator, WKWebView's first focus/inputText can drop a
-      # character or tap before the form submits. Wait for Sessions or a
-      # client-side validation alert, then retry once on a clean relaunch if
-      # the pairing form is still shown.
+      # A pairing code is single use, and a slow simulator can take most of a
+      # minute to show Sessions after a pairing the Node already accepted.
+      # Relaunching then drops that pairing, and pairing again can only send
+      # the redeemed code. So retry once, on a clean relaunch, only when a
+      # validation alert proves the page never sent the code (WKWebView can
+      # drop a typed character); otherwise wait, and fail without retrying.
       - extendedWaitUntil:
-          visible: "Sessions|The Node address must be|A pairing code has 43"
-          timeout: 20000
+          visible: "Sessions|(The Node address must be|A pairing code has 43).*"
+          timeout: 60000
           optional: true
       - runFlow:
           when:
-            visible: "Pairing code"
+            visible: "(The Node address must be|A pairing code has 43).*"
           commands:
             - launchApp
             - extendedWaitUntil:
@@ -36,6 +38,10 @@ appId: dev.maia.mobile
                 when:
                   visible: "Pairing code"
                 file: pair.yaml
+      - extendedWaitUntil:
+          visible: "Sessions"
+          timeout: 60000
+          label: "Pairing sent, no Sessions after 2 minutes; not retrying a used code"
 - extendedWaitUntil:
     visible: "Sessions"
     timeout: 60000

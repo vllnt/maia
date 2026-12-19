@@ -8,9 +8,9 @@ import {
 } from "../../runtime/errors/index.js";
 import { processResourcePolicy } from "../../runtime/process/resource/contract/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/index.js";
+import type { AcpEntry } from "../acp-entry/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { executorSessionMemoryBytes } from "../host-authority/index.js";
-import type { AcpEntry } from "../registry/index.js";
 
 /**
  * The Node variables an ACP CLI keeps: what finds its binary and its own

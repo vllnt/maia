@@ -3453,9 +3453,20 @@ void test("the parallel-sessions replies recorded from a canary pass, and fail o
 });
 
 void test("each story's own cases pass on their world and fail each planted change for its named reason", () => {
-  CASES.forEach(({ failures, world }, id) => {
+  CASES.forEach(({ failures, passes = [], world }, id) => {
     const { reason, status } = verify(id, { world });
     assert.equal(status, 0, `${id}: ${reason ?? "no reason"}`);
+    passes.forEach((record, index) => {
+      const passed = verify(id, {
+        expected: caseRecord(id, record, `pass-${String(index)}`),
+        world,
+      });
+      assert.equal(
+        passed.status,
+        0,
+        `${id} pass ${String(index)}: ${passed.reason ?? "no reason"}`,
+      );
+    });
     const missed = failures.flatMap(([expected, replies, record]) => {
       const { reason: said = "", status: code } = verify(id, {
         world: patched(world, replies),

@@ -23,6 +23,7 @@ import type { NativeProcessHostTransport } from "./bootstrap.js";
 import { NativeProcessHostConnection } from "./connection.js";
 import { makeNativeProcessHostOutput } from "./output.js";
 import {
+  decodeProcessHostMessage,
   encodeProcessHostMessage,
   makeProcessHostPreparedReceipt,
   PROCESS_HOST_FRAME_HEADER_BYTES,
@@ -641,6 +642,189 @@ describe("native process-host connection whose helper vanished", () => {
             reason: "host_protocol_failed",
             state: "failed",
           });
+        }),
+      ),
+  );
+});
+
+const { interactiveTerminal: _terminal, ...terminalRequest } = request;
+const processRequest: RegisteredProcessResourceLaunchRequest = {
+  ...terminalRequest,
+  arguments_: [],
+  executable: "/bin/cat",
+  owner: { commandId: "command_input_frames", kind: "git-inspection" },
+  selectedTier: "vouched_runtime",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+};
+
+const makeStartedProcessConnection = Effect.fnUntraced(function* (
+  streamLimits: RegisteredProcessResourceLaunchRequest["streamLimits"] = processRequest.streamLimits,
+) {
+  const launchRequest = { ...processRequest, streamLimits };
+  const writes = yield* Ref.make<readonly Buffer[]>([]);
+  const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 91);
+  const connection = yield* NativeProcessHostConnection.make({
+    fibers: yield* FiberSet.make(),
+    inputAdmission: yield* Semaphore.make(
+      streamLimits.maximumPendingInputBytes,
+    ),
+    nonce,
+    output: yield* makeNativeProcessHostOutput(
+      streamLimits.maximumPendingOutputBytes,
+    ),
+    protocolAdmission: yield* Semaphore.make(1),
+    releaseAdmission: Effect.void,
+    request: launchRequest,
+    serializedInbound: false,
+    terminalAdmission: yield* Semaphore.make(1),
+    transport: {
+      abortHelper: Effect.void,
+      closeInput: Effect.void,
+      exit: Effect.never,
+      read: Stream.never,
+      write: (bytes) =>
+        Effect.yieldNow.pipe(
+          Effect.andThen(
+            Ref.update(writes, (frames) => [...frames, Buffer.from(bytes)]),
+          ),
+        ),
+    },
+  });
+  yield* connection.launch({
+    body: {
+      ...launchRequest,
+      environment: { ["LANG"]: "C" },
+      targetTriple: "darwin-arm64",
+    },
+    type: processHostMessageType.launch,
+  });
+  const [launchFrame] = yield* Ref.get(writes);
+  if (launchFrame === undefined) return yield* Effect.die("missing launch");
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: {
+        capabilityBitmap: 1n << 3n,
+        receipt: makeProcessHostPreparedReceipt(
+          nonce,
+          launchFrame.subarray(PROCESS_HOST_FRAME_HEADER_BYTES),
+        ),
+        selectedTier: "vouched_runtime",
+        targetTriple: "darwin-arm64",
+      },
+      type: processHostMessageType.prepared,
+    }),
+  );
+  yield* connection.sendStart;
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: { monotonicTimeNanoseconds: 1n },
+      type: processHostMessageType.started,
+    }),
+  );
+  const input = connection.standardInput;
+  if (input === undefined) return yield* Effect.die("missing input");
+  return { input, writes };
+});
+
+const sentInput = (frames: readonly Buffer[]): readonly Buffer[] =>
+  frames.flatMap((frame) => {
+    const { message } = decodeProcessHostMessage(frame);
+    return message.type === processHostMessageType.stdinData
+      ? [Buffer.from(message.body)]
+      : [];
+  });
+
+/** Bytes that differ along the write, so a lost, repeated or moved slice shows. */
+const patterned = (length: number): Buffer =>
+  Buffer.from(Array.from({ length }, (_, index) => (index * 31 + 7) % 251));
+
+/** A pending-input budget smaller than a data frame, as the contract allows. */
+const narrowInputLimits = {
+  ...processRequest.streamLimits,
+  maximumPendingInputBytes: 8 * 1024,
+};
+
+describe("native process-host standard input", () => {
+  effectIt.effect(
+    "frames a write to fit a pending-input budget smaller than a data frame",
+    () =>
+      Effect.scoped(
+        Effect.forEach(
+          [
+            [1, [1]],
+            [8192, [8192]],
+            [8193, [8192, 1]],
+            [16_385, [8192, 8192, 1]],
+          ] as const,
+          ([length, frameLengths]) =>
+            Effect.gen(function* () {
+              const { input, writes } =
+                yield* makeStartedProcessConnection(narrowInputLimits);
+              const bytes = patterned(length);
+
+              yield* input.write(bytes);
+
+              const frames = sentInput(yield* Ref.get(writes));
+              expect(frames.map((frame) => frame.byteLength)).toEqual(
+                frameLengths,
+              );
+              expect(Buffer.concat(frames).equals(bytes)).toBe(true);
+            }),
+          { discard: true },
+        ),
+      ),
+  );
+
+  effectIt.effect(
+    "takes a write of any length and sends it in frames the host accepts, one write's frames together",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { input, writes } = yield* makeStartedProcessConnection();
+          const first = Buffer.alloc(40 * 1024, 0x61);
+          const second = Buffer.alloc(40 * 1024, 0x62);
+
+          yield* Effect.all([input.write(first), input.write(second)], {
+            concurrency: "unbounded",
+          });
+
+          const frames = sentInput(yield* Ref.get(writes));
+          expect(
+            frames.every(
+              (frame) =>
+                frame.byteLength <=
+                processRequest.streamLimits.maximumDataChunkBytes,
+            ),
+          ).toBe(true);
+          const sent = Buffer.concat(frames).toString("latin1");
+          expect([
+            `${"a".repeat(40 * 1024)}${"b".repeat(40 * 1024)}`,
+            `${"b".repeat(40 * 1024)}${"a".repeat(40 * 1024)}`,
+          ]).toContain(sent);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "takes an empty write without a frame and still delivers the next write",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { input, writes } = yield* makeStartedProcessConnection();
+
+          yield* input.write(new Uint8Array(0));
+          expect(sentInput(yield* Ref.get(writes))).toEqual([]);
+
+          yield* input.write(Buffer.from("after-empty\n"));
+          expect(
+            sentInput(yield* Ref.get(writes)).map((frame) =>
+              frame.toString("utf8"),
+            ),
+          ).toEqual(["after-empty\n"]);
         }),
       ),
   );

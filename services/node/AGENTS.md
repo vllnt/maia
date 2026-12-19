@@ -44,7 +44,7 @@ Read before changing: the [Node README](./README.md), the
   public release); recovery is SSH to the Node plus a bind that fails to open
   leaving loopback serving; negative tests are present; the credential is the
   operator's bearer or a paired client's scoped, revocable credential (N3,
-  P1-10); the threat model is the reach section of `SECURITY.md`. Reach and
+  P1-10); the threat model is the reach section of `.github/SECURITY.md`. Reach and
   pairing changes come from loopback or over SSH, never from the
   private-network listener. Pairing stores digests of the code and credential
   alone, binds a credential to one client ID and one role, derives the role

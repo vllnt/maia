@@ -29,7 +29,7 @@ port_range = "42000-42499"
 | `port_range`                    | `"<start>-<end>"`, 1024 to 65535, at most 4096 ports                                                  | `"41000-41999"`                                                       | The ports the Node leases to Sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `headless_approvals`            | `"on"` or `"off"`                                                                                     | `"on"`                                                                | `"off"` turns every approval grant of a coordinator off for this Node. `"on"` lets a Project's grant admit its coordinator's answers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `host_authority`                | `"disabled"` or `"enabled"`                                                                           | `"disabled"`                                                          | `"enabled"` allows Sessions that run outside the sandbox with the owner's authority. `"disabled"` refuses them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `secret_store`                  | `"local"` or `"managed"`                                                                              | unset                                                                 | `"managed"` asks for the platform's secret store for a profile that has no Connection; `"local"` keeps owner-private files. Unset: the profile keeps its own choice. Secrets set by name use the platform store either way.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `secret_store`                  | `"local"` or `"managed"`                                                                              | unset                                                                 | `"managed"` asks for the platform's secret store for a profile whose files hold no Connection or trigger roots; `"local"` keeps owner-private files. Unset: the profile keeps its own choice. Secrets set by name use the platform store either way.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `turn_attachment_max_bytes`     | whole number, 1 to 524288                                                                             | `524288`                                                              | The most bytes of all the files of one turn together. A send over it is refused before any file uploads.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html` | `"image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `compile_cache`                 | `true` or `false`                                                                                     | `true`                                                                | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -211,10 +211,29 @@ a Node restart. The Desktop app does not read `runtime.root` yet and looks
 for its Node in the platform folders: leave the key unset for a profile that
 Desktop runs.
 
-For now every profile of a Maia home reads the same `config.toml`, so a
-`runtime.root` there holds the files of each profile, each under its own
-`<hash>`. Two Nodes on one machine also share `node.port_range` until each
-profile has its own file; give them distinct ranges in the meantime.
+Each profile other than `default` reads its own file,
+`<home>/profiles/<name>/config.toml`, whole: nothing merges with
+`<home>/config.toml`, which `default` keeps. Give two Nodes on one machine
+their own `node.port_range` and, if you set one, their own `runtime.root` in
+their own files:
+
+```toml
+# <home>/profiles/dev2/config.toml
+[node]
+port_range = "47200-47209"
+
+[runtime]
+root = "/srv/maia-dev2"
+```
+
+For this canary only, a profile with no file of its own reads
+`<home>/config.toml`, and its Node warns once at start, naming the file to
+create; a later canary removes the fallback and stops such a profile, so
+create the file now. A file that exists but cannot be
+read, or that the schema refuses, stops that profile's Node and commands at
+start with exit code 70 and a message that names the file; other profiles
+keep working. `maia-node` and `maia` choose the profile the same way, at
+start: `--profile`, then `MAIA_PROFILE`, then `default`.
 
 One rule decides a setting: **a command-line flag, then the profile's
 `config.toml`, then the default**. No `MAIA_` variable stands in for a
@@ -222,11 +241,6 @@ One rule decides a setting: **a command-line flag, then the profile's
 `MAIA_NO_INPUT` only say which file, profile or Node a command uses. The one
 exception is the three standard network variables, which win over their keys
 ([the proxy and certificate settings](./settings.mdx)).
-
-**Planned:** each profile other than `default` reads its own file,
-`<home>/profiles/<name>/config.toml`, whole and with no merging; `default`
-keeps `<home>/config.toml`. For one canary, a profile with no file of its own
-reads `<home>/config.toml` and warns once, naming the file to create.
 
 ## Move off the environment variables
 

@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 // Enables Node's compile cache in the state folder, or in `runtime.root` when
-// config.toml sets it, then loads the bundle, so Node reuses the compiled
+// the profile's config.toml sets it, then loads the bundle, so Node reuses the compiled
 // bundle instead of parsing 4 MB of source again. `compile_cache = false`
 // under [node] in config.toml, or a folder not private to this user, turns
 // the cache off (one line on stderr). Keep all other logic out of this file.
-import { lstatSync, mkdirSync, readFileSync, writeSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  writeSync,
+} from "node:fs";
 import { constants, enableCompileCache } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -43,12 +49,31 @@ const read = (path) => {
 };
 // The Node checks the whole file at start; here a line each is enough.
 const home = resolve(process.env.MAIA_HOME ?? join(homedir(), ".maia"));
+// The profile as the Node selects it: the start's or state check's own
+// --profile, then MAIA_PROFILE, then default; a command group's --profile,
+// such as remote install's, names its target. A named profile reads its own
+// file when it has one.
+const words = process.argv.slice(2);
+const first = words[0] === "--json" ? words[1] : words[0];
+const forThisProcess =
+  first === undefined || first.startsWith("-") || first === "state";
+const flag = forThisProcess ? words.indexOf("--profile") : -1;
+const profile =
+  (flag === -1 ? undefined : words[flag + 1]) ??
+  (process.env.MAIA_PROFILE || "default");
+const own = join(home, "profiles", profile, "config.toml");
+const file =
+  profile !== "default" &&
+  /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(profile) &&
+  existsSync(own)
+    ? own
+    : join(home, "config.toml");
 /** The value of each `key = value` line of the file, keyed `table.key`. */
 const settings = (() => {
   let table = "";
   /** @type {Map<string, string>} */
   const found = new Map();
-  read(join(home, "config.toml"))
+  read(file)
     .split(/\r?\n/u)
     .forEach((raw) => {
       const line = raw.trim();

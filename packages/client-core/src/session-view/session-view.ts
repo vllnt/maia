@@ -390,18 +390,19 @@ const send = (context: Context) =>
   });
 
 /**
- * Prepares an interrupt of the newest open turn at its revision. A pending
- * request survives an unknown outcome, so the retry repeats its command.
+ * Prepares an interrupt of the newest open turn at the Session's revision,
+ * the one `turn.interrupt` takes, not the turn's own. A pending request
+ * survives an unknown outcome, so the retry repeats its command.
  */
 const prepareInterrupt = (context: Context) =>
   Effect.gen(function* () {
     const state = yield* SubscriptionRef.get(context.ref);
     if (state.pendingInterrupt !== undefined) return;
     const running = openTurns(state).at(-1);
-    if (running === undefined) return;
+    if (running === undefined || state.session === undefined) return;
     const request = {
       commandId: yield* nextCompactId("command"),
-      expectedRevision: running.revision,
+      expectedRevision: state.session.revision,
       turnId: running.turnId,
     };
     yield* SubscriptionRef.update(context.ref, (current) => ({

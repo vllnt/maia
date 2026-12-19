@@ -7,13 +7,7 @@ import type {
   SessionMessageSendResult,
 } from "@maiaos/protocol";
 
-import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
-import type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "../request/index.js";
-
-import { makeSessionMailboxOperations } from "./effect.js";
+import type { LocalNodeRequestOptions } from "../request/index.js";
 
 export type SessionMailboxClient = {
   readonly acknowledgeSessionDelivery: (
@@ -29,10 +23,3 @@ export type SessionMailboxClient = {
     options: LocalNodeRequestOptions,
   ) => Promise<SessionMessageSendResult>;
 };
-
-export const makeSessionMailboxClient = (
-  request: LocalNodeRequester,
-): SessionMailboxClient =>
-  toPromiseClient<SessionMailboxClient>(
-    makeSessionMailboxOperations(fromPromiseRequester(request)),
-  );

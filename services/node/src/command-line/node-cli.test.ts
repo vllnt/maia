@@ -12,8 +12,12 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   isInformationalCommand,
   type NodeCliIo,
+  ownProfileOption,
+  refusesOwnCommandLine,
   runNodeCli,
+  writeInvalidProfile,
 } from "./node-cli.js";
+import { selectProfile } from "./profile-name.js";
 
 const VERSION = "0.0.0";
 
@@ -154,6 +158,94 @@ describe("maia-node start", () => {
       ]);
     },
   );
+
+  it("takes this process's profile from the start's or state check's --profile, never a command group's target", () => {
+    expect(ownProfileOption(["--profile", "a"])).toBe("a");
+    expect(ownProfileOption(["--desktop", "--profile", "a", "--json"])).toBe(
+      "a",
+    );
+    expect(ownProfileOption(["state", "check", "--profile", "a"])).toBe("a");
+    expect(ownProfileOption([])).toBeUndefined();
+    expect(
+      ownProfileOption(["remote", "install", "--local", "--profile", "a"]),
+    ).toBeUndefined();
+    expect(
+      ownProfileOption(["--json", "release", "status", "--profile", "a"]),
+    ).toBeUndefined();
+    expect(
+      ownProfileOption(["service", "install", "--profile", "a"]),
+    ).toBeUndefined();
+  });
+
+  it("gives an invalid own --profile as typed, so the start refuses it before reading any config", () => {
+    expect(ownProfileOption(["--profile", "../bad"])).toBe("../bad");
+    expect(ownProfileOption(["state", "check", "--profile", "../bad"])).toBe(
+      "../bad",
+    );
+    expect(ownProfileOption(["--profile"])).toBe("");
+    expect(selectProfile(ownProfileOption(["--profile", "../bad"]), "b")).toBe(
+      undefined,
+    );
+    const json = createHarness();
+    writeInvalidProfile(["--json"], json.io);
+    expect(JSON.parse(json.stderr.join(""))).toMatchObject({
+      error: { code: "invalid_argument" },
+      ok: false,
+    });
+    const human = createHarness();
+    writeInvalidProfile([], human.io);
+    expect(human.stderr.join("")).toMatch(/^maia-node: Profile names must/u);
+  });
+
+  it("refuses the start's and state check's malformed command lines before any config read, and leaves groups to parse their own", () => {
+    [
+      ["--profile"],
+      ["--profile", "../bad"],
+      ["--profile", "a", "--profile", "b"],
+      ["--desktop", "--profile", "a", "--profile", "b", "--json"],
+      ["--version", "--profile", "a"],
+      ["state", "check", "--profile", "../bad"],
+      ["--json", "state", "check", "--profile", "a", "--profile", "b"],
+    ].forEach((line) => {
+      expect(refusesOwnCommandLine(line), JSON.stringify(line)).toBe(true);
+    });
+    [
+      [],
+      ["--profile", "a"],
+      ["--desktop", "--profile", "a", "--json"],
+      ["state", "check", "--profile", "a"],
+      ["--json", "--help"],
+      ["remote", "install", "--local", "--profile", "../bad"],
+      ["--json", "release", "status", "--profile", "a"],
+    ].forEach((line) => {
+      expect(refusesOwnCommandLine(line), JSON.stringify(line)).toBe(false);
+    });
+  });
+
+  it("takes the profile from MAIA_PROFILE when --profile is absent, as the CLI does", () => {
+    expect(selectProfile(undefined, "b")).toBe("b");
+    expect(selectProfile("a", "b")).toBe("a");
+    expect(selectProfile()).toBe("default");
+    expect(selectProfile(undefined, "")).toBe("default");
+    expect(selectProfile(undefined, "../b")).toBeUndefined();
+    const starts: RunDesktopNodeOptions[] = [];
+    const exit = Effect.runSync(
+      runNodeCli(["--desktop"], {
+        dependencies: {
+          startDesktop: (options) =>
+            Effect.sync(() => {
+              starts.push(options);
+            }),
+        },
+        io: createHarness().io,
+        profile:
+          selectProfile(ownProfileOption(["--desktop"]), "b") ?? "default",
+        version: VERSION,
+      }),
+    );
+    expect(exit).toBe(0);
+    expect(starts.map(({ profile }) => profile)).toEqual(["b"]);
+  });
 
   it("rejects duplicate, missing, and out-of-context profile options before startup", () => {
     const invalidArguments = [
