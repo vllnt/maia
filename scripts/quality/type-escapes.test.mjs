@@ -7,6 +7,7 @@ import test from "node:test";
 import { initializeFixtureRepository } from "../lib/process.mjs";
 
 import {
+  assertDirectivesReadable,
   baselinePath,
   countEscapes,
   escapeFindings,
@@ -62,6 +63,60 @@ void test("a comment or a string that names an escape is not one", () => {
     ),
     { "as unknown as": 1 },
   );
+});
+
+const failing = "const n: number = 'text';";
+
+void test("every directive the compiler obeys counts, wherever it sits", () => {
+  /** @type {ReadonlyArray<readonly [string, string, string]>} */
+  const counted = [
+    ["a.ts", `const a = 1; // @ts-ignore\n${failing}\n`, "@ts-ignore"],
+    [
+      "b.ts",
+      `const a = 1; /* @ts-expect-error */\n${failing}\n`,
+      "@ts-expect-error",
+    ],
+    ["c.ts", `/**\n * @ts-ignore */\n${failing}\n`, "@ts-ignore"],
+    [
+      "d.ts",
+      `/* reason\n   * @ts-expect-error */\n${failing}\n`,
+      "@ts-expect-error",
+    ],
+    ["e.ts", `// @ts-ignorefoo\n${failing}\n`, "@ts-ignore"],
+    ["f.ts", `// @TS-NOCHECK\n${failing}\n`, "@ts-nocheck"],
+    [
+      "g.tsx",
+      `export const C = () => (\n  <div>\n    {/* @ts-ignore */}\n    <span />\n  </div>\n);\n`,
+      "@ts-ignore",
+    ],
+  ];
+  counted.forEach(([path, source, kind]) => {
+    assert.deepEqual(escapesIn(path, source), { [kind]: 1 }, path);
+  });
+});
+
+void test("a directive the compiler ignores does not count", () => {
+  assert.deepEqual(escapesIn("h.ts", `// @TS-IGNORE\n${failing}\n`), {});
+  assert.deepEqual(
+    escapesIn("i.tsx", "export const C = () => <div>// @ts-ignore</div>;\n"),
+    {},
+  );
+  assert.doesNotThrow(assertDirectivesReadable);
+});
+
+void test("an assertion through parentheses, `!` or `satisfies` still counts", () => {
+  const source = [
+    "declare const v: string;",
+    "export const a = v as (unknown) as number;",
+    "export const b = (v as unknown satisfies unknown) as number;",
+    "export const c = (v as unknown)! as number;",
+    "export const d = v as (any);",
+    "",
+  ].join("\n");
+  assert.deepEqual(escapesIn("j.ts", source), {
+    "as any": 1,
+    "as unknown as": 3,
+  });
 });
 
 /** @param {Readonly<Record<string, Readonly<Record<string, number>>>>} files */

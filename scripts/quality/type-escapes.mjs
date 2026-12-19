@@ -22,17 +22,25 @@ import { runChecked } from "../lib/process.mjs";
 export const baselinePath = "scripts/quality/type-escapes-baseline.json";
 
 const typed = /\.(?:[cm]?ts|tsx)$/u;
-/** The comment directives TypeScript itself reads, as its scanner matches them. */
-const lineDirective = /^\/\/\/?\s*@(ts-expect-error|ts-ignore|ts-nocheck)\b/u;
-const blockDirective = /^(?:\/|\*)*\s*@(ts-expect-error|ts-ignore)\b/u;
-
 /** @param {ts.Node} node */
 const isAssertion = (node) =>
   ts.isAsExpression(node) || ts.isTypeAssertionExpression(node);
 
-/** @param {ts.Expression} node @returns {ts.Expression} */
+/**
+ * The value under parentheses, `!` and `satisfies`, which change no type an
+ * assertion sees.
+ * @param {ts.Expression} node @returns {ts.Expression}
+ */
 const unwrapped = (node) =>
-  ts.isParenthesizedExpression(node) ? unwrapped(node.expression) : node;
+  ts.isParenthesizedExpression(node) ||
+  ts.isNonNullExpression(node) ||
+  ts.isSatisfiesExpression(node)
+    ? unwrapped(node.expression)
+    : node;
+
+/** @param {ts.TypeNode} node @returns {ts.SyntaxKind} */
+const typeKind = (node) =>
+  ts.isParenthesizedTypeNode(node) ? typeKind(node.type) : node.kind;
 
 /**
  * The escapes in a syntax tree. `x as unknown as T` counts once, at the
@@ -42,67 +50,74 @@ const unwrapped = (node) =>
 const syntaxEscapes = (source) => {
   /** @type {Array<Kind>} */
   const kinds = [];
-  /** @param {ts.Node} node @param {ts.Node} parent */
-  const visit = (node, parent) => {
-    if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
+  /** @param {ts.Node} node */
+  const visit = (node) => {
+    if (isAssertion(node)) {
       const inner = unwrapped(node.expression);
-      if (node.type.kind === ts.SyntaxKind.AnyKeyword) kinds.push("as any");
+      const asAny = typeKind(node.type) === ts.SyntaxKind.AnyKeyword;
+      if (asAny) kinds.push("as any");
       if (
         isAssertion(inner) &&
-        inner.type.kind === ts.SyntaxKind.UnknownKeyword
+        typeKind(inner.type) === ts.SyntaxKind.UnknownKeyword
       )
         kinds.push("as unknown as");
-    } else if (
-      node.kind === ts.SyntaxKind.AnyKeyword &&
-      !(
-        (ts.isAsExpression(parent) || ts.isTypeAssertionExpression(parent)) &&
-        parent.type === node
-      )
-    )
-      kinds.push("explicit any");
-    ts.forEachChild(node, (child) => {
-      visit(child, node);
-    });
+      visit(node.expression);
+      if (!asAny) visit(node.type);
+      return;
+    }
+    if (node.kind === ts.SyntaxKind.AnyKeyword) kinds.push("explicit any");
+    ts.forEachChild(node, visit);
   };
-  visit(source, source);
+  visit(source);
   return kinds;
 };
 
 /**
- * The directive a comment holds, if any.
- * @param {string} text the comment, delimiters included
- * @returns {ReadonlyArray<Kind>}
+ * The parts of a parsed file TypeScript keeps internal: the `@ts-ignore`
+ * and `@ts-expect-error` comments its checker obeys, and the file's
+ * `@ts-nocheck` pragma. Reading them, not the comment text, counts what
+ * the compiler applies, wherever the comment sits and whatever its form.
+ * A directive's `type` is TypeScript's internal CommentDirectiveType: 0
+ * for `@ts-expect-error`, 1 for `@ts-ignore`.
+ * @typedef {Readonly<{
+ *   checkJsDirective?: Readonly<{ enabled: boolean }>;
+ *   commentDirectives?: ReadonlyArray<Readonly<{ type: number }>>;
+ * }>} ParsedDirectives
  */
-const commentEscapes = (text) => {
-  const lastLine = text.slice(text.lastIndexOf("\n") + 1);
-  const match = text.startsWith("//")
-    ? lineDirective.exec(text)
-    : blockDirective.exec(lastLine);
-  const name = match?.[1];
-  return name === undefined ? [] : [/** @type {Kind} */ (`@${name}`)];
+
+/** @param {ts.SourceFile} source @returns {ReadonlyArray<Kind>} */
+const directiveEscapes = (source) => {
+  const parsed = /** @type {ParsedDirectives} */ (
+    /** @type {unknown} */ (source)
+  );
+  return [
+    ...(parsed.checkJsDirective?.enabled === false
+      ? [/** @type {const} */ ("@ts-nocheck")]
+      : []),
+    ...(parsed.commentDirectives ?? []).map(({ type }) =>
+      type === 0
+        ? /** @type {const} */ ("@ts-expect-error")
+        : /** @type {const} */ ("@ts-ignore"),
+    ),
+  ];
 };
 
 /**
- * The comments of a file, each once. A comment is leading trivia of the
- * token after it, so reading the comments before each token reads every
- * comment.
- * @param {ts.SourceFile} source @returns {ReadonlyArray<string>}
+ * Fails when this TypeScript no longer records the directives where
+ * `directiveEscapes` reads them, or numbers them differently, so an
+ * upgrade cannot make the count drop to zero unnoticed.
  */
-const commentsOf = (source) => {
-  const { text } = source;
-  /** @type {Map<number, string>} */
-  const comments = new Map();
-  /** @param {ts.Node} node */
-  const visit = (node) => {
-    const children = node.getChildren(source);
-    if (children.length === 0)
-      (ts.getLeadingCommentRanges(text, node.pos) ?? []).forEach(
-        ({ end, pos }) => comments.set(pos, text.slice(pos, end)),
-      );
-    children.forEach(visit);
-  };
-  visit(source);
-  return [...comments.values()];
+export const assertDirectivesReadable = () => {
+  const probe = ts.createSourceFile(
+    "probe.ts",
+    "// @ts-nocheck\n// @ts-expect-error\n// @ts-ignore\nexport {};\n",
+    ts.ScriptTarget.Latest,
+  );
+  const read = directiveEscapes(probe).join(" ");
+  if (read !== "@ts-nocheck @ts-expect-error @ts-ignore")
+    throw new Error(
+      `type-escapes: TypeScript ${ts.version} no longer records comment directives where directiveEscapes in scripts/quality/type-escapes.mjs reads them (read "${read}"); update it before counting`,
+    );
 };
 
 /**
@@ -110,7 +125,7 @@ const commentsOf = (source) => {
  * and is not parsed; in one that has them, the parser decides which
  * mention is an escape.
  */
-const escapeWords = /\bany\b|\bunknown\b|@ts-/u;
+const escapeWords = /\bany\b|\bunknown\b|@ts-/iu;
 
 /**
  * Every escape in one file.
@@ -126,12 +141,7 @@ export const escapesIn = (path, text) => {
     false,
     path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
-  const kinds = [
-    ...syntaxEscapes(source),
-    ...(text.includes("@ts-")
-      ? commentsOf(source).flatMap(commentEscapes)
-      : []),
-  ];
+  const kinds = [...syntaxEscapes(source), ...directiveEscapes(source)];
   return kinds.reduce(
     (counts, kind) => ({ ...counts, [kind]: (counts[kind] ?? 0) + 1 }),
     /** @type {Partial<Record<Kind, number>>} */ ({}),
@@ -153,8 +163,9 @@ const typedFiles = (root) =>
  * Every file with an escape, and its counts.
  * @param {string} root @returns {Readonly<Record<string, Counts>>}
  */
-export const countEscapes = (root) =>
-  Object.fromEntries(
+export const countEscapes = (root) => {
+  assertDirectivesReadable();
+  return Object.fromEntries(
     typedFiles(root).flatMap((path) => {
       const counts = escapesIn(path, readFileSync(resolve(root, path), "utf8"));
       return Object.keys(counts).length > 0
@@ -162,6 +173,7 @@ export const countEscapes = (root) =>
         : [];
     }),
   );
+};
 
 /**
  * Pure: a file above its baseline count, or a baseline count above the
