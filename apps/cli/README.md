@@ -69,5 +69,5 @@ each command's availability. The first-owner bootstrap of a Node
 - [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli):
   grammar, JSON output and exit codes
 - [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)
-- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/.github/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

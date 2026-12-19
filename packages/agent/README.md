@@ -85,5 +85,5 @@ Maia Agent as a general Node worker for swarms is planned.
 
 - [Agent architecture](https://maia-os.vllnt.com/en/docs/maia-agent/architecture)
 - [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli)
-- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/.github/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

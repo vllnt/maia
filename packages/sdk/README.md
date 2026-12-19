@@ -226,5 +226,5 @@ Node.
 - [SDK reference](https://maia-os.vllnt.com/en/docs/reference/sdk)
 - [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)
 - [`@maiaos/protocol`](https://github.com/vllnt/maia/blob/main/packages/protocol/README.md)
-- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/.github/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

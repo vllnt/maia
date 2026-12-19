@@ -61,5 +61,5 @@ that stops serving it.
 ## Links
 
 - [Normative contracts](https://maia-os.vllnt.com/en/docs/reference/contracts)
-- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/.github/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)

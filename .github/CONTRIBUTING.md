@@ -5,18 +5,18 @@
 Maia does not take outside issues or pull requests yet. The repository
 limits issues, comments and pull requests to its collaborators, and only the
 maintainer contributes. You can still read, fork and run the code under its
-[licence](./LICENSE).
+[licence](../LICENSE).
 
 To report a vulnerability, do not open an issue: use the private report form
 (the **Security** tab, **Report a vulnerability**) as
 [`SECURITY.md`](./SECURITY.md) describes.
 
 The rest of this guide is how the maintainer, and later every contributor,
-works. Read [`AGENTS.md`](./AGENTS.md) first: it holds the rules for every
+works. Read [`AGENTS.md`](../AGENTS.md) first: it holds the rules for every
 change. Everyone who takes part follows the
 [code of conduct](./CODE_OF_CONDUCT.md). Issues start from the
-[issue forms](./.github/ISSUE_TEMPLATE) and pull requests from the
-[pull request template](./.github/pull_request_template.md).
+[issue forms](./ISSUE_TEMPLATE) and pull requests from the
+[pull request template](./pull_request_template.md).
 
 ## Set up
 
@@ -27,7 +27,7 @@ pnpm dev:setup    # frozen install, toolchain, Git hooks
 pnpm dev:doctor   # checks the toolchain, hooks and dev isolation
 ```
 
-The [development guide](./docs/contributing/development.mdx) covers the daily loop, local
+The [development guide](../docs/contributing/development.mdx) covers the daily loop, local
 gates and CI.
 
 ## Work in a worktree
@@ -67,17 +67,17 @@ CI runs the full suite.
 
 ## Documentation
 
-Public documentation is authored as MDX in [`docs/`](./docs/index.mdx) and
+Public documentation is authored as MDX in [`docs/`](../docs/index.mdx) and
 imported by the [Maia site](https://maia-os.vllnt.com/en/docs) per release tag;
 `CHANGELOG.md` sits at the root (D-242). When your change needs new or changed
 user-facing text, update the page in `docs/` in the same pull request. Put a
 decision that outlives the task under `### Decision` in the pull request body.
 A slice's status lives in its pull request; planning material stays outside
 this repository.
-Developer rules are pages under `docs/contributing/`: [development](./docs/contributing/development.mdx),
-[testing](./docs/contributing/testing.mdx), [Effect](./docs/contributing/effect.mdx),
-[source organization](./docs/contributing/source-organization.mdx) and
-[benchmarks](./docs/contributing/benchmarks.mdx).
+Developer rules are pages under `docs/contributing/`: [development](../docs/contributing/development.mdx),
+[testing](../docs/contributing/testing.mdx), [Effect](../docs/contributing/effect.mdx),
+[source organization](../docs/contributing/source-organization.mdx) and
+[benchmarks](../docs/contributing/benchmarks.mdx).
 
 ## Security
 

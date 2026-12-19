@@ -110,5 +110,5 @@ running when they run. Other systems are planned.
 - [Operations](https://maia-os.vllnt.com/en/docs/operations):
   lifecycle, remote Nodes, SQLite, backup and observability
 - [Vendor executors](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors)
-- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/.github/SECURITY.md)
 - [Repository](https://github.com/vllnt/maia)
