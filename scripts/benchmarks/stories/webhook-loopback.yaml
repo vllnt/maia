@@ -8,7 +8,10 @@ verifier: verifiers/webhook-loopback.mjs
 budgets:
   wallSeconds: 240
   interventions: 0
-  commands: 16
+  # The runner's 14 story commands: 3 adds and 3 tests, the reach, the
+  # mint and the redeem, 4 operator and owner adds, and the human list.
+  # Its delivery polls and the verifier's reads are not counted.
+  commands: 14
 tags:
   - security
   - automation

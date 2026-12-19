@@ -17,7 +17,7 @@ import { changedIn, copied, keyIn, recordedIn } from "../verifier-cases.mjs";
  * @typedef {import("../verifier-cases.mjs").Result} Result
  * @typedef {import("../verifier-cases.mjs").World} World
  * @typedef {{ name: string; outcome: Record<string, unknown> }} Step
- * @typedef {{ delivery: string; method: string; path: string; signed: boolean }} Hit
+ * @typedef {{ body: Record<string, unknown>; delivery: string; method: string; path: string; signed: boolean }} Hit
  * @typedef {{ hits: Hit[]; list: { exit: number; text: string }; steps: Step[] }} Run
  */
 
@@ -208,6 +208,7 @@ const recordFailures = [
     [],
     changed((run) => {
       run.hits.unshift({
+        body: { ...run.hits[0]?.body, deliveryId: deliveryOf("loopback") },
         delivery: deliveryOf("loopback"),
         method: "POST",
         path: "/hook",
@@ -233,7 +234,7 @@ const recordFailures = [
     hitWith({ path: "/named" }),
   ],
   [
-    /the human webhooks list exited 0 with the header .*, not one ending in LAST ERROR/u,
+    /the human webhooks list exited 0 with the header .*, not the columns \["WEBHOOK",.*"LAST ERROR"\]/u,
     [],
     listWith((lines) =>
       lines.map((line) =>
@@ -243,7 +244,7 @@ const recordFailures = [
   ],
   [
     new RegExp(
-      `the human list shows .* for ${LOOPBACK}, not address_refused last`,
+      `the human list shows .* for ${LOOPBACK}, not session\\.idle and address_refused in its EVENTS and LAST ERROR cells`,
       "u",
     ),
     [],
@@ -404,7 +405,7 @@ const boundFailures = [
   ],
   [
     new RegExp(
-      `the human list shows .* for ${ALLOWED}, not a row whose LAST ERROR is empty`,
+      `the human list shows .*"insecure_destination"\\] for ${ALLOWED}, not session\\.idle and an empty LAST ERROR cell`,
       "u",
     ),
     [],
@@ -472,5 +473,195 @@ const boundFailures = [
   ],
 ];
 
+/** A step's answer in the record. @param {string} name */
+const resultOf = (name) =>
+  /** @type {Record<string, unknown>} */ (outcomeIn(record, name).result);
+
+/** The reach's bind port as recorded. */
+const BOUND = /** @type {{ bind: { port: number } }} */ (resultOf("reach")).bind
+  .port;
+
+/** The webhook an add or test answer returns. @param {Record<string, unknown>} result */
+const returnedIn = (result) =>
+  /** @type {{ id: string; spec: Record<string, unknown> }} */ (result.webhook);
+
+/** The deliveries the Node lists as failed, with `change` applied. @param {(items: Result[]) => void} change */
+const failedWith = (change) =>
+  changedIn(world, "webhooks deliveries --failed", (result) => {
+    change(/** @type {Result[]} */ (result.items));
+  });
+
+/**
+ * The inputs a second review traced through the verifier: a second
+ * preview or an incomplete owner preview standing in for the
+ * confirmation; another run's reach and pairing; an add answer that is
+ * another command's, permission or webhook; a failed receipt; a listed
+ * copy of a webhook; a failed row of another delivery; one delivery ID
+ * for all three tests; a signed body of another delivery; and human-list
+ * cells that end as the rule's without holding it.
+ * @type {ReadonlyArray<Failure>}
+ */
+const reviewFailures = [
+  [
+    /the owner's preview reads \{"change":.*\}, not a whole preview by actor_local_user/u,
+    [],
+    changed((run) => {
+      const step = outcomeIn(run, "owner preview with --allow-private");
+      step.result = {
+        change: /** @type {Result} */ (step.result).change,
+      };
+    }),
+  ],
+  [
+    /the operator confirm with --allow-private ran \[.*"--dry-run"\], not \[.*"--confirm-stdin"\]/u,
+    [],
+    answered("operator confirm with --allow-private", {
+      ...outcomeIn(record, "operator preview with --allow-private"),
+    }),
+  ],
+  [
+    /the operator's confirmation sent .*"command_0+".*, not the owner's preview/u,
+    [],
+    changed((run) => {
+      const step = outcomeIn(run, "operator confirm with --allow-private");
+      step.piped = {
+        .../** @type {Result} */ (step.piped),
+        commandId: "command_00000000000000000000000000000000",
+      };
+    }),
+  ],
+  [
+    new RegExp(
+      `the reach ran \\[.*"127\\.0\\.0\\.2:${String(BOUND)}".*\\], not .*"127\\.0\\.0\\.2:40553".* for the bind it reads`,
+      "u",
+    ),
+    [],
+    pairedWith({
+      reach: {
+        ...resultOf("reach"),
+        bind: { address: "127.0.0.2", port: 40_553 },
+      },
+      redeem: { origin: "http://127.0.0.2:40553" },
+    }),
+  ],
+  [
+    /the Node minted \{"pairingId":"pairing_other","role":"reader"\}, not .* for the code the client redeemed/u,
+    [],
+    resultWith("pair", (result) => {
+      delete result.state;
+      result.pairingId = "pairing_other";
+      result.role = "reader";
+    }),
+  ],
+  [
+    /the add allowed answer reads .*"kind":"test".*, not/u,
+    [],
+    answered("add allowed", outcomeIn(record, "test allowed")),
+  ],
+  [
+    /the add allowed answer reads .*"allowPrivate":false.*, not/u,
+    [],
+    changed((run) => {
+      ["add allowed", "test allowed"].forEach((name) => {
+        const result = /** @type {Record<string, unknown>} */ (
+          outcomeIn(run, name).result
+        );
+        returnedIn(result).spec.allowPrivate = false;
+      });
+    }),
+  ],
+  [
+    /the add loopback answer reads .*"state":"failed".*, not/u,
+    [],
+    resultWith("add loopback", (result) => {
+      /** @type {Result} */ (result.receipt).state = "failed";
+    }),
+  ],
+  [
+    /the add allowed answer reads .*"returned":"hook_\w+".*, not .*"returned":"hook_/u,
+    [],
+    resultWith("add allowed", (result) => {
+      result.webhook = returnedIn(
+        /** @type {Record<string, unknown>} */ (
+          outcomeIn(recorded.before.record, "add allowed").result
+        ),
+      );
+    }),
+  ],
+  [
+    /the Node lists the webhooks \["hook_\w+","hook_\w+","hook_\w+","hook_\w+"\], not the owner's/u,
+    webhooksWith((items) => {
+      const [first] = /** @type {[Result & { spec: Result }]} */ (items);
+      items.unshift({
+        ...first,
+        spec: { ...first.spec, url: "https://public.example/hook" },
+      });
+    }),
+  ],
+  [
+    /the failed delivery "delivery_\w+" reads .*"state":"delivered".*, not its webhook's/u,
+    failedWith((items) => {
+      items[0] = { ...items[0], state: "delivered", webhookId: ALLOWED };
+    }),
+  ],
+  [
+    /the owner's adds and tests named the webhooks .* and the deliveries .*, not three distinct of each/u,
+    [
+      ...deliveriesWith(ALLOWED, (items) => {
+        items[0].id = deliveryOf("loopback");
+      }),
+    ],
+    changed((run) => {
+      const tested = /** @type {Result} */ (
+        outcomeIn(run, "test allowed").result
+      );
+      tested.deliveryId = deliveryOf("loopback");
+      run.hits = run.hits.map((hit) => ({
+        ...hit,
+        body: { ...hit.body, deliveryId: deliveryOf("loopback") },
+        delivery: deliveryOf("loopback"),
+      }));
+    }),
+  ],
+  [
+    /the signed body reads .*"deliveryId":"delivery_\w+".*, not a test event of the delivery/u,
+    [],
+    hitWith({
+      body: { ...record.hits[0]?.body, deliveryId: deliveryOf("loopback") },
+    }),
+  ],
+  [
+    new RegExp(
+      `the human list shows .*"session\\.idle","session\\.idle"\\] for ${ALLOWED}, not session\\.idle and an empty LAST ERROR cell`,
+      "u",
+    ),
+    [],
+    listWith((lines) =>
+      lines.map((line) =>
+        line.startsWith(ALLOWED) ? `${line}  session.idle` : line,
+      ),
+    ),
+  ],
+  [
+    new RegExp(
+      `the human list shows .*"other-address_refused"\\] for ${LOOPBACK}, not`,
+      "u",
+    ),
+    [],
+    listWith((lines) =>
+      lines.map((line) =>
+        line.startsWith(LOOPBACK)
+          ? line.replace(/address_refused\s*$/u, "other-address_refused")
+          : line,
+      ),
+    ),
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
-export const failures = [...recordFailures, ...nodeFailures, ...boundFailures];
+export const failures = [
+  ...recordFailures,
+  ...nodeFailures,
+  ...boundFailures,
+  ...reviewFailures,
+];

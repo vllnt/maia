@@ -25,21 +25,25 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  * and mints an operator code; the second Node's CLI redeems it and, as
  * that paired operator, previews a webhook that allows private addresses,
  * confirms the owner's own preview of that webhook (`--confirm-stdin`,
- * which sends the confirmation alone), and previews one to a public name. The runner records each command's exit code, and
- * its error's code and message or its answer, the human `webhooks list`,
- * and each request the receiver took: its path, its delivery ID and
- * whether its signature verifies with the story's signing value. The
- * story's verifier judges that record (`MAIA_BENCH_EXPECTED`) and asks the
- * Node for its webhooks and deliveries.
+ * which sends the confirmation alone), and previews one to a public name.
+ * The runner records each story command's arguments and exit code, and its
+ * error's code and message or its answer without a preview's proof; the
+ * mint's pairing ID, role and state, never its code; the IDs of the
+ * preview it pipes to the confirmation; the human `webhooks list`; and
+ * each request the receiver took: its path, its delivery ID, whether its
+ * signature verifies with the story's signing value, and the signed body's
+ * delivery ID, event ID and kind. It does not record its delivery polls.
+ * The story's verifier judges that record (`MAIA_BENCH_EXPECTED`) and asks
+ * the Node for its webhooks and deliveries.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
  * @typedef {Readonly<{ ms: number; settings: ReadonlyArray<string> }>} Sample one run's time and the settings its Nodes needed
  * @typedef {import("./measure-node.mjs").Product} Product
  * @typedef {Readonly<Record<string, unknown>>} Answer the Node's answer to a command
- * @typedef {Readonly<{ code?: unknown; exit: number | null; message?: unknown; result?: Answer }>} Outcome what a command printed: its exit code, and its error's code and message or its answer
+ * @typedef {Readonly<{ code?: unknown; command: ReadonlyArray<string>; exit: number | null; message?: unknown; piped?: Answer; result?: Answer }>} Outcome a command's arguments after `maia --json`, and what it printed: its exit code, and its error's code and message or its answer
  * @typedef {Readonly<{ name: string; outcome: Outcome }>} Step
- * @typedef {Readonly<{ delivery: string; method: string; path: string; signed: boolean }>} Hit a request the receiver took
+ * @typedef {Readonly<{ body: Answer; delivery: string; method: string; path: string; signed: boolean }>} Hit a request the receiver took
  */
 
 const STORY = "webhook-loopback";
@@ -59,6 +63,16 @@ const PUBLIC = "https://receiver.example/hook";
 /** Delivery states that end a delivery. */
 const ENDED = new Set(["dead", "delivered"]);
 
+/** The named fields of an answer alone. @param {unknown} value @param {ReadonlyArray<string>} keys @returns {Answer} */
+const picked = (value, keys) =>
+  Object.fromEntries(keys.map((key) => [key, at(value, [key])]));
+
+/** An answer without a preview's proof, which never reaches the record. @param {Answer | undefined} answer @returns {Answer} */
+const withoutProof = (answer) => {
+  const { proof: _proof, ...rest } = answer ?? {};
+  return rest;
+};
+
 /**
  * `maia [--json] <arguments>` on the fixture, with `input` on its standard
  * input: its exit code, and its error's code and message or its answer.
@@ -76,10 +90,46 @@ const outcomeOf = async (fixture, arguments_, input) => {
       lastJson(stdout.trim() === "" ? stderr : stdout)
     ) ?? {};
   const error = /** @type {Record<string, unknown> | undefined} */ (body.error);
+  const command = [...arguments_];
   if (error !== undefined)
-    return { code: error.code, exit: code, message: error.message };
+    return { code: error.code, command, exit: code, message: error.message };
   const answer = /** @type {{ result?: Answer } | undefined} */ (body.result);
-  return { exit: code, result: answer?.result ?? {} };
+  return { command, exit: code, result: withoutProof(answer?.result) };
+};
+
+/** The signed body's delivery ID, event ID and kind, or nothing. @param {string} text @returns {Answer} */
+const bodyOf = (text) => {
+  try {
+    const body = /** @type {unknown} */ (JSON.parse(text));
+    return {
+      deliveryId: at(body, ["deliveryId"]),
+      eventId: at(body, ["event", "id"]),
+      kind: at(body, ["event", "kind"]),
+    };
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * A request the receiver took, with its signature checked over the bytes
+ * it received and the signed body's own IDs.
+ * @param {import("node:http").IncomingMessage} request @param {string} body @returns {Hit}
+ */
+const hitOf = (request, body) => {
+  const stamp = String(request.headers["maia-timestamp"] ?? "");
+  const sent = Buffer.from(String(request.headers["maia-signature"] ?? ""));
+  const signature = createHmac("sha256", SIGNING)
+    .update(`${stamp}.${body}`)
+    .digest("hex");
+  const wanted = Buffer.from(`v1=${signature}`);
+  return {
+    body: bodyOf(body),
+    delivery: String(request.headers["maia-delivery-id"] ?? ""),
+    method: String(request.method),
+    path: String(request.url),
+    signed: sent.length === wanted.length && timingSafeEqual(sent, wanted),
+  };
 };
 
 /**
@@ -94,19 +144,7 @@ const receiver = async () => {
     const chunks = [];
     request.on("data", (/** @type {Buffer} */ chunk) => chunks.push(chunk));
     request.on("end", () => {
-      const body = Buffer.concat(chunks).toString("utf8");
-      const stamp = String(request.headers["maia-timestamp"] ?? "");
-      const sent = Buffer.from(String(request.headers["maia-signature"] ?? ""));
-      const signature = createHmac("sha256", SIGNING)
-        .update(`${stamp}.${body}`)
-        .digest("hex");
-      const wanted = Buffer.from(`v1=${signature}`);
-      hits.push({
-        delivery: String(request.headers["maia-delivery-id"] ?? ""),
-        method: String(request.method),
-        path: String(request.url),
-        signed: sent.length === wanted.length && timingSafeEqual(sent, wanted),
-      });
+      hits.push(hitOf(request, Buffer.concat(chunks).toString("utf8")));
       response.writeHead(204).end();
     });
   });
@@ -176,6 +214,19 @@ const addAndTest = async (fixture, steps, { name, private_, url }) => {
 };
 
 /**
+ * The Node mints an operator code. Records the mint's pairing ID, role and
+ * state alone, and resolves with the code for the client to redeem.
+ * @param {Guarded} node @param {Step[]} steps @returns {Promise<string>}
+ */
+const mintOperator = async (node, steps) => {
+  const pair = ["node", "pair", "--role", "operator", "--yes"];
+  const { result, ...mint } = await outcomeOf(node, pair);
+  const minted = picked(result, ["pairingId", "role", "state"]);
+  steps.push({ name: "pair", outcome: { ...mint, result: minted } });
+  return `${String(at(result, ["code"]))}\n`;
+};
+
+/**
  * The Node listens on a private address and mints an operator code; the
  * client's CLI redeems it under the name `story-node`.
  * @param {Guarded} node @param {Guarded} client @param {Step[]} steps
@@ -184,9 +235,7 @@ const pairOperator = async (node, client, steps) => {
   const origin = `${REACH_ADDRESS}:${String(await freePort(REACH_ADDRESS))}`;
   const reach = ["node", "reach", "enable", origin, "--yes"];
   steps.push({ name: "reach", outcome: await outcomeOf(node, reach) });
-  const pair = ["node", "pair", "--role", "operator", "--yes"];
-  const paired = await outcomeOf(node, pair);
-  steps.push({ name: "pair", outcome: { exit: paired.exit } });
+  const code = await mintOperator(node, steps);
   const redeem = [
     "node",
     "pair",
@@ -198,7 +247,6 @@ const pairOperator = async (node, client, steps) => {
     "story-node",
     "--code-stdin",
   ];
-  const code = `${String(at(paired.result, ["code"]))}\n`;
   steps.push({
     name: "redeem",
     outcome: await outcomeOf(client, redeem, code),
@@ -227,20 +275,31 @@ const operatorAdd = (url) => [
  * @returns {Promise<Readonly<{ outcome: Outcome; printed: string }>>}
  */
 const ownerPreview = async (node, url) => {
-  const argv = operatorAdd(url).slice(2);
+  const command = [
+    ...operatorAdd(url).slice(2),
+    "--allow-private",
+    "--dry-run",
+  ];
   const { code, stdout } = await runProgram(node, [
     "maia",
     "--json",
-    ...argv,
-    "--allow-private",
-    "--dry-run",
+    ...command,
   ]);
   const body = /** @type {{ result?: { result?: Answer } } | undefined} */ (
     lastJson(stdout)
   );
-  const { proof: _proof, ...change } = body?.result?.result ?? {};
-  return { outcome: { exit: code, result: change }, printed: stdout };
+  return {
+    outcome: {
+      command,
+      exit: code,
+      result: withoutProof(body?.result?.result),
+    },
+    printed: stdout,
+  };
 };
+
+/** The IDs of the preview a confirmation sends, which the runner records. */
+const PIPED = ["commandId", "inputDigest", "method", "webhookId"];
 
 /**
  * The paired operator's adds, in turn: a preview of one that allows
@@ -250,26 +309,28 @@ const ownerPreview = async (node, url) => {
  * @param {Readonly<{ client: Guarded; node: Guarded }>} fixtures @param {Step[]} steps @param {string} url
  */
 const operatorSteps = async ({ client, node }, steps, url) => {
+  const own = [...operatorAdd(url), "--allow-private", "--dry-run"];
+  const preview = await outcomeOf(client, own);
   steps.push({
     name: "operator preview with --allow-private",
-    outcome: await outcomeOf(client, [
-      ...operatorAdd(url),
-      "--allow-private",
-      "--dry-run",
-    ]),
+    outcome: preview,
   });
   const owner = await ownerPreview(node, url);
   steps.push({
     name: "owner preview with --allow-private",
     outcome: owner.outcome,
   });
+  const confirmed = await outcomeOf(
+    client,
+    ["--node", "story-node", "webhooks", "add", "--confirm-stdin"],
+    owner.printed,
+  );
   steps.push({
     name: "operator confirm with --allow-private",
-    outcome: await outcomeOf(
-      client,
-      ["--node", "story-node", "webhooks", "add", "--confirm-stdin"],
-      owner.printed,
-    ),
+    outcome: {
+      ...confirmed,
+      piped: picked(at(lastJson(owner.printed), ["result", "result"]), PIPED),
+    },
   });
   steps.push({
     name: "operator preview to a public name",
