@@ -325,9 +325,11 @@ The platform's own variables (`HOME`, `PATH`, `LOCALAPPDATA`, the XDG folders,
 `GH_TOKEN`) are listed with the reason Maia reads them and are not counted.
 The standard network variables are read through one helper the check does not
 see, and are not counted either. A dev or lab
-Node, and the built Node a test starts, gets its settings from the
-`config.toml` of its own Maia home: the dev and lab scripts write the Session
-`port_range` there, and the test helpers turn the compile cache and host
+Node, and the built Node a test starts, gets its settings from its
+profile's `config.toml` in its own Maia home (`profiles/<profile>/config.toml`,
+the home's own file for `default`): the dev and lab scripts write the Session
+`port_range` there, and a named profile's file starts as a private copy of the
+home's, and the test helpers turn the compile cache and host
 headroom admission off. A test that needs a Node's files in one scratch
 folder sets `runtime.root` in that file (`builtNodeHomeEnvironment(home,
 root)` in `services/node/src/testing/built-node-environment.ts`,
@@ -1968,7 +1970,7 @@ pnpm dev:self stop     # the web app, then the Node that start started
 ```
 
 `start` runs in a linked worktree only, like `pnpm dev:node`. It sets the Node's `panel_origin`
-under `[node]` in the worktree's `.cache/dev/maia-home/config.toml` to the block's HTTPS front,
+under `[node]` in the worktree profile's `.cache/dev/maia-home/profiles/<profile>/config.toml` to the block's HTTPS front,
 builds the Node (Turborepo cache), starts it in the background under the worktree's profile with
 its log at `.maia/dev/node.log`, waits until it publishes its descriptor, then runs
 `pnpm dev:web start --node <the Node's origin>`. It prints the profile, the worktree's `HEAD`, the
@@ -2176,7 +2178,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   another user's folder. A
   Node and the CLI get only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `USER`,
   `LOGNAME` and `TERM` from your environment, plus their own `HOME`,
-  `MAIA_HOME`, whose `config.toml` holds the Node's `port_range`, and, on Linux, the `XDG_RUNTIME_DIR` `up`
+  `MAIA_HOME`, whose profile's `config.toml` holds the Node's `port_range`, and, on Linux, the `XDG_RUNTIME_DIR` `up`
   saw and the `XDG_STATE_HOME` in it. It keeps a Node's runtime folder out of a shared
   `/tmp`, where a Claude Code Session's read denial refuses to start
   (`read_denial_shared_ancestor`). Their `PATH` starts with two folders of the lab:
@@ -2423,7 +2425,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   `--out` (a new or empty folder) or `.artifacts/lab/soak/<run>/`; recorded
   messages show your home folder as `$HOME`. A loaded host makes the Node
   refuse creates as `saturated`: `--max-load-per-cpu` (above 0) sets
-  `max_load_per_cpu` in each lab Node's `config.toml`, restarts the Nodes
+  `max_load_per_cpu` in each lab Node's profile `config.toml`, restarts the Nodes
   whose value changed, and stays until `down --purge`. The soak does not
   exercise a real model, the Claude Code executor, a cross-Node child, attach
   streams or unarchive.
