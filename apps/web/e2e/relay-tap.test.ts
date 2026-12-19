@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 import { messageBridgeOf } from "../src/host/message-bridge";
 
 import {
+  fenceCause,
+  fenceCauseOf,
   hostReading,
   parseSeededMaestroCommand,
   relayFrameDigest,
@@ -121,6 +123,23 @@ const envelope = (method: string) =>
     messageId: "req_failure",
     payload: { method, parameters: { text: "kept out" } },
   });
+
+/** One Node log record line, shaped like the Node's own telemetry writer. */
+const line = (event: string, fields: Record<string, string>) =>
+  JSON.stringify({
+    level: "ERROR",
+    message: [`maia.node.${event}`, { ownerKind: "codex-probe", ...fields }],
+    recordType: "log",
+  });
+const unknown = (treeId: string) =>
+  line("process_resource_cleanup_unknown", { reason: "exited", treeId });
+const settlement = (phase: string, treeId: string) =>
+  line("process_resource_authorization_settlement_failed", {
+    phase,
+    treeId,
+  });
+/** Joins Node log record lines into one log. */
+const log = (...lines: string[]) => lines.join("\n");
 
 describe("the loopback relay tap", () => {
   const snapshot =
@@ -430,14 +449,91 @@ describe("the loopback relay tap", () => {
       50,
     );
 
-    expect(answered).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:\d+ms\]$/u);
+    const unknown = String.raw` fenced:\? cleanup_unknown:\?\]$`;
+    expect(answered).toMatch(
+      new RegExp(
+        String.raw`^host=\[load/cpu:\d+\.\d{2} status:\d+ms${unknown}`,
+        "u",
+      ),
+    );
     expect(failed).toMatch(
-      /^host=\[load\/cpu:\d+\.\d{2} status:failed:\d+ms\]$/u,
+      new RegExp(
+        String.raw`^host=\[load/cpu:\d+\.\d{2} status:failed:\d+ms${unknown}`,
+        "u",
+      ),
     );
     expect(thrown).toMatch(
-      /^host=\[load\/cpu:\d+\.\d{2} status:failed:\d+ms\]$/u,
+      new RegExp(
+        String.raw`^host=\[load/cpu:\d+\.\d{2} status:failed:\d+ms${unknown}`,
+        "u",
+      ),
     );
-    expect(silent).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:timeout\]$/u);
+    expect(silent).toMatch(
+      new RegExp(
+        String.raw`^host=\[load/cpu:\d+\.\d{2} status:timeout${unknown}`,
+        "u",
+      ),
+    );
+  });
+
+  it("reads the fenced and cleanup-unknown process tree counts of node.status, and only counts", async () => {
+    const fenced = await hostReading(
+      () =>
+        Promise.resolve({
+          processResources: { cleanupUnknownTrees: 2, fencedTrees: 1 },
+        }),
+      "probe_5",
+    );
+    const odd = await hostReading(
+      () =>
+        Promise.resolve({
+          processResources: {
+            cleanupUnknownTrees: -1,
+            fencedTrees: "kept out",
+          },
+        }),
+      "probe_6",
+    );
+
+    expect(fenced).toMatch(
+      /^host=\[load\/cpu:\d+\.\d{2} status:\d+ms fenced:1 cleanup_unknown:2\]$/u,
+    );
+    expect(odd).toMatch(
+      /^host=\[load\/cpu:\d+\.\d{2} status:\d+ms fenced:\? cleanup_unknown:\?\]$/u,
+    );
+  });
+
+  it("names the cause of the first cleanup-unknown tree from the Node log as one fixed word", async () => {
+    expect(fenceCause(log(line("node_ready", {})))).toBe("none");
+    expect(fenceCause(log(unknown("tree_a")))).toBe("host_cleanup_unresolved");
+    expect(
+      fenceCause(
+        log(settlement("tree_settled_clean", "tree_a"), unknown("tree_a")),
+      ),
+    ).toBe("settlement_failed");
+    expect(
+      fenceCause(
+        log(
+          settlement("tree_settled_cleanup_unknown", "tree_a"),
+          unknown("tree_a"),
+        ),
+      ),
+    ).toBe("host_cleanup_unresolved");
+    expect(
+      fenceCause(
+        log(settlement("tree_settled_clean", "tree_b"), unknown("tree_a")),
+      ),
+    ).toBe("host_cleanup_unresolved");
+    expect(
+      fenceCause(
+        log(
+          unknown("tree_a"),
+          settlement("tree_settled_clean", "tree_b"),
+          unknown("tree_b"),
+        ),
+      ),
+    ).toBe("host_cleanup_unresolved");
+    await expect(fenceCauseOf("/no/such/node-root")).resolves.toBe("?");
   });
 
   it("parses seeded Maestro device targets and custom commands", () => {

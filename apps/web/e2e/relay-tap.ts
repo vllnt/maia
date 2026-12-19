@@ -5,11 +5,13 @@
  * turn, while stripping `x-maia-relay-ack` before forwarding to the Node.
  */
 import { type ChildProcess, spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
 import { availableParallelism, loadavg } from "node:os";
+import { join } from "node:path";
 import type { Duplex } from "node:stream";
 
 import { EXECUTOR_IDS } from "@maiaos/sdk";
@@ -17,7 +19,8 @@ import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { authorizeCodex } from "./codex.ts";
 import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
 import type { TestNode } from "./node.ts";
-import { startNode } from "./node.ts";
+import { nodeRunLogName, startNode } from "./node.ts";
+import { RUN_LOG_DIRECTORY } from "./run-log.ts";
 import { createRepository } from "./seed.ts";
 import { sessionWhen } from "./seed-sessions.ts";
 
@@ -421,12 +424,30 @@ const countsOf = (counts: ReadonlyMap<string, number>) =>
 const PROBE_TIMEOUT_MILLIS = 30_000;
 
 /**
- * The host's one-minute load per CPU and how long the Node took to answer
- * one node.status, as fixed numbers: `host=[load/cpu:0.85 status:12ms]`,
- * `status:failed:5003ms` (the SDK gives up on node.status after 5 s) or
- * `status:timeout`. It never rejects, even when `status` throws. The probe
- * goes to the Node directly, not through the tap, so the relay's counts
- * never include it.
+ * One count of node.status's `processResources`, or `?` when the answer
+ * holds no count there.
+ */
+const resourceCount = (
+  answer: unknown,
+  key: "cleanupUnknownTrees" | "fencedTrees",
+) => {
+  const resources = (answer as { processResources?: Record<string, unknown> })
+    .processResources;
+  const count = resources?.[key];
+  return Number.isSafeInteger(count) && Number(count) >= 0
+    ? String(count)
+    : "?";
+};
+
+/**
+ * The host's one-minute load per CPU, how long the Node took to answer one
+ * node.status, and that answer's fenced and cleanup-unknown process trees,
+ * as fixed numbers: `host=[load/cpu:0.85 status:12ms fenced:0
+ * cleanup_unknown:0]`. A tree whose end the Node cannot prove fences the
+ * approval it ran under. `status:failed:5003ms` (the SDK gives up on
+ * node.status after 5 s) and `status:timeout` print `?` counts. It never
+ * rejects, even when `status` throws. The probe goes to the Node directly,
+ * not through the tap, so the relay's counts never include it.
  */
 export const hostReading = async (
   status: (options: { readonly messageId: string }) => Promise<unknown>,
@@ -436,15 +457,20 @@ export const hostReading = async (
   const load = (loadavg()[0] ?? 0) / availableParallelism();
   const started = performance.now();
   const elapsed = () => `${String(Math.round(performance.now() - started))}ms`;
+  const unknown = "fenced:? cleanup_unknown:?";
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<string>((resolve) => {
     timer = setTimeout(() => {
-      resolve("timeout");
+      resolve(`timeout ${unknown}`);
     }, timeoutMillis).unref();
   });
   const answered = Promise.resolve()
     .then(() => status({ messageId }))
-    .then(elapsed, () => `failed:${elapsed()}`);
+    .then(
+      (answer) =>
+        `${elapsed()} fenced:${resourceCount(answer, "fencedTrees")} cleanup_unknown:${resourceCount(answer, "cleanupUnknownTrees")}`,
+      () => `failed:${elapsed()} ${unknown}`,
+    );
   try {
     const probe = await Promise.race([answered, timedOut]);
     return `host=[load/cpu:${load.toFixed(2)} status:${probe}]`;
@@ -574,6 +600,42 @@ const seedMobileSession = async (node: TestNode, title: string) => {
     ({ state }) => state === "running",
   );
 };
+
+const CLEANUP_UNKNOWN = '"maia.node.process_resource_cleanup_unknown"';
+const SETTLEMENT_FAILED =
+  '"maia.node.process_resource_authorization_settlement_failed"';
+const treeOf = (line: string) => /"treeId":"([^"]+)"/u.exec(line)?.[1];
+
+/**
+ * Why the Node first fenced a process tree, from its own log, as a fixed
+ * word: `none`, `settlement_failed` (the tree ended cleanly but recording
+ * its permit failed, `tree_settled_clean`) or `host_cleanup_unresolved`
+ * (the host could not prove the tree ended). Either fences the approval the
+ * tree ran under. It returns nothing else of the log.
+ */
+export const fenceCause = (log: string) => {
+  const lines = log.split("\n");
+  const first = lines.findIndex((line) => line.includes(CLEANUP_UNKNOWN));
+  if (first === -1) return "none";
+  const tree = treeOf(lines[first] ?? "");
+  return lines
+    .slice(0, first)
+    .some(
+      (line) =>
+        line.includes(SETTLEMENT_FAILED) &&
+        line.includes('"tree_settled_clean"') &&
+        (tree === undefined || treeOf(line) === tree),
+    )
+    ? "settlement_failed"
+    : "host_cleanup_unresolved";
+};
+
+/** `fenceCause` of the Node under `root`, or `?` while its log is unreadable. */
+export const fenceCauseOf = (root: string) =>
+  readFile(join(RUN_LOG_DIRECTORY, nodeRunLogName(root)), "utf8").then(
+    fenceCause,
+    () => "?",
+  );
 
 /** Starts a seeded loopback test Node, creates a running stand-in Codex Session, and mints an operator pairing code. */
 export const startSeededMobileNode = async (title: string) => {

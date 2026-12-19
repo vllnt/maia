@@ -272,6 +272,9 @@ export const whenReady = (
     child.once("exit", callbacks.onExit);
   });
 
+/** The run-log record that holds every line the Node under `root` writes. */
+export const nodeRunLogName = (root: string) => `node-${basename(root)}.log`;
+
 /** Starts the Node under the root and waits for its ready line; its output also goes to the run's record. */
 const launch = (root: string, environment: NodeJS.ProcessEnv) => {
   const child = spawn(
@@ -279,7 +282,7 @@ const launch = (root: string, environment: NodeJS.ProcessEnv) => {
     [NODE_BIN, "--desktop", "--profile", PROFILE, "--json"],
     { cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"] },
   );
-  const record = `node-${basename(root)}.log`;
+  const record = nodeRunLogName(root);
   [child.stdout, child.stderr].forEach((stream) => {
     const lines = lineSplitter((line) => {
       appendRunLog(record, line);

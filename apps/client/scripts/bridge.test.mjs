@@ -737,12 +737,12 @@ void test("maestro-node.mjs probes the Node directly each minute and appends the
   );
   assert.match(
     script,
-    /hostReading\(\s*\(options\) => seeded\.node\.client\.status\(options\)/u,
+    /hostReading\(\s*\(options\) => seeded\.node\.client\.status\(options\)[^]*?fenceCauseOf\(seeded\.node\.root\)/u,
     "the probe goes to the Node, not through the relay tap",
   );
   assert.match(
     script,
-    /relay at \$\{String\(seconds\)\}s \(\$\{relay\.summary\}\) \$\{host\}/u,
+    /relay at \$\{String\(seconds\)\}s \(\$\{relay\.summary\}\) \$\{host\} fence=\$\{cause\}/u,
   );
   assert.match(
     script,
