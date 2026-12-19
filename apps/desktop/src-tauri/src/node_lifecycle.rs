@@ -689,7 +689,7 @@ impl ShellCapabilities {
 
 /// The Maia home the CLI uses: `MAIA_HOME`, else `~/.maia`. A relative or
 /// empty value names no home, so the shell reports no capability.
-fn maia_home(
+pub(crate) fn maia_home(
     maia_home: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {

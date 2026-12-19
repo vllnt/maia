@@ -2,7 +2,12 @@ import ts from "typescript";
 
 import { applicationRule } from "../application-rule/index.mjs";
 import { effectLink } from "../policy/index.mjs";
-import { declarations, nodesOf, reportAt } from "../syntax/index.mjs";
+import {
+  bindingsByName,
+  nearestBinding,
+  nodesOf,
+  reportAt,
+} from "../syntax/index.mjs";
 
 /**
  * @typedef {import("../syntax/syntax-rule.mjs").SyntaxInput} SyntaxInput
@@ -29,24 +34,7 @@ const isPrepareCall = (node) =>
   ts.isPropertyAccessExpression(node.expression) &&
   node.expression.name.text === "prepare";
 
-/** @typedef {Readonly<{ declaration: ts.Node; scope: ts.Node }>} Binding */
-
-/**
- * Every declaration in the file, grouped by the name it binds, through the
- * shared scope reader (variables, parameters, functions, classes, catch).
- * @param {ts.SourceFile} tree @returns {ReadonlyMap<string, ReadonlyArray<Binding>>}
- */
-const bindingsByName = (tree) => {
-  /** @type {Map<string, Array<Binding>>} */
-  const byName = new Map();
-  nodesOf(tree).forEach((declaration) => {
-    declarations(declaration).forEach(([name, scope]) => {
-      if (scope !== undefined)
-        byName.set(name, [...(byName.get(name) ?? []), { declaration, scope }]);
-    });
-  });
-  return byName;
-};
+/** @typedef {import("../syntax/syntax.mjs").Binding} Binding */
 
 /** @param {Binding} binding */
 const isPreparedConst = ({ declaration }) =>
@@ -64,16 +52,8 @@ const isPreparedConst = ({ declaration }) =>
  * @returns {boolean}
  */
 const isPreparedStatement = (use, byName) => {
-  const candidates = byName.get(use.text) ?? [];
-  /** @param {ts.Node | undefined} scope @returns {boolean} */
-  const resolve = (scope) => {
-    if (scope === undefined) return false;
-    const here = candidates.filter((binding) => binding.scope === scope);
-    if (here.length === 0) return resolve(scope.parent);
-    const [only] = here;
-    return here.length === 1 && only !== undefined && isPreparedConst(only);
-  };
-  return resolve(use.parent);
+  const binding = nearestBinding(use, byName);
+  return binding !== undefined && isPreparedConst(binding);
 };
 
 /**

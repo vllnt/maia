@@ -399,7 +399,7 @@ void test("a KPI whose judged step went wrong gives a failed result, not a block
   assert.deepEqual(measured.series, []);
 });
 
-void test("a reason names no fixture root and no home folder", () => {
+void test("a reason names no fixture root, no home folder and no plainly fake secret value", () => {
   assert.equal(
     redact(
       "rm '/run/user/7/maia-onboarding-Ab1/x' failed; see /h/me/log",
@@ -408,6 +408,10 @@ void test("a reason names no fixture root and no home folder", () => {
     "rm '<root>/x' failed; see $HOME/log",
   );
   assert.equal(redact("/t/maia-install-Zz9 gone", ""), "<root> gone");
+  assert.equal(
+    redact(`invalid value fake-loopback-${"0a".repeat(9)}`, ""),
+    "invalid value [secret]",
+  );
   assert.equal(
     redact("/c/maia-first-run-Ab1/packed/x.tgz", ""),
     "<root>/packed/x.tgz",

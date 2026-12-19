@@ -111,6 +111,8 @@ export type RunNodeCliOptions = {
   readonly io: NodeCliIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
+  /** The profile the start selected (`selectProfile`), for a command line without `--profile`. */
+  readonly profile?: string;
   /** The Maia home `release` commands manage; `MAIA_HOME`, else `~/.maia`. */
   readonly releaseHome?: string;
   /** The `<os>-<arch>` `release install` checks; the running machine when absent. */
@@ -139,7 +141,7 @@ type DesktopArguments = {
 type StateCheckArguments = {
   readonly command: "state-check";
   readonly json: boolean;
-  readonly profile: string;
+  readonly profile?: string;
 };
 
 type ParsedArguments =
@@ -316,8 +318,27 @@ const writeSuccess = (
   io.stdout(formatHuman(result));
 };
 
+/** The longest message a protocol error holds (`protocolErrorSchema`). */
+const MAX_ERROR_MESSAGE = 1024;
+
+/**
+ * The error with a message the protocol error schema accepts: the code for
+ * an empty one, and a longer one cut to its first characters with `...`,
+ * never between the two halves of a surrogate pair. A reader that decodes
+ * the line, such as `maia node start` reading `--error-file`, drops an
+ * error the schema refuses.
+ */
+const withValidMessage = (error: ProtocolError): ProtocolError => {
+  const message = error.message === "" ? error.code : error.message;
+  if (message.length <= MAX_ERROR_MESSAGE) return { ...error, message };
+  const kept = message
+    .slice(0, MAX_ERROR_MESSAGE - 3)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+  return { ...error, message: `${kept}...` };
+};
+
 const errorLine = (error: ProtocolError): string =>
-  `${JSON.stringify({ error, ok: false })}\n`;
+  `${JSON.stringify({ error: withValidMessage(error), ok: false })}\n`;
 
 const writeError = (
   error: ProtocolError,
@@ -381,7 +402,7 @@ const parseStateCheck = (
     );
   }
   if (option === undefined) {
-    return { command: "state-check", json, profile: DEFAULT_PROFILE };
+    return { command: "state-check", json };
   }
   if (option !== "--profile" || extra.length > 0) {
     return argumentError(
@@ -535,6 +556,46 @@ const parseArguments = (
     : taken;
 };
 
+/**
+ * The `--profile` a command line gives this process, as typed: the Node
+ * start's or `state check`'s, even a name the naming rule refuses, so the
+ * start refuses it before reading any config. A command group's
+ * `--profile`, such as `remote install --profile <name>`, names the group's
+ * target, so it gives none.
+ */
+export const ownProfileOption = (
+  given: readonly string[],
+): string | undefined => {
+  const arguments_ = jsonAfterGroup(given);
+  const first = arguments_[0] ?? "";
+  const own =
+    first === "" ||
+    first.startsWith("-") ||
+    (first === "state" && arguments_[1] === "check");
+  const flag = own ? arguments_.indexOf("--profile") : -1;
+  return flag === -1 ? undefined : (arguments_[flag + 1] ?? "");
+};
+
+/**
+ * Whether `runNodeCli` refuses the start's or `state check`'s command line,
+ * such as an invalid or repeated `--profile`: the process then reads no
+ * config and reports the refusal alone. A command group parses its own.
+ */
+export const refusesOwnCommandLine = (given: readonly string[]): boolean => {
+  const arguments_ = jsonAfterGroup(given);
+  const first = arguments_[0] ?? "";
+  if (first !== "state" && COMMAND_GROUPS.has(first)) return false;
+  return !("command" in parseArguments(arguments_));
+};
+
+/** The refusal of a profile name the naming rule refuses, as JSON under `--json`. */
+export const writeInvalidProfile = (
+  arguments_: readonly string[],
+  io: NodeCliIo,
+): void => {
+  writeError(invalidProfileError(), arguments_.includes("--json"), io);
+};
+
 type ErrorReport = {
   readonly error: ProtocolError;
   readonly exitCode?: number;
@@ -560,7 +621,9 @@ const desktopRuntimeOptions = (
   ...(options.nodeExecutablePath === undefined
     ? {}
     : { nodeExecutablePath: options.nodeExecutablePath }),
-  ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
+  ...((parsed.profile ?? options.profile) === undefined
+    ? {}
+    : { profile: parsed.profile ?? options.profile }),
   version: options.version,
   ...(options.runtimeRootOverride === undefined
     ? {}
@@ -632,7 +695,7 @@ const runStateCheck = (
   options: RunNodeCliOptions,
 ): Effect.Effect<number> =>
   checkState({
-    profile: parsed.profile,
+    profile: parsed.profile ?? options.profile ?? DEFAULT_PROFILE,
     ...(options.runtimeRootOverride === undefined
       ? {}
       : { runtimeRootOverride: options.runtimeRootOverride }),

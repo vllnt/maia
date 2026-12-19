@@ -302,6 +302,37 @@ void test("adopt links the shared cache and keeps a private cache's entries", ()
   }
 });
 
+void test("adopt replaces a node_modules link to another checkout with its own install, leaving the other checkout's untouched", () => {
+  const sandbox = createSandbox();
+  try {
+    const { environment, root, sandbox: directory } = sandbox;
+    const shared = join(root, "node_modules");
+    mkdirSync(shared);
+    writeFileSync(join(shared, ".modules.yaml"), "shared\n");
+    const { path } = addPlainWorktree(directory, root);
+    symlinkSync(shared, join(path, "node_modules"));
+    /** @type {Array<boolean>} */
+    const presentAtInstall = [];
+    adoptWorktree({
+      environment,
+      install: (worktree) => {
+        presentAtInstall.push(existsSync(join(worktree, "node_modules")));
+        copyingInstall(worktree);
+      },
+      path,
+    });
+    assert.deepEqual(presentAtInstall, [false], "the link goes first");
+    assert.equal(lstatSync(join(path, "node_modules")).isDirectory(), true);
+    assert.equal(
+      readFileSync(join(shared, ".modules.yaml"), "utf8"),
+      "shared\n",
+    );
+    assert.deepEqual(readdirSync(shared), [".modules.yaml"]);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
 void test("never removes, and never counts by name, a worktree it adopted", () => {
   const sandbox = createSandbox();
   try {

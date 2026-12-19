@@ -1,8 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { storedWebhookSpecSchema, type WebhookSpec } from "@maiaos/protocol";
+import {
+  type EventEnvelope,
+  storedWebhookSpecSchema,
+  type WebhookSpec,
+} from "@maiaos/protocol";
 
 import { decodeJsonObject } from "../../canonical-json/index.js";
+import { identitiesLatestIn } from "../../events/index.js";
 
 /** Parked deliveries a hook keeps; older ones drop and `droppedParked` counts them. */
 export const MAX_PARKED = 100;
@@ -408,3 +413,87 @@ export const countInFlight = (database: DatabaseSync): number =>
       )
       .get()?.count ?? 0,
   );
+
+/** Kinds that start a running episode, and kinds that end one. */
+const RUNNING_KINDS = new Set([
+  "session.runtime.resumed",
+  "session.runtime.started",
+]);
+const ENDING_KINDS = new Set(["session.archived", "session.stopped"]);
+
+/**
+ * The last journal sequence the hook's notes account for. The first page a
+ * hook reads after the upgrade seeds them, once, from the journal through
+ * `after`, the position that page read after: nothing later can change the
+ * answer, even an event written since the read.
+ */
+export const runningThrough = (
+  database: DatabaseSync,
+  webhookId: string,
+  after: bigint,
+): bigint => {
+  const select = database.prepare(
+    "SELECT running_through AS through FROM webhooks WHERE webhook_id = ?",
+  );
+  select.setReadBigInts(true);
+  const row = select.get(webhookId);
+  if (typeof row?.through === "number" || typeof row?.through === "bigint")
+    return BigInt(row.through);
+  const insert = database.prepare(
+    "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
+  );
+  identitiesLatestIn(database, {
+    before: after + 1n,
+    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
+    latest: [...RUNNING_KINDS],
+  }).forEach((sessionId) => insert.run(webhookId, sessionId));
+  database
+    .prepare("UPDATE webhooks SET running_through = ? WHERE webhook_id = ?")
+    .run(after, webhookId);
+  return after;
+};
+
+/** Moves the hook's mark to the last event it judged; a replayed page never moves it back. */
+export const advanceRunningThrough = (
+  database: DatabaseSync,
+  webhookId: string,
+  through: bigint,
+): void => {
+  database
+    .prepare(
+      "UPDATE webhooks SET running_through = MAX(running_through, ?) WHERE webhook_id = ? AND running_through IS NOT NULL",
+    )
+    .run(through, webhookId);
+};
+
+/** True when the latest lifecycle event the hook read for the Session started or resumed it. */
+export const isNotedRunning = (
+  database: DatabaseSync,
+  webhookId: string,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 AS noted FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
+    )
+    .get(webhookId, sessionId) !== undefined;
+
+/** Moves the hook's note past one event, after the hook judged that event. */
+export const noteLifecycle = (
+  database: DatabaseSync,
+  webhookId: string,
+  event: EventEnvelope,
+): void => {
+  if (RUNNING_KINDS.has(event.kind))
+    database
+      .prepare(
+        "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
+      )
+      .run(webhookId, event.subject.id);
+  if (ENDING_KINDS.has(event.kind))
+    database
+      .prepare(
+        "DELETE FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
+      )
+      .run(webhookId, event.subject.id);
+};

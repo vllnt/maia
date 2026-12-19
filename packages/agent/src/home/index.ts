@@ -1,6 +1,7 @@
+export { resolveMaiaAgentDirectory, resolveMaiaAuthPath } from "./maia-home.js";
 export {
-  resolveMaiaAgentDirectory,
-  resolveMaiaAuthPath,
+  DEFAULT_PROFILE,
   resolveMaiaConfigPath,
   resolveMaiaHome,
-} from "./maia-home.js";
+  resolveProfileConfigPath,
+} from "@maiaos/sdk/config";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -32,6 +32,20 @@ test.after(() => {
 const nothingThere = await runWithCliServices(
   Effect.flip(connectLocalNode({ runtimeRootOverride: EMPTY_RUNTIME })),
 );
+
+/**
+ * The SDK's failure for a runtime root no Node can create, from a real
+ * discovery: a part of its path is a regular file.
+ */
+const unusableRoot = await (() => {
+  const blocker = join(EMPTY_RUNTIME, "blocker");
+  writeFileSync(blocker, "");
+  return runWithCliServices(
+    Effect.flip(
+      connectLocalNode({ runtimeRootOverride: join(blocker, "root") }),
+    ),
+  );
+})();
 
 /**
  * The SDK's failure for a Node that answers before its identity checks out,
@@ -122,9 +136,12 @@ const fakeMachine = (
     readonly silentReads?: number;
     readonly slowRead?: Duration.Input;
     readonly startingReads?: number;
+    /** The runtime root is a path under a regular file. */
+    readonly unusable?: boolean;
   } = {},
 ) => {
   const state = {
+    discoveries: 0,
     instance: input.running === true ? 1 : 0,
     launched: [] as (string | undefined)[],
     reads: 0,
@@ -134,6 +151,8 @@ const fakeMachine = (
   };
   const transport = scriptedTransport(() => ({ ok: true, result: {} }));
   const discover = () => {
+    state.discoveries += 1;
+    if (input.unusable === true) return Effect.fail(unusableRoot);
     if (state.startingReads > 0) {
       state.startingReads -= 1;
       if (state.startingReads === 0) {
@@ -291,6 +310,20 @@ void test("node start keeps a live Node that gave no answer: the launch beside i
   assert.equal(machine.state.instance, 1);
 });
 
+void test("node start refuses at once a runtime root no Node can create, and launches nothing", async () => {
+  const machine = fakeMachine({ unusable: true });
+  const result = await run(["--json", "node", "start"], machine);
+  assert.deepEqual(machine.state.launched, []);
+  assert.equal(machine.state.discoveries, 1, "one look, no wait");
+  const { error } = JSON.parse(result.stderr) as {
+    error: { code: string; message: string; retryable: boolean };
+  };
+  assert.equal(error.code, "node_unavailable");
+  assert.equal(error.retryable, false);
+  assert.match(error.message, /runtime\.root/u);
+  assert.equal(result.code, 69);
+});
+
 void test("node start waits for a Node that is starting and launches none beside it", async () => {
   const machine = fakeMachine({ startingReads: 6 });
   const result = await run(["--json", "node", "start"], machine);
@@ -434,6 +467,59 @@ void test("node start keeps a path that only holds a home-like folder further do
     error: {
       code: "node_unavailable",
       message: "The Node did not start: chmod -R go-w '/srv/home/x/agent'",
+      retryable: false,
+    },
+    ok: false,
+  });
+});
+
+/** A refusal at the protocol's 1024 characters, cut with `...` as `maia-node` cuts it. */
+const atLimit = (home: string): ProtocolError => {
+  const { message } = homeInstall(home);
+  return {
+    ...WRITABLE_PACKAGE,
+    message: `${message} ${"y".repeat(1024)}`.slice(0, 1021) + "...",
+  };
+};
+
+void test("node start cuts a Node's reason that runs past the message limit to fit it, ending in ..., with each home folder ~ in JSON", async () => {
+  const launch = { error: atLimit("/home/someone"), exits: 70, serves: false };
+  const json = await run(
+    ["--json", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.equal(json.code, 69);
+  const shown = `The Node did not start: The managed Pi worker package is writable by group or others. Remove that access, then start the Node again: chmod -R go-w '~/.local/share/pnpm/global/5/node_modules/@maiaos/agent'. ${"y".repeat(803)}...`;
+  assert.equal(shown.length, 1024 - "/home/someone".length + "~".length);
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: { code: "node_unavailable", message: shown, retryable: false },
+    ok: false,
+  });
+  const human = await run(
+    ["node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.match(human.stderr, /'\/home\/someone\/\.local\/share\/pnpm\//u);
+  assert.match(human.stderr, /y\.\.\.\n?$/u);
+});
+
+void test("node start never cuts a long reason between the halves of a surrogate pair", async () => {
+  const launch = {
+    error: {
+      ...WRITABLE_PACKAGE,
+      message: `${"x".repeat(996)}${"\u{1F600}".repeat(20)}`,
+    },
+    exits: 70,
+    serves: false,
+  };
+  const json = await run(
+    ["--json", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: {
+      code: "node_unavailable",
+      message: `The Node did not start: ${"x".repeat(996)}...`,
       retryable: false,
     },
     ok: false,

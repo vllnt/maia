@@ -1967,6 +1967,25 @@ void test("fail-closes when a scanned file exceeds the per-file bound", () => {
   });
 });
 
+void test("scans an extension's folder like the other workspace containers", () => {
+  withTemporary((root) => {
+    mkdirSync(join(root, "extensions/maia/board/views"), { recursive: true });
+    writeFileSync(
+      join(root, "extensions/maia/board/views/board.json"),
+      `${"x".repeat(MAXIMUM_SCAN_FILE_BYTES + 8)}\n`,
+    );
+    const { findings } = inspectRegistryParity({ root });
+    assert.equal(
+      findings.some(
+        (finding) =>
+          finding.includes("extensions/maia/board/views/board.json") &&
+          finding.includes("exceeds the per-file bound"),
+      ),
+      true,
+    );
+  });
+});
+
 /**
  * Whether the scan of a tree of empty files stops at the file bound.
  * @param {number} files

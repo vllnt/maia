@@ -51,7 +51,7 @@ export const unpublished = (target) =>
 export const leftoverOf = (version) => `.removing-${version}-${LEFTOVER_NONCE}`;
 
 /** The fixture's Maia home. @param {Guarded} fixture */
-const homeOf = (fixture) => {
+export const homeOf = (fixture) => {
   const home = fixture.environment.MAIA_HOME;
   if (home === undefined) throw new Error("the fixture names no Maia home");
   return home;

@@ -53,7 +53,8 @@ const testPattern = /\.test\.(?:[cm]?[jt]sx?)$/u;
 const toolingTestPattern =
   /^(?:scripts\/.+|apps\/(?:cli|client|desktop)\/scripts\/[^/]+)\.test\.mjs$/u;
 const builtOutputPattern = /["'`](?:\.\.\/)+dist\//u;
-const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
+const manifestPattern =
+  /^(?:(?:apps|packages|services)\/[^/]+|extensions)\/package\.json$/u;
 const importPattern =
   /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.{1,2}\/[^"'\n]+)["']/gu;
 const literalPattern =
@@ -312,7 +313,7 @@ export const testsOf = ({ directory, roots }, tests) =>
     }),
   );
 
-/** @typedef {ReadonlyMap<string, Readonly<{ directory: string; needs: ReadonlyArray<string> }>>} Manifests */
+/** @typedef {ReadonlyMap<string, Readonly<{ builds: boolean; directory: string; needs: ReadonlyArray<string> }>>} Manifests */
 
 /** The workspace packages `names` reach, `names` included. @param {Manifests} manifests @param {ReadonlyArray<string>} names @param {ReadonlySet<string>} seen @returns {ReadonlySet<string>} */
 const closure = (manifests, names, seen) => {
@@ -338,14 +339,19 @@ const workspaceManifests = (root, trackedPaths) =>
         });
         return [
           manifest.name ?? path,
-          { directory: posix.dirname(path), needs },
+          {
+            builds: typeof manifest.scripts?.build === "string",
+            directory: posix.dirname(path),
+            needs,
+          },
         ];
       }),
   );
 
 /**
- * The workspace packages a package depends on, directly or not, whose
- * `dist` is missing or older than a file in their `src` or their manifest.
+ * The workspace packages a package depends on, directly or not, that build
+ * and whose `dist` is missing or older than a file in their `src` or their
+ * manifest. Its consumers read a package without a build script directly.
  * @param {string} root @param {string} directory @param {ReadonlyArray<string>} trackedPaths
  * @returns {ReadonlyArray<string>} their names
  */
@@ -357,7 +363,9 @@ export const staleDependencies = (root, directory, trackedPaths) => {
   const modified = (/** @type {string} */ path) =>
     statSync(join(root, path)).mtimeMs;
   return [...closure(manifests, own?.needs ?? [], new Set())].filter((name) => {
-    const folder = manifests.get(name)?.directory ?? "";
+    const entry = manifests.get(name);
+    if (entry?.builds === false) return false;
+    const folder = entry?.directory ?? "";
     const output = join(root, folder, "dist");
     if (!existsSync(output)) return true;
     const built = statSync(output).mtimeMs;
@@ -568,13 +576,36 @@ const vitestSuites = ({ note, root, tests, trackedPaths }) =>
     return [];
   });
 
+/** The remote host scripts render the shell an install runs, which no source test executes: the built integration tests do. */
+const remoteHostScripts = "services/node/src/remote/host/";
+const remoteTests = "services/node/src/remote/";
+const nodePackage = "services/node/";
+
+/**
+ * The command that builds the Node and runs the related built tests under
+ * `services/node/src/remote/` of a change to a remote host script, nearest
+ * first and within the Vitest cap, for the author to run before pushing;
+ * nothing for any other change. It names the command and builds nothing.
+ * @param {ReadonlyArray<string>} changedPaths @param {ReadonlyArray<RelatedTest>} related
+ */
+const remoteHostCommand = (changedPaths, related) => {
+  if (!changedPaths.some((path) => path.startsWith(remoteHostScripts))) return;
+  const built = related
+    .filter(({ builtCode, path }) => builtCode && path.startsWith(remoteTests))
+    .slice(0, maximumVitestFiles)
+    .map(({ path }) => path.slice(nodePackage.length));
+  if (built.length === 0) return;
+  return `pnpm --filter @maiaos/node... build && pnpm --dir services/node exec vitest run --maxWorkers=2 ${built.join(" ")}`;
+};
+
 /**
  * The suites to run: the tooling tests, and each Vitest package's unit
  * tests when its dependencies' `dist` is current. Says what it leaves out.
- * @param {Readonly<{ quiet?: boolean; root: string; tests: ReadonlyArray<RelatedTest>; trackedPaths: ReadonlyArray<string> }>} input
+ * @param {Readonly<{ changedPaths?: ReadonlyArray<string>; quiet?: boolean; root: string; tests: ReadonlyArray<RelatedTest>; trackedPaths: ReadonlyArray<string> }>} input
  * @returns {ReadonlyArray<Suite>}
  */
 const plannedSuites = ({
+  changedPaths = emptyPaths,
   quiet = false,
   root,
   tests: related,
@@ -588,6 +619,11 @@ const plannedSuites = ({
     note(
       `${String(related.length - tests.length)} related test file(s) run built code (integration tests, or tests that reach ../dist/); CI runs them.`,
     );
+    const command = remoteHostCommand(changedPaths, related);
+    if (command !== undefined)
+      note(
+        `Before pushing, run the built tests of this remote host script change: ${command}`,
+      );
   }
   const tooling = tests.filter(({ path }) => toolingTestPattern.test(path));
   return [
@@ -621,7 +657,7 @@ const repositoryState = (root, changedPaths) => {
   const read = (/** @type {string} */ path) =>
     existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : "";
   const tests = relatedTests({ changedPaths, read, trackedPaths });
-  return { root, tests, trackedPaths };
+  return { changedPaths, root, tests, trackedPaths };
 };
 
 /**

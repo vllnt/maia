@@ -117,9 +117,9 @@ void test("terminal.wait outlasts the Node's 30 s wait bound, and the bridge out
   assert.ok(bridgeDeadlineMs(wait) > requestDeadlineMs(wait));
 });
 
-void test("turn.interrupt outlasts the Node's 8 s stop window and 2 s teardown, and the bridge outlasts it", () => {
+void test("turn.interrupt outlasts the Node's 6.9 s stop window and 3.1 s teardown, and the bridge outlasts it", () => {
   const interrupt = envelope("turn.interrupt");
-  assert.ok(requestDeadlineMs(interrupt) >= 8000 + 2000 + 5000);
+  assert.ok(requestDeadlineMs(interrupt) >= 6900 + 3100 + 5000);
   assert.equal(requestDeadlineMs(interrupt), TURN_INTERRUPT_DEADLINE_MS);
   assert.ok(bridgeDeadlineMs(interrupt) > requestDeadlineMs(interrupt));
 });

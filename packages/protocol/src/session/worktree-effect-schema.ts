@@ -151,7 +151,7 @@ const lineCountEffectSchema = Schema.Int.check(
 );
 
 /** Line counts are absent for a binary file. */
-export const sessionDiffFileEffectSchema = Schema.Struct({
+const sessionDiffFileEffectSchema = Schema.Struct({
   deletions: Schema.optional(lineCountEffectSchema),
   insertions: Schema.optional(lineCountEffectSchema),
   path: diffPathEffectSchema,

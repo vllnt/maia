@@ -47,6 +47,7 @@ import {
   type CodexExecutorDependencies,
   freshTurnState,
   openCodexConversation,
+  STOP_WINDOW_MS,
   whileHeld,
 } from "./session.js";
 import {
@@ -1300,7 +1301,8 @@ describe("Codex turns Maia fails while Codex still runs them", () => {
           (run.interrupt ?? Effect.void).pipe(Effect.andThen(failureOf(run))),
         );
         yield* untilInterrupts(harness.log, 3);
-        yield* TestClock.adjust("7 seconds");
+        // Short of a fresh stop window, past the rest of the first one.
+        yield* TestClock.adjust(STOP_WINDOW_MS - 100);
 
         expect(
           [yield* Fiber.join(declared), yield* Fiber.join(person)].map(

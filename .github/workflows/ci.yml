@@ -44,7 +44,10 @@ env:
 # do not wait for the quality jobs, so a lint failure does not skip them. A
 # scope job that does not succeed (it fails, is cancelled or overruns) skips
 # nothing: every job below runs every check, as if every scope output were
-# true, and says so (.github/actions/unknown-scope). So a skipped check always
+# true, and says so (.github/actions/unknown-scope). A job that reads the
+# change again gets MAIA_SCOPE_UNKNOWN=true then, so change-scope selects every
+# package instead of a diff that could select none; the Node shards read no
+# change at all. So a skipped check always
 # means the change cannot affect it. A push to main whose commits passing pull
 # request or merge group runs already tested also skips the test jobs (the
 # tested output).
@@ -66,6 +69,7 @@ jobs:
     outputs:
       base: ${{ steps.base.outputs.base }}
       cli: ${{ steps.scope.outputs.cli }}
+      desktop: ${{ steps.scope.outputs.desktop }}
       journey: ${{ steps.scope.outputs.journey }}
       native: ${{ steps.scope.outputs.native }}
       node: ${{ steps.scope.outputs.node }}
@@ -117,6 +121,7 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan
           node scripts/quality/change-scope.mjs --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan
+          node scripts/quality/change-scope.mjs --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output desktop plan
           node scripts/quality/change-scope.mjs --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -203,13 +208,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The base the scope job found; every job that runs change-scope reads
-    # the same expression. Without it (the scope job did not succeed), a merge group
-    # reads its base commit from the event, the commit the scope job would
-    # have chosen. A push gets none, so change-scope runs every package: the
-    # commit before the push could miss what an earlier failed run left. A
-    # pull request diffs its merge commit and reads no base.
+    # the same expression. A pull request diffs its merge commit and reads no
+    # base. When the scope job did not succeed, MAIA_SCOPE_UNKNOWN is true and
+    # takes precedence over any base: change-scope runs every package.
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+      MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -279,8 +283,8 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       # Every run restores the newest entry; only a push to main saves one (the
-      # last step), so a pull request never writes the Turborepo cache. The
-      # test jobs restore nothing: a cold build is shorter than the restore.
+      # last step), so a pull request never writes the Turborepo cache. Of the
+      # test jobs only the Node shards restore it, and they save nothing.
       - name: Restore Turborepo cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -291,9 +295,30 @@ jobs:
             turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      # The Node test shards restore the Session browser (test-node), and
+      # a push to main skips them once its merge group tested the tree, so
+      # this job, which every push runs, saves the browser on a missed key.
+      - id: browser
+        name: Look up the Session browser
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: chromium-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/browsers.json') }}
+          lookup-only: true
+          path: ~/.cache/ms-playwright
+      - name: Install the Session browser
+        if: ${{ github.event_name == 'push' && steps.browser.outputs.cache-hit != 'true' }}
+        run: pnpm --filter @maiaos/node exec playwright-core install chromium-headless-shell
+      - name: Save the Session browser
+        if: ${{ github.event_name == 'push' && steps.browser.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: chromium-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/browsers.json') }}
+          path: ~/.cache/ms-playwright
       - name: Typecheck and build
         env:
           MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+          MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
         run: node scripts/quality/change-scope.mjs turbo run typecheck build
       # A pull request run tests the merge with its base, so a canary of the
       # branch head needs this record that the tested tree is the head's.
@@ -517,6 +542,7 @@ jobs:
     timeout-minutes: 15
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+      MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -561,31 +587,29 @@ jobs:
     # 4 minutes of Vitest time.
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
       # A pull request stops the other shards at the first failure; main runs them all.
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
           - shard: node 1/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=1/9
           - shard: node 2/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=2/9
           - shard: node 3/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=3/9
           - shard: node 4/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=4/9
           - shard: node 5/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=5/9
           - shard: node 6/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=6/9
           - shard: node 7/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=7/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=7/9
           - shard: node 8/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=8/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=8/9
           - shard: node 9/9
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=9/9
+            command: pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=9/9
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -605,6 +629,18 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+      # The packages the tests import come built from the newest entry the
+      # typecheck and build job saved on main: a restore takes 3 to 4 s, a
+      # cold build took each shard 26 to 46 s (run 50189228668). The Node
+      # test task has no cache (turbo.json), so every shard runs its tests.
+      - name: Restore Turborepo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
+          path: .cache/turbo
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-
+            turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The hosted image ships /usr/local/bin world-writable, and with the
@@ -622,8 +658,26 @@ jobs:
           if [ -e /usr/local/bin/node ]; then namei -l /usr/local/bin/node; fi
       # The headless Chromium build the Node's playwright-core runs, for the
       # Session browser tests; the hosted image already has its libraries.
+      # Each shard downloaded it in 3 to 55 s (run 50189228668), so the
+      # shards restore it, keyed by the browser revisions playwright-core
+      # names, which the typecheck and build job saves on main. The install
+      # finds a restored browser in place and fetches a missing one.
+      - name: Restore the Session browser
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: chromium-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/browsers.json') }}
+          path: ~/.cache/ms-playwright
       - name: Install the Session browser
         run: pnpm --filter @maiaos/node exec playwright-core install chromium-headless-shell
+      # Turbo hashes a run's pass-through arguments into every task of the
+      # run, so a build inside the sharded test command would never match
+      # the cache (run 50198148957). The packages build here, without them,
+      # and the shard command runs the test task alone (--only). Neither
+      # decides the scope again: the job's condition already did, and when
+      # the scope job failed, a second reading of the diff could select
+      # nothing and pass the shard without running Vitest.
+      - name: Build the Node's packages
+        run: pnpm exec turbo run build --filter=@maiaos/node
       - name: Run package tests
         # The Session browser tests fail instead of skipping without Chromium.
         env:
@@ -642,6 +696,7 @@ jobs:
     timeout-minutes: 20
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
+      MAIA_SCOPE_UNKNOWN: ${{ needs.scope.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -956,6 +1011,53 @@ jobs:
       - name: Run process-resource, ACP Seatbelt and Keychain secret-store tests
         run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
 
+  # The Desktop crate's own tests, on macOS, where its build script also
+  # compiles the Objective-C helpers Linux skips. The root Cargo workspace
+  # excludes the crate, so no other job builds it before a release. It runs
+  # when the crate, the Rust toolchain or this file change.
+  desktop-native:
+    name: Desktop crate tests (macOS)
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.desktop != 'false' && needs.scope.outputs.tested != 'true')) }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      # The web app, what it builds from, and Desktop for its script.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/web..." --filter @maiaos/desktop
+      # The crate embeds the real export (apps/desktop/AGENTS.md), which
+      # must exist before Cargo expands tauri::generate_context!.
+      - name: Build the web export the crate embeds
+        run: pnpm --filter @maiaos/desktop build:renderer
+      # From the root, so rustup takes the root rust-toolchain.toml. Each
+      # listed profile_config.rs test must pass; none may be ignored.
+      - name: Test the Desktop crate
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/desktop-tests.log"
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml 2>&1 | tee "$log"
+          ! grep -E '^test profile_config::.* ignored' "$log" || { echo "::error::A profile_config test was ignored."; exit 1; }
+          for name in an_upgraded_channel_keeps_its_settings_in_a_private_copy a_fresh_channel_gets_an_empty_file an_existing_file_stays_untouched_even_when_invalid stable_and_a_chosen_profile_are_not_provisioned an_unlisted_build_is_not_provisioned_even_on_its_own_profile a_relative_or_empty_home_is_not_provisioned a_linked_profile_folder_is_refused; do
+            grep -qxF "test profile_config::tests::$name ... ok" "$log" || { echo "::error::profile_config test $name did not pass."; exit 1; }
+          done
+
   # The differential suite (docs/contributing/testing.mdx#differential-suite)
   # against the JavaScript Node and CLI build, the build that ships, on macOS
   # on Apple silicon. Linux x64 runs it in the primitives part of the web E2E
@@ -1216,6 +1318,7 @@ jobs:
       - web-e2e
       - native-host-linux
       - native-host-macos
+      - desktop-native
       - cli-diff
       - release-tarballs
       - metrics
@@ -1387,6 +1490,21 @@ jobs:
     name: Cancel the run if macOS process host fails
     needs: native-host-macos
     if: ${{ failure() && needs.native-host-macos.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-desktop-native:
+    name: Cancel the run if Desktop crate tests (macOS) fails
+    needs: desktop-native
+    if: ${{ failure() && needs.desktop-native.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

@@ -25,7 +25,10 @@ import {
   makeProviderUsageLimitError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import {
+  type ProcessResourceManagerService,
+  processResourcePolicy,
+} from "../../runtime/process/resource/contract/index.js";
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
@@ -376,10 +379,15 @@ const RETRY_WINDOW = Duration.seconds(30);
  * stays within the SDK's `TURN_INTERRUPT_DEADLINE_MS`, so the Node answers
  * a person's interrupt first.
  */
-export const STOP_WINDOW_MS = 8000;
+export const STOP_WINDOW_MS = 6900;
 
-/** The longest a stopped worker's process tree has to end before the interrupt answers. */
-export const STOP_TEARDOWN_MS = 2000;
+/**
+ * The longest a stopped worker's process tree has to end before the interrupt
+ * answers: the process host's own wait for its helper's cleanup proof, so this
+ * deadline never cuts that wait short.
+ */
+export const STOP_TEARDOWN_MS =
+  processResourcePolicy.hostCleanupWaitMilliseconds;
 
 const STOP_WINDOW = Duration.millis(STOP_WINDOW_MS);
 
@@ -393,6 +401,8 @@ export type TurnState = {
   ended: boolean;
   /** The failure Codex reported before it ended the turn. */
   failure?: FailureDetail;
+  /** The error Maia stopped the worker with once the stop window ran out. */
+  forcedStop?: NodeRuntimeError;
   /** Requests waiting on a person; while one waits, no retry window runs. */
   held: number;
   lastText: string;
@@ -1137,6 +1147,7 @@ const stopExpired = (
   Effect.suspend(() =>
     Deferred.isDoneUnsafe(state.stopped)
       ? Effect.sync(() => {
+          state.forcedStop ??= error;
           context.channel.end(error);
         }).pipe(Effect.andThen(context.stopWorker), Effect.uninterruptible)
       : Effect.void,
@@ -1146,7 +1157,12 @@ const stopExpired = (
 const settledInWindow = (turn: ReturnType<typeof startTurn>) =>
   stopWindowLeft(turn.state).pipe(
     Effect.flatMap((left) =>
-      Deferred.await(turn.deferreds.settled).pipe(Effect.timeoutOption(left)),
+      Deferred.await(turn.deferreds.settled).pipe(
+        Effect.timeoutOption(left),
+        // A worker that exits because Maia stopped it ends the turn with
+        // Maia's stop, not a transport failure, whichever wait sees it first.
+        Effect.mapError((error) => turn.state.forcedStop ?? error),
+      ),
     ),
   );
 

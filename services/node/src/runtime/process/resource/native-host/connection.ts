@@ -1,4 +1,13 @@
-import { Deferred, Effect, FiberSet, type Semaphore, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  FiberSet,
+  Option,
+  Semaphore,
+  Stream,
+} from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -54,6 +63,8 @@ type NativeProcessHostConnectionInput = {
 };
 
 type NativeProcessHostConnectionResources = {
+  /** One write's frames go out together, before another write's. */
+  readonly inputOrder: Semaphore.Semaphore;
   readonly state: NativeProcessHostState;
   readonly terminalFence: Deferred.Deferred<NodeRuntimeError>;
   readonly terminalFenceSettled: Deferred.Deferred<true>;
@@ -86,6 +97,18 @@ const copyInputChunk = (
   chunk.byteLength === 0 || chunk.byteLength > maximumBytes
     ? Effect.fail(protocolError())
     : Effect.succeed(Buffer.from(chunk));
+
+const inputFrames = (
+  bytes: Uint8Array,
+  maximumBytes: number,
+): readonly Buffer[] =>
+  Array.from(
+    { length: Math.ceil(bytes.byteLength / maximumBytes) },
+    (_, index) =>
+      Buffer.from(
+        bytes.subarray(index * maximumBytes, (index + 1) * maximumBytes),
+      ),
+  );
 
 const terminalOutcomeUnknown = (): NodeRuntimeError =>
   makeNodeRuntimeError(
@@ -126,6 +149,7 @@ const cleanupMatches = (
 
 export class NativeProcessHostConnection {
   readonly #inputAdmission: Semaphore.Semaphore;
+  readonly #inputOrder: Semaphore.Semaphore;
   readonly #fibers: FiberSet.FiberSet;
   readonly #nonce: Uint8Array;
   readonly #parser: ProcessHostFrameParser;
@@ -145,6 +169,11 @@ export class NativeProcessHostConnection {
    * granted: the helper refuses an attach without a live lease.
    */
   #lease: "granted" | "kept" | "none";
+  /**
+   * When the one wait for the helper's cleanup proof ends, on the monotonic
+   * clock, once it started.
+   */
+  #cleanupWaitDeadline?: bigint;
   #pendingTerminal?: Deferred.Deferred<
     ProcessHostTerminalAcknowledgement,
     NodeRuntimeError
@@ -155,6 +184,7 @@ export class NativeProcessHostConnection {
     resources: NativeProcessHostConnectionResources,
   ) {
     this.#inputAdmission = input.inputAdmission;
+    this.#inputOrder = resources.inputOrder;
     this.#fibers = input.fibers;
     this.#lease = input.sequence === undefined ? "none" : "granted";
     this.#nonce = Buffer.from(input.nonce);
@@ -177,6 +207,7 @@ export class NativeProcessHostConnection {
 
   static readonly make = (input: NativeProcessHostConnectionInput) =>
     Effect.all({
+      inputOrder: Semaphore.make(1),
       state: NativeProcessHostState.make(input.output, input.releaseAdmission),
       terminalFence: Deferred.make<NodeRuntimeError>(),
       terminalFenceSettled: Deferred.make<true>(),
@@ -350,16 +381,20 @@ export class NativeProcessHostConnection {
   }
 
   get terminate(): Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError> {
-    return this.#sendIfAccepted({
-      body: "manual",
-      type: processHostMessageType.terminate,
-    }).pipe(
-      Effect.andThen(this.cleanup),
-      Effect.timeoutOrElse({
-        duration: processResourcePolicy.cleanupDeadlineMilliseconds,
-        orElse: () => Effect.fail(protocolError()),
-      }),
-      Effect.tapError(() => this.#transport.abortHelper),
+    return this.#cleanupWaitLeft.pipe(
+      Effect.flatMap((waitLeft) =>
+        this.#sendIfAccepted({
+          body: "manual",
+          type: processHostMessageType.terminate,
+        }).pipe(
+          Effect.andThen(this.cleanup),
+          Effect.timeoutOrElse({
+            duration: waitLeft,
+            orElse: () => Effect.fail(protocolError()),
+          }),
+        ),
+      ),
+      Effect.tapError(() => this.#giveUpOnHelper),
     );
   }
 
@@ -367,50 +402,82 @@ export class NativeProcessHostConnection {
     if (this.#request.owner.kind === "interactive-terminal") {
       return this.#fenceTerminalAuthority().pipe(Effect.ignore);
     }
-    return this.#sendIfAccepted({
-      body: "manager_scope_closed",
-      type: processHostMessageType.terminate,
-    }).pipe(
-      Effect.andThen(this.#transport.closeInput),
-      Effect.andThen(
-        this.cleanup.pipe(
-          Effect.timeoutOption(
-            processResourcePolicy.cleanupDeadlineMilliseconds,
-          ),
+    return this.#cleanupWaitLeft.pipe(
+      Effect.flatMap((waitLeft) =>
+        this.#sendIfAccepted({
+          body: "manager_scope_closed",
+          type: processHostMessageType.terminate,
+        }).pipe(
+          Effect.andThen(this.#transport.closeInput),
+          Effect.andThen(this.cleanup),
+          Effect.timeoutOption(waitLeft),
         ),
       ),
-      Effect.andThen(this.#transport.abortHelper),
+      Effect.flatMap((proof) =>
+        Option.isSome(proof)
+          ? this.#transport.abortHelper
+          : this.#giveUpOnHelper,
+      ),
+      Effect.catch(() => this.#giveUpOnHelper),
       Effect.ignore,
+    );
+  }
+
+  /**
+   * Ends a stop that has no proof by its deadline: every outcome still
+   * pending fails before the Node aborts the helper, so none waits on output
+   * the helper may end after the reader has ended, and a proof that comes
+   * later releases nothing. The connection aborts an ordinary tree's helper
+   * directly, not through the terminal fence, whose own input close could
+   * hold it past the wait. A Terminal's fence owns its abort: its input close sends an
+   * adopted Terminal's fallback stop, which an earlier abort would cut off.
+   */
+  get #giveUpOnHelper(): Effect.Effect<void> {
+    return this.#request.owner.kind === "interactive-terminal"
+      ? this.#failClosed(protocolError())
+      : this.#state
+          .failClosed(protocolError())
+          .pipe(Effect.andThen(this.#transport.abortHelper));
+  }
+
+  /**
+   * The time left to wait for the helper's cleanup proof. The first stop or
+   * scope close starts one wait of `hostCleanupWaitMilliseconds`; a scope
+   * close that interrupted a stop, or a later stop, waits out the rest of it,
+   * so an outer deadline never adds a second wait.
+   */
+  get #cleanupWaitLeft(): Effect.Effect<Duration.Duration> {
+    return Effect.flatMap(Clock.monotonicTimeNanos, (now) =>
+      Effect.sync(() => {
+        this.#cleanupWaitDeadline ??=
+          now +
+          BigInt(processResourcePolicy.hostCleanupWaitMilliseconds) *
+            1_000_000n;
+        const left = this.#cleanupWaitDeadline - now;
+        return Duration.nanos(left > 0n ? left : 0n);
+      }),
     );
   }
 
   readonly writeInput = Effect.fn("NativeProcessHostConnection.writeInput")(
     function* (
       this: NativeProcessHostConnection,
-      chunk: Uint8Array,
+      bytes: Uint8Array,
     ): Effect.fn.Return<void, NodeRuntimeError> {
-      const copied = yield* copyInputChunk(
-        chunk,
-        this.#request.streamLimits.maximumDataChunkBytes,
+      // An empty write sends nothing: a stdinData frame is never empty.
+      if (bytes.byteLength === 0) return;
+      // A frame takes admission for all its bytes, so it never outgrows the
+      // pending-input budget, which may be smaller than a data frame.
+      const { maximumDataChunkBytes, maximumPendingInputBytes } =
+        this.#request.streamLimits;
+      const frames = inputFrames(
+        bytes,
+        Math.min(maximumDataChunkBytes, maximumPendingInputBytes),
       );
-      const admitted = yield* this.#inputAdmission.takeIfAvailable(
-        copied.byteLength,
-      );
-      if (!admitted) {
-        return yield* Effect.fail(
-          makeNodeRuntimeError(
-            "saturated",
-            "The Maia native process-host input buffer is saturated.",
-          ),
-        );
-      }
-      yield* this.#send({
-        body: copied,
-        type: processHostMessageType.stdinData,
-      }).pipe(
-        Effect.ensuring(
-          this.#inputAdmission.release(copied.byteLength).pipe(Effect.asVoid),
-        ),
+      yield* this.#inputOrder.withPermit(
+        Effect.forEach(frames, (frame) => this.#writeInputFrame(frame), {
+          discard: true,
+        }),
       );
     },
   );
@@ -802,6 +869,30 @@ export class NativeProcessHostConnection {
         }
       }),
     );
+  }
+
+  #writeInputFrame(frame: Buffer): Effect.Effect<void, NodeRuntimeError> {
+    return Effect.gen({ self: this }, function* () {
+      const admitted = yield* this.#inputAdmission.takeIfAvailable(
+        frame.byteLength,
+      );
+      if (!admitted) {
+        return yield* Effect.fail(
+          makeNodeRuntimeError(
+            "saturated",
+            "The Maia native process-host input buffer is saturated.",
+          ),
+        );
+      }
+      yield* this.#send({
+        body: frame,
+        type: processHostMessageType.stdinData,
+      }).pipe(
+        Effect.ensuring(
+          this.#inputAdmission.release(frame.byteLength).pipe(Effect.asVoid),
+        ),
+      );
+    });
   }
 
   #send(message: ProcessHostMessage): Effect.Effect<void, NodeRuntimeError> {

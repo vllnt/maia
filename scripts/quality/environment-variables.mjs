@@ -150,6 +150,7 @@ const SOURCE_FOLDERS = ["native", "src", "src-tauri/src"];
 const SKIPPED_FOLDERS = new Set([
   ".test-dist",
   "__fixtures__",
+  "coverage",
   "__tests__",
   "dist",
   "fixtures",
@@ -186,19 +187,38 @@ const sourceFiles = (root, relative) => {
   });
 };
 
-/** @param {string} root @returns {ReadonlyArray<string>} */
+/**
+ * The folders under `relative` a walk reads: none of build output, tests or,
+ * where `skipped` names them, the package's own tooling.
+ * @param {string} root @param {string} relative @param {ReadonlySet<string>} [skipped]
+ * @returns {ReadonlyArray<string>}
+ */
+const foldersIn = (root, relative, skipped = SKIPPED_FOLDERS) =>
+  existsSync(join(root, relative))
+    ? readdirSync(join(root, relative), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !skipped.has(entry.name))
+        .map((entry) => `${relative}/${entry.name}`)
+    : [];
+
+/** The extensions package's folders beside its publishers: its output and its tooling. */
+const EXTENSIONS_SKIPPED = new Set([...SKIPPED_FOLDERS, "scripts"]);
+
+/**
+ * A package's source folders, and every extension's own folder under its
+ * publisher, `extensions/<publisher>/<name>`.
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
 const shippedSourcePaths = (root) => [
   ...["apps", "packages", "services"].flatMap((group) =>
-    existsSync(join(root, group))
-      ? readdirSync(join(root, group), { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .flatMap((entry) =>
-            SOURCE_FOLDERS.flatMap((folder) =>
-              sourceFiles(root, `${group}/${entry.name}/${folder}`),
-            ),
-          )
-      : [],
+    foldersIn(root, group).flatMap((workspace) =>
+      SOURCE_FOLDERS.flatMap((folder) =>
+        sourceFiles(root, `${workspace}/${folder}`),
+      ),
+    ),
   ),
+  ...foldersIn(root, "extensions", EXTENSIONS_SKIPPED)
+    .flatMap((publisher) => foldersIn(root, publisher))
+    .flatMap((extension) => sourceFiles(root, extension)),
   ...(existsSync(join(root, LAUNCHER)) ? [LAUNCHER] : []),
 ];
 
@@ -290,7 +310,7 @@ const unlistedFindings = ({ families, kinds, reads }) => {
       .filter(({ name }) => !kinds.has(name) && !inFamily(name))
       .map(
         ({ name, where }) =>
-          `${where}: [unclassified] ${name} is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}${name.startsWith("MAIA_") ? ", and a test hook under test" : ", and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it"}${familyFix}.`,
+          `${where}: [unclassified] ${name} is read from the environment. Add a config key in packages/sdk/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}${name.startsWith("MAIA_") ? ", and a test hook under test" : ", and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it"}${familyFix}.`,
       ),
     ...families
       .filter((prefix) => !reads.some(({ name }) => name.startsWith(prefix)))
@@ -345,7 +365,7 @@ if (isDirectRun(import.meta.url)) {
   const findings =
     reads.length === 0
       ? [
-          "environment-variables: no shipped source found under apps, packages and services",
+          "environment-variables: no shipped source found under apps, extensions, packages and services",
         ]
       : checkEnvironmentVariables({
           families: ENVIRONMENT_VARIABLE_FAMILIES,

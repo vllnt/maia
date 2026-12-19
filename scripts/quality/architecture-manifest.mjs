@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
-import { hasBaselinedPackage } from "./native-gate.mjs";
+import { gateRunsLocally } from "./native-gate.mjs";
 import { NATIVE_UNAVAILABLE } from "./test-diff.mjs";
 
 /**
@@ -111,6 +111,13 @@ export const checks = [
           "scripts/eslint/effect-boundaries/sqlite-import/sqlite-import.mjs",
       },
       {
+        id: "write-mask-ratchet",
+        owner: tooling,
+        removal: atZero,
+        rule: "in the Node, only ownershipProblem() decides who may write a path",
+        source: "scripts/eslint/effect-boundaries/write-mask/write-mask.mjs",
+      },
+      {
         id: "maia-source-baseline",
         owner: tooling,
         removal: atZero,
@@ -167,13 +174,13 @@ export const checks = [
     ci: "no CI job",
     command: ["scripts/quality/native-gate.mjs", "--all"],
     id: "native-gate",
-    local: hasBaselinedPackage(repositoryRoot),
+    local: gateRunsLocally(repositoryRoot),
     owner: tooling,
     removal:
       "when the native go/no-go drops scriptc, with its pin; a package's baseline goes when it reaches zero",
     rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic statements and fences only shrink",
-    runs: "pnpm native:gate <package>; no CI job until a package has a baseline",
-    skip: "no baselined package yet",
+    runs: "pnpm native:gate <package>; the native canary's pinned dispatch",
+    skip: "nothing has a baseline, or the pinned scriptc is not installed in scripts/quality/native (the gate's first run downloads about 0.8 GB)",
     source: "scripts/quality/native-gate.mjs",
   }),
   solo({

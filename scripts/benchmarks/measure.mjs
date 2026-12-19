@@ -76,6 +76,7 @@ import {
 import { packBuild } from "./packed-build.mjs";
 import { parallelSessions } from "./parallel-sessions.mjs";
 import { providerConnect } from "./provider-connect.mjs";
+import { withoutFakeValues } from "./record-cli.mjs";
 import { releaseChannels } from "./release-channels.mjs";
 import { assertSandboxed } from "./sandbox.mjs";
 import { sandbox } from "./sandbox-story.mjs";
@@ -1766,11 +1767,12 @@ export const verdictsOf = async (kpi, measured) =>
     : [];
 
 /**
- * A reason or note without a fixture root or the home folder in it.
+ * A reason or note without a plainly fake secret value, a fixture root or
+ * the home folder in it.
  * @param {string} text @param {string | undefined} home
  */
 export const redact = (text, home) => {
-  const rooted = text.replaceAll(
+  const rooted = withoutFakeValues(text).replaceAll(
     /[^\s'"]*\/maia-(?:first-run|install|onboarding|provider-connect)-[^\s'"/]+/gu,
     "<root>",
   );

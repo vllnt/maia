@@ -157,6 +157,39 @@ void test(
     }),
 );
 
+/** The `MAIA_PROFILE` the service probe of `maia --profile b node start` sees under `ambient`. */
+const probedProfile = (ambient?: string) =>
+  withStub(
+    {
+      node: "exit 75",
+      service: `echo "\${MAIA_PROFILE-unset}" > "$here/service-profile"\n${NO_SERVICE}`,
+    },
+    async (folder) => {
+      const variable = process.env.MAIA_PROFILE;
+      if (ambient === undefined) delete process.env.MAIA_PROFILE;
+      else process.env.MAIA_PROFILE = ambient;
+      try {
+        await Effect.runPromise(
+          Effect.scoped(startLocalNode("b", CLI_VERSION)),
+        );
+      } finally {
+        if (variable === undefined) delete process.env.MAIA_PROFILE;
+        else process.env.MAIA_PROFILE = variable;
+      }
+      const seen = await readFile(join(folder, "service-profile"), "utf8");
+      assert.equal(seen.trim(), "b", `MAIA_PROFILE ${String(ambient)}`);
+    },
+  );
+
+void test(
+  "the service probe runs under the CLI's profile, whatever MAIA_PROFILE says",
+  POSIX,
+  async () => {
+    await probedProfile();
+    await probedProfile("elsewhere");
+  },
+);
+
 /** The `--json` error line `maia-node` writes when its worker package is group-writable. */
 const WRITABLE_PACKAGE = {
   code: "path_invalid",
@@ -212,6 +245,53 @@ void test(
       );
       assert.deepEqual(exit, { code: 70 });
     }),
+);
+
+void test(
+  "a launch reports no error when the maia-node that ended wrote no error file",
+  POSIX,
+  () =>
+    withStub({ node: "exit 70" }, async () => {
+      const exit = await Effect.runPromise(
+        Effect.scoped(
+          Effect.flatMap(
+            startLocalNode(undefined, CLI_VERSION),
+            (started) => started.exited,
+          ),
+        ),
+      );
+      assert.deepEqual(exit, { code: 70 });
+    }),
+);
+
+/** The error `maia-node` writes for a failure whose message it cut to the protocol's 1024 characters. */
+const CUT_TO_LIMIT = {
+  code: "path_invalid",
+  message: `The local runtime directory could not be prepared: ${"x".repeat(970)}...`,
+  retryable: false,
+};
+
+void test(
+  "a launch reads an error whose message maia-node cut to the protocol's limit",
+  POSIX,
+  () =>
+    withStub(
+      {
+        node: failsWith(JSON.stringify({ error: CUT_TO_LIMIT, ok: false }), 70),
+      },
+      async () => {
+        assert.equal(CUT_TO_LIMIT.message.length, 1024);
+        const exit = await Effect.runPromise(
+          Effect.scoped(
+            Effect.flatMap(
+              startLocalNode(undefined, CLI_VERSION),
+              (started) => started.exited,
+            ),
+          ),
+        );
+        assert.deepEqual(exit, { code: 70, error: CUT_TO_LIMIT });
+      },
+    ),
 );
 
 void test(

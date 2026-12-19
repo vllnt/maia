@@ -186,11 +186,15 @@ void test("reads a record written through a link to the worktree", () => {
   }
 });
 
-void test("writes the block's Session range into the dev Node's own config.toml, over a range the file held", () => {
+/** @param {{ maiaHome: string; profile: string }} isolation */
+const ownConfig = ({ maiaHome, profile: name }) =>
+  join(maiaHome, "profiles", name, "config.toml");
+
+void test("writes the block's Session range into the dev profile's own config.toml, over a range the file held", () => {
   const { root, sandbox } = createLinkedWorktree();
   try {
     const written = writeIsolation(root, { name: "alpha", profile });
-    const config = join(written.maiaHome, "config.toml");
+    const config = ownConfig(written);
     const range = portBlock(written.portSlot).nodeLeaseRange;
     assert.equal(
       readFileSync(config, "utf8"),
@@ -207,6 +211,60 @@ void test("writes the block's Session range into the dev Node's own config.toml,
     );
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("adopts an older worktree's home settings into its profile's file, leaving the home's file as it was", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const written = writeIsolation(root, { name: "alpha", profile });
+    const shared = join(written.maiaHome, "config.toml");
+    const older =
+      '[node]\nport_range = "41000-41999"\nmax_active_sessions = 3\n';
+    // An older worktree: its settings sit in the home's file, none in its own.
+    rmSync(join(written.maiaHome, "profiles"), {
+      force: true,
+      recursive: true,
+    });
+    writeFileSync(shared, older);
+    ensureMaiaHome(written);
+    const range = portBlock(written.portSlot).nodeLeaseRange;
+    assert.equal(
+      readFileSync(ownConfig(written), "utf8"),
+      `[node]\nport_range = "${range}"\nmax_active_sessions = 3\n`,
+    );
+    assert.equal(readFileSync(shared, "utf8"), older);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("two worktrees keep their own port blocks in their own files", () => {
+  const one = createLinkedWorktree();
+  const two = createLinkedWorktree();
+  try {
+    const first = writeIsolation(one.root, {
+      name: "alpha",
+      portSlot: 1,
+      profile,
+    });
+    const second = writeIsolation(two.root, {
+      name: "beta",
+      portSlot: 2,
+      profile: "dev-beta-0a1b2c",
+    });
+    ensureMaiaHome(first);
+    const ranges = [first, second].map((isolation) =>
+      readFileSync(ownConfig(isolation), "utf8"),
+    );
+    assert.deepEqual(ranges, [
+      `[node]\nport_range = "${portBlock(1).nodeLeaseRange}"\n`,
+      `[node]\nport_range = "${portBlock(2).nodeLeaseRange}"\n`,
+    ]);
+    assert.notEqual(portBlock(1).nodeLeaseRange, portBlock(2).nodeLeaseRange);
+  } finally {
+    rmSync(one.sandbox, { force: true, recursive: true });
+    rmSync(two.sandbox, { force: true, recursive: true });
   }
 });
 

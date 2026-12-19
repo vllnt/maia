@@ -2260,7 +2260,7 @@ const exited = async (ended) => {
 
 /** A stand-in Node entry point that reports its launch environment and exits. */
 const stubNodeSource = `const { existsSync, readFileSync } = await import("node:fs");
-console.log(JSON.stringify({ cgroup: existsSync("/proc/self/cgroup") ? readFileSync("/proc/self/cgroup", "utf8").trim() : undefined, home: process.env.HOME, keys: Object.keys(process.env).sort(), range: /port_range = "([^"]*)"/u.exec(readFileSync(process.env.MAIA_HOME + "/config.toml", "utf8"))?.[1], tmp: process.env.TMPDIR }));`;
+console.log(JSON.stringify({ cgroup: existsSync("/proc/self/cgroup") ? readFileSync("/proc/self/cgroup", "utf8").trim() : undefined, home: process.env.HOME, keys: Object.keys(process.env).sort(), range: /port_range = "([^"]*)"/u.exec(readFileSync(process.env.MAIA_HOME + "/profiles/" + process.argv[process.argv.indexOf("--profile") + 1] + "/config.toml", "utf8"))?.[1], tmp: process.env.TMPDIR }));`;
 
 /**
  * Launches the stand-in Node of a sandbox checkout, as a child of the test or

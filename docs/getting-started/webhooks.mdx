@@ -17,6 +17,14 @@ maia webhooks add --url https://receiver.example/hook --secret-env MAIA_WEBHOOK_
 
 The Node refuses any other name as an invalid request, at the preview and at the confirmation. The refusal is the same whether or not the variable exists, and no command, receipt, event or log shows a value. A webhook can therefore never sign with one of the Node's own variables, such as a credential or a path.
 
+## Where a webhook may send
+
+A webhook sends to public addresses only. The Node resolves the address at each send and refuses one that lands on the Node's own loopback (`127.0.0.0/8`, `::1`), a private network, a link-local or metadata address, or another special range. A public address of the Node's own network interfaces counts as private: a server that shares the Node's public IP is refused unless the webhook allows private addresses. A refused delivery parks on its first attempt as `address_refused`, and the receiver is never contacted. If a name resolved to the wrong address, fix its DNS, then redeliver.
+
+To reach a receiver on the Node's machine or its private network, add the webhook with `--allow-private`. Plain HTTP is accepted for a loopback receiver alone; every other address needs HTTPS, the Node's own public IP included. Link-local, metadata and special ranges stay refused either way.
+
+Only a person on the Node's machine adds a webhook with `--allow-private`. A paired client adds webhooks that reach public addresses only: the Node refuses its preview and its confirmation with `role_denied`, before anything is written. A paired operator may still list, test, redeliver and remove any webhook.
+
 ## Verify a delivery
 
 Each delivery carries these headers:
@@ -32,13 +40,17 @@ Compute the signature over the bytes you received, not a re-encoded copy, and co
 
 `maia webhooks deliveries --failed` lists each delivery the Node gave up on, with the reason:
 
-| Reason               | Meaning                                                                                        | Fix                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `secret_unavailable` | The variable is unset, empty or shorter than 32 bytes. The Node retried, 10 attempts in all.   | Set a value of 32 bytes or more where the Node runs, then redeliver.     |
-| `secret_refused`     | The webhook names a variable outside the rule. The Node did not read it, and made one attempt. | Remove the webhook and add it again under a `MAIA_WEBHOOK_SECRET_` name. |
+| Reason                 | Meaning                                                                                                                                                | Fix                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `secret_unavailable`   | The variable is unset, empty or shorter than 32 bytes. The Node retried, 10 attempts in all.                                                           | Set a value of 32 bytes or more where the Node runs, then redeliver.                                                           |
+| `secret_refused`       | The webhook names a variable outside the rule. The Node did not read it, and made one attempt.                                                         | Remove the webhook and add it again under a `MAIA_WEBHOOK_SECRET_` name.                                                       |
+| `address_refused`      | The address resolves where the webhook may not send, such as the Node's own machine or a private network. One attempt; the receiver was not contacted. | Point the webhook at a public receiver, or add it again with `--allow-private` on the Node's machine, then remove the old one. |
+| `insecure_destination` | The URL uses plain HTTP to an address that is not loopback. One attempt; nothing was sent.                                                             | Add the webhook again with an `https://` URL, then remove the old one.                                                         |
 
-`maia webhooks redeliver` sends a failed delivery again after a preview.
+`maia webhooks redeliver` sends a parked delivery again after a preview: the Node queues it from its first attempt, against the webhook as it stands. A delivery parked as `address_refused` or `insecure_destination` parks again on its first attempt unless the address now resolves where the webhook may send, for instance after you fix the name's DNS.
 
 ## A webhook added before the rule
 
 A webhook added by an earlier Node may name any variable. It stays in `maia webhooks list` and you can remove it, but it signs nothing: each of its deliveries is parked once as `secret_refused` and the variable it names is never read. To send again, set a `MAIA_WEBHOOK_SECRET_` variable holding at least 32 bytes, add a webhook with that name and remove the old one.
+
+A webhook added by an earlier Node may also send to the Node's own machine without `--allow-private`, which an earlier Node allowed. Its deliveries now park as `address_refused`. To send again, add a new webhook with the same URL and `--allow-private` on the Node's machine, then remove the old one. A webhook cannot be changed in place, and removing it removes its parked deliveries with it, so they are not sent to the new one.

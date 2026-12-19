@@ -572,9 +572,7 @@ void test("the test node origin joins discovery in CLI test mode only", async ()
     ["MAIA_CLI_TEST_NODE_ORIGIN", origin],
   ]);
   assert.equal(await testMode.run(["--json", "status"]), 0);
-  assert.deepEqual(testMode.discoveries, [
-    { origin, runtimeRootOverride: "/tmp/maia-test-root" },
-  ]);
+  assert.deepEqual(testMode.discoveries, [{ origin }]);
   const product = sessionCli([["MAIA_CLI_TEST_NODE_ORIGIN", origin]]);
   assert.equal(await product.run(["--json", "status"]), 0);
   assert.deepEqual(product.discoveries, [{}]);

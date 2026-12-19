@@ -94,18 +94,25 @@ const testRuntimeRootMissing = () =>
   );
 
 /**
- * In test mode, the Node origin to prove the suite over a private-network
- * reach listener (D-230). A release build defines `MAIA_RELEASE_BUILD`,
- * which folds this branch away with the names it reads
+ * Discovery options of every command. The SDK's discovery reads
+ * `runtime.root` of the profile's `config.toml` itself. In test mode the
+ * file must set it, and the options carry the Node origin to prove the suite
+ * over a private-network reach listener (D-230). A release build defines
+ * `MAIA_RELEASE_BUILD`, which folds this branch away with the names it reads
  * (`scripts/lib/release-build.mjs`).
  */
-const testDiscoveryOptions = (
-  runtimeRoot: string | undefined,
+const cliDiscoveryOptions = (
+  profile?: string,
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
   typeof MAIA_RELEASE_BUILD === "undefined"
     ? Effect.gen(function* () {
         const testMode = yield* Config.option(Config.String("MAIA_TEST_MODE"));
         if (Option.getOrUndefined(testMode) !== "1") return {};
+        const runtimeRoot = yield* Effect.promise(
+          () => import("./runtime-root.js"),
+        ).pipe(
+          Effect.flatMap((module) => module.configuredRuntimeRoot(profile)),
+        );
         if (runtimeRoot === undefined)
           return yield* Effect.fail(testRuntimeRootMissing());
         const origin = yield* Config.option(
@@ -114,26 +121,6 @@ const testDiscoveryOptions = (
         return Option.isSome(origin) ? { origin: origin.value } : {};
       })
     : Effect.succeed({});
-
-/**
- * Discovery options of every command: `runtime.root` of `config.toml`, where
- * the profile's Node keeps its socket, token and descriptor, and the test
- * options of `testDiscoveryOptions`.
- */
-const cliDiscoveryOptions: Effect.Effect<
-  NodeApiEffectDiscoveryOptions,
-  unknown
-> = Effect.promise(() => import("./runtime-root.js")).pipe(
-  Effect.flatMap((module) => module.configuredRuntimeRoot),
-  Effect.flatMap((runtimeRoot) =>
-    Effect.map(testDiscoveryOptions(runtimeRoot), (options) => ({
-      ...options,
-      ...(runtimeRoot === undefined
-        ? {}
-        : { runtimeRootOverride: runtimeRoot }),
-    })),
-  ),
-);
 
 /** The SDK's discovery of this machine's Node. */
 export const connectLocalNode: CliNodeConnector = (options) =>
@@ -147,6 +134,8 @@ export const connectLocalNode: CliNodeConnector = (options) =>
  */
 export class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
   readonly error: ProtocolError;
+  /** The SDK found a folder no Node can ever create (`NodeDiscoveryFailure`). */
+  readonly folderUnusable?: true;
   readonly reason?: NodeDiscoveryFailure["reason"];
 }> {}
 
@@ -307,6 +296,10 @@ const startNode = (profile: string | undefined): string =>
 const startInBackground = (profile: string | undefined): string =>
   `maia${profileOption(profile)} node start`;
 
+/** What to fix when no Node can create its folder: the root the profile names. */
+const unusableRoot = (profile: string | undefined): string =>
+  `Set runtime.root in the profile's config.toml to a folder Maia can create, then check: maia${profileOption(profile)} doctor`;
+
 /**
  * The one command a person types after a discovery failure, per SDK reason.
  * With nothing running, `maia node start` starts the Node in the background
@@ -340,7 +333,7 @@ export const discoveryUnavailable = (
   profile: string | undefined,
 ): ProtocolError => ({
   code: "node_unavailable",
-  message: `The local Maia node is unavailable: ${failure.message} ${nextCommand(failure.reason, profile)}`,
+  message: `The local Maia node is unavailable: ${failure.message} ${failure.folderUnusable === true ? unusableRoot(profile) : nextCommand(failure.reason, profile)}`,
   retryable: true,
 });
 
@@ -354,6 +347,9 @@ const explained = (error: unknown, profile: string | undefined) =>
         ? error
         : new CliLocalNodeError({
             error: discoveryUnavailable(failure, profile),
+            ...(failure.folderUnusable === true
+              ? { folderUnusable: true }
+              : {}),
             reason: failure.reason,
           });
     },
@@ -372,6 +368,10 @@ export const discoveryError = (error: unknown): ProtocolError | undefined =>
   error instanceof CliLocalNodeError && error.error.code === "node_unavailable"
     ? error.error
     : undefined;
+
+/** Whether a failed local discovery found a folder no Node can ever create. */
+export const discoveryFolderUnusable = (error: unknown): boolean =>
+  error instanceof CliLocalNodeError && error.folderUnusable === true;
 
 /** The SDK's reason for a failed local discovery, if `error` is one. */
 export const discoveryReason = (
@@ -650,7 +650,7 @@ const completeOperation = <TValue>(
 const discoveryOptionsOf = (
   source: CliNodeOperationsOptions["discoveryOptions"],
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> => {
-  if (source === undefined) return cliDiscoveryOptions;
+  if (source === undefined) return cliDiscoveryOptions();
   return Effect.isEffect(source) ? source : Effect.succeed(source);
 };
 
@@ -871,7 +871,7 @@ export const makeCliNodeOperations = (
 export const discoveryOptionsFor = (
   profile: string | undefined,
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
-  Effect.map(cliDiscoveryOptions, (options) => ({
+  Effect.map(cliDiscoveryOptions(profile), (options) => ({
     ...options,
     ...(profile === undefined ? {} : { profile }),
   }));

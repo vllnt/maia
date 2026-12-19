@@ -212,7 +212,10 @@ void test("connection detect prints kinds, versions and hosts, never an account"
   const text = fixture({ ["connection.detect"]: detected });
   assert.equal(await text.run(["connection", "detect"]), 0);
   assert.deepEqual(text.requests, [
-    { method: "connection.detect", parameters: { upkeep: true } },
+    {
+      method: "connection.detect",
+      parameters: { includeIntegrations: true, upkeep: true },
+    },
     { method: "connection.list", parameters: { limit: 100 } },
   ]);
   assert.equal(
@@ -367,7 +370,11 @@ void test("setup --yes previews, then confirms the exact preview", async () => {
   assert.deepEqual(run.requests, [
     {
       method: "connection.system.preview",
-      parameters: { commandId: "command_setup", maxConcurrentSessions: 6 },
+      parameters: {
+        commandId: "command_setup",
+        includeIntegrations: true,
+        maxConcurrentSessions: 6,
+      },
     },
     {
       method: "connection.system.confirm",
@@ -394,6 +401,121 @@ void test("setup --yes previews, then confirms the exact preview", async () => {
     /codex-cli: account codex \(connection_codex\), created, executable approved/u,
   );
   assert.equal(run.asked.length, 0);
+});
+
+const piPath = "/usr/local/bin/pi";
+
+void test("setup on a Node whose usable executor is an approved pi alone is already set up", async () => {
+  const done = fixture({
+    ["connection.system.preview"]: {
+      ...previewOf({ auth: "none", reason: "signed-out" }),
+      includeIntegrations: true,
+      integrations: [
+        { executable: { action: "existing", path: piPath }, executor: "pi" },
+      ],
+    },
+  });
+  assert.equal(await done.run(["setup", "--command-id", "command_setup"]), 0);
+  assert.equal(done.requests.length, 1);
+  assert.match(done.out.join(""), /Already set up\.\n$/u);
+});
+
+void test("connection detect lists pi, and setup plans and confirms its approval", async () => {
+  const detect = fixture({
+    ["connection.detect"]: {
+      ...detected,
+      integrations: [
+        {
+          binary: { found: true, onNodePath: true, path: piPath },
+          executableApproved: false,
+          executor: "pi",
+        },
+      ],
+    },
+  });
+  assert.equal(await detect.run(["connection", "detect"]), 0);
+  assert.match(
+    detect.out.join(""),
+    /\npi \/usr\/local\/bin\/pi: executable not approved; signs in through a gateway account\n$/u,
+  );
+
+  const preview = {
+    ...toCreate,
+    includeIntegrations: true,
+    integrations: [
+      { executable: { action: "approve", path: piPath }, executor: "pi" },
+    ],
+  };
+  const previewed = fixture({ ["connection.system.preview"]: preview });
+  assert.equal(
+    await previewed.run([
+      "--json",
+      "setup",
+      "--dry-run",
+      "--command-id",
+      "command_setup",
+    ]),
+    0,
+  );
+  const printed = previewed.out.join("");
+  const shown = JSON.parse(printed) as {
+    readonly result: {
+      readonly result: {
+        readonly integrations: unknown;
+        readonly plan: { readonly steps: readonly unknown[] };
+      };
+    };
+  };
+  assert.deepEqual(shown.result.result.integrations, [
+    {
+      executable: { action: "approve", path: piPath, pathScope: "node-local" },
+      executor: "pi",
+    },
+  ]);
+  assert.deepEqual(shown.result.result.plan.steps.at(-1), {
+    executor: "pi",
+    state: "change",
+    step: "executable",
+    text: "approve the installed build (version unknown)",
+  });
+
+  const withPi = {
+    ...confirmed,
+    integrations: [
+      {
+        approvalReceipt: receipt("integration.apply.pi", {
+          id: "pi",
+          type: "integration-authorization",
+        }),
+        executor: "pi",
+      },
+    ],
+  };
+  const yes = fixture({
+    ["connection.system.confirm"]: withPi,
+    ["connection.system.preview"]: preview,
+  });
+  assert.equal(
+    await yes.run(["setup", "--yes", "--command-id", "command_setup"]),
+    0,
+  );
+  assert.deepEqual(yes.requests, [
+    {
+      method: "connection.system.preview",
+      parameters: { commandId: "command_setup", includeIntegrations: true },
+    },
+    {
+      method: "connection.system.confirm",
+      parameters: {
+        commandId: "command_setup",
+        includeIntegrations: true,
+        inputDigest: digest,
+        proof,
+      },
+    },
+  ]);
+  assert.match(yes.out.join(""), /\n {2}pi: approve \/usr\/local\/bin\/pi\n/u);
+  assert.match(yes.out.join(""), /\npi: executable approved\n/u);
 });
 
 void test("setup --yes --json adopts a custom endpoint with the CLI's own config, and the account shows its host", async () => {
@@ -844,7 +966,10 @@ void test("connection detect --refresh asks the registry first and shows the nex
   assert.equal(run.errors.join(""), "");
   assert.deepEqual(run.requests, [
     { method: "connection.upkeep.refresh", parameters: {} },
-    { method: "connection.detect", parameters: { upkeep: true } },
+    {
+      method: "connection.detect",
+      parameters: { includeIntegrations: true, upkeep: true },
+    },
     { method: "connection.list", parameters: { limit: 100 } },
   ]);
   const shown = run.out.join("");
@@ -864,7 +989,10 @@ void test("connection detect --refresh asks the registry first and shows the nex
   const plain = fixture({ ["connection.detect"]: withUpkeep });
   assert.equal(await plain.run(["connection", "detect"]), 0);
   assert.deepEqual(plain.requests, [
-    { method: "connection.detect", parameters: { upkeep: true } },
+    {
+      method: "connection.detect",
+      parameters: { includeIntegrations: true, upkeep: true },
+    },
     { method: "connection.list", parameters: { limit: 100 } },
   ]);
 });

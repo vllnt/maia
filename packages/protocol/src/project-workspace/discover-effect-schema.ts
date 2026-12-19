@@ -46,7 +46,7 @@ export const projectDiscoverParametersEffectSchema = Schema.Struct({
  * is the host and repository path of `origin`, never a user name, password
  * or token. Each field comes from the repository's `.git` folder alone.
  */
-export const discoveredRepositoryEffectSchema = Schema.Struct({
+const discoveredRepositoryEffectSchema = Schema.Struct({
   branch: Schema.optional(boundedText(1024, "a branch name")),
   lastActivityAt: Schema.optional(recordedAtEffectSchema),
   name: boundedText(255, "a folder name"),
@@ -64,7 +64,7 @@ export const discoveredRepositoryEffectSchema = Schema.Struct({
  * stopped it, `missing` when it does not exist, `refused` when it lies
  * outside the home folder, is a link or is no folder.
  */
-export const projectDiscoverRootEffectSchema = Schema.Struct({
+const projectDiscoverRootEffectSchema = Schema.Struct({
   path: absolutePathEffectSchema,
   state: Schema.Literals(["scanned", "partial", "missing", "refused"]),
 });

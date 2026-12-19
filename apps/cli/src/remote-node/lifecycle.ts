@@ -9,6 +9,7 @@ import * as Schedule from "effect/Schedule";
 
 import {
   discoveryError,
+  discoveryFolderUnusable,
   discoveryReason,
   outcomeCanBeAmbiguous,
 } from "../local-node/index.js";
@@ -78,7 +79,9 @@ type Presence =
  * `discovery_invalid` comes from a Node that answers with an identity that
  * does not check out yet (it starts or stops) or from a descriptor folder
  * that is unsafe; neither is a stale descriptor, so the start waits for it
- * to settle, within its deadline, and launches nothing beside it.
+ * to settle, within its deadline, and launches nothing beside it. A
+ * descriptor folder that a file in its path keeps from ever existing is no
+ * Node to wait for: the start refuses at once, naming the runtime root.
  */
 const observe = (lifecycle: LocalLifecycle) =>
   readStatus(lifecycle).pipe(
@@ -90,6 +93,10 @@ const observe = (lifecycle: LocalLifecycle) =>
     Effect.catch((error) => {
       const reason = discoveryReason(error);
       const refusal = discoveryError(error);
+      if (discoveryFolderUnusable(error) && refusal !== undefined)
+        return Effect.fail(
+          new LifecycleError({ error: { ...refusal, retryable: false } }),
+        );
       if (reason === "transport_failed" || outcomeCanBeAmbiguous(error))
         return Effect.succeed<Presence>({ tag: "absent" });
       if (reason !== "discovery_invalid" && refusal !== undefined)
@@ -154,9 +161,28 @@ const launchOnce = (lifecycle: LocalLifecycle) =>
     }),
   );
 
+/** The longest message a protocol error holds (`protocolErrorSchema`). */
+const MAX_MESSAGE = 1024;
+
+/**
+ * The reason a Node wrote, after the words that say it did not start. A
+ * message past the protocol's limit keeps its start up to the limit, never
+ * half of a surrogate pair, and ends in `...`, which tells the person the
+ * rest is missing.
+ */
+const notStarted = (reason: string): string => {
+  const message = `The Node did not start: ${reason}`;
+  if (message.length <= MAX_MESSAGE) return message;
+  const kept = message
+    .slice(0, MAX_MESSAGE - 3)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+  return `${kept}...`;
+};
+
 /**
  * A Node that ended before readiness: the reason it wrote, as `maia-node`
- * prints it, or, when it wrote none, its exit code and where to look.
+ * prints it (`notStarted`), or, when it wrote none, its exit code and where
+ * to look.
  */
 const exitedEarly = (profile: string | undefined, { code, error }: NodeExit) =>
   error === undefined
@@ -165,11 +191,7 @@ const exitedEarly = (profile: string | undefined, { code, error }: NodeExit) =>
         `The Node did not start: maia-node exited with code ${String(code)} before it was ready. Run '${withProfile("maia-node", profile)}' to see why.`,
         true,
       )
-    : fail(
-        "node_unavailable",
-        `The Node did not start: ${error.message}`.slice(0, 1024),
-        error.retryable,
-      );
+    : fail("node_unavailable", notStarted(error.message), error.retryable);
 
 /**
  * A user's home folder at the start of a path: its last part names the

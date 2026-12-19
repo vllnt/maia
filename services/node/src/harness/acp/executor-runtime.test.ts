@@ -8,7 +8,7 @@ import { describe, expect } from "vitest";
 import { acpVouchPolicyRevision } from "../../integration-authorization/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
-import type { AcpEntry } from "../registry/index.js";
+import type { AcpEntry } from "../acp-entry/index.js";
 
 import { permissionResponse } from "./conversation.js";
 import {

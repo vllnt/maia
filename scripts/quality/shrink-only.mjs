@@ -24,14 +24,31 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * sections that tool measures: when the pin differs from the merge base's,
  * an upgrade re-seeded those sections and the check skips them. The pin
  * lives outside the baseline, so an edit to the baseline alone never
- * skips anything.
- * @typedef {Readonly<{ dependency: string; pin: string; sections: ReadonlyArray<string> }>} Reseed
- * @typedef {Readonly<{ path: string; reseed?: Reseed }>} Baseline
+ * skips anything. `formerPin` is where the pin lived before a move: when the
+ * base has no file at `pin`, the check reads the base's version there, so a
+ * move alone is no upgrade. A version that either side lacks is no upgrade either, so a
+ * missing pin re-seeds nothing.
+ * @typedef {Readonly<{ dependency: string; formerPin?: string; pin: string; sections: ReadonlyArray<string> }>} Reseed
+ *
+ * `rules` names the sections keyed by lint rule and the directory that
+ * defines the rules. A rule is new when the merge base neither lists it in
+ * its section nor names it in that directory; its first counts seed the
+ * baseline, and from the next change on they hold like any other rule's.
+ * A rule the base defines with no entries, because its code was clean,
+ * is not new, so its first entry still fails.
+ * @typedef {Readonly<{ sections: ReadonlyArray<string>; sources: string }>} RuleLedger
+ * @typedef {Readonly<{ path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
 
 /** @type {ReadonlyArray<Baseline>} */
 export const baselines = [
-  { path: "scripts/quality/lint-policy-baseline.json" },
+  {
+    path: "scripts/quality/lint-policy-baseline.json",
+    rules: {
+      sections: ["effectBoundaries", "sourceOrganization", "testQuality"],
+      sources: "scripts/eslint",
+    },
+  },
   { path: "scripts/quality/dependency-graph-baseline.json" },
   { path: "scripts/quality/reachable-files-baseline.json" },
   { path: "scripts/quality/type-escapes-baseline.json" },
@@ -41,7 +58,8 @@ export const baselines = [
     // the accepted blockers stay a reviewed list.
     reseed: {
       dependency: "scriptc",
-      pin: "tools/native/package.json",
+      formerPin: "tools/native/package.json",
+      pin: "scripts/quality/native/package.json",
       sections: ["packages", "programs"],
     },
   },
@@ -124,6 +142,21 @@ const pinnedVersion = (text, dependency) => {
 };
 
 /**
+ * Whether the pinned version differs from the base's, both sides naming one.
+ * @param {Reseed} reseed
+ * @param {(path: string) => string | undefined} atBase
+ * @param {(path: string) => string | undefined} inTree
+ */
+const upgradedSince = (reseed, atBase, inTree) => {
+  const based =
+    atBase(reseed.pin) ??
+    (reseed.formerPin === undefined ? undefined : atBase(reseed.formerPin));
+  const before = pinnedVersion(based, reseed.dependency);
+  const after = pinnedVersion(inTree(reseed.pin), reseed.dependency);
+  return before !== undefined && after !== undefined && before !== after;
+};
+
+/**
  * A document without the top-level sections an upgrade re-seeded.
  * @param {unknown} document @param {ReadonlyArray<string>} sections
  * @returns {unknown}
@@ -134,6 +167,97 @@ const without = (document, sections) =>
         Object.entries(document).filter(([key]) => !sections.includes(key)),
       )
     : document;
+
+/**
+ * @param {unknown} value
+ * @returns {value is Readonly<Record<string, unknown>>}
+ */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The working tree's document without the new rules of each rule section,
+ * which seed their first counts. A rule the base lists, or one it defines
+ * (`definedAtBase`), is not new. A document or section that is no object
+ * stays whole, for the comparison to judge.
+ * @param {unknown} before @param {unknown} after
+ * @param {Readonly<{ definedAtBase: (rule: string) => boolean; sections: ReadonlyArray<string> }>} rules
+ * @returns {unknown}
+ */
+export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
+  if (!isRecord(after)) return after;
+  const base = isRecord(before) ? before : {};
+  return sections.reduce((document, section) => {
+    const rules = document[section];
+    if (!isRecord(rules)) return document;
+    const listed = base[section];
+    const known = isRecord(listed) ? listed : {};
+    return {
+      ...document,
+      [section]: Object.fromEntries(
+        Object.entries(rules).filter(
+          ([rule]) => Object.hasOwn(known, rule) || definedAtBase(rule),
+        ),
+      ),
+    };
+  }, after);
+};
+
+/**
+ * One baseline's growth between its two versions; a file missing from
+ * either side gives none.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined }>} base
+ * @param {(path: string) => string | undefined} inTree
+ * @returns {ReadonlyArray<string>}
+ */
+const findingsOf = (baseline, base, inTree) => {
+  const { path, reseed, rules } = baseline;
+  const atBase = base.read;
+  const before = atBase(path);
+  const after = inTree(path);
+  if (before === undefined || after === undefined) return [];
+  const upgraded =
+    reseed !== undefined && upgradedSince(reseed, atBase, inTree);
+  const skipped = upgraded ? reseed.sections : [];
+  const old = /** @type {unknown} */ (JSON.parse(before));
+  return growthOf(
+    baseline,
+    without(old, skipped),
+    without(
+      rules === undefined
+        ? JSON.parse(after)
+        : withoutNewRules(old, JSON.parse(after), {
+            definedAtBase: (rule) => base.defines(rules.sources, rule),
+            sections: rules.sections,
+          }),
+      skipped,
+    ),
+  );
+};
+
+/**
+ * Whether the commit `since` names a rule (`maia-effect/x` as "x") in its
+ * rule sources. A search that ran cleanly over sources the commit holds,
+ * and found nothing, says no; a missing folder, a git failure or a signal
+ * counts as yes, so a seed fails closed.
+ * @param {string} root @param {string} since
+ * @returns {(sources: string, rule: string) => boolean}
+ */
+const definesAt = (root, since) => (sources, rule) => {
+  const held = runGit(root, ["cat-file", "-e", `${since}:${sources}`]);
+  if (held.signal !== null || held.status !== 0) return true;
+  const searched = runGit(root, [
+    "grep",
+    "--quiet",
+    "--fixed-strings",
+    `"${rule.split("/").at(-1) ?? rule}"`,
+    since,
+    "--",
+    sources,
+  ]);
+  return searched.signal !== null || searched.status !== 1;
+};
 
 /**
  * Every finding for the working tree against the merge base of `base`.
@@ -155,22 +279,10 @@ export const checkShrinkOnly = (root, base) => {
     existsSync(join(root, path))
       ? readFileSync(join(root, path), "utf8")
       : undefined;
-  return baselines.flatMap((baseline) => {
-    const before = atBase(baseline.path);
-    const after = inTree(baseline.path);
-    if (before === undefined || after === undefined) return [];
-    const { reseed } = baseline;
-    const upgraded =
-      reseed !== undefined &&
-      pinnedVersion(atBase(reseed.pin), reseed.dependency) !==
-        pinnedVersion(inTree(reseed.pin), reseed.dependency);
-    const skipped = upgraded ? reseed.sections : [];
-    return growthOf(
-      baseline,
-      without(JSON.parse(before), skipped),
-      without(JSON.parse(after), skipped),
-    );
-  });
+  const defines = definesAt(root, since);
+  return baselines.flatMap((baseline) =>
+    findingsOf(baseline, { defines, read: atBase }, inTree),
+  );
 };
 
 if (isDirectRun(import.meta.url)) {

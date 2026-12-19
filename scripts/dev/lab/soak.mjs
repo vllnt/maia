@@ -934,7 +934,7 @@ const setUp = async (soak, gatewayUrl) => {
   });
   const load = input.options.maxLoadPerCpu;
   const setting = (/** @type {Actor} */ { node }) =>
-    writeNodeSetting(node.maiaHome, "max_load_per_cpu", String(load));
+    writeNodeSetting(node, "max_load_per_cpu", String(load));
   const restarted = load === undefined ? [] : actors.filter(setting);
   await inTurn(restarted, async (actor) => {
     await stopNode(soak, actor, "restart");

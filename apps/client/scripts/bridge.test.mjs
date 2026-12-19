@@ -637,6 +637,111 @@ void test("Maestro YAML flows never mix ${...} interpolation with extra braces",
   });
 });
 
+/** What the pairing form shows after sending a code: it never pairs again. */
+const SENT_PAIRING_SCREENS = [
+  "Pairing code",
+  "Pair",
+  "Pairing…",
+  "The shell did not answer the pairing in time.",
+];
+
+/** The SDK's validation alerts: the page refused the code before sending it. */
+const PAIRING_VALIDATION_ALERTS = [
+  "The Node address must be an HTTP origin on loopback or a private IPv4 address, or an HTTPS origin on a DNS name.",
+  "A pairing code has 43 letters, digits, - or _.",
+];
+
+void test("home Maestro flow pairs again only when a validation alert proves the single-use code was never sent", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "subflows", "home.yaml"),
+    "utf8",
+  );
+  const afterFirstPair = flow.slice(flow.indexOf("runFlow: pair.yaml"));
+  // Maestro matches a pattern against an element's whole text.
+  const retries = [
+    ...afterFirstPair.matchAll(
+      /when:\n\s+visible: "([^"]+)"\n\s+commands:\n\s+- launchApp/gu,
+    ),
+  ].map((match) => new RegExp(`^(?:${match[1] ?? ""})$`, "u"));
+  assert.equal(retries.length, 1, "expected one relaunch retry after Pair");
+  const [retry] = retries;
+  SENT_PAIRING_SCREENS.forEach((screen) => {
+    assert.doesNotMatch(screen, retry, `"${screen}" must not pair again`);
+  });
+  PAIRING_VALIDATION_ALERTS.forEach((alert) => {
+    assert.match(alert, retry, "a validation alert retries the pairing");
+  });
+  assert.match(
+    afterFirstPair,
+    /timeout: 60000\n\s+optional: true/u,
+    "expected a 60 s wait for Sessions after Pair",
+  );
+  // Maestro counts a wait's timeout from the last tap or launch, not from
+  // when the wait starts: after the optional 60 s wait, a 120 s timeout is
+  // what makes the labelled wait end 2 minutes after Pair.
+  assert.match(
+    afterFirstPair,
+    /timeout: 120000\n\s+label: "Pairing sent, no Sessions after 2 minutes/u,
+    "expected the labelled wait to end 2 minutes after Pair",
+  );
+});
+
+/** What would put a value, UI text or a picture in the public job log. */
+const SEND_STATE_FORBIDDEN =
+  /MAIA_|takeScreenshot|inputText|evalScript|runScript|copyTextFrom/u;
+/** The send-state fields: the subflow prints these and no other text. */
+const SEND_STATE_FIELDS = [
+  "Send or Steer button present",
+  "Send or Steer button enabled",
+  "Message field present",
+  "keyboard shown",
+  "Inbox button present",
+];
+
+/**
+ * Where send-message.yaml runs the send-state subflow for a moment.
+ * @param {string} flow - The flow's text.
+ * @param {string} at - The SEND_STATE_AT value.
+ * @returns {number} The offset, or -1.
+ */
+const sendStateAt = (flow, at) =>
+  flow.indexOf(
+    `file: subflows/send-state.yaml\n    env:\n      SEND_STATE_AT: ${at}`,
+  );
+
+void test("send-message Maestro flow logs fixed send-state fields after input and right before the Send tap, and no UI text", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "send-message.yaml"),
+    "utf8",
+  );
+  const state = (/** @type {string} */ at) => sendStateAt(flow, at);
+  const input = flow.indexOf('- inputText: "${MAIA_SEND_TEXT}"');
+  const hide = flow.indexOf("- hideKeyboard");
+  const tap = flow.indexOf('- tapOn: "Send message|Steer the running turn"');
+  assert.ok(input < state("after-input") && state("after-input") < hide);
+  assert.ok(hide < state("before-tap") && state("before-tap") < tap);
+  assert.doesNotMatch(
+    flow.slice(state("before-tap"), tap),
+    /\n- (?!tapOn)/u,
+    "nothing runs between the before-tap fields and the tap",
+  );
+  const subflow = readFileSync(
+    join(CLIENT, "maestro", "subflows", "send-state.yaml"),
+    "utf8",
+  );
+  const labels = [...subflow.matchAll(/label: "([^"]*)"/gu)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(
+    labels,
+    SEND_STATE_FIELDS.map((field) => `send state \${SEND_STATE_AT}: ${field}`),
+  );
+  assert.doesNotMatch(subflow, SEND_STATE_FORBIDDEN);
+  // The top bar's bell, which stays when a panel replaces the centre; its
+  // label is "Inbox" or "Inbox, <n> unread" (topbar/notifications.ts).
+  assert.match(subflow, /visible: "Inbox\(, \[0-9\]\+ unread\)\?"/u);
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),

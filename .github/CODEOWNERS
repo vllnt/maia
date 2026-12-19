@@ -13,8 +13,8 @@
 /scripts/quality/ @bntvllnt
 /scripts/eslint/ @bntvllnt
 /pnpm-workspace.yaml @bntvllnt
-/tools/native/ @bntvllnt
+/scripts/quality/native/ @bntvllnt
 /services/host-prototype/pnpm-workspace.yaml @bntvllnt
 /services/model-proxy-prototype/pnpm-workspace.yaml @bntvllnt
-/SECURITY.md @bntvllnt
+/.github/SECURITY.md @bntvllnt
 /packages/protocol/ @bntvllnt

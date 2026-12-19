@@ -529,6 +529,21 @@ const throughAppServer = (name: string, interrupt: boolean) =>
     }),
   );
 
+/**
+ * The record types with each run of deltas as one: the stream sends the
+ * deltas that wait together as one record, so the records a run takes
+ * depend on how the transport's reads split it.
+ */
+const shapes = (records: readonly SessionStreamRecord[]) =>
+  types(records).filter(
+    (type, index, all) =>
+      type !== "item.delta" || all[index - 1] !== "item.delta",
+  );
+
+/** Each completed item's streamed text, in the order the items completed. */
+const streamedTexts = (records: readonly SessionStreamRecord[]) =>
+  completedItems(records).map(({ itemId }) => deltaText(records, itemId));
+
 describe("Codex item adapter through the app-server transport", () => {
   it("delivers the same records as the direct replay", async () => {
     const [direct, transported] = await Promise.all([
@@ -537,7 +552,9 @@ describe("Codex item adapter through the app-server transport", () => {
       ),
       throughAppServer("message", false),
     ]);
-    expect(types(transported)).toEqual(types(direct));
+    expect(sessionStreamOrderingViolations(transported)).toEqual([]);
+    expect(shapes(transported)).toEqual(shapes(direct));
+    expect(streamedTexts(transported)).toEqual(streamedTexts(direct));
     expect(completedItems(transported).map((record) => record.item)).toEqual(
       completedItems(direct).map((record) => record.item),
     );

@@ -9,6 +9,7 @@ import {
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   type InvocationContextShowResult,
   LOCAL_NODE_TOKEN_LENGTH,
@@ -40,6 +41,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import type { LocalNodeEffectClient } from "../client/effect.js";
+import { DEFAULT_PROFILE, readProfileConfig } from "../config/index.js";
 import { MaiaClientError } from "../request/index.js";
 
 import { createNodeApiEffectClient } from "./http.js";
@@ -82,6 +84,11 @@ const isClassifiedReason = (
  * credential. `discoveryFailureOf` reads it from the public error.
  */
 export type NodeDiscoveryFailure = {
+  /**
+   * No Node can ever create the folder it writes its descriptor in: a part
+   * of its path is a file. No start fixes it; the runtime root does.
+   */
+  readonly folderUnusable?: true;
   readonly message: string;
   readonly reason: Exclude<LocalNodeTransportErrorReason, ClassifiedReason>;
 };
@@ -90,6 +97,8 @@ class LocalNodeTransportError extends Data.TaggedError(
   "LocalNodeTransportError",
 )<{
   readonly cause?: unknown;
+  /** A part of the folder's path is a file, so no Node can create it. */
+  readonly folderUnusable?: true;
   readonly message: string;
   /** No Node started for the profile: nothing it writes on start is there. */
   readonly nodeAbsent?: true;
@@ -124,6 +133,17 @@ const nodeAbsent = (): LocalNodeTransportError =>
     reason: "transport_failed",
   });
 
+/** A part of the path is a file, so no Node can ever create the folder. */
+const isUnderFile = (error: unknown): boolean =>
+  Predicate.hasProperty(error, "code") && error.code === "ENOTDIR";
+
+const folderUnusable = (message: string): LocalNodeTransportError =>
+  new LocalNodeTransportError({
+    folderUnusable: true,
+    message,
+    reason: "endpoint_invalid",
+  });
+
 const ownedByCurrentUser = (metadata: BigIntStats): boolean =>
   typeof process.getuid !== "function" ||
   metadata.uid === BigInt(process.getuid());
@@ -132,19 +152,38 @@ const hasPrivateMode = (metadata: BigIntStats): boolean =>
   process.platform === "win32" ||
   (Number(metadata.mode) & PRIVATE_MODE_MASK) === 0;
 
+/** Why `metadata` names no folder Maia can use: a link, or a file, which no Node can replace. */
+const folderKindError = (
+  metadata: BigIntStats,
+): LocalNodeTransportError | undefined => {
+  if (metadata.isSymbolicLink())
+    return makeTransportError(
+      "endpoint_invalid",
+      "A Maia local transport directory is unsafe.",
+    );
+  if (!metadata.isDirectory())
+    return folderUnusable("A Maia local transport directory is a file.");
+  return undefined;
+};
+
+/** The error for a transport directory that `lstat` could not read. */
+const directoryReadError = (error: unknown): LocalNodeTransportError => {
+  if (isMissing(error)) return nodeAbsent();
+  if (isUnderFile(error))
+    return folderUnusable("A Maia local transport directory is under a file.");
+  return makeTransportError(
+    "endpoint_invalid",
+    "A Maia local transport directory is unavailable.",
+  );
+};
+
 const validatePrivateDirectoryMetadata = Effect.fn(
   "LocalNodeTransport.validatePrivateDirectoryMetadata",
 )(function* (
   metadata: BigIntStats,
 ): Effect.fn.Return<void, LocalNodeTransportError> {
-  if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
-    return yield* Effect.fail(
-      makeTransportError(
-        "endpoint_invalid",
-        "A Maia local transport directory is unsafe.",
-      ),
-    );
-  }
+  const kind = folderKindError(metadata);
+  if (kind !== undefined) return yield* Effect.fail(kind);
   if (!ownedByCurrentUser(metadata)) {
     return yield* Effect.fail(
       makeTransportError(
@@ -167,13 +206,7 @@ const validatePrivateDirectory = Effect.fn(
   "LocalNodeTransport.validatePrivateDirectory",
 )(function* (path: string): Effect.fn.Return<void, LocalNodeTransportError> {
   const metadata = yield* Effect.tryPromise({
-    catch: (error) =>
-      isMissing(error)
-        ? nodeAbsent()
-        : makeTransportError(
-            "endpoint_invalid",
-            "A Maia local transport directory is unavailable.",
-          ),
+    catch: directoryReadError,
     try: () => lstat(path, { bigint: true }),
   });
 
@@ -626,12 +659,11 @@ const statDescriptorPath = Effect.fn("LocalNodeDiscovery.statDescriptorPath")(
   },
 );
 
-const resolveDiscoveryLocation = Effect.fn(
-  "LocalNodeDiscovery.resolveLocation",
-)(function* (
-  options: NodeApiDiscoveryOptions,
-): Effect.fn.Return<LocalNodeProfileLocation, LocalNodeTransportError> {
-  return yield* Effect.try({
+const profileLocation = (
+  profile: string | undefined,
+  runtimeRoot?: string,
+): Effect.Effect<LocalNodeProfileLocation, LocalNodeTransportError> =>
+  Effect.try({
     catch: () =>
       makeTransportError(
         "profile_invalid",
@@ -639,12 +671,48 @@ const resolveDiscoveryLocation = Effect.fn(
       ),
     try: () =>
       resolveCurrentLocalNodeProfileLocation({
-        profile: options.profile ?? "default",
-        ...(options.runtimeRootOverride === undefined
+        profile: profile ?? DEFAULT_PROFILE,
+        ...(runtimeRoot === undefined
           ? {}
-          : { runtimeRootOverride: options.runtimeRootOverride }),
+          : { runtimeRootOverride: runtimeRoot }),
       }),
   });
+
+/**
+ * The folder that holds the profile's Node files, decided once: an explicit
+ * root, else `runtime.root` of the profile's `config.toml`, else none, the
+ * platform folders. An invalid profile name fails before discovery reads its
+ * `config.toml`; a `config.toml` that discovery cannot read or decode fails
+ * here, before discovery reads any Node file or asks any Node.
+ */
+const resolveRuntimeRoot = (
+  options: NodeApiDiscoveryOptions,
+): Effect.Effect<string | undefined, LocalNodeTransportError> =>
+  options.runtimeRootOverride === undefined
+    ? profileLocation(options.profile).pipe(
+        Effect.andThen(
+          readProfileConfig(options.profile ?? DEFAULT_PROFILE).pipe(
+            Effect.map(({ config }) => config.runtime.root),
+            Effect.provide(NodeFileSystem.layer),
+            Effect.mapError((cause) =>
+              makeTransportError(
+                "profile_invalid",
+                "The Maia profile's config.toml could not be read.",
+                cause,
+              ),
+            ),
+          ),
+        ),
+      )
+    : Effect.succeed(options.runtimeRootOverride);
+
+const resolveDiscoveryLocation = Effect.fn(
+  "LocalNodeDiscovery.resolveLocation",
+)(function* (
+  options: NodeApiDiscoveryOptions,
+): Effect.fn.Return<LocalNodeProfileLocation, LocalNodeTransportError> {
+  const runtimeRoot = yield* resolveRuntimeRoot(options);
+  return yield* profileLocation(options.profile, runtimeRoot);
 });
 
 /** Where this machine's Node keeps a profile's files: `runtime.root` keeps them all in `runtime`. */
@@ -663,7 +731,8 @@ export const localNodeFolders = (
   options: NodeApiEffectDiscoveryOptions,
 ): Effect.Effect<LocalNodeFolders | undefined> =>
   Effect.gen(function* () {
-    const location = yield* resolveDiscoveryLocation(options);
+    const runtimeRoot = yield* resolveRuntimeRoot(options);
+    const location = yield* profileLocation(options.profile, runtimeRoot);
     const xdgState = yield* Config.option(Config.String("XDG_STATE_HOME"));
     const stateRoot = currentLocalNodeStateRoot(
       Option.getOrUndefined(xdgState),
@@ -671,7 +740,7 @@ export const localNodeFolders = (
     return {
       runtime: location.runtimeDirectory,
       state:
-        options.runtimeRootOverride === undefined
+        runtimeRoot === undefined
           ? join(stateRoot, location.profileHash)
           : location.runtimeDirectory,
     };
@@ -826,14 +895,20 @@ const readNodeApiDescriptor = Effect.fn("NodeApiDiscovery.readDescriptor")(
     path: string,
   ): Effect.fn.Return<NodeApiConnectionDescriptor, LocalNodeTransportError> {
     yield* validatePrivateDirectory(dirname(path)).pipe(
-      Effect.mapError((error) =>
-        error.nodeAbsent === true
-          ? error
+      Effect.mapError((error) => {
+        if (error.nodeAbsent === true) return error;
+        return error.folderUnusable === true
+          ? new LocalNodeTransportError({
+              folderUnusable: true,
+              message:
+                "The Maia Node API connection directory cannot be created: a part of its path is a file.",
+              reason: "discovery_invalid",
+            })
           : makeTransportError(
               "discovery_invalid",
               "The Maia Node API connection directory is unsafe.",
-            ),
-      ),
+            );
+      }),
     );
     const beforeOpen = yield* statDescriptorPath(path, nodeAbsent);
     yield* validateDescriptorMetadata(beforeOpen);
@@ -966,7 +1041,11 @@ export const discoveryFailureOf = (
       : undefined;
   return cause instanceof LocalNodeTransportError &&
     !isClassifiedReason(cause.reason)
-    ? { message: cause.message, reason: cause.reason }
+    ? {
+        ...(cause.folderUnusable === true ? { folderUnusable: true } : {}),
+        message: cause.message,
+        reason: cause.reason,
+      }
     : undefined;
 };
 

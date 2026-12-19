@@ -17,9 +17,6 @@ import type {
 } from "./process-bridge.js";
 import { sdkNull } from "./sdk-values.js";
 
-/** Manager input writes stay under its per-write pending-input bound. */
-const INPUT_CHUNK_BYTES = 16 * 1024;
-
 /** The newest stderr bytes Maia holds in memory for its classifier. */
 const STDERR_TAIL_BYTES = 4096;
 
@@ -58,16 +55,6 @@ type RunFork = Effect.Success<
   ReturnType<typeof FiberSet.makeRuntime<never, unknown, never>>
 >;
 
-const chunksOf = (bytes: Uint8Array): readonly Uint8Array[] =>
-  Array.from(
-    { length: Math.ceil(bytes.byteLength / INPUT_CHUNK_BYTES) },
-    (_, index) =>
-      bytes.subarray(
-        index * INPUT_CHUNK_BYTES,
-        (index + 1) * INPUT_CHUNK_BYTES,
-      ),
-  );
-
 const reportExit = (bridge: ClaudeProcessBridge, exit: ManagedProcessExit) => {
   if (exit.state === "exited")
     bridge.exited(exit.code, exit.signal as NodeJS.Signals | null);
@@ -92,11 +79,7 @@ const controlFor = (input: {
   terminate: () => input.runFork(Effect.ignore(input.process_.terminate)),
   write: (bytes, done) =>
     input.runFork(
-      Effect.forEach(
-        chunksOf(bytes),
-        (chunk) => input.standardInput.write(chunk),
-        { discard: true },
-      ).pipe(
+      input.standardInput.write(bytes).pipe(
         Effect.match({
           onFailure: (error) => {
             done(new Error(error.message));

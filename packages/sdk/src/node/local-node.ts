@@ -42,7 +42,13 @@ export type LocalNodeDiscoveryOptions = {
   readonly origin?: string;
   /** `coordinator` for an external coordinator's requests (`maia mcp`). */
   readonly principal?: "coordinator";
+  /** The profile whose Node to reach; `default` when omitted. */
   readonly profile?: string;
+  /**
+   * The folder that holds the profile's Node files. When omitted, discovery
+   * reads `runtime.root` of the profile's `config.toml`, and with none set
+   * there, uses the platform folders.
+   */
   readonly runtimeRootOverride?: string;
   readonly signal?: AbortSignal;
 };

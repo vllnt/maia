@@ -538,12 +538,13 @@ export class NativeProcessHostState {
     >["body"],
   ): Effect.Effect<void> {
     const outcome = cleanupOutcome(proof);
-    return Effect.all(
-      [
-        Deferred.succeed(this.#deferreds.cleanup, outcome),
-        outcome.state === "clean" ? this.#releaseAdmission : Effect.void,
-      ],
-      { discard: true },
+    // A proof that comes after the cleanup already failed releases nothing.
+    return Deferred.succeed(this.#deferreds.cleanup, outcome).pipe(
+      Effect.flatMap((settled) =>
+        settled && outcome.state === "clean"
+          ? this.#releaseAdmission
+          : Effect.void,
+      ),
     );
   }
 

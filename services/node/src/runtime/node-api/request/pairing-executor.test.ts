@@ -17,6 +17,7 @@ import {
 } from "./caller-operations.js";
 import { successResponse } from "./executor.js";
 import {
+  addsPrivateWebhook,
   makePairingCredentialRequestExecutor,
   type PairingSecretPrincipal,
 } from "./pairing-executor.js";
@@ -304,6 +305,26 @@ const MOVE_WRITES = [
 ] as const;
 const methodOnly = (method: string) =>
   envelope({ method, parameters: {} } as LocalNodeRequestPayload);
+
+const webhookSpec = (allowPrivate: boolean, url: string) => ({
+  allowPrivate,
+  events: ["session.idle"],
+  filters: [],
+  secretEnv: "MAIA_WEBHOOK_SECRET_BUILDS",
+  url,
+});
+const webhookChange = (kind: "remove" | "test") =>
+  envelope({
+    method: "webhooks.change.preview",
+    parameters: {
+      change: {
+        expectedRevision: "1",
+        kind,
+        webhookId: `hook_${"b".repeat(32)}`,
+      },
+      commandId: "command_hook",
+    },
+  });
 
 describe("pairing credential request executor", () => {
   it("lets an operator run every step of a Session move, a reader its reads alone, and neither record the seed note", async () => {
@@ -609,6 +630,99 @@ describe("pairing credential request executor", () => {
         );
       });
       expect(calls.delegate).toEqual([]);
+    });
+  });
+
+  describe("a webhook from a paired client", () => {
+    const confirmation = {
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      proof: "p".repeat(43),
+    };
+    const add = (allowPrivate: boolean, url: string) => [
+      envelope({
+        method: "webhooks.change.preview",
+        parameters: {
+          change: { kind: "add", spec: webhookSpec(allowPrivate, url) },
+          commandId: "command_hook",
+        },
+      } as LocalNodeRequestPayload),
+      envelope({
+        method: "webhooks.change.confirm",
+        parameters: {
+          change: { kind: "add", spec: webhookSpec(allowPrivate, url) },
+          commandId: "command_hook",
+          ...confirmation,
+        },
+      } as LocalNodeRequestPayload),
+    ];
+
+    it("refuses an operator's webhook that may reach the Node's loopback or private network, before any handler", async () => {
+      const { calls, refused } = fixture(operator);
+      const errors = await Promise.all(
+        [
+          ...add(true, "http://127.0.0.1:8080/hook"),
+          ...add(true, "https://receiver.example/hook"),
+        ].map(refused),
+      );
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+        expect(error.message).toBe(
+          "A paired client adds a webhook that reaches public addresses only. Add one that may reach the Node's loopback or private network on the Node's machine.",
+        );
+      });
+      expect(calls).toEqual({ delegate: [], redeem: [] });
+    });
+
+    it("counts a webhook add whose allowPrivate is missing or not a boolean as private, so it fails closed", () => {
+      const { allowPrivate: _dropped, ...unset } = webhookSpec(
+        false,
+        "https://receiver.example/hook",
+      );
+      [
+        unset,
+        { ...unset, allowPrivate: "false" },
+        { ...unset, allowPrivate: 0 },
+      ].forEach((spec) => {
+        expect(addsPrivateWebhook({ change: { kind: "add", spec } })).toBe(
+          true,
+        );
+      });
+      expect(addsPrivateWebhook({ change: { kind: "add" } })).toBe(true);
+      expect(
+        addsPrivateWebhook({
+          change: { kind: "add", spec: { ...unset, allowPrivate: false } },
+        }),
+      ).toBe(false);
+      expect(addsPrivateWebhook({ change: { kind: "remove" } })).toBe(false);
+    });
+
+    it("delegates an operator's public webhook and its changes to an existing one", async () => {
+      const { calls, run } = fixture(operator);
+      await Promise.all(
+        [
+          ...add(false, "https://receiver.example/hook"),
+          webhookChange("remove"),
+          webhookChange("test"),
+          envelope({
+            method: "webhooks.change.preview",
+            parameters: {
+              change: {
+                deliveryId: `delivery_${"c".repeat(32)}`,
+                expectedRevision: "1",
+                kind: "redeliver",
+              },
+              commandId: "command_hook",
+            },
+          }),
+        ].map(run),
+      );
+      expect(calls.delegate).toEqual([
+        "webhooks.change.preview",
+        "webhooks.change.confirm",
+        "webhooks.change.preview",
+        "webhooks.change.preview",
+        "webhooks.change.preview",
+      ]);
     });
   });
 

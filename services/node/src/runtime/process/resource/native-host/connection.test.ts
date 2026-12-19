@@ -23,11 +23,13 @@ import type { NativeProcessHostTransport } from "./bootstrap.js";
 import { NativeProcessHostConnection } from "./connection.js";
 import { makeNativeProcessHostOutput } from "./output.js";
 import {
+  decodeProcessHostMessage,
   encodeProcessHostMessage,
   makeProcessHostPreparedReceipt,
   PROCESS_HOST_FRAME_HEADER_BYTES,
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLease,
+  type ProcessHostMessage,
   processHostMessageType,
 } from "./protocol/index.js";
 
@@ -78,6 +80,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
   const aborted = yield* Deferred.make<true>();
   const closes = yield* Ref.make(0);
   const closed = yield* Deferred.make<true>();
+  const transportEvents = yield* Ref.make<readonly ("abort" | "close")[]>([]);
   const terminalDispatched = yield* Deferred.make<true>();
   const nextTerminalDispatched = yield* Deferred.make<true>();
   const writes = yield* Ref.make<readonly Buffer[]>([]);
@@ -88,10 +91,16 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
   const helperGone = yield* Deferred.make<true>();
   const transport: NativeProcessHostTransport = {
     abortHelper: Ref.update(aborts, (value) => value + 1).pipe(
+      Effect.andThen(
+        Ref.update(transportEvents, (all) => [...all, "abort" as const]),
+      ),
       Effect.andThen(Deferred.succeed(aborted, true)),
       Effect.asVoid,
     ),
     closeInput: Ref.update(closes, (value) => value + 1).pipe(
+      Effect.andThen(
+        Ref.update(transportEvents, (all) => [...all, "close" as const]),
+      ),
       Effect.andThen(Deferred.succeed(closed, true)),
       Effect.asVoid,
     ),
@@ -185,6 +194,7 @@ const makeStartedTerminalConnection = Effect.fnUntraced(function* (
     nonce,
     terminalAdmission,
     terminalDispatched,
+    transportEvents,
     writes,
   };
 });
@@ -643,5 +653,700 @@ describe("native process-host connection whose helper vanished", () => {
           });
         }),
       ),
+  );
+});
+
+const { interactiveTerminal: _terminal, ...terminalRequest } = request;
+const processRequest: RegisteredProcessResourceLaunchRequest = {
+  ...terminalRequest,
+  arguments_: [],
+  executable: "/bin/cat",
+  owner: { commandId: "command_input_frames", kind: "git-inspection" },
+  selectedTier: "vouched_runtime",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+};
+
+const makeStartedProcessConnection = Effect.fnUntraced(function* (
+  streamLimits: RegisteredProcessResourceLaunchRequest["streamLimits"] = processRequest.streamLimits,
+) {
+  const launchRequest = { ...processRequest, streamLimits };
+  const writes = yield* Ref.make<readonly Buffer[]>([]);
+  const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 91);
+  const connection = yield* NativeProcessHostConnection.make({
+    fibers: yield* FiberSet.make(),
+    inputAdmission: yield* Semaphore.make(
+      streamLimits.maximumPendingInputBytes,
+    ),
+    nonce,
+    output: yield* makeNativeProcessHostOutput(
+      streamLimits.maximumPendingOutputBytes,
+    ),
+    protocolAdmission: yield* Semaphore.make(1),
+    releaseAdmission: Effect.void,
+    request: launchRequest,
+    serializedInbound: false,
+    terminalAdmission: yield* Semaphore.make(1),
+    transport: {
+      abortHelper: Effect.void,
+      closeInput: Effect.void,
+      exit: Effect.never,
+      read: Stream.never,
+      write: (bytes) =>
+        Effect.yieldNow.pipe(
+          Effect.andThen(
+            Ref.update(writes, (frames) => [...frames, Buffer.from(bytes)]),
+          ),
+        ),
+    },
+  });
+  yield* connection.launch({
+    body: {
+      ...launchRequest,
+      environment: { ["LANG"]: "C" },
+      targetTriple: "darwin-arm64",
+    },
+    type: processHostMessageType.launch,
+  });
+  const [launchFrame] = yield* Ref.get(writes);
+  if (launchFrame === undefined) return yield* Effect.die("missing launch");
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: {
+        capabilityBitmap: 1n << 3n,
+        receipt: makeProcessHostPreparedReceipt(
+          nonce,
+          launchFrame.subarray(PROCESS_HOST_FRAME_HEADER_BYTES),
+        ),
+        selectedTier: "vouched_runtime",
+        targetTriple: "darwin-arm64",
+      },
+      type: processHostMessageType.prepared,
+    }),
+  );
+  yield* connection.sendStart;
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: { monotonicTimeNanoseconds: 1n },
+      type: processHostMessageType.started,
+    }),
+  );
+  const input = connection.standardInput;
+  if (input === undefined) return yield* Effect.die("missing input");
+  return { input, writes };
+});
+
+const sentInput = (frames: readonly Buffer[]): readonly Buffer[] =>
+  frames.flatMap((frame) => {
+    const { message } = decodeProcessHostMessage(frame);
+    return message.type === processHostMessageType.stdinData
+      ? [Buffer.from(message.body)]
+      : [];
+  });
+
+/** Bytes that differ along the write, so a lost, repeated or moved slice shows. */
+const patterned = (length: number): Buffer =>
+  Buffer.from(Array.from({ length }, (_, index) => (index * 31 + 7) % 251));
+
+/** A pending-input budget smaller than a data frame, as the contract allows. */
+const narrowInputLimits = {
+  ...processRequest.streamLimits,
+  maximumPendingInputBytes: 8 * 1024,
+};
+
+describe("native process-host standard input", () => {
+  effectIt.effect(
+    "frames a write to fit a pending-input budget smaller than a data frame",
+    () =>
+      Effect.scoped(
+        Effect.forEach(
+          [
+            [1, [1]],
+            [8192, [8192]],
+            [8193, [8192, 1]],
+            [16_385, [8192, 8192, 1]],
+          ] as const,
+          ([length, frameLengths]) =>
+            Effect.gen(function* () {
+              const { input, writes } =
+                yield* makeStartedProcessConnection(narrowInputLimits);
+              const bytes = patterned(length);
+
+              yield* input.write(bytes);
+
+              const frames = sentInput(yield* Ref.get(writes));
+              expect(frames.map((frame) => frame.byteLength)).toEqual(
+                frameLengths,
+              );
+              expect(Buffer.concat(frames).equals(bytes)).toBe(true);
+            }),
+          { discard: true },
+        ),
+      ),
+  );
+
+  effectIt.effect(
+    "takes a write of any length and sends it in frames the host accepts, one write's frames together",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { input, writes } = yield* makeStartedProcessConnection();
+          const first = Buffer.alloc(40 * 1024, 0x61);
+          const second = Buffer.alloc(40 * 1024, 0x62);
+
+          yield* Effect.all([input.write(first), input.write(second)], {
+            concurrency: "unbounded",
+          });
+
+          const frames = sentInput(yield* Ref.get(writes));
+          expect(
+            frames.every(
+              (frame) =>
+                frame.byteLength <=
+                processRequest.streamLimits.maximumDataChunkBytes,
+            ),
+          ).toBe(true);
+          const sent = Buffer.concat(frames).toString("latin1");
+          expect([
+            `${"a".repeat(40 * 1024)}${"b".repeat(40 * 1024)}`,
+            `${"b".repeat(40 * 1024)}${"a".repeat(40 * 1024)}`,
+          ]).toContain(sent);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "takes an empty write without a frame and still delivers the next write",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { input, writes } = yield* makeStartedProcessConnection();
+
+          yield* input.write(new Uint8Array(0));
+          expect(sentInput(yield* Ref.get(writes))).toEqual([]);
+
+          yield* input.write(Buffer.from("after-empty\n"));
+          expect(
+            sentInput(yield* Ref.get(writes)).map((frame) =>
+              frame.toString("utf8"),
+            ),
+          ).toEqual(["after-empty\n"]);
+        }),
+      ),
+  );
+});
+
+/**
+ * A Darwin tree in a known-descendant tier, as a Codex read runs: the helper
+ * proves its cleanup with `cooperative_known_descendants_absent`. Aborting
+ * the helper ends its output, as killing the real helper does, so the reader
+ * then fails every outcome that has not arrived.
+ */
+/**
+ * `outputEndsOnAbort: false` keeps the helper's output open after the Node
+ * aborts it, as when the OS delivers its EOF after the reader has ended;
+ * `blockWritesAfterStart` holds every frame the Node writes once started;
+ * `blockCloseInput` never finishes closing the helper's input.
+ */
+type DarwinConnectionOptions = {
+  readonly blockCloseInput?: boolean;
+  readonly blockWritesAfterStart?: boolean;
+  readonly outputEndsOnAbort?: boolean;
+};
+
+const makeStartedDarwinConnection = Effect.fnUntraced(function* (
+  options: DarwinConnectionOptions = {},
+) {
+  const launchRequest: RegisteredProcessResourceLaunchRequest = {
+    ...processRequest,
+    owner: { commandId: "discovery.codex", kind: "git-inspection" },
+    selectedTier: "cooperative_multi_pgid",
+  };
+  const aborts = yield* Ref.make(0);
+  const releases = yield* Ref.make(0);
+  const closed = yield* Deferred.make<true>();
+  const helperGone = yield* Deferred.make<true>();
+  const writes = yield* Ref.make<readonly Buffer[]>([]);
+  const started = yield* Deferred.make<true>();
+  const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 92);
+  const connection = yield* NativeProcessHostConnection.make({
+    fibers: yield* FiberSet.make(),
+    inputAdmission: yield* Semaphore.make(
+      launchRequest.streamLimits.maximumPendingInputBytes,
+    ),
+    nonce,
+    output: yield* makeNativeProcessHostOutput(
+      launchRequest.streamLimits.maximumPendingOutputBytes,
+    ),
+    protocolAdmission: yield* Semaphore.make(1),
+    releaseAdmission: Ref.update(releases, (count) => count + 1),
+    request: launchRequest,
+    serializedInbound: false,
+    terminalAdmission: yield* Semaphore.make(1),
+    transport: {
+      abortHelper: Ref.update(aborts, (count) => count + 1).pipe(
+        Effect.andThen(
+          options.outputEndsOnAbort === false
+            ? Effect.void
+            : Deferred.succeed(helperGone, true),
+        ),
+        Effect.asVoid,
+      ),
+      closeInput:
+        options.blockCloseInput === true
+          ? Effect.never
+          : Deferred.succeed(closed, true).pipe(Effect.asVoid),
+      exit: Effect.never,
+      read: Stream.fromEffectDrain(Deferred.await(helperGone)),
+      write: (bytes) =>
+        Effect.gen(function* () {
+          if (
+            options.blockWritesAfterStart === true &&
+            (yield* Deferred.isDone(started))
+          ) {
+            return yield* Effect.never;
+          }
+          yield* Ref.update(writes, (frames) => [
+            ...frames,
+            Buffer.from(bytes),
+          ]);
+        }),
+    },
+  });
+  yield* connection.launch({
+    body: {
+      ...launchRequest,
+      environment: { ["LANG"]: "C" },
+      targetTriple: "darwin-arm64",
+    },
+    type: processHostMessageType.launch,
+  });
+  const [launchFrame] = yield* Ref.get(writes);
+  if (launchFrame === undefined) return yield* Effect.die("missing launch");
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: {
+        capabilityBitmap: 1n << 3n,
+        receipt: makeProcessHostPreparedReceipt(
+          nonce,
+          launchFrame.subarray(PROCESS_HOST_FRAME_HEADER_BYTES),
+        ),
+        selectedTier: "cooperative_multi_pgid",
+        targetTriple: "darwin-arm64",
+      },
+      type: processHostMessageType.prepared,
+    }),
+  );
+  yield* connection.sendStart;
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: { monotonicTimeNanoseconds: 1n },
+      type: processHostMessageType.started,
+    }),
+  );
+  yield* Deferred.succeed(started, true);
+  const reader = yield* Effect.forkChild(connection.runReader);
+  return { aborts, closed, connection, helperGone, nonce, reader, releases };
+});
+
+type DarwinConnection = Effect.Success<
+  ReturnType<typeof makeStartedDarwinConnection>
+>;
+
+/** How the helper answers a stop, `afterMilliseconds` after it. */
+type HelperAnswer =
+  | {
+      readonly kind: "contained";
+      readonly proof:
+        "cleanup_unknown" | "cooperative_known_descendants_absent";
+    }
+  | { readonly kind: "containment_lost"; readonly proof: "cleanup_unknown" }
+  | { readonly kind: "helper_lost" }
+  | { readonly kind: "silent" };
+
+const knownDescendantsAbsent = {
+  kind: "contained",
+  proof: "cooperative_known_descendants_absent",
+} as const;
+
+const frame = (fixture: DarwinConnection, message: ProcessHostMessage) =>
+  fixture.connection.acceptChunk(
+    encodeProcessHostMessage(fixture.nonce, message),
+  );
+
+/** The target's exit, killed, or the helper's report that it lost the tree. */
+const terminalFrame = (fixture: DarwinConnection, answer: HelperAnswer) =>
+  frame(
+    fixture,
+    answer.kind === "containment_lost"
+      ? {
+          body: {
+            code: "internal",
+            diagnostic: "containment_lost",
+            phase: "cleanup",
+          },
+          type: processHostMessageType.failed,
+        }
+      : {
+          body: { code: JSON.parse("null") as null, signal: "sigkill" },
+          type: processHostMessageType.exit,
+        },
+  );
+
+/** A helper the Node already killed sends nothing more: its output has ended. */
+const answer = Effect.fnUntraced(function* (
+  fixture: DarwinConnection,
+  reply: HelperAnswer,
+) {
+  if (yield* Deferred.isDone(fixture.helperGone)) return;
+  if (reply.kind === "helper_lost") {
+    yield* Deferred.succeed(fixture.helperGone, true);
+    return;
+  }
+  if (reply.kind === "silent") return;
+  yield* Effect.ignore(
+    frame(fixture, { body: reply.proof, type: processHostMessageType.cleanup }),
+  );
+});
+
+/**
+ * Stops the tree (`stop`: the scope of a read closing at its deadline, or a
+ * manual stop), then the helper answers after `afterMilliseconds`.
+ */
+const stopThenAnswer = (
+  stop: (connection: NativeProcessHostConnection) => Effect.Effect<unknown>,
+  afterMilliseconds: number,
+  reply: HelperAnswer,
+) =>
+  Effect.gen(function* () {
+    const fixture = yield* makeStartedDarwinConnection();
+    const stopping = yield* stop(fixture.connection).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Effect.yieldNow;
+    yield* terminalFrame(fixture, reply);
+    yield* TestClock.adjust(afterMilliseconds);
+    const before = {
+      aborts: yield* Ref.get(fixture.aborts),
+      releases: yield* Ref.get(fixture.releases),
+    };
+    yield* answer(fixture, reply);
+    yield* TestClock.adjust(processResourcePolicy.hostCleanupWaitMilliseconds);
+    yield* Fiber.join(stopping);
+    return {
+      before,
+      cleanup: yield* Effect.result(fixture.connection.cleanup),
+      releases: yield* Ref.get(fixture.releases),
+    };
+  });
+
+/** How the tree's cleanup has settled so far, without waiting for it. */
+const cleanupNow = (fixture: {
+  readonly connection: NativeProcessHostConnection;
+}) =>
+  Effect.raceFirst(
+    Effect.result(fixture.connection.cleanup).pipe(
+      Effect.map((result) => result._tag),
+    ),
+    Effect.yieldNow.pipe(Effect.as("Pending" as const)),
+  );
+
+const scopeClose = (connection: NativeProcessHostConnection) =>
+  connection.scopeCleanup;
+const manualStop = (connection: NativeProcessHostConnection) =>
+  Effect.result(connection.terminate);
+
+const settledClean = {
+  before: { aborts: 0, releases: 0 },
+  cleanup: {
+    _tag: "Success",
+    success: { proof: "cooperative_known_descendants_absent", state: "clean" },
+  },
+  releases: 1,
+};
+
+/** A fenced tree: no clean proof reached the Node, and it kept the tree's admission. */
+const expectFenced = (
+  result: Effect.Success<ReturnType<typeof stopThenAnswer>>,
+) => {
+  expect(result.releases).toBe(0);
+  expect(
+    result.cleanup._tag === "Success" &&
+      result.cleanup.success.state === "clean",
+  ).toBe(false);
+};
+
+describe("native process-host scope cleanup of a Darwin known-descendant tree", () => {
+  effectIt.effect.each([
+    { afterMilliseconds: 1500, name: "the scope closes", stop: scopeClose },
+    { afterMilliseconds: 2500, name: "the scope closes", stop: scopeClose },
+    { afterMilliseconds: 2500, name: "a manual stop", stop: manualStop },
+  ])(
+    "settles clean, keeping admission until the proof, when $name and the proof comes at $afterMilliseconds ms",
+    ({ afterMilliseconds, stop }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          expect(
+            yield* stopThenAnswer(
+              stop,
+              afterMilliseconds,
+              knownDescendantsAbsent,
+            ),
+          ).toMatchObject(settledClean);
+        }),
+      ),
+  );
+
+  effectIt.effect.each([
+    {
+      afterMilliseconds: 2500,
+      name: "the helper kept the tree but proves nothing",
+      reply: { kind: "contained", proof: "cleanup_unknown" } as const,
+    },
+    {
+      afterMilliseconds: 2500,
+      name: "the helper reports lost containment",
+      reply: { kind: "containment_lost", proof: "cleanup_unknown" } as const,
+    },
+    {
+      afterMilliseconds: 0,
+      name: "no proof ever comes",
+      reply: { kind: "silent" } as const,
+    },
+    {
+      afterMilliseconds:
+        processResourcePolicy.hostCleanupWaitMilliseconds + 100,
+      name: "the proof comes after the wait",
+      reply: knownDescendantsAbsent,
+    },
+    {
+      afterMilliseconds: 1000,
+      name: "the helper is lost before a proof",
+      reply: { kind: "helper_lost" } as const,
+    },
+  ])("fences the tree when $name", ({ afterMilliseconds, reply }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        expectFenced(
+          yield* stopThenAnswer(scopeClose, afterMilliseconds, reply),
+        );
+      }),
+    ),
+  );
+
+  effectIt.effect("aborts a silent helper once the wait ends, not before", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makeStartedDarwinConnection();
+        const stopping = yield* fixture.connection.scopeCleanup.pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(fixture.closed);
+        yield* TestClock.adjust(
+          processResourcePolicy.hostCleanupWaitMilliseconds - 1,
+        );
+        expect(yield* Ref.get(fixture.aborts)).toBe(0);
+        yield* TestClock.adjust(1);
+        yield* Fiber.join(stopping);
+        expect(yield* Ref.get(fixture.aborts)).toBeGreaterThan(0);
+      }),
+    ),
+  );
+
+  effectIt.effect(
+    "ends a stop that a shorter outer deadline interrupts within the one wait",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedDarwinConnection();
+          const finished = yield* Deferred.make<true>();
+          // A caller's own 2 s deadline around a stop whose scope then
+          // closes, uninterruptibly, as the process adapter closes it.
+          const stopping = yield* fixture.connection.terminate.pipe(
+            Effect.onExit(() => fixture.connection.scopeCleanup),
+            Effect.timeoutOption(2000),
+            Effect.andThen(Deferred.succeed(finished, true)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const observe = Effect.all({
+            aborts: Ref.get(fixture.aborts),
+            finished: Deferred.isDone(finished),
+          });
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds - 1,
+          );
+          const beforeWaitEnds = yield* observe;
+          yield* TestClock.adjust(1);
+          const whenWaitEnds = yield* observe;
+          // A second, fresh wait would end here instead.
+          yield* TestClock.adjust(2000);
+          yield* Fiber.join(stopping);
+          // The baseline: a plain scope close of a silent helper.
+          const plain = yield* makeStartedDarwinConnection();
+          const closing = yield* plain.connection.scopeCleanup.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds,
+          );
+          yield* Fiber.join(closing);
+          const plainCloseAborts = yield* Ref.get(plain.aborts);
+          expect(plainCloseAborts).toBeGreaterThan(0);
+          expect({
+            beforeWaitEnds,
+            cleanup: (yield* Effect.result(fixture.connection.cleanup))._tag,
+            releases: yield* Ref.get(fixture.releases),
+            whenWaitEnds,
+          }).toEqual({
+            beforeWaitEnds: { aborts: 0, finished: false },
+            cleanup: "Failure",
+            releases: 0,
+            // The interrupted stop aborts the helper no more than a plain
+            // scope close does.
+            whenWaitEnds: { aborts: plainCloseAborts, finished: true },
+          });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "settles a silent helper's outcomes when the wait ends, though its output ends only after the reader is gone",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedDarwinConnection({
+            outputEndsOnAbort: false,
+          });
+          const settled = yield* Deferred.make<true>();
+          yield* Effect.all([
+            fixture.connection.exit,
+            Effect.result(fixture.connection.cleanup),
+          ]).pipe(
+            Effect.andThen(Deferred.succeed(settled, true)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          // As the process adapter closes the scope: the scope close, then
+          // the reader's interruption.
+          const closing = yield* fixture.connection.scopeCleanup.pipe(
+            Effect.andThen(Fiber.interrupt(fixture.reader)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds,
+          );
+          yield* Fiber.join(closing);
+          yield* Effect.yieldNow;
+          expect({
+            cleanup: yield* cleanupNow(fixture),
+            releases: yield* Ref.get(fixture.releases),
+            settled: yield* Deferred.isDone(settled),
+          }).toEqual({ cleanup: "Failure", releases: 0, settled: true });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "keeps a tree fenced when a clean proof arrives after the wait ended",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedDarwinConnection({
+            outputEndsOnAbort: false,
+          });
+          const closing = yield* fixture.connection.scopeCleanup.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Effect.yieldNow;
+          yield* terminalFrame(fixture, { kind: "silent" });
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds,
+          );
+          yield* Fiber.join(closing);
+          yield* Effect.ignore(
+            frame(fixture, {
+              body: "cooperative_known_descendants_absent",
+              type: processHostMessageType.cleanup,
+            }),
+          );
+          expect({
+            cleanup: yield* cleanupNow(fixture),
+            releases: yield* Ref.get(fixture.releases),
+          }).toEqual({ cleanup: "Failure", releases: 0 });
+        }),
+      ),
+  );
+
+  const blockedClose: DarwinConnectionOptions = {
+    blockCloseInput: true,
+    outputEndsOnAbort: false,
+  };
+  effectIt.effect(
+    "lets a Terminal's fence close its input before a stop that got no proof aborts the helper",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // An adopted Terminal's input close sends the helper its fallback
+          // stop; aborting first would detach it before the stop arrives.
+          const fixture = yield* makeStartedTerminalConnection();
+          const stopping = yield* Effect.result(
+            fixture.connection.terminate,
+          ).pipe(Effect.forkChild({ startImmediately: true }));
+          yield* TestClock.adjust(
+            processResourcePolicy.hostCleanupWaitMilliseconds,
+          );
+          yield* Fiber.join(stopping);
+          expect({
+            cleanup: yield* cleanupNow(fixture),
+            transport: yield* Ref.get(fixture.transportEvents),
+          }).toEqual({ cleanup: "Failure", transport: ["close", "abort"] });
+        }),
+      ),
+  );
+
+  effectIt.effect.each([
+    {
+      end: scopeClose,
+      name: "scope close whose frames never leave",
+      options: { blockWritesAfterStart: true },
+    },
+    {
+      end: scopeClose,
+      name: "scope close whose input never closes",
+      options: blockedClose,
+    },
+    {
+      end: manualStop,
+      name: "manual stop whose input never closes",
+      options: blockedClose,
+    },
+  ])("ends a $name within the one wait", ({ end, options }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makeStartedDarwinConnection(options);
+        const finished = yield* Deferred.make<true>();
+        yield* end(fixture.connection).pipe(
+          Effect.andThen(Deferred.succeed(finished, true)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust(
+          processResourcePolicy.hostCleanupWaitMilliseconds,
+        );
+        yield* Effect.yieldNow;
+        expect({
+          aborted: (yield* Ref.get(fixture.aborts)) > 0,
+          cleanup: yield* cleanupNow(fixture),
+          finished: yield* Deferred.isDone(finished),
+          releases: yield* Ref.get(fixture.releases),
+        }).toEqual({
+          aborted: true,
+          cleanup: "Failure",
+          finished: true,
+          releases: 0,
+        });
+      }),
+    ),
   );
 });

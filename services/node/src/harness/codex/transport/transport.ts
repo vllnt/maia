@@ -665,29 +665,6 @@ const acceptRuntimeFailure = (
     ),
   );
 
-/**
- * Writes one record in order, in chunks no larger than the process input
- * takes at once: the process host refuses a larger chunk, and a turn with an
- * image is a record of tens of kilobytes.
- */
-const writeCodexRecord = (input: ManagedProcessInput, bytes: Uint8Array) =>
-  Effect.forEach(
-    Array.from(
-      {
-        length: Math.ceil(
-          bytes.byteLength / codexStreamLimits.maximumDataChunkBytes,
-        ),
-      },
-      (_, index) =>
-        bytes.subarray(
-          index * codexStreamLimits.maximumDataChunkBytes,
-          (index + 1) * codexStreamLimits.maximumDataChunkBytes,
-        ),
-    ),
-    (chunk) => input.write(chunk),
-    { discard: true },
-  );
-
 const runCodexInputWriter = (context: {
   readonly input: ManagedProcessInput;
   readonly pendingInput: Queue.Queue<Uint8Array>;
@@ -697,7 +674,7 @@ const runCodexInputWriter = (context: {
   Effect.forever(
     Queue.take(context.pendingInput).pipe(
       Effect.flatMap((bytes) =>
-        writeCodexRecord(context.input, bytes).pipe(
+        context.input.write(bytes).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               context.state.pendingBytes -= bytes.byteLength;
@@ -1111,11 +1088,14 @@ export const runCodexHandshake = (
     readonly owner: CodexProcessOwner;
   },
 ) =>
+  // Timed inside the process scope: the tree's release after the handshake,
+  // up to the helper's cleanup wait, is not handshake time.
   withOwnedProcess({ command, manager, owner: input.owner }, (owned) =>
     observeHandshake(owned, input.maiaVersion).pipe(
       Effect.timeoutOrElse({
         duration: codexProbePolicy.handshakeDeadline,
         orElse: () => Effect.fail(new CodexProbeFailure("handshake_failed")),
       }),
+      Effect.timed,
     ),
   );

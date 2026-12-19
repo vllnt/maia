@@ -6,7 +6,8 @@
 # `<name>#<n>.json` instead when that file exists, so a command can answer
 # differently each time. A call without `--json` first answers from the
 # name `text_<arguments joined by _>`, for a command a person reads as text.
-# Any other command is an unknown command (64). It reads its standard input
+# A `.stderr` file beside it is printed to stderr first, whatever the exit
+# code. Any other command is an unknown command (64). It reads its standard input
 # to the end first, so a caller that pipes input never writes to a closed
 # pipe.
 [ -t 0 ] || cat > /dev/null
@@ -23,5 +24,6 @@ if [ ! -f "${reply}.json" ]; then
 fi
 status=0
 [ -f "${reply}.status" ] && read -r status < "${reply}.status"
+[ -f "${reply}.stderr" ] && cat "${reply}.stderr" >&2
 if [ "${status}" -eq 0 ]; then cat "${reply}.json"; else cat "${reply}.json" >&2; fi
 exit "${status}"
