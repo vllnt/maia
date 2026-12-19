@@ -68,6 +68,8 @@ export type VendorCliService = {
     executor: ConnectionExecutor,
     options?: DetectOptions,
   ) => Effect.Effect<VendorCliProbe>;
+  /** Where the Node finds `pi`, without running it; never fails, like `detect`. */
+  readonly locatePi: () => Effect.Effect<DetectedExecutor["binary"]>;
   /**
    * The SHA-256 of the file a path runs, as an approval records it; cached
    * by file identity, so the service reads an unchanged binary once. None when
@@ -204,7 +206,7 @@ const inUsualPlace = (context: Search, command: string) =>
 /** The binary of one CLI, and whether the Node's PATH resolves its name to it. */
 const locate = Effect.fn("VendorCli.locate")(function* (
   context: Search,
-  name: Vendor["command"],
+  name: typeof EXECUTOR_IDS.pi | Vendor["command"],
 ) {
   const onPath = yield* onNodePath(context, name);
   const found = Option.isSome(onPath)
@@ -575,6 +577,18 @@ const sha256With =
       return Option.some(sha256);
     }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
 
+const locatePiWith = (context: Search) => () =>
+  Effect.map(
+    locate(context, EXECUTOR_IDS.pi),
+    Option.match({
+      onNone: (): DetectedExecutor["binary"] => ({ found: false }),
+      onSome: (found): DetectedExecutor["binary"] => ({
+        found: true,
+        ...found,
+      }),
+    }),
+  );
+
 export const makeVendorCliService = (
   input: VendorCliInput,
 ): Effect.Effect<
@@ -596,12 +610,12 @@ export const makeVendorCliService = (
     };
     const read = (yield* Semaphore.make(2)).withPermits(1);
     const detect = detectWith(context);
-    const sessionCli = sessionCliWith(context, input.maiaVersion);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
       codexVersion: (path) => read(codexVersionAt(context, path)),
       detect: (executor, options) => read(detect(executor, options)),
-      sessionCli: () => read(sessionCli()),
+      locatePi: locatePiWith(context),
+      sessionCli: () => read(sessionCliWith(context, input.maiaVersion)()),
       sha256: sha256With(context, cache),
     };
   });

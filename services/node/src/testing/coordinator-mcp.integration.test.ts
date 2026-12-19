@@ -69,7 +69,8 @@ import { idleHostCapacity } from "./host-capacity.js";
  * browser_screenshot's `before` (VISUAL-VERIFY) takes it to the measured
  * 52,995 bytes, which this review sets. Its dev preview tools,
  * browser_preview_start and browser_preview_stop, take it to the
- * measured 54,425 bytes.
+ * measured 54,425 bytes. connection_detect's `includeIntegrations` flag
+ * fits within it after a trim of that tool's own description.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;

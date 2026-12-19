@@ -55,8 +55,8 @@ const fixture = (check) => {
   try {
     mkdirSync(dependency);
     cpSync(
-      new URL("../../third-party", import.meta.url),
-      join(root, "third-party"),
+      new URL("../release/notices", import.meta.url),
+      join(root, "scripts/release/notices"),
       { recursive: true },
     );
     cpSync(
@@ -88,7 +88,7 @@ const fixture = (check) => {
  */
 const assertInstalledPrecedence = (root, dependency, release) => {
   writeFileSync(join(dependency, "LICENSE"), "installed notice");
-  rmSync(join(root, "third-party"), { recursive: true });
+  rmSync(join(root, "scripts/release/notices"), { recursive: true });
   rmSync(join(dependency, "README.md"));
   assert.deepEqual(componentNoticeFiles(root, dependency, release), [
     join(dependency, "LICENSE"),
