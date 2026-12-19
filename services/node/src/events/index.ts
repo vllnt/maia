@@ -21,8 +21,8 @@ export {
 export {
   type EventsPage,
   type EventsReadContext,
+  identitiesLatestIn,
   journalHead,
-  previousKindOf,
   readEvents,
   readJournalNodeId,
   sequenceOfId,

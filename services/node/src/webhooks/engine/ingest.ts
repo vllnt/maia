@@ -4,11 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EventEnvelope, EventsReadResult } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import {
-  type JournalReader,
-  previousKindOf,
-  sequenceOfId,
-} from "../../events/index.js";
+import { type JournalReader, sequenceOfId } from "../../events/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   buildHookBody,
@@ -22,10 +18,14 @@ import {
 import {
   type ActiveHook,
   countOpen,
+  dropRunningNotes,
   enqueueDelivery,
   isHookActive,
+  isNotedRunning,
   MAX_PENDING,
   noteGap,
+  noteLifecycle,
+  seedRunningNotes,
   setCursor,
 } from "./queue.js";
 
@@ -63,26 +63,6 @@ const contextOf = (
   }
 };
 
-// Known follow-up: this and `alreadyBlocked` read earlier events, which the
-// journal pruner may delete. The pruner stays off (limits.test.ts) until they cope.
-const RUNNING_KINDS = new Set([
-  "session.runtime.resumed",
-  "session.runtime.started",
-]);
-
-/** One `session.ended` per episode: a stop or archive counts while the Session ran. */
-const endsRunningSession = (
-  database: DatabaseSync,
-  event: EventEnvelope,
-): boolean => {
-  const previous = previousKindOf(database, {
-    aggregateId: event.subject.id,
-    before: event.seq,
-    kinds: [...RUNNING_KINDS, "session.archived", "session.stopped"],
-  });
-  return previous !== undefined && RUNNING_KINDS.has(previous);
-};
-
 /** Notes an approval the hook is about to notify. A note lives as long as the hook (removal drops it). Returns true for an approval the hook already noted. */
 const approvalSeen = (
   database: DatabaseSync,
@@ -97,16 +77,21 @@ const approvalSeen = (
       .run(hook.id, approvalId).changes,
   ) === 0;
 
-/** A later stop of an episode the hook already heard ended. */
+/**
+ * A later stop of an episode the hook already heard ended. The hook's own
+ * note says whether the Session ran, so the answer survives the journal
+ * pruning the event that started it.
+ */
 const repeatsEnd = (
   database: DatabaseSync,
+  hook: ActiveHook,
   input: {
     readonly draft: NonNullable<ReturnType<typeof projectHookEvent>>;
     readonly event: EventEnvelope;
   },
 ): boolean =>
   input.draft.kind === "session.ended" &&
-  !endsRunningSession(database, input.event);
+  !isNotedRunning(database, hook.id, input.event.subject.id);
 
 /** Registration marks the journal position; earlier events are history, whatever their timestamps say. */
 const predatesHook = (
@@ -141,7 +126,7 @@ const deliverable = (
   );
   if (draft === undefined) return;
   if (predatesHook(database, hook, event)) return;
-  return repeatsEnd(database, { draft, event }) ? undefined : draft;
+  return repeatsEnd(database, hook, { draft, event }) ? undefined : draft;
 };
 
 const enqueueEvent = (
@@ -217,8 +202,12 @@ const storePage = (
   if (!isHookActive(database, webhookId)) return false;
   if (events.length > MAX_PENDING - countOpen(database, webhookId))
     return false;
+  // A reset page holds no events and moves the cursor back; the page after it seeds.
+  if (lostFrom === undefined)
+    seedRunningNotes(database, webhookId, events[0]?.seq);
   events.forEach((event) => {
     enqueueEvent(database, hook, { event, now, readSession });
+    noteLifecycle(database, webhookId, event);
   });
   if (lostFrom !== undefined)
     noteGap(database, { now, oldest: lostFrom, webhookId });
@@ -239,6 +228,8 @@ const ingestPage = (
     const { caughtUp, result } = yield* readOnce(store, hook, room);
     if (result.status === "invalid_cursor") {
       yield* store.atLock((database, now) => {
+        // The hook reads again from the oldest event, so its notes start over.
+        dropRunningNotes(database, webhookId);
         setCursor(database, { cursor: "", now, webhookId });
       });
       return;

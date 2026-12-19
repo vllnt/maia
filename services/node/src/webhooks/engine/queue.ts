@@ -1,8 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { storedWebhookSpecSchema, type WebhookSpec } from "@maiaos/protocol";
+import {
+  type EventEnvelope,
+  storedWebhookSpecSchema,
+  type WebhookSpec,
+} from "@maiaos/protocol";
 
 import { decodeJsonObject } from "../../canonical-json/index.js";
+import { identitiesLatestIn } from "../../events/index.js";
 
 /** Parked deliveries a hook keeps; older ones drop and `droppedParked` counts them. */
 export const MAX_PARKED = 100;
@@ -408,3 +413,89 @@ export const countInFlight = (database: DatabaseSync): number =>
       )
       .get()?.count ?? 0,
   );
+
+/** Kinds that start a running episode, and kinds that end one. */
+const RUNNING_KINDS = new Set([
+  "session.runtime.resumed",
+  "session.runtime.started",
+]);
+const ENDING_KINDS = new Set(["session.archived", "session.stopped"]);
+
+/** Past every sequence the journal can hold: a seed with no upper bound. */
+const NO_BOUND = 9_223_372_036_854_775_807n;
+
+/**
+ * Notes, once per hook, each Session whose latest lifecycle event before the
+ * hook's position started or resumed it. `before` is the sequence of the
+ * first event the hook reads next; a hook that read everything has none. A
+ * page reads every lifecycle kind, so nothing between the hook's cursor and
+ * that event can change the answer.
+ */
+export const seedRunningNotes = (
+  database: DatabaseSync,
+  webhookId: string,
+  before: string | undefined,
+): void => {
+  const row = database
+    .prepare(
+      "SELECT running_seeded AS seeded FROM webhooks WHERE webhook_id = ?",
+    )
+    .get(webhookId);
+  if (row?.seeded === 1) return;
+  const insert = database.prepare(
+    "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
+  );
+  identitiesLatestIn(database, {
+    before: before === undefined ? NO_BOUND : BigInt(before),
+    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
+    latest: [...RUNNING_KINDS],
+  }).forEach((sessionId) => insert.run(webhookId, sessionId));
+  database
+    .prepare("UPDATE webhooks SET running_seeded = 1 WHERE webhook_id = ?")
+    .run(webhookId);
+};
+
+/** True when the latest lifecycle event the hook read for the Session started or resumed it. */
+export const isNotedRunning = (
+  database: DatabaseSync,
+  webhookId: string,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 AS noted FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
+    )
+    .get(webhookId, sessionId) !== undefined;
+
+/** Moves the hook's note past one event, after the hook judged that event. */
+export const noteLifecycle = (
+  database: DatabaseSync,
+  webhookId: string,
+  event: EventEnvelope,
+): void => {
+  if (RUNNING_KINDS.has(event.kind))
+    database
+      .prepare(
+        "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
+      )
+      .run(webhookId, event.subject.id);
+  if (ENDING_KINDS.has(event.kind))
+    database
+      .prepare(
+        "DELETE FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
+      )
+      .run(webhookId, event.subject.id);
+};
+
+/** Forgets the hook's notes, so the page that follows a cursor reset seeds them again. */
+export const dropRunningNotes = (
+  database: DatabaseSync,
+  webhookId: string,
+): void => {
+  database
+    .prepare("DELETE FROM webhook_session_running WHERE webhook_id = ?")
+    .run(webhookId);
+  database
+    .prepare("UPDATE webhooks SET running_seeded = 0 WHERE webhook_id = ?")
+    .run(webhookId);
+};

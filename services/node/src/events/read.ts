@@ -472,26 +472,31 @@ export const readJournalNodeId = (database: DatabaseSync): string => {
   return typeof row?.nodeId === "string" ? row.nodeId : "";
 };
 
+const marksFor = (kinds: readonly string[]): string =>
+  kinds.map(() => "?").join(", ");
+
 /**
- * The latest of the given kinds that an identity recorded before a sequence,
- * or undefined. Hooks use it to tell a stop of a running Session from one of a
- * Session that was not running.
+ * The identities whose latest event of the given kinds before a sequence is
+ * one of `latest`. Hooks seed their notes of running Sessions with it.
  */
-export const previousKindOf = (
+export const identitiesLatestIn = (
   database: DatabaseSync,
   input: {
-    readonly aggregateId: string;
-    readonly before: string;
+    readonly before: bigint;
     readonly kinds: readonly string[];
+    readonly latest: readonly string[];
   },
-): string | undefined => {
-  const marks = input.kinds.map(() => "?").join(", ");
-  const row = database
+): string[] => {
+  // SQLite takes a bare column from the row that holds MAX().
+  return database
     .prepare(
-      `SELECT event_type AS kind FROM domain_events
-       WHERE aggregate_id = ? AND global_sequence < ? AND event_type IN (${marks})
-       ORDER BY global_sequence DESC LIMIT 1`,
+      `SELECT latest.aggregate_id AS id FROM (
+         SELECT aggregate_id, event_type, MAX(global_sequence) FROM domain_events
+         WHERE event_type IN (${marksFor(input.kinds)}) AND global_sequence < ?
+         GROUP BY aggregate_id
+       ) AS latest WHERE latest.event_type IN (${marksFor(input.latest)})
+       ORDER BY latest.aggregate_id`,
     )
-    .get(input.aggregateId, BigInt(input.before), ...input.kinds);
-  return typeof row?.kind === "string" ? row.kind : undefined;
+    .all(...input.kinds, input.before, ...input.latest)
+    .map((row) => String(row.id));
 };
