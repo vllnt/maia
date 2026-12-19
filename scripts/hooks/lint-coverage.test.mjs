@@ -57,6 +57,10 @@ void test("names a step outside the allow-list on every ESLint command", () => {
   assert.deepEqual(eslintRuns("cd scripts && eslint . --max-warnings 0"), [
     { ignores: [], targets: ["."], unreadable: ["cd scripts"] },
   ]);
+  assert.deepEqual(
+    eslintRuns("pnpm lint:other && eslint scripts --max-warnings 0"),
+    [{ ignores: [], targets: ["scripts"], unreadable: ["pnpm lint:other"] }],
+  );
 });
 
 /**

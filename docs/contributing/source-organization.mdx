@@ -265,8 +265,10 @@ comment in a listed file fails, and the unlinted tool entry files below.
 Every tracked JavaScript and TypeScript file must be named by an ESLint target
 of its package's `lint` script (the root's for `scripts/`) and sit outside build
 output. lint:policy reads a lint script through an allow-list, so it knows
-exactly what ESLint lints. A script is steps joined by `&&`: `pnpm <script>`,
-`turbo run lint`, or an ESLint command. An ESLint command is an optional
+exactly what ESLint lints. A script is steps joined by `&&`: an ESLint
+command, or one of the root lint script's own steps (`pnpm lint:policy`,
+`pnpm lint:documentation`, `pnpm lint:documentation-contract`,
+`pnpm lint:changelog` and `turbo run lint`). An ESLint command is an optional
 `NODE_OPTIONS=--max-old-space-size=<n>`, then `eslint`, the options
 `--max-warnings 0`, `--cache`, `--cache-location <path>` and
 `--cache-strategy content`, and targets: plain file or directory paths, or the

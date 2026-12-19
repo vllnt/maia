@@ -14,14 +14,20 @@ import { dirname, join, posix, relative } from "node:path";
 /**
  * The allow-list a lint script must match whole, so the coverage check knows
  * what ESLint lints, word for word. A script is steps joined by ` && `: an
- * ESLint command, or one of the root's other steps (`pnpm <script>`,
- * `turbo run lint`). An ESLint command is an optional NODE_OPTIONS heap
- * size, `eslint`, the options below with their one accepted value, and
- * targets. Anything else is unreadable and fails lint:policy: exclusions
- * belong in eslint.config ignores.
+ * ESLint command, or one of the root lint script's other steps, word for
+ * word. An ESLint command is an optional NODE_OPTIONS heap size, `eslint`,
+ * the options below with their one accepted value, and targets. Anything
+ * else is unreadable and fails lint:policy: exclusions belong in
+ * eslint.config ignores.
  */
 const nodeOptions = /^NODE_OPTIONS=--max-old-space-size=\d+$/u;
-const otherStep = /^(?:pnpm [a-z][\w:-]*|turbo run lint)$/u;
+const rootSteps = new Set([
+  "pnpm lint:changelog",
+  "pnpm lint:documentation",
+  "pnpm lint:documentation-contract",
+  "pnpm lint:policy",
+  "turbo run lint",
+]);
 /** A cache path: no leading `-` and no `..` segment. */
 const cachePath = /^(?!-)(?!(?:.*\/)?\.\.(?:\/|$))[\w.@/-]+$/u;
 /** The one ignore pattern: test files, single-quoted. */
@@ -84,7 +90,7 @@ const readWord = (run, word, next) => {
  * @returns {Readonly<{ runs: ReadonlyArray<Omit<EslintRun, "unreadable">>; unreadable: ReadonlyArray<string> }>}
  */
 const readStep = (step) => {
-  if (otherStep.test(step)) return { runs: [], unreadable: [] };
+  if (rootSteps.has(step)) return { runs: [], unreadable: [] };
   const tokens = step.split(" ");
   const start = nodeOptions.test(tokens[0] ?? "") ? 1 : 0;
   if (tokens[start] !== "eslint") return { runs: [], unreadable: [step] };
