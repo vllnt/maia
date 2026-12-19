@@ -1084,7 +1084,11 @@ directory that predates the hand-over (for example a bare clone's leftover
   (`pnpm --filter <package> build`). Integration tests, tests that name
   `../dist/`, and the packages that compile their tests first (agent,
   client-core, sdk, cli) run in CI; the CLI's script tests (the command
-  tree's `--check`) run in the quick checks. Without a merge base with the base
+  tree's `--check`) run in the quick checks. A remote host script
+  (`services/node/src/remote/host/`) renders the shell an install runs, which
+  only built tests execute, so for its change the hook also prints the
+  command that builds the Node and runs the related built tests under
+  `services/node/src/remote/`, to run before pushing. It builds nothing. Without a merge base with the base
   branch (a shallow clone), the change is unknown and no test runs; CI runs
   them all. The tests run with two Vitest workers and take no host lock, so
   two pushes at once on a loaded host each take longer, not one after the

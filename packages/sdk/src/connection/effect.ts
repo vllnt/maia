@@ -199,7 +199,9 @@ const parseSystemConfirm = (
   const result = connectionSystemConfirmResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
-      result.inputDigest === input.inputDigest,
+      result.inputDigest === input.inputDigest &&
+      (result.integrations !== undefined) ===
+        (input.includeIntegrations === true),
   );
   return result;
 };

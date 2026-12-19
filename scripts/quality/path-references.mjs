@@ -26,7 +26,7 @@ import { runGit } from "./change-scope.mjs";
 
 /** Configuration, CI and tooling files, not product sources. @param {string} path */
 const isTooling = (path) =>
-  !/(?:^|\/)(?:src|testing|fixtures|third-party|docs)\//u.test(path) &&
+  !/(?:^|\/)(?:src|testing|fixtures|release\/notices|docs)\//u.test(path) &&
   !/\.mdx?$|(?:^|\/)pnpm-lock\.yaml$/u.test(path) &&
   // The secret scan's allow-list names files that exist in the history
   // alone, on purpose, and a moved fixture fails that scan anyway.

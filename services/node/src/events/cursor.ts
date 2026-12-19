@@ -47,33 +47,47 @@ export const mintCursor = (key: Buffer, claims: EventCursorClaims): string => {
 
 const invalid = { ok: false, reason: "invalid_cursor" } as const;
 
+/**
+ * The claims of a cursor this key signed for this filter, expired or not, or
+ * nothing: checks the prefix, the HMAC, the claims' shape and the filter, in
+ * that order.
+ */
+export const authenticClaims = (
+  key: Buffer,
+  token: string,
+  digest: string,
+): EventCursorClaims | undefined => {
+  if (!token.startsWith(EVENT_CURSOR_PREFIX)) return undefined;
+  const encoded = token.slice(EVENT_CURSOR_PREFIX.length);
+  const bytes = Buffer.from(encoded, "base64url");
+  // Node decodes base64url leniently: accept one spelling per cursor.
+  if (bytes.toString("base64url") !== encoded) return undefined;
+  if (bytes.length <= MAC_BYTES) return undefined;
+  const body = bytes.subarray(0, bytes.length - MAC_BYTES);
+  const expected = signature(key, body);
+  if (!timingSafeEqual(expected, bytes.subarray(bytes.length - MAC_BYTES)))
+    return undefined;
+  let decoded: unknown;
+  try {
+    decoded = decodeJson(body.toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  const parsed = eventCursorClaimsSchema.safeParse(decoded);
+  return parsed.success && parsed.data.filterDigest === digest
+    ? parsed.data
+    : undefined;
+};
+
 /** Checks the prefix, the HMAC, the claims' shape, the filter and the expiry, in that order. */
 export const verifyCursor = (
   key: Buffer,
   token: string,
   input: { readonly digest: string; readonly now: string },
 ): CursorCheck => {
-  if (!token.startsWith(EVENT_CURSOR_PREFIX)) return invalid;
-  const encoded = token.slice(EVENT_CURSOR_PREFIX.length);
-  const bytes = Buffer.from(encoded, "base64url");
-  // Node decodes base64url leniently: accept one spelling per cursor.
-  if (bytes.toString("base64url") !== encoded) return invalid;
-  if (bytes.length <= MAC_BYTES) return invalid;
-  const body = bytes.subarray(0, bytes.length - MAC_BYTES);
-  const expected = signature(key, body);
-  if (!timingSafeEqual(expected, bytes.subarray(bytes.length - MAC_BYTES))) {
-    return invalid;
-  }
-  let decoded: unknown;
-  try {
-    decoded = decodeJson(body.toString("utf8"));
-  } catch {
-    return invalid;
-  }
-  const parsed = eventCursorClaimsSchema.safeParse(decoded);
-  if (!parsed.success || parsed.data.filterDigest !== input.digest)
-    return invalid;
-  return Date.parse(parsed.data.expiresAt) <= Date.parse(input.now)
+  const claims = authenticClaims(key, token, input.digest);
+  if (claims === undefined) return invalid;
+  return Date.parse(claims.expiresAt) <= Date.parse(input.now)
     ? { ok: false, reason: "cursor_expired" }
-    : { claims: parsed.data, ok: true };
+    : { claims, ok: true };
 };
