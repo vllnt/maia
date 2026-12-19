@@ -64,6 +64,10 @@ overrides:
   "@google/genai>ws": 8.23.0
   "terser@>=5.0.0 <5.51.3": 5.51.4
   "node-forge@<1.4.4": 1.4.4
+  # Pi pins semver 7.8.5 exactly (still in Pi 1.10.0); 7.8.6, the same
+  # minor, fixes GHSA-rfgr-cjwv-66j6 (CVE-2026-137201). Expo asks for ^7.x.
+  # Remove once Pi pins 7.8.6 or later.
+  "@earendil-works/pi-coding-agent>semver": 7.8.6
 
 peerDependencyRules:
   # The Claude Agent SDK needs this peer only for in-process MCP servers;
