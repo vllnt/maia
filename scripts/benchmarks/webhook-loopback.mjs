@@ -404,7 +404,9 @@ const act = async (node, client) => {
 /**
  * One webhook-loopback run on two fresh roots: the story's Node, which has
  * the signing value, and the client that pairs with it. Resolves with the
- * time from the first add to the verifier's pass, and both Nodes' settings.
+ * time from when both Nodes are ready, before the receiver starts, to the
+ * verifier's pass, and
+ * both Nodes' settings.
  * @param {Product | undefined} product @returns {Promise<Sample>}
  */
 const once = async (product) => {

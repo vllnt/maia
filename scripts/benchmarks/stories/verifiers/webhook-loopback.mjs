@@ -131,8 +131,8 @@ const ownCommand = (result) => {
 
 /**
  * A confirmed change of `kind` by the owner: its receipt succeeded for its
- * own command, and names the webhook its answer returns, whose permission
- * is `allowPrivate`. Resolves with that webhook's URL.
+ * own command, and targets, as a webhook, the one its answer returns,
+ * whose permission is `allowPrivate`. Resolves with that webhook's URL.
  * @param {ReadonlyMap<string, Outcome>} steps @param {string} step @param {Readonly<{ allowPrivate: boolean; kind: string; webhook: unknown }>} wanted
  */
 const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
@@ -147,6 +147,7 @@ const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
     returned: value(["webhook", "id"]),
     sameCommand: ownCommand(result),
     state: value(["receipt", "state"]),
+    target: value(["receipt", "target", "type"]),
   };
   const good = {
     actor: OWNER,
@@ -156,6 +157,7 @@ const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
     returned: webhook,
     sameCommand: true,
     state: "succeeded",
+    target: "webhook",
   };
   expect(
     shown(facts) === shown(good),
@@ -164,9 +166,19 @@ const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
   return value(["webhook", "spec", "url"]);
 };
 
+/** An owner step's command ID and receipt ID. @param {ReadonlyMap<string, Outcome>} steps @param {string} step */
+const confirmationOf = (steps, step) => {
+  const result = steps.get(step)?.result;
+  return {
+    command: fieldAt(result, ["commandId"]),
+    receipt: fieldAt(result, ["receipt", "receiptId"]),
+  };
+};
+
 /**
- * The owner's test of `name`: a confirmed test of the added webhook,
- * which it returns at the add's URL.
+ * The owner's test of `name`: a confirmed test of the added webhook, by
+ * its own command and receipt, not the add's, which returns the webhook
+ * at the add's URL.
  * @param {ReadonlyMap<string, Outcome>} steps @param {string} name @param {Readonly<{ allowPrivate: boolean; url: unknown; webhook: unknown }>} added
  */
 const checkTested = (steps, name, { allowPrivate, url, webhook }) => {
@@ -178,6 +190,12 @@ const checkTested = (steps, name, { allowPrivate, url, webhook }) => {
   expect(
     tested === url,
     `the ${name} test returned the webhook at ${shown(tested)}, not the add's ${shown(url)}`,
+  );
+  const added = confirmationOf(steps, `add ${name}`);
+  const own = confirmationOf(steps, `test ${name}`);
+  expect(
+    own.command !== added.command && own.receipt !== added.receipt,
+    `the ${name} test's confirmation ${shown(own)} is not its own, apart from the add's ${shown(added)}`,
   );
 };
 
@@ -227,7 +245,8 @@ const checkDistinct = (made) => {
 };
 
 /**
- * The origin the Node's reach listens on, from its bind.
+ * The origin the reach's answer names, from the bind it reads; the Node's
+ * live reach state is not read.
  * @param {ReadonlyMap<string, Outcome>} steps @returns {string}
  */
 const reachOrigin = (steps) => {
@@ -271,7 +290,7 @@ const checkMinted = (steps, pairingId) => {
 };
 
 /**
- * The operator paired with this Node: its reach listens on a bind, the
+ * The operator paired with this Node: its reach's answer reads a bind, the
  * client redeemed an operator code at that bind's origin under the
  * story's names, and the Node lists that pairing as an active operator's.
  * @param {ReadonlyMap<string, Outcome>} steps
@@ -529,6 +548,7 @@ const checkFailed = (refused, own) => {
 const rowFacts = (item) => ({
   attempts: item?.attempts,
   errorClass: item?.errorClass,
+  eventId: item?.eventId,
   kind: item?.kind,
   state: item?.state,
   webhookId: item?.webhookId,

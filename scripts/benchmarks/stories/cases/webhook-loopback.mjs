@@ -714,6 +714,43 @@ const thirdFailures = [
   ],
 ];
 
+/**
+ * The inputs a last review traced through the verifier: a test that
+ * carries its add's receipt and command, a receipt whose target is not a
+ * webhook, and a failed row that names the allowed delivery's event.
+ * @type {ReadonlyArray<Failure>}
+ */
+const lastFailures = [
+  [
+    /the allowed test's confirmation \{"command":"command_\w+","receipt":"receipt_\w+"\} is not its own, apart from the add's/u,
+    [],
+    changed((run) => {
+      const added = /** @type {Result} */ (
+        outcomeIn(run, "add allowed").result
+      );
+      const tested = /** @type {Result} */ (
+        outcomeIn(run, "test allowed").result
+      );
+      tested.receipt = added.receipt;
+      tested.commandId = added.commandId;
+    }),
+  ],
+  [
+    /the test allowed answer reads .*"target":"session".*, not/u,
+    [],
+    resultWith("test allowed", (result) => {
+      /** @type {Result & { target: Result }} */ (result.receipt).target.type =
+        "session";
+    }),
+  ],
+  [
+    /the failed delivery "delivery_\w+" reads .*"eventId":"evt_test_\w+".*, not its webhook's/u,
+    failedWith((items) => {
+      items[0] = { ...items[0], eventId: eventOf(ALLOWED) };
+    }),
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...recordFailures,
@@ -721,4 +758,5 @@ export const failures = [
   ...boundFailures,
   ...reviewFailures,
   ...thirdFailures,
+  ...lastFailures,
 ];
