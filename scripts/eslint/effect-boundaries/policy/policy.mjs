@@ -67,6 +67,15 @@ const boundaryAdapters = [
       "The store's SQLite adapter: the one Node module that imports node:sqlite, today its types alone. Every other importer sits in the lint-policy baseline, which never grows; a test pins these two files.",
   },
   {
+    adapter: "Private-group write rule",
+    allows: ["write-mask/inlineMask"],
+    files: [
+      "services/node/src/runtime/process/resource/launch/private-group.ts",
+    ],
+    reason:
+      "ownershipProblem() is the one rule for who may write a path: the user, root, and the user's private group (umask 002). Every other inline group or other write mask sits in the lint-policy baseline, which never grows.",
+  },
+  {
     adapter: "SDK Promise facade",
     allows: asyncAwait,
     files: ["packages/sdk/src/voice/orchestrator.ts"],
@@ -255,6 +264,7 @@ export const effectBoundariesPolicy = Object.freeze({
     sqliteImports: "sqlite-imports",
     sqlRows: "sql-row-assertion",
     transactions: "immediate-transactions",
+    writeMasks: "write-masks",
   }),
   boundaryAdapters: Object.freeze(boundaryAdapters),
   document: "docs/contributing/effect.mdx",
@@ -262,7 +272,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "sqliteImports" | "transactions"} EffectAnchor
+ *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "sqliteImports" | "transactions" | "writeMasks"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

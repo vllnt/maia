@@ -640,6 +640,18 @@
       "services/node/src/webhooks/lifecycle.ts": 1,
       "services/node/src/webhooks/preview.ts": 1,
       "services/node/src/webhooks/record.ts": 1
+    },
+    "maia-effect/write-mask": {
+      "services/node/src/execution/worktree-git-adapter.ts": 1,
+      "services/node/src/harness/gateway/proxy.ts": 1,
+      "services/node/src/harness/worker-mcp/launch.ts": 2,
+      "services/node/src/remote/update/lock.ts": 1,
+      "services/node/src/runtime/process/resource/launch/managed-pi-artifact.ts": 2,
+      "services/node/src/runtime/process/resource/launch/skills-package.ts": 1,
+      "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts": 1,
+      "services/node/src/runtime/process/resource/test-runtime-layer.ts": 1,
+      "services/node/src/session/worktree/setup.ts": 1,
+      "services/node/src/terminal/screen/sidecar.ts": 2
     }
   },
   "testQuality": {
