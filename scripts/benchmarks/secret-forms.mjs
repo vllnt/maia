@@ -7,11 +7,13 @@ import { Buffer } from "node:buffer";
  * hex digits, whole: raw or in hex in any case, in standard or URL-safe
  * base64 at any offset of a longer encoding, or in UTF-16 of either byte
  * order. The search also reads the bytes with their whitespace removed,
- * so a wrapped encoding counts, and, in a reply, the text of each field
- * joined across a list's items, so a copy split over adjacent messages
- * counts. A reason or a message the run writes must also hold no eight
- * digits in a row of a random part (`partOfValue`), as truncation can cut
- * a copy short.
+ * so a wrapped encoding counts; with JSON `\u` escapes and URL `%`
+ * escapes decoded; and as UTF-16 text of either byte order with its
+ * whitespace removed, so wrapped UTF-16 counts. In a reply it reads the
+ * text of each field joined across a list's items, so a copy split over
+ * adjacent messages counts. A reason or a message the run writes must
+ * also hold no eight digits in a row of a random part (`partOfValue`), as
+ * truncation can cut a copy short.
  */
 
 /** The random part of a plainly fake value. */
@@ -71,13 +73,53 @@ const lowered = (bytes) =>
     bytes.map((byte) => (byte >= 65 && byte <= 90 ? byte + 32 : byte)),
   );
 
-/** Whether bytes hold a form of a value. @param {Buffer} bytes @param {Forms} forms */
-export const holdsAny = (bytes, forms) =>
-  [bytes, unwrapped(bytes)].some((view) => {
-    if (forms.exact.some((form) => view.includes(form))) return true;
-    const lower = lowered(view);
-    return forms.caseless.some((form) => lower.includes(form));
+/** A JSON `\u00XX` escape of one byte, or a URL `%XX` escape. */
+const ESCAPE = /\\u00([\da-f]{2})|%([\da-f]{2})/giu;
+
+/** Bytes with JSON `\u00XX` and URL `%XX` escapes decoded. @param {Buffer} bytes */
+const unescaped = (bytes) =>
+  Buffer.from(
+    bytes
+      .toString("latin1")
+      .replaceAll(ESCAPE, (_, json, url) =>
+        String.fromCodePoint(Number.parseInt(String(json ?? url), 16)),
+      ),
+    "latin1",
+  );
+
+/**
+ * The bytes read as UTF-16 text, little- and big-endian, from either of
+ * the first two bytes, with the text's whitespace removed and kept as
+ * UTF-8, so a wrapped UTF-16 copy reads as a raw one.
+ * @param {Buffer} bytes @returns {Buffer[]}
+ */
+const wideTexts = (bytes) =>
+  [0, 1].flatMap((start) => {
+    const length = bytes.length - start;
+    const even = bytes.subarray(start, start + length - (length % 2));
+    return [Buffer.from(even), Buffer.from(even).swap16()].map((wide) =>
+      Buffer.from(wide.toString("utf16le").replaceAll(/\s/gu, ""), "utf8"),
+    );
   });
+
+/** Whether one view of bytes holds a form of a value. @param {Buffer} view @param {Forms} forms */
+const viewHolds = (view, forms) => {
+  if (forms.exact.some((form) => view.includes(form))) return true;
+  const lower = lowered(view);
+  return forms.caseless.some((form) => lower.includes(form));
+};
+
+/** Whether bytes hold a form of a value. @param {Buffer} bytes @param {Forms} forms */
+export const holdsAny = (bytes, forms) => {
+  const decoded = unescaped(bytes);
+  return [
+    bytes,
+    unwrapped(bytes),
+    decoded,
+    unwrapped(decoded),
+    ...wideTexts(bytes),
+  ].some((view) => viewHolds(view, forms));
+};
 
 /**
  * The text a reply holds beyond its JSON: each string, and each field's

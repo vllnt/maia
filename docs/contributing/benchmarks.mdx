@@ -1128,19 +1128,22 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   digest the record holds, and no value twice.
 
   The search for a copy counts one when it holds a value's random part,
-  its 18 hex digits, whole: raw, in hex in any case, in standard or
-  URL-safe base64 at any offset, or in UTF-16 of either byte order, also
-  with whitespace removed, so a wrapped encoding counts. Each verifier
-  searches both streams of each CLI call it makes and the reply's body,
-  and, in a reply, each field's text joined across a list's items, so a
-  copy split over adjacent messages counts; every file under the test's
-  home and temporary folders, `MAIA_HOME` and each XDG folder, where a
-  folder or file it cannot read fails it; and the environment and
-  command line of each process of the test that runs as it reads them,
-  among which the run's Node and the held agent (the process that runs
-  the stand-in agent's program) must be. The runner checks each CLI call
-  it makes: its arguments and environment before it starts, as a short
-  call is gone by the time the verifier looks, and both streams after.
+  its 18 hex digits, whole: raw in any case, in hex, in standard or
+  URL-safe base64 at any offset, or in UTF-16 of either byte order; also
+  with ASCII whitespace removed, so a wrapped encoding counts, with JSON
+  `\u00XX` and URL `%XX` escapes decoded, and as UTF-16 text with its
+  whitespace removed. Each verifier searches both streams of each CLI
+  call it makes and the reply's body, and, in a reply, each field's text
+  joined across a list's items, so a copy split over adjacent messages
+  counts; every file under the test's home and temporary folders,
+  `MAIA_HOME` and each XDG folder, links followed, where a folder, file
+  or link it cannot read fails it; and the environment and command line
+  of each process of the test that runs as it reads them, among which
+  the run's Node and the held agent (the process that runs the stand-in
+  agent's program) must be. The runner checks each CLI call it makes,
+  each Session attach included: its arguments and environment before it
+  starts, as a short call is gone by the time the verifier looks, and
+  both streams after.
   A recording of a secrets run that holds a value in any of these forms
   is not written. A failed run's reason names a fixed step and a
   validated error code alone, and the verdict of a secrets run takes the
@@ -1158,8 +1161,12 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   linked to their own targets or read with `receipt show`; a recording
   is kept unless the verifier fails, rather than only after a full
   pass; transcript pages and messages are not checked for their shape
-  or for each Session's tool exchanges; and the story's note does not
-  come from the settings the run observed.
+  or for each Session's tool exchanges; the story's note does not come
+  from the settings the run observed; a copy split across log lines
+  with a prefix, a line continuation, nested content blocks or the two
+  streams of one call, a copy in base64 of uppercase or UTF-16 text,
+  files outside the searched folders and the Node's own output streams
+  are not searched.
 
 - `session-worktrees`: on a default Node, the Project commits a setup
   script in `.maia/worktree.json`, as the

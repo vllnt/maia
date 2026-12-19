@@ -6,8 +6,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
-import { cli } from "./measure-node.mjs";
-import { StoryFailure } from "./onboarding-drive.mjs";
+import { cli, recordTime } from "./measure-node.mjs";
+import { isAnswer, StoryFailure } from "./onboarding-drive.mjs";
 import {
   rethrownWithoutValues,
   storeMissing,
@@ -178,6 +178,85 @@ void test("a watched run's CLI call fails the story when its error output, its a
   watchValues({ fixture: leaky }, [VALUE]);
   await assert.rejects(
     cli(leaky, ["status"]),
+    (error) => error instanceof StoryFailure,
+  );
+});
+
+/**
+ * A stand-in CLI whose `session attach` prints `stderr` on standard
+ * error, then `before` and an answer record on standard output, and keeps
+ * following, as the fixture of a watched run.
+ * @param {string} stderr @param {string} [before]
+ */
+const attachFixture = (stderr, before = "") => {
+  const root = mkdtempSync(join(scratch, "attach-"));
+  const program = join(root, "maia");
+  const answer = JSON.stringify({
+    data: {
+      records: [
+        {
+          item: { kind: "message", role: "assistant", text: "done" },
+          recordedAt: "2026-12-19T00:00:00.000Z",
+          type: "item.completed",
+        },
+      ],
+    },
+  });
+  writeFileSync(
+    program,
+    `#!/bin/sh\necho '${stderr}' >&2\n${before === "" ? "" : `echo '${before}'\n`}echo '${answer}'\nexec sleep 30\n`,
+    { mode: 0o700 },
+  );
+  return {
+    bin: root,
+    environment: { ["MAIA_BENCH_CLI"]: program, ["PATH"]: process.env.PATH },
+    repository: root,
+    root,
+  };
+};
+
+void test("a watched run's Session stream fails the story when either stream it printed holds a value, and passes when neither does", async () => {
+  const quiet = attachFixture("warning: slow disk");
+  watchValues({ fixture: quiet }, [VALUE]);
+  assert.equal(
+    await recordTime(quiet, "s1", isAnswer),
+    Date.parse("2026-12-19T00:00:00.000Z"),
+  );
+  const loud = attachFixture(`leaked-on-stderr: ${VALUE}`);
+  watchValues({ fixture: loud }, [VALUE]);
+  await assert.rejects(
+    recordTime(loud, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+  const noisy = attachFixture(
+    "warning: slow disk",
+    JSON.stringify({
+      data: { records: [{ text: VALUE, type: "debug.event" }] },
+    }),
+  );
+  watchValues({ fixture: noisy }, [VALUE]);
+  await assert.rejects(
+    recordTime(noisy, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+});
+
+void test("a watched run's CLI call fails the story when its reply holds a value behind a JSON escape", async () => {
+  const escaped = VALUE.replace(/a(?=(?:0a){8}$)/u, "\\u0061");
+  const fixture = loudFixture("warning: slow disk");
+  const reply = join(fixture.root, "reply.json");
+  writeFileSync(
+    reply,
+    `{"ok":true,"result":{"command":"secret set","result":{"note":"${escaped}"}}}\n`,
+  );
+  writeFileSync(
+    join(fixture.root, "maia"),
+    `#!/bin/sh\ncat > /dev/null\ncat '${reply}'\n`,
+    { mode: 0o700 },
+  );
+  watchValues({ fixture }, [VALUE]);
+  await assert.rejects(
+    cli(fixture, ["secret", "set", "--confirm-stdin"]),
     (error) => error instanceof StoryFailure,
   );
 });

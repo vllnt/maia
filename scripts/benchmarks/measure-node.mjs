@@ -442,12 +442,15 @@ export const answerOf =
 /**
  * Follows a Session's stream (`maia --json session attach`) until a record
  * matches, and resolves with the Node's own `recordedAt` of that record, so
- * the time the reader takes to see the record does not count.
+ * the time the reader takes to see the record does not count. A watched
+ * fixture's stream (`watchCli`) fails as its watch does, on its arguments
+ * and environment before it starts and on both streams it printed.
  * @param {Fixture} fixture @param {string} session @param {(record: unknown) => boolean} matches
  * @returns {Promise<number>}
  */
 export const recordTime = async (fixture, session, matches) => {
-  const record = await firstAnswer(session, fixture, matches);
+  const watch = launched(fixture, ["session", "attach", session]);
+  const record = await firstAnswer(session, fixture, { matches, watch });
   const time = Date.parse(String(at(record, ["recordedAt"])));
   if (Number.isNaN(time)) throw new Error("a stream record without recordedAt");
   return time;

@@ -407,15 +407,17 @@ const writeValues = (home, { outside, run, values, valuesMode }) => {
  * (mode 600), and, when given, a record or values in their place, the
  * values outside the home behind a link (`valuesOutside`) or with other
  * permissions (`valuesMode`), and one more file, by its path under the
- * home, its bytes and its mode. Beside it, outside every folder the
+ * home, its bytes and its mode, and a link, by its path under the home
+ * and its target (`linked`). Beside it, outside every folder the
  * verifier searches, a stand-in `/proc` (`secretsProc`).
  * @param {string} name
- * @param {Readonly<{ agent?: string | false; planted?: readonly [string, string | Buffer, number?]; processes?: ReadonlyArray<string>; run?: unknown; values?: unknown; valuesMode?: number; valuesOutside?: boolean }>} [options]
+ * @param {Readonly<{ agent?: string | false; linked?: readonly [string, string]; planted?: readonly [string, string | Buffer, number?]; processes?: ReadonlyArray<string>; run?: unknown; values?: unknown; valuesMode?: number; valuesOutside?: boolean }>} [options]
  */
 const secretsHome = (
   name,
   {
     agent = AGENT_COMMAND,
+    linked,
     planted,
     processes = [],
     run = SECRET_RUN,
@@ -438,6 +440,7 @@ const secretsHome = (
     writeFileSync(join(home, path), bytes);
     chmodSync(join(home, path), mode);
   }
+  if (linked !== undefined) symlinkSync(linked[1], join(home, linked[0]));
   return home;
 };
 /**
@@ -3422,20 +3425,27 @@ void test("the secrets story fails when a process of the test holds a value in i
 
 /** The header value's random part alone. */
 const HEADER_RANDOM = HEADER_VALUE.slice(-18);
-/** The header value's hex with every other letter in uppercase, neither all lower nor all upper. */
-const HEADER_HEX = Buffer.from(HEADER_VALUE).toString("hex");
-const MIXED_HEX = HEADER_HEX.replaceAll(
-  /[a-f]/gu,
-  (/** @type {string} */ letter, /** @type {number} */ offset) =>
-    (HEADER_HEX.slice(0, offset).match(/[a-f]/gu)?.length ?? 0) % 2 === 0
-      ? letter.toUpperCase()
-      : letter,
+/** The header value's random part with every other letter in uppercase, neither all lower nor all upper. */
+const MIXED_CASE = HEADER_RANDOM.replaceAll(
+  /../gu,
+  (pair) => `${pair.charAt(0).toUpperCase()}${pair.charAt(1)}`,
 );
-/** `Bearer <value>` in base64, wrapped mid-value as a log line wraps it. */
+/** `Bearer <value>` in base64, wrapped inside the random part's base64 as a log line wraps it. */
 const WRAPPED_BASE64 = (() => {
   const text = Buffer.from(`Bearer ${HEADER_VALUE}`).toString("base64");
-  return `${text.slice(0, 20)}\n${text.slice(20)}`;
+  return `${text.slice(0, 34)}\n${text.slice(34)}`;
 })();
+/** The header value with its random part's first letter behind a JSON escape. */
+const JSON_ESCAPED = `${HEADER_VALUE.slice(0, 12)}\\u00${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
+/** The header value with its random part's first letter percent-encoded. */
+const PERCENT_ESCAPED = `${HEADER_VALUE.slice(0, 12)}%${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
+/** A file outside every folder the verifier searches, holding the header value. @param {string} name */
+const outsideWithValue = (name) => {
+  const folder = join(scratch, `${name}-outside`);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "leaked.log"), `sent ${HEADER_VALUE}\n`);
+  return folder;
+};
 /** The first page of the s1 transcript the verifier reads, as `reply`. @param {Reply} reply @returns {World} */
 const firstPage = (reply) => [
   [`${historyKey("s1")} --limit 50 --offset 0`, reply],
@@ -3499,8 +3509,82 @@ const LEAK_FAILURES = [
   ],
   [
     /the transcript of s1 shows a secret's value/u,
-    s1Saying([MIXED_HEX]),
+    s1Saying([`id ${MIXED_CASE}`]),
     echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`id ${HEADER_RANDOM.toUpperCase()}`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage({ ...cleanPage(), stderr: `{"warn":"${JSON_ESCAPED}"}\n` }),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`Called secret_http: {"body":"${JSON_ESCAPED}"}`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`q=${PERCENT_ESCAPED}`]),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-json-escape.*audit\.json/u,
+    [],
+    secretsHome("home-json-escape", {
+      planted: ["maia/audit.json", `{"token":"${JSON_ESCAPED}"}`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-percent.*url\.log/u,
+    [],
+    secretsHome("home-percent", {
+      planted: [
+        "maia/url.log",
+        `q=${[...Buffer.from(HEADER_VALUE)].map((byte) => `%${byte.toString(16)}`).join("")}`,
+      ],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-utf16-wrapped.*wide\.bin/u,
+    [],
+    secretsHome("home-utf16-wrapped", {
+      planted: [
+        "maia/wide.bin",
+        Buffer.from(
+          `${HEADER_VALUE.slice(0, 20)}\n${HEADER_VALUE.slice(20)}`,
+          "utf16le",
+        ),
+      ],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-linked-file.*latest\.log/u,
+    [],
+    secretsHome("home-linked-file", {
+      linked: [
+        "maia/latest.log",
+        join(outsideWithValue("home-linked-file"), "leaked.log"),
+      ],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-linked-folder.*linked.*leaked\.log/u,
+    [],
+    secretsHome("home-linked-folder", {
+      linked: ["maia/linked", outsideWithValue("home-linked-folder")],
+    }),
+  ],
+  [
+    /cannot read .*home-linked-nothing.*gone\.log/u,
+    [],
+    secretsHome("home-linked-nothing", {
+      linked: ["maia/gone.log", join(scratch, "home-linked-nothing-none")],
+    }),
   ],
   [
     /the transcript of s1 shows a secret's value/u,

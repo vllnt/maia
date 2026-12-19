@@ -1,6 +1,12 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 
 import { wholeHistory } from "../history-pages.mjs";
@@ -196,27 +202,45 @@ const readClean = (what, forms, ...arguments_) => {
 };
 
 /**
- * Every regular file under a folder, skipping links, pipes and sockets; a
- * folder that does not exist holds none, and one the verifier cannot list
- * goes to `unread`.
- * @param {string} folder @param {string[]} unread @returns {string[]}
+ * Every regular file under a folder, following links and skipping pipes
+ * and sockets, each real folder once; a folder that does not exist holds
+ * none, and one the verifier cannot list goes to `unread`.
+ * @param {string} folder @param {string[]} unread @param {string[]} seen the real folders already read
+ * @returns {string[]}
  */
-const filesUnder = (folder, unread) => {
+const filesUnder = (folder, unread, seen) => {
   /** @type {string[]} */
   let names = [];
   try {
+    const real = realpathSync(folder);
+    if (seen.includes(real)) return [];
+    seen.push(real);
     names = readdirSync(folder);
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT")
       unread.push(folder);
     return [];
   }
-  return names.flatMap((name) => {
-    const path = join(folder, name);
-    const stat = lstatSync(path, { throwIfNoEntry: false });
-    if (stat?.isDirectory() === true) return filesUnder(path, unread);
-    return stat?.isFile() === true ? [path] : [];
-  });
+  return names.flatMap((name) => entryFiles(join(folder, name), unread, seen));
+};
+
+/**
+ * The files one entry of a searched folder holds: a file, a folder's
+ * files, or what a link resolves to; a link that resolves to nothing the
+ * verifier can read goes to `unread`.
+ * @param {string} path @param {string[]} unread @param {string[]} seen
+ * @returns {string[]}
+ */
+const entryFiles = (path, unread, seen) => {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat?.isDirectory() === true) return filesUnder(path, unread, seen);
+  if (stat?.isFile() === true) return [path];
+  if (stat?.isSymbolicLink() !== true) return [];
+  const target = statSync(path, { throwIfNoEntry: false });
+  if (target?.isDirectory() === true) return filesUnder(path, unread, seen);
+  if (target?.isFile() === true) return [path];
+  unread.push(path);
+  return [];
 };
 
 /**
@@ -258,8 +282,10 @@ const noValueOnDisk = (forms) => {
   const own = environment("MAIA_BENCH_SECRET_VALUES");
   /** @type {string[]} */
   const unread = [];
+  /** @type {string[]} */
+  const seen = [];
   const found = [
-    ...new Set(folders.flatMap((folder) => filesUnder(folder, unread))),
+    ...new Set(folders.flatMap((folder) => filesUnder(folder, unread, seen))),
   ].filter((path) => path !== own && fileHolds(path, forms, unread));
   expect(
     unread.length === 0,
