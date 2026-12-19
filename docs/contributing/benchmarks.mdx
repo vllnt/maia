@@ -1016,6 +1016,9 @@ record does not count. An answer is a completed assistant message
   stand-in, restores the snapshot with `maia node snapshot restore --yes`
   and starts again. The checks follow the
   [backup page](../operations/backup-and-restore.mdx#agent-approvals).
+  Right after that start, before the fence is tried, `maia session show`
+  must not show the restored Session `failed`, since a failure the fence
+  causes later would hide one the restore caused.
   Before any approval on Node B, `maia integration status codex` must
   show the restored approval `cleanup_unknown`, and the fence must refuse
   both `maia session history read` and a message to the Session: the
