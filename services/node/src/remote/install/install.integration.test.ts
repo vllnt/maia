@@ -1199,7 +1199,7 @@ const activationOf = (plan: InstallPlan, nonce: string) => {
   return {
     lines,
     // The one rename of the final pointer; the migration's own link rename comes earlier.
-    rename: lines.findLastIndex((line) => line.includes("mv -fT")),
+    rename: lines.findLastIndex((line) => line.includes('mv "$rename_link"')),
     restart: lines.findIndex((line) =>
       line.includes("systemctl --user restart"),
     ),
