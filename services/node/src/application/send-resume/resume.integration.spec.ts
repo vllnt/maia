@@ -146,6 +146,13 @@ const command = (node: Fixture, ordinal = 0) =>
     });
   });
 
+const pruneAll = (node: Fixture) =>
+  pruneOldest(node.raw, {
+    cutoffMs: Number.MAX_SAFE_INTEGER,
+    limit: 1000,
+    maxBytes: Number.MAX_SAFE_INTEGER,
+  });
+
 const restart = (node: Fixture, withCommand = false) =>
   Effect.gen(function* () {
     yield* send(node, "command_history", "Earlier question.");
@@ -287,17 +294,31 @@ describe("durable restart history acceptance", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps the handoff after a prune deleted the fresh start", () =>
+    Effect.gen(function* () {
+      const node = yield* fixture;
+      const fresh = yield* restart(node);
+      pruneAll(node);
+      yield* recover(fresh);
+      const resumed = launchOf(node, 3);
+      expect(resumed.request.kind).toBe("resume");
+      expect(
+        parseHandoff((yield* takeTurn(resumed)).input.text, node.sessionId),
+      ).toMatchObject({
+        message: "Continue.",
+        turns: expect.stringContaining("Earlier answer."),
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
-    "leaves native history untouched when no fresh-start marker remains",
+    "leaves native history untouched when no fresh-start marker or kept handoff remains",
     () =>
       Effect.gen(function* () {
         const node = yield* fixture;
         const fresh = yield* restart(node);
-        pruneOldest(node.raw, {
-          cutoffMs: Number.MAX_SAFE_INTEGER,
-          limit: 1000,
-          maxBytes: Number.MAX_SAFE_INTEGER,
-        });
+        pruneAll(node);
+        node.raw.exec("DELETE FROM session_restart_handoffs");
         yield* recover(fresh);
         const resumed = launchOf(node, 3);
         expect(resumed.request.kind).toBe("resume");

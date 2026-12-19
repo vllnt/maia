@@ -1,3 +1,13 @@
+/** Migration 159's handoff table, which the Session writer needs on a legacy fixture too. */
+export const sessionRestartHandoffsTableSql = `
+CREATE TABLE session_restart_handoffs (
+  session_id TEXT PRIMARY KEY CHECK (length(session_id) BETWEEN 1 AND 256),
+  before_revision INTEGER NOT NULL CHECK (before_revision >= 1),
+  as_of TEXT NOT NULL,
+  switched_json TEXT
+) STRICT, WITHOUT ROWID;
+`;
+
 /**
  * The Node keeps the Sessions the journal leaves running, as of
  * `event_journal_meta.running_through`, so a webhook added after a prune
@@ -30,12 +40,7 @@ CREATE TABLE node_run_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   open INTEGER NOT NULL CHECK (open IN (0, 1))
 ) STRICT;
-CREATE TABLE session_restart_handoffs (
-  session_id TEXT PRIMARY KEY CHECK (length(session_id) BETWEEN 1 AND 256),
-  before_revision INTEGER NOT NULL CHECK (before_revision >= 1),
-  as_of TEXT NOT NULL,
-  switched_json TEXT
-) STRICT, WITHOUT ROWID;
+${sessionRestartHandoffsTableSql}
 WITH latest AS (
   SELECT aggregate_id AS session_id, event_type AS kind,
     MAX(aggregate_sequence) AS revision

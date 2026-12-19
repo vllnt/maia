@@ -53,6 +53,7 @@ import {
 import {
   migrationOneHundredFiftyThreeSql,
   sessionCurrentBindingViewSql,
+  sessionRestartHandoffsTableSql,
   turnAttributionColumnsSql,
 } from "../storage/migrations/v150-v159/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
@@ -282,7 +283,8 @@ const writerRelationsSql =
   migrationOneHundredFortyNineSql +
   seedTriggersTableSql +
   migrationOneHundredFiftyThreeSql +
-  addSessionBindingSequenceSql;
+  addSessionBindingSequenceSql +
+  sessionRestartHandoffsTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -294,6 +296,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    DROP TABLE session_restart_handoffs;
     ${dropTurnResumesSql}
     DROP TABLE session_background_marks;
     ${dropToolSelectionRevisionSql}
