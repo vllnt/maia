@@ -2223,8 +2223,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   - each add and test is a succeeded confirmation of its own kind by the
     person on the Node's machine, for the webhook it returns, with the
     scenario's permission; the three webhooks and the three deliveries
-    are distinct, and each test's command ID and receipt ID differ from
-    its add's;
+    are distinct, the six adds and tests name six distinct command IDs
+    and six distinct receipt IDs, and each test's receipt commits a
+    later revision of its webhook than its add's;
   - the reach's answer reads the bind its command asked for; the client
     redeemed an operator code at that origin as `story-client` and
     `story-node`, the Node minted that code as a pending operator
@@ -2258,20 +2259,18 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
 
   Its cases (`stories/cases/webhook-loopback.mjs`) replay the record of
   0.1.0-canary.466 and plant the mistakes they list, including each input
-  the reviews traced through the verifier, except the five inputs named
-  below; they do not plant a change to every recorded field. They also plant the same
+  the reviews traced through the verifier, except the two inputs named
+  below; they do not plant a change to every recorded field. They also
+  plant the same
   runner's record on 0.1.0-canary.461, published before #646, where the
   receiver took all three tests and the operator's preview and
   confirmation both succeeded, which added its webhook; it fails the
   verifier. Not checked yet: which pairing made the operator's public
-  preview, as a preview's answer names none; whether the Node listens
-  where the reach's answer says, as the verifier does not read
+  preview, as a preview's answer names none; and whether the Node
+  listens where the reach's answer says, as the verifier does not read
   `maia node reach show`, so another run's reach and redeem origin
-  together pass; and whether each test's confirmation is its own, so an
-  add and its test that swap their whole confirmations, a test answer
-  without a receipt ID, or a test that reuses another test's command ID
-  and receipt ID pass. The clock (`webhook-loopback`) runs from when both Nodes
-  are ready, before the receiver starts, to the verifier's pass.
+  together pass. The clock (`webhook-loopback`) runs from when both
+  Nodes are ready, before the receiver starts, to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
