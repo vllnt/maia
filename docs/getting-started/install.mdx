@@ -167,7 +167,7 @@ export PATH="$HOME/.maia-nightly/bin:$PATH" MAIA_HOME="$HOME/.maia-nightly" MAIA
 maia node status
 ```
 
-Maia Nightly runs beside the `Maia` app (the Stable identity, which has no release yet): each has its own app name, bundle identifier, icon, data folder, Maia home, profile and Node service, so neither reads the other's Sessions, settings or sign-ins. A second launch of the same app brings its window forward instead of starting another copy. If macOS calls the app "damaged", the download is incomplete or altered: delete it and download it again.
+Maia Nightly runs beside the `Maia` app (the Stable identity, which has no release yet): each has its own app name, bundle identifier, icon, data folder, Maia home, profile and Node service, so neither reads the other's Sessions, settings or sign-ins. A second launch of the same app brings its window forward instead of starting another copy. At each launch, before it runs a Node command, Nightly (and the Dev channel alike) gives its named profile its own `config.toml` when the profile has none: a copy, private to you, of every byte of its home's `config.toml`, which keeps the settings the profile reads today, or an empty file on a fresh install. It never replaces a file already there. It refuses a home file that is not a regular file, such as a FIFO, without waiting on it, and a link to a missing file, and it never writes through a linked `profiles` or profile folder; a refusal is logged and the app still starts. If macOS calls the app "damaged", the download is incomplete or altered: delete it and download it again.
 
 ## Troubleshooting
 
