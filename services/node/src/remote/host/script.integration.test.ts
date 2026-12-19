@@ -42,6 +42,8 @@ const BUNDLE = join(BIN, "maia-node.mjs");
 const CLI = fileURLToPath(
   new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
+/** A short folder on disk, not tmpfs, for a test home that needs ext4's reuse of a freed inode number. */
+const DISK = "/var/tmp";
 const PROFILE = "dev-test";
 const ROOT = { kind: "home", segments: [".maia"] } as const;
 
@@ -180,60 +182,67 @@ const install = (plan: Effect.Success<typeof planFirstInstall>) =>
  * the last activation's refusal (`none` on success), whether `current`
  * names a release, whether systemd restarted the Node, the profile's own
  * file and the drafts left, and what `inspect` reads from the root last.
+ * The test home goes in `homeRoot`, or in /tmp without one.
  */
-const firstInstallOver = async (
-  prepare: Prepare,
-  again?: Prepare,
-  inspect?: (root: string, profile: string) => Promise<unknown>,
-) => {
-  const fresh = await makeTestHome();
-  const root = join(fresh.home, ".maia");
-  const profile = join(root, "profiles", PROFILE);
-  try {
-    return await runLocal(
-      fresh,
-      Effect.gen(function* () {
-        yield* failFirstUpload;
-        yield* Effect.promise(() => prepare(root, profile));
-        const plan = yield* planFirstInstall;
-        expect(plan.mode).toBe("install");
-        const first = yield* install(plan);
-        const refusal =
-          again === undefined
-            ? first
-            : yield* Effect.gen(function* () {
-                yield* Effect.promise(() => again(root, profile));
-                const next = yield* planFirstInstall;
-                expect(next.mode).toBe(
-                  first === "none" ? "reinstall" : "install",
-                );
-                return yield* install(next);
-              });
-        return yield* Effect.promise(async () => {
-          const calls = await readFile(
-            join(fresh.home, "systemctl.log"),
-            "utf8",
-          ).catch(whenMissing(""));
-          return {
-            config: await readConfig(profile),
-            drafts: await drafts(root, profile),
-            ...(again === undefined || first === "none" ? {} : { first }),
-            ...(inspect === undefined
-              ? {}
-              : { inspected: await inspect(root, profile) }),
-            refusal,
-            restarted: calls.includes("restart"),
-            switched: await exists(join(root, "current")),
-          };
-        });
-      }),
+const firstInstallIn =
+  (homeRoot?: string) =>
+  async (
+    prepare: Prepare,
+    again?: Prepare,
+    inspect?: (root: string, profile: string) => Promise<unknown>,
+  ) => {
+    const fresh = await makeTestHome(
+      homeRoot === undefined ? {} : { root: homeRoot },
     );
-  } finally {
-    // The unreadable-state cases leave a folder rm cannot list.
-    await chmod(join(profile, "state"), 0o700).catch(() => false);
-    await removeTestHome(fresh);
-  }
-};
+    const root = join(fresh.home, ".maia");
+    const profile = join(root, "profiles", PROFILE);
+    try {
+      return await runLocal(
+        fresh,
+        Effect.gen(function* () {
+          yield* failFirstUpload;
+          yield* Effect.promise(() => prepare(root, profile));
+          const plan = yield* planFirstInstall;
+          expect(plan.mode).toBe("install");
+          const first = yield* install(plan);
+          const refusal =
+            again === undefined
+              ? first
+              : yield* Effect.gen(function* () {
+                  yield* Effect.promise(() => again(root, profile));
+                  const next = yield* planFirstInstall;
+                  expect(next.mode).toBe(
+                    first === "none" ? "reinstall" : "install",
+                  );
+                  return yield* install(next);
+                });
+          return yield* Effect.promise(async () => {
+            const calls = await readFile(
+              join(fresh.home, "systemctl.log"),
+              "utf8",
+            ).catch(whenMissing(""));
+            return {
+              config: await readConfig(profile),
+              drafts: await drafts(root, profile),
+              ...(again === undefined || first === "none" ? {} : { first }),
+              ...(inspect === undefined
+                ? {}
+                : { inspected: await inspect(root, profile) }),
+              refusal,
+              restarted: calls.includes("restart"),
+              switched: await exists(join(root, "current")),
+            };
+          });
+        }),
+      );
+    } finally {
+      // The unreadable-state cases leave a folder rm cannot list.
+      await chmod(join(profile, "state"), 0o700).catch(() => false);
+      await removeTestHome(fresh);
+    }
+  };
+
+const firstInstallOver = firstInstallIn();
 
 const UNREADABLE =
   "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.";
@@ -558,6 +567,36 @@ exit $linked
     );
     expect(outcome).toEqual({
       ...refused(DRAFT_FOREIGN, ""),
+      drafts: ["config.toml.maia-new"],
+      inspected: "theirs\n",
+    });
+  });
+
+  it("on a disk file system, a file put at the draft's name after a failed link does not take the draft's inode number, and refuses", async () => {
+    const outcome = await firstInstallIn(DISK)(
+      (root) =>
+        shimScript(
+          root,
+          "ln",
+          // A file at config.toml first fails the link; the draft is then replaced.
+          `#!/bin/sh
+for last; do :; done
+case "$1" in --version|-s) exec /bin/ln "$@" ;; esac
+case "$last" in */config.toml) ;; *) exec /bin/ln "$@" ;; esac
+printf 'mine\\n' > "$last"
+/bin/ln "$@" 2>/dev/null; linked=$?
+/bin/rm -f "$last.maia-new"; printf 'theirs\\n' > "$last.maia-new"
+exit $linked
+`,
+        ),
+      undefined,
+      (_root, profile) =>
+        readFile(join(profile, "config.toml.maia-new"), "utf8").catch(
+          whenMissing("absent"),
+        ),
+    );
+    expect(outcome).toEqual({
+      ...refused(DRAFT_FOREIGN, "mine\n"),
       drafts: ["config.toml.maia-new"],
       inspected: "theirs\n",
     });

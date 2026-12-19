@@ -155,14 +155,16 @@ export type TestHome = {
  * A temporary HOME with the calm resource readings, and by default the fake
  * systemctl, first on PATH. Callers remove it with {@link removeTestHome};
  * exit, SIGINT and SIGTERM remove it too, and the next call sweeps one a
- * SIGKILL left.
+ * SIGKILL left. The HOME goes in `root`, /tmp by default: a test that
+ * needs a disk file system passes an existing folder on disk, as ext4 reuses a freed
+ * inode number and tmpfs does not.
  */
 export const makeTestHome = async (
-  options: { readonly fakeSystemctl?: boolean } = {},
+  options: { readonly fakeSystemctl?: boolean; readonly root?: string } = {},
 ): Promise<TestHome> => {
   await sweepStaleTestHomes();
   const { path: home, remove } = makeTemporaryDirectory(
-    join(SHORT_TEMPORARY_ROOT, TEST_HOME_PREFIX),
+    join(options.root ?? SHORT_TEMPORARY_ROOT, TEST_HOME_PREFIX),
   );
   await writeFile(join(home, OWNER_FILE), `${String(process.pid)}\n`);
   const bin = join(home, "bin");

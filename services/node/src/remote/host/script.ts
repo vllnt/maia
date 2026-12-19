@@ -690,12 +690,15 @@ const profileConfig = (
         `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
         '  if [ "$entries" = . ]; then',
         `    profile_config=new; profile_config_refusal=${PROFILE_CONFIG_FAILED}`,
-        // A subshell, so a failed redirection refuses instead of ending the script.
-        `    (set -C; : > "$config.maia-new") 2>/dev/null || ${refuse("profileConfigFailed")}`,
+        // `command` keeps a failed redirection from ending the script, so it refuses. File
+        // descriptor 3 holds the draft open until its check, so no other file can reuse its
+        // inode number, as ext4 does for a freed one.
+        `    set -C; { command exec 3> "$config.maia-new"; } 2>/dev/null || { set +C; ${refuse("profileConfigFailed")}; }; set +C`,
         `    draft_id=$(ls -di "$config.maia-new") || ${refuse("profileConfigFailed")}`,
         '    if ln --version >/dev/null 2>&1; then ln -T "$config.maia-new" "$config"; else ln "$config.maia-new" "$config"; fi 2>/dev/null || :',
         // Anything else at the draft's name now is not this attempt's: it stays, and refuses.
-        `    if [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; then { [ ! -L "$config.maia-new" ] && [ "$(ls -di "$config.maia-new" 2>/dev/null)" = "$draft_id" ]; } || ${refuse("profileConfigDraft")}; rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}; fi`,
+        `    if [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; then { [ ! -L "$config.maia-new" ] && [ -f "$config.maia-new" ] && [ "$(ls -di "$config.maia-new" 2>/dev/null)" = "$draft_id" ]; } || ${refuse("profileConfigDraft")}; rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}; fi`,
+        "    exec 3>&-",
         "  fi",
         "fi",
         ...profileConfigCheck(profile),
