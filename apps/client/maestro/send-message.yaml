@@ -27,6 +27,12 @@ tags:
 # While an earlier run's turn still runs, the same button steers it.
 - waitForAnimationToEnd:
     timeout: 2000
+# A picture only when the Send button is gone, to show what replaced the page.
+- runFlow:
+    when:
+      notVisible: "Send message|Steer the running turn"
+    commands:
+      - takeScreenshot: send-vanished
 - runFlow:
     file: subflows/send-state.yaml
     env:

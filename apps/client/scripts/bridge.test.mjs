@@ -734,6 +734,54 @@ void test("send-message Maestro flow logs fixed send-state fields after input an
   assert.match(subflow, /visible: "Inbox\(, \[0-9\]\+ unread\)\?"/u);
 });
 
+void test("send-message Maestro flow captures send-vanished only when the Send button is gone, before the before-tap fields", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "send-message.yaml"),
+    "utf8",
+  );
+  const shot = flow.indexOf(
+    '- runFlow:\n    when:\n      notVisible: "Send message|Steer the running turn"\n    commands:\n      - takeScreenshot: send-vanished\n',
+  );
+  assert.ok(shot > 0, "expected a send-vanished screenshot when Send is gone");
+  assert.ok(
+    flow.indexOf("- hideKeyboard") < shot &&
+      shot < sendStateAt(flow, "before-tap"),
+    "after Hide Keyboard, before the before-tap fields and the tap",
+  );
+});
+
+const SEND_VANISHED =
+  "iphone/send-message-3/f/takeScreenshot/send-vanished.png";
+
+/**
+ * Runs stage_artifacts over one send-vanished.png holding `content`.
+ * @param {string} root
+ * @param {string} content
+ */
+const stageSendVanished = (root, content) => {
+  const file = join(root, ".artifacts/maestro", SEND_VANISHED);
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(file, content);
+  return spawnSync("bash", ["-e", "-c", stageScriptOf()], {
+    cwd: root,
+    encoding: "utf8",
+  });
+};
+
+void test("stage_artifacts uploads send-vanished.png, and its pair-code scan covers it", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-stage-"));
+  try {
+    assert.equal(stageSendVanished(root, "PNG").status, 0);
+    const staged = join(root, ".artifacts/maestro-upload", SEND_VANISHED);
+    assert.ok(existsSync(staged), "send-vanished.png is staged for upload");
+    const failed = stageSendVanished(root, "MAIA_PAIR_CODE=poison_secret");
+    assert.notEqual(failed.status, 0, "the pair-code scan covers it");
+    assert.doesNotMatch(`${failed.stdout}${failed.stderr}`, /poison_secret/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),
