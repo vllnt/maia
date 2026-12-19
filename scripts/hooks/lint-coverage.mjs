@@ -28,8 +28,8 @@ const rootSteps = new Set([
   "pnpm lint:policy",
   "turbo run lint",
 ]);
-/** A cache path: no leading `-` and no `..` segment. */
-const cachePath = /^(?!-)(?!(?:.*\/)?\.\.(?:\/|$))[\w.@/-]+$/u;
+/** The ESLint cache folder or one under it, never a file ESLint would delete. */
+const cachePath = /^node_modules\/\.cache\/eslint\/(?:[\w@][\w.@-]*\/)*$/u;
 /** Each option that takes a value, and the values it accepts. */
 const optionValues = new Map([
   ["--cache-location", cachePath],

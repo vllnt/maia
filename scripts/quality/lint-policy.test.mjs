@@ -257,6 +257,10 @@ void test("names a lint script part outside the allow-list and its fix", () => {
       "packages/web/package.json",
       "cd src && eslint . --max-warnings 0",
     ),
+    lintManifest(
+      "packages/cli/package.json",
+      "eslint src --cache-location src/x.mjs --max-warnings 0",
+    ),
   ]);
   const fix =
     'write each step as eslint with plain path targets, joined by " && ", and put exclusions in eslint.config ignores, which lint:policy checks';
@@ -266,6 +270,7 @@ void test("names a lint script part outside the allow-list and its fix", () => {
       `packages/sdk/package.json: lint holds '--ignore-pattern', which lint:policy cannot read exactly; ${fix}`,
       `packages/sdk/package.json: lint holds 'src/secret/**', which lint:policy cannot read exactly; ${fix}`,
       `packages/web/package.json: lint holds cd src, which lint:policy cannot read exactly; ${fix}`,
+      `packages/cli/package.json: lint holds --cache-location src/x.mjs, which lint:policy cannot read exactly; ${fix}`,
     ],
   );
 });
