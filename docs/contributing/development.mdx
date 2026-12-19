@@ -182,7 +182,7 @@ holds the code to the baseline, and `node scripts/quality/shrink-only.mjs`
 holds the baseline to its version at the merge base, so a change cannot add
 a violation and raise the baseline to match. It reads
 `lint-policy-baseline.json` (its findings and rule ledgers),
-`dependency-graph-baseline.json`, `reachable-files-baseline.json` and
+`lint-coverage-baseline.json`, `dependency-graph-baseline.json`, `reachable-files-baseline.json` and
 `native-gate-baselines.json` under `scripts/quality/`. A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. When the scriptc version

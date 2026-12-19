@@ -121,6 +121,7 @@ const unlintedEntryPattern = new RegExp(
   String.raw`(?:^|\/)(?:${unlintedEntryFiles})$`,
   "u",
 );
+const coverageBaselinePath = "scripts/quality/lint-coverage-baseline.json";
 /** The ESLint options whose value is the next argument, not a lint target. */
 const eslintValueOptions = new Set([
   "--cache-location",
@@ -362,28 +363,40 @@ const inspectProtocolRuntimeSource = ({ content, path }) => {
   }
 };
 
+/** @param {string} content */
+const countInlineComments = (content) =>
+  [...content.matchAll(directivePattern)].length;
+
 /**
- * One finding per source with inline ESLint comments. A count above one is
- * part of the finding, so a baselined file fails once it gains a comment.
- * @param {PolicyEntry} entry @returns {ReadonlyArray<string>}
+ * One finding per source with inline ESLint comments, and one more when a
+ * legacy file holds more of them than the coverage baseline records.
+ * @param {PolicyEntry} entry
+ * @param {ReadonlyMap<string, number>} inlineComments legacy counts
+ * @returns {ReadonlyArray<string>}
  */
-const inspectInlineDirectives = ({ content, path }) => {
-  const count = sourcePattern.test(path)
-    ? [...content.matchAll(directivePattern)].length
-    : 0;
+const inspectInlineDirectives = ({ content, path }, inlineComments) => {
+  const count = sourcePattern.test(path) ? countInlineComments(content) : 0;
   if (count === 0) return [];
-  const message = "inline ESLint configuration comments are forbidden";
+  const allowed = inlineComments.get(path);
   return [
-    finding(
-      path,
-      count === 1 ? message : `${message} (${String(count)} in this file)`,
-    ),
+    finding(path, "inline ESLint configuration comments are forbidden"),
+    ...(allowed !== undefined && count > allowed
+      ? [
+          finding(
+            path,
+            `${String(count)} inline ESLint comments, more than the ${String(allowed)} ${coverageBaselinePath} records; remove the new one`,
+          ),
+        ]
+      : []),
   ];
 };
 
-/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
-const inspectSource = ({ content, path }) => [
-  ...inspectInlineDirectives({ content, path }),
+/**
+ * @param {PolicyEntry} entry @param {ReadonlyMap<string, number>} inlineComments
+ * @returns {ReadonlyArray<string>}
+ */
+const inspectSource = ({ content, path }, inlineComments) => [
+  ...inspectInlineDirectives({ content, path }, inlineComments),
   ...(genericSourceRootPattern.test(path)
     ? [
         finding(
@@ -1044,10 +1057,14 @@ const inspectEnglishOnly = ({ content, path }) => {
     : [finding(path, `English only; French words: ${french.join(", ")}`)];
 };
 
-/** @param {ReadonlyArray<PolicyEntry>} entries @returns {ReadonlyArray<string>} */
-export const inspectLintPolicy = (entries) =>
+/**
+ * @param {ReadonlyArray<PolicyEntry>} entries
+ * @param {ReadonlyMap<string, number>} [inlineComments] legacy inline comment counts
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectLintPolicy = (entries, inlineComments = new Map()) =>
   entries.flatMap((entry) => [
-    ...inspectSource(entry),
+    ...inspectSource(entry, inlineComments),
     ...inspectEnglishOnly(entry),
     ...inspectConfig(entry),
     ...inspectProjectTypeChecks(entry),
@@ -1130,8 +1147,11 @@ const readWorkingEntries = (root) =>
     path,
   }));
 
-/** @param {Readonly<{ root?: string; staged?: boolean }>} [options] */
+/**
+ * @param {Readonly<{ inlineComments?: ReadonlyMap<string, number>; root?: string; staged?: boolean }>} [options]
+ */
 export const checkLintPolicy = ({
+  inlineComments = new Map(),
   root = repositoryRoot,
   staged = false,
 } = {}) =>
@@ -1145,6 +1165,7 @@ export const checkLintPolicy = ({
           maximumTotalBytes: maximumStagedPolicyTotalBytes,
         })
       : readWorkingEntries(root),
+    inlineComments,
   );
 
 /**
@@ -1202,14 +1223,11 @@ const lintOwner = (path, packages) => {
 };
 
 /**
- * Tracked JavaScript and TypeScript files that no required lint run reaches.
- * The check lists the tool entry files an ESLint config may ignore instead.
- * @param {ReadonlyArray<string>} paths tracked paths
- * @param {ReadonlyArray<PolicyEntry>} manifests the root and workspace package.json files
- * @returns {Array<string>}
+ * Each package's directory prefix and ESLint targets.
+ * @param {ReadonlyArray<PolicyEntry>} manifests @returns {Array<LintedPackage>}
  */
-export const inspectLintCoverage = (paths, manifests) => {
-  const packages = manifests.map((entry) => {
+const lintPackages = (manifests) =>
+  manifests.map((entry) => {
     const directory = posix.dirname(entry.path);
     return {
       manifest: entry.path,
@@ -1217,12 +1235,41 @@ export const inspectLintCoverage = (paths, manifests) => {
       targets: eslintTargets(parseManifest(entry).scripts?.lint ?? ""),
     };
   });
+
+/**
+ * The exceptions to lint coverage, which never grow: each legacy file's
+ * inline ESLint comment count and the tool entry files no lint run reaches.
+ * The baseline growth check (docs/contributing/development.mdx#baselines-never-grow)
+ * fails a new entry or a higher count.
+ * @typedef {Readonly<{ inlineComments: ReadonlyMap<string, number>; unlintedEntryFiles: ReadonlySet<string> }>} CoverageBaseline
+ */
+
+/**
+ * The path, with its uncovered reason, that no required lint run reaches;
+ * a listed tool entry file passes, and any other unlinted entry file fails.
+ * @param {ReadonlyArray<string>} paths tracked paths
+ * @param {ReadonlyArray<PolicyEntry>} manifests the root and workspace package.json files
+ * @param {ReadonlySet<string>} [unlintedEntryFiles] the listed tool entry files
+ * @returns {Array<string>}
+ */
+export const inspectLintCoverage = (
+  paths,
+  manifests,
+  unlintedEntryFiles = new Set(),
+) => {
+  const packages = lintPackages(manifests);
   return paths
-    .filter(
-      (path) => sourcePattern.test(path) && !unlintedEntryPattern.test(path),
-    )
+    .filter((path) => sourcePattern.test(path) && !unlintedEntryFiles.has(path))
     .flatMap((path) => {
       const { linted, manifest } = lintOwner(path, packages);
+      if (unlintedEntryPattern.test(path)) {
+        return [
+          finding(
+            path,
+            `a tool entry file that no lint run reaches; lint it through the lint script in ${manifest} and a tsconfig.json there (the unlintedEntryFiles list in ${coverageBaselinePath} only shrinks)`,
+          ),
+        ];
+      }
       return linted
         ? []
         : [
@@ -1234,28 +1281,99 @@ export const inspectLintCoverage = (paths, manifests) => {
     });
 };
 
-/** @param {string} root */
-export const checkLintCoverage = (root) => {
-  const paths = runChecked({
-    arguments: ["ls-files", "-z"],
-    command: "git",
-    cwd: root,
-  })
+/**
+ * Coverage baseline entries that no longer hold: a listed entry file that is
+ * gone or not a tool entry file, or a legacy count above the file's comments.
+ * @param {CoverageBaseline} baseline
+ * @param {ReadonlySet<string>} tracked
+ * @param {(path: string) => string} read
+ * @returns {Array<string>}
+ */
+export const staleCoverageEntries = (baseline, tracked, read) => [
+  ...[...baseline.unlintedEntryFiles]
+    .filter((path) => !tracked.has(path) || !unlintedEntryPattern.test(path))
+    .map((path) =>
+      finding(
+        coverageBaselinePath,
+        `remove "${path}" from unlintedEntryFiles: it is not a tracked tool entry file`,
+      ),
+    ),
+  ...[...baseline.inlineComments]
+    .map(([path, allowed]) => ({
+      allowed,
+      count: tracked.has(path) ? countInlineComments(read(path)) : 0,
+      path,
+    }))
+    .filter(({ allowed, count }) => count < allowed)
+    .map(({ count, path }) =>
+      finding(
+        coverageBaselinePath,
+        count === 0
+          ? `remove "${path}" from inlineComments: it has no inline ESLint comment left`
+          : `lower "${path}" in inlineComments to ${String(count)}`,
+      ),
+    ),
+];
+
+/** @param {string} root @returns {CoverageBaseline} */
+export const readCoverageBaseline = (root) => {
+  /** @type {unknown} */
+  const parsed = JSON.parse(
+    readFileSync(resolve(root, coverageBaselinePath), "utf8"),
+  );
+  const fields =
+    typeof parsed === "object" && parsed !== null
+      ? /** @type {Record<string, unknown>} */ (parsed)
+      : {};
+  const { inlineComments, unlintedEntryFiles } = fields;
+  if (
+    typeof inlineComments !== "object" ||
+    inlineComments === null ||
+    !Object.values(inlineComments).every(Number.isInteger) ||
+    !Array.isArray(unlintedEntryFiles) ||
+    !unlintedEntryFiles.every((path) => typeof path === "string")
+  ) {
+    throw new Error(
+      `${coverageBaselinePath} must hold an inlineComments object of counts and an unlintedEntryFiles array of paths.`,
+    );
+  }
+  return {
+    inlineComments: new Map(
+      /** @type {Array<[string, number]>} */ (Object.entries(inlineComments)),
+    ),
+    unlintedEntryFiles: new Set(unlintedEntryFiles),
+  };
+};
+
+/** @param {string} root @returns {Array<string>} tracked paths that exist */
+const trackedPaths = (root) =>
+  runChecked({ arguments: ["ls-files", "-z"], command: "git", cwd: root })
     .split("\0")
     .filter((path) => path.length > 0 && existsSync(resolve(root, path)));
+
+/** @param {string} root @param {CoverageBaseline} baseline */
+export const checkLintCoverage = (root, baseline) => {
+  const paths = trackedPaths(root);
   const manifests = paths
     .filter((path) => path === "package.json" || manifestPattern.test(path))
     .map((path) => ({
       content: readFileSync(resolve(root, path), "utf8"),
       path,
     }));
-  const findings = inspectLintCoverage(paths, manifests);
+  const findings = [
+    ...inspectLintCoverage(paths, manifests, baseline.unlintedEntryFiles),
+    ...staleCoverageEntries(baseline, new Set(paths), (path) =>
+      readFileSync(resolve(root, path), "utf8"),
+    ),
+  ];
   const sources = paths.filter((path) => sourcePattern.test(path));
-  const listed = sources.filter((path) => unlintedEntryPattern.test(path));
+  const listed = sources.filter((path) =>
+    baseline.unlintedEntryFiles.has(path),
+  );
   return {
     findings,
     summary: [
-      `lint coverage: ${String(sources.length)} tracked JavaScript and TypeScript files, ${String(sources.length - listed.length - findings.length)} linted, ${String(listed.length)} tool entry files listed, ${String(findings.length)} uncovered`,
+      `lint coverage: ${String(sources.length)} tracked JavaScript and TypeScript files, ${String(listed.length)} tool entry files listed in ${coverageBaselinePath}, ${String(findings.length)} findings`,
     ],
   };
 };
@@ -1320,6 +1438,15 @@ export const checkRuleLedgers = (root) => {
   ];
 };
 
+/** @param {boolean} staged @param {CoverageBaseline} coverage */
+const ledgersFor = (staged, coverage) =>
+  staged
+    ? []
+    : [
+        ...checkRuleLedgers(repositoryRoot),
+        checkLintCoverage(repositoryRoot, coverage),
+      ];
+
 const run = () => {
   const arguments_ = process.argv.slice(2);
   if (arguments_.some((argument) => argument !== "--staged")) {
@@ -1327,12 +1454,11 @@ const run = () => {
   }
   const staged = arguments_.includes("--staged");
   // Staged runs leave the rule ledgers to ESLint on the staged files.
-  const ledgers = staged
-    ? []
-    : [...checkRuleLedgers(repositoryRoot), checkLintCoverage(repositoryRoot)];
+  const coverage = readCoverageBaseline(repositoryRoot);
+  const ledgers = ledgersFor(staged, coverage);
   const findings = [
     ...applyLintPolicyBaseline(
-      checkLintPolicy({ staged }),
+      checkLintPolicy({ inlineComments: coverage.inlineComments, staged }),
       readLintPolicyBaseline(repositoryRoot),
       { partial: staged },
     ),

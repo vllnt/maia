@@ -258,15 +258,17 @@ Each exemption covers only the rules named, never neighboring helpers:
 canonical `sourceOrganization` export and compose it in its default array.
 It also forbids inline ESLint comments, local rule overrides and oversized
 sources. Do not disable the rules inline, downgrade them or ignore source trees.
-A legacy file's finding carries its count of inline ESLint comments when it has
-more than one, so a new comment in a listed file fails too.
+`scripts/quality/lint-coverage-baseline.json` records each legacy file's count
+of inline ESLint comments, so a new comment in a listed file fails too.
 
 Every tracked JavaScript and TypeScript file must sit under an ESLint target of
 its package's `lint` script (the root's for `scripts/`) and outside build
-output. Only the tool entry files a config may ignore are exempt:
-`eslint.config.mjs`, `vitest.config.mjs`, `vitest.runner.mjs` and the generated
-`expo-env.d.ts` and `next-env.d.ts`. `pnpm lint:policy` names each uncovered
-file and the `package.json` whose lint script must reach it.
+output. The tool entry files a config may ignore (`eslint.config.mjs`,
+`vitest.config.mjs`, `vitest.runner.mjs` and the generated `expo-env.d.ts` and
+`next-env.d.ts`) count as unlinted, and only those in the baseline's
+`unlintedEntryFiles` list pass. `pnpm lint:policy` names each uncovered file and
+the `package.json` whose lint script must reach it, and fails a stale entry;
+both lists [never grow](./development.mdx#baselines-never-grow).
 
 ### Legacy baseline
 

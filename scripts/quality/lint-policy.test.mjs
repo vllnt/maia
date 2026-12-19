@@ -16,13 +16,13 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import { runCommand, runIsolatedGit } from "../lib/process.mjs";
 
 import {
-  applyLintPolicyBaseline,
   checkLintCoverage,
   checkLintPolicy,
   eslintTargets,
   inspectLintCoverage,
   inspectLintPolicy,
   sourceSizeLimitExceptions,
+  staleCoverageEntries,
 } from "./lint-policy.mjs";
 
 /**
@@ -124,27 +124,32 @@ void test("rejects inline suppressions in source", () => {
   assert.match(message, /inline ESLint configuration/u);
 });
 
-void test("counts a second inline ESLint comment into the finding", () => {
+void test("fails a legacy file that gains an inline ESLint comment", () => {
   const directive = ["// eslint-", "disable-next-line"].join("");
-  const once = inspectLintPolicy([
-    { content: `${directive}\nconst a = 1;\n`, path: "src/example.ts" },
-  ]);
-  const twice = inspectLintPolicy([
-    {
-      content: `${directive}\nconst a = 1;\n${directive}\nconst b = 2;\n`,
-      path: "src/example.ts",
-    },
-  ]);
-  assert.deepEqual(once, [
-    "src/example.ts: inline ESLint configuration comments are forbidden",
-  ]);
-  assert.deepEqual(twice, [
-    "src/example.ts: inline ESLint configuration comments are forbidden (2 in this file)",
-  ]);
-  // A baselined file that gains a second comment no longer matches its entry.
+  const legacy = new Map([["src/example.ts", 1]]);
+  const forbidden =
+    "src/example.ts: inline ESLint configuration comments are forbidden";
   assert.deepEqual(
-    applyLintPolicyBaseline(twice, once, { partial: true }),
-    twice,
+    inspectLintPolicy(
+      [{ content: `${directive}\nconst a = 1;\n`, path: "src/example.ts" }],
+      legacy,
+    ),
+    [forbidden],
+  );
+  assert.deepEqual(
+    inspectLintPolicy(
+      [
+        {
+          content: `${directive}\nconst a = 1;\n${directive}\nconst b = 2;\n`,
+          path: "src/example.ts",
+        },
+      ],
+      legacy,
+    ),
+    [
+      forbidden,
+      "src/example.ts: 2 inline ESLint comments, more than the 1 scripts/quality/lint-coverage-baseline.json records; remove the new one",
+    ],
   );
 });
 
@@ -172,29 +177,41 @@ const coverageProbePaths = [
   "packages/sdk/vitest.config.mjs",
   "packages/sdk/README.md",
   "packages/web/app/page.tsx",
+  "packages/web/vitest.runner.mjs",
   "packages/web/dist/index.js",
   "docs/example.ts",
 ];
 
+const coverageProbeManifests = [
+  lintManifest("package.json", "eslint scripts --max-warnings 0"),
+  lintManifest("packages/sdk/package.json", "eslint src --max-warnings 0"),
+  lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
+];
+
 void test("names each tracked source that no lint run covers", () => {
-  const findings = inspectLintCoverage(coverageProbePaths, [
-    lintManifest("package.json", "eslint scripts --max-warnings 0"),
-    lintManifest("packages/sdk/package.json", "eslint src --max-warnings 0"),
-    lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
-  ]);
+  const findings = inspectLintCoverage(
+    coverageProbePaths,
+    coverageProbeManifests,
+    new Set(["packages/sdk/vitest.config.mjs"]),
+  );
   assert.deepEqual(
     findings.map((message) => message.split(":")[0]),
     [
       "packages/sdk/scripts/build.mjs",
+      "packages/web/vitest.runner.mjs",
       "packages/web/dist/index.js",
       "docs/example.ts",
     ],
   );
   assert.match(
+    findings[1] ?? "",
+    /a tool entry file that no lint run reaches; .* only shrinks/u,
+  );
+  assert.match(
     findings[0] ?? "",
     /no required lint run covers this file; add its directory to the lint script in packages\/sdk\/package\.json/u,
   );
-  assert.match(findings[2] ?? "", /the lint script in package\.json/u);
+  assert.match(findings[3] ?? "", /the lint script in package\.json/u);
 });
 
 /** @param {string} root @param {string} sdkLint */
@@ -214,21 +231,63 @@ const writeCoverageProbe = (root, sdkLint) => {
   });
 };
 
+const emptyCoverage = {
+  inlineComments: new Map(),
+  unlintedEntryFiles: new Set(),
+};
+
 void test("checks lint coverage over the tracked tree", () => {
   const root = createRepository();
   try {
     writeCoverageProbe(root, "eslint src --max-warnings 0");
     runIsolatedGit({ arguments: ["add", "--", "."], cwd: root });
     assert.deepEqual(
-      checkLintCoverage(root).findings.map((message) => message.split(":")[0]),
+      checkLintCoverage(root, emptyCoverage).findings.map(
+        (message) => message.split(":")[0],
+      ),
       ["packages/sdk/scripts/build.mjs"],
     );
 
     writeCoverageProbe(root, "eslint src scripts --max-warnings 0");
-    assert.deepEqual(checkLintCoverage(root).findings, []);
+    assert.deepEqual(checkLintCoverage(root, emptyCoverage).findings, []);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+const staleCoverageProbe = {
+  inlineComments: new Map([
+    ["a.ts", 2],
+    ["b.ts", 1],
+  ]),
+  unlintedEntryFiles: new Set([
+    "gone/vitest.config.mjs",
+    "b.ts",
+    "vitest.config.mjs",
+  ]),
+};
+
+void test("fails coverage baseline entries that no longer hold", () => {
+  const directive = ["// eslint-", "disable-next-line"].join("");
+  const files = new Map([
+    ["a.ts", `${directive}\n`],
+    ["b.ts", "export {};\n"],
+    ["vitest.config.mjs", "export default {};\n"],
+  ]);
+  const findings = staleCoverageEntries(
+    staleCoverageProbe,
+    new Set(files.keys()),
+    (path) => files.get(path) ?? "",
+  );
+  assert.deepEqual(
+    findings.map((message) => message.replace(/^[^:]+: /u, "")),
+    [
+      'remove "gone/vitest.config.mjs" from unlintedEntryFiles: it is not a tracked tool entry file',
+      'remove "b.ts" from unlintedEntryFiles: it is not a tracked tool entry file',
+      'lower "a.ts" in inlineComments to 1',
+      'remove "b.ts" from inlineComments: it has no inline ESLint comment left',
+    ],
+  );
 });
 
 void test("rejects generic source-root declaration dumping grounds", () => {

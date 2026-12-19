@@ -46,6 +46,7 @@ export const baselines = [
       sources: "scripts/eslint",
     },
   },
+  { path: "scripts/quality/lint-coverage-baseline.json" },
   { path: "scripts/quality/dependency-graph-baseline.json" },
   { path: "scripts/quality/reachable-files-baseline.json" },
   {
