@@ -527,7 +527,9 @@ as the Node jobs do.
 `pnpm coverage` measures line and branch coverage per package: Node's built-in
 coverage for the `node:test` suites and `@vitest/coverage-v8` for protocol and
 Node. The [metrics](./benchmarks.mdx) `coverage` suite records it; no floor
-gates it yet. A bug fix includes a test that fails without the fix.
+gates it yet, except in `@maiaos/extensions`, whose test run fails below 100%
+line and branch coverage of any TypeScript file an extension holds. A bug fix
+includes a test that fails without the fix.
 
 ## Baseline
 

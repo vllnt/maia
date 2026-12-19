@@ -825,19 +825,25 @@ const runPlan = Effect.fn("Connection.runSystemSetup")(function* (
   });
 });
 
+const otherOptIn = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "This setup was confirmed with another includeIntegrations; retry with the same value.",
+  );
+
 /** A stored result replays to a retry that asks for the same integrations. */
 const replayed = (resultJson: string, includeIntegrations: boolean) =>
   decodeConfirmed(resultJson).pipe(
     Effect.mapError(unexpectedAnswer),
-    Effect.filterOrFail(
-      (stored) => (stored.integrations !== undefined) === includeIntegrations,
-      changedSincePreview,
-    ),
     Effect.flatMap((stored) =>
       parsed(connectionSystemConfirmResultSchema, {
         ...stored,
         delivery: "duplicate",
       }),
+    ),
+    Effect.filterOrFail(
+      (result) => (result.integrations !== undefined) === includeIntegrations,
+      otherOptIn,
     ),
   );
 

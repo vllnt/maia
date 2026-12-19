@@ -131,6 +131,7 @@ see the
 | [`packages/client-core`](./packages/client-core/README.md) | `@maiaos/client-core`: client use cases between renderers and the SDK   |
 | [`packages/web-ui`](./packages/web-ui/README.md)           | `@maiaos/web-ui`: shared web screens                                    |
 | [`services/node`](./services/node/README.md)               | `@maiaos/node`: Maia Node, the local authority                          |
+| [`extensions`](./extensions/README.md)                     | `@maiaos/extensions`: the default extensions, UI specs over the catalog |
 | [`plugins/maia`](./plugins/maia)                           | Claude Code and Codex plugin: `maia-orchestration` Skill and `maia mcp` |
 | [`crates/maia-screen`](./crates/maia-screen)               | Rust terminal screen engine                                             |
 | [`docs`](./docs/index.mdx)                                 | The public documentation, as MDX pages                                  |
