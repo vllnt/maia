@@ -1274,3 +1274,21 @@ void test("the exact metrics compare with the merge base and count the change's 
     fork,
   ]);
 });
+
+void test("the format scripts cover the extensions folder with the other workspace containers", () => {
+  /** @type {{ scripts: Record<string, string> }} */
+  const manifest = JSON.parse(
+    readFileSync(join(repositoryRoot, "package.json"), "utf8"),
+  );
+  assert.deepEqual(
+    ["format", "format:check"].map((name) =>
+      /"\{([^}]+)\}\/\*\*\/\*"/u
+        .exec(manifest.scripts[name] ?? "")?.[1]
+        ?.split(","),
+    ),
+    [
+      ["apps", "extensions", "packages", "services"],
+      ["apps", "extensions", "packages", "services"],
+    ],
+  );
+});
