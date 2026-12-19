@@ -427,12 +427,13 @@ export class NativeProcessHostConnection {
    * Ends a stop that has no proof by its deadline: every outcome still
    * pending fails before the Node aborts the helper, so none waits on output
    * the helper may end after the reader has ended, and a proof that comes
-   * later releases nothing.
+   * later releases nothing. It aborts the helper itself rather than through
+   * the terminal fence, whose own input close could hold it past the wait.
    */
   get #giveUpOnHelper(): Effect.Effect<void> {
-    return this.#failClosed(protocolError()).pipe(
-      Effect.andThen(this.#transport.abortHelper),
-    );
+    return this.#state
+      .failClosed(protocolError())
+      .pipe(Effect.andThen(this.#transport.abortHelper));
   }
 
   /**

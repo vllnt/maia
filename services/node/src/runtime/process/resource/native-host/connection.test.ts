@@ -840,9 +840,11 @@ describe("native process-host standard input", () => {
 /**
  * `outputEndsOnAbort: false` keeps the helper's output open after the Node
  * aborts it, as when the OS delivers its EOF after the reader has ended;
- * `blockWritesAfterStart` holds every frame the Node writes once started.
+ * `blockWritesAfterStart` holds every frame the Node writes once started;
+ * `blockCloseInput` never finishes closing the helper's input.
  */
 type DarwinConnectionOptions = {
+  readonly blockCloseInput?: boolean;
   readonly blockWritesAfterStart?: boolean;
   readonly outputEndsOnAbort?: boolean;
 };
@@ -885,7 +887,10 @@ const makeStartedDarwinConnection = Effect.fnUntraced(function* (
         ),
         Effect.asVoid,
       ),
-      closeInput: Deferred.succeed(closed, true).pipe(Effect.asVoid),
+      closeInput:
+        options.blockCloseInput === true
+          ? Effect.never
+          : Deferred.succeed(closed, true).pipe(Effect.asVoid),
       exit: Effect.never,
       read: Stream.fromEffectDrain(Deferred.await(helperGone)),
       write: (bytes) =>
@@ -1264,35 +1269,51 @@ describe("native process-host scope cleanup of a Darwin known-descendant tree", 
       ),
   );
 
-  effectIt.effect(
-    "ends a scope close whose frames never leave within the one wait",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fixture = yield* makeStartedDarwinConnection({
-            blockWritesAfterStart: true,
-          });
-          const finished = yield* Deferred.make<true>();
-          yield* fixture.connection.scopeCleanup.pipe(
-            Effect.andThen(Deferred.succeed(finished, true)),
-            Effect.forkChild({ startImmediately: true }),
-          );
-          yield* TestClock.adjust(
-            processResourcePolicy.hostCleanupWaitMilliseconds,
-          );
-          yield* Effect.yieldNow;
-          expect({
-            aborted: (yield* Ref.get(fixture.aborts)) > 0,
-            cleanup: yield* cleanupNow(fixture),
-            finished: yield* Deferred.isDone(finished),
-            releases: yield* Ref.get(fixture.releases),
-          }).toEqual({
-            aborted: true,
-            cleanup: "Failure",
-            finished: true,
-            releases: 0,
-          });
-        }),
-      ),
+  const blockedClose: DarwinConnectionOptions = {
+    blockCloseInput: true,
+    outputEndsOnAbort: false,
+  };
+  effectIt.effect.each([
+    {
+      end: scopeClose,
+      name: "scope close whose frames never leave",
+      options: { blockWritesAfterStart: true },
+    },
+    {
+      end: scopeClose,
+      name: "scope close whose input never closes",
+      options: blockedClose,
+    },
+    {
+      end: manualStop,
+      name: "manual stop whose input never closes",
+      options: blockedClose,
+    },
+  ])("ends a $name within the one wait", ({ end, options }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makeStartedDarwinConnection(options);
+        const finished = yield* Deferred.make<true>();
+        yield* end(fixture.connection).pipe(
+          Effect.andThen(Deferred.succeed(finished, true)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust(
+          processResourcePolicy.hostCleanupWaitMilliseconds,
+        );
+        yield* Effect.yieldNow;
+        expect({
+          aborted: (yield* Ref.get(fixture.aborts)) > 0,
+          cleanup: yield* cleanupNow(fixture),
+          finished: yield* Deferred.isDone(finished),
+          releases: yield* Ref.get(fixture.releases),
+        }).toEqual({
+          aborted: true,
+          cleanup: "Failure",
+          finished: true,
+          releases: 0,
+        });
+      }),
+    ),
   );
 });
